@@ -128,6 +128,8 @@ mod threads;
 pub use threads::*;
 mod delegation;
 pub use delegation::*;
+mod restore;
+pub use restore::*;
 mod devices;
 pub use devices::*;
 mod remote;

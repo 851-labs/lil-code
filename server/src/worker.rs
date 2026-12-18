@@ -114,7 +114,13 @@ impl Sink {
         self.app.notify(Change::Project(t.project_id));
         Ok(())
     }
-    fn complete(&self, status: Status, error: Option<String>, patch: &Patch) -> Result<()> {
+    fn complete(
+        &self,
+        status: Status,
+        error: Option<String>,
+        patch: &Patch,
+        checkpoint: Option<&crate::restore::Checkpoint>,
+    ) -> Result<()> {
         let db = self.app.lock()?;
         let tx = db.conn.unchecked_transaction()?;
         let (mut t, mut turn) = self.current(&db)?;
@@ -135,6 +141,11 @@ impl Sink {
             &hidden
         };
         db.put("patch", &turn.turn_id, patch)?;
+        if patch.available
+            && let Some(checkpoint) = checkpoint
+        {
+            checkpoint.save(&db, &turn.turn_id)?;
+        }
         db.conn.execute(
             "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",
             [&turn.turn_id],
@@ -341,6 +352,7 @@ impl App {
                 owner_id: job.thread.owner_id.clone(),
                 files: vec![],
                 preexisting: vec![],
+                omitted: false,
                 available: false,
             };
             let mut patch = unavailable.clone();
@@ -348,8 +360,9 @@ impl App {
             let task = tokio::spawn(async move {
                 let sink = worker;
                 let prepared = prepare(&job, &sink, &cancel).await;
+                let mut checkpoint = None;
                 let (status, error) = match prepared {
-                    Ok(before) => {
+                    Ok((before, snapshot)) => {
                         let key = job.credential.clone();
                         let future = run(job, sink.clone());
                         let result = tokio::select! {
@@ -359,10 +372,17 @@ impl App {
                         };
                         let folder = sink.folder.clone();
                         if let Some(before) = before
-                            && let Ok(Ok(Some(changes))) =
-                                tokio::task::spawn_blocking(move || git::changes(&folder, &before))
-                                    .await
+                            && let Ok(Some((changes, saved))) =
+                                tokio::task::spawn_blocking(move || {
+                                    let changes = git::changes(&folder, &before).ok()??;
+                                    let saved = snapshot
+                                        .and_then(|s| s.finish(&folder, &changes.files).ok());
+                                    Some((changes, saved))
+                                })
+                                .await
                         {
+                            checkpoint = saved;
+                            patch.omitted = changes.omitted;
                             patch.files = changes.files;
                             patch.preexisting = changes.preexisting;
                             patch.available = true;
@@ -387,24 +407,27 @@ impl App {
                     }
                     Err(e) => (Status::Failed, Some(e.1.into())),
                 };
-                (status, error, patch)
+                (status, error, patch, checkpoint)
             });
-            let (status, error, patch) =
+            let (status, error, patch, checkpoint) =
                 task.await
-                    .unwrap_or((Status::Interrupted, None, unavailable.clone()));
+                    .unwrap_or((Status::Interrupted, None, unavailable.clone(), None));
             let mut finished = false;
             for pause in [0, 50, 250, 1000] {
                 if pause != 0 {
                     sleep(Duration::from_millis(pause)).await;
                 }
-                if sink.complete(status, error.clone(), &patch).is_ok() {
+                if sink
+                    .complete(status, error.clone(), &patch, checkpoint.as_ref())
+                    .is_ok()
+                {
                     finished = true;
                     break;
                 }
             }
             if !finished
                 && sink
-                    .complete(Status::Interrupted, None, &unavailable)
+                    .complete(Status::Interrupted, None, &unavailable, None)
                     .is_err()
             {
                 eprintln!(
@@ -446,7 +469,7 @@ async fn prepare(
     job: &Job,
     sink: &Sink,
     cancel: &CancellationToken,
-) -> Result<Option<git::Baseline>> {
+) -> Result<(Option<git::Baseline>, Option<crate::restore::Snapshot>)> {
     if cancel.is_cancelled() {
         return Err(stale());
     }
@@ -461,7 +484,7 @@ async fn prepare(
             ));
         }
         // No worktree creation, baseline capture or patch publication.
-        return Ok(None);
+        return Ok((None, None));
     }
     if job.setup
         && let Location::NewWorktree { base } = &job.thread.location
@@ -484,10 +507,18 @@ async fn prepare(
     if cancel.is_cancelled() {
         return Err(stale());
     }
-    tokio::task::spawn_blocking(move || git::baseline(&folder))
-        .await
-        .map_err(|_| Error::internal())?
-        .map(Some)
+    let edit = job.thread.access == Access::Edit;
+    tokio::task::spawn_blocking(move || {
+        let baseline = git::baseline(&folder)?;
+        let checkpoint = if edit {
+            crate::restore::Snapshot::capture(&folder).ok()
+        } else {
+            None
+        };
+        Ok((Some(baseline), checkpoint))
+    })
+    .await
+    .map_err(|_| Error::internal())?
 }
 
 async fn run(job: Job, sink: Sink) -> anyhow::Result<()> {
@@ -1088,6 +1119,7 @@ mod tests {
                 turn_id: uid(),
                 owner_id: uid(),
                 available: true,
+                omitted: false,
                 preexisting: vec![path.into()],
                 files: vec![FileChange {
                     path: path.into(),

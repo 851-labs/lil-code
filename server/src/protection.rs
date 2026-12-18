@@ -350,6 +350,7 @@ pub(crate) fn unavailable(patch: &Patch) -> Patch {
         files: vec![],
         preexisting: vec![],
         available: false,
+        omitted: false,
     }
 }
 

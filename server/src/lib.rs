@@ -128,6 +128,7 @@ mod devices;
 mod git;
 mod remote;
 mod replica;
+mod restore;
 mod sandbox;
 mod transport;
 

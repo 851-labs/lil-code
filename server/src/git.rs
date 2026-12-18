@@ -491,6 +491,7 @@ struct Checkout {
 
 pub struct Changes {
     pub files: Vec<FileChange>,
+    pub omitted: bool,
     /// Subset of files that were already dirty and changed again during this turn.
     pub preexisting: Vec<String>,
 }
@@ -711,13 +712,18 @@ pub fn changes(folder: &Path, before: &Baseline) -> Result<Option<Changes>> {
         };
         paths.insert(path.clone(), status);
     }
-    Ok(Some(render(
-        &root,
-        prior.head.as_deref(),
-        paths,
-        &prior.dirty,
-        deadline,
-    )?))
+    // A new protected filename should not discard unrelated, verified
+    // file restores. Never inspect its contents or publish its name.
+    // Structural alias failures still withhold the entire review.
+    let count = paths.len();
+    paths.retain(|path, _| !crate::protection::sensitive(path));
+    let omitted = count != paths.len();
+    if omitted && paths.is_empty() {
+        return Ok(None);
+    }
+    let mut changes = render(&root, prior.head.as_deref(), paths, &prior.dirty, deadline)?;
+    changes.omitted = omitted;
+    Ok(Some(changes))
 }
 
 fn render(
@@ -777,6 +783,7 @@ fn render(
     }
     Ok(Changes {
         files: result,
+        omitted: false,
         preexisting,
     })
 }

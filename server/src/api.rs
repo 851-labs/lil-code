@@ -154,6 +154,10 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("file.search","fileRead",false,"Find lines containing literal text",search_files,SearchFiles=>FileMatches,{"projectId":"p1","query":"fn main"}),
         method!("file.write","fileWrite",true,"Replace an existing text file at a known version",write_file,WriteFile=>FileSaved,{"requestId":"save-1","projectId":"p1","path":"src/lib.rs","version":"VERSION_FROM_READ","text":"pub mod api;\n"}),
         method!("file.watch","fileRead",false,"Poll a text file for changes since a known version",watch_file,WatchFile=>FileState,{"projectId":"p1","path":"src/lib.rs","version":"VERSION_FROM_READ"}),
+        method!("changes.preview","git",false,"Preview reverting one reviewed file",preview_restore,PreviewRestore=>RestorePreview,{"projectId":"p1","threadId":"t1","turnId":"u1","path":"demo.txt"}),
+        method!("changes.restore","git",true,"Restore the reviewed working file after checking its state",restore_file,RestoreFile=>Ack,{"requestId":"restore-1","projectId":"p1","threadId":"t1","turnId":"u1","path":"demo.txt","expectedState":"s1"}),
+        method!("worktree.list","git",false,"Inspect managed worktrees on this host",managed_trees,ManagedQuery=>ManagedList,{"projectId":"p1"}),
+        method!("worktree.remove","git",true,"Remove one verified clean inactive worktree",remove_tree,RemoveTree=>Ack,{"requestId":"cleanup-1","projectId":"p1","threadId":"t1","expectedState":"s1"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
 });

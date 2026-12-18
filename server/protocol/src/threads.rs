@@ -219,6 +219,9 @@ model!(Patch {
     files: Vec<FileChange>,
     /// Files already dirty at turn start that changed again.
     preexisting: Vec<String>,
+    /// True if protected filenames were excluded from the review.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    omitted: bool,
     /// False means review was unavailable. Do not display a clean checkout.
     available: bool
 });
