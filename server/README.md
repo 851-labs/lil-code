@@ -22,13 +22,13 @@ The tests use temporary profiles, disposable repositories and scripted providers
 | [CLI](src/main.rs) | Foreground startup, terminal, pairing and per-user Linux service |
 | [Rust client](crates/client/src/lib.rs) | Typed commands and server-sent events over loopback HTTP |
 | [Protocol](crates/protocol/src/lib.rs) | Wire types and [typed method definitions](crates/protocol/src/methods.rs) |
-| [Server](src/lib.rs) | HTTP, permissions, local execution and durable state |
+| [Server](crates/server/src/lib.rs) | HTTP, permissions, local execution and durable state |
 | [Sandbox](crates/sandbox/src/lib.rs) | Filesystem and process isolation for tools |
 | [Transport](crates/transport/src/lib.rs) | Direct authenticated device connections |
 
 ## Change the API
 
-Pair the request and result types in [the protocol](crates/protocol/src/methods.rs), then bind the handler in [the registry](src/api/registry.rs). The same definitions drive HTTP discovery, CLI inspection and the [method reference](https://code.lil.tech/api). Keep the [client fixtures](fixtures/) and [HTTP tests](tests/http.rs) in step.
+Pair the request and result types in [the protocol](crates/protocol/src/methods.rs), then bind the handler in [the registry](crates/server/src/api/registry.rs). The same definitions drive HTTP discovery, CLI inspection and the [method reference](https://code.lil.tech/api). Keep the [client fixtures](fixtures/) and [HTTP tests](tests/http.rs) in step.
 
 Inspect the compiled contract without a running server. In a full repository checkout, the second command checks the site’s public metadata.
 

@@ -25,6 +25,7 @@ unimplemented = "deny"
 lil-code-client = { path = "crates/client" }
 lil-code-protocol = { path = "crates/protocol" }
 lil-code-sandbox = { path = "crates/sandbox" }
+lil-code-server = { path = "crates/server" }
 lil-code-transport = { path = "crates/transport" }
 
 anyhow = "1"
@@ -40,8 +41,9 @@ libc = "0.2"
 png = "0.18.1"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.10"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "stream"] }
 rpassword = "7"
+rqrr = { version = "0.11.0", default-features = false }
 rusqlite = { version = "0.41", features = ["bundled-sqlcipher"] }
 rustix = "1.1"
 schemars = "1"
@@ -73,40 +75,32 @@ workspace = true
 [dependencies]
 lil-code-client.workspace = true
 lil-code-protocol.workspace = true
-lil-code-sandbox.workspace = true
-lil-code-transport.workspace = true
+lil-code-server.workspace = true
 
 anyhow.workspace = true
-async-stream.workspace = true
 axum.workspace = true
 base64.workspace = true
-blake3.workspace = true
 clap.workspace = true
-futures-util.workspace = true
-iroh.workspace = true
 libc.workspace = true
-png.workspace = true
 qrcode.workspace = true
-rand.workspace = true
 reqwest.workspace = true
 rpassword.workspace = true
-rusqlite.workspace = true
-rustix = { workspace = true, features = ["fs", "process", "pty", "termios"] }
-schemars.workspace = true
+rustix = { workspace = true, features = ["fs", "process", "termios"] }
 serde.workspace = true
 serde_json.workspace = true
-serde-saphyr.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["full"] }
-tokio-util.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "time"] }
 uuid.workspace = true
 zeroize.workspace = true
-zune-jpeg.workspace = true
 
 [dev-dependencies]
-rqrr = { version = "0.11.0", default-features = false }
+futures-util.workspace = true
+png.workspace = true
+rqrr.workspace = true
+rusqlite.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
 
 [profile.dev]
 debug = 0

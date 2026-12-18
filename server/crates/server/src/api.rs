@@ -485,8 +485,9 @@ mod tests {
     #[test]
     fn public_samples_match_serde_and_the_runtime_registry() {
         let discovery: Value =
-            serde_json::from_str(include_str!("../fixtures/discovery.json")).unwrap();
-        let thread: Value = serde_json::from_str(include_str!("../fixtures/thread.json")).unwrap();
+            serde_json::from_str(include_str!("../../../fixtures/discovery.json")).unwrap();
+        let thread: Value =
+            serde_json::from_str(include_str!("../../../fixtures/thread.json")).unwrap();
         for request in discovery["requests"].as_array().unwrap() {
             let method = method_by_name(request["method"].as_str().unwrap()).unwrap();
             assert!((method.accepts)(request["params"].clone()));

@@ -17,6 +17,13 @@ use super::{
 #[cfg(target_os = "macos")]
 use crate::sandbox;
 
+fn script_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/claude.mjs")
+        .canonicalize()
+        .expect("missing scripted Claude fixture")
+}
+
 fn fixture() -> Option<PathBuf> {
     let platform = (cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file())
         || (cfg!(target_os = "linux")
@@ -31,7 +38,7 @@ fn fixture() -> Option<PathBuf> {
         eprintln!("Skipping scripted Claude peer. Requires Node and sandbox-exec or Bubblewrap.");
         return None;
     }
-    Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude.mjs"))
+    Some(script_path())
 }
 
 fn turn(number: u64, status: Status) -> Turn {
@@ -180,7 +187,7 @@ fn rejects_reused_state_and_checkout_access() {
     let scratch = Scratch::new(tmp.path()).unwrap();
     let home = scratch.path().join("home");
     let cwd = scratch.path().join("empty");
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude.mjs");
+    let script = script_path();
     fs::write(cwd.join("project-file"), "data").unwrap();
     assert!(status_command(&script, &home, &cwd, false).is_err());
     fs::remove_file(cwd.join("project-file")).unwrap();
@@ -190,7 +197,7 @@ fn rejects_reused_state_and_checkout_access() {
 
 #[test]
 fn a_binary_alone_cannot_enable_file_backed_native_login() {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude.mjs");
+    let script = script_path();
     let providers = crate::Providers {
         claude: Some(script.clone()),
         network: true,
@@ -212,7 +219,7 @@ fn a_binary_alone_cannot_enable_file_backed_native_login() {
 #[test]
 fn keychain_policy_only_for_opted_in_native_launcher() {
     let tmp = tempfile::tempdir().unwrap();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude.mjs");
+    let script = script_path();
     for (args, network, requires_signature) in [
         (sandbox::CLAUDE_ARGS, false, false),
         (sandbox::CLAUDE_ARGS, true, true),

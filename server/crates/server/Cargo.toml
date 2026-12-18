@@ -1,0 +1,43 @@
+[package]
+name = "lil-code-server"
+description = "Local Lil Code HTTP server, execution and replicated state"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lil-code-protocol.workspace = true
+lil-code-sandbox.workspace = true
+lil-code-transport.workspace = true
+
+anyhow.workspace = true
+async-stream.workspace = true
+axum.workspace = true
+base64.workspace = true
+blake3.workspace = true
+futures-util.workspace = true
+iroh.workspace = true
+libc.workspace = true
+png.workspace = true
+qrcode.workspace = true
+rand.workspace = true
+rusqlite.workspace = true
+rustix = { workspace = true, features = ["fs", "process", "pty", "termios"] }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+subtle.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tokio-util = { workspace = true, features = ["rt"] }
+uuid.workspace = true
+zeroize.workspace = true
+zune-jpeg.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
