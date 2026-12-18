@@ -6,7 +6,7 @@ private typealias Bytes = ArraySlice<UInt8>
 
 private enum Action {
     case replace(String)
-    case code(Bytes)
+    case code(Range<Int>)
     case link(String?)
     case endLink
     case auto(String, Range<Int>)
@@ -36,6 +36,7 @@ private func punctuation(_ c: UInt8) -> Bool {
     }
 }
 
+@inline(__always)
 private func level(_ bytes: Bytes, _ i: Int) -> Int {
     guard i >= bytes.startIndex, i < bytes.endIndex else { return 0 }
     let c = bytes[i]
@@ -56,12 +57,23 @@ private func level(_ bytes: Bytes, _ i: Int) -> Int {
 }
 
 struct InlineWorkspace {
+    fileprivate var heads: [Int] = []
     fileprivate var marks: [Mark] = []
     fileprivate var pairs: [Pair] = []
     fileprivate var stack: [Int] = []
     fileprivate var links: [Bool] = []
     fileprivate var brackets: [(mark: Int, image: Bool)] = []
 }
+
+// With no @ present only these bytes can start markup, close a link
+// or begin a permissive http, ftp or www autolink.
+private let inlineTrigger: [Bool] = {
+    var table = Array(repeating: false, count: 256)
+    for c in [0, 10, 33, 38, 42, 60, 91, 92, 93, 95, 96, 102, 104, 119, 126] {
+        table[c] = true
+    }
+    return table
+}()
 
 private struct InlineScanner {
     let bytes: Bytes
@@ -87,7 +99,7 @@ private struct InlineScanner {
             let begin = p
             repeat { p += 1 } while p < bytes.endIndex && bytes[p] == 96
             if p - begin == width { return begin }
-            if !exhausted { ticks[p - begin] = begin }
+            if !exhausted && p - begin < 32 { ticks[p - begin] = begin }
         }
         exhausted = true
         return nil
@@ -95,6 +107,7 @@ private struct InlineScanner {
 
     mutating func scan(_ refs: [String: String]) -> Bool {
         let email = bytes.contains(64)
+        let special = inlineTrigger
 
         var lastLink = -1
         var i = bytes.startIndex
@@ -104,6 +117,7 @@ private struct InlineScanner {
             let c = bytes[i]
             let start = i
             i += 1
+            if !email && !special[Int(c)] { continue }
             if c == 60 || (email && c < 128)
                 || (i < end && ((c == 104 || c == 102) && bytes[i] == 116 || c == 119 && bytes[i] == 119))
             {
@@ -137,7 +151,8 @@ private struct InlineScanner {
             case 96:
                 while i < end && bytes[i] == c { i += 1 }
                 let width = i - start
-                if let stop = closer(i, width) {
+                // MD4C caps opener lengths to bound failed closing searches.
+                if width <= 32, let stop = closer(i, width) {
                     var code = bytes[i..<stop]
                     if code.first == 32 || code.first == 10, code.last == 32 || code.last == 10,
                         code.contains(where: { $0 != 32 && $0 != 10 })
@@ -145,7 +160,7 @@ private struct InlineScanner {
                         code = code.dropFirst().dropLast()
                     }
                     i = stop + width
-                    marks.append(Mark(start: start, end: i, action: .code(code)))
+                    marks.append(Mark(start: start, end: i, action: .code(code.startIndex..<code.endIndex)))
                 }
             case 42, 95, 126:
                 while i < end && bytes[i] == c { i += 1 }
@@ -183,9 +198,13 @@ private struct InlineScanner {
 
     // Opener stacks by character, original width modulo three, and whether
     // a run can also close. A match discards all intervening openers.
-    mutating func resolve() {
+    mutating func resolve(_ heads: inout [Int]) {
         guard hasDelimiters else { return }
-        var heads = [Int](repeating: -1, count: 14)
+        if heads.isEmpty {
+            heads = Array(repeating: -1, count: 14)
+        } else {
+            for i in heads.indices { heads[i] = -1 }
+        }
         var boundaries: [Int] = []
         for n in marks.indices {
             switch marks[n].action {
@@ -278,7 +297,7 @@ extension Output {
             append(input)
             return
         }
-        scanner.resolve()
+        scanner.resolve(&workspace.heads)
         var cursor = input.startIndex
         var stack: [Int] = []
         var links: [Bool] = []
@@ -294,7 +313,8 @@ extension Output {
             switch mark.action {
             case .literal: break
             case .replace(let s): append(s)
-            case .code(let code):
+            case .code(let range):
+                let code = input[range]
                 beginInline(.code, &stack)
                 var start = code.startIndex
                 for i in code.indices where code[i] == 10 {

@@ -33,3 +33,16 @@ THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
+
+### Reference verification
+
+The vendored C implementation was compared to upstream MD4C at the revision
+linked above. The two bounded offset casts and one trimmed header comment are
+the only source differences. The MIT notice matches byte for byte. The upstream
+SHA-256 values used for that check follow.
+
+| Upstream file | SHA-256 |
+| --- | --- |
+| src/md4c.c | `5b45d3d1d036c71d37cf149b0a1311a9e4d29366ad5555c0b5187b9d2b19aa86` |
+| src/md4c.h | `d0c14762f1eac3cd9d1c08c3a287b61d93ee2382e5a22ee48f5a6f3ad2c2349d` |
+| LICENSE.md | `e547c9a66c120b19f9838a1f7c2f51137f5c71ba27b70c3611b673f2cdb4e02e` |

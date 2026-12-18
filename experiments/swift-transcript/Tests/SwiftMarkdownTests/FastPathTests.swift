@@ -28,3 +28,19 @@ import Testing
         "Title", "italic", "link", "b", "old",
     ])
 }
+
+@Test func boundedCodeDelimiters() {
+    for width in [1, 3, 32, 33, 4096] {
+        let ticks = String(repeating: "`", count: width)
+        let source = "Before " + ticks + "🌊" + ticks + " after"
+        let doc = MarkdownParser.parse(source)
+        if width <= 32 {
+            #expect(doc.text == "Before 🌊 after")
+            #expect(doc.inlines.map(\.kind) == [.code])
+            #expect(doc.inlines.first?.range == NSRange(location: 7, length: 2))
+        } else {
+            #expect(doc.text == source)
+            #expect(doc.inlines.isEmpty)
+        }
+    }
+}
