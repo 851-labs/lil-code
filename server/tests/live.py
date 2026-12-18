@@ -18,13 +18,20 @@ def server(binary, agent, executable, path, password, *, peer_bind=None):
     # The CLI must be able to find the current OS user's native login. The
     # worker owns its own private home. Never pass provider tokens in the env.
     environment = {name: os.environ[name] for name in ("HOME", "TMPDIR", "PATH", "USER", "LANG") if name in os.environ}
-    args = [
-        binary, "serve", "--profile", path / "profile", "--passphrase-stdin", "--print-token",
-        "--provider-network", "--" + agent, executable,
-    ]
+    flags = ["--provider-network", "--" + agent, executable]
     if peer_bind is not None:
-        args.extend(['--peer-bind', peer_bind + ':0'])
-    process = subprocess.Popen(args, env=environment, cwd=path, stdin=subprocess.PIPE,
+        flags.extend(['--peer-bind', peer_bind + ':0'])
+    with service(binary, path, password, flags, environment) as (call, event, _):
+        yield call, event
+
+
+@contextmanager
+def service(binary, path, password, flags=(), environment=None):
+    """Keep the owner token inside the loopback client, including for MCP checks."""
+    args = [
+        binary, "serve", "--profile", path / "profile", "--passphrase-stdin", "--print-token", *flags,
+    ]
+    process = subprocess.Popen(args, env=environment or {}, cwd=path, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
         process.stdin.write(password + b"\n")
@@ -63,7 +70,7 @@ def server(binary, agent, executable, path, password, *, peer_bind=None):
 
             if stream.status != 200 or read_event() != b"ready":
                 raise RuntimeError("event stream did not become ready")
-            yield call, read_event
+            yield call, read_event, start["url"]
         finally:
             connection.close()
     finally:

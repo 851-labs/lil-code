@@ -202,12 +202,13 @@ def scenario(owner, forwarder, replica, folder):
     print("Removed replica no longer received updates")
 
 
-def arguments(description, allow_local=False, *, provider=False):
+def arguments(description, allow_local=False, *, provider=False, stdio_only=False):
     """Consistent peer selection for all headless device tests."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
-    parser.add_argument("--local", default="127.0.0.1")
-    parser.add_argument("--peer", default="127.0.0.1")
+    if not stdio_only:
+        parser.add_argument("--local", default="127.0.0.1")
+        parser.add_argument("--peer", default="127.0.0.1")
     parser.add_argument("--peer-dir", type=Path, help="Absolute server directory on the peer")
     parser.add_argument("--peer-binary", type=Path, default=Path("target/debug/lil-code"))
     transport = parser.add_mutually_exclusive_group()
@@ -220,6 +221,10 @@ def arguments(description, allow_local=False, *, provider=False):
         parser.add_argument("--model")
     parser.add_argument("host", nargs="?", help="SSH host or Lima instance")
     args = parser.parse_args()
+    if stdio_only:
+        if not args.host or args.host.startswith("-") or not args.peer_dir or not args.peer_dir.is_absolute():
+            parser.error("Supply a test host and its absolute --peer-dir")
+        return args
     if not args.host:
         if not allow_local or args.lima or args.ssh_config or args.peer_dir:
             parser.error("Supply the remote host and its absolute --peer-dir")
@@ -248,6 +253,10 @@ def commands(args, script, local_extra=(), remote_extra=()):
                        str(args.binary.resolve(strict=True)), args.peer, *remote_extra]
     command = ["python3", "-I", "-B", str(args.peer_dir / "tests" / Path(script).name), "worker",
                str(args.peer_dir / args.peer_binary), args.peer, *remote_extra]
+    return local, host_command(args, command)
+
+
+def host_command(args, command):
     if args.lima:
         remote = ["limactl", "--tty=false", "shell", "--workdir=/tmp", args.host, "--", *command]
     else:
@@ -255,7 +264,7 @@ def commands(args, script, local_extra=(), remote_extra=()):
         if args.ssh_config:
             remote.extend(["-F", args.ssh_config])
         remote.extend(["--", args.host, shlex.join(command)])
-    return local, remote
+    return remote
 
 
 def main():
