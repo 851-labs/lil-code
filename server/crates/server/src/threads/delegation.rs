@@ -250,8 +250,10 @@ impl App {
                 }
             };
             tokio::select! {
-                _=self.shutdown.cancelled()=>return Err(Error::conflict("stopping","Server is stopping")),
-                _=timeout_at(deadline,next)=>{},
+                _ = self.shutdown.cancelled() => {
+                    return Err(Error::conflict("stopping", "Server is stopping"));
+                }
+                _ = timeout_at(deadline, next) => {}
             }
         }
     }

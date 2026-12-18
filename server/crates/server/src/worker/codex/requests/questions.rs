@@ -86,22 +86,22 @@ pub(super) fn question(io: &mut Peer, request: &Value, params: &Value) -> Option
     if !io.metadata.allows(io.provider.redaction_key(), visible) {
         return None;
     }
-    let future = io.output.sink.clone().ask(
-        fields,
-        input.auto_resolution_ms,
-        zeroize::Zeroizing::new(io.provider.redaction_key().to_owned()),
-    );
+    let provider = io.provider.clone();
+    let sink = io.output.sink.clone();
     Some(Pending {
         id: request.clone(),
         item: input.item_id,
         reply: Reply::Question(Box::pin(async move {
             let mut replies = serde_json::Map::new();
-            if let Some(answers) = future.await? {
+            let answer = sink
+                .ask(fields, input.auto_resolution_ms, provider.redaction_key())
+                .await?;
+            if let Some(answers) = answer {
                 for (name, answer) in names.into_iter().zip(answers) {
-                    replies.insert(name, json!({"answers":[answer.value]}));
+                    replies.insert(name, json!({ "answers": [answer.value] }));
                 }
             }
-            Ok(json!({"answers":replies}))
+            Ok(json!({ "answers": replies }))
         })),
     })
 }

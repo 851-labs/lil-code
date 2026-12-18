@@ -66,10 +66,7 @@ async fn question(output: &mut Transcript) -> Result<()> {
     let mut tools = Tools::default();
     tools.start(sink, "demo", ToolKind::Read)?;
     tools.update(sink, "demo", ToolProgress::Working)?;
-    let answer = sink
-        .clone()
-        .ask(vec![summary_format()], None, Default::default())
-        .await?;
+    let answer = sink.clone().ask(vec![summary_format()], None, "").await?;
     tools.end(sink, "demo", ToolOutcome::Completed)?;
     sink.activity(plan(PlanStatus::Completed))?;
 

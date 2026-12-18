@@ -92,7 +92,7 @@ impl Sink {
         self,
         fields: Vec<QuestionField>,
         wait_ms: Option<u64>,
-        key: Zeroizing<String>,
+        key: &str,
     ) -> anyhow::Result<Option<Vec<QuestionAnswer>>> {
         let wait_ms = wait_ms.unwrap_or(MAX_WAIT_MS).min(MAX_WAIT_MS);
         if wait_ms == 0
@@ -126,7 +126,7 @@ impl Sink {
             id,
             expires_at,
         };
-        let reply = pending.wait(events, fields, &key);
+        let reply = pending.wait(events, fields, key);
         timeout(Duration::from_millis(wait_ms), reply)
             .await
             .unwrap_or(Ok(None))

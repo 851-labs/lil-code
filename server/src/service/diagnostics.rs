@@ -40,7 +40,8 @@ async fn sandbox(path: &Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    matches!(timeout(Duration::from_secs(5),probe.status()).await,Ok(Ok(status)) if status.success())
+    let outcome = timeout(Duration::from_secs(5), probe.status()).await;
+    matches!(outcome, Ok(Ok(status)) if status.success())
 }
 
 impl Service {
