@@ -9,6 +9,8 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+mod service;
+
 #[derive(Parser)]
 #[command(version, about = "Local Lil Code server and public API client")]
 struct Cli {
@@ -17,6 +19,11 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Manage the per-user Linux systemd service
+    Service {
+        #[command(subcommand)]
+        command: service::Action,
+    },
     /// Unlock and serve a private local profile
     Serve {
         #[arg(long)]
@@ -105,6 +112,7 @@ async fn main() -> Result<()> {
         libc::umask(0o077);
     }
     match Cli::parse().command {
+        Command::Service { command } => service::execute(command).await?,
         Command::Serve {
             profile,
             port,
@@ -181,13 +189,17 @@ impl Client {
     fn connect() -> Result<Self> {
         let url = std::env::var("LIL_CODE_URL")
             .context("Set LIL_CODE_URL to the running server's URL")?;
+        let token = Zeroizing::new(std::env::var("LIL_CODE_TOKEN").context("Set LIL_CODE_TOKEN")?);
+        Self::local(&url, token)
+    }
+
+    fn local(url: &str, token: Zeroizing<String>) -> Result<Self> {
         let address: std::net::SocketAddr = url
             .trim_end_matches('/')
             .strip_prefix("http://")
             .context("Expected a local HTTP URL")?
             .parse()?;
         ensure!(address.ip().is_loopback(), "Use a loopback address");
-        let token = Zeroizing::new(std::env::var("LIL_CODE_TOKEN").context("Set LIL_CODE_TOKEN")?);
         let http = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())

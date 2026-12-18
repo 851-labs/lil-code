@@ -2,6 +2,8 @@
 
 The Rust server owns one private local profile. The CLI, native apps and third-party programs speak the same [HTTP and SSE protocol](PROTOCOL.md). A Mac app, cloud account and model subscription are unnecessary for the demo.
 
+For unattended startup see the [Linux user service guide](LINUX.md). The service and foreground server expose the same API.
+
 ## Run locally
 
 Use a recent stable Rust toolchain, a C compiler, OpenSSL development libraries and Git. Build from this directory.

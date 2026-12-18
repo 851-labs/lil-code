@@ -1,0 +1,184 @@
+//! The only network endpoint is the ordinary authenticated loopback API.
+//! Graceful idle stop uses a private Unix socket, invisible to API clients.
+use super::{
+    Config, Service,
+    files::{Paths, check_dir, publish, read_private, uid},
+};
+use crate::Client;
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::{env, fs, time::Duration};
+use subtle::ConstantTimeEq;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, UnixListener, UnixStream},
+    signal::unix::{SignalKind, signal},
+    time::{sleep, timeout},
+};
+use zeroize::Zeroizing;
+
+const START: &str = "Lil Code is starting";
+const READY: &str = "Lil Code is listening on loopback";
+const EXIT: &str = "Lil Code stopped";
+const BUSY: &str = "Lil Code refused to stop during active work";
+const ERROR: &str =
+    "Lil Code startup failed. Check profile access, encrypted credential and peer address";
+pub const MESSAGES: &[&str] = &[START, READY, EXIT, BUSY, ERROR];
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ready {
+    pub pid: u32,
+    pub version: String,
+    url: String,
+    token: String,
+}
+
+impl Ready {
+    pub fn client(self) -> Result<Client> {
+        Client::local(&self.url, Zeroizing::new(self.token))
+    }
+}
+
+impl Paths {
+    pub fn ready(&self, pid: Option<u32>) -> Result<Ready> {
+        check_dir(&self.runtime, true)?;
+        let bytes = Zeroizing::new(read_private(&self.runtime.join("ready.json"), 4096)?);
+        let ready: Ready = serde_json::from_slice(&bytes)?;
+        ensure!(
+            pid.is_none_or(|id| id != 0 && id == ready.pid),
+            "Stale service readiness file"
+        );
+        ensure!(
+            ready.version.len() <= 64
+                && ready
+                    .version
+                    .bytes()
+                    .all(|v| v.is_ascii_alphanumeric() || b".-+".contains(&v)),
+            "Invalid service version"
+        );
+        Ok(ready)
+    }
+
+    pub async fn healthy(&self, pid: Option<u32>) -> Result<Ready> {
+        let ready = self.ready(pid)?;
+        let client = Client::local(&ready.url, Zeroizing::new(ready.token.clone()))?;
+        let hello = timeout(
+            Duration::from_secs(3),
+            client.call("server.hello", &serde_json::json!({})),
+        )
+        .await??;
+        ensure!(hello["version"] == 1, "Incompatible server API");
+        Ok(ready)
+    }
+
+    pub async fn probe(&self) -> Result<()> {
+        let pid = env::var("MAINPID").ok().and_then(|s| s.parse().ok());
+        timeout(Duration::from_secs(25), async {
+            while self.healthy(pid).await.is_err() {
+                sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .context("Service readiness check failed")
+    }
+
+    pub async fn request_stop(&self, pid: u32) -> Result<()> {
+        let ready = self.ready(Some(pid))?;
+        let response = timeout(Duration::from_secs(5), async {
+            let mut peer = UnixStream::connect(self.runtime.join("stop.sock")).await?;
+            ensure!(peer.peer_cred()?.uid() == uid(), "Foreign service owner");
+            peer.write_all(ready.token.as_bytes()).await?;
+            Ok::<_, anyhow::Error>(peer.read_u8().await?)
+        })
+        .await
+        .context("Timed out contacting the local service")??;
+        ensure!(
+            response == 1,
+            "Active work or pairing. Wait for completion before changing this service"
+        );
+        Ok(())
+    }
+
+    pub async fn serve(&self, config: Config, password: Zeroizing<String>) -> Result<()> {
+        check_dir(&self.runtime, true)?;
+        let (router, token, control) = lil_code::open(
+            &config.profile,
+            &password,
+            lil_code::Providers {
+                claude: None,
+                gh: config.gh,
+                codex: config.codex,
+                opencode: config.opencode,
+                network: config.provider_network,
+            },
+            config.peer_bind,
+            false,
+        )
+        .await?;
+        drop(password);
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let mut terminate = signal(SignalKind::terminate())?;
+        let socket = self.runtime.join("stop.sock");
+        let stop = UnixListener::bind(&socket)?;
+        let path = self.runtime.join("ready.json");
+        let ready = Ready {
+            pid: std::process::id(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            url: format!("http://{}", listener.local_addr()?),
+            token,
+        };
+        let data = Zeroizing::new(serde_json::to_vec(&ready)?);
+        publish(&path, data.as_slice(), 0o600)?;
+        drop(data);
+        eprintln!("{READY}");
+        let shutdown = async move {
+            loop {
+                tokio::select! {
+                    _ = terminate.recv() => break,
+                    _ = tokio::signal::ctrl_c() => break,
+                    result = stop.accept() => {
+                        let Ok((mut peer, _)) = result else {break};
+                        if !peer.peer_cred().is_ok_and(|cred|cred.uid()==uid()) { continue }
+                        let mut presented = Zeroizing::new(vec![0u8;ready.token.len()]);
+                        if !matches!(timeout(Duration::from_secs(2), peer.read_exact(&mut presented)).await, Ok(Ok(_)))
+                            || !bool::from(presented.ct_eq(ready.token.as_bytes())) { continue }
+                        let idle = control.stop_if_idle().unwrap_or(false);
+                        let _ = peer.write_u8(idle as u8).await;
+                        if idle { break }
+                        eprintln!("{BUSY}");
+                    }
+                }
+            }
+            control.shutdown().await;
+        };
+        let result = axum::serve(listener, router)
+            .with_graceful_shutdown(shutdown)
+            .await;
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(socket);
+        Ok(result?)
+    }
+}
+
+impl Service {
+    pub async fn run(&self) -> Result<()> {
+        eprintln!("{START}");
+        let result = async {
+            check_dir(&self.paths.root, true)?;
+            let config = serde_json::from_slice(&read_private(
+                &self.paths.root.join("service.json"),
+                65536,
+            )?)?;
+            let password = self.decrypt().await?;
+            self.paths.serve(config, password).await
+        }
+        .await;
+        if result.is_err() {
+            eprintln!("{ERROR}");
+            anyhow::bail!("Service failed")
+        }
+        eprintln!("{EXIT}");
+        Ok(())
+    }
+}

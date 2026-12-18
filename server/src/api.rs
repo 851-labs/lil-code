@@ -210,6 +210,12 @@ impl App {
         if self.shutdown.is_cancelled() {
             return Err(Error::conflict("stopping", "Server is stopping"));
         }
+        // Keep service maintenance from stopping between short database
+        // transactions in one accepted request, including remote I/O.
+        let _dispatch = self
+            .dispatches
+            .try_read()
+            .map_err(|_| crate::threads::busy())?;
         let method = method_by_name(name)?;
         if !grant.allows(&method.info.grant) {
             return Err(Error::forbidden());

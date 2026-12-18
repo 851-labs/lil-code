@@ -113,6 +113,12 @@ impl Registry {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(crate) fn running(&self) -> bool {
+        self.sessions()
+            .values()
+            .any(|s| s.shared.history().info.running)
+    }
+
     pub(crate) fn shutdown(&self) {
         let sessions = std::mem::take(&mut *self.sessions());
         for session in sessions.values() {

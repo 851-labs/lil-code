@@ -1,0 +1,118 @@
+"""Opt-in real systemd check for a disposable Linux VM and fresh user only."""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--disposable-vm", action="store_true", required=True)
+    parser.add_argument("binary", type=Path)
+    args = parser.parse_args()
+    if not __debug__ or not sys.platform.startswith("linux") or os.geteuid() == 0:
+        parser.error("Use an ordinary Linux account and Python 3.11+ without -O")
+    home = Path.home()
+    binary = args.binary.resolve(strict=True)
+    root = home / ".local/lib/lil-code"
+    unit = home / ".config/systemd/user/lil-code.service"
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"]) / "lil-code"
+    if any(os.path.lexists(path) for path in (root, unit, runtime)):
+        parser.error("Use a fresh disposable account with no Lil Code service files")
+
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home),
+           "XDG_RUNTIME_DIR": str(runtime.parent), "LANG": "C"}
+    password = secrets.token_urlsafe(32).encode()
+    tokens = [password]
+
+    def cli(*command, stdin=None, fail=False):
+        result = subprocess.run([binary, "service", *command], env=env, input=stdin,
+                                capture_output=True, timeout=150, check=False)
+        assert all(token not in result.stdout + result.stderr for token in tokens)
+        if (result.returncode != 0) != fail:
+            raise RuntimeError(f"Unexpected result for service {command[0]} ({result.returncode})")
+        return result.stdout + result.stderr
+
+    def healthy():
+        ready = runtime / "ready.json"
+        assert stat.S_IMODE(ready.stat().st_mode) == 0o600
+        assert stat.S_IMODE(runtime.stat().st_mode) == 0o700
+        data = json.loads(ready.read_text())
+        token = data["token"].encode()
+        assert token and token not in tokens
+        tokens.append(token)
+        address = urlsplit(data["url"])
+        assert address.hostname == "127.0.0.1"
+        connection = http.client.HTTPConnection(address.hostname, address.port, timeout=5)
+        connection.request("POST", "/v1/server.hello", body=b"{}")
+        assert connection.getresponse().status == 401
+        connection.close()
+        status = json.loads(cli("status"))
+        assert status["enabled"] and status["healthy"] and status["pid"] == data["pid"]
+        assert status["apiVersion"] == 1 and status["version"]
+        return json.loads(cli("api", "call", "server.hello"))["deviceId"]
+
+    with tempfile.TemporaryDirectory(dir=home) as folder:
+        scratch = Path(folder)
+        profile = scratch / "private profile"
+        cli("install", "--profile", profile, "--passphrase-stdin", stdin=password + b"\n")
+        try:
+            identity = healthy()
+            for document in (unit, root / "profile.cred", root / "service.json"):
+                assert password not in document.read_bytes()
+            cli("logs")
+            cli("install", "--profile", profile, "--passphrase-stdin",
+                stdin=password + b"\n", fail=True)
+
+            def api(method, **params):
+                return json.loads(cli("api", "call", method, json.dumps(params)))
+
+            checkout = scratch / "checkout"
+            checkout.mkdir()
+            project = api("project.register", requestId="register", path=str(checkout),
+                          trusted=True)["projectId"]
+            terminal = api("terminal.open", projectId=project, requestId="open")
+            try:
+                cli("restart", fail=True)
+                assert json.loads(cli("status"))["healthy"]
+            finally:
+                api("terminal.close", terminalId=terminal["terminalId"], requestId="close")
+            receipt = api("thread.start", projectId=project, requestId="start",
+                          agent="fake", prompt="wait")
+            try:
+                cli("stop", fail=True)
+                assert json.loads(cli("status"))["healthy"]
+            finally:
+                api("turn.cancel", requestId="stop", **receipt)
+            for _ in range(50):
+                history = api("thread.read", threadId=receipt["threadId"])
+                if history["thread"]["status"] == "cancelled":
+                    break
+                time.sleep(0.1)
+            assert history["thread"]["status"] == "cancelled"
+            cli("restart")
+            assert api("thread.read", threadId=receipt["threadId"]) == history
+            assert healthy() == identity
+            cli("stop")
+            assert not (runtime / "ready.json").exists()
+            cli("start")
+            assert healthy() == identity
+        finally:
+            cli("uninstall")
+        assert (profile / "state.sqlite").is_file()
+        assert not unit.exists()
+        assert not any(root.iterdir())
+        root.rmdir()
+    print("Linux user-service checks passed")
+
+
+if __name__ == "__main__":
+    main()

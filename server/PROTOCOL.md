@@ -4,6 +4,8 @@ The [Rust server](README.md) owns the profile, Git operations and worker process
 
 ## Connect
 
+Linux clients using the [installed user service](LINUX.md) can run `lil-code service api list` and `lil-code service api call server.hello` without exporting an owner token.
+
 Run `lil-code serve --profile PATH` in a private terminal. Use a new directory outside projects, or a directory owned by the current user with mode 0700. The server prompts for a passphrase of at least 12 UTF-8 bytes. Use the same passphrase on restart. SQLCipher encrypts the profile database. One process can unlock a profile at a time.
 
 A launcher can use `serve --profile PATH --port 0 --passphrase-stdin --print-token`. Write one line to private stdin and read one JSON line containing `url` and `token` from private stdout. The address uses `127.0.0.1` and an available TCP port. Keep both pipes and all credentials out of logs. The owner token rotates on restart.

@@ -865,6 +865,7 @@ mod tests {
             net: None,
             shutdown: Default::default(),
             pairing: Mutex::default(),
+            dispatches: Default::default(),
             terminals: Default::default(),
             providers: Providers::default(),
             running: Mutex::default(),

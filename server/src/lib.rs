@@ -12,6 +12,7 @@ mod http;
 mod imports;
 mod inspect;
 mod interaction;
+mod maintenance;
 mod protection;
 mod terminal;
 mod threads;
@@ -46,6 +47,7 @@ struct App {
     net: Option<transport::Transport>,
     shutdown: CancellationToken,
     pairing: Mutex<()>,
+    dispatches: std::sync::RwLock<()>,
     terminals: terminal::Registry,
     providers: Providers,
     running: Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
@@ -114,6 +116,7 @@ pub async fn open(
         net,
         shutdown: CancellationToken::new(),
         pairing: Mutex::default(),
+        dispatches: Default::default(),
         terminals: terminal::Registry::default(),
         running: Mutex::default(),
         db: Mutex::new(db),

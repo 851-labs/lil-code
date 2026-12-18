@@ -1,0 +1,212 @@
+//! No host service manager, user profile, shell environment or provider is used.
+use super::*;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use systemd::Tools;
+use tempfile::{TempDir, tempdir};
+
+const SAMPLE: &str = "service-test-only-no-credential";
+
+fn helper(root: &Path, name: &str, body: &str) -> PathBuf {
+    let path = root.join(name);
+    fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    path
+}
+
+fn setup() -> (TempDir, Service) {
+    let tmp = tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = home.join("runtime");
+    fs::create_dir(&run).unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).unwrap();
+    let paths = Paths::new(home.clone(), run).unwrap();
+    fs::create_dir(&paths.runtime).unwrap();
+    fs::set_permissions(&paths.runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(home.join("pid"), std::process::id().to_string()).unwrap();
+    let tools = Tools {
+        manager: helper(
+            &home,
+            "manager",
+            r#"
+            test "$1" = --user
+            test "$2" = --no-pager
+            echo "$3" >>"$HOME/actions"
+            case "$3" in
+              show)
+                if ! test -f "$HOME/.config/systemd/user/lil-code.service"; then
+                    echo LoadState=not-found; echo ActiveState=inactive; exit 4
+                fi
+                echo LoadState=loaded
+                echo UnitFileState=enabled
+                if test -f "$XDG_RUNTIME_DIR/lil-code/ready.json"; then
+                    echo ActiveState=active; echo "MainPID=$(cat "$HOME/pid")"
+                else
+                    echo ActiveState=inactive; echo MainPID=0
+                fi ;;
+              start) test ! -e "$HOME/fail" ;;
+              daemon-reload|enable|disable|stop|reset-failed) ;;
+              *) exit 4 ;;
+            esac"#,
+        ),
+        credentials: helper(
+            &home,
+            "credential",
+            r#"
+            test -z "${LIL_CODE_TOKEN:-}"
+            case "$*" in
+            "--user --name=lil-code.passphrase encrypt - -")
+                test "$(wc -c | tr -d ' ')" = 31
+                printf fixture-encrypted ;;
+            "--user --name=lil-code.passphrase decrypt - -")
+                test "$(cat)" = fixture-encrypted
+                printf '%s' 'synthetic-unlock-fixture' ;;
+            *) exit 1 ;;
+            esac"#,
+        ),
+        journal: helper(
+            &home,
+            "journal",
+            r#"
+            test "$1" = --user
+            echo "Lil Code is starting"
+            echo "unexpected private provider data"
+            echo "Lil Code is listening on loopback"
+        "#,
+        ),
+    };
+    (tmp, Service { paths, tools })
+}
+
+fn config(service: &Service) -> Config {
+    Config {
+        profile: service.paths.home.join("private profile"),
+        codex: None,
+        opencode: None,
+        gh: None,
+        provider_network: false,
+        peer_bind: None,
+    }
+}
+
+async fn running(service: &Service) -> tokio::task::JoinHandle<Result<()>> {
+    let paths = Paths::new(
+        service.paths.home.clone(),
+        service.paths.home.join("runtime"),
+    )
+    .unwrap();
+    let config = config(service);
+    let handle =
+        tokio::spawn(async move { paths.serve(config, Zeroizing::new(SAMPLE.into())).await });
+    timeout(Duration::from_secs(10), async {
+        while service
+            .paths
+            .healthy(Some(std::process::id()))
+            .await
+            .is_err()
+        {
+            assert!(
+                !handle.is_finished(),
+                "Local test listener stopped during startup"
+            );
+            sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .unwrap();
+    handle
+}
+
+#[tokio::test]
+async fn service_install_authenticated_status_and_uninstall_preserve_profile() {
+    let (_tmp, s) = setup();
+    let p = &s.paths;
+    let handle = running(&s).await;
+    s.install(config(&s), Zeroizing::new(SAMPLE.into()), &s.tools.manager)
+        .await
+        .unwrap();
+    assert_eq!(s.status().await.unwrap()["healthy"], true);
+    assert!(!s.status().await.unwrap().to_string().contains("token"));
+    assert!(p.healthy(Some(0)).await.is_err());
+    assert!(
+        s.client()
+            .await
+            .unwrap()
+            .call("server.hello", &json!({}))
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        s.logs(50).await.unwrap(),
+        ["Lil Code is starting", "Lil Code is listening on loopback"]
+    );
+    for path in [
+        p.unit.clone(),
+        p.root.join("service.json"),
+        p.root.join("profile.cred"),
+        p.runtime.join("ready.json"),
+    ] {
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
+        assert!(!fs::read_to_string(path).unwrap().contains(SAMPLE));
+    }
+    assert_eq!(
+        fs::read(p.root.join("profile.cred")).unwrap(),
+        b"fixture-encrypted"
+    );
+    assert_eq!(p.binary().metadata().unwrap().mode() & 0o777, 0o700);
+    assert!(s.decrypt().await.unwrap().as_str() == "synthetic-unlock-fixture");
+    assert!(!UNIT_TEXT.contains("--print-token"));
+    assert!(
+        s.install(config(&s), Zeroizing::new(SAMPLE.into()), &s.tools.manager)
+            .await
+            .is_err()
+    );
+    assert!(s.paths.healthy(Some(std::process::id())).await.is_ok());
+    s.uninstall().await.unwrap();
+    handle.await.unwrap().unwrap();
+    assert!(!p.unit.exists());
+    assert!(!p.binary().exists());
+    assert!(!p.root.join("profile.cred").exists());
+    assert!(!p.runtime.join("ready.json").exists());
+    assert!(config(&s).profile.join("state.sqlite").is_file());
+}
+
+#[tokio::test]
+async fn service_failed_install_only_cleans_its_own_files() {
+    let (_tmp, s) = setup();
+    fs::write(s.paths.home.join("fail"), "").unwrap();
+    assert!(
+        s.install(config(&s), Zeroizing::new(SAMPLE.into()), &s.tools.manager)
+            .await
+            .is_err()
+    );
+    assert!(!s.paths.unit.exists());
+    assert!(!s.paths.binary().exists());
+    assert!(!s.paths.root.join("profile.cred").exists());
+    assert!(
+        fs::read_to_string(s.paths.home.join("actions"))
+            .unwrap()
+            .contains("stop\ndisable")
+    );
+    fs::write(s.paths.binary(), "other executable").unwrap();
+    assert!(
+        s.install(config(&s), Zeroizing::new(SAMPLE.into()), &s.tools.manager)
+            .await
+            .is_err()
+    );
+    assert_eq!(fs::read(s.paths.binary()).unwrap(), b"other executable");
+}
+
+#[test]
+fn service_rejects_exposed_or_redirected_private_files() {
+    let (_tmp, s) = setup();
+    let ready = s.paths.runtime.join("ready.json");
+    fs::write(&ready, "{}").unwrap();
+    fs::set_permissions(&ready, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(files::read_private(&ready, 4096).is_err());
+    symlink(&ready, s.paths.runtime.join("redirected")).unwrap();
+    assert!(files::regular(&s.paths.runtime.join("redirected")).is_err());
+    symlink(s.paths.home.join("runtime"), s.paths.home.join(".local")).unwrap();
+    assert!(s.paths.prepare(true).is_err());
+    assert!(!s.paths.home.join("runtime/lib").exists());
+}
