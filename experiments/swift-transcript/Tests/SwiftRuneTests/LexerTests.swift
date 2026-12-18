@@ -1,0 +1,63 @@
+import Foundation
+import Testing
+@testable import SwiftRune
+
+@Test func namedUTF16Runs() throws {
+    let lexer = SwiftHighlighter()
+    let source = "let greeting = \"Hello 🌊\" // 世界"
+    #expect(try lexer.highlight(source, language: "  SWIFT file") == [
+        SwiftSpan(range: NSRange(location: 0, length: 4), name: "keyword.declaration"),
+        SwiftSpan(range: NSRange(location: 4, length: 9), name: "variable"),
+        SwiftSpan(range: NSRange(location: 13, length: 2), name: "operator"),
+        SwiftSpan(range: NSRange(location: 15, length: 11), name: "string"),
+        SwiftSpan(range: NSRange(location: 26, length: 5), name: "comment"),
+    ])
+    #expect(try lexer.highlightRaw(source, language: "swift") >= 5)
+}
+
+@Test func incompleteSnapshots() throws {
+    let lexer = SwiftHighlighter()
+    for language in ["swift", "ts", "js", "rs", "py"] {
+        let source = "x = \"🌊\\\"e\u{301}\"\r\n/* 𐐀 */\n// \u{0}😀"
+        for end in source.unicodeScalars.indices {
+            let prefix = String(source[..<end])
+            let result = try lexer.highlight(prefix, language: language)
+            #expect(result == (try SwiftHighlighter().highlight(prefix, language: language)))
+            var previous = 0
+            let text = prefix as NSString
+            for span in result {
+                #expect(span.range.location >= previous && span.range.length > 0)
+                #expect(span.range.upperBound <= text.length)
+                let capture = text.substring(with: span.range)
+                #expect(!capture.utf8.contains(10) && !capture.utf8.contains(13))
+                #expect(!capture.contains("\u{fffd}"))
+                previous = span.range.upperBound
+            }
+        }
+    }
+}
+
+@Test func coverageAndLimits() throws {
+    let lexer = SwiftHighlighter()
+    #expect(Set(aliases.values).subtracting([0]).count == 186)
+    for language in ["", "plain", "auto", "adoc", "imba", "marko", "rst", "unknown"] {
+        #expect(try lexer.highlight("fn main() {}", language: language).isEmpty)
+    }
+    let oversized = String(repeating: "🦀", count: (1 << 18) + 1)
+    #expect(throws: SwiftRuneError.sourceTooLarge) {
+        try lexer.highlight(oversized, language: "rust")
+    }
+}
+
+@Test func exhaustedLexerRecovers() throws {
+    let lexer = SwiftHighlighter()
+    let source = String(repeating: "let x = 1;\n", count: 64)
+    lexer.testFuelLimit = 200
+    #expect(throws: SwiftRuneError.exhausted) {
+        try lexer.highlight(source, language: "rust")
+    }
+    lexer.testFuelLimit = nil
+    let fresh = try SwiftHighlighter().highlight(source, language: "rust")
+    #expect(!fresh.isEmpty)
+    #expect(try lexer.highlight(source, language: "rust") == fresh)
+}

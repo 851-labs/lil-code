@@ -25,3 +25,16 @@ For machines shared with the Playground measurement, export
 with `Scripts/isolated.py`. It defers on a marker younger than five minutes,
 checks every 50 ms while running and discards buffered stdout on detected
 overlap (exit 75). Redirect to a new scratch file. Keep output only on success.
+
+## Build the Swift candidates
+
+Generate the Swift lexers before the first build. See [Rune.md](Rune.md) to
+skip the Rust reference build when only the Swift targets are needed.
+
+```sh
+python3 -B Generation/generate.py "$scratch/reference/RuneHighlights"
+swift test -c release --scratch-path "$scratch/test"
+```
+
+[SwiftMarkdown](Markdown.md) and [SwiftRune](Rune.md) have no external engine
+dependencies. Only the comparison tools load the native references.

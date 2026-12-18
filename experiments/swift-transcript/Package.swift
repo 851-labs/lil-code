@@ -6,9 +6,12 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "SwiftMarkdown", targets: ["SwiftMarkdown"]),
+        .library(name: "SwiftRune", targets: ["SwiftRune"]),
     ],
     targets: [
         .target(name: "SwiftMarkdown"),
         .testTarget(name: "SwiftMarkdownTests", dependencies: ["SwiftMarkdown"]),
+        .target(name: "SwiftRune"),
+        .testTarget(name: "SwiftRuneTests", dependencies: ["SwiftRune"]),
     ]
 )
