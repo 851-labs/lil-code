@@ -19,6 +19,10 @@ struct DrawableRecord: Codable, Sendable {
     let liveLineHeight: Double?
     let visibleContent: [String]
     let occluded: Bool
+    var scheduled: Double?
+    var sampled: Double?
+    var surfaceWidthPixels: Int?
+    var surfaceHeightPixels: Int?
     var mainEnd: Double?
     var committed: Double?
     var presented: Double?

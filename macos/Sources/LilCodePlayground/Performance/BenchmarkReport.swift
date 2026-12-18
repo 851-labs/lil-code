@@ -121,6 +121,9 @@ struct PresentationWindow {
 
 struct Latency: Codable, Sendable {
     var displayCallbackWorkMS = Timing([])
+    var callbackToSampleMS = Timing([])
+    var sampleToCommitMS = Timing([])
+    var commitToScreenMS = Timing([])
     var frameAdoptionMS = Timing([])
     var mainRunLoopBusyMS = Timing([])
     var gpuMS = Timing([])
@@ -147,7 +150,7 @@ struct Latency: Codable, Sendable {
 }
 
 struct BenchmarkReport: Encodable {
-    let version = 1
+    let version = 2
     let method =
         "Seconds use the Core Animation host clock. Drawable presentedTime is the real full transcript. An editor insertion is an AppKit edit call. Its next transcript presentation is a proxy for timing only, not proof that the separate editor layer was presented."
     let options: BenchmarkOptions
@@ -164,6 +167,7 @@ struct BenchmarkReport: Encodable {
     let isolated: Bool
     let mainWork: [MainWork]
     let adoption: [MainWork]
+    var resizes: [ViewportResize]
     let memory: [MemoryReading]
     let drawables: [DrawableRecord]
     let peakInflight: Int
@@ -183,10 +187,23 @@ struct BenchmarkReport: Encodable {
         let callbacks = timeline.callbacks
         let presented = timeline.presented
         latency.displayCallbackWorkMS = Timing(
-            callbacks.compactMap { sample in sample.mainEnd.map { ($0 - sample.callback) * 1000 } })
+            callbacks.compactMap { sample in
+                guard let scheduled = sample.scheduled, let sampled = sample.sampled, let end = sample.mainEnd
+                else { return nil }
+                return ((scheduled - sample.callback) + (end - sampled)) * 1000
+            })
+        latency.callbackToSampleMS = Timing(
+            callbacks.compactMap { sample in sample.sampled.map { ($0 - sample.callback) * 1000 } })
+        latency.sampleToCommitMS = Timing(
+            callbacks.compactMap { sample in
+                guard let sampled = sample.sampled, let committed = sample.committed else { return nil }
+                return (committed - sampled) * 1000
+            })
+        latency.commitToScreenMS = Timing(shownPresentationDelays(timeline.presented, window: window))
         latency.frameAdoptionMS = Timing(adoption.filter { window.contains($0.start) }.map(\.ms))
         latency.mainRunLoopBusyMS = Timing(mainWork.filter { window.contains($0.start) }.map(\.ms))
         latency.gpuMS = Timing(callbacks.compactMap(\.gpuMS))
+        for i in resizes.indices { resizes[i].measure(mainWork: mainWork, edits: edits, frames: presented) }
         analyzeEditing(presented)
         analyzeStreaming(presented)
         validate()
@@ -204,6 +221,15 @@ struct BenchmarkReport: Encodable {
             && cadence.skippedSubmissions == 0 && cadence.duplicates == 0 && cadence.screenBudgetMisses == 0
     }
 
+    private func shownPresentationDelays(_ presented: [DrawableRecord], window: Range<Double>) -> [Double] {
+        presented.compactMap { value in
+            guard let time = value.presented, window.contains(time), let committed = value.committed else {
+                return nil
+            }
+            return (time - committed) * 1000
+        }
+    }
+
     private mutating func analyzeEditing(_ presented: [DrawableRecord]) {
         let measured = edits.filter { $0.due > start && $0.due <= end }
         latency.completedEdits = measured.count
@@ -212,7 +238,9 @@ struct BenchmarkReport: Encodable {
         var proxy = [Double]()
         var cursor = 0
         for edit in measured {
-            while cursor < presented.count && presented[cursor].callback < edit.edited { cursor += 1 }
+            while cursor < presented.count
+                && (presented[cursor].sampled ?? presented[cursor].callback) < edit.edited
+            { cursor += 1 }
             if cursor < presented.count, let time = presented[cursor].presented {
                 proxy.append((time - edit.edited) * 1000)
             }
@@ -284,6 +312,7 @@ struct BenchmarkReport: Encodable {
         check(cadence.visibleRevisionChanges >= options.duration * 8, "insufficient new line pixels")
         check(!latency.undrawnRevisions.contains(options.ticks), "the last update did not reach the display")
         check(latency.completedEdits == options.duration * BenchmarkInput.rate, "measured input incomplete")
+        check(resizes.allSatisfy { $0.onscreen != nil }, "a viewport change did not reach the screen")
         check(latency.peakFootprintBytes > 0, "no memory samples")
     }
 }

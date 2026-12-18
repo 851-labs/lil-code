@@ -94,3 +94,45 @@ private func sample(_ id: Int, _ time: Double?, y: Double, live: Double? = 25, v
     motion.epoch = nil
     #expect(motion.position(frame: frame, manual: 42, target: 15) == 42)
 }
+
+@MainActor @Test func editorWrappingKeepsTheBackingWithoutChangingViewportScale() {
+    let initial = CGSize(width: 752, height: 536)
+    let backing = TranscriptPresenter.backingSize(viewport: initial, scale: 2, previous: .zero)
+    #expect(backing == CGSize(width: 1504, height: 1072))
+    for height in [526, 510, 494, 536] {
+        let viewport = CGSize(width: 752, height: CGFloat(height))
+        #expect(TranscriptPresenter.backingSize(viewport: viewport, scale: 2, previous: backing) == backing)
+    }
+    // The retained area stays bounded and follows real window or display changes.
+    #expect(
+        TranscriptPresenter.backingSize(viewport: CGSize(width: 752, height: 250), scale: 2, previous: backing)
+            .height == 500)
+    #expect(
+        TranscriptPresenter.backingSize(viewport: CGSize(width: 760, height: 516), scale: 2, previous: backing)
+            == CGSize(width: 1520, height: 1032))
+    #expect(TranscriptPresenter.backingSize(viewport: initial, scale: 1, previous: backing) == initial)
+    #expect(
+        TranscriptPresenter.backingSize(viewport: CGSize(width: 752, height: 700), scale: 2, previous: backing)
+            .height == 1400)
+}
+
+@Test func resizeMeasuresTheActualNewScreenHeight() {
+    var first = sample(0, 5.012, y: 10)
+    first.surfaceHeightPixels = 840
+    first.sampled = 5.01
+    var second = sample(1, 5.022, y: 20)
+    second.surfaceHeightPixels = 840
+    second.sampled = 5.015
+    var observation = ViewportResize(
+        start: 5.011, editorPlaced: 5.0114, canvasPlaced: 5.0117, configured: 5.012, before: 420, after: 400,
+        editorHeight: 120, editorUTF16: 45)
+    observation.measure(
+        mainWork: [MainWork(start: 5.01, finish: 5.013)],
+        edits: [
+            InputRecord(sequence: 43, due: 5.01, began: 5.01, edited: 5.011, actualUTF16: 45, matched: true)
+        ], frames: [first, second])
+    #expect(observation.edit == 43 && observation.onscreen == second.presented)
+    #expect(observation.surfaceHeightPixels == 840)
+    #expect(abs((observation.longestGapWithin50MS ?? 0) - 10) < 0.001)
+    #expect(abs((observation.mainBusyMS ?? 0) - 3) < 0.001)
+}

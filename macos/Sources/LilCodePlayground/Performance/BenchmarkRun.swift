@@ -44,6 +44,7 @@ import QuartzCore
         NSApp.setActivationPolicy(.accessory)
         // Allow the previous policy’s deferred window hides to finish before ordering.
         pump(until: CACurrentMediaTime() + 0.15) { false }
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         guard !NSApp.isActive else { throw BenchmarkError.unsafeInput }
         guard let screen = NSScreen.screens.max(by: { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
         else { throw BenchmarkError.missingDisplay }
@@ -74,7 +75,11 @@ import QuartzCore
         panel.orderFrontRegardless()
         view.canvas.attachDisplay()
         pump(until: CACurrentMediaTime() + 6) {
-            view.canvas.prepared?.imageLoaded == true && panel.occlusionState.contains(.visible)
+            // A deferred hide from launch can still reach the newly created
+            // panel. Restore only this panel, without making it key.
+            if !panel.isVisible && !NSApp.isHidden && !NSApp.isActive { panel.orderFrontRegardless() }
+            return view.canvas.prepared?.imageLoaded == true && view.canvas.prepared?.texture != nil
+                && panel.occlusionState.contains(.visible)
         }
         if let error = view.canvas.displayError { throw error }
         guard let presenter = view.canvas.presenter, let source = view.source, let pipeline = view.pipeline,
@@ -102,6 +107,8 @@ import QuartzCore
         observer.start()
         defer { observer.stop() }
         var adoption = [MainWork]()
+        var resizes = [ViewportResize]()
+        view.onResize = { resizes.append($0) }
         view.onFrameCost = { began, finish in adoption.append(MainWork(start: began, finish: finish)) }
         try input.start(at: origin, count: options.edits)
         view.startMeasurement(at: origin, ticks: options.ticks)
@@ -136,7 +143,7 @@ import QuartzCore
             pipeline: pipelineAudit, edits: input.records, expectedCharacters: input.expected.count,
             actualCharacters: actual.count,
             draftMatches: actual == input.expected && view.composer.draft() == input.expected,
-            isolated: isolated, mainWork: observer.intervals, adoption: adoption, memory: memory,
+            isolated: isolated, mainWork: observer.intervals, adoption: adoption, resizes: resizes, memory: memory,
             drawables: snapshot.records,
             peakInflight: snapshot.peak, imageLoaded: ready.imageLoaded, nativeSyntax: ready.nativeSyntax)
         report.evaluate()

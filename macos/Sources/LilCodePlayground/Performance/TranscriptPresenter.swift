@@ -92,7 +92,7 @@ private final class TranscriptGPU: @unchecked Sendable {
         let pixels = CGFloat(texture.height)
         var region = SIMD2<Float>(
             Float((request.top - strip.origin) * strip.scale / pixels),
-            Float(strip.viewport.height * strip.scale / pixels))
+            Float(drawable.texture.height) / Float(pixels))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(texture, index: 0)
         encoder.setFragmentBytes(&region, length: MemoryLayout.size(ofValue: region), index: 0)
@@ -108,6 +108,10 @@ private final class TranscriptGPU: @unchecked Sendable {
                     item.gpuMS = (command.gpuEndTime - command.gpuStartTime) * 1000
                     item.gpuError = command.status == .error
                 }
+            }
+            trace.edit(index) {
+                $0.surfaceWidthPixels = drawable.texture.width
+                $0.surfaceHeightPixels = drawable.texture.height
             }
             trace.committed(index, ink: request.staged.ink)
         }
@@ -134,6 +138,12 @@ private final class TranscriptGPU: @unchecked Sendable {
     private var manual: CGFloat = 0
     private var stopped = false
     private var dirty = true
+    private struct Pulse {
+        let entry: Double
+        let target: Double
+        var scheduled: Double
+    }
+    private var pending: Pulse?
     private var rate: Float = 0
     var trace: PresentationTrace?
     var automatic: Bool { motion.epoch != nil }
@@ -157,17 +167,31 @@ private final class TranscriptGPU: @unchecked Sendable {
         link.add(to: .main, forMode: .common)
     }
 
+    /// Keep the backing at the largest recent height across composer wraps.
+    /// The canvas still changes height on every wrap. Clip from the bottom
+    /// instead of stretching text or draining the drawable queue to resize it.
+    static func backingSize(viewport: CGSize, scale: CGFloat, previous: CGSize) -> CGSize {
+        let width = ceil(viewport.width * scale)
+        var height = ceil(viewport.height * scale)
+        if previous.width == width, previous.height >= height, previous.height - height <= 128 * scale {
+            height = previous.height
+        }
+        return CGSize(width: width, height: height)
+    }
+
     func resize() {
         guard let canvas, let screen = canvas.window?.screen, canvas.bounds.width > 0, canvas.bounds.height > 0
         else { return }
         let scale = screen.backingScaleFactor
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        surface.frame = canvas.bounds
-        surface.contentsScale = scale
-        surface.drawableSize = CGSize(
-            width: ceil(canvas.bounds.width * scale), height: ceil(canvas.bounds.height * scale))
-        CATransaction.commit()
+        let backing = Self.backingSize(viewport: canvas.bounds.size, scale: scale, previous: surface.drawableSize)
+        if surface.drawableSize != backing || surface.contentsScale != scale {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            surface.frame = CGRect(x: 0, y: 0, width: backing.width / scale, height: backing.height / scale)
+            surface.contentsScale = scale
+            surface.drawableSize = backing
+            CATransaction.commit()
+        }
         let newRate = Float(max(1, min(120, screen.maximumFramesPerSecond)))
         if rate != newRate {
             link.preferredFrameRateRange = CAFrameRateRange(minimum: newRate, maximum: newRate, preferred: newRate)
@@ -190,32 +214,56 @@ private final class TranscriptGPU: @unchecked Sendable {
 
     @objc private func tick(_ link: CADisplayLink) {
         let entry = CACurrentMediaTime()
-        guard let canvas, let window = canvas.window, let value = canvas.prepared, let staged = value.texture
-        else {
+        if let pending { sample(pending) }
+        guard dirty || automatic, canvas?.prepared?.texture != nil else {
             link.isPaused = true
             return
         }
-        if !dirty && !automatic {
-            link.isPaused = true
-            return
-        }
-        dirty = false
         let target = link.targetTimestamp
+        var pulse = Pulse(entry: entry, target: target, scheduled: entry)
+        // Sample once in this refresh, after the renderer has had time to
+        // deliver fresher text. Leave at least half a refresh for submission.
+        let delay = min(0.004, (target - entry) * 0.5)
+        if delay < 0.0005 {
+            sample(pulse)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let pending, pending.entry == entry else { return }
+            self.sample(pending)
+        }
+        pulse.scheduled = CACurrentMediaTime()
+        pending = pulse
+    }
+
+    private func sample(_ pulse: Pulse) {
+        let sampled = CACurrentMediaTime()
+        pending = nil
+        guard !stopped, let canvas, let window = canvas.window, let value = canvas.prepared,
+            let staged = value.texture
+        else { return }
+        dirty = false
+        let target = pulse.target
         let position = motion.position(frame: value.frame, manual: manual, target: target)
         canvas.didPresent(at: position)
         let index =
             trace?.begin(
-                value, top: position, callback: entry, target: target,
+                value, top: position, callback: pulse.entry, target: target,
                 visible: window.occlusionState.contains(.visible)) ?? 0
         dirty = !gpu.send(
             Submission(
                 surface: surface, frame: value.frame, staged: staged, top: position, index: index, trace: trace))
-        trace?.edit(index) { $0.mainEnd = CACurrentMediaTime() }
+        trace?.edit(index) {
+            $0.scheduled = pulse.scheduled
+            $0.sampled = sampled
+            $0.mainEnd = CACurrentMediaTime()
+        }
     }
 
     func stop() {
         guard !stopped else { return }
         stopped = true
+        pending = nil
         link.invalidate()
         surface.removeFromSuperlayer()
     }

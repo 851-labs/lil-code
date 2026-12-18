@@ -44,6 +44,7 @@ final class StressScene: Surface {
     private var lastStatus: Double = 0
     private let measured: Bool
     var onFrameCost: ((Double, Double) -> Void)?
+    var onResize: ((ViewportResize) -> Void)?
 
     init(agents: Int, measured: Bool = false, caching: Bool = true) {
         self.agents = agents
@@ -80,6 +81,8 @@ final class StressScene: Surface {
     override func layout() {
         super.layout()
         guard !retired, bounds.width >= 320, bounds.height >= 250 else { return }
+        let start = CACurrentMediaTime()
+        let oldHeight = canvas.bounds.height
         let w = bounds.width
         let h = bounds.height
         startButton.place(12, 10, 77, 28)
@@ -94,8 +97,17 @@ final class StressScene: Surface {
         let width = min(760, w - 28)
         let editorHeight = composer.sample.height(width: width, available: h - 120)
         composer.sample.view.place((w - width) / 2, h - 12 - editorHeight, width, editorHeight)
+        let editorPlaced = CACurrentMediaTime()
         canvas.place(0, 67, w, max(64, composer.sample.view.frame.minY - 76))
+        let canvasPlaced = CACurrentMediaTime()
         configure()
+        if oldHeight != canvas.bounds.height {
+            onResize?(
+                ViewportResize(
+                    start: start, editorPlaced: editorPlaced, canvasPlaced: canvasPlaced,
+                    configured: CACurrentMediaTime(), before: oldHeight, after: canvas.bounds.height,
+                    editorHeight: editorHeight, editorUTF16: composer.editor.string.utf16.count))
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -252,5 +264,6 @@ final class StressScene: Surface {
         disposeSession()
         composer.sample.stop()
         onFrameCost = nil
+        onResize = nil
     }
 }
