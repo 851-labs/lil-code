@@ -7,11 +7,13 @@ let package = Package(
     products: [
         .library(name: "SwiftMarkdown", targets: ["SwiftMarkdown"]),
         .library(name: "SwiftRune", targets: ["SwiftRune"]),
+        .library(name: "Corpus", targets: ["Corpus"]),
     ],
     targets: [
         .target(name: "SwiftMarkdown"),
         .testTarget(name: "SwiftMarkdownTests", dependencies: ["SwiftMarkdown"]),
         .target(name: "SwiftRune"),
         .testTarget(name: "SwiftRuneTests", dependencies: ["SwiftRune"]),
+        .target(name: "Corpus"),
     ]
 )

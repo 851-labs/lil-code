@@ -38,3 +38,34 @@ swift test -c release --scratch-path "$scratch/test"
 
 [SwiftMarkdown](Markdown.md) and [SwiftRune](Rune.md) have no external engine
 dependencies. Only the comparison tools load the native references.
+
+## Check and measure
+
+The [corpus](Corpus.md) includes 266 snapshots with a pinned digest.
+Build the benchmark separately to keep its dependencies out of the two candidates.
+
+```sh
+swift build --package-path Bench -c release --scratch-path "$scratch/bench"
+bin=$(swift build --package-path Bench -c release --scratch-path "$scratch/bench" --show-bin-path)
+python3 Specs/noise.py > "$scratch/noise.jsonl"
+cat "$scratch/specs.jsonl" "$scratch/noise.jsonl" | "$bin/CompareMarkdown" > "$scratch/markdown.json"
+"$bin/CheckRune" "$lib" > "$scratch/rune.json"
+Scripts/isolated.py "$bin/Measure" "$lib" 100 > "$scratch/pairs.csv"
+Scripts/isolated.py python3 Footprint/run.py "$bin" "$lib" > "$scratch/footprint.csv"
+```
+
+CompareMarkdown reports exact text bytes, ordered structural and inline metadata
+and valid UTF-16 ranges. Pass `--debug` for human-readable differences on stderr.
+It also tries all proper nonempty Unicode scalar prefixes once per distinct full
+spec input, and two sets of malformed cases. Seed 100 was used in development.
+CheckRune compares the ordered names and ranges, including the input size guard,
+aliases, random fragments and version-pinned language inventory. A missing
+or unexpected reference library is an error. Pass only the trusted scratch build.
+
+Measure checks the entire timed corpus before starting the clock. It aborts on a
+display mismatch, missing expected captures, failed parse or thrown error. Five
+warmup passes precede alternating paired observations. Wall time includes
+result creation and release, with output formatting outside the timed regions.
+Each pass walks the corpus in order, preserving growing prefixes and alternating
+which engine goes first for each pair across rounds. See [footprint](Footprint/README.md)
+for the separate resource measurement.
