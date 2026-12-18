@@ -35,7 +35,7 @@ import LilCodeClient
 }
 
 @MainActor enum Catalog {
-    // Define each ComponentStory in LilCodeClient/Examples, then register it here.
+    // Register shared stories from LilCodeClient/Examples and Playground-only guides here.
     // The catalog drives search, --list and the offscreen review command.
     static let sections: [CatalogItem] = [
         CatalogItem(
@@ -59,9 +59,8 @@ import LilCodeClient
         CatalogItem(
             "Controls",
             [
-                CatalogItem(.toolbar), CatalogItem(.buttons), CatalogItem(.tooltips), CatalogItem(.combo),
-                CatalogItem(.menu),
-                CatalogItem(.splitter),
+                CatalogItem(.toolbar), CatalogItem(.buttons), CatalogItem(.segmented),
+                CatalogItem(.tooltips), CatalogItem(.combo), CatalogItem(.menu), CatalogItem(.splitter),
             ]),
         CatalogItem(
             "Foundations",

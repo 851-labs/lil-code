@@ -26,7 +26,10 @@ struct GalleryTests {
         let icons = view.subviews.compactMap { $0 as? NSImageView }
         #expect(
             icons.count == HarnessSymbol.allCases.count * 4 && icons.allSatisfy { $0.image?.isTemplate == true })
-        let weight = try #require(view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        let picker = try #require(view.find(GlassPicker.self))
+        let weight = try #require(picker.find(NSSegmentedControl.self))
+        if #available(macOS 26, *) { #expect(picker.find(NSGlassEffectView.self) != nil) }
+        #expect(picker.selectedIndex == 1)
         let first = try #require(icons.last?.image)
         weight.selectedSegment = 3
         #expect(weight.sendAction(weight.action, to: weight.target))

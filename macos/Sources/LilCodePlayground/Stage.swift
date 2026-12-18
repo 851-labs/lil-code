@@ -86,7 +86,7 @@ final class Stage: Surface {
 
     func reveal(_ index: Int) {
         guard sections.indices.contains(index) else { return }
-        move(to: index == 0 ? 0 : column.frame.minY + sections[index].view.frame.minY)
+        move(to: index == 0 ? 0 : column.frame.minY + sections[index].view.frame.minY - 20)
     }
 
     private func move(to y: CGFloat) {

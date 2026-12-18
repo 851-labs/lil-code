@@ -24,9 +24,8 @@ final class SymbolBrowser: Surface {
 
     private let weights: [NSFont.Weight] = [.ultraLight, .regular, .bold, .black]
     private let sizes: [CGFloat] = [13, 20, 32, 48]
-    private let controls = NSSegmentedControl(
-        labels: ["Ultralight", "Regular", "Bold", "Black"], trackingMode: .selectOne,
-        target: nil, action: nil)
+    private let controls = GlassPicker(
+        ["Ultralight", "Regular", "Bold", "Black"], selected: 1, name: "Symbol weight")
     private let weightLabel = label("Weight", 13, .secondaryLabelColor)
     private let names: [NSTextField]
     private let resources: [NSTextField]
@@ -42,10 +41,7 @@ final class SymbolBrowser: Surface {
         names = symbols.map { label($0.name, 14, .labelColor, .semibold) }
         resources = symbols.map { label($0.resource, 12, .secondaryLabelColor) }
         super.init()
-        controls.selectedSegment = 1
-        controls.setAccessibilityLabel("Symbol weight")
-        controls.target = self
-        controls.action = #selector(updateWeight)
+        controls.onChange = { [weak self] index in self?.updateWeight(index) }
         add(weightLabel, controls)
         for size in sizes {
             let caption = label("\(Int(size)) pt", 12, .secondaryLabelColor)
@@ -71,13 +67,12 @@ final class SymbolBrowser: Surface {
                     return view
                 })
         }
-        updateWeight()
+        updateWeight(controls.selectedIndex)
     }
     required init?(coder: NSCoder) { nil }
 
-    @objc private func updateWeight() {
-        guard weights.indices.contains(controls.selectedSegment) else { return }
-        let weight = weights[controls.selectedSegment]
+    private func updateWeight(_ index: Int) {
+        let weight = weights[index]
         for (row, symbol) in symbols.enumerated() {
             let image = symbolImage(named: symbol.resource)
             for (index, size) in sizes.enumerated() {
@@ -89,9 +84,9 @@ final class SymbolBrowser: Surface {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let controlSize = controls.fittingSize
-        weightLabel.place(0, 5, 56, 20)
-        controls.place(60, (30 - controlSize.height) / 2, controlSize.width, controlSize.height)
+        let controlSize = controls.intrinsicContentSize
+        weightLabel.place(0, 7, 56, 20)
+        controls.place(60, (34 - controlSize.height) / 2, controlSize.width, controlSize.height)
         let nameWidth: CGFloat = 164
         let column = (w - nameWidth) / CGFloat(sizes.count)
         for (index, caption) in captions.enumerated() {
