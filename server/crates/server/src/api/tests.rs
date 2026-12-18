@@ -78,7 +78,7 @@ async fn a_failed_receipt_neither_publishes_nor_consumes_the_request_id() {
     )
     .await
     .unwrap();
-    let app = control.0.upgrade().unwrap();
+    let app = control.app();
     let mut events = app.bus.subscribe();
     let register = || {
         app.execute(

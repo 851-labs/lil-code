@@ -44,7 +44,7 @@ async fn dropping_router_releases_port_and_offline_retains_bound_address() {
     let (router, _, control) = open(&path, password, Providers::default(), Some(bind), false)
         .await
         .unwrap();
-    let addr = control.0.upgrade().unwrap().transport().unwrap().address();
+    let addr = control.app().transport().unwrap().address();
     drop(router);
     let guard = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -59,16 +59,13 @@ async fn dropping_router_releases_port_and_offline_retains_bound_address() {
     let (router, _, offline) = open(&path, password, Providers::default(), None, true)
         .await
         .unwrap();
-    assert!(offline.0.upgrade().unwrap().transport().is_err());
+    assert!(offline.app().transport().is_err());
     drop(router);
     drop(guard);
     let (router, _, again) = open(&path, password, Providers::default(), Some(bind), false)
         .await
         .unwrap();
-    assert_eq!(
-        again.0.upgrade().unwrap().transport().unwrap().address(),
-        addr
-    );
+    assert_eq!(again.app().transport().unwrap().address(), addr);
     drop(router);
 }
 
@@ -133,7 +130,7 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     let (_router, _, control) = open(&path, password, Providers::default(), None, true)
         .await
         .unwrap();
-    let app = control.0.upgrade().unwrap();
+    let app = control.app();
     let mut events = app.bus.subscribe();
     let pull = |after| {
         let packet = serde_json::to_vec(&Request::Pull {

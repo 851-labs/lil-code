@@ -48,7 +48,7 @@ async fn replayed_ticks_rollback_and_coalesce_with_a_finite_attempt_cap() {
     )
     .await
     .unwrap();
-    let app = control.0.upgrade().unwrap();
+    let app = control.app();
     let call = |name: &str, params| app.execute(app.owner, name, params).unwrap();
     let project = root.path().join("checkout");
     std::fs::create_dir(&project).unwrap();

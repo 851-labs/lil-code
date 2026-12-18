@@ -42,7 +42,7 @@ async fn offline(root: &Path) -> (axum::Router, Arc<App>, crate::Control) {
     )
     .await
     .unwrap();
-    (router, control.0.upgrade().unwrap(), control)
+    (router, control.app(), control)
 }
 
 fn register(app: &Arc<App>, root: &Path) -> Value {

@@ -42,14 +42,21 @@ const PROVIDER_TIMEOUT: Duration = Duration::from_secs(3600);
 /// Executables and network policy chosen by the server operator.
 #[derive(Default)]
 pub struct Providers {
+    /// Trusted Claude Code binary for a local login on macOS.
     pub claude: Option<PathBuf>,
+    /// Trusted Codex binary supporting the App Server protocol.
     pub codex: Option<PathBuf>,
+    /// Trusted OpenCode binary supporting ACP.
     pub opencode: Option<PathBuf>,
+    /// Trusted GitHub CLI for explicit pull request operations.
     pub gh: Option<PathBuf>,
+    /// Allow network access for provider processes and their child tools.
     pub network: bool,
 }
 
 impl Providers {
+    /// Check local configuration and platform support. The authenticated
+    /// inspection operation also checks sign-in and model availability.
     pub fn available(&self, agent: &str) -> bool {
         match agent {
             "fake" => true,

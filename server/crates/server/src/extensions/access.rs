@@ -262,7 +262,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let app = control.0.upgrade().unwrap();
+        let app = control.app();
         let project = app
             .execute(
                 app.owner,
@@ -287,7 +287,7 @@ mod tests {
         let result = read(&app, &grant, id, |local| {
             let entries = local.list();
             assert!(
-                app.db.try_lock().is_ok(),
+                app.try_lock().unwrap().is_some(),
                 "file reads must release the profile lock"
             );
             app.execute(

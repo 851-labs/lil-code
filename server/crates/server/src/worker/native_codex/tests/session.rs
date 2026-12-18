@@ -14,7 +14,7 @@ use std::{
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::Path,
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
@@ -63,19 +63,7 @@ pub(super) async fn exercise() {
     fs::set_permissions(&login, fs::Permissions::from_mode(0o600)).unwrap();
     let db = Db::open(&root.join("db"), "synthetic profile only").unwrap();
     let owner = db.id();
-    let app = Arc::new(App {
-        db: Mutex::new(db),
-        net: None,
-        shutdown: Default::default(),
-        pairing: Mutex::default(),
-        dispatches: Default::default(),
-        terminals: Default::default(),
-        mcp_slots: tokio::sync::Semaphore::new(4),
-        providers: Providers::default(),
-        running: Mutex::default(),
-        owner: [0; 32],
-        bus: tokio::sync::broadcast::channel(64).0,
-    });
+    let app = App::new(db, Providers::default(), None, [0; 32]);
     let thread_id = uid();
     for case in [
         "start",

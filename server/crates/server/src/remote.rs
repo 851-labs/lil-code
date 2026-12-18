@@ -281,7 +281,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let app = control.0.upgrade().unwrap();
+        let app = control.app();
         let call = |name: &str, input| app.execute(app.owner, name, input).unwrap();
         let project = temp.path().join("project");
         std::fs::create_dir(&project).unwrap();
@@ -345,7 +345,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let local = control.0.upgrade().unwrap();
+        let local = control.app();
         let invite = local
             .execute(local.owner, "device.invite", json!({"requestId":"one"}))
             .unwrap();

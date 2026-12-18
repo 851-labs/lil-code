@@ -76,7 +76,6 @@ impl Call<'_> {
         }
         // An issued run grant or a remote device can use an explicitly
         // portable account, never this machine's own interactive login.
-
         if native_login {
             return self.native_provider(thread);
         }

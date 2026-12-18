@@ -14,8 +14,11 @@ const VERSION: u8 = 1;
 /// The entries in both arrays share the order returned by `api.list`.
 #[derive(Serialize)]
 pub struct ApiReference {
+    /// Protocol version, as returned by server.hello.
     pub version: u8,
+    /// The complete api.list catalog, in discovery order.
     pub methods: Vec<Info>,
+    /// One api.describe entry per catalog method.
     pub descriptions: Vec<Description>,
 }
 
