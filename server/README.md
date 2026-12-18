@@ -13,7 +13,7 @@ The workspace builds one executable, `lil-code`. The CLI, Mac app and third-part
 | [protocol](crates/protocol/) | Wire types, method signatures, permissions and discovery |
 | [runtime](crates/runtime/) | Authenticated commands, permissions, turn ownership, scheduling and change notifications |
 | [sandbox](crates/sandbox/) | Process and filesystem isolation on macOS and Linux |
-| [server](crates/server/) | Profile startup, HTTP requests, error responses and server-sent events |
+| [server](crates/server/) | Loopback listener, HTTP requests, error responses and server-sent events |
 | [store](crates/store/) | Encrypted local profiles, records, transaction receipts and durable history |
 | [sync](crates/sync/) | Pairing invitations, signed membership and replication rules |
 | [terminal](crates/terminal/) | Host shells, input, resizing, reconnects and bounded output history |
@@ -34,11 +34,19 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
 
 To install the executable locally, run `cargo install --locked --path crates/cli` from `server/`.
 
-To change an API method, start with its [protocol definition](crates/protocol/src/methods.rs) and [runtime registration](crates/runtime/src/api/registry.rs). The [dispatcher](crates/runtime/src/api.rs) checks permissions and retries, commits changes, then [starts work](crates/runtime/src/commit.rs). Check the docs against the built binary with `target/debug/lil-code api export | node ../site/scripts/import-api.mjs --check`.
+## Follow a request
+
+1. The CLI starts the [loopback listener](crates/server/src/lib.rs). The [HTTP adapter](crates/server/src/http.rs) passes the token, method and JSON to the runtime.
+2. The [dispatcher](crates/runtime/src/api.rs) checks access and looks up prior requests. The [registry](crates/runtime/src/api/registry.rs) connects each [protocol definition](crates/protocol/src/methods.rs) to a handler. The [route](crates/runtime/src/api/route.rs) uses the same Rust types for the handler and the published schemas.
+3. A [local write](crates/runtime/src/commit.rs) saves its result with the database changes before launching work or notifying clients. [Git edits, worktree removal and terminal resizing](crates/runtime/src/commit/host.rs) reserve the request ID first. After an uncertain result, refresh the affected state. The server keeps the request ID reserved across restarts.
+
+Check the published descriptions against the built binary with `target/debug/lil-code api export | node ../site/scripts/import-api.mjs --check`.
 
 ## Tests
 
 Each crate owns its tests. Keep checks of private details in a `#[cfg(test)]` module under `src/`. Exercise public behavior in named integration tests under `tests/`, such as [peer connections](crates/transport/tests/peers.rs) and [turns without HTTP](crates/runtime/tests/turns.rs).
+
+Run one suite with `cargo test --locked -p lil-code-transport --test peers`. The [workspace tests](crates/cli/tests/workspace.rs) check Cargo metadata for an integration target in each crate and a single executable. The CLI can depend on the client, protocol and server crates. The runtime owns the rest of the application.
 
 The [CLI integration tests](crates/cli/tests/) run the executable with temporary profiles and scripted providers. Install Python 3.9+ and Node.js. Provider tests use `sandbox-exec` on macOS or Bubblewrap with unprivileged user namespaces on Linux. The [MCP bridge test](crates/cli/tests/mcp.rs) exercises the [public download](https://code.lil.tech/examples/mcp_stdio.py) from a full repository checkout.
 
