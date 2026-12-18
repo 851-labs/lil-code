@@ -44,7 +44,11 @@ final class Content: Surface {
         motion.changed = { [weak self] in self?.needsLayout = true }
         changes.close.invoke = { [weak self] in self?.toggleChanges() }
         composer.openAccounts = { [weak self] in self?.openSettings(.accounts) }
-        preferences.onChange = { [weak self] in self?.applyPreferences() }
+        preferences.onChange = { [weak self] in
+            self?.applyPreferences()
+            self?.onModelChange()
+        }
+        sidebar.timestampChanged = { [weak preferences] in preferences?.showTimestamps = $0 }
         applyPreferences()
         composer.heightChanged = { [weak self] in self?.needsLayout = true }
         divider.resize = { [weak self] width in

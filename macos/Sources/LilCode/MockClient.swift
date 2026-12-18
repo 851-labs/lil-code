@@ -71,7 +71,7 @@ struct MockClient: ConversationClient {
                 unread: true),
             sample(
                 1, "Terminal color presets", "5h",
-                "Use the system palette by default. Keep custom colors local to each preset."),
+                "Use the system palette by default. Keep custom colors local to each preset.", remote: true),
             Conversation(
                 project: "lil-mux", title: "Window restoration", age: "1d",
                 entries: [Entry(.prompt("Check the saved window bounds before restoring."))],
@@ -80,18 +80,25 @@ struct MockClient: ConversationClient {
             sample(2, "Improve map labels", "1d", "Hide labels that overlap a higher priority landmark."),
             sample(
                 2, "Offline tile cache", "2d",
-                "Evict the least recently used tiles first and keep the current region in memory."),
+                "Evict the least recently used tiles first and keep the current region in memory.", remote: true),
             sample(3, "Markdown export", "2d", "Preserve the authored heading levels during export."),
             sample(4, "Release notes", "3d", "Lead with the new shortcuts and include a short example for each."),
             sample(4, "Update the changelog", "4d", "Group fixes by release date."),
+            sample(0, "Window shortcuts", "6d", "Added shortcuts to the Window menu.", archived: true),
+            sample(1, "Split pane focus", "8d", "Restore focus to the most recently used pane.", archived: true),
         ]
     }
 
-    private func sample(_ index: Int, _ title: String, _ age: String, _ reply: String, unread: Bool = false)
-        -> Conversation
-    {
-        Conversation(
-            project: projects[index], title: title, age: age,
+    private func sample(
+        _ index: Int, _ title: String, _ age: String, _ reply: String, unread: Bool = false,
+        remote: Bool = false, archived: Bool = false
+    ) -> Conversation {
+        var draft = Draft()
+        if remote {
+            draft.identity = Identity(accountID: "personal", provider: "Claude", host: .mini, model: "Balanced")
+        }
+        return Conversation(
+            project: projects[index], title: title, age: age, archived: archived, draft: draft,
             entries: [Entry(.prompt(title)), Entry(.reply(reply))], unread: unread)
     }
 

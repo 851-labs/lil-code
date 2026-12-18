@@ -105,7 +105,7 @@ struct InteractionTests {
         }
         let disclosure = try #require(
             allViews(list).compactMap { $0 as? NSButton }.first { $0.toolTip == "Collapse lil-code" })
-        #expect(disclosure.bezelStyle == .disclosure)
+        #expect(disclosure.isTransparent)
         #expect(row("Simplify the composer") != nil)
         disclosure.performClick(nil)
         root.layoutSubtreeIfNeeded()
@@ -119,8 +119,14 @@ struct InteractionTests {
         #expect(!root.paletteActions().contains { $0.title == "Search threads" })
         #expect(window.firstResponder === root.composer.editor)
         #expect(row("Cover sidebar shortcuts") == list.selectedRow)
+        let project = try #require(row("atlas"))
+        let cell = try #require(list.view(atColumn: 0, row: project, makeIfNecessary: true) as? SidebarCell)
         let plus = try #require(
-            allViews(list).compactMap { $0 as? NSButton }.first { $0.toolTip == "New thread in atlas" })
+            allViews(cell).compactMap { $0 as? NSButton }.first { $0.toolTip == "New thread in atlas" })
+        #expect(plus.isHidden)
+        cell.setHovered(true)
+        cell.layoutSubtreeIfNeeded()
+        #expect(!plus.isHidden)
         plus.performClick(nil)
         #expect(model.project == "atlas" && model.selected == nil)
         #expect(list.selectedRow == row("New thread"))
@@ -157,17 +163,15 @@ struct InteractionTests {
                 let cell = try #require(
                     sourceList.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
                 #expect(cell.accessibilityLabel()?.isEmpty == false)
-                if !root.sidebar.tableView(sourceList, isGroupRow: row) {
-                    #expect(cell.toolTip?.isEmpty == false)
-                    #expect(sourceList.bounds.contains(cell.convert(cell.bounds, to: sourceList)))
-                }
+                #expect(cell.toolTip?.isEmpty == false)
+                #expect(sourceList.bounds.contains(cell.convert(cell.bounds, to: sourceList)))
             }
             sourceList.layoutSubtreeIfNeeded()
             let buttons = allViews(root).compactMap { $0 as? NSButton }.filter {
                 !$0.isHiddenOrHasHiddenAncestor && $0.isEnabled && !$0.visibleRect.isEmpty
                     && ($0 is Tool || $0 is GlassButton || $0.isDescendant(of: root.sidebar))
             }
-            #expect(buttons.count >= 2 * model.projects.count + 2)
+            #expect(buttons.count >= model.projects.count + 2)
             for button in buttons {
                 #expect(button.accessibilityLabel()?.isEmpty == false)
                 #expect(button.toolTip?.isEmpty == false)

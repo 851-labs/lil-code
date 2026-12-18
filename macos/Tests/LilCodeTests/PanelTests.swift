@@ -48,7 +48,7 @@ struct PanelTests {
         }
         let list = try #require(
             root.sidebar.subviews.compactMap { $0 as? NSScrollView }.first?.documentView as? NSTableView)
-        #expect(list.style == .sourceList)
+        #expect(list.style == .plain && list.selectionHighlightStyle == .none)
         func row(_ name: String) -> Int? {
             (0..<list.numberOfRows).first {
                 (list.view(atColumn: 0, row: $0, makeIfNecessary: true) as? NSTableCellView)?.textField?
@@ -58,9 +58,14 @@ struct PanelTests {
         let thread = try #require(row(model.threads[0].title))
         let folder = try #require(row(model.project))
         #expect(list.selectedRow == thread)
-        #expect(list.rect(ofRow: thread).height == 27 && list.rect(ofRow: folder).height == 28)
-        #expect(list.frameOfCell(atColumn: 0, row: folder).minX > 0)
-        #expect(list.frameOfCell(atColumn: 0, row: thread).minX > 0)
+        #expect(list.rect(ofRow: thread).height == 41 && list.rect(ofRow: folder).height == 27)
+        let normal = try #require(row("Simplify the composer"))
+        #expect(list.rect(ofRow: normal).height == 27)
+        for index in [thread, folder, normal] {
+            let cell = try #require(list.view(atColumn: 0, row: index, makeIfNecessary: true) as? SidebarCell)
+            cell.layoutSubtreeIfNeeded()
+            #expect(cell.imageView?.frame.minX == (index == normal ? 28 : 20))
+        }
         #expect(root.sidebar.frame.width == Sidebar.defaultWidth)
         try verifyButtons(root)
         root.changes.close.invoke()

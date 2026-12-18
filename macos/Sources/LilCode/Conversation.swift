@@ -56,6 +56,8 @@ struct Conversation: Identifiable {
     let title: String
     var age = "now"
     var pinned = false
+    var sectionID: UUID?
+    var archived = false
     var draft = Draft()
     var entries: [Entry] = []
     var phase = Phase.idle
@@ -91,6 +93,7 @@ enum Event {
 enum Command {
     case new(String)
     case select(UUID)
+    case organize(ThreadOrganization)
     case location(Location)
     case host(Host)
     case account(String)
@@ -109,6 +112,7 @@ enum Command {
     private var tasks: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
     private var drafts: [String: Draft] = [:]
     private(set) var threads: [Conversation]
+    private(set) var sections: [ThreadSection] = []
     private(set) var accounts: [Account]
     private(set) var selected: UUID?
     private(set) var project: String
@@ -146,6 +150,9 @@ enum Command {
             selected = id
             project = threads[i].project
             threads[i].unread = false
+        case .organize(let change):
+            guard change.apply(threads: &threads, sections: &sections) else { return }
+            if case .archive(let id, true) = change, selected == id { selected = nil }
         case .connection(let id, let host, let enabled):
             guard let i = accounts.firstIndex(where: { $0.id == id }) else { return }
             if enabled {
@@ -216,6 +223,7 @@ enum Command {
 
     private func start(_ i: Int, _ turn: Turn) {
         let id = threads[i].id
+        threads[i].archived = false
         let token = UUID()
         threads[i].phase = .streaming
         let stream = client.run(turn)
