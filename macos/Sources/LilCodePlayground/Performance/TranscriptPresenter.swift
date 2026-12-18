@@ -27,22 +27,10 @@ private let transcriptShader = """
     }
     """
 
-private struct Submission: @unchecked Sendable {
-    // Drawable acquisition never blocks AppKit event handling.
-    let surface: CAMetalLayer
-    let frame: TranscriptFrame
-    let staged: TranscriptTexture
-    let top: CGFloat
-    let index: Int
-    let trace: PresentationTrace?
-}
-
-private final class TranscriptGPU: @unchecked Sendable {
+final class TranscriptGPU: @unchecked Sendable {
     let device: any MTLDevice
     private let commands: any MTLCommandQueue
     private let pipeline: any MTLRenderPipelineState
-    private let queue = DispatchQueue(label: "playground.transcript.present", qos: .userInteractive)
-    private let available = DispatchSemaphore(value: 1)
     let stager: TranscriptStager
 
     init() throws {
@@ -59,29 +47,11 @@ private final class TranscriptGPU: @unchecked Sendable {
         pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
     }
 
-    func send(_ request: Submission) -> Bool {
-        guard available.wait(timeout: .now()) == .success else {
-            request.trace?.edit(request.index) { $0.skipped = "encoder busy" }
-            return false
-        }
-        queue.async { [self] in
-            defer { available.signal() }
-            autoreleasepool {
-                do { try encode(request) } catch {
-                    request.trace?.edit(request.index) { $0.skipped = "encoder error" }
-                }
-            }
-        }
-        return true
-    }
-
-    private func encode(_ request: Submission) throws {
-        let strip = request.frame
-        let texture = request.staged.texture
-        guard let drawable = request.surface.nextDrawable() else {
-            request.trace?.edit(request.index) { $0.skipped = "no drawable" }
-            return
-        }
+    func encode(
+        _ strip: TranscriptFrame, texture staged: TranscriptTexture, top: CGFloat,
+        drawable: CAMetalDrawable, trace: PresentationTrace?, index: Int
+    ) throws {
+        let texture = staged.texture
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = drawable.texture
         pass.colorAttachments[0].loadAction = .dontCare
@@ -91,15 +61,14 @@ private final class TranscriptGPU: @unchecked Sendable {
         else { throw PresentationError.resourceUnavailable }
         let pixels = CGFloat(texture.height)
         var region = SIMD2<Float>(
-            Float((request.top - strip.origin) * strip.scale / pixels),
+            Float((top - strip.origin) * strip.scale / pixels),
             Float(drawable.texture.height) / Float(pixels))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(texture, index: 0)
         encoder.setFragmentBytes(&region, length: MemoryLayout.size(ofValue: region), index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
-        if let trace = request.trace {
-            let index = request.index
+        if let trace {
             drawable.addPresentedHandler { drawable in
                 trace.presented(index, time: drawable.presentedTime)
             }
@@ -113,59 +82,43 @@ private final class TranscriptGPU: @unchecked Sendable {
                 $0.surfaceWidthPixels = drawable.texture.width
                 $0.surfaceHeightPixels = drawable.texture.height
             }
-            trace.committed(index, ink: request.staged.ink)
+            trace.committed(index, ink: staged.ink)
         }
         // A Metal command retains its texture, but our pool also needs the
         // storage lease until the last sample has completed on the GPU.
-        if let lease = request.staged.lease {
+        if let lease = staged.lease {
             command.addCompletedHandler { _ in withExtendedLifetime(lease) {} }
         }
         command.present(drawable)
         command.commit()
     }
-    func drain() { queue.sync {} }
 }
 
-/// Shared by the interactive gallery and the opt-in measurement. The optional
-/// trace observes the same display callback and Metal drawable in both modes.
+/// The gallery and the measured run use the same canvas, clock and drawable.
 @MainActor final class TranscriptPresenter: NSObject {
-    let surface = CAMetalLayer()
-    private let gpu: TranscriptGPU
-    private var link: CADisplayLink!
+    private let clock: TranscriptClock
+    var surface: CAMetalLayer { clock.surface }
     private weak var canvas: TranscriptCanvas?
-    private var motion = ScrollMotion()
-    var stager: TranscriptStager { gpu.stager }
+    var stager: TranscriptStager { clock.gpu.stager }
     private var manual: CGFloat = 0
     private var stopped = false
-    private var dirty = true
-    private struct Pulse {
-        let entry: Double
-        let target: Double
-        var scheduled: Double
-    }
-    private var pending: Pulse?
     private var rate: Float = 0
-    var trace: PresentationTrace?
-    var automatic: Bool { motion.epoch != nil }
+    var trace: PresentationTrace? { didSet { request(manual) } }
+    private(set) var automatic = false
+    var top: CGFloat? { clock.top }
 
     init(canvas: TranscriptCanvas) throws {
         self.canvas = canvas
-        gpu = try TranscriptGPU()
-        surface.device = gpu.device
-        surface.pixelFormat = .bgra8Unorm
-        surface.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        surface.isOpaque = true
-        surface.framebufferOnly = true
-        surface.displaySyncEnabled = true
-        surface.presentsWithTransaction = false
-        surface.maximumDrawableCount = 2
+        clock = try TranscriptClock(canvas: canvas)
         super.init()
-        link = canvas.displayLink(target: self, selector: #selector(tick(_:)))
-        link.isPaused = true
         canvas.layer?.insertSublayer(surface, at: 0)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(visibilityChanged),
+            name: NSWindow.didChangeOcclusionStateNotification, object: canvas.window)
         resize()
-        link.add(to: .main, forMode: .common)
     }
+
+    @objc private func visibilityChanged() { request(manual) }
 
     /// Keep the backing at the largest recent height across composer wraps.
     /// The canvas still changes height on every wrap. Clip from the bottom
@@ -194,79 +147,34 @@ private final class TranscriptGPU: @unchecked Sendable {
         }
         let newRate = Float(max(1, min(120, screen.maximumFramesPerSecond)))
         if rate != newRate {
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: newRate, maximum: newRate, preferred: newRate)
+            clock.rate(newRate)
             rate = newRate
         }
         request(manual)
     }
 
     func setAutomatic(_ enabled: Bool, epoch: Double = CACurrentMediaTime()) {
-        motion = ScrollMotion()
-        motion.epoch = enabled ? epoch : nil
+        automatic = enabled
+        clock.setMotion(epoch: enabled ? epoch : nil)
         request(manual)
     }
 
     func request(_ top: CGFloat) {
         manual = top
-        dirty = true
-        if link.isPaused { link.isPaused = false }
-    }
-
-    @objc private func tick(_ link: CADisplayLink) {
-        let entry = CACurrentMediaTime()
-        if let pending { sample(pending) }
-        guard dirty || automatic, canvas?.prepared?.texture != nil else {
-            link.isPaused = true
-            return
-        }
-        let target = link.targetTimestamp
-        var pulse = Pulse(entry: entry, target: target, scheduled: entry)
-        // Sample once in this refresh, after the renderer has had time to
-        // deliver fresher text. Leave at least half a refresh for submission.
-        let delay = min(0.004, (target - entry) * 0.5)
-        if delay < 0.0005 {
-            sample(pulse)
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self, let pending, pending.entry == entry else { return }
-            self.sample(pending)
-        }
-        pulse.scheduled = CACurrentMediaTime()
-        pending = pulse
-    }
-
-    private func sample(_ pulse: Pulse) {
-        let sampled = CACurrentMediaTime()
-        pending = nil
-        guard !stopped, let canvas, let window = canvas.window, let value = canvas.prepared,
-            let staged = value.texture
+        guard !stopped, let canvas, let window = canvas.window, let value = canvas.prepared, value.texture != nil
         else { return }
-        dirty = false
-        let target = pulse.target
-        let position = motion.position(
-            frame: value.frame, manual: manual, target: target, clipHeight: canvas.bounds.height)
-        canvas.didPresent(at: position)
-        let index =
-            trace?.begin(
-                value, top: position, viewport: canvas.bounds.size, callback: pulse.entry, target: target,
-                visible: window.occlusionState.contains(.visible)) ?? 0
-        dirty = !gpu.send(
-            Submission(
-                surface: surface, frame: value.frame, staged: staged, top: position, index: index, trace: trace))
-        trace?.edit(index) {
-            $0.scheduled = pulse.scheduled
-            $0.sampled = sampled
-            $0.mainEnd = CACurrentMediaTime()
-        }
+        clock.request(
+            TranscriptClock.Scene(
+                value: value, viewport: canvas.bounds.size, manualTop: top,
+                visible: window.occlusionState.contains(.visible), trace: trace))
     }
 
     func stop() {
         guard !stopped else { return }
         stopped = true
-        pending = nil
-        link.invalidate()
+        NotificationCenter.default.removeObserver(self)
+        clock.stop()
         surface.removeFromSuperlayer()
     }
-    func drain() { gpu.drain() }
+    func drain() { clock.drain() }
 }

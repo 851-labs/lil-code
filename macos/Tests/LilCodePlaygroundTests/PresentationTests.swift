@@ -154,3 +154,42 @@ private func sample(_ id: Int, _ time: Double?, y: Double, live: Double? = 25, v
     #expect(abs((observation.longestGapWithin50MS ?? 0) - 33) < 0.001)
     #expect(abs((observation.gapIntoResizeMS ?? 0) - 33) < 0.001)
 }
+
+@Test func skippedPulsesCannotReorderTheCallbackTimeline() {
+    let older = sample(0, 5.031, y: 10)
+    var skipped = sample(1, nil, y: 20)
+    skipped.committed = nil
+    skipped.skipped = "encoder busy"
+    let newest = sample(2, 5.043, y: 31)
+    let window = PresentationWindow(
+        drawables: [skipped, older, newest], window: 5..<6, screenHz: 120, scale: 2)
+    #expect(window.callbacks.map(\.sequence) == [0, 1, 2])
+    #expect(window.cadence.skippedSubmissions == 1)
+    #expect(abs((window.cadence.callbackIntervalsMS.p50 ?? 0) - 10) < 0.001)
+}
+
+@MainActor @Test func aHiddenPresenterCanShutDownBeforeItsFirstRefresh() async throws {
+    _ = NSApplication.shared
+    guard MTLCreateSystemDefaultDevice() != nil else { return }
+    let window = NSPanel(
+        contentRect: NSRect(x: 0, y: 0, width: 752, height: 536),
+        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let canvas = TranscriptCanvas()
+    window.contentView = canvas
+    for turn in 0..<4 {
+        weak var monitor: TranscriptClock?
+        do {
+            let clock = try TranscriptClock(canvas: canvas)
+            monitor = clock
+            clock.rate(120)
+            clock.setMotion(epoch: 0)
+            if turn.isMultiple(of: 2) { try await Task.sleep(for: .milliseconds(8)) }
+            clock.stop()
+            clock.drain()
+        }
+        for _ in 0..<40 where monitor != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(monitor == nil)
+    }
+}

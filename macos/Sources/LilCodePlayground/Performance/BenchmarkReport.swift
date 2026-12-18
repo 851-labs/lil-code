@@ -59,7 +59,7 @@ struct PresentationWindow {
     private(set) var cadence = Cadence()
 
     init(drawables: [DrawableRecord], window: Range<Double>, screenHz: Int, scale: Double) {
-        callbacks = drawables.filter { window.contains($0.callback) }
+        callbacks = drawables.filter { window.contains($0.callback) }.sorted { $0.callback < $1.callback }
         let observed = drawables.filter { ($0.presented ?? 0) > 0 }.sorted {
             ($0.presented!, $0.sequence) < ($1.presented!, $1.sequence)
         }
@@ -121,6 +121,9 @@ struct PresentationWindow {
 
 struct Latency: Codable, Sendable {
     var displayCallbackWorkMS = Timing([])
+    var encodeWorkMS = Timing([])
+    var drawableWaitMS = Timing([])
+    var peakPendingRequests = 0
     var callbackToSampleMS = Timing([])
     var sampleToCommitMS = Timing([])
     var commitToScreenMS = Timing([])
@@ -150,7 +153,7 @@ struct Latency: Codable, Sendable {
 }
 
 struct BenchmarkReport: Encodable {
-    let version = 3
+    let version = 4
     let method =
         "Seconds use the Core Animation host clock. Drawable presentedTime is the real full transcript. An editor insertion is an AppKit edit call. Its next transcript presentation is a proxy for timing only, not proof that the separate editor layer was presented."
     let options: BenchmarkOptions
@@ -187,10 +190,17 @@ struct BenchmarkReport: Encodable {
         let callbacks = timeline.callbacks
         let presented = timeline.presented
         latency.displayCallbackWorkMS = Timing(
+            callbacks.compactMap { sample in sample.scheduled.map { ($0 - sample.callback) * 1000 } })
+        latency.peakPendingRequests = callbacks.compactMap(\.pending).max() ?? 0
+        latency.drawableWaitMS = Timing(
             callbacks.compactMap { sample in
-                guard let scheduled = sample.scheduled, let sampled = sample.sampled, let end = sample.mainEnd
-                else { return nil }
-                return ((scheduled - sample.callback) + (end - sampled)) * 1000
+                guard let start = sample.acquiring, let sampled = sample.sampled else { return nil }
+                return (sampled - start) * 1000
+            })
+        latency.encodeWorkMS = Timing(
+            callbacks.compactMap { sample in
+                guard let sampled = sample.sampled, let encoded = sample.encoded else { return nil }
+                return (encoded - sampled) * 1000
             })
         latency.callbackToSampleMS = Timing(
             callbacks.compactMap { sample in sample.sampled.map { ($0 - sample.callback) * 1000 } })
@@ -316,6 +326,9 @@ struct BenchmarkReport: Encodable {
         check(
             resizes.allSatisfy { $0.onscreen != nil && $0.gapIntoResizeMS != nil },
             "a viewport change did not reach the screen")
+        check(
+            latency.peakPendingRequests > 0 && latency.peakPendingRequests <= TranscriptClock.limit,
+            "unbounded or absent display requests")
         check(latency.peakFootprintBytes > 0, "no memory samples")
     }
 }

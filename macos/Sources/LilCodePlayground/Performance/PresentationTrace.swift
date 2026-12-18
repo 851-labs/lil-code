@@ -24,7 +24,9 @@ struct DrawableRecord: Codable, Sendable {
     var sampled: Double?
     var surfaceWidthPixels: Int?
     var surfaceHeightPixels: Int?
-    var mainEnd: Double?
+    var pending: Int?
+    var acquiring: Double?
+    var encoded: Double?
     var committed: Double?
     var presented: Double?
     var gpuMS: Double?

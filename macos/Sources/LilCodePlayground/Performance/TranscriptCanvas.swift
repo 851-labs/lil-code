@@ -8,7 +8,8 @@ import LilCodeUI
 final class TranscriptCanvas: Surface {
     private(set) var prepared: PreparedTranscript?
     private(set) var selection: TranscriptSelection?
-    private(set) var top: CGFloat = 0
+    private var manualTop: CGFloat = 0
+    var top: CGFloat { automatic ? (presenter?.top ?? manualTop) : manualTop }
     private var requestedScroll: CGFloat = 0
     private let bar = NSScroller(frame: CGRect(x: 0, y: 0, width: 12, height: 300))
     private var dragStart: TextPosition?
@@ -27,6 +28,7 @@ final class TranscriptCanvas: Surface {
         do {
             let display = try TranscriptPresenter(canvas: self)
             presenter = display
+            layerContentsRedrawPolicy = .onSetNeedsDisplay
             pipeline?.stageForDisplay(display.stager)
             display.setAutomatic(automatic, epoch: startTime)
             updatePosition()
@@ -42,12 +44,11 @@ final class TranscriptCanvas: Surface {
         presenter?.setAutomatic(value, epoch: epoch)
     }
 
-    func didPresent(at position: CGFloat) { top = position }
-
     func stopDisplay() {
         pipeline?.stageForDisplay(nil)
         presenter?.stop()
         presenter = nil
+        layerContentsRedrawPolicy = .duringViewResize
     }
 
     weak var pipeline: TranscriptPipeline? {
@@ -85,11 +86,11 @@ final class TranscriptCanvas: Surface {
     private func updatePosition() {
         guard let prepared else { return }
         let frame = prepared.frame
-        top = min(frame.upperLimit, max(frame.origin, frame.top + requestedScroll - prepared.consumedScroll))
+        manualTop = min(frame.upperLimit, max(frame.origin, frame.top + requestedScroll - prepared.consumedScroll))
         bar.knobProportion = min(1, bounds.height / max(1, frame.documentHeight))
-        bar.doubleValue = top / max(1, frame.documentHeight - bounds.height)
+        bar.doubleValue = manualTop / max(1, frame.documentHeight - bounds.height)
         bar.isEnabled = frame.documentHeight > bounds.height
-        if let presenter { presenter.request(top) } else { needsDisplay = true }
+        if let presenter { presenter.request(manualTop) } else { needsDisplay = true }
     }
 
     override func layout() {
@@ -101,8 +102,9 @@ final class TranscriptCanvas: Surface {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard presenter == nil else { return }
         super.draw(dirtyRect)
-        guard presenter == nil, let frame = prepared?.frame, let context = NSGraphicsContext.current?.cgContext
+        guard let frame = prepared?.frame, let context = NSGraphicsContext.current?.cgContext
         else { return }
         let h = CGFloat(frame.image.height) / frame.scale
         context.saveGState()
