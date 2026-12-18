@@ -1,6 +1,7 @@
 //! Per-user SQLCipher store. Local changes and their receipts share a
 //! transaction. Only signed records participate in replication.
 
+mod accounts;
 mod checkouts;
 mod history;
 mod local;

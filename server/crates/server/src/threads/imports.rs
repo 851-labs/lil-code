@@ -13,7 +13,6 @@ use lil_code_protocol::{
     Access, ImportOrigin, ImportSession, Item, Location, PreviewSession, SessionImported,
     SessionMessage, SessionPreview, SessionSource, Status, Thread, Turn,
 };
-use rusqlite::OptionalExtension;
 use zeroize::Zeroizing;
 
 fn format_error() -> Error {
@@ -75,13 +74,7 @@ impl Call<'_> {
                 .map(|m| m.text.as_str())
                 .collect::<String>(),
         );
-        let contains_key: bool = self.db.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM records WHERE kind='account' AND id GLOB 'credential:*'
-             AND body!='null' AND instr(?1,json_extract(body,'$.credential'))>0)",
-            [joined.as_str()],
-            |row| row.get(0),
-        )?;
-        if contains_key {
+        if self.db.contains_credential(&joined, None)? {
             return Err(Error::invalid(
                 "Remove account credentials before importing this session",
             ));
@@ -93,18 +86,9 @@ impl Call<'_> {
 /// A new request ID or a second paired device can refer to the same source.
 /// Never silently overwrite an earlier snapshot when the transcript grows.
 fn existing_thread(db: &Db, project_id: &str, origin: &ImportOrigin) -> Result<Option<String>> {
-    let stored: Option<String> = db
-        .conn
-        .query_row(
-            "SELECT body FROM records WHERE kind='thread'
-             AND json_extract(body,'$.projectId')=?1
-             AND json_extract(body,'$.imported.fingerprint')=?2 LIMIT 1",
-            [project_id, &origin.fingerprint],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(body) = stored else { return Ok(None) };
-    let thread: Thread = serde_json::from_str(&body)?;
+    let Some(thread) = db.imported_thread(project_id, &origin.fingerprint)? else {
+        return Ok(None);
+    };
     if thread
         .imported
         .is_none_or(|v| v.preview_digest != origin.preview_digest)

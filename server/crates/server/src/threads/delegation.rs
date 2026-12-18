@@ -8,7 +8,7 @@ use crate::{
     threads::require_owner,
 };
 use lil_code_protocol::{
-    Access, Ack, Cancel, CancelSubagent, Item, ListSubagents, Receipt, StartSubagent, StartThread,
+    Access, Ack, Cancel, CancelSubagent, ListSubagents, Receipt, StartSubagent, StartThread,
     Status, SubagentOutcome, Subagents, Thread, Turn, WaitSubagents,
 };
 use serde_json::Value;
@@ -199,34 +199,11 @@ fn outcome(db: &Db, child: Thread) -> Result<SubagentOutcome> {
     {
         return Err(Error::missing());
     }
-    let mut truncated = false;
-    let result = if turn.status.active() {
-        None
+    let (result, truncated) = if turn.status.active() {
+        (None, false)
     } else {
-        // Read only assistant text for this exact owner, child and turn.
-        // Never include the prompt or duplicate large tool results here.
-        let mut stmt = db.conn.prepare(
-            "SELECT body FROM records
-             WHERE kind='item' AND writer=?1 AND json_extract(body,'$.threadId')=?2
-             AND json_extract(body,'$.turnId')=?3 AND json_extract(body,'$.role')='assistant'
-             ORDER BY json_extract(body,'$.position')",
-        )?;
-        let mut rows = stmt.query([&child.owner_id, &child.thread_id, &child.turn_id])?;
-        let mut output = String::new();
-        while let Some(row) = rows.next()? {
-            // Decode the item as in thread.read. SQLite string extraction can
-            // end at an embedded NUL before the real UTF-8 byte limit.
-            let body: String = row.get(0)?;
-            let text = serde_json::from_str::<Item>(&body)?.text;
-            let room = RESULT_BYTES - output.len();
-            if text.len() > room {
-                output.push_str(&text[..text.floor_char_boundary(room)]);
-                truncated = true;
-                break;
-            }
-            output.push_str(&text);
-        }
-        Some(output)
+        let (text, truncated) = db.assistant_text(&child, RESULT_BYTES)?;
+        (Some(text), truncated)
     };
     Ok(SubagentOutcome {
         thread_id: child.thread_id,

@@ -2,7 +2,6 @@
 //! material and validation of key records are confined to this module.
 
 use lil_code_protocol::SaveAccount;
-use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -92,16 +91,7 @@ pub(super) fn write(db: &Db, id: &str, key: Option<ApiKey>) -> Result<()> {
 
 /// Read only the agent name, so listing and inspection never load key material.
 pub(crate) fn key_agent(db: &Db, id: &str) -> Result<Option<String>> {
-    let agent = db
-        .conn
-        .query_row(
-            "SELECT json_extract(body, '$.agent') FROM records
-             WHERE kind = 'account' AND id = ? AND body != 'null'",
-            [key_id(id)],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(agent)
+    db.credential_agent(&key_id(id))
 }
 
 /// Only the server's matching adapter may request a credential. Neither

@@ -33,7 +33,7 @@ const PREFERENCE: &str = "preference";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Profile {
+pub(crate) struct Profile {
     account_id: String,
     name: String,
     agent: String,
@@ -140,15 +140,7 @@ fn account_view(db: &Db, p: Profile) -> Result<Account> {
 }
 
 fn profiles(db: &Db) -> Result<Vec<Profile>> {
-    // Project only profile rows. Never deserialize credentials to build this list.
-    let mut query = db.conn.prepare(
-        "SELECT body FROM records
-         WHERE kind = 'account' AND id NOT GLOB 'credential:*' AND body != 'null'",
-    )?;
-    let rows = query.query_map([], |row| row.get::<_, String>(0))?;
-    let mut all = rows
-        .map(|row| Ok(serde_json::from_str::<Profile>(&row?)?))
-        .collect::<Result<Vec<_>>>()?;
+    let mut all = db.account_profiles()?;
     all.sort_by(|a, b| (&a.name, &a.account_id).cmp(&(&b.name, &b.account_id)));
     Ok(all)
 }

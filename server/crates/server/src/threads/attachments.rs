@@ -20,7 +20,6 @@ use lil_code_protocol::{
     Attachment, AttachmentMediaType as Media, AttachmentRef, Item, Project, ReadAttachment, Thread,
     UploadAttachment,
 };
-use rusqlite::{OptionalExtension, params};
 use zeroize::Zeroizing;
 
 const KIND: &str = "attachment";
@@ -42,12 +41,7 @@ impl Call<'_> {
         let file = validation::from_upload(self.db.id(), input, &bytes)?;
         let meta = &file.attachment;
         let id = &meta.attachment_id;
-        let exists: bool = self.db.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM records WHERE kind='attachment' AND id=?)",
-            [id],
-            |row| row.get(0),
-        )?;
-        if !exists {
+        if !self.db.has_attachment(id)? {
             self.db.put(KIND, id, &file)?;
             self.changed = Some(Change::Project(meta.project_id.clone()));
         }
@@ -130,14 +124,7 @@ fn checked_bytes(
     encoded: &str,
 ) -> Result<Zeroizing<Vec<u8>>> {
     let bytes = media::decode(media_type, encoded)?;
-    let matches: bool = db.conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM records WHERE kind='account' AND id LIKE 'credential:%'
-         AND body!='null' AND (instr(?1,json_extract(body,'$.credential'))>0
-         OR instr(?2,CAST(json_extract(body,'$.credential') AS BLOB))>0))",
-        params![name, bytes.as_slice()],
-        |row| row.get(0),
-    )?;
-    if matches {
+    if db.contains_credential(name, Some(&bytes))? {
         return Err(invalid());
     }
     Ok(bytes)
@@ -149,25 +136,11 @@ pub(crate) fn resolve_history(db: &Db, thread: &Thread, items: &mut [Item]) -> R
     for item in items.iter_mut().filter(|item| !item.attachments.is_empty()) {
         let mut found = Vec::with_capacity(item.attachments.len());
         for meta in std::mem::take(&mut item.attachments) {
-            if meta.project_id == thread.project_id && matches_record(db, &meta)? {
+            if meta.project_id == thread.project_id && db.matches_attachment(&meta)? {
                 found.push(meta);
             }
         }
         item.attachments = found;
     }
     Ok(())
-}
-
-fn matches_record(db: &Db, meta: &AttachmentRef) -> Result<bool> {
-    let raw: Option<String> = db
-        .conn
-        .query_row(
-            "SELECT json_extract(body,'$.attachment') FROM records
-             WHERE kind='attachment' AND id=? AND writer=?",
-            [&meta.attachment_id, &meta.owner_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(raw) = raw else { return Ok(false) };
-    Ok(serde_json::from_str::<AttachmentRef>(&raw)? == *meta)
 }

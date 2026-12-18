@@ -39,12 +39,7 @@ fn connect(db: &Db, p: &Profile) -> Result<()> {
     // A tombstoned profile no longer reserves the device's login.
     if let Some(other) = db.local::<String>(NATIVE_LOGIN, &p.agent)?
         && other != p.account_id
-        && db.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM records
-             WHERE kind = 'account' AND id = ? AND body != 'null')",
-            [&other],
-            |row| row.get::<_, bool>(0),
-        )?
+        && db.account_exists(&other)?
     {
         return Err(Error::conflict(
             "login_in_use",

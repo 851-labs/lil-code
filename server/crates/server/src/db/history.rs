@@ -1,9 +1,10 @@
-//! Bound a page by complete turns and serialized size.
+//! Read conversation history by owner, thread and turn. Individual views
+//! bound the data returned to clients and to parent turns.
 
 use super::Db;
 use crate::error::{Error, Result};
-use lil_code_protocol::{Item, Thread, Turn};
-use rusqlite::params;
+use lil_code_protocol::{AttachmentRef, Item, Thread, Turn};
+use rusqlite::{OptionalExtension, params};
 
 pub(crate) struct HistoryPage {
     pub turns: Vec<Turn>,
@@ -80,5 +81,77 @@ impl Db {
             items: history,
             before: next,
         })
+    }
+
+    /// Match the immutable upload, including its original writer. Metadata can
+    /// arrive before or after the item that refers to it.
+    pub(crate) fn matches_attachment(&self, meta: &AttachmentRef) -> Result<bool> {
+        let raw: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT json_extract(body,'$.attachment') FROM records
+                 WHERE kind='attachment' AND id=? AND writer=?",
+                [&meta.attachment_id, &meta.owner_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(raw) = raw else { return Ok(false) };
+        Ok(serde_json::from_str::<AttachmentRef>(&raw)? == *meta)
+    }
+
+    pub(crate) fn has_attachment(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM records WHERE kind='attachment' AND id=?)",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub(crate) fn imported_thread(
+        &self,
+        project_id: &str,
+        fingerprint: &str,
+    ) -> Result<Option<Thread>> {
+        let stored: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT body FROM records WHERE kind='thread'
+                 AND json_extract(body,'$.projectId')=?1
+                 AND json_extract(body,'$.imported.fingerprint')=?2 LIMIT 1",
+                [project_id, fingerprint],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(stored.map(|body| serde_json::from_str(&body)).transpose()?)
+    }
+
+    /// Return the assistant's text and whether it was truncated. Limit the
+    /// query to this owner's current turn. Never load prompts or tool results.
+    pub(crate) fn assistant_text(
+        &self,
+        thread: &Thread,
+        max_bytes: usize,
+    ) -> Result<(String, bool)> {
+        let mut stmt = self.conn.prepare(
+            "SELECT body FROM records
+             WHERE kind='item' AND writer=?1 AND json_extract(body,'$.threadId')=?2
+             AND json_extract(body,'$.turnId')=?3 AND json_extract(body,'$.role')='assistant'
+             ORDER BY json_extract(body,'$.position')",
+        )?;
+        let mut rows = stmt.query([&thread.owner_id, &thread.thread_id, &thread.turn_id])?;
+        let mut output = String::new();
+        while let Some(row) = rows.next()? {
+            // SQLite string extraction can stop at an embedded NUL. Decode
+            // the complete item before applying the UTF-8 byte limit.
+            let body: String = row.get(0)?;
+            let text = serde_json::from_str::<Item>(&body)?.text;
+            let room = max_bytes - output.len();
+            if text.len() > room {
+                output.push_str(&text[..text.floor_char_boundary(room)]);
+                return Ok((output, true));
+            }
+            output.push_str(&text);
+        }
+        Ok((output, false))
     }
 }
