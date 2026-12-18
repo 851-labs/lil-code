@@ -148,9 +148,16 @@ async fn inspect(path: &Path, login: LoginCheck, out: &mut AgentInspection) -> S
     } else {
         &["--version"]
     };
-    match process::version(path, args).await {
-        Ok(version) => out.version = Some(version),
+    let version = match process::version(path, args).await {
+        Ok(version) => version,
         Err(status) => return status,
+    };
+    // OpenCode 1 rejects the v2 permission rules before ACP starts. Keep
+    // the reported version so the owner can fix the configured executable.
+    let incompatible = out.agent == "opencode" && version.starts_with("1.");
+    out.version = Some(version);
+    if incompatible {
+        return Status::InvalidExecutable;
     }
     if out.agent == "claude" {
         claude::capabilities(path, out).await;

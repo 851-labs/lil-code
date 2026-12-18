@@ -30,7 +30,7 @@ pub(super) struct Config {
     /// Explicit trusted Codex executable
     #[arg(long)]
     codex: Option<PathBuf>,
-    /// Explicit trusted OpenCode executable
+    /// Explicit trusted OpenCode v2 executable
     #[arg(long)]
     opencode: Option<PathBuf>,
     /// Trusted GitHub CLI for owner-only pull requests

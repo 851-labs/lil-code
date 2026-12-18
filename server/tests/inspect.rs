@@ -33,6 +33,8 @@ fn main() {
     if args.ends_with(&["--version".into()]) {
         if mode.ends_with("-slow") { std::thread::sleep(Duration::from_secs(30)); }
         if mode.ends_with("-huge") { print!("{}", "x".repeat(150_000)); }
+        if mode.ends_with("-v1") { println!("1.19.6"); return; }
+        if mode.ends_with("-v2") { println!("opencode 2.6.1"); return; }
         if args.len() > 1 {
             assert_eq!(args, ["--restricted", "--strict-mcp-config", "--version"]);
             println!("2.1.88 (Claude Code) forbidden-marker");
@@ -114,7 +116,7 @@ struct Server {
 }
 
 impl Server {
-    async fn boot(codex: &Path, claude: &Path, network: bool) -> Self {
+    async fn boot(codex: &Path, claude: &Path, opencode: Option<&Path>, network: bool) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let home = temp.path().join("home");
         let login = home.join(".codex");
@@ -140,6 +142,9 @@ impl Server {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true);
+        if let Some(path) = opencode {
+            cmd.arg("--opencode").arg(path);
+        }
         if network {
             cmd.arg("--provider-network");
         }
@@ -213,7 +218,7 @@ fn sandbox_available() -> bool {
 async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
     let temp = tempfile::tempdir().unwrap();
     let cli = peer(temp.path());
-    let server = Server::boot(&cli, &cli, true).await;
+    let server = Server::boot(&cli, &cli, None, true).await;
     let desc = server
         .call("api.describe", json!({"method":"agent.inspect"}))
         .await;
@@ -378,6 +383,40 @@ async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
 }
 
 #[tokio::test]
+async fn opencode_v1_is_incompatible_even_with_a_configured_key() {
+    if !sandbox_available() {
+        eprintln!("No process sandbox. Skipping CLI checks.");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let cli = peer(temp.path());
+    for (name, version, status, available) in [
+        ("cli-v1", "1.19.6", "invalidExecutable", false),
+        ("cli-v2", "2.6.1", "keyConfigured", true),
+    ] {
+        let path = temp.path().join(name);
+        fs::copy(&cli, &path).unwrap();
+        let server = Server::boot(&cli, &cli, Some(&path), true).await;
+        let key = server
+            .call(
+                "account.save",
+                json!({"requestId":"key","name":"Sample","agent":"opencode","credential":"forbidden-marker"}),
+            )
+            .await;
+        let result = server
+            .call(
+                "agent.inspect",
+                json!({"agent":"opencode","accountId":key["accountId"]}),
+            )
+            .await;
+        assert_eq!(result["version"], version);
+        assert_eq!(result["status"], status);
+        assert_eq!(result["available"], available);
+        assert_eq!(result["ready"], false);
+    }
+}
+
+#[tokio::test]
 async fn hung_or_noisy_programs_are_bounded_and_do_not_lock_sqlite() {
     if !sandbox_available() {
         eprintln!("No process sandbox. Skipping CLI checks.");
@@ -389,7 +428,7 @@ async fn hung_or_noisy_programs_are_bounded_and_do_not_lock_sqlite() {
     let slow = temp.path().join("cli-slow");
     fs::copy(&cli, &huge).unwrap();
     fs::copy(&cli, &slow).unwrap();
-    let server = Server::boot(&slow, &huge, false).await;
+    let server = Server::boot(&slow, &huge, None, false).await;
     let inspection = server.call("agent.inspect", json!({"agent":"codex"}));
     let concurrent = async {
         sleep(Duration::from_millis(300)).await;
@@ -407,7 +446,7 @@ async fn hung_or_noisy_programs_are_bounded_and_do_not_lock_sqlite() {
         .call("agent.inspect", json!({"agent":"claude"}))
         .await;
     assert_eq!(noisy["status"], "probeFailed");
-    let offline = Server::boot(&cli, &temp.path().join("missing"), false).await;
+    let offline = Server::boot(&cli, &temp.path().join("missing"), None, false).await;
     assert_eq!(
         offline
             .call("agent.inspect", json!({"agent":"claude"}))

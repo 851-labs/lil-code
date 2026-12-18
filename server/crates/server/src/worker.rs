@@ -46,7 +46,7 @@ pub struct Providers {
     pub claude: Option<PathBuf>,
     /// Trusted Codex binary supporting the App Server protocol.
     pub codex: Option<PathBuf>,
-    /// Trusted OpenCode binary supporting ACP.
+    /// Trusted OpenCode v2 binary supporting ACP and ordered permission rules.
     pub opencode: Option<PathBuf>,
     /// Trusted GitHub CLI for explicit pull request operations.
     pub gh: Option<PathBuf>,

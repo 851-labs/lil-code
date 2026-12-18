@@ -32,7 +32,7 @@ pub(crate) struct Options {
     /// Trusted Codex executable. Use a local sign-in for chat or an API key for project access
     #[arg(long)]
     codex: Option<PathBuf>,
-    /// Trusted OpenCode executable for an account with an OpenAI API key
+    /// Trusted OpenCode v2 executable for an account with an OpenAI API key
     #[arg(long)]
     opencode: Option<PathBuf>,
     /// Trusted GitHub CLI for pull requests. Also needs --provider-network.

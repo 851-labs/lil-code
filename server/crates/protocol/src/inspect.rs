@@ -42,6 +42,7 @@ pub struct AgentInspection {
     /// Configured executable, abbreviated under the local home directory.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// OpenCode requires v2 permissions. A v1 executable reports invalidExecutable even with a configured key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
     /// The built-in agent or a configured executable passed the version check.
