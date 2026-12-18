@@ -64,17 +64,31 @@ impl Image {
         })
     }
 
-    async fn check(&self) -> Result<()> {
-        let output = timeout(
-            Duration::from_secs(8),
-            Command::new(&self.path)
+    async fn check(&mut self) -> Result<()> {
+        let mut restages = 0;
+        let child = loop {
+            let started = Command::new(&self.path)
                 .args(["service", "compatibility"])
                 .env_clear()
                 .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
                 .kill_on_drop(true)
-                .output(),
-        )
-        .await??;
+                .spawn();
+            match started {
+                Ok(child) => break child,
+                // A concurrent fork can briefly retain a writer to our staged
+                // executable. Never retry an image that may have been modified.
+                // Verify a private copy against the original digest before exec.
+                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && restages < 2 => {
+                    let root = self.path.parent().context("Missing staging directory")?;
+                    *self = Self::stage(root, &self.path, Some(&self.digest))?;
+                    restages += 1;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        };
+        let output = timeout(Duration::from_secs(8), child.wait_with_output()).await??;
         ensure!(
             output.status.success() && output.stdout == format!("{COMPATIBILITY}\n").as_bytes(),
             "Incompatible service, profile or API version"
@@ -123,7 +137,7 @@ impl Service {
         let root = &self.paths.root;
         let binary = self.paths.binary();
         let candidate = if let Some((source, digest)) = upgrade {
-            let image = Image::stage(root, source, Some(digest))?;
+            let mut image = Image::stage(root, source, Some(digest))?;
             image.check().await?;
             image
         } else {
@@ -173,4 +187,32 @@ impl Service {
         }
         Ok(())
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[tokio::test]
+async fn compatibility_rechecks_the_digest_when_an_executable_has_a_writer() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("example");
+    fs::write(&source, format!("#!/bin/sh\necho '{COMPATIBILITY}'\n")).unwrap();
+    let mut image = Image::stage(root.path(), &source, None).unwrap();
+    let mut inherited = File::options().write(true).open(&image.path).unwrap();
+    // A sibling process can inherit a temporary writer between fork and exec.
+    // Keep it open through the probe so the first exec must hit ETXTBSY.
+    let original = image.path.to_path_buf();
+    image.check().await.unwrap();
+    assert!(!original.exists());
+    inherited.write_all(b"changed").unwrap();
+    assert_eq!(fs::read(&image.path).unwrap(), fs::read(&source).unwrap());
+
+    let mut altered = File::options().append(true).open(&image.path).unwrap();
+    altered.write_all(b"# different bytes\n").unwrap();
+    assert!(
+        image
+            .check()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("SHA-256 mismatch")
+    );
 }

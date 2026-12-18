@@ -105,7 +105,7 @@ async fn running(service: &Service) -> tokio::task::JoinHandle<Result<()>> {
     )
     .unwrap();
     let config = config(service);
-    let handle =
+    let mut handle =
         tokio::spawn(async move { paths.serve(config, Zeroizing::new(SAMPLE.into())).await });
     timeout(Duration::from_secs(10), async {
         while service
@@ -114,10 +114,12 @@ async fn running(service: &Service) -> tokio::task::JoinHandle<Result<()>> {
             .await
             .is_err()
         {
-            assert!(
-                !handle.is_finished(),
-                "Local test listener stopped during startup"
-            );
+            if handle.is_finished() {
+                panic!(
+                    "Local test listener stopped during startup: {:?}",
+                    (&mut handle).await
+                );
+            }
             sleep(Duration::from_millis(30)).await;
         }
     })
