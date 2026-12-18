@@ -579,14 +579,49 @@ impl Peer {
         }
     }
 }
-struct Group(i32);
+// Bubblewrap has --die-with-parent on Linux. macOS lacks that primitive.
+// A separate process in the worker's new group owns a read-only lease.
+// Only the server holds the writer. Even SIGKILL closes the pipe, so the
+// guardian can clean up an unresponsive provider without consulting a PID
+// file after restart. Its own membership keeps the PGID from being reused.
+#[cfg(target_os = "macos")]
+struct Group {
+    pid: i32,
+    watcher: Option<tokio::process::Child>,
+}
+#[cfg(target_os = "macos")]
+impl Group {
+    fn watch(id: u32) -> anyhow::Result<Self> {
+        let pid = i32::try_from(id)?;
+        ensure!(pid > 1, "Invalid provider process group");
+        let mut guard = Self { pid, watcher: None };
+        // Fixed shell program. The only parameter is the freshly spawned
+        // process group number, not a project path or provider argument.
+        let watcher = tokio::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                r#"IFS= read -r stop || kill -KILL -- "-$1""#,
+                "lil-code-lease",
+            ])
+            .arg(id.to_string())
+            .env_clear()
+            .current_dir("/")
+            .process_group(pid)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()?;
+        guard.watcher = Some(watcher);
+        Ok(guard)
+    }
+}
+#[cfg(target_os = "macos")]
 impl Drop for Group {
     fn drop(&mut self) {
         // SAFETY: positive child PID is the group we created, never our own group.
-        if self.0 > 1 {
-            unsafe {
-                libc::kill(-self.0, libc::SIGKILL);
-            }
+        unsafe {
+            libc::kill(-self.pid, libc::SIGKILL);
         }
     }
 }
@@ -627,27 +662,32 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
             &["acp"],
         )
     };
-    let mut cmd = sandbox::command(
-        path,
-        args,
-        &task.cwd,
-        &home,
+    let (path, cwd, edit, network) = (
+        path.to_owned(),
+        task.cwd.clone(),
         task.edit,
         app.providers.network,
-    )
+    );
+    let mut cmd = tokio::task::spawn_blocking(move || {
+        sandbox::command(&path, args, &cwd, &home, edit, network)
+    })
+    .await?
     .context("sandbox_unavailable")?;
     if !codex {
         opencode::configure(&mut cmd, &task);
     }
+    #[cfg(target_os = "macos")]
+    cmd.process_group(0);
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)
-        .process_group(0)
         .spawn()
         .context("sandbox_unavailable")?;
-    let _group = Group(child.id().context("Missing worker process")? as i32);
+    #[cfg(target_os = "macos")]
+    let _group = Group::watch(child.id().context("Missing worker process")?)
+        .context("sandbox_unavailable")?;
     let mut io = Peer {
         filter: Filter::default(),
         input: child.stdin.take().context("Missing worker stdin")?,

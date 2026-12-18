@@ -91,7 +91,16 @@ impl Server {
         }
     }
 
-    async fn request(&self, method: &str, mut body: Value, expected: StatusCode) -> Value {
+    async fn request(&self, method: &str, body: Value, expected: StatusCode) -> Value {
+        self.request_as(&self.token, method, body, expected).await
+    }
+    async fn request_as(
+        &self,
+        token: &str,
+        method: &str,
+        mut body: Value,
+        expected: StatusCode,
+    ) -> Value {
         if matches!(
             method,
             "thread.start"
@@ -101,13 +110,15 @@ impl Server {
                 | "account.save"
                 | "account.remove"
                 | "project.register"
+                | "client.issue"
+                | "client.revoke"
         ) {
             body["requestId"] = json!(uuid::Uuid::new_v4().to_string());
         }
         let res = self
             .client
             .post(format!("{}/v1/{method}", self.base))
-            .bearer_auth(&self.token)
+            .bearer_auth(token)
             .json(&body)
             .send()
             .await
@@ -420,4 +431,147 @@ async fn codex_scripted_turns() {
 #[tokio::test]
 async fn opencode_scripted_turns() {
     exercise("opencode").await;
+}
+
+// Bubblewrap uses a nested PID namespace on Linux. Only compare a child
+// PID with the host process table on macOS, where the lease is implemented.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn abrupt_server_death_ends_an_unresponsive_worker_before_restart() {
+    if !prerequisites() {
+        return;
+    }
+    let root = tempdir().unwrap();
+    let profile = root.path().join("state");
+    let cwd = root.path().join("fixture");
+    fs::create_dir(&cwd).unwrap();
+    let mut server = Server::boot(&profile).await;
+    let project = server
+        .ok("project.register", json!({"path":cwd,"trusted":true}))
+        .await;
+    let account = server
+        .ok(
+            "account.save",
+            json!({"agent":"codex","name":"Fixture","credential":SAMPLE}),
+        )
+        .await;
+    let start = server
+        .ok(
+            "thread.start",
+            json!({
+                "agent":"codex","projectId":project["projectId"],"accountId":account["accountId"],
+                "access":"edit","prompt":"orphan"
+            }),
+        )
+        .await;
+    server.until(&start, "running").await;
+    let pid = fs::read_to_string(cwd.join("fixture-pid"))
+        .unwrap()
+        .parse::<i32>()
+        .unwrap();
+    assert!(pid > 1);
+    server.child.kill().await.unwrap();
+    timeout(Duration::from_secs(3), async {
+        // SAFETY: signal zero only checks the local test process's existence.
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("a live provider survived abrupt server shutdown");
+    let mut restarted = Server::boot(&profile).await;
+    let recovered = restarted.until(&start, "interrupted").await;
+    assert_eq!(recovered["turns"][0]["error"], "worker_lost");
+    restarted.reply(&start, "resume-check", "resumed").await;
+    restarted.child.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn running_a_provider_requires_a_named_account_and_project_grant() {
+    if !prerequisites() {
+        return;
+    }
+    let root = tempdir().unwrap();
+    let profile = root.path().join("state");
+    let cwd = root.path().join("checkout");
+    fs::create_dir(&cwd).unwrap();
+    let mut server = Server::boot(&profile).await;
+    let project = server
+        .ok("project.register", json!({"path":cwd,"trusted":true}))
+        .await;
+    let account = server
+        .ok(
+            "account.save",
+            json!({"agent":"codex","name":"Test","credential":SAMPLE}),
+        )
+        .await;
+    let other = server
+        .ok("account.save", json!({"agent":"codex","name":"Other"}))
+        .await;
+    let id = &account["accountId"];
+    let start =
+        json!({"agent":"codex","projectId":project["projectId"],"accountId":id,"prompt":"hello"});
+    let mut unsafe_input = start.clone();
+    unsafe_input["prompt"] = json!(format!("accidentally pasted {SAMPLE}"));
+    server
+        .request("thread.start", unsafe_input, StatusCode::BAD_REQUEST)
+        .await;
+    for grant in [
+        json!({"scopes":["run"],"accountId":id}),
+        json!({"scopes":["read"],"accountId":id,"projectId":project["projectId"]}),
+    ] {
+        server
+            .request("client.issue", grant, StatusCode::BAD_REQUEST)
+            .await;
+    }
+    let mut issued = Vec::new();
+    for allowed in [&Value::Null, &other["accountId"], id] {
+        let grant = server
+            .ok(
+                "client.issue",
+                json!({"projectId":project["projectId"],"scopes":["run"],"accountId":allowed}),
+            )
+            .await;
+        issued.push(grant);
+    }
+    for grant in &issued[..2] {
+        let token = grant["token"].as_str().unwrap();
+        server
+            .request_as(token, "thread.start", start.clone(), StatusCode::FORBIDDEN)
+            .await;
+    }
+    assert_eq!(
+        server.ok("thread.list", json!({})).await["threads"],
+        json!([])
+    );
+    let token = issued[2]["token"].as_str().unwrap();
+    let receipt = server
+        .request_as(token, "thread.start", start.clone(), StatusCode::OK)
+        .await;
+    assert_eq!(text(&server.until(&receipt, "completed").await), "hello");
+    let follow = json!({"threadId":receipt["threadId"],"prompt":"resume-check"});
+    for grant in &issued[..2] {
+        server
+            .request_as(
+                grant["token"].as_str().unwrap(),
+                "turn.start",
+                follow.clone(),
+                StatusCode::FORBIDDEN,
+            )
+            .await;
+    }
+    server
+        .request_as(token, "account.list", json!({}), StatusCode::FORBIDDEN)
+        .await;
+    let turn = server
+        .request_as(token, "turn.start", follow.clone(), StatusCode::OK)
+        .await;
+    assert_eq!(text(&server.until(&turn, "completed").await), "resumed");
+    server
+        .ok("client.revoke", json!({"clientId":issued[2]["clientId"]}))
+        .await;
+    server
+        .request_as(token, "turn.start", follow, StatusCode::UNAUTHORIZED)
+        .await;
+    server.child.kill().await.unwrap();
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Scripted Codex v2 peer. No provider, configuration files or network.
 import assert from "node:assert/strict"
+import { writeFileSync } from "node:fs"
 import { createInterface } from "node:readline"
 
 assert.equal(process.argv[2], "app-server")
@@ -118,7 +119,14 @@ for await (const line of createInterface({input:process.stdin})) {
     ok({turn:{id:turnId,status:"inProgress",items:[]}})
     if (prompt === "early") continue
     if (prompt === "crash") process.exit(2)
-    if (prompt === "wait") delta("waiting")
+    if (prompt === "orphan") {
+      // Stay alive even after the server's stdin writer disappears. Stop
+      // independently after ten seconds if the supervisor fails its test.
+      writeFileSync("fixture-pid", String(process.pid))
+      setTimeout(() => process.exit(0), 10000)
+      delta("waiting")
+    }
+    else if (prompt === "wait") delta("waiting")
     else if (prompt === "resume-check") reply(resumed ? "resumed" : "fresh")
     else if (prompt === "split") {
       delta("before local-synthetic-")
