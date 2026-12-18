@@ -1,0 +1,218 @@
+//! A steering request targets a single live turn. Its prompt stays private
+//! until the worker acknowledges the matching delivery.
+
+use super::{original_grant, stale_turn, validate_prompt};
+use crate::{
+    App, Change,
+    api::Call,
+    db::Db,
+    error::{Error, Result},
+    threads::{self, require_owner},
+    uid,
+};
+use lil_code_protocol::{Item, Status, SteerReceipt, SteerStatus, SteerTurn, Steering, Thread};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use tokio::sync::broadcast;
+
+#[derive(Serialize, Deserialize)]
+struct Instruction {
+    state: Steering,
+    author: String,
+    prompt: Option<String>,
+}
+
+pub(super) fn latest(db: &Db, thread_id: &str) -> Result<Option<Steering>> {
+    Ok(Instruction::load(db, thread_id)?.map(|instruction| instruction.state))
+}
+
+// A completed worker may have received input without acknowledging it.
+// Fence by turn ID before changing the mailbox or pausing the queue.
+pub(super) fn interrupt_pending(db: &Db, thread: &Thread) -> Result<bool> {
+    if let Some(mut instruction) = Instruction::load(db, &thread.thread_id)?
+        && instruction.state.turn_id == thread.turn_id
+        && instruction.pending()
+    {
+        instruction.end(db, &thread.thread_id, SteerStatus::Interrupted)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+impl Call<'_> {
+    pub(crate) fn steer(&mut self, input: SteerTurn) -> Result<SteerReceipt> {
+        let thread = self.queue_thread(&input.thread_id)?;
+        if thread.turn_id != input.turn_id || thread.status != Status::Running {
+            return Err(stale_turn());
+        }
+        if !matches!(thread.agent.as_str(), "fake" | "codex") {
+            return Err(Error::conflict(
+                "steer_unsupported",
+                "This agent does not support steering. Use queue.add for a follow-up",
+            ));
+        }
+        validate_prompt(self.db, &thread, &input.prompt)?;
+        if Instruction::load(self.db, &thread.thread_id)?
+            .is_some_and(|instruction| instruction.pending())
+        {
+            return Err(threads::busy());
+        }
+        let steer_id = uid();
+        let instruction = Instruction {
+            state: Steering {
+                steer_id: steer_id.clone(),
+                turn_id: thread.turn_id.clone(),
+                status: SteerStatus::Pending,
+            },
+            author: self.grant.client_id.clone(),
+            prompt: Some(input.prompt),
+        };
+        instruction.save(self.db, &thread.thread_id)?;
+        self.changed = Some(Change::Project(thread.project_id));
+        Ok(SteerReceipt {
+            thread_id: thread.thread_id,
+            turn_id: thread.turn_id,
+            steer_id,
+        })
+    }
+}
+
+impl Instruction {
+    fn load(db: &Db, thread_id: &str) -> Result<Option<Self>> {
+        db.local("steer", thread_id)
+    }
+
+    fn save(&self, db: &Db, thread_id: &str) -> Result<()> {
+        db.remember("steer", thread_id, self)
+    }
+
+    fn pending(&self) -> bool {
+        matches!(
+            self.state.status,
+            SteerStatus::Pending | SteerStatus::Sending
+        )
+    }
+
+    fn end(&mut self, db: &Db, thread_id: &str, status: SteerStatus) -> Result<()> {
+        self.state.status = status;
+        self.prompt = None;
+        self.save(db, thread_id)
+    }
+}
+
+// Incoming steering requests target just this worker's public turn. The
+// provider-specific ID is bound later, inside the live adapter only.
+pub(crate) struct Inbox {
+    app: Arc<App>,
+    thread_id: String,
+    turn_id: String,
+    project_id: String,
+    changes: broadcast::Receiver<Change>,
+    inspect: bool,
+}
+
+pub(crate) struct Delivery {
+    pub id: String,
+    pub prompt: String,
+}
+
+impl Inbox {
+    pub fn new(app: &Arc<App>, thread: &Thread) -> Self {
+        Self {
+            app: app.clone(),
+            project_id: thread.project_id.clone(),
+            thread_id: thread.thread_id.clone(),
+            turn_id: thread.turn_id.clone(),
+            changes: app.bus.subscribe(),
+            inspect: true,
+        }
+    }
+
+    pub async fn next(&mut self) -> anyhow::Result<Delivery> {
+        loop {
+            if self.inspect {
+                self.inspect = false;
+                if let Some(value) = self
+                    .claim()
+                    .map_err(|_| anyhow::anyhow!("Steering unavailable"))?
+                {
+                    return Ok(value);
+                }
+            }
+            match self.changes.recv().await {
+                Ok(Change::Project(id)) if id != self.project_id => continue,
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => self.inspect = true,
+                Err(broadcast::error::RecvError::Closed) => anyhow::bail!("Steering unavailable"),
+            }
+        }
+    }
+
+    fn claim(&self) -> Result<Option<Delivery>> {
+        let db = self.app.lock()?;
+        let Some(mut instruction) = Instruction::load(&db, &self.thread_id)? else {
+            return Ok(None);
+        };
+        if instruction.state.turn_id != self.turn_id
+            || instruction.state.status != SteerStatus::Pending
+        {
+            return Ok(None);
+        }
+        let thread: Thread = db.get("thread", &self.thread_id)?;
+        if thread.turn_id != self.turn_id
+            || thread.status != Status::Running
+            || self.app.shutdown.is_cancelled()
+        {
+            return Ok(None);
+        }
+        require_owner(&db, &thread)?;
+        let prompt = instruction.prompt.take().ok_or_else(Error::internal)?;
+        if original_grant(&db, &instruction.author, &thread).is_err()
+            || validate_prompt(&db, &thread, &prompt).is_err()
+        {
+            instruction.end(&db, &thread.thread_id, SteerStatus::Rejected)?;
+            self.app.notify(Change::Project(thread.project_id));
+            return Ok(None);
+        }
+        instruction.state.status = SteerStatus::Sending;
+        instruction.save(&db, &thread.thread_id)?;
+        self.app.notify(Change::Project(thread.project_id));
+        Ok(Some(Delivery {
+            id: instruction.state.steer_id,
+            prompt,
+        }))
+    }
+}
+
+impl Delivery {
+    pub fn resolve(&self, db: &Db, thread: &Thread, accepted: bool, position: u64) -> Result<()> {
+        let mut instruction = Instruction::load(db, &thread.thread_id)?.ok_or_else(stale_turn)?;
+        if instruction.state.turn_id != thread.turn_id
+            || instruction.state.steer_id != self.id
+            || instruction.state.status != SteerStatus::Sending
+        {
+            return Err(stale_turn());
+        }
+        if accepted {
+            let item = Item {
+                thread_id: thread.thread_id.clone(),
+                turn_id: thread.turn_id.clone(),
+                owner_id: thread.owner_id.clone(),
+                item_id: self.id.clone(),
+                position,
+                role: "user".into(),
+                text: self.prompt.clone(),
+                attachments: vec![],
+            };
+            db.put("item", &self.id, &item)?;
+        }
+        instruction.end(
+            db,
+            &thread.thread_id,
+            if accepted {
+                SteerStatus::Applied
+            } else {
+                SteerStatus::Rejected
+            },
+        )
+    }
+}
