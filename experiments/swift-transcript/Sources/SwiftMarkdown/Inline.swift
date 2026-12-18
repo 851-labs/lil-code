@@ -108,7 +108,7 @@ private struct InlineScanner {
                 || (i < end && ((c == 104 || c == 102) && bytes[i] == 116 || c == 119 && bytes[i] == 119))
             {
                 if c == 60 || start == bytes.startIndex || level(bytes, start - 1) < 2,
-                    let match = autoLink(bytes, at: start)
+                    let match = autoLink(bytes, at: start, inLabel: !brackets.isEmpty)
                 {
                     i = match.end + (c == 60 ? 1 : 0)
                     if c == 60 { lastLink = marks.count }
@@ -165,6 +165,14 @@ private struct InlineScanner {
                 let open = marks[bracket.mark].end - 1
                 guard let match = resolveLink(bytes, open: open, close: start, refs: refs) else { continue }
                 if !bracket.image { lastLink = bracket.mark }
+                // A link or image with a URL as the entire label owns the
+                // destination. MD4C retains an autolink in a longer label.
+                if marks.count == bracket.mark + 2, bytes[open + 1] != 60,
+                   case .auto = marks[bracket.mark + 1].action,
+                   marks[bracket.mark + 1].start == open + 1,
+                   marks[bracket.mark + 1].end == start {
+                    marks[bracket.mark + 1].action = .literal
+                }
                 marks[bracket.mark].action = .link(bracket.image ? nil : match.destination)
                 i = match.end
                 marks.append(Mark(start: start, end: i, action: .endLink))
@@ -277,6 +285,7 @@ extension Output {
         var links: [Bool] = []
         swap(&stack, &workspace.stack)
         swap(&links, &workspace.links)
+        var openerEnd = -1
         for mark in scanner.marks {
             if nodesRemaining < 0 || linkBytesRemaining < 0 { return }
             if case .literal = mark.action { continue }
@@ -299,7 +308,7 @@ extension Output {
             case .auto(let destination, let range):
                 let precededByDelimiter = mark.start > input.startIndex
                     && [42, 95, 126].contains(input[mark.start - 1])
-                if input[mark.start] == 60 || links.isEmpty && (!precededByDelimiter || !stack.isEmpty) {
+                if input[mark.start] == 60 || !precededByDelimiter || openerEnd == mark.start {
                     beginInline(.link(destination: destination), &stack)
                     append(input[range])
                     endInline(&stack)
@@ -314,6 +323,7 @@ extension Output {
             case .delimiter:
                 for _ in 0..<mark.closes { endInline(&stack) }
                 append(input[(mark.start + mark.consumed)..<mark.end])
+                if mark.first >= 0 { openerEnd = mark.end }
                 var index = mark.first
                 while index >= 0 {
                     let pair = scanner.pairs[index]

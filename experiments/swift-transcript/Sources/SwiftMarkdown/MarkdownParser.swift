@@ -160,7 +160,7 @@ extension ArraySlice where Element == UInt8 {
       n += self[i] == 9 ? 4 - (base + n) % 4 : 1
       i += 1
     }
-    if n > columns || ((base + columns) % 4 != 0 && i < endIndex && self[i] == 9) {
+    if n > columns || ((base + columns) % 4 != 0 && i < endIndex && blank(self[i])) {
       while i < endIndex && blank(self[i]) {
         n += self[i] == 9 ? 4 - (base + n) % 4 : 1
         i += 1
@@ -169,9 +169,10 @@ extension ArraySlice where Element == UInt8 {
     }
     return self[i...]
   }
-  fileprivate var quoted: Self? {
+  fileprivate var quoted: Self? { quoted(from: 0) }
+  fileprivate func quoted(from base: Int) -> Self? {
     guard indent < 4, left.first == 62 else { return nil }
-    return left.dropFirst().strip(1, from: indent + 1)
+    return left.dropFirst().strip(1, from: base + indent + 1)
   }
   fileprivate var rule: Bool {
     guard let c = first, c == 45 || c == 42 || c == 95 else { return false }
@@ -201,6 +202,11 @@ extension ArraySlice where Element == UInt8 {
     return (c, count - tail.count, info)
   }
   fileprivate var item: (delimiter: UInt8, number: Int?, width: Int, content: Self)? {
+    item(from: 0)
+  }
+  fileprivate func item(from base: Int) -> (
+    delimiter: UInt8, number: Int?, width: Int, content: Self
+  )? {
     let spaces = indent
     guard spaces < 4 else { return nil }
     let value = left
@@ -223,9 +229,9 @@ extension ArraySlice where Element == UInt8 {
     let width = spaces + value.count - rest.count + 1
     rest = rest.dropFirst()
     guard rest.isEmpty || blank(rest.first!) else { return nil }
-    let padding = rest.indentation(from: width)
+    let padding = rest.indentation(from: base + width)
     let extra = padding > 4 || rest.left.isEmpty ? 1 : padding
-    return (delimiter, n, width + extra, rest.strip(extra, from: width))
+    return (delimiter, n, width + extra, rest.strip(extra, from: base + width))
   }
   fileprivate var interrupts: Bool {
     guard indent < 4 else { return false }
@@ -239,6 +245,7 @@ extension ArraySlice where Element == UInt8 {
 }
 
 private struct Context {
+  var column = 0
   var quote = 0, list = 0
   var marker: String?
   var checked: Bool?
@@ -249,6 +256,33 @@ private struct Leaf {
   let context: Context
   let bytes: Line
   let columns: [MarkdownCell.Alignment]
+}
+
+// Lazy continuation applies to paragraphs, never to a fenced code block.
+// Track the fence as container markers are removed, before parsing children.
+private struct ContainerFence {
+  var marker: UInt8?
+  var length = 0
+
+  mutating func observe(_ line: Line) {
+    guard line.indent < 4 else { return }
+    let trimmed = line.left
+    if let marker {
+      guard trimmed.first == marker else { return }
+      let rest = trimmed.drop(while: { $0 == marker })
+      if trimmed.count - rest.count >= length && rest.left.isEmpty { self.marker = nil }
+    } else if let (c, n, _) = trimmed.fence {
+      marker = c
+      length = n
+    }
+  }
+
+  // Outside the container, MD4C consumes an otherwise bare run of the same
+  // marker even if shorter than the opener. Inside, observe checks length.
+  func ends(before line: Line) -> Bool {
+    guard let marker, line.indent < 4, line.left.first == marker else { return false }
+    return line.left.drop(while: { $0 == marker }).left.isEmpty
+  }
 }
 
 private struct Blocks {
@@ -393,10 +427,15 @@ private struct Blocks {
           continue
         }
         var body: [Line] = []
+        var fence = ContainerFence()
         var lazyRows: Set<Int> = []
         while i < lines.count {
-          if let quoted = lines[i].quoted {
+          if let quoted = lines[i].quoted(from: context.column) {
+            fence.observe(quoted)
             body.append(quoted)
+          } else if fence.marker != nil {
+            if fence.ends(before: lines[i]) { i += 1 }
+            break
           } else if lines[i].item == nil && lazy(lines[i], after: body.last) {
             lazyRows.insert(body.count)
             body.append(lines[i])
@@ -407,6 +446,7 @@ private struct Blocks {
         }
         var inner = context
         inner.quote += 1
+        inner.column += spaces + 2
         let before = pending.count
         read(body, at: inner, lazyLines: lazyRows)
         if before != pending.count {
@@ -416,11 +456,12 @@ private struct Blocks {
       } else if let first = line.item {
         if context.marker != nil { emit(.paragraph, [], &context) }
         var ordinal = first.number
-        while i < lines.count, budget >= 0, let m = lines[i].item,
+        while i < lines.count, budget >= 0, let m = lines[i].item(from: context.column),
           m.delimiter == first.delimiter, !lines[i].left.rule
         {
           var inner = context
           inner.list += 1
+          inner.column += m.width
           if let n = ordinal {
             inner.marker = String(n) + String(Unicode.Scalar(m.delimiter))
             ordinal = n + 1
@@ -453,6 +494,8 @@ private struct Blocks {
             continue
           }
           var body = [content]
+          var fence = ContainerFence()
+          fence.observe(content)
           var lazyRows: Set<Int> = []
           i += 1
           while i < lines.count {
@@ -461,7 +504,12 @@ private struct Blocks {
               if body.count == 1 && body[0].left.isEmpty { break }
               body.append(next.indent >= m.width ? next.strip(m.width) : next)
             } else if next.indent >= m.width {
-              body.append(next.strip(m.width))
+              let part = next.strip(m.width)
+              fence.observe(part)
+              body.append(part)
+            } else if fence.marker != nil {
+              if fence.ends(before: next) { i += 1 }
+              break
             } else if next.item == nil && lazy(next, after: body.last) {
               lazyRows.insert(body.count)
               body.append(next)
@@ -551,8 +599,19 @@ private struct Blocks {
     guard let previous, !previous.left.isEmpty, previous.indent < 4, !next.left.isEmpty,
       !next.interrupts
     else { return false }
-    let p = previous.left
-    return p.heading == nil && p.fence == nil && !p.rule
+    // A lazy continuation can extend only the innermost paragraph.
+    var p = previous.left
+    for _ in 0...64 {
+      if p.isEmpty || p.heading != nil || p.fence != nil || p.rule { return false }
+      if let item = p.item {
+        p = item.content
+      } else if let quote = p.quoted {
+        p = quote.left
+      } else {
+        return p.indent < 4
+      }
+    }
+    return false
   }
 
   private func join(_ lines: [Line]) -> Line {

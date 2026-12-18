@@ -237,14 +237,14 @@ private func trailingEntity(_ b: Bytes, amp: Int, end: Int) -> Bool {
     && b[(amp + 2)..<(end - 1)].allSatisfy(alnum)
 }
 
-private func urlTail(_ b: Bytes, from start: Int) -> Int {
+private func urlTail(_ b: Bytes, from start: Int, inLabel: Bool) -> Int {
   var round = 0
   var square = 0
   var brace = 0
   var i = start
   while i < b.endIndex {
     let c = b[i]
-    if c <= 32 || c == 60 || c == 127 { break }
+    if c <= 32 || c == 60 || c == 127 || inLabel && c == 93 && square == 0 { break }
     if c >= 192,
       let scalar = String(decoding: b[i...].prefix(4), as: UTF8.self).unicodeScalars.first,
       scalar.properties.isWhitespace
@@ -286,7 +286,9 @@ private func urlTail(_ b: Bytes, from start: Int) -> Int {
 }
 
 // Returns the visible range. The caller skips angle brackets if present.
-func autoLink(_ b: ArraySlice<UInt8>, at i: Int) -> (destination: String, start: Int, end: Int)? {
+func autoLink(_ b: ArraySlice<UInt8>, at i: Int, inLabel: Bool = false) -> (
+  destination: String, start: Int, end: Int
+)? {
   guard i < b.endIndex else { return nil }
   if b[i] == 60 {
     var end = i + 1
@@ -355,12 +357,19 @@ func autoLink(_ b: ArraySlice<UInt8>, at i: Int) -> (destination: String, start:
     }
   }
   if (email || !prefix.isEmpty) && !dotted { return nil }
+  // A trailing separator before an unmatched opening parenthesis does not
+  // complete a hostname component.
+  if p + 1 < b.endIndex, b[p + 1] == 40,
+    b[p] == 46 || b[p] == 45 || (b[p] == 95 && (i == b.startIndex || b[i - 1] != 95))
+  {
+    return nil
+  }
   if !email, p + 1 < b.endIndex, b[p] == 58, (48...57).contains(b[p + 1]) {
     p += 2
     while p < b.endIndex && (48...57).contains(b[p]) { p += 1 }
   }
   if !email && p < b.endIndex && "/?#".utf8.contains(b[p]) {
-    p = urlTail(b, from: p)
+    p = urlTail(b, from: p, inLabel: inLabel)
   } else if p < b.endIndex && b[p] > 32 && !")}]!.?,;*_~".utf8.contains(b[p]) {
     if b[p] >= 128 {
       guard
@@ -376,5 +385,6 @@ func autoLink(_ b: ArraySlice<UInt8>, at i: Int) -> (destination: String, start:
   {
     return nil
   }
+  if p < b.endIndex && b[p] == 0 { return nil }
   return (prefix + decodeAttribute(b[i..<p], escapes: false), i, p)
 }
