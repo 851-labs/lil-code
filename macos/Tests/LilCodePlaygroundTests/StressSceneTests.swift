@@ -76,18 +76,30 @@ private enum SceneError: Error { case timedOut(line: Int) }
         window.close()
     }
     let stage = gallery.stage
-    var previous = try #require(stage.sections.first?.example.view as? StressScene)
-    #expect(previous.agents == 500)
+    let scene = try #require(stage.sections.first?.example.view as? StressScene)
+    #expect(scene.agents == 500)
     #expect(stage.streams.segmentCount == 3)
+    let editor = scene.composer.editor
+    #expect(window.makeFirstResponder(editor))
+    editor.insertText("Local draft", replacementRange: editor.selectedRange())
+    gallery.choose(.stress)
+    #expect(stage.sections.first?.example.view === scene)
+    gallery.resetPreview()
+    #expect(scene.composer.editor === editor && scene.composer.draft() == "Local draft")
     for (index, count) in [(1, 5), (2, 1), (0, 500)] {
+        let worker = scene.pipeline
+        let source = scene.source
+        let generation = scene.generation
         stage.streams.selectedSegment = index
         #expect(stage.streams.sendAction(stage.streams.action, to: stage.streams.target))
-        #expect(previous.pipeline == nil && previous.source == nil && !previous.running)
+        #expect(scene.pipeline !== worker && scene.source !== source && !scene.running)
+        #expect(scene.generation > generation && scene.composer.editor === editor)
+        #expect(scene.composer.draft() == "Local draft" && window.firstResponder === editor)
         #expect(stage.sections.count == 1)
-        previous = try #require(stage.sections.first?.example.view as? StressScene)
-        #expect(previous.agents == count)
-        #expect(previous.visibleRect.contains(previous.bounds))
+        #expect(stage.sections.first?.example.view === scene)
+        #expect(scene.agents == count && scene.source?.audit(ticks: 0, rendered: "").agents == count)
+        #expect(scene.visibleRect.contains(scene.bounds))
     }
     gallery.choose(.buttons)
-    #expect(stage.streams.isHidden && previous.pipeline == nil)
+    #expect(stage.streams.isHidden && scene.pipeline == nil)
 }

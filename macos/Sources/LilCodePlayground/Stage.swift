@@ -2,8 +2,8 @@ import AppKit
 import LilCode
 import LilCodeUI
 
-/// Component guides have one reading position. Only the stress test swaps
-/// examples, since each of its choices owns a complete streaming session.
+/// Component guides have one reading position. The stress test keeps one
+/// live scene while the number of local streams changes.
 final class Stage: Surface {
     private let page = Surface()
     private let column = Surface()
@@ -21,6 +21,7 @@ final class Stage: Surface {
         addSubview(scroll)
         page.addSubview(column)
         streams.trackingMode = .selectOne
+        streams.refusesFirstResponder = true
         streams.setAccessibilityLabel("Number of local streams")
         streams.target = self
         streams.action = #selector(changeStreams)
@@ -43,9 +44,9 @@ final class Stage: Surface {
         streamsLabel.isHidden = !isStress
         streams.isHidden = !isStress
         if isStress {
-            streams.segmentCount = story.variants.count
-            for (i, text) in story.variants.enumerated() {
-                streams.setLabel(text.replacingOccurrences(of: " streams", with: ""), forSegment: i)
+            streams.segmentCount = StressScene.counts.count
+            for (i, count) in StressScene.counts.enumerated() {
+                streams.setLabel(String(count), forSegment: i)
             }
             streams.selectedSegment = index
             streams.toolTip = story.help
@@ -71,8 +72,10 @@ final class Stage: Surface {
     }
 
     @objc private func changeStreams() {
-        guard isStress, ComponentStory.stress.variants.indices.contains(streams.selectedSegment) else { return }
-        mount(.stress, section: streams.selectedSegment)
+        guard let scene = sections.first?.example.view as? StressScene,
+            StressScene.counts.indices.contains(streams.selectedSegment)
+        else { return }
+        scene.changeCount(to: StressScene.counts[streams.selectedSegment])
     }
 
     func clear() {

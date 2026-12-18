@@ -9,11 +9,11 @@ extension ComponentStory {
     ) { variant in
         let model = ConversationModel(client: MockClient())
         let root = ExampleGroup()
+        let bar = ContextBar(model: model)
+        bar.refresh()
         if variant == 0 {
             // Use the two real project bar controls so this also exercises
             // popover positioning, dismissal and focus restoration.
-            let bar = ContextBar(model: model)
-            bar.refresh()
             let branch = bar.branch
             let host = bar.host
             root.add(branch, host)
@@ -38,10 +38,9 @@ extension ComponentStory {
             return sample
         }
 
-        let choices = ContextBar.branchChoices(model.branches)
-        let panel = ComboPanel(placeholder: "Search branches…")
-        panel.update(choices, selected: "main")
-        panel.query = ["", "", "fix", "no matches"][variant]
+        let control = [bar.branch, bar.project, bar.host][variant - 1]
+        let panel = control.panel
+        panel.query = ["", "lil", "offline"][variant - 1]
         let material = NSVisualEffectView()
         material.material = .popover
         material.blendingMode = .withinWindow
@@ -61,13 +60,19 @@ extension ComponentStory {
             [
                 "",
                 "Move the highlight to another branch. The checkmark stays on the current branch until you choose a new one.",
-                "Clear the search to bring back the full list. The field stays in place as the results change.",
-                "Edit the query or press Esc to clear it. Return leaves the current choice alone.",
+                "Clear the search to bring back every project. The field stays in place as the results change.",
+                "Search for a host or press Esc to clear the query. Return leaves the current choice alone.",
             ][variant]
         panel.onDismiss = { [weak panel] in panel?.query = "" }
-        panel.onSelect = { [weak panel, weak sample] id in
-            panel?.update(choices, selected: id)
-            sample?.didChange(id)
+        model.changed = { [weak bar, weak sample] in
+            bar?.refresh()
+            sample?.didChange(control.title)
+        }
+        sample.stop = {
+            model.changed = {}
+            bar.host.dismiss()
+            bar.project.dismiss()
+            bar.branch.dismiss()
         }
         return sample
     }

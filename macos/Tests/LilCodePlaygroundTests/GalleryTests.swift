@@ -34,7 +34,7 @@ struct GalleryTests {
         #expect(heavy.size.width > first.size.width)
     }
 
-    @Test func comboVariantsUseTheLivePicker() throws {
+    @Test func comboExamplesUseTheLivePickers() throws {
         let (window, gallery) = fixture()
         defer {
             gallery.stage.clear()
@@ -51,22 +51,27 @@ struct GalleryTests {
         #expect(host.selectedID == Host.mini.rawValue)
         button.choose("release")
         #expect(button.selectedID == "release" && button.title == "release")
-        for (index, query) in ["", "fix", "no matches"].enumerated() {
+        let cases = [
+            ("", "searchable", "feature/searchable-pickers"), ("lil", "mux", "lil-mux"),
+            ("offline", "mini", Host.mini.rawValue),
+        ]
+        var previousHeight = CGFloat.greatestFiniteMagnitude
+        for (index, (query, searchText, result)) in cases.enumerated() {
             gallery.choose(.combo, section: index + 1)
             let root = gallery.stage.sections[index + 1].example.view
             let panel = try #require(root.subviews.flatMap(\.subviews).compactMap { $0 as? ComboPanel }.first)
             #expect(panel.query == query)
-            #expect(panel.bounds.size == panel.intrinsicContentSize)
+            #expect(panel.bounds.size == panel.intrinsicContentSize && panel.bounds.height < previousHeight)
+            previousHeight = panel.bounds.height
             panel.focusSearch()
             let search = try #require(panel.subviews.compactMap { $0 as? NSSearchField }.first)
             let editor = try #require(search.currentEditor() as? NSTextView)
             editor.selectAll(nil)
-            editor.insertText("searchable", replacementRange: editor.selectedRange())
-            #expect(panel.query == "searchable")
-            var selected = ""
-            gallery.stage.sections[index + 1].example.didChange = { selected = $0 }
+            editor.insertText(searchText, replacementRange: editor.selectedRange())
+            #expect(panel.query == searchText)
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-            #expect(selected == "feature/searchable-pickers")
+            #expect(gallery.stage.sections[index + 1].feedback.stringValue == result)
+            #expect(button.title == "release" && host.selectedID == Host.mini.rawValue)
         }
     }
 
@@ -374,8 +379,14 @@ struct GalleryTests {
             let released = gallery.stage.sections.map { section in
                 { [weak sample = section.example] in sample == nil }
             }
-            gallery.resetPreview()
-            #expect(released.allSatisfy { $0() }, "A reset retained the previous \(item.title) example")
+            if item.id == ComponentStory.stress.id {
+                // Resetting the live scene keeps the user's editor. Leaving
+                // its page must release the entire scene.
+                gallery.choose(.buttons)
+            } else {
+                gallery.resetPreview()
+            }
+            #expect(released.allSatisfy { $0() }, "The gallery retained the previous \(item.title) example")
         }
         #expect(stopped == 1)
     }

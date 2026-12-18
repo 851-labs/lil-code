@@ -54,7 +54,7 @@ final class Gallery: Surface {
         window?.title = story.title + " — Lil Code Playground"
         needsLayout = true
         layoutSubtreeIfNeeded()
-        if samePage && story.id != ComponentStory.stress.id {
+        if samePage {
             stage.reveal(index)
         } else {
             stage.mount(story, section: index)
@@ -62,8 +62,11 @@ final class Gallery: Surface {
     }
 
     func resetPreview() {
-        let index = story.id == ComponentStory.stress.id ? stage.streams.selectedSegment : 0
-        stage.mount(story, section: index, restoring: true)
+        if let stress = stage.sections.first?.example.view as? StressScene {
+            stress.reset()
+        } else {
+            stage.mount(story, section: 0, restoring: true)
+        }
     }
     func toggleSidebar() {
         sidebarHidden.toggle()

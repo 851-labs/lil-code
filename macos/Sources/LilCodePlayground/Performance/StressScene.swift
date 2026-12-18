@@ -8,9 +8,9 @@ extension ComponentStory {
     static let stress = ComponentStory(
         "transcript-stress", "Transcript stress test", "speedometer",
         "Start the streams, type a draft and scroll. Click a tool to expand it. Latest returns to live output.",
-        variants: ["500 streams", "5", "1"]
+        variants: StressScene.counts.map { $0 == 1 ? "1 stream" : "\($0) streams" }
     ) { variant in
-        let view = StressScene(agents: [500, 5, 1][variant])
+        let view = StressScene(agents: StressScene.counts[variant])
         let sample = ComponentExample(view, widths: 480...1024) { _, available in
             min(850, max(416, available))
         }
@@ -22,7 +22,8 @@ extension ComponentStory {
 /// The interactive example and the optional measured run share these views,
 /// the worker, native editing, fixtures and stream source.
 final class StressScene: Surface {
-    let agents: Int
+    static let counts = [500, 5, 1]
+    private(set) var agents: Int
     let canvas = TranscriptCanvas()
     let composer = ComponentStory.composerExample()
     let startButton = NSButton(title: "Start", target: nil, action: nil)
@@ -223,6 +224,12 @@ final class StressScene: Surface {
         running = true
         startButton.title = "Running"
         source?.start(at: time, until: ticks)
+    }
+
+    func changeCount(to count: Int) {
+        guard !measured, !retired, agents != count, Self.counts.contains(count) else { return }
+        agents = count
+        reset()
     }
 
     @objc func reset() {
