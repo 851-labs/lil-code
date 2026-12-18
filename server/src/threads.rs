@@ -1,0 +1,511 @@
+//! Thread ownership lives in the signed thread. Checkout paths, provider
+//! session handles, live approvals and worker lifetimes belong to this host.
+use crate::{
+    App, Change, accounts,
+    api::Call,
+    db::Db,
+    error::{Error, Result},
+    uid,
+    worker::Job,
+};
+use lil_code_protocol::*;
+use serde_json::Value;
+use std::{
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+pub fn busy() -> Error {
+    Error::conflict("busy", "A turn or another writer is already active")
+}
+pub fn stale() -> Error {
+    Error::conflict("stale_approval", "The decision is no longer pending")
+}
+fn absent() -> Error {
+    Error::conflict(
+        "checkout_unavailable",
+        "Restore or bind the project directory first",
+    )
+}
+
+pub fn recover(db: &Db) -> Result<()> {
+    let tx = db.conn.unchecked_transaction()?;
+    for mut thread in db.list::<Thread>("thread")? {
+        if thread.owner_id != db.id() || !thread.status.active() {
+            continue;
+        }
+        let mut turn: Turn = db.get("turn", &thread.turn_id)?;
+        turn.error = Some("worker_lost".into());
+        set_status(db, &mut thread, &mut turn, Status::Interrupted)?;
+    }
+    db.conn.execute(
+        "DELETE FROM private WHERE kind IN ('approval','decision')",
+        [],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn set_status(db: &Db, thread: &mut Thread, turn: &mut Turn, status: Status) -> Result<()> {
+    if turn.turn_id != thread.turn_id
+        || turn.owner_id != db.id()
+        || turn.thread_id != thread.thread_id
+    {
+        return Err(Error::conflict("stale_turn", "Turn is no longer current"));
+    }
+    turn.status = status;
+    thread.status = status;
+    thread.updated_at = now();
+    db.put("turn", &turn.turn_id, turn)?;
+    db.put("thread", &thread.thread_id, thread)?;
+    Ok(())
+}
+
+fn require_owner(db: &Db, t: &Thread) -> Result<()> {
+    if db.id() == t.owner_id {
+        return Ok(());
+    }
+    Err(Error::conflict(
+        "wrong_owner",
+        "Send execution commands to the thread's owner device",
+    ))
+}
+
+fn check_prompt(s: &str) -> Result<()> {
+    if s.trim().is_empty() || s.len() > 128 * 1024 {
+        return Err(Error::invalid("Prompt must contain 1 to 131072 bytes"));
+    }
+    Ok(())
+}
+
+// Path strings do not identify directories on case-insensitive volumes.
+// Keep the actual directory identity device-local and recheck it before use.
+pub(crate) fn identity(p: &Path) -> Result<(u64, u64)> {
+    let meta = p.symlink_metadata().map_err(|_| absent())?;
+    if !meta.is_dir() {
+        return Err(absent());
+    }
+    Ok((meta.dev(), meta.ino()))
+}
+fn directory(raw: &str) -> Result<PathBuf> {
+    let p = Path::new(raw);
+    if !p.is_dir() || p.canonicalize().ok().as_deref() != Some(p) {
+        return Err(absent());
+    }
+    Ok(p.to_path_buf())
+}
+pub fn ensure_idle(db: &Db, project: &str) -> Result<()> {
+    if db
+        .list::<Thread>("thread")?
+        .iter()
+        .any(|t| t.owner_id == db.id() && t.project_id == project && t.status.active())
+    {
+        return Err(busy());
+    }
+    Ok(())
+}
+
+fn view(db: &Db, mut t: Thread) -> Result<Thread> {
+    if t.owner_id == db.id() {
+        t.path = db.local::<String>("checkout", &t.thread_id)?;
+    } else {
+        t.path = None;
+    }
+    t.pinned = flag(db, "pin", &t.thread_id)?;
+    t.archived = flag(db, "organization", &t.thread_id)?;
+    Ok(t)
+}
+fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
+    match db.get(kind, id) {
+        Ok(v) => Ok(v),
+        Err(e) if e.1 == "not_found" => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+pub enum Effect {
+    Launch(Box<Job>),
+    Cancel(String),
+}
+impl Effect {
+    pub fn run(self, app: &Arc<App>) {
+        match self {
+            Self::Launch(job) => app.launch(*job),
+            Self::Cancel(id) => app.stop(&id),
+        }
+    }
+}
+
+impl Call<'_> {
+    pub(crate) fn agents(&self, _: Empty) -> Result<Agents> {
+        Ok(Agents {
+            agents: ["fake", "codex", "opencode"]
+                .into_iter()
+                .map(|agent| Agent {
+                    agent: agent.into(),
+                    available: self.app.providers.available(agent),
+                    requires_account: agent != "fake",
+                })
+                .collect(),
+        })
+    }
+    pub(crate) fn rename(&mut self, p: ProjectUpdate) -> Result<ProjectId> {
+        self.db.get::<Project>("project", &p.project_id)?;
+        if p.name.trim().is_empty() || p.name.len() > 200 {
+            return Err(Error::invalid("Invalid project name"));
+        }
+        self.db.put(
+            "project",
+            &p.project_id,
+            &Project {
+                project_id: p.project_id.clone(),
+                name: p.name,
+            },
+        )?;
+        self.changed = Some(Change::Project(p.project_id.clone()));
+        Ok(ProjectId {
+            project_id: p.project_id,
+        })
+    }
+    fn thread(&self, id: &str) -> Result<Thread> {
+        let t: Thread = self.db.get("thread", id)?;
+        if !self.grant.permits(&t.project_id) {
+            return Err(Error::forbidden());
+        }
+        Ok(t)
+    }
+    pub(crate) fn start_thread(&mut self, p: StartThread) -> Result<Receipt> {
+        check_prompt(&p.prompt)?;
+        if !self.grant.permits(&p.project_id) {
+            return Err(Error::forbidden());
+        }
+        self.db.get::<Project>("project", &p.project_id)?;
+        let pref = accounts::read_preferences(self.db)?;
+        let use_defaults = p.agent.is_none();
+        let agent = p
+            .agent
+            .or(pref.default_agent)
+            .unwrap_or_else(|| "fake".into());
+        let account_id = p.account_id.or(if use_defaults {
+            pref.default_account_id
+        } else {
+            None
+        });
+        let model = p.model.or(if use_defaults {
+            pref.default_model
+        } else {
+            None
+        });
+        let thread = Thread {
+            thread_id: uid(),
+            project_id: p.project_id,
+            owner_id: self.db.id(),
+            title: p
+                .prompt
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(90)
+                .collect(),
+            agent,
+            account_id,
+            model,
+            location: p.location,
+            base_commit: None,
+            access: p.access,
+            turn_id: uid(),
+            status: Status::Running,
+            updated_at: now(),
+            pinned: false,
+            archived: false,
+            path: None,
+        };
+        self.begin(thread, p.prompt, 1)
+    }
+
+    pub(crate) fn start_turn(&mut self, p: StartTurn) -> Result<Receipt> {
+        check_prompt(&p.prompt)?;
+        let mut thread = self.thread(&p.thread_id)?;
+        require_owner(self.db, &thread)?;
+        if thread.status.active() {
+            return Err(busy());
+        }
+        let last: Turn = self.db.get("turn", &thread.turn_id)?;
+        thread.turn_id = uid();
+        self.begin(thread, p.prompt, last.number + 1)
+    }
+    fn begin(&mut self, mut t: Thread, prompt: String, number: u64) -> Result<Receipt> {
+        let binding = self
+            .db
+            .local::<Binding>("binding", &t.project_id)?
+            .ok_or_else(absent)?;
+        if !binding.trusted {
+            return Err(Error::conflict("untrusted", "Project requires local trust"));
+        }
+        let root = directory(&binding.path)?;
+        let source = identity(&root)?;
+        if self
+            .db
+            .local::<(u64, u64)>("bindingIdentity", &t.project_id)?
+            != Some(source)
+        {
+            return Err(absent());
+        }
+        let creating = number == 1;
+        if creating {
+            self.db.remember("source", &t.thread_id, &source)?;
+        } else if self.db.local::<(u64, u64)>("source", &t.thread_id)? != Some(source)
+            || matches!(t.location, Location::NewWorktree { .. }) && t.base_commit.is_none()
+        {
+            return Err(absent());
+        }
+        let setup = creating && matches!(t.location, Location::NewWorktree { .. });
+        let folder = if setup {
+            self.db.profile.join("worktrees").join(&t.thread_id)
+        } else if creating {
+            root.clone()
+        } else {
+            let raw = self
+                .db
+                .local::<String>("checkout", &t.thread_id)?
+                .ok_or_else(absent)?;
+            let path = directory(&raw)?;
+            if self
+                .db
+                .local::<(u64, u64)>("checkoutIdentity", &t.thread_id)?
+                != Some(identity(&path)?)
+                || (matches!(t.location, Location::Local) && path != root)
+            {
+                return Err(absent());
+            }
+            path
+        };
+        let path = folder.to_str().ok_or_else(absent)?.to_owned();
+        if creating && !setup {
+            self.db
+                .remember("checkoutIdentity", &t.thread_id, &source)?;
+        }
+        // Unique worktree destinations live inside the disjoint profile. They
+        // are reserved by thread ID even before Git creates the directory.
+        let active = self
+            .db
+            .list::<Thread>("thread")?
+            .into_iter()
+            .filter(|o| o.owner_id == t.owner_id && o.status.active())
+            .collect::<Vec<_>>();
+        if active.len() >= 16 {
+            return Err(busy());
+        }
+        for other in active {
+            if other.access != Access::Edit || t.access != Access::Edit {
+                continue;
+            }
+            let other_path = self
+                .db
+                .local::<String>("checkout", &other.thread_id)?
+                .ok_or_else(busy)?;
+            let other_dir = Path::new(&other_path);
+            if path == other_path
+                || (!setup
+                    && (other_dir.exists()
+                        || !matches!(other.location, Location::NewWorktree { .. }))
+                    && crate::sandbox::overlaps(&folder, other_dir).unwrap_or(true))
+            {
+                return Err(busy());
+            }
+        }
+        // A run grant alone must never spend an account's budget or expose
+        // the selected provider key to tools on another client's behalf.
+        if t.agent != "fake"
+            && !self.grant.allows("admin")
+            && (self.grant.account_id.is_none() || self.grant.account_id != t.account_id)
+        {
+            return Err(Error::forbidden());
+        }
+        if !self.app.providers.available(&t.agent) {
+            return Err(Error::conflict(
+                "agent_unavailable",
+                "Agent is not configured on this device",
+            ));
+        }
+        if t.agent == "opencode"
+            && !t
+                .model
+                .as_deref()
+                .is_some_and(|m| m.starts_with("openai/") && m.len() > 7)
+        {
+            return Err(Error::invalid("Choose an openai/ model for OpenCode"));
+        }
+        let credential = if t.agent == "fake" {
+            if let Some(id) = &t.account_id {
+                let a: Value = self.db.get("account", id)?;
+                if a["agent"] != "fake" {
+                    return Err(Error::invalid("Account does not match agent"));
+                }
+            }
+            Default::default()
+        } else {
+            let id = t
+                .account_id
+                .as_deref()
+                .ok_or_else(|| Error::invalid("Choose a named account"))?;
+            accounts::credential(self.db, id, &t.agent)?
+        };
+        let session = self.db.local::<String>("session", &t.thread_id)?;
+        if !creating && t.agent != "fake" && session.is_none() {
+            return Err(Error::conflict(
+                "resume_unavailable",
+                "Provider did not return a resumable session",
+            ));
+        }
+        self.db.remember("checkout", &t.thread_id, &path)?;
+        let mut turn = Turn {
+            thread_id: t.thread_id.clone(),
+            owner_id: t.owner_id.clone(),
+            turn_id: t.turn_id.clone(),
+            number,
+            status: Status::Running,
+            error: None,
+        };
+        set_status(self.db, &mut t, &mut turn, Status::Running)?;
+        let user = Item {
+            thread_id: t.thread_id.clone(),
+            owner_id: t.owner_id.clone(),
+            turn_id: t.turn_id.clone(),
+            item_id: uid(),
+            role: "user".into(),
+            position: 1,
+            text: prompt.clone(),
+        };
+        self.db.put("item", &user.item_id, &user)?;
+        let receipt = Receipt {
+            thread_id: t.thread_id.clone(),
+            turn_id: t.turn_id.clone(),
+        };
+        self.changed = Some(Change::Project(t.project_id.clone()));
+        self.effect = Some(Effect::Launch(Box::new(Job {
+            thread: t,
+            prompt,
+            folder,
+            root,
+            setup,
+            credential,
+            session,
+        })));
+        Ok(receipt)
+    }
+
+    pub(crate) fn cancel(&mut self, p: Cancel) -> Result<Ack> {
+        let mut t = self.thread(&p.thread_id)?;
+        require_owner(self.db, &t)?;
+        if t.turn_id != p.turn_id || !t.status.active() {
+            return Err(Error::conflict("stale_turn", "Turn has already ended"));
+        }
+        let mut turn = self.db.get::<Turn>("turn", &p.turn_id)?;
+        set_status(self.db, &mut t, &mut turn, Status::Stopping)?;
+        self.db.conn.execute(
+            "DELETE FROM private WHERE kind IN ('approval','decision') AND id=?",
+            [&p.turn_id],
+        )?;
+        self.changed = Some(Change::Project(t.project_id));
+        self.effect = Some(Effect::Cancel(p.turn_id));
+        Ok(Ack { ok: true })
+    }
+    pub(crate) fn answer(&mut self, p: Respond) -> Result<Ack> {
+        let mut t = self.thread(&p.thread_id)?;
+        require_owner(self.db, &t)?;
+        if t.turn_id != p.turn_id || t.status != Status::Waiting {
+            return Err(stale());
+        }
+        let approval = self
+            .db
+            .local::<Approval>("approval", &p.turn_id)?
+            .ok_or_else(stale)?;
+        if approval.approval_id != p.approval_id || approval.expires_at <= now() {
+            return Err(stale());
+        }
+        let mut turn = self.db.get::<Turn>("turn", &p.turn_id)?;
+        self.db.conn.execute(
+            "DELETE FROM private WHERE kind='approval' AND id=?",
+            [&p.turn_id],
+        )?;
+        self.db.remember(
+            "decision",
+            &p.turn_id,
+            &(p.approval_id, matches!(p.decision, Decision::AllowOnce)),
+        )?;
+        set_status(self.db, &mut t, &mut turn, Status::Running)?;
+        self.changed = Some(Change::Project(t.project_id));
+        Ok(Ack { ok: true })
+    }
+    pub(crate) fn update_thread(&mut self, p: ThreadUpdate) -> Result<Ack> {
+        let t = self.thread(&p.thread_id)?;
+        if let Some(v) = p.pinned {
+            self.db.put("pin", &p.thread_id, &v)?
+        }
+        if let Some(v) = p.archived {
+            self.db.put("organization", &p.thread_id, &v)?
+        }
+        self.changed = Some(Change::Project(t.project_id));
+        Ok(Ack { ok: true })
+    }
+    pub(crate) fn threads(&self, p: ThreadsQuery) -> Result<Threads> {
+        let mut threads = vec![];
+        for t in self.db.list::<Thread>("thread")? {
+            if self.grant.permits(&t.project_id)
+                && p.project_id.as_ref().is_none_or(|id| id == &t.project_id)
+            {
+                let t = view(self.db, t)?;
+                if p.include_archived || !t.archived {
+                    threads.push(t)
+                }
+            }
+        }
+        threads.sort_by_key(|t| std::cmp::Reverse((t.pinned, t.updated_at)));
+        Ok(Threads { threads })
+    }
+    pub(crate) fn snapshot(&self, p: ThreadQuery) -> Result<Snapshot> {
+        let t = view(self.db, self.thread(&p.thread_id)?)?;
+        let limit = p.limit.unwrap_or(20);
+        if !(1..=100).contains(&limit) {
+            return Err(Error::invalid("Use a page size from 1 to 100 turns"));
+        }
+        let (turns, items, before) = self.db.page(&t, p.before, limit)?;
+        let pending = if t.owner_id == self.db.id() && t.status == Status::Waiting {
+            self.db
+                .local::<Approval>("approval", &t.turn_id)?
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(Snapshot {
+            seq: self.db.revision()?,
+            thread: t,
+            turns,
+            items,
+            pending,
+            before,
+        })
+    }
+    pub(crate) fn review(&self, p: Review) -> Result<Patch> {
+        let t = self.thread(&p.thread_id)?;
+        let patch = self
+            .db
+            .get::<Patch>("patch", p.turn_id.as_ref().unwrap_or(&t.turn_id))?;
+        if patch.thread_id != t.thread_id || patch.owner_id != t.owner_id {
+            return Err(Error::missing());
+        }
+        Ok(patch)
+    }
+}

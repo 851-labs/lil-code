@@ -1,0 +1,58 @@
+# Lil Code HTTP API v1
+
+The Rust server owns the profile, projects and execution. CLI, Mac and independent clients use the same loopback HTTP interface. This is a development build. See [discovery samples](fixtures/discovery.json) and [typed messages](protocol/src/lib.rs).
+
+## Connect
+
+From `server/` run `cargo run -- serve --profile /absolute/private/profile`. Choose a new directory outside your projects. Supply the profile passphrase at the prompt. Subsequent starts must use the same passphrase. The terminal displays the loopback URL and a private, process-scoped owner token.
+
+For a launcher, use `serve --profile PATH --port 0 --passphrase-stdin --print-token`, send one line on private stdin, then read one JSON line containing `url` and `token` from private stdout. Never log either pipe. An existing profile directory must be owned by the current user with mode 0700. SQLCipher encrypts the SQLite database. Startup fails if another server owns the profile.
+
+Set `LIL_CODE_URL` and `LIL_CODE_TOKEN` for the CLI in a private session.
+
+```sh
+lil-code api list
+lil-code api describe turn.start
+lil-code api describe project.register --json
+lil-code api call project.list
+lil-code api call project.register '{"requestId":"r1","path":"/tmp/demo","trusted":true}'
+lil-code api events
+```
+
+Use an existing folder. Explicit trust allows execution. Registration defaults to untrusted. `project.bind` sets a path and trust on just this device. The server never prompts a client for provider credentials during discovery.
+
+## Wire format
+
+POST a JSON object to `/v1/<method>` with `Authorization: Bearer <token>` and `Content-Type: application/json`. The success body is the result object. Keep requests within 1 MiB. Native callers only. Requests with an Origin header are refused. The CLI accepts a JSON object or `-` to read stdin. It prints JSON for calls and returns nonzero on errors.
+
+- `server.hello` returns the major version, device ID, capabilities and size limit.
+- `api.list` returns method summaries and grants. `api.describe` accepts `{"method":"project.register"}` and returns input and result JSON Schemas plus an example. This is the installed server's authoritative method list.
+- Supply a fresh `requestId` for mutations. Persist the ID and exact input before sending. Repeat both on the **same server profile with the same client identity** after a lost reply. The encrypted receipt and change commit together. Changed input yields HTTP 409 `request_conflict`. IDs remain reserved across restarts.
+- Application errors have shape `{"error":{"code":"forbidden","message":"This client cannot perform that operation"}}`. Expect 400 for invalid input, 401 for authentication, 403 for access, 404 for missing resources, 409 for conflicts and 500 for internal errors. Handle transport errors and 413 separately.
+- Use `client.issue` as owner to grant a client any of `read`, `run`, `approve`, optionally limited to one `projectId`. Protect the returned token like a password. `client.revoke` takes the `clientId` and terminates the stream. Issued credentials survive restart. Owner tokens rotate. A client token grants no device membership. Provider runs require explicit consent. Supply both a project and an account ID when issuing a run grant to enable that one account.
+
+## Live refresh
+
+GET `/v1/events` with the same Authorization header. Wait for the SSE `ready` event, then read snapshots. Coalesce `changed` notifications while a read is outstanding and refresh once more if anything arrived during the read. An empty payload object means refresh all accessible state. On reconnect always repeat the initial reads. No replay cursor is required.
+
+## Accounts and preferences
+
+Owners use `account.save`, `account.remove` and `preferences.set`. Read with `account.list` and `preferences.read`. Project-limited clients cannot read these global settings. Use private stdin for credential-bearing calls. Account responses expose credential status only.
+
+## Threads
+
+[Thread fixtures](fixtures/thread.json) and [message types](protocol/src/threads.rs) cover the start, follow-up, approval and changes flow. Sample IDs stand in for the IDs returned by the server.
+
+1. Register a trusted directory. Call `thread.start` once with its `projectId`, a new request ID, `agent: "fake"` and `prompt: "ask"`. Local and read access are the defaults. To create a detached Git worktree use `"location":{"kind":"newWorktree","base":"HEAD"}`. Set `"access":"edit"` for a writable checkout.
+2. Use the returned `threadId` with `thread.read`. Watch for changes and reload. To page back, pass the returned `before` number until it is null.
+3. When waiting, display the specific action, directory and agent. Answer only after a user decision with `approval.respond` using the pending thread, turn and approval IDs plus `allowOnce` or `deny`. Requests expire after five minutes. A stale or withdrawn request needs a fresh read.
+4. After completion use `turn.start` for a follow-up. Fake prompts echo in chunks, `wait` streams one item and waits for `turn.cancel`, and `crash` fails predictably. Only the thread’s owner can execute, cancel or answer approvals.
+5. Use `changes.diff` to read a saved review. An unavailable review differs from a clean one. Worktrees remain on their owner device.
+
+## Provider and device trust
+
+Providers are disabled until the owner supplies trusted executables with `--codex` or `--opencode`. Network access for those processes and their tools requires `--provider-network`. Use a named account with a portable, authorized OpenAI API key. Provider login caches, browser sessions and refresh tokens are outside this protocol. Never put a key in command arguments.
+
+The peer listener defaults to loopback. To connect machines use a reachable, stable IPv4 address and UDP port with `--peer-bind` on each machine. The HTTP listener stays on loopback. Use `--offline` with an existing profile to disable device connections.
+
+Only the founding device can call `device.invite` or `device.revoke`. Scan the returned QR or pass its private code to `device.join` on a fresh device within five minutes. Each full member receives all current and future supported credentials and shared history. Any member can forward records to another member. No relay or cloud store is configured. Revocation takes effect as devices learn the new membership. It cannot erase previously received data. Rotate exposed provider keys separately.

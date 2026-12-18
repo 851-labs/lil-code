@@ -1,0 +1,119 @@
+mod api;
+mod db;
+mod error;
+mod http;
+mod threads;
+mod worker;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use db::Db;
+use error::{Error, Result};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard},
+};
+use tokio::sync::broadcast;
+use tokio_util::sync::CancellationToken;
+pub use worker::Providers;
+
+fn token() -> String {
+    B64.encode(rand::random::<[u8; 32]>())
+}
+fn uid() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+#[derive(Clone)]
+enum Change {
+    Access,
+    Refresh,
+    Project(String),
+}
+struct App {
+    db: Mutex<Db>,
+    net: Option<transport::Transport>,
+    shutdown: CancellationToken,
+    pairing: Mutex<()>,
+    providers: Providers,
+    running: Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
+    owner: [u8; 32],
+    bus: broadcast::Sender<Change>,
+}
+impl App {
+    fn lock(&self) -> Result<MutexGuard<'_, Db>> {
+        self.db.lock().map_err(|_| Error::internal())
+    }
+    fn notify(&self, event: Change) {
+        let _ = self.bus.send(event);
+    }
+}
+pub struct Control(std::sync::Weak<App>);
+impl Control {
+    /// Stop new mutations, wake open streams, cancel work, then allow bounded
+    /// checkout review and final status writes before closing the profile.
+    pub async fn shutdown(self) {
+        let Some(app) = self.0.upgrade() else { return };
+        app.shutdown.cancel();
+        if let Ok(running) = app.running.lock() {
+            for cancel in running.values() {
+                cancel.cancel()
+            }
+        }
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(35), async {
+            while app.running.lock().is_ok_and(|jobs| !jobs.is_empty()) {
+                tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            }
+        })
+        .await;
+    }
+}
+
+pub async fn open(
+    profile: &Path,
+    passphrase: &str,
+    providers: Providers,
+    peer_bind: Option<std::net::SocketAddr>,
+    offline: bool,
+) -> anyhow::Result<(axum::Router, String, Control)> {
+    let db = Db::open(profile, passphrase)?;
+    threads::recover(&db).map_err(|_| anyhow::anyhow!("Profile recovery failed"))?;
+    let address = devices::address(&db, peer_bind)
+        .map_err(|_| anyhow::anyhow!("Cannot load device address"))?;
+    let net = if offline {
+        anyhow::ensure!(
+            address.port() != 0,
+            "Initialize this profile once before using --offline"
+        );
+        devices::init(&db, address).map_err(|e| anyhow::anyhow!("{}", e.2))?;
+        None
+    } else {
+        let net=transport::Transport::bind(db.key.clone(),address).await.map_err(|e|
+            anyhow::anyhow!("Could not bind direct peer address ({e}). Use --offline to unlock an existing profile without sync."))?;
+        devices::init(&db, net.address()).map_err(|e| anyhow::anyhow!("{}", e.2))?;
+        Some(net)
+    };
+    let secret = token();
+    let app = Arc::new(App {
+        providers,
+        net,
+        shutdown: CancellationToken::new(),
+        pairing: Mutex::default(),
+        running: Mutex::default(),
+        db: Mutex::new(db),
+        owner: *blake3::hash(secret.as_bytes()).as_bytes(),
+        bus: broadcast::channel(128).0,
+    });
+    app.start_network();
+    let control = Control(Arc::downgrade(&app));
+    let lifetime = Arc::new(app.shutdown.clone().drop_guard());
+    Ok((
+        http::router(app).layer(axum::Extension(lifetime)),
+        secret,
+        control,
+    ))
+}
+mod accounts;
+mod devices;
+mod git;
+mod replica;
+mod sandbox;
+mod transport;

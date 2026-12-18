@@ -1,0 +1,11 @@
+{
+  "requests": [
+    {"method":"server.hello","params":{}},
+    {"method":"api.list","params":{}},
+    {"method":"api.describe","params":{"method":"project.register"}},
+    {"method":"project.register","params":{"requestId":"new-project","path":"/tmp/demo","trusted":true}},
+    {"method":"project.list","params":{}}
+  ],
+  "project.list": {"projects":[{"projectId":"p1","name":"demo","path":"/tmp/demo","trusted":true}]},
+  "unauthorized":{"error":{"code":"unauthorized","message":"Bearer token required"}}
+}

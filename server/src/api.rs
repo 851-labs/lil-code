@@ -1,0 +1,394 @@
+use std::sync::Arc;
+
+use crate::{
+    App, Change,
+    db::Db,
+    error::{Error, Result},
+    token, uid,
+};
+use axum::http::StatusCode;
+use lil_code_protocol::*;
+use rusqlite::{OptionalExtension, params};
+use schemars::{JsonSchema, schema_for};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use subtle::ConstantTimeEq;
+
+pub const MAX_BODY: usize = 1024 * 1024;
+
+pub struct Call<'a> {
+    pub app: &'a Arc<App>,
+    pub db: &'a Db,
+    pub grant: &'a Grant,
+    pub welcome: Option<crate::devices::Signed>,
+    pub changed: Option<Change>,
+    pub effect: Option<crate::threads::Effect>,
+}
+struct Method {
+    info: Info,
+    example: Value,
+    schemas: fn() -> (Value, Value),
+    run: fn(&mut Call<'_>, Value) -> Result<Value>,
+}
+
+fn schemas<I: JsonSchema, O: JsonSchema>() -> (Value, Value) {
+    (schema_for!(I).to_value(), schema_for!(O).to_value())
+}
+fn decode<I: DeserializeOwned>(value: Value) -> Result<I> {
+    serde_json::from_value(value).map_err(|_| Error::invalid("Request does not match input schema"))
+}
+fn encode<O: Serialize>(out: O) -> Result<Value> {
+    Ok(serde_json::to_value(out)?)
+}
+macro_rules! method {
+    ($name:literal,$grant:literal,$write:literal,$summary:literal,$handler:ident,$input:ty=>$output:ty,$example:tt) => {
+        Method {
+            info: Info {
+                name: $name.into(),
+                summary: $summary.into(),
+                grant: $grant.into(),
+                mutation: $write,
+            },
+            example: json!($example),
+            schemas: schemas::<$input, $output>,
+            run: |ctx, params| {
+                let result: $output = ctx.$handler(decode::<$input>(params)?)?;
+                encode(result)
+            },
+        }
+    };
+}
+
+// Every callable method and its discovery schemas share one typed dispatch entry.
+fn methods() -> Vec<Method> {
+    vec![
+        method!("server.hello","discover",false,"Get protocol version and limits",hello,Empty=>Hello,{}),
+        method!("api.list","discover",false,"List installed methods",catalog,Empty=>Catalog,{}),
+        method!("api.describe","discover",false,"Read one method's schemas and example",describe,Describe=>Description,{"method":"project.list"}),
+        method!("client.issue","admin",true,"Grant limited API access to a client",issue,Issue=>Issued,{"requestId":"r1","scopes":["read"]}),
+        method!("client.revoke","admin",true,"Invalidate a client token",revoke,Revoke=>Ack,{"requestId":"r2","clientId":"c1"}),
+        method!("project.register","admin",true,"Register an existing local folder",register,Register=>ProjectId,{"requestId":"r3","path":"/tmp/demo","trusted":true}),
+        method!("project.bind","admin",true,"Set this device's project path and trust",bind,Bind=>ProjectId,{"requestId":"r4","projectId":"p1","path":"/tmp/demo","trusted":true}),
+        method!("account.save","admin",true,"Create or update a named account and optional portable API key",save_account,SaveAccount=>Account,{"requestId":"as1","agent":"codex","name":"Work"}),
+        method!("account.list","read",false,"List named accounts without credentials",accounts,Empty=>Accounts,{}),
+        method!("account.remove","admin",true,"Remove a named account and credential from the group",remove_account,RemoveAccount=>Ack,{"requestId":"ar1","accountId":"a1"}),
+        method!("preferences.read","read",false,"Read shared theme, defaults and shortcuts",preferences,Empty=>Preferences,{}),
+        method!("preferences.set","admin",true,"Update one shared preference or shortcut",set_preference,SetPreference=>Preferences,{"requestId":"ps1","key":"theme","value":"dark"}),
+        method!("device.invite","admin",true,"Create a single-use five minute invitation with a QR code",invite,Invite=>Invitation,{"requestId":"invite-1"}),
+        method!("device.join","admin",true,"Join a group as a full member",join,Join=>Ack,{"requestId":"join-1","code":"INVITATION"}),
+        method!("device.list","admin",false,"Inspect paired devices and last successful exchange",devices,Empty=>Devices,{}),
+        method!("device.revoke","admin",true,"Remove a paired device",revoke_device,RemoveDevice=>Ack,{"requestId":"remove-1","deviceId":"device-b"}),
+        method!("agent.list","read",false,"Discover configured agents",agents,Empty=>Agents,{}),
+        method!("project.update","admin",true,"Rename a project",rename,ProjectUpdate=>ProjectId,{"requestId":"r5","projectId":"p1","name":"Demo"}),
+        method!("thread.start","run",true,"Create a thread and send the first prompt",start_thread,StartThread=>Receipt,{"requestId":"start-1","projectId":"p1","agent":"fake","access":"edit","location":{"kind":"local"},"prompt":"ask"}),
+        method!("thread.list","read",false,"List thread summaries",threads,ThreadsQuery=>Threads,{}),
+        method!("thread.read","read",false,"Read a page of turns with items and pending decisions",snapshot,ThreadQuery=>Snapshot,{"threadId":"t1"}),
+        method!("thread.update","run",true,"Pin or archive a thread",update_thread,ThreadUpdate=>Ack,{"requestId":"pin-1","threadId":"t1","pinned":true}),
+        method!("turn.start","run",true,"Send a follow-up prompt",start_turn,StartTurn=>Receipt,{"requestId":"follow-1","threadId":"t1","prompt":"hello"}),
+        method!("turn.cancel","run",true,"Stop the named turn",cancel,Cancel=>Ack,{"requestId":"stop-1","threadId":"t1","turnId":"u2"}),
+        method!("approval.respond","approve",true,"Answer a pending request once",answer,Respond=>Ack,{"requestId":"answer-1","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"allowOnce"}),
+        method!("changes.diff","read",false,"Read a saved patch after a turn",review,Review=>Patch,{"threadId":"t1"}),
+        method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
+    ]
+}
+fn method_by_name(name: &str) -> Result<Method> {
+    methods()
+        .into_iter()
+        .find(|m| m.info.name == name)
+        .ok_or(Error(
+            StatusCode::NOT_FOUND,
+            "method_not_found",
+            "Unknown method",
+        ))
+}
+
+pub fn authenticate(db: &Db, owner: &[u8; 32], hash: &[u8; 32]) -> Result<Grant> {
+    if bool::from(owner.ct_eq(hash)) {
+        return Ok(Grant {
+            client_id: "owner".into(),
+            scopes: vec!["admin".into()],
+            project_id: None,
+            account_id: None,
+        });
+    }
+    db.local::<Grant>("client", &blake3::Hash::from_bytes(*hash).to_string())?
+        .ok_or_else(Error::auth)
+}
+impl App {
+    pub fn execute(self: &Arc<Self>, auth: [u8; 32], name: &str, params: Value) -> Result<Value> {
+        let mut db = self.lock()?;
+        if self.shutdown.is_cancelled() {
+            return Err(Error::conflict("stopping", "Server is stopping"));
+        }
+        let grant = authenticate(&db, &self.owner, &auth)?;
+        let method = method_by_name(name)?;
+        if !grant.allows(&method.info.grant) {
+            return Err(Error::forbidden());
+        }
+        if !method.info.mutation {
+            let mut call = Call {
+                db: &db,
+                app: self,
+                grant: &grant,
+                changed: None,
+                effect: None,
+                welcome: None,
+            };
+            return (method.run)(&mut call, params);
+        }
+        let request = params
+            .get("requestId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty() && s.len() <= 128)
+            .ok_or(Error::invalid("Provide requestId of 1 to 128 bytes"))?
+            .to_owned();
+        let hash = blake3::hash(&serde_json::to_vec(&(name, &params))?);
+        let saved = db
+            .conn
+            .query_row(
+                "SELECT fingerprint,result FROM receipts WHERE client=? AND request=?",
+                params![grant.client_id, request],
+                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        if let Some((h, value)) = saved {
+            if h != hash.as_bytes() {
+                return Err(Error::conflict(
+                    "request_conflict",
+                    "This requestId already has different parameters",
+                ));
+            }
+            return Ok(serde_json::from_str(&value)?);
+        }
+        // A join drops the database lock while it contacts the founder.
+        // Reserve its request ID durably before that first remote side effect.
+        let joining: Option<[u8; 32]> = db.local("joining", &request)?;
+        if joining.is_some_and(|digest| digest != *hash.as_bytes()) {
+            return Err(Error::conflict(
+                "request_conflict",
+                "This requestId is reserved for pairing",
+            ));
+        }
+        let _pairing;
+        let welcome = if name == "device.join" {
+            let input = decode::<Join>(params.clone())?;
+            _pairing = self
+                .pairing
+                .try_lock()
+                .map_err(|_| crate::threads::busy())?;
+            crate::devices::can_join(&db)?;
+            let id = db.id();
+            db.remember("joining", &request, hash.as_bytes())?;
+            drop(db);
+            let signed =
+                tokio::runtime::Handle::current().block_on(self.redeem(&id, input.code))?;
+            db = self.lock()?;
+            Some(signed)
+        } else {
+            if name == "device.invite" {
+                _pairing = self
+                    .pairing
+                    .try_lock()
+                    .map_err(|_| crate::threads::busy())?;
+            }
+            None
+        };
+        let tx = db.conn.unchecked_transaction()?;
+        let mut call = Call {
+            db: &db,
+            app: self,
+            grant: &grant,
+            changed: None,
+            effect: None,
+            welcome,
+        };
+        let out = (method.run)(&mut call, params)?;
+        if name == "device.join" {
+            tx.execute(
+                "DELETE FROM private WHERE kind='joining' AND id=?",
+                [&request],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO receipts VALUES(?,?,?,?)",
+            params![
+                grant.client_id,
+                request,
+                hash.as_bytes(),
+                serde_json::to_string(&out)?
+            ],
+        )?;
+        tx.commit()?;
+        if let Some(effect) = call.effect {
+            effect.run(self)
+        }
+        if let Some(change) = call.changed {
+            self.notify(change)
+        }
+        Ok(out)
+    }
+}
+
+impl Call<'_> {
+    fn hello(&self, _: Empty) -> Result<Hello> {
+        let mut capabilities = vec!["sse".into(), "newWorktree".into(), "approvals".into()];
+        if self.app.net.is_some() {
+            capabilities.push("directSync".into())
+        }
+        Ok(Hello {
+            version: 1,
+            device_id: self.db.id(),
+            max_request_bytes: MAX_BODY,
+            capabilities,
+        })
+    }
+    fn catalog(&self, _: Empty) -> Result<Catalog> {
+        Ok(Catalog {
+            methods: methods().into_iter().map(|m| m.info).collect(),
+        })
+    }
+    fn describe(&self, p: Describe) -> Result<Description> {
+        let m = method_by_name(&p.method)?;
+        let (input_schema, result_schema) = (m.schemas)();
+        Ok(Description {
+            method: m.info,
+            input_schema,
+            result_schema,
+            example: m.example,
+        })
+    }
+    fn issue(&mut self, p: Issue) -> Result<Issued> {
+        if p.scopes.is_empty()
+            || !p
+                .scopes
+                .iter()
+                .all(|s| matches!(s.as_str(), "read" | "run" | "approve"))
+        {
+            return Err(Error::invalid("Choose read, run or approve"));
+        }
+        if let Some(id) = &p.project_id {
+            self.db.get::<Project>("project", id)?;
+        }
+        if let Some(id) = &p.account_id {
+            if p.project_id.is_none() || !p.scopes.iter().any(|s| s == "run") {
+                return Err(Error::invalid(
+                    "Provider execution requires a project and run scope",
+                ));
+            }
+            crate::accounts::check_id(self.db, id)?;
+        }
+        let token = token();
+        let client_id = uid();
+        let hash = blake3::hash(token.as_bytes()).to_string();
+        self.db.remember(
+            "client",
+            &hash,
+            &Grant {
+                client_id: client_id.clone(),
+                scopes: p.scopes,
+                project_id: p.project_id,
+                account_id: p.account_id,
+            },
+        )?;
+        self.db.remember("clientId", &client_id, &hash)?;
+        Ok(Issued { token, client_id })
+    }
+    fn revoke(&mut self, p: Revoke) -> Result<Ack> {
+        let hash = self
+            .db
+            .local::<String>("clientId", &p.client_id)?
+            .ok_or_else(Error::missing)?;
+        self.db
+            .conn
+            .execute("DELETE FROM private WHERE kind='client' AND id=?", [hash])?;
+        self.changed = Some(Change::Access);
+        Ok(Ack { ok: true })
+    }
+    fn register(&mut self, p: Register) -> Result<ProjectId> {
+        let path = self.folder(&p.path)?;
+        let name = p.name.unwrap_or_else(|| {
+            std::path::Path::new(&path)
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        });
+        if name.trim().is_empty() || name.len() > 200 {
+            return Err(Error::invalid("Choose a short nonempty project name"));
+        }
+        for project in self.db.list::<Project>("project")? {
+            if self
+                .db
+                .local::<Binding>("binding", &project.project_id)?
+                .is_some_and(|b| b.path == path)
+            {
+                return Err(Error::conflict(
+                    "already_registered",
+                    "Use project.bind to update a registered folder",
+                ));
+            }
+        }
+        let project_id = uid();
+        self.db.put(
+            "project",
+            &project_id,
+            &Project {
+                project_id: project_id.clone(),
+                name,
+            },
+        )?;
+        self.set_binding(project_id, path, p.trusted)
+    }
+    fn bind(&mut self, p: Bind) -> Result<ProjectId> {
+        self.db.get::<Project>("project", &p.project_id)?;
+        crate::threads::ensure_idle(self.db, &p.project_id)?;
+        self.set_binding(p.project_id, self.folder(&p.path)?, p.trusted)
+    }
+    fn folder(&self, path: &str) -> Result<String> {
+        let p = std::path::Path::new(path);
+        if !p.is_absolute() {
+            return Err(Error::invalid("An absolute directory path is required"));
+        }
+        let p = p
+            .canonicalize()
+            .map_err(|_| Error::invalid("Cannot open that directory"))?;
+        if !p.is_dir() || crate::sandbox::overlaps(&p, &self.db.profile).unwrap_or(true) {
+            return Err(Error::invalid(
+                "Choose a directory outside the server profile",
+            ));
+        }
+        p.into_os_string()
+            .into_string()
+            .map_err(|_| Error::invalid("Expected UTF-8 path"))
+    }
+    fn set_binding(
+        &mut self,
+        project_id: String,
+        path: String,
+        trusted: bool,
+    ) -> Result<ProjectId> {
+        let identity = crate::threads::identity(std::path::Path::new(&path))?;
+        self.db
+            .remember("bindingIdentity", &project_id, &identity)?;
+        self.db
+            .remember("binding", &project_id, &Binding { path, trusted })?;
+        self.changed = Some(Change::Project(project_id.clone()));
+        Ok(ProjectId { project_id })
+    }
+    fn projects(&self, _: Empty) -> Result<Projects> {
+        let mut projects = vec![];
+        for p in self.db.list::<Project>("project")? {
+            if !self.grant.permits(&p.project_id) {
+                continue;
+            }
+            let b = self.db.local::<Binding>("binding", &p.project_id)?;
+            projects.push(ProjectView {
+                project_id: p.project_id,
+                name: p.name,
+                trusted: b.as_ref().is_some_and(|v| v.trusted),
+                path: b.map(|v| v.path),
+            });
+        }
+        Ok(Projects { projects })
+    }
+}

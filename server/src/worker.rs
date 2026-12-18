@@ -1,0 +1,668 @@
+//! Commit before publishing. Each worker is fenced by both thread and turn ID.
+//! Dropping the HTTP connection never drops a job or answers an approval.
+mod codex;
+mod opencode;
+use crate::{
+    App, Change,
+    db::Db,
+    error::{Error, Result},
+    git, sandbox,
+    threads::{now, set_status, stale},
+    uid,
+};
+use anyhow::{Context, ensure};
+use lil_code_protocol::*;
+use serde_json::{Value, json};
+use std::{
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::{ChildStdin, ChildStdout},
+    time::{sleep, timeout},
+};
+use tokio_util::sync::CancellationToken;
+use zeroize::Zeroizing;
+
+#[derive(Default)]
+pub struct Providers {
+    pub codex: Option<PathBuf>,
+    pub opencode: Option<PathBuf>,
+    pub network: bool,
+}
+impl Providers {
+    pub fn available(&self, agent: &str) -> bool {
+        match agent {
+            "fake" => true,
+            "codex" => self.codex.is_some(),
+            "opencode" => self.opencode.is_some(),
+            _ => false,
+        }
+    }
+}
+pub struct Job {
+    pub thread: Thread,
+    pub prompt: String,
+    pub root: PathBuf,
+    pub folder: PathBuf,
+    pub setup: bool,
+    pub credential: Zeroizing<String>,
+    pub session: Option<String>,
+}
+struct Task {
+    prompt: String,
+    cwd: PathBuf,
+    edit: bool,
+    session: Option<String>,
+    model: Option<String>,
+    credential: Zeroizing<String>,
+}
+enum Event {
+    Text(String),
+    Tool(String),
+    Session(String),
+}
+#[derive(Debug)]
+struct Interrupted;
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Provider interrupted")
+    }
+}
+impl std::error::Error for Interrupted {}
+
+#[derive(Clone)]
+struct Sink {
+    app: Arc<App>,
+    thread: Thread,
+    folder: PathBuf,
+}
+impl Sink {
+    fn current(&self, db: &Db) -> Result<(Thread, Turn)> {
+        let t: Thread = db.get("thread", &self.thread.thread_id)?;
+        if t.turn_id != self.thread.turn_id || t.owner_id != db.id() || !t.status.active() {
+            return Err(stale());
+        }
+        let turn = db.get("turn", &t.turn_id)?;
+        Ok((t, turn))
+    }
+    fn change(&self, op: impl FnOnce(&Db, &mut Thread, &mut Turn) -> Result<()>) -> Result<()> {
+        let db = self.app.lock()?;
+        let tx = db.conn.unchecked_transaction()?;
+        let (mut t, mut turn) = self.current(&db)?;
+        if t.status == Status::Stopping {
+            return Err(stale());
+        }
+        op(&db, &mut t, &mut turn)?;
+        tx.commit()?;
+        self.app.notify(Change::Project(t.project_id));
+        Ok(())
+    }
+    fn complete(&self, status: Status, error: Option<String>, patch: &Patch) -> Result<()> {
+        let db = self.app.lock()?;
+        let tx = db.conn.unchecked_transaction()?;
+        let (mut t, mut turn) = self.current(&db)?;
+        let state = if t.status == Status::Stopping {
+            Status::Cancelled
+        } else {
+            status
+        };
+        if state == Status::Failed {
+            turn.error = error;
+        }
+        db.put("patch", &turn.turn_id, patch)?;
+        db.conn.execute(
+            "DELETE FROM private WHERE kind IN ('approval','decision') AND id=?",
+            [&turn.turn_id],
+        )?;
+        set_status(&db, &mut t, &mut turn, state)?;
+        tx.commit()?;
+        self.app.notify(Change::Project(t.project_id));
+        Ok(())
+    }
+    async fn approve(self, action: Value) -> anyhow::Result<bool> {
+        ensure!(
+            serde_json::to_vec(&action)?.len() <= 128 * 1024,
+            "Oversized action"
+        );
+        let mut events = self.app.bus.subscribe();
+        let id = uid();
+        let expires = now() + 300_000;
+        self.change(|db, t, turn| {
+            if t.status != Status::Running {
+                return Err(stale());
+            }
+            let a = Approval {
+                thread_id: t.thread_id.clone(),
+                turn_id: t.turn_id.clone(),
+                approval_id: id.clone(),
+                agent: t.agent.clone(),
+                cwd: self.folder.display().to_string(),
+                action,
+                scope: "once".into(),
+                choices: vec!["allowOnce".into(), "deny".into()],
+                expires_at: expires,
+            };
+            db.remember("approval", &t.turn_id, &a)?;
+            set_status(db, t, turn, Status::Waiting)
+        })
+        .map_err(|_| Interrupted)?;
+        let guard = Pending { sink: self, id };
+        // The encrypted decision is scoped to this request only. A withdrawn
+        // request, cancellation, timeout or process death cannot grant access.
+        let poll = async {
+            loop {
+                let _ = events.recv().await;
+                if now() >= expires {
+                    return Ok(false);
+                }
+                let db = guard.sink.app.lock().map_err(|_| Interrupted)?;
+                let (t, _) = guard.sink.current(&db).map_err(|_| Interrupted)?;
+                if t.status == Status::Waiting {
+                    continue;
+                }
+                if t.status != Status::Running {
+                    return Err(Interrupted.into());
+                }
+                let value = db
+                    .local::<(String, bool)>("decision", &t.turn_id)
+                    .map_err(|_| Interrupted)?;
+                let Some((id, allow)) = value else {
+                    return Err(Interrupted.into());
+                };
+                if id != guard.id {
+                    return Err(Interrupted.into());
+                }
+                db.conn.execute(
+                    "DELETE FROM private WHERE kind='decision' AND id=?",
+                    [&t.turn_id],
+                )?;
+                return Ok(allow && now() < expires);
+            }
+        };
+        timeout(Duration::from_secs(300), poll)
+            .await
+            .unwrap_or(Ok(false))
+    }
+}
+struct Pending {
+    sink: Sink,
+    id: String,
+}
+impl Drop for Pending {
+    fn drop(&mut self) {
+        let _ = self.sink.change(|db, t, turn| {
+            if db
+                .local::<(String, bool)>("decision", &t.turn_id)?
+                .is_some_and(|(id, _)| id == self.id)
+            {
+                db.conn.execute(
+                    "DELETE FROM private WHERE kind='decision' AND id=?",
+                    [&t.turn_id],
+                )?;
+            }
+            if t.status == Status::Waiting
+                && db
+                    .local::<Approval>("approval", &t.turn_id)?
+                    .is_some_and(|a| a.approval_id == self.id)
+            {
+                db.conn.execute(
+                    "DELETE FROM private WHERE kind='approval' AND id=?",
+                    [&t.turn_id],
+                )?;
+                set_status(db, t, turn, Status::Running)?;
+            }
+            Ok(())
+        });
+    }
+}
+
+struct Transcript {
+    sink: Sink,
+    tail: Option<Item>,
+    position: u64,
+    bytes: usize,
+}
+impl Transcript {
+    fn emit(&mut self, event: Event) -> anyhow::Result<()> {
+        let role = match event {
+            Event::Session(id) => {
+                return self
+                    .sink
+                    .change(|db, t, _| db.remember("session", &t.thread_id, &id))
+                    .map_err(|_| Interrupted.into());
+            }
+            Event::Text(_) => "assistant",
+            Event::Tool(_) => "tool",
+        };
+        let (Event::Tool(text) | Event::Text(text)) = event else {
+            unreachable!()
+        };
+        self.bytes += text.len();
+        ensure!(
+            self.bytes <= 2 * 1024 * 1024 && self.position < 4096 && text.len() <= 256 * 1024,
+            "Turn output limit"
+        );
+        let t = &self.sink.thread;
+        if role == "tool"
+            || self
+                .tail
+                .as_ref()
+                .is_none_or(|item| item.role != role || item.text.len() + text.len() > 32768)
+        {
+            self.position += 1;
+            self.tail = Some(Item {
+                thread_id: t.thread_id.clone(),
+                owner_id: t.owner_id.clone(),
+                turn_id: t.turn_id.clone(),
+                item_id: uid(),
+                position: self.position,
+                role: role.into(),
+                text: String::new(),
+            });
+        }
+        let item = self.tail.as_mut().context("Missing item")?;
+        item.text.push_str(&text);
+        self.sink
+            .change(|db, _, _| db.put("item", &item.item_id, item))
+            .map_err(|_| Interrupted.into())
+    }
+}
+impl App {
+    pub fn launch(self: &Arc<Self>, job: Job) {
+        let cancel = CancellationToken::new();
+        let turn_id = job.thread.turn_id.clone();
+        self.running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(turn_id.clone(), cancel.clone());
+        let app = self.clone();
+        tokio::spawn(async move {
+            let sink = Sink {
+                app: app.clone(),
+                thread: job.thread.clone(),
+                folder: job.folder.clone(),
+            };
+            let unavailable = Patch {
+                thread_id: job.thread.thread_id.clone(),
+                turn_id: turn_id.clone(),
+                owner_id: job.thread.owner_id.clone(),
+                files: vec![],
+                preexisting: vec![],
+                available: false,
+            };
+            let mut patch = unavailable.clone();
+            let worker = sink.clone();
+            let task = tokio::spawn(async move {
+                let sink = worker;
+                let prepared = prepare(&job, &sink, &cancel).await;
+                let (status, error) = match prepared {
+                    Ok(before) => {
+                        let key = job.credential.clone();
+                        let future = run(job, sink.clone());
+                        let result = tokio::select! {
+                            biased;
+                            _=cancel.cancelled()=>Ok(Err(anyhow::Error::from(Interrupted))),
+                            result=timeout(Duration::from_secs(3600),future)=>result,
+                        };
+                        let folder = sink.folder.clone();
+                        if let Ok(Ok(Some(changes))) =
+                            tokio::task::spawn_blocking(move || git::changes(&folder, &before))
+                                .await
+                        {
+                            patch.files = changes.files;
+                            patch.preexisting = changes.preexisting;
+                            patch.available = true;
+                            protect_patch(&mut patch, &key);
+                        }
+                        match result {
+                            Ok(Ok(())) => (Status::Completed, None),
+                            Ok(Err(e)) if e.is::<Interrupted>() => (Status::Interrupted, None),
+                            Ok(Err(e)) => {
+                                // Never serialize provider output or provider errors into status.
+                                let code = match e.to_string().as_str() {
+                                    "reauth_required" => "reauth_required",
+                                    "resume_unavailable" => "resume_unavailable",
+                                    "model_unavailable" => "model_unavailable",
+                                    "sandbox_unavailable" => "sandbox_unavailable",
+                                    _ => "worker_failed",
+                                };
+                                (Status::Failed, Some(code.into()))
+                            }
+                            Err(_) => (Status::Failed, Some("timeout".into())),
+                        }
+                    }
+                    Err(e) => (Status::Failed, Some(e.1.into())),
+                };
+                (status, error, patch)
+            });
+            let (status, error, patch) =
+                task.await
+                    .unwrap_or((Status::Interrupted, None, unavailable.clone()));
+            let mut finished = false;
+            for pause in [0, 50, 250, 1000] {
+                if pause != 0 {
+                    sleep(Duration::from_millis(pause)).await;
+                }
+                if sink.complete(status, error.clone(), &patch).is_ok() {
+                    finished = true;
+                    break;
+                }
+            }
+            if !finished
+                && sink
+                    .complete(Status::Interrupted, None, &unavailable)
+                    .is_err()
+            {
+                eprintln!(
+                    "Could not persist final turn state. Restart to recover the interrupted turn."
+                )
+            }
+            app.running
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&turn_id);
+        });
+    }
+    pub fn stop(&self, id: &str) {
+        if let Some(token) = self
+            .running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+        {
+            token.cancel()
+        }
+    }
+}
+fn protect_patch(patch: &mut Patch, key: &str) {
+    if !key.is_empty()
+        && (patch
+            .files
+            .iter()
+            .any(|file| file.path.contains(key) || file.patch.contains(key))
+            || patch.preexisting.iter().any(|path| path.contains(key)))
+    {
+        patch.preexisting.clear();
+        patch.files.clear();
+        patch.available = false;
+    }
+}
+
+async fn prepare(job: &Job, sink: &Sink, cancel: &CancellationToken) -> Result<git::Baseline> {
+    if cancel.is_cancelled() {
+        return Err(stale());
+    }
+    if job.setup
+        && let Location::NewWorktree { base } = &job.thread.location
+    {
+        let (root, folder, base) = (job.root.clone(), job.folder.clone(), base.clone());
+        let sha = tokio::task::spawn_blocking(move || git::prepare(&root, &folder, &base))
+            .await
+            .map_err(|_| Error::internal())??;
+        sink.change(|db, t, _| {
+            db.remember(
+                "checkoutIdentity",
+                &t.thread_id,
+                &crate::threads::identity(&job.folder)?,
+            )?;
+            t.base_commit = Some(sha);
+            db.put("thread", &t.thread_id, t)
+        })?;
+    }
+    let folder = job.folder.clone();
+    if cancel.is_cancelled() {
+        return Err(stale());
+    }
+    tokio::task::spawn_blocking(move || git::baseline(&folder))
+        .await
+        .map_err(|_| Error::internal())?
+}
+
+async fn run(job: Job, sink: Sink) -> anyhow::Result<()> {
+    let mut output = Transcript {
+        sink,
+        tail: None,
+        position: 1,
+        bytes: 0,
+    };
+    if job.thread.agent == "fake" {
+        match job.prompt.as_str() {
+            "wait" => {
+                output.emit(Event::Text("waiting".into()))?;
+                std::future::pending::<()>().await;
+            }
+            "ask" => {
+                let answer = output
+                    .sink
+                    .clone()
+                    .approve(json!({"kind":"demo","description":"Record a simulated tool result"}))
+                    .await?;
+                output.emit(Event::Tool(
+                    if answer { "approved" } else { "denied" }.into(),
+                ))?;
+                output.emit(Event::Text("Done.".into()))?;
+            }
+            "crash" => anyhow::bail!("simulated loss"),
+            _ => {
+                let mut chars = job.prompt.chars();
+                let a = chars
+                    .by_ref()
+                    .take(job.prompt.chars().count().div_ceil(2))
+                    .collect();
+                output.emit(Event::Text(a))?;
+                sleep(Duration::from_millis(65)).await;
+                output.emit(Event::Text(chars.collect()))?;
+            }
+        }
+        return Ok(());
+    }
+    provider(job, output).await
+}
+
+/// A provider can split a key across arbitrary output chunks. Never persist
+/// a suffix that could still become a credential on the next read. Keys are
+/// validated ASCII, so the retained prefix always ends at a UTF-8 boundary.
+#[derive(Default)]
+struct Filter {
+    prefix: usize,
+    tool: bool,
+}
+impl Filter {
+    fn event(tool: bool, text: String) -> Event {
+        if tool {
+            Event::Tool(text)
+        } else {
+            Event::Text(text)
+        }
+    }
+    fn feed(&mut self, key: &str, tool: bool, chunk: &str) -> Vec<Event> {
+        debug_assert!(key.is_ascii() && !key.is_empty());
+        let mut raw = Zeroizing::new(String::from(&key[..self.prefix]));
+        raw.push_str(chunk);
+        let mut out = Vec::new();
+        let mut end = 0;
+        let mut clean = String::new();
+        for (offset, _) in raw.match_indices(key) {
+            clean.push_str(&raw[end..offset]);
+            clean.push_str("[redacted]");
+            end = offset + key.len();
+        }
+        let suffix = &raw[end..];
+        let held = (1..=suffix.len().min(key.len() - 1))
+            .rev()
+            .find(|&n| suffix.ends_with(&key[..n]))
+            .unwrap_or(0);
+        clean.push_str(&suffix[..suffix.len() - held]);
+        if self.tool != tool && self.prefix > 0 {
+            let old_len = raw.find(key).unwrap_or(raw.len() - held).min(self.prefix);
+            if old_len > 0 {
+                out.push(Self::event(self.tool, clean.drain(..old_len).collect()))
+            }
+        }
+        if !clean.is_empty() {
+            out.push(Self::event(tool, clean))
+        }
+        self.prefix = held;
+        self.tool = tool;
+        out
+    }
+    fn finish(self, key: &str) -> Option<Event> {
+        (self.prefix > 0).then(|| Self::event(self.tool, key[..self.prefix].to_owned()))
+    }
+}
+fn contains_key(value: &Value, key: &str) -> bool {
+    match value {
+        Value::String(s) => s.contains(key),
+        Value::Array(values) => values.iter().any(|v| contains_key(v, key)),
+        Value::Object(entries) => entries
+            .iter()
+            .any(|(k, v)| k.contains(key) || contains_key(v, key)),
+        _ => false,
+    }
+}
+struct Peer {
+    filter: Filter,
+    input: ChildStdin,
+    reader: BufReader<ChildStdout>,
+    buffer: Vec<u8>,
+    output: Transcript,
+    key: Zeroizing<String>,
+}
+impl Peer {
+    async fn send(&mut self, value: Value) -> anyhow::Result<()> {
+        let mut line = Zeroizing::new(serde_json::to_vec(&value)?);
+        line.push(b'\n');
+        self.input.write_all(&line).await?;
+        Ok(())
+    }
+    // read_until is cancellation safe. Keep partial bytes across select! polls.
+    async fn recv(&mut self) -> anyhow::Result<Value> {
+        const LIMIT: usize = 2 * 1024 * 1024;
+        let n = (&mut self.reader)
+            .take((LIMIT - self.buffer.len()) as u64)
+            .read_until(b'\n', &mut self.buffer)
+            .await?;
+        ensure!(
+            n != 0 && self.buffer.last() == Some(&b'\n'),
+            "Incomplete or oversized provider response"
+        );
+        let value = serde_json::from_slice(&self.buffer)?;
+        self.buffer.clear();
+        Ok(value)
+    }
+    async fn event(&mut self, event: Event) -> anyhow::Result<()> {
+        let tool = matches!(event, Event::Tool(_));
+        let (Event::Text(text) | Event::Tool(text)) = event else {
+            return self.output.emit(event);
+        };
+        for value in self.filter.feed(&self.key, tool, &text) {
+            self.output.emit(value)?;
+        }
+        Ok(())
+    }
+    fn approve(
+        &self,
+        action: Value,
+    ) -> impl Future<Output = anyhow::Result<bool>> + Send + 'static {
+        let sink = self.output.sink.clone();
+        let reject = contains_key(&action, &self.key);
+        async move {
+            if reject {
+                return Ok(false);
+            }
+            sink.approve(action).await
+        }
+    }
+}
+struct Group(i32);
+impl Drop for Group {
+    fn drop(&mut self) {
+        // SAFETY: positive child PID is the group we created, never our own group.
+        if self.0 > 1 {
+            unsafe {
+                libc::kill(-self.0, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
+    let app = &output.sink.app;
+    let home = app
+        .lock()
+        .map_err(|_| Interrupted)?
+        .profile
+        .join("workers")
+        .join(&job.thread.thread_id);
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&home)?;
+    let task = Task {
+        prompt: job.prompt,
+        cwd: job.folder,
+        edit: job.thread.access == Access::Edit,
+        session: job.session,
+        model: job.thread.model,
+        credential: job.credential,
+    };
+    let codex = job.thread.agent == "codex";
+    let (path, args): (&Path, &[&str]) = if codex {
+        (
+            app.providers.codex.as_deref().context("No Codex")?,
+            &[
+                "app-server",
+                "-c",
+                "cli_auth_credentials_store=\"ephemeral\"",
+            ],
+        )
+    } else {
+        (
+            app.providers.opencode.as_deref().context("No OpenCode")?,
+            &["acp"],
+        )
+    };
+    let mut cmd = sandbox::command(
+        path,
+        args,
+        &task.cwd,
+        &home,
+        task.edit,
+        app.providers.network,
+    )
+    .context("sandbox_unavailable")?;
+    if !codex {
+        cmd.env("OPENAI_API_KEY", task.credential.as_str());
+    }
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .process_group(0)
+        .spawn()
+        .context("sandbox_unavailable")?;
+    let _group = Group(child.id().context("Missing worker process")? as i32);
+    let mut io = Peer {
+        filter: Filter::default(),
+        input: child.stdin.take().context("Missing worker stdin")?,
+        reader: BufReader::new(child.stdout.take().context("Missing worker stdout")?),
+        buffer: vec![],
+        output,
+        key: task.credential.clone(),
+    };
+    if codex {
+        codex::run(&mut io, &task).await?
+    } else {
+        opencode::run(&mut io, &task).await?
+    }
+    if let Some(end) = io.filter.finish(&task.credential) {
+        io.output.emit(end)?
+    }
+    Ok(())
+}
