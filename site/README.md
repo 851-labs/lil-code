@@ -27,23 +27,25 @@ Check direct loads and reloads, narrow navigation, keyboard search (Command-K or
 
 ## Deploy to Cloudflare
 
-Run `npm run deploy:check` from `site/` to run the tests, type-check, build and inspect Wrangler’s upload without publishing anything.
+Every push to `main` triggers [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), even when only files outside `site/` change. Cloudflare runs the guide tests, type-checks the site and builds it with Vite. A failed check leaves the previous deployment live.
+
+Run `npm run deploy:check` from `site/` to run the same checks and inspect Wrangler’s upload without publishing anything.
 
 The `lil-code-docs` Worker serves only `dist/` at `code.lil.tech`. The single-page fallback in `wrangler.jsonc` lets readers open a guide directly. `public/_headers` keeps HTML unmodified and lets browsers cache files with content hashes.
 
-Use these [Workers Builds settings](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) under **Settings → Build**. Cloudflare stores the Git connection and deployment credentials separately from the Worker configuration.
+Cloudflare stores the Git connection and deployment credentials. To review the configuration, open **Workers & Pages → lil-code-docs → Settings → Builds**.
 
 | Setting | Value |
 | --- | --- |
 | GitHub repository | `851-labs/lil-code` |
 | Production branch | `main` |
-| Root directory | `site` |
+| Root directory | `/site` |
 | Build command | `npm run check` |
 | Deploy command | `npm run deploy` |
-| Watch paths | Include `*` with no exclusions, so changes anywhere in the repo trigger a build |
+| Watch paths | Include `*` with no exclusions |
 | Branch previews | Off |
 
-After a push, match the commit in **Builds** with the GitHub commit and reload [What syncs](https://code.lil.tech/what-syncs) directly. A failing test or build stops the deploy.
+After a push, match the build’s commit with the GitHub commit and reload [What syncs](https://code.lil.tech/what-syncs) directly.
 
 ## Edit the guides
 
