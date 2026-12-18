@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail, ensure};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use super::{Event, Interrupted, Peer, Task};
+use super::{Event, Interrupted, Peer, Task, native_codex};
 
 const COMMAND: &str = "item/commandExecution/requestApproval";
 const FILE: &str = "item/fileChange/requestApproval";
@@ -21,7 +21,7 @@ fn id(v: &Value) -> Result<&str> {
 
 // A native request ID can be a string or a number and can also happen to be
 // equal to one of our own RPC IDs. Check for a method before matching a reply.
-async fn rpc(
+pub(super) async fn rpc(
     io: &mut Peer,
     n: u64,
     method: &str,
@@ -33,10 +33,16 @@ async fn rpc(
     let mut bytes = 0;
     loop {
         let frame = io.recv().await?;
+        if io.native_login {
+            native_codex::validate_frame(&frame, early.is_some())?;
+        }
         if frame.get("method").is_none() {
             ensure!(frame["id"] == n, "Unexpected Codex request ID");
             if frame["error"]["code"] == -32000 && method == "account/login/start" {
                 bail!("reauth_required");
+            }
+            if io.native_login && method == "thread/resume" && frame.get("error").is_some() {
+                bail!("resume_unavailable");
             }
             ensure!(
                 frame.get("error").is_none() && frame["result"].is_object(),
@@ -78,41 +84,59 @@ pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
     .await?;
     io.send(json!({"method":"initialized","params":{}})).await?;
 
-    // The launcher passes cli_auth_credentials_store="ephemeral". Verify
-    // effective configuration before delivering the account key via stdin.
+    // Native mode uses only the provider-managed login. The key path
+    // checks ephemeral storage before delivering an account key via stdin.
     let config = rpc(io, 2, "config/read", json!({"cwd":task.cwd}), None).await?;
-    let config = &config["config"];
-    ensure!(
-        config["cli_auth_credentials_store"] == "ephemeral"
-            && config["openai_base_url"].is_null()
-            && config["model_providers"]["openai"].is_null(),
-        "Untrusted Codex configuration"
-    );
-    ensure!(!task.credential.is_empty(), "Missing Codex API key");
-    let login = rpc(
-        io,
-        3,
-        "account/login/start",
-        json!({"type":"apiKey","apiKey":task.credential.as_str()}),
-        None,
-    )
-    .await?;
-    ensure!(
-        login["type"] == "apiKey",
-        "Unexpected Codex authentication method"
-    );
+    let model = if task.native_login {
+        Some(native_codex::select_model(io, task, &config).await?)
+    } else {
+        let config = &config["config"];
+        ensure!(
+            config["cli_auth_credentials_store"] == "ephemeral"
+                && config["openai_base_url"].is_null()
+                && config["model_providers"]["openai"].is_null(),
+            "Untrusted Codex configuration"
+        );
+        ensure!(!task.credential.is_empty(), "Missing Codex API key");
+        let login = rpc(
+            io,
+            3,
+            "account/login/start",
+            json!({"type":"apiKey","apiKey":task.credential.as_str()}),
+            None,
+        )
+        .await?;
+        ensure!(
+            login["type"] == "apiKey",
+            "Unexpected Codex authentication method"
+        );
 
+        task.model.clone()
+    };
+    let policy = if task.native_login {
+        "never"
+    } else {
+        "on-request"
+    };
     let mut options = json!({
-        "cwd":task.cwd,"model":task.model,"modelProvider":"openai",
-        "approvalPolicy":"on-request","approvalsReviewer":"user",
+        "cwd":task.cwd,"model":model,"modelProvider":"openai",
+        "approvalPolicy":policy,"approvalsReviewer":"user",
         "sandbox": if task.edit { "workspace-write" } else { "read-only" },
         "useSearchMcp":false
     });
     let method = if let Some(saved) = &task.session {
         options["threadId"] = json!(saved);
+        if task.native_login {
+            options["excludeTurns"] = json!(true);
+        }
         "thread/resume"
     } else {
         options["allowProviderModelFallback"] = json!(false);
+        if task.native_login {
+            options["environments"] = json!([]);
+            options["developerInstructions"] =
+                json!("Respond in text only. Tools, commands and the project are unavailable.");
+        }
         "thread/start"
     };
     let opened = rpc(io, 4, method, options, None).await?;
@@ -123,16 +147,24 @@ pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
     );
     ensure!(
         opened["modelProvider"] == "openai"
-            && task
-                .model
+            && model
                 .as_ref()
                 .is_none_or(|model| opened["model"] == model.as_str())
             && opened["cwd"] == json!(task.cwd)
             && matches_sandbox(&opened["sandbox"], task.edit, &task.cwd)
-            && opened["approvalPolicy"] == "on-request"
+            && opened["approvalPolicy"] == policy
             && opened["approvalsReviewer"] == "user",
         "Codex changed the requested policy"
     );
+    if task.native_login {
+        native_codex::verify_thread(
+            io,
+            thread,
+            task,
+            model.as_deref().context("model_unavailable")?,
+        )
+        .await?;
+    }
     io.event(Event::Session(thread.to_owned())).await?;
     let sandbox = if task.edit {
         json!({"type":"workspaceWrite","networkAccess":false,"writableRoots":[task.cwd],
@@ -141,18 +173,16 @@ pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
         json!({"type":"readOnly","networkAccess":false})
     };
     let mut early = VecDeque::new();
-    let started = rpc(
-        io,
-        5,
-        "turn/start",
-        json!({
-            "threadId":thread,"input":[{"type":"text","text":task.prompt}],
-            "cwd":task.cwd,"sandboxPolicy":sandbox,"approvalPolicy":"on-request",
-            "approvalsReviewer":"user"
-        }),
-        Some(&mut early),
-    )
-    .await?;
+    let mut params = json!({
+        "threadId":thread,"input":[{"type":"text","text":task.prompt}],
+        "cwd":task.cwd,"sandboxPolicy":sandbox,"approvalPolicy":policy,
+        "approvalsReviewer":"user"
+    });
+    if task.native_login {
+        params["environments"] = json!([]);
+        params["model"] = json!(model);
+    }
+    let started = rpc(io, 5, "turn/start", params, Some(&mut early)).await?;
     let turn = id(&started["turn"]["id"])?;
     consume(io, task, thread, turn, early).await
 }
@@ -366,6 +396,9 @@ async fn consume(
         } else {
             io.recv().await?
         };
+        if task.native_login {
+            native_codex::validate_frame(&frame, true)?;
+        }
         let method = frame["method"].as_str().context("Expected Codex method")?;
         ensure!(
             frame.get("result").is_none() && frame.get("error").is_none(),

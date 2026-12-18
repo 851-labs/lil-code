@@ -347,7 +347,44 @@ impl Call<'_> {
         {
             return Err(Error::invalid("Choose an openai/ model for OpenCode"));
         }
-        let credential = if t.agent == "fake" {
+        let native_login = match t.account_id.as_deref() {
+            Some(id) => accounts::native_bound(self.db, id, &t.agent)?,
+            None => false,
+        };
+        if !creating
+            && self
+                .db
+                .local::<bool>("nativeSession", &t.thread_id)?
+                .unwrap_or(false)
+                != native_login
+        {
+            return Err(Error::conflict(
+                "reauth_required",
+                "Reconnect the original sign-in method for this thread",
+            ));
+        }
+        // An issued run grant or a remote device can use an explicitly
+        // portable account, never this machine's own interactive login.
+        let credential = if native_login {
+            if self.grant.client_id != "owner" || !self.grant.allows("admin") {
+                return Err(Error::forbidden());
+            }
+            if !self.app.providers.network {
+                return Err(Error::conflict(
+                    "network_disabled",
+                    "The local provider needs network access",
+                ));
+            }
+            if t.access != Access::Read || !matches!(t.location, Location::Local) {
+                return Err(Error::invalid(
+                    "A local login only supports text in a read-only Local thread",
+                ));
+            }
+            let id = t.account_id.as_deref().ok_or_else(Error::forbidden)?;
+            accounts::validate_native(self.db, id, &t.agent)?;
+            self.db.remember("nativeSession", &t.thread_id, &true)?;
+            Default::default()
+        } else if t.agent == "fake" {
             if let Some(id) = &t.account_id
                 && accounts::agent(self.db, id)? != "fake"
             {
@@ -411,6 +448,7 @@ impl Call<'_> {
             root,
             setup,
             credential,
+            native_login,
             session,
         })));
         Ok(receipt)

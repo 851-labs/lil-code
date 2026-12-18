@@ -31,7 +31,7 @@ pub(crate) fn overlaps(a: &Path, b: &Path) -> io::Result<bool> {
     Ok(contains(&a, &b)? || contains(&b, &a)?)
 }
 
-fn private_dir(path: &Path) -> Result<()> {
+pub(crate) fn private_dir(path: &Path) -> Result<()> {
     let meta = path.symlink_metadata()?;
     // SAFETY: geteuid has no arguments or preconditions.
     let uid = unsafe { libc::geteuid() };

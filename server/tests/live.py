@@ -1,0 +1,152 @@
+"""Opt-in, billable checks. Send only generated text through the native clients."""
+
+import argparse
+from contextlib import contextmanager
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+
+@contextmanager
+def server(binary, agent, executable, path, password):
+    # The CLI must be able to find the current OS user's native login. The
+    # worker owns its own private home. Never pass provider tokens in the env.
+    environment = {name: os.environ[name] for name in ("HOME", "TMPDIR", "PATH", "USER", "LANG") if name in os.environ}
+    args = [
+        binary, "serve", "--profile", path / "profile", "--passphrase-stdin", "--print-token",
+        "--provider-network", "--" + agent, executable,
+    ]
+    process = subprocess.Popen(args, env=environment, cwd=path, stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        process.stdin.write(password + b"\n")
+        process.stdin.close()
+        start = json.loads(process.stdout.readline())
+        endpoint = urlsplit(start["url"])
+        if endpoint.hostname != "127.0.0.1":
+            raise RuntimeError("expected a loopback service")
+
+        def call(method, **params):
+            headers = {"Authorization": "Bearer " + start["token"], "Content-Type": "application/json"}
+            conn = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=40)
+            try:
+                conn.request("POST", "/v1/" + method, json.dumps(params).encode(), headers)
+                response = conn.getresponse()
+                body = json.load(response)
+                if response.status != 200:
+                    raise RuntimeError(method + " returned " + body["error"]["code"])
+                return body
+            finally:
+                conn.close()
+
+        connection = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=100)
+        try:
+            connection.request("GET", "/v1/events", headers={"Authorization": "Bearer " + start["token"]})
+            stream = connection.getresponse()
+
+            def read_event():
+                for _ in range(64):
+                    line = stream.readline(4096)
+                    if not line:
+                        raise RuntimeError("event stream disconnected")
+                    if line.startswith(b"event:"):
+                        return line.partition(b":")[2].strip()
+                raise RuntimeError("missing event")
+
+            if stream.status != 200 or read_event() != b"ready":
+                raise RuntimeError("event stream did not become ready")
+            yield call, read_event
+        finally:
+            connection.close()
+    finally:
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(40)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def wait_for_reply(call, event, receipt, expected):
+    limit = time.monotonic() + 100
+    while time.monotonic() < limit:
+        if event() != b"changed":
+            raise RuntimeError("unexpected event")
+        result = call("thread.read", threadId=receipt["threadId"], limit=1)
+        turn = result["turns"][-1]
+        if turn["turnId"] != receipt["turnId"]:
+            raise RuntimeError("unexpected concurrent turn")
+        if result["pending"] or any(i["role"] == "tool" for i in result["items"]):
+            raise RuntimeError("text-only thread requested a tool")
+        if expected is None and turn["status"] in ("stopping", "cancelled"):
+            if turn["status"] == "cancelled":
+                return
+            continue
+        if turn["status"] == "completed":
+            actual = "".join(i["text"] for i in result["items"] if i["role"] == "assistant")
+            if actual.strip() != expected:
+                raise RuntimeError("reply did not match the generated text")
+            return
+        if turn["status"] != "running":
+            raise RuntimeError("turn " + turn["status"] + " " + str(turn["error"]))
+    raise RuntimeError("timed out waiting for provider")
+
+
+def check(binary, agent, executable, model):
+    password = secrets.token_urlsafe(32).encode()
+    text = "OK_" + secrets.token_hex(4)
+    with tempfile.TemporaryDirectory(prefix="lil-live-") as directory:
+        root = Path(directory).resolve()
+        folder = root / "demo"
+        folder.mkdir(mode=0o700)
+        with server(binary, agent, executable, root, password) as (call, event):
+            pid = call("project.register", requestId="register", path=str(folder), trusted=True)["projectId"]
+            account = call("account.save", requestId="save", agent=agent, name="Local test")
+            aid = account["accountId"]
+            bound = call("account.bind", requestId="bind", accountId=aid, connected=True)
+            if bound["credentialStatus"] != "localLogin":
+                raise RuntimeError("no local binding")
+            if any(row["name"] == "agent.inspect" for row in call("api.list")["methods"]):
+                info = call("agent.inspect", accountId=aid, agent=agent)
+                print(agent, "readiness", info["status"], "models", len(info["models"]), flush=True)
+            data = dict(projectId=pid, accountId=aid, agent=agent, model=model, access="read",
+                        prompt="Respond with exactly " + text + ". No tools or other text.", requestId="first")
+            receipt = call("thread.start", **data)
+            if call("thread.start", **data) != receipt:
+                raise RuntimeError("request was not deduplicated")
+            wait_for_reply(call, event, receipt, text)
+            print(agent, "first turn and duplicate receipt passed", flush=True)
+        with server(binary, agent, executable, root, password) as (call, event):
+            follow = call("turn.start", threadId=receipt["threadId"], requestId="second",
+                          prompt="Repeat your previous answer and append _TWO. No other text or tools.")
+            wait_for_reply(call, event, follow, text + "_TWO")
+            last = call("turn.start", threadId=receipt["threadId"], requestId="last",
+                        prompt="Respond with just OK. Do not use tools.")
+            call("turn.cancel", requestId="stop", threadId=last["threadId"], turnId=last["turnId"])
+            wait_for_reply(call, event, last, None)
+            call("account.bind", requestId="detach", accountId=aid, connected=False)
+            print(agent, "restart, follow-up, stop and disconnect passed", flush=True)
+        if any((root / "profile").rglob("auth.json")):
+            raise RuntimeError("provider login reference retained")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
+    parser.add_argument("--agent", choices=("codex",), required=True)
+    parser.add_argument("--executable", type=Path, required=True)
+    parser.add_argument("--model")
+    parser.add_argument("--allow-inference", action="store_true", required=True)
+    args = parser.parse_args()
+    check(args.binary.resolve(strict=True), args.agent, args.executable.resolve(strict=True), args.model)
+
+
+if __name__ == "__main__":
+    main()

@@ -16,6 +16,12 @@ model!(SaveAccount {
     #[serde(default)]
     clear_credential: bool,
 });
+model!(BindAccount {
+    request_id: String,
+    account_id: String,
+    /// Select this machine's current managed CLI login or disconnect it.
+    connected: bool,
+});
 model!(RemoveAccount {
     request_id: String,
     account_id: String
@@ -25,6 +31,8 @@ model!(RemoveAccount {
 #[serde(rename_all = "camelCase")]
 pub enum CredentialStatus {
     ApiKey,
+    LocalLogin,
+    CredentialConflict,
     ReauthenticationRequired,
     NotRequired,
 }

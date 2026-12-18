@@ -45,14 +45,20 @@ struct Server {
 
 impl Server {
     async fn boot(profile: &Path) -> Self {
+        Self::isolated(profile, false).await
+    }
+
+    async fn isolated(profile: &Path, network: bool) -> Self {
         let scripted = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let mut child = Command::new(BIN)
             .env_clear()
+            .env("HOME", profile.parent().unwrap())
             .args(["serve", "--profile"])
             .arg(profile)
             .args(["--port", "0", "--passphrase-stdin", "--print-token"])
             .arg("--codex")
             .arg(scripted.join("codex.mjs"))
+            .args(network.then_some("--provider-network"))
             .arg("--opencode")
             .arg(scripted.join("opencode.mjs"))
             .stdin(Stdio::piped())
@@ -109,6 +115,7 @@ impl Server {
                 | "approval.respond"
                 | "account.save"
                 | "account.remove"
+                | "account.bind"
                 | "project.register"
                 | "client.issue"
                 | "client.revoke"
@@ -588,4 +595,73 @@ async fn running_a_provider_requires_a_named_account_and_project_grant() {
         .request_as(token, "turn.start", follow, StatusCode::UNAUTHORIZED)
         .await;
     server.child.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn local_login_is_owner_only_and_cannot_fall_back_to_a_key() {
+    let root = tempdir().unwrap();
+    let cwd = root.path().join("demo");
+    fs::create_dir(&cwd).unwrap();
+    let server = Server::isolated(&root.path().join("profile"), true).await;
+    let project = server
+        .ok("project.register", json!({"path":cwd,"trusted":true}))
+        .await;
+    let account = server
+        .ok("account.save", json!({"name":"Personal","agent":"codex"}))
+        .await;
+    let id = &account["accountId"];
+    let select = json!({"accountId":id,"connected":true});
+    let grant = server
+        .ok(
+            "client.issue",
+            json!({"projectId":project["projectId"],"accountId":id,"scopes":["run"]}),
+        )
+        .await;
+    let token = grant["token"].as_str().unwrap();
+    server
+        .request_as(token, "account.bind", select.clone(), StatusCode::FORBIDDEN)
+        .await;
+    assert_eq!(
+        server.ok("account.bind", select).await["credentialStatus"],
+        "localLogin"
+    );
+    let other = server
+        .ok("account.save", json!({"name":"Other","agent":"codex"}))
+        .await;
+    let err = server
+        .request(
+            "account.bind",
+            json!({"accountId":other["accountId"],"connected":true}),
+            StatusCode::CONFLICT,
+        )
+        .await;
+    assert_eq!(err["error"]["code"], "login_in_use");
+    let rotate = json!({"name":"Personal","agent":"codex","accountId":id,"credential":SAMPLE});
+    server
+        .request("account.save", rotate.clone(), StatusCode::CONFLICT)
+        .await;
+    let mut start = json!({"agent":"codex","accountId":id,"projectId":project["projectId"],"prompt":"hello","access":"edit"});
+    server
+        .request("thread.start", start.clone(), StatusCode::BAD_REQUEST)
+        .await;
+    start["access"] = json!("read");
+    server
+        .request_as(token, "thread.start", start.clone(), StatusCode::FORBIDDEN)
+        .await;
+    let receipt = server.ok("thread.start", start).await;
+    // This is a fresh HOME with no provider cache. No process should start.
+    let result = server.until(&receipt, "failed").await;
+    assert_eq!(result["turns"][0]["error"], "reauth_required");
+    server
+        .ok("account.bind", json!({"accountId":id,"connected":false}))
+        .await;
+    server.ok("account.save", rotate).await;
+    let error = server
+        .request(
+            "turn.start",
+            json!({"threadId":receipt["threadId"],"prompt":"repeat"}),
+            StatusCode::CONFLICT,
+        )
+        .await;
+    assert_eq!(error["error"]["code"], "reauth_required");
 }

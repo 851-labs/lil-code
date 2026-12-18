@@ -87,6 +87,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("project.register","admin",true,"Register an existing local folder",register,Register=>ProjectId,{"requestId":"r3","path":"/tmp/demo","trusted":true}),
         method!("project.bind","admin",true,"Set this device's project path and trust",bind,Bind=>ProjectId,{"requestId":"r4","projectId":"p1","path":"/tmp/demo","trusted":true}),
         method!("account.save","admin",true,"Create or update a named account and optional portable API key",save_account,SaveAccount=>Account,{"requestId":"as1","agent":"codex","name":"Work"}),
+        method!("account.bind","admin",true,"Use or disconnect the provider CLI login on this device",bind_account,BindAccount=>Account,{"requestId":"ab1","accountId":"a1","connected":true}),
         method!("account.list","read",false,"List named accounts without credentials",accounts,Empty=>Accounts,{}),
         method!("account.remove","admin",true,"Remove a named account and credential from the group",remove_account,RemoveAccount=>Ack,{"requestId":"ar1","accountId":"a1"}),
         method!("preferences.read","read",false,"Read shared theme, defaults and shortcuts",preferences,Empty=>Preferences,{}),

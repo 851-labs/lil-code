@@ -617,3 +617,42 @@ async fn pair_cli_accepts_private_stdin_and_replaces_an_unused_invite() {
 
 #[path = "devices/remote.rs"]
 mod remote;
+
+#[tokio::test]
+async fn shared_profile_keeps_each_machines_native_login_local() {
+    let root = tempdir().unwrap();
+    let a = Device::start(root.path(), "alpha").await;
+    let b = Device::start(root.path(), "beta").await;
+    let account = a
+        .ok(
+            "account.save",
+            json!({"requestId":"new","agent":"codex","name":"Personal"}),
+        )
+        .await;
+    let id = &account["accountId"];
+    let params = json!({"requestId":"connect","accountId":id,"connected":true});
+    let local = a.ok("account.bind", params.clone()).await;
+    assert_eq!(local["credentialStatus"], "localLogin");
+    assert_eq!(local, a.ok("account.bind", params).await);
+    a.stop().await;
+    let a = Device::start(root.path(), "alpha").await;
+    assert_eq!(a.ok("account.list", json!({})).await["accounts"][0], local);
+    b.join(&a.invite("pair").await).await;
+    b.received(&account).await;
+    assert_eq!(account["credentialStatus"], "reauthenticationRequired");
+    let portable=b.ok("account.save",json!({"requestId":"rotate","accountId":id,"agent":"codex","name":"Personal","credential":SAMPLE})).await;
+    a.until("account.list", json!({}), |v| {
+        v["accounts"][0]["credentialStatus"] == "credentialConflict"
+    })
+    .await;
+    assert_eq!(
+        a.ok(
+            "account.bind",
+            json!({"requestId":"disconnect","accountId":id,"connected":false})
+        )
+        .await,
+        portable
+    );
+    a.stop().await;
+    b.stop().await;
+}

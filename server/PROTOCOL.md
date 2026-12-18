@@ -127,10 +127,25 @@ A token never creates a replica. Sandboxed workers receive a task, checkout and 
 
 Providers require trusted absolute executable paths via `--codex` or `--opencode`. `agent.list` reflects local configuration. It makes no live sign-in check. Network access for those process trees requires `--provider-network`. Real model use can incur charges. This implementation supports portable OpenAI API keys authorized for use on every paired device. The fake agent needs no key.
 
-- **Codex** uses App Server over stdio. The adapter checks ephemeral credential storage before sending an API key. It never imports a local ChatGPT login. [OpenAI’s refresh guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth) calls for serialized use of a managed auth cache.
+- **Codex** uses App Server over stdio. The adapter checks ephemeral credential storage before sending an API key. For a local ChatGPT sign-in, the unmodified CLI receives read-only access to its default login file. [OpenAI’s refresh guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth) calls for serialized use of a managed auth cache.
 - **OpenCode** uses ACP v1 and [OpenCode v2 permissions](https://opencode.ai/docs/permissions/). Choose an advertised `openai/` model. The [ACP runner](https://github.com/anomalyco/opencode/blob/734393a94d83202ca227d4d5eb2f16808497dfd7/packages/cli-rs/crates/acp/src/lib.rs#L103-L115) starts a [password-protected loopback service](https://github.com/anomalyco/opencode/blob/734393a94d83202ca227d4d5eb2f16808497dfd7/packages/cli-rs/crates/service/src/standalone.rs#L40-L74). Project configuration and the auxiliary title agent are disabled. Persistent grants, ambiguous edits and unverified patch requests are declined. Tools may inherit the selected OpenAI key through the worker environment.
 
-Use trusted providers and projects. Network permission extends to tools. A provider can write its own session files in its private home. That directory and Git checkouts are outside SQLCipher. Keep provider login caches, browser cookies, OAuth refresh tokens and device-bound keys on their original device. For `reauth_required`, supply an authorized replacement key or complete provider-specific authentication outside this API. The [headless tests](README.md#optional-headless-checks) exercise installed clients against a local fixture. Live account authentication and model inference remain unverified.
+Use trusted providers and projects. Network permission extends to tools. A provider can write its own session files in its private home. That directory and Git checkouts are outside SQLCipher. Keep provider login caches, browser cookies, OAuth refresh tokens and device-bound keys on their original device. For `reauth_required`, supply an authorized replacement key or complete provider-specific authentication outside this API. The [headless tests](README.md#optional-headless-checks) exercise installed clients against a local fixture. The [opt-in live check](tests/live.py) uses generated prompts and the owner's existing subscription.
+
+### Using a local Codex sign-in
+
+Sign in through Codex first. Start Lil Code with `--codex /absolute/path/to/codex --provider-network`. The following owner calls use example IDs. Replace them with the IDs returned by `account.save` and `project.register`.
+
+```sh
+lil-code api call account.save '{"requestId":"new","name":"Personal","agent":"codex"}'
+lil-code api call account.bind '{"requestId":"connect","accountId":"a1","connected":true}'
+lil-code api call thread.start '{"requestId":"start","projectId":"p1","accountId":"a1","agent":"codex","access":"read","prompt":"Reply with OK"}'
+lil-code api call account.bind '{"requestId":"disconnect","accountId":"a1","connected":false}'
+```
+
+Disconnect after the last turn. This leaves the CLI signed in. A binding follows this OS user's active CLI login, including changes made in Codex itself. Only one named account per provider can be bound locally. `localLogin` describes the binding. If the CLI isn't signed in, the turn fails with `reauth_required`. Other machines see the profile and `reauthenticationRequired` until they bind their own login. A key added on another machine gives `credentialConflict` on the bound machine. Disconnect or remove the key explicitly. Existing threads keep their original sign-in method.
+
+Local sign-ins require the server owner's token, a trusted Local project and read access. These sessions send text only. The CLI works in an empty folder without repository tools, user plugins or shell access. Client grants and remote commands cannot use this sign-in. The Codex adapter targets [App Server 0.178.0](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L237-L243), a user-only file login at the default path and a native executable. [Credential renewal](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/login/src/auth/manager.rs#L4004-L4042) remains with the regular Codex CLI. Keychain-only logins and alternate Codex homes are unsupported.
 
 ## Pair and replicate
 

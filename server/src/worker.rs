@@ -1,6 +1,7 @@
 //! Commit before publishing. Each worker is fenced by both thread and turn ID.
 //! Dropping the HTTP connection never drops a job or answers an approval.
 mod codex;
+pub(crate) mod native_codex;
 mod opencode;
 use crate::{
     App, Change,
@@ -51,6 +52,7 @@ pub struct Job {
     pub folder: PathBuf,
     pub setup: bool,
     pub credential: Zeroizing<String>,
+    pub native_login: bool,
     pub session: Option<String>,
 }
 struct Task {
@@ -60,6 +62,7 @@ struct Task {
     session: Option<String>,
     model: Option<String>,
     credential: Zeroizing<String>,
+    native_login: bool,
 }
 enum Event {
     Text(String),
@@ -310,9 +313,10 @@ impl App {
                             result=timeout(Duration::from_secs(3600),future)=>result,
                         };
                         let folder = sink.folder.clone();
-                        if let Ok(Ok(Some(changes))) =
-                            tokio::task::spawn_blocking(move || git::changes(&folder, &before))
-                                .await
+                        if let Some(before) = before
+                            && let Ok(Ok(Some(changes))) =
+                                tokio::task::spawn_blocking(move || git::changes(&folder, &before))
+                                    .await
                         {
                             patch.files = changes.files;
                             patch.preexisting = changes.preexisting;
@@ -393,9 +397,26 @@ fn protect_patch(patch: &mut Patch, key: &str) {
     }
 }
 
-async fn prepare(job: &Job, sink: &Sink, cancel: &CancellationToken) -> Result<git::Baseline> {
+async fn prepare(
+    job: &Job,
+    sink: &Sink,
+    cancel: &CancellationToken,
+) -> Result<Option<git::Baseline>> {
     if cancel.is_cancelled() {
         return Err(stale());
+    }
+    if job.native_login {
+        if job.thread.agent != "codex"
+            || job.thread.access != Access::Read
+            || !matches!(job.thread.location, Location::Local)
+            || !job.credential.is_empty()
+        {
+            return Err(Error::invalid(
+                "Native Codex accepts local text-only threads",
+            ));
+        }
+        // No worktree creation, baseline capture or patch publication.
+        return Ok(None);
     }
     if job.setup
         && let Location::NewWorktree { base } = &job.thread.location
@@ -421,6 +442,7 @@ async fn prepare(job: &Job, sink: &Sink, cancel: &CancellationToken) -> Result<g
     tokio::task::spawn_blocking(move || git::baseline(&folder))
         .await
         .map_err(|_| Error::internal())?
+        .map(Some)
 }
 
 async fn run(job: Job, sink: Sink) -> anyhow::Result<()> {
@@ -558,6 +580,7 @@ fn contains_key(value: &Value, key: &str) -> bool {
     }
 }
 struct Peer {
+    native_login: bool,
     filter: Filter,
     input: ChildStdin,
     reader: BufReader<ChildStdout>,
@@ -588,6 +611,10 @@ impl Peer {
         Ok(value)
     }
     async fn event(&mut self, event: Event) -> anyhow::Result<()> {
+        if self.native_login {
+            ensure!(!matches!(event, Event::Tool(_)), "sandbox_unavailable");
+            return self.output.emit(event);
+        }
         let tool = matches!(event, Event::Tool(_));
         let (Event::Text(text) | Event::Tool(text)) = event else {
             return self.output.emit(event);
@@ -602,7 +629,7 @@ impl Peer {
         action: Value,
     ) -> impl Future<Output = anyhow::Result<bool>> + Send + 'static {
         let sink = self.output.sink.clone();
-        let reject = contains_key(&action, &self.key);
+        let reject = self.native_login || contains_key(&action, &self.key);
         async move {
             if reject {
                 return Ok(false);
@@ -660,19 +687,32 @@ impl Drop for Group {
 
 async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
     let app = &output.sink.app;
-    let home = app
-        .lock()
-        .map_err(|_| Interrupted)?
-        .profile
-        .join("workers")
-        .join(&job.thread.thread_id);
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&home)?;
+    let profile = app.lock().map_err(|_| Interrupted)?.profile.clone();
+    let (home, cwd) = if job.native_login {
+        ensure!(
+            uuid::Uuid::parse_str(&job.thread.thread_id)?.to_string() == job.thread.thread_id,
+            "Invalid thread ID"
+        );
+        let root = profile.join("native-workers");
+        let private = root.join(&job.thread.thread_id);
+        let home = private.join("home");
+        let empty = private.join("empty");
+        for dir in [&root, &private, &home, &empty] {
+            native_codex::directory(dir).context("sandbox_unavailable")?;
+        }
+        (home, empty)
+    } else {
+        let home = profile.join("workers").join(&job.thread.thread_id);
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&home)?;
+        (home, job.folder)
+    };
     let task = Task {
         prompt: job.prompt,
-        cwd: job.folder,
+        cwd,
+        native_login: job.native_login,
         edit: job.thread.access == Access::Edit,
         session: job.session,
         model: job.thread.model,
@@ -700,11 +740,22 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
         task.edit,
         app.providers.network,
     );
-    let mut cmd = tokio::task::spawn_blocking(move || {
-        sandbox::command(&path, args, &cwd, &home, edit, network)
+    let (mut cmd, _login) = tokio::task::spawn_blocking(move || {
+        if task.native_login {
+            let guard = native_codex::LoginView::for_home(&home);
+            native_codex::command(&path, &home, &cwd, network).map(|cmd| (cmd, Some(guard)))
+        } else {
+            sandbox::command(&path, args, &cwd, &home, edit, network).map(|cmd| (cmd, None))
+        }
     })
     .await?
-    .context("sandbox_unavailable")?;
+    .map_err(|e| {
+        if e.to_string() == "reauth_required" {
+            e
+        } else {
+            e.context("sandbox_unavailable")
+        }
+    })?;
     if !codex {
         opencode::configure(&mut cmd, &task);
     }
@@ -721,6 +772,7 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
     let _group = Group::watch(child.id().context("Missing worker process")?)
         .context("sandbox_unavailable")?;
     let mut io = Peer {
+        native_login: task.native_login,
         filter: Filter::default(),
         input: child.stdin.take().context("Missing worker stdin")?,
         reader: BufReader::new(child.stdout.take().context("Missing worker stdout")?),

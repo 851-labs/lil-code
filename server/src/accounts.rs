@@ -9,8 +9,8 @@ use crate::{
     uid,
 };
 use lil_code_protocol::{
-    Account, Accounts, Ack, CredentialStatus, Empty, Grant, Preferences, RemoveAccount,
-    SaveAccount, SetPreference,
+    Account, Accounts, Ack, BindAccount, CredentialStatus, Empty, Grant, Preferences,
+    RemoveAccount, SaveAccount, SetPreference,
 };
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -194,14 +194,80 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
     Ok(Zeroizing::new(std::mem::take(&mut key.credential)))
 }
 
-fn account_view(db: &Db, p: Profile) -> Result<Account> {
-    // Read only the adapter from the credential row. Listing accounts should
-    // never copy a provider key into an application response buffer.
-    let key_agent:Option<String>=db.conn.query_row(
+/// A binding points at the local CLI's managed login, never at a token. The
+/// CLI currently has one active login per provider on this device.
+pub(crate) fn native_bound(db: &Db, account_id: &str, agent: &str) -> Result<bool> {
+    Ok(db.local::<String>("nativeLogin", agent)?.as_deref() == Some(account_id))
+}
+
+fn native_supported(provider: &str) -> bool {
+    provider == "codex"
+}
+
+fn unbind(db: &Db, profile: &Profile) -> Result<()> {
+    if native_bound(db, &profile.account_id, &profile.agent)? {
+        db.conn.execute(
+            "DELETE FROM private WHERE kind='nativeLogin' AND id=?",
+            [&profile.agent],
+        )?;
+    }
+    Ok(())
+}
+
+fn bind_login(db: &Db, input: BindAccount) -> Result<Account> {
+    let p = profile(db, &input.account_id)?;
+    if !native_supported(&p.agent) {
+        return Err(Error::invalid("This agent does not have a local sign-in"));
+    }
+    if input.connected {
+        if key_agent(db, &p.account_id)?.is_some() {
+            return Err(Error::conflict(
+                "account_mismatch",
+                "Use a separate named account without a portable key",
+            ));
+        }
+        if let Some(other) = db.local::<String>("nativeLogin", &p.agent)?
+            && other != p.account_id
+            && db.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM records WHERE kind='account' AND id=? AND body!='null')",
+                [&other],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::conflict("login_in_use","Disconnect the previously bound account first"));
+        }
+        db.remember("nativeLogin", &p.agent, &p.account_id)?;
+    } else {
+        unbind(db, &p)?;
+    }
+    account_view(db, p)
+}
+
+fn key_agent(db: &Db, id: &str) -> Result<Option<String>> {
+    // Only read the agent from the credential row. No key belongs in a
+    // response buffer, even when a different peer rotated it recently.
+    Ok(db.conn.query_row(
         "SELECT json_extract(body,'$.agent') FROM records WHERE kind='account' AND id=? AND body!='null'",
-        [key_id(&p.account_id)],|r|r.get(0)
-    ).optional()?;
-    let credential_status = match key_agent {
+        [key_id(id)], |row|row.get(0)
+    ).optional()?)
+}
+
+pub(crate) fn validate_native(db: &Db, id: &str, agent: &str) -> Result<()> {
+    if !native_supported(agent)
+        || profile(db, id)?.agent != agent
+        || key_agent(db, id)?.is_some()
+        || !native_bound(db, id, agent)?
+    {
+        return Err(account_mismatch());
+    }
+    Ok(())
+}
+
+fn account_view(db: &Db, p: Profile) -> Result<Account> {
+    let bound = native_bound(db, &p.account_id, &p.agent)?;
+    let credential_status = match key_agent(db, &p.account_id)? {
+        Some(_) if bound => CredentialStatus::CredentialConflict,
+        None if bound => CredentialStatus::LocalLogin,
         Some(agent) if agent == p.agent => CredentialStatus::ApiKey,
         Some(_) => return Err(account_mismatch()),
         None if p.agent == "fake" => CredentialStatus::NotRequired,
@@ -238,6 +304,14 @@ fn save(db: &Db, mut input: SaveAccount) -> Result<Account> {
             return Err(Error::invalid("Choose credential or clearCredential"));
         }
         validate_key(key)?;
+        if let Some(id) = input.account_id.as_deref()
+            && native_bound(db, id, &input.agent)?
+        {
+            return Err(Error::conflict(
+                "account_mismatch",
+                "Disconnect the local login before adding a key",
+            ));
+        }
     }
     let existing = input
         .account_id
@@ -274,7 +348,7 @@ fn save(db: &Db, mut input: SaveAccount) -> Result<Account> {
 }
 
 fn remove(db: &Db, id: &str) -> Result<()> {
-    profile(db, id)?;
+    unbind(db, &profile(db, id)?)?;
     // Keep tombstones so an offline peer can learn about both removals.
     db.put(ACCOUNT, id, &())?;
     db.put(ACCOUNT, &key_id(id), &())?;
@@ -337,6 +411,11 @@ fn group_read(grant: &Grant) -> Result<()> {
 }
 
 impl Call<'_> {
+    pub(crate) fn bind_account(&mut self, p: BindAccount) -> Result<Account> {
+        let account = bind_login(self.db, p)?;
+        self.changed = Some(Change::Refresh);
+        Ok(account)
+    }
     pub(crate) fn save_account(&mut self, p: SaveAccount) -> Result<Account> {
         let account = save(self.db, p)?;
         self.changed = Some(Change::Refresh);
