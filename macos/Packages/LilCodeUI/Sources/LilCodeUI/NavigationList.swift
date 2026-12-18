@@ -5,6 +5,19 @@ private final class ListDocument: Surface {
     override func menu(for event: NSEvent) -> NSMenu? { backgroundMenu() }
 }
 
+/// Accessibility can address a row before it has a view. Mount it only
+/// when the user navigates there, keeping the scrolling viewport bounded.
+private final class OffscreenEntry: NSAccessibilityElement {
+    var focus: () -> Void = {}
+    var press: () -> Bool = { false }
+
+    override func setAccessibilityFocused(_ focused: Bool) {
+        if focused { focus() }
+        super.setAccessibilityFocused(focused)
+    }
+    override func accessibilityPerformPress() -> Bool { press() }
+}
+
 /// A compact list for flat results and hierarchical navigation. The owner
 /// supplies visible items in display order and keeps expansion state.
 public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
@@ -37,6 +50,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     private let document = ListDocument()
     private var positions = NavigationLayout<ID>()
     private var mounted: [Int: NavigationRow<ID>] = [:]
+    private var offscreenEntries = [ID: OffscreenEntry]()
     private let clock = FrameClock()
     private var start: CFTimeInterval?
     private var scrollMotion: (from: CGFloat, to: CGFloat)?
@@ -79,6 +93,9 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
             let anchor = positions.slots[positions.visible(documentVisibleRect)].first { !$0.retiring }
             items = entries
             positions.set(entries, animated: animated, viewport: documentVisibleRect)
+            if !offscreenEntries.isEmpty {
+                offscreenEntries = offscreenEntries.filter { positions.index[$0.key] != nil }
+            }
             start = animated && positions.slots.contains(where: { $0.current != $0.target }) ? time : nil
             if start == nil { clock.stop() }
             scrollMotion = nil
@@ -244,6 +261,49 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     public func disclose(_ id: ID) {
         guard let index = positions.index[id], positions.slots[index].item.expanded != nil else { return }
         onDisclosure(id)
+    }
+
+    // The subview order is creation order. Accessibility should follow the
+    // items instead, especially after a pin, reorder or mid-flight reversal.
+    public override func accessibilityChildren() -> [Any]? {
+        items.enumerated().map { index, item -> Any in
+            if let row = row(for: item.id) { return row }
+            let id = item.id
+            let entry = offscreenEntries[id] ?? OffscreenEntry()
+            offscreenEntries[id] = entry
+            entry.setAccessibilityParent(self)
+            entry.setAccessibilityRole(item.role == .heading && item.expanded == nil ? .staticText : .row)
+            entry.setAccessibilityIndex(index)
+            entry.setAccessibilityLabel(item.accessibilityLabel ?? item.title)
+            entry.setAccessibilitySelected(id == selectedID)
+            if let expanded = item.expanded { entry.setAccessibilityExpanded(expanded) }
+            if let frame = rect(for: id) {
+                entry.setAccessibilityFrameInParentSpace(document.convert(frame, to: self))
+            }
+            entry.focus = { [weak self] in self?.reveal(id) }
+            entry.press = { [weak self] in
+                guard let self, positions.index[id] != nil else { return false }
+                finish()
+                reveal(id)
+                return row(for: id)?.accessibilityPerformPress() ?? false
+            }
+            return entry
+        }
+    }
+
+    public override func accessibilityVisibleChildren() -> [Any]? {
+        positions.slots[positions.visible(documentVisibleRect)].compactMap { slot in
+            !slot.retiring && slot.current.height > 0 ? mounted[slot.key] : nil
+        }
+    }
+
+    public override func accessibilitySelectedChildren() -> [Any]? {
+        guard let id = focusGroup ?? selectedID else { return [] }
+        if let view = row(for: id) { return [view] }
+        guard let index = items.firstIndex(where: { $0.id == id }), let rows = accessibilityChildren() else {
+            return []
+        }
+        return [rows[index]]
     }
 
     public override func keyDown(with event: NSEvent) {

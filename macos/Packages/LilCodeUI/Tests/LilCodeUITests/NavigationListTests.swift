@@ -102,6 +102,28 @@ struct NavigationListTests {
         #expect(list.documentView?.subviews.count == 2)
     }
 
+    @Test func accessibilityFollowsReorderingAndReachesUnloadedItems() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        let items = (0..<80).map { Item($0, "Row \($0)") }
+        list.apply(items, selected: 2)
+        var sorted = items
+        sorted.insert(sorted.remove(at: 3), at: 0)
+        list.apply(sorted, selected: 1)
+        let rows = try #require(list.accessibilityChildren())
+        #expect(rows.count == 80)
+        #expect(rows[0] as? NavigationRow<Int> === list.row(for: 3))
+        #expect(list.accessibilitySelectedChildren()?.first as? NavigationRow<Int> === list.row(for: 1))
+        #expect(list.accessibilityVisibleChildren()?.first as? NavigationRow<Int> === list.row(for: 3))
+        #expect(list.row(for: 3)?.accessibilityChildren()?.isEmpty == true)
+        #expect(list.row(for: 79) == nil)
+        let last = try #require(rows.last as? NSAccessibilityElement)
+        #expect(last.accessibilityLabel() == "Row 79")
+        #expect(last.accessibilityPerformPress())
+        #expect(list.selectedID == 79 && list.row(for: 79) != nil)
+        #expect(list.documentView!.subviews.count < 24)
+    }
+
     @Test func disclosureSelectionAndCustomActionsAreIndependent() throws {
         let (window, list) = scene()
         defer { window.close() }

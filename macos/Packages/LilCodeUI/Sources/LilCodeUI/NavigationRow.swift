@@ -184,6 +184,13 @@ public final class NavigationRow<ID: Hashable>: Surface {
         retiring ? nil : super.hitTest(point)
     }
     public override func menu(for event: NSEvent) -> NSMenu? { contextMenu() }
+    public override func accessibilityChildren() -> [Any]? { [] }
+
+    public override func accessibilityPerformShowMenu() -> Bool {
+        guard !retiring, let menu = contextMenu() else { return false }
+        return menu.popUp(positioning: nil, at: .init(x: bounds.midX, y: bounds.midY), in: self)
+    }
+
     public override func accessibilityPerformPress() -> Bool {
         guard !retiring, !primary.isHidden else { return false }
         invoke()
