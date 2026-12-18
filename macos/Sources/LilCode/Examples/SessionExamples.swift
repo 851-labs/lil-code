@@ -63,6 +63,14 @@ extension ComponentStory {
         "Type a message. Return sends a sample turn, Shift-Return adds a line.",
         variants: ["Empty", "Draft", "Multiline", "Disconnected"]
     ) { variant in
+        composerExample(variant).sample
+    }
+
+    /// Tests and interactive previews share a real native composer. Its editor
+    /// and model are isolated from every app window and other example.
+    package static func composerExample(_ variant: Int = 0)
+        -> (sample: ComponentExample, editor: NSTextView, draft: () -> String)
+    {
         let model = ConversationModel(client: MockClient())
         if variant == 3 { model.perform(.host(.mini)) }
         model.draft.text =
@@ -114,7 +122,7 @@ extension ComponentStory {
             model?.changed = {}
             model?.perform(.stop)
         }
-        return example
+        return (example, composer.editor, { [weak model] in model?.draft.text ?? "" })
     }
 
     package static let location = ComponentStory(

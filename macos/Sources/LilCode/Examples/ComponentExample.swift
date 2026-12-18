@@ -13,7 +13,7 @@ package final class ComponentExample {
     package var stop: () -> Void = {}
     private let measure: (CGFloat, CGFloat) -> CGFloat
 
-    init(
+    package init(
         _ view: NSView, widths: ClosedRange<CGFloat> = 280...850,
         measure: @escaping (CGFloat, CGFloat) -> CGFloat
     ) {
@@ -38,7 +38,7 @@ package struct ComponentStory {
     package let variants: [String]
     private let build: @MainActor (Int) -> ComponentExample
 
-    init(
+    package init(
         _ id: String, _ title: String, _ symbol: String, _ help: String,
         variants: [String] = ["Default"], build: @escaping @MainActor (Int) -> ComponentExample
     ) {
