@@ -63,15 +63,15 @@ private final class SettingsWindow: AppWindow {
     return window
 }
 
-final class SettingsContent: Surface, NSTableViewDataSource, NSTableViewDelegate {
+final class SettingsContent: Surface {
     private let material = MaterialPane()
     private let background = Surface(.windowBackgroundColor)
     private let edge = NSBox()
     private let heading = label("", 15, .labelColor, .semibold)
     private let navigation = NSSegmentedControl()
     fileprivate let navigationContainer: NSView
-    fileprivate let sidebar = NSTableView()
-    private lazy var sections = scrollView(sidebar)
+    let sidebar = NavigationList<SettingsSection>("Settings sections")
+    private let preferences: WindowPreferences
     private let general: SettingsGeneral
     private let accounts: AccountsView
     private let shortcuts = SettingsShortcuts()
@@ -83,6 +83,7 @@ final class SettingsContent: Surface, NSTableViewDataSource, NSTableViewDelegate
     override var mouseDownCanMoveWindow: Bool { true }
 
     init(model: ConversationModel, preferences: WindowPreferences) {
+        self.preferences = preferences
         general = SettingsGeneral(model: model, preferences: preferences)
         accounts = AccountsView(model: model)
         if #available(macOS 26, *) {
@@ -110,67 +111,28 @@ final class SettingsContent: Surface, NSTableViewDataSource, NSTableViewDelegate
         navigation.target = self
         navigation.action = #selector(navigateHistory(_:))
 
-        let column = NSTableColumn(identifier: .init("SettingsSection"))
-        column.resizingMask = .autoresizingMask
-        sidebar.headerView = nil
-        sidebar.addTableColumn(column)
-        sidebar.style = .sourceList
-        sidebar.backgroundColor = .clear
-        sidebar.rowSizeStyle = .custom
-        sidebar.rowHeight = 32
-        sidebar.allowsMultipleSelection = false
-        sidebar.allowsEmptySelection = false
-        sidebar.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
-        sidebar.setAccessibilityLabel("Settings sections")
-        sidebar.dataSource = self
-        sidebar.delegate = self
-        sections.hasVerticalScroller = false
-        material.content.addSubview(sections)
+        sidebar.hasVerticalScroller = false
+        sidebar.onSelect = { [weak self] section, _ in self?.select(section) }
+        material.content.addSubview(sidebar)
         add(material, background, edge, heading, navigationContainer, scroll)
         document.add(general, accounts, shortcuts)
         general.manage = { [weak self] in self?.select(.accounts) }
-        sidebar.reloadData()
         displaySection()
     }
     required init?(coder: NSCoder) { nil }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { SettingsSection.allCases.count }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let page = SettingsSection.allCases[row]
-        let symbol: String
-        switch page {
-        case .general: symbol = "gearshape"
-        case .accounts: symbol = "person.crop.circle"
-        case .shortcuts: symbol = "keyboard"
+    private func refreshSidebar() {
+        let items = SettingsSection.allCases.map { page in
+            let symbol =
+                switch page {
+                case .general: "gearshape"
+                case .accounts: "person.crop.circle"
+                case .shortcuts: "keyboard"
+                }
+            return NavigationItem(page, page.rawValue, symbol: symbol, height: 32)
         }
-        let cell = NSTableCellView()
-        let icon = NSImageView()
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        icon.setAccessibilityElement(false)
-        let name = NSTextField(labelWithString: page.rawValue)
-        cell.add(icon, name)
-        cell.imageView = icon
-        cell.textField = name
-        cell.setAccessibilityLabel(page.rawValue)
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        name.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 20),
-            icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
-            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            name.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 6),
-            name.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            name.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
-        ])
-        return cell
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        let row = sidebar.selectedRow
-        guard SettingsSection.allCases.indices.contains(row) else { return }
-        let selected = SettingsSection.allCases[row]
-        if selected != section { select(selected) }
+        sidebar.animationsEnabled = preferences.panelAnimations
+        sidebar.apply(items, selected: section)
     }
 
     @objc private func navigateHistory(_ sender: NSSegmentedControl) {
@@ -199,9 +161,7 @@ final class SettingsContent: Surface, NSTableViewDataSource, NSTableViewDelegate
     private func displaySection() {
         section = history[position]
         heading.stringValue = section.rawValue
-        if let row = SettingsSection.allCases.firstIndex(of: section), sidebar.selectedRow != row {
-            sidebar.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        }
+        refreshSidebar()
         navigation.setEnabled(position > 0, forSegment: 0)
         navigation.setEnabled(position < history.count - 1, forSegment: 1)
         general.isHidden = section != .general
@@ -218,6 +178,7 @@ final class SettingsContent: Surface, NSTableViewDataSource, NSTableViewDelegate
     }
 
     func refresh() {
+        sidebar.animationsEnabled = preferences.panelAnimations
         general.refresh()
         if section == .accounts { accounts.refresh(opening: false) }
     }
@@ -253,9 +214,7 @@ final class SettingsContent: Surface, NSTableViewDataSource, NSTableViewDelegate
         material.place(0, 0, left, h)
         edge.place(left, 0, 1, h)
         background.place(left + 1, 0, w - left - 1, h)
-        sections.place(0, 58, left, h - 58)
-        sidebar.sizeLastColumnToFit()
-        sidebar.layoutSubtreeIfNeeded()
+        sidebar.place(0, 58, left, h - 58)
         navigationContainer.place(left + 9, 8, 74, 36)
         heading.place(left + 93, 16, w - left - 120, 24)
         scroll.place(left + 1, 52, w - left - 1, h - 52)

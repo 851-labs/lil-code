@@ -46,18 +46,21 @@ struct NativeListTests {
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
         let inspector = root.changes
-        let table = try #require(find(NSTableView.self, in: inspector))
-        #expect(table.numberOfRows == 4 && table.selectedRow == 1)
-        #expect(table.delegate?.tableView?(table, isGroupRow: 0) == true)
-        #expect(table.delegate?.tableView?(table, shouldSelectRow: 2) == false)
-        table.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: false)
+        let list = inspector.list
+        #expect(list.items.count == 4 && list.selectedID == list.items[1].id)
+        #expect(list.items[0].role == .heading && list.items[2].role == .heading)
+        list.activate(list.items[2].id)
+        #expect(list.selectedID == list.items[1].id)
+        list.activate(list.items[3].id)
         #expect(inspector.displayedPatch == MockClient.existing.patch)
         let patch = try #require(find(Reading.self, in: inspector))
         #expect(patch.isSelectable && !patch.isEditable)
         model.perform(.select(model.threads[1].id))
-        #expect(table.numberOfRows == 0)
+        #expect(list.items.isEmpty && list.selectedID == nil)
         model.perform(.select(model.threads[0].id))
-        #expect(table.selectedRow == 3 && inspector.displayedPatch == MockClient.existing.patch)
+        #expect(
+            list.selectedID == .file(MockClient.existing.id)
+                && inspector.displayedPatch == MockClient.existing.patch)
         #expect(!window.isVisible)
     }
 }

@@ -88,13 +88,13 @@ struct SettingsTests {
         }
         window.setContentSize(window.minSize)
         content.layoutSubtreeIfNeeded()
-        let sourceList = try #require(views(NSTableView.self, in: content).first)
+        let sidebar = content.sidebar
         let history = try #require(
             views(NSSegmentedControl.self, in: content).first { $0.trackingMode == .momentary })
-        #expect(sourceList.style == .sourceList && sourceList.numberOfRows == 3)
-        #expect(sourceList.selectedRow == 0)
-        #expect(window.initialFirstResponder === sourceList)
-        #expect(window.makeFirstResponder(sourceList))
+        #expect(sidebar.items.map(\.id) == SettingsSection.allCases)
+        #expect(sidebar.selectedID == .general)
+        #expect(window.initialFirstResponder === sidebar)
+        #expect(window.makeFirstResponder(sidebar))
         #expect(history.segmentCount == 2)
         #expect(history.toolTip(forSegment: 0) == "Back  ⌘[")
         #expect(history.toolTip(forSegment: 1) == "Forward  ⌘]")
@@ -107,7 +107,7 @@ struct SettingsTests {
         #expect(shortcuts.frame.height >= shortcuts.requiredHeight)
         #expect(shortcuts.enclosingScrollView?.hasVerticalScroller == true)
         try press("[", code: 33)
-        #expect(content.section == .accounts && sourceList.selectedRow == 1)
+        #expect(content.section == .accounts && sidebar.selectedID == .accounts)
         #expect(history.isEnabled(forSegment: 0) && history.isEnabled(forSegment: 1))
         for x in [history.bounds.width / 4, 3 * history.bounds.width / 4] {
             let frame = try #require(content.superview)
@@ -132,10 +132,10 @@ struct SettingsTests {
                 with: .keyDown, location: .zero, modifierFlags: [],
                 timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{f700}",
                 charactersIgnoringModifiers: "\u{f700}", isARepeat: false, keyCode: 126))
-        sourceList.keyDown(with: arrow)
-        #expect(content.section == .accounts && sourceList.selectedRow == 1)
-        sourceList.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
-        #expect(content.section == .general && window.firstResponder === sourceList)
+        sidebar.keyDown(with: arrow)
+        #expect(content.section == .accounts && sidebar.selectedID == .accounts)
+        sidebar.activate(.general)
+        #expect(content.section == .general && window.firstResponder === sidebar)
         #expect(!window.isVisible)
     }
 
