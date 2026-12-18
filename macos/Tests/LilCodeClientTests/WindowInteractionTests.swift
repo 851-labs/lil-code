@@ -43,6 +43,15 @@ struct WindowInteractionTests {
         #expect(!root.sidebar.rows.contains { $0.title == "New thread" })
         let control = root.actions
         #expect(control.segmentCount == 2)
+        #expect(control.isEnabled)
+        if #available(macOS 26, *) {
+            let toggle = try #require(root.sidebar.toggle.symbolConfiguration)
+            let foreground = toggle.applying(.init(paletteColors: [.textColor]))
+            for index in 0..<control.segmentCount {
+                #expect(control.isEnabled(forSegment: index))
+                #expect(control.image(forSegment: index)?.symbolConfiguration == foreground)
+            }
+        }
         #expect(control.toolTip(forSegment: 0) == Shortcut.palette.help("Open command palette"))
         #expect(control.toolTip(forSegment: 1) == Shortcut.newThread.help("New thread"))
         // Momentary segments only report a selection during the action.

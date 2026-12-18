@@ -15,18 +15,24 @@ final class SidebarActions: NSSegmentedControl {
         segmentCount = 2
         trackingMode = .momentary
         segmentDistribution = .fillEqually
-        if #available(macOS 26, *) { controlSize = .extraLarge } else { controlSize = .large }
+        var symbol = NSImage.SymbolConfiguration(pointSize: NSFont.systemFontSize, weight: .medium, scale: .large)
+        if #available(macOS 26, *) {
+            controlSize = .extraLarge
+            // Borderless segments tint template images gray, even in an active toolbar.
+            symbol = symbol.applying(.init(paletteColors: [.textColor]))
+        } else {
+            controlSize = .large
+        }
         let items = [
             ("magnifyingglass", Shortcut.palette.help("Open command palette")),
             ("square.and.pencil", Shortcut.newThread.help("New thread")),
         ]
-        let size = NSImage.SymbolConfiguration(pointSize: NSFont.systemFontSize, weight: .medium, scale: .large)
         for (index, item) in items.enumerated() {
             let image = NSImage(systemSymbolName: item.0, accessibilityDescription: item.1)
             // Image-only segments otherwise keep AppKit's 40-point toolbar minimum
             // even when the group is narrower, shifting the second hit target.
             setWidth(Self.width / CGFloat(segmentCount), forSegment: index)
-            setImage(image?.withSymbolConfiguration(size), forSegment: index)
+            setImage(image?.withSymbolConfiguration(symbol), forSegment: index)
             setToolTip(item.1, forSegment: index)
         }
         target = self
