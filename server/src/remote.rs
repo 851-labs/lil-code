@@ -10,8 +10,8 @@ use crate::{
 };
 use axum::http::StatusCode;
 use lil_code_protocol::{
-    Ack, Approval, Cancel, Grant, ListApprovals, LiveApprovals, Receipt, Respond, StartThread,
-    StartTurn, Status, Thread,
+    Ack, Cancel, Grant, ListApprovals, LiveApprovals, Receipt, Respond, StartThread, StartTurn,
+    Thread,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, to_value};
@@ -205,15 +205,7 @@ impl App {
 fn live(db: &Db, input: ListApprovals) -> Result<LiveApprovals> {
     let thread: Thread = db.get("thread", &input.thread_id)?;
     threads::require_owner(db, &thread)?;
-    let mut pending = vec![];
-    if thread.status == Status::Waiting
-        && let Some(action) = db.local::<Approval>("approval", &thread.turn_id)?
-        && action.thread_id == thread.thread_id
-        && action.turn_id == thread.turn_id
-        && action.expires_at > threads::now()
-    {
-        pending.push(action);
-    }
+    let pending = threads::pending(db, &thread)?.into_iter().collect();
     Ok(LiveApprovals {
         owner_id: db.id(),
         pending,
@@ -276,6 +268,64 @@ mod tests {
             expected().verify("a", reply).unwrap_err().1,
             "stale_approval"
         );
+    }
+
+    #[tokio::test]
+    async fn an_expired_action_is_neither_listed_nor_answerable_on_its_owner() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_router, _, control) = open(
+            &temp.path().join("local"),
+            "isolated expiry test",
+            Providers::default(),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+        let app = control.0.upgrade().unwrap();
+        let call = |name: &str, input| app.execute(app.owner, name, input).unwrap();
+        let project = temp.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let p = call(
+            "project.register",
+            json!({"requestId":"p","path":project,"trusted":true}),
+        );
+        let turn = call(
+            "thread.start",
+            json!({"requestId":"s","projectId":p["projectId"],"agent":"fake","prompt":"ask"}),
+        );
+        let read = || call("thread.read", json!({"threadId":turn["threadId"]}));
+        let mut action = timeout(Duration::from_secs(5), async {
+            loop {
+                let snapshot = read();
+                if !snapshot["pending"][0].is_null() {
+                    return snapshot["pending"][0].clone();
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        // Simulate the interval after expiry but before the worker's next poll.
+        action["expiresAt"] = json!(0);
+        {
+            let db = app.lock().unwrap();
+            db.remember("approval", turn["turnId"].as_str().unwrap(), &action)
+                .unwrap();
+            let list = ListApprovals {
+                thread_id: turn["threadId"].as_str().unwrap().to_owned(),
+            };
+            assert!(live(&db, list).unwrap().pending.is_empty());
+        }
+        assert_eq!(read()["pending"], json!([]));
+        let answer = json!({"requestId":"reply","threadId":turn["threadId"],"turnId":turn["turnId"],"approvalId":action["approvalId"],"decision":"allowOnce"});
+        assert_eq!(
+            app.execute(app.owner, "approval.respond", answer)
+                .unwrap_err()
+                .1,
+            "stale_approval"
+        );
+        control.shutdown().await;
     }
 
     #[tokio::test]

@@ -28,6 +28,20 @@ pub fn busy() -> Error {
 pub fn stale() -> Error {
     Error::conflict("stale_approval", "The decision is no longer pending")
 }
+/// Both thread.read and direct peers see the same currently answerable action.
+pub(crate) fn pending(db: &Db, thread: &Thread) -> Result<Option<Approval>> {
+    if thread.owner_id != db.id() || thread.status != Status::Waiting {
+        return Ok(None);
+    }
+    Ok(db
+        .local::<Approval>("approval", &thread.turn_id)?
+        .filter(|action| {
+            action.thread_id == thread.thread_id
+                && action.turn_id == thread.turn_id
+                && action.expires_at > now()
+        }))
+}
+
 pub(crate) fn absent() -> Error {
     Error::conflict(
         "checkout_unavailable",
@@ -536,16 +550,9 @@ impl Call<'_> {
     pub(crate) fn answer(&mut self, p: Respond) -> Result<Ack> {
         let mut t = self.thread(&p.thread_id)?;
         require_owner(self.db, &t)?;
-        if t.turn_id != p.turn_id || t.status != Status::Waiting {
-            return Err(stale());
-        }
-        let approval = self
-            .db
-            .local::<Approval>("approval", &p.turn_id)?
+        pending(self.db, &t)?
+            .filter(|a| a.turn_id == p.turn_id && a.approval_id == p.approval_id)
             .ok_or_else(stale)?;
-        if approval.approval_id != p.approval_id || approval.expires_at <= now() {
-            return Err(stale());
-        }
         let mut turn = self.db.get::<Turn>("turn", &p.turn_id)?;
         self.db.conn.execute(
             "DELETE FROM private WHERE kind='approval' AND id=?",
@@ -594,14 +601,7 @@ impl Call<'_> {
         }
         let (turns, mut items, before) = self.db.page(&t, p.before, limit)?;
         crate::attachments::resolve_history(self.db, &t, &mut items)?;
-        let pending = if t.owner_id == self.db.id() && t.status == Status::Waiting {
-            self.db
-                .local::<Approval>("approval", &t.turn_id)?
-                .into_iter()
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let pending = pending(self.db, &t)?.into_iter().collect();
         Ok(Snapshot {
             seq: self.db.revision()?,
             thread: t,
