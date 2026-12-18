@@ -101,6 +101,43 @@ struct ComboBoxTests {
         #expect(!window.isVisible)
     }
 
+    @Test func menuPointerSkipsHeadingsAndKeepsTheCheckedValueUntilReturn() throws {
+        _ = NSApplication.shared
+        let panel = ComboPanel(placeholder: "Search branches…")
+        panel.update(options, selected: "a")
+        var chosen = [String]()
+        panel.onSelect = { chosen.append($0) }
+        let window = host(panel)
+        defer { window.close() }
+        let editor = try #require(panel.field.currentEditor() as? NSTextView)
+        let first = try #require(panel.list.row(for: .option("a")))
+        let next = try #require(panel.list.row(for: .option("b")))
+        let header = try #require(panel.list.row(for: .heading("a")))
+        let check = try #require(
+            first.subviews.compactMap { $0 as? NSImageView }.first { !$0.isHidden && $0 !== first.icon })
+        #expect(check.contentTintColor == .selectedMenuItemTextColor)
+        func point(_ row: NSView) throws {
+            let e = try #require(
+                NSEvent.mouseEvent(
+                    with: .mouseMoved,
+                    location: row.convert(.init(x: 60, y: 11), to: nil),
+                    modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 0, pressure: 0))
+            row.mouseMoved(with: e)
+        }
+        try point(header)
+        #expect(panel.list.selectedID == .option("a"))
+        try point(next)
+        #expect(panel.list.selectedID == .option("b") && chosen.isEmpty)
+        next.effectiveAppearance.performAsCurrentDrawingAppearance {
+            #expect(next.highlight.layer?.backgroundColor == NSColor.controlAccentColor.cgColor)
+        }
+        #expect(!check.isHidden && check.contentTintColor == .secondaryLabelColor)
+        #expect(editor === window.firstResponder && panel.list.frame.maxY == panel.bounds.maxY)
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(chosen == ["b"])
+    }
+
     @Test func searchScrollsToTheActiveRowAndKeepsTheHighlightAcrossRefresh() throws {
         _ = NSApplication.shared
         let panel = ComboPanel(placeholder: "Search models…")
@@ -113,6 +150,7 @@ struct ComboBoxTests {
         let editor = try #require(panel.field.currentEditor() as? NSTextView)
         let last = try #require(panel.list.rect(for: .option("id149")))
         #expect(panel.list.documentVisibleRect.contains(last))
+        #expect(panel.list.documentVisibleRect.maxY - last.maxY == panel.list.bottomPadding)
         #expect(panel.list.row(for: .option("id0")) == nil)
         editor.doCommand(by: #selector(NSResponder.moveDown(_:)))
         #expect(panel.list.selectedID == .option("id0"))

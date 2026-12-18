@@ -23,6 +23,13 @@ private final class OffscreenEntry: NSAccessibilityElement {
 public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     public typealias Item = NavigationItem<ID>
     public enum Input { case pointer, keyboard }
+    public enum Style {
+        case sidebar, menu
+        var inset: CGFloat { self == .menu ? 6 : 10 }
+    }
+    public let style: Style
+    /// Pointing at a menu row moves the keyboard highlight without committing it.
+    public var onHighlight: (ID) -> Void = { _ in }
     public var onSelect: (ID, Input) -> Void = { _, _ in }
     public var onDisclosure: (ID) -> Void = { _ in }
     public var onAction: (ID, Int) -> Void = { _, _ in }
@@ -55,13 +62,23 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     private var start: CFTimeInterval?
     private var scrollMotion: (from: CGFloat, to: CGFloat)?
     private var pendingReveal: ID?
+    private var viewportHeight: CGFloat = 0
     private var drawing = false
     private var focusGroup: ID?
     private var prefix = ""
     private var lastKey: TimeInterval = 0
 
-    public init(_ name: String) {
+    // Keep the last item clear of the rounded corners. This space scrolls
+    // with the document so there is no clipping strip above the panel edge.
+    var bottomPadding: CGFloat { style == .menu ? style.inset : 0 }
+
+    public init(_ name: String, style: Style = .sidebar) {
+        self.style = style
         super.init(frame: .zero)
+        if style == .menu {
+            allowsKeyboardFocus = false
+            animationsEnabled = false
+        }
         drawsBackground = false
         hasVerticalScroller = true
         autohidesScrollers = true
@@ -142,7 +159,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         }
         pendingReveal = nil
         let top = targetOrigin(index)
-        let bottom = top + positions.slots[index].target.height
+        let bottom = top + positions.slots[index].target.height + bottomPadding
         let from = contentView.bounds.minY
         let viewport = contentSize.height
         let desired = scrollMotion?.to ?? from
@@ -184,7 +201,12 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     public override func layout() {
         super.layout()
         if inLiveResize { finish() }
-        if let pendingReveal { requestReveal(pendingReveal) }
+        if let pendingReveal {
+            requestReveal(pendingReveal)
+        } else if style == .menu, viewportHeight != contentSize.height, let selectedID {
+            requestReveal(selectedID)
+        }
+        viewportHeight = contentSize.height
         displayRows(progress: start == nil ? 1 : nil, animated: false)
     }
 
@@ -203,7 +225,8 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         guard !drawing, contentSize.width > 0, contentSize.height > 0 else { return }
         drawing = true
         defer { drawing = false }
-        let size = CGSize(width: contentSize.width, height: max(contentSize.height, ceil(positions.height)))
+        let size = CGSize(
+            width: contentSize.width, height: max(contentSize.height, ceil(positions.height) + bottomPadding))
         if document.frame.size != size { document.setFrameSize(size) }
         if let progress, let scrollMotion {
             let y = scrollMotion.from + (scrollMotion.to - scrollMotion.from) * progress
@@ -234,8 +257,16 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     }
 
     private func makeRow(_ item: Item) -> NavigationRow<ID> {
-        let row = NavigationRow(item)
+        let row = NavigationRow(item, style: style)
         let id = item.id
+        if style == .menu {
+            row.pointed = { [weak self] in
+                guard let self, selectedID != id, positions.index[id] != nil else { return }
+                selectedID = id
+                displayRows(progress: nil, animated: false)
+                onHighlight(id)
+            }
+        }
         row.invoke = { [weak self] in self?.activate(id) }
         row.expand = { [weak self] in self?.disclose(id) }
         row.action = { [weak self] index in self?.onAction(id, index) }

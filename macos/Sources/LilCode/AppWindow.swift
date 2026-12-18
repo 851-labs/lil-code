@@ -69,6 +69,17 @@ package class AppWindow: NSWindow {
     }
 
     package override func sendEvent(_ event: NSEvent) {
+        // Real toolbar items sit above the content overlay. Like any other
+        // outside click, a press here should only dismiss the palette.
+        if event.type == .leftMouseDown, let root = contentView as? Content, !root.palette.isHidden,
+            toolbar?.items.contains(where: { item in
+                guard let view = item.view else { return false }
+                return view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+            }) == true
+        {
+            root.palette.dismiss()
+            return
+        }
         guard isTitleBarDoubleClick(event) else {
             super.sendEvent(event)
             return

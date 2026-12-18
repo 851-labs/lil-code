@@ -19,7 +19,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     }
 
     let field = NSSearchField()
-    let list = NavigationList<Row>("Options")
+    let list = NavigationList<Row>("Options", style: .menu)
     private let divider = NSBox()
     private let empty = label("No results", NSFont.systemFontSize, .secondaryLabelColor)
     private var options = [ComboOption]()
@@ -48,7 +48,13 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         }
         divider.boxType = .separator
         empty.alignment = .center
-        list.allowsKeyboardFocus = false
+        list.onHighlight = { [weak self] row in
+            guard let self, case .option(let id) = row,
+                let match = matches.firstIndex(where: { $0.id == id })
+            else { return }
+            index = match
+            announce(matches[match])
+        }
         list.onSelect = { [weak self] row, _ in
             if case .option(let id) = row { self?.onSelect(id) }
         }
@@ -112,7 +118,12 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     private func highlight(_ rows: [NavigationItem<Row>]) {
         let option = matches.indices.contains(index) ? matches[index] : nil
         let id = option.map { Row.option($0.id) }
-        list.apply(rows, selected: id, reveal: index == 0 ? rows.first?.id : id, animated: false)
+        let roomForHeading = list.contentSize.height >= Self.headingHeight + Self.rowHeight + list.bottomPadding
+        list.apply(rows, selected: id, reveal: index == 0 && roomForHeading ? rows.first?.id : id, animated: false)
+        announce(option)
+    }
+
+    private func announce(_ option: ComboOption?) {
         field.setAccessibilityHelp(option?.title ?? empty.stringValue)
         NSAccessibility.post(element: list, notification: .selectedChildrenChanged)
     }
@@ -161,7 +172,8 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         let height = ceil(field.fittingSize.height)
         field.place(14, (Self.header - height) / 2, bounds.width - 28, height)
         divider.place(0, Self.header, bounds.width, 1)
-        list.place(0, Self.header + 5, bounds.width, bounds.height - Self.header - 12)
+        let top = Self.header + list.style.inset
+        list.place(0, top, bounds.width, bounds.height - top)
         empty.place(12, list.frame.midY - 9, bounds.width - 24, 18)
     }
 }

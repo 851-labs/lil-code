@@ -86,6 +86,25 @@ struct WindowInteractionTests {
         #expect(try !preferences.isTitleBarDoubleClick(mouse(in: settings, x: 230, y: 26)))
     }
 
+    @Test func toolbarClickDismissesCommandsWithoutNavigatingOrTogglingTheSidebar() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: .init(width: 1100, height: 710))
+        defer { window.close() }
+        let id = model.threads[0].id
+        model.perform(.select(id))
+        let width = root.motion.target.x
+        for control in [root.sidebar.toggle, root.historyButtons] as [NSView] {
+            window.makeFirstResponder(root.composer.editor)
+            root.toggleCommands()
+            let press = try mouse(in: control, x: 18, y: 18, count: 1)
+            window.sendEvent(press)
+            #expect(root.palette.isHidden && window.firstResponder === root.composer.editor)
+            #expect(model.selected == id && root.motion.target.x == width)
+        }
+    }
+
     @Test func resizeInspectorAndResetIndependentOfSidebar() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())

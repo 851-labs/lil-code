@@ -24,7 +24,9 @@ public struct PaletteAction {
 public final class CommandPalette: Surface, NSSearchFieldDelegate {
     let panel: NSView
     let field = NSSearchField()
-    let list = NavigationList<Int>("Commands")
+    let list = NavigationList<Int>("Commands", style: .menu)
+    private static let rowHeight: CGFloat = 31
+    private static let visibleRows = 8
     private let contents = Surface()
     private let noResults = NSTextField(labelWithString: "No matching commands")
     private var actions: [PaletteAction] = []
@@ -62,7 +64,12 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         noResults.textColor = .secondaryLabelColor
         noResults.alignment = .center
 
-        list.allowsKeyboardFocus = false
+        list.verticalLineScroll = Self.rowHeight
+        list.onHighlight = { [weak self] id in
+            guard let self, let index = matches.firstIndex(of: id) else { return }
+            selected = index
+            updateHelp()
+        }
         list.onSelect = { [weak self] id, _ in
             guard let self, let index = matches.firstIndex(of: id) else { return }
             execute(index)
@@ -116,7 +123,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         list.isHidden = results.isEmpty
         let rows = matches.map { id in
             let action = actions[id]
-            var row = NavigationItem(id, action.title, symbol: action.icon, height: 31)
+            var row = NavigationItem(id, action.title, symbol: action.icon, height: Self.rowHeight)
             row.detail = action.hint
             row.accessibilityLabel = [action.title, action.hint].filter { !$0.isEmpty }.joined(separator: ", ")
             return row
@@ -163,7 +170,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
 
     public override func layout() {
         super.layout()
-        let inset: CGFloat = 10
+        let inset = list.style.inset
         let fieldHeight = ceil(field.fittingSize.height)
         let radius = inset + fieldHeight / 2
         if #available(macOS 26, *), let glass = panel as? NSGlassEffectView {
@@ -171,16 +178,19 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         } else {
             panel.layer?.cornerRadius = radius
         }
-        let width = min(552, max(1, bounds.width - 28))
-        let top = inset + fieldHeight + 8
-        // Filtering changes only the lower edge, even on a short canvas.
-        let y = max(12, min(bounds.height * 0.19, bounds.height - top - 8 * 31 - inset - 12))
-        let room = max(0, bounds.height - y.rounded() - top - inset * 2)
-        let height = min(room, results.isEmpty ? 52 : CGFloat(min(8, results.count)) * 31)
+        let width = min(400, max(1, bounds.width - 28))
+        let top = fieldHeight + 2 * inset
+        // Keep the field stationary while filtering. Allocate only complete
+        // rows, including when the host is a short Playground preview.
+        let full = top + CGFloat(Self.visibleRows) * Self.rowHeight + inset
+        let y = max(12, min(bounds.height * 0.19, bounds.height - full - 12)).rounded()
+        let room = max(0, bounds.height - y - top - inset - 12)
+        let capacity = min(Self.visibleRows, Int(room / Self.rowHeight))
+        let height = results.isEmpty ? min(room, 52) : CGFloat(min(capacity, results.count)) * Self.rowHeight
         panel.place((bounds.width - width) / 2, y, width, height + top + inset)
         contents.frame = panel.bounds
         field.place(inset, inset, width - 2 * inset, fieldHeight)
         noResults.place(inset, top + height / 2 - 11, width - 2 * inset, 22)
-        list.place(0, top, width, height)
+        list.place(0, top, width, height + inset)
     }
 }

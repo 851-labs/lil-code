@@ -39,16 +39,19 @@ public final class NavigationRow<ID: Hashable>: Surface {
     private var tracking: NSTrackingArea?
     private var item: NavigationItem<ID>
     private var metrics: Metrics
+    private let style: NavigationList<ID>.Style
     private var selected = false
     private var hovered = false
     private var retiring = false
     private var animate = false
     var invoke: () -> Void = {}
+    var pointed: (() -> Void)?
     var expand: () -> Void = {}
     var action: (Int) -> Void = { _ in }
     var contextMenu: () -> NSMenu? = { nil }
 
-    init(_ item: NavigationItem<ID>) {
+    init(_ item: NavigationItem<ID>, style: NavigationList<ID>.Style) {
+        self.style = style
         self.item = item
         metrics = Metrics(item)
         super.init()
@@ -92,7 +95,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
         name.font = .systemFont(
             ofSize: heading ? NSFont.smallSystemFontSize : NSFont.systemFontSize,
             weight: heading ? .semibold : .regular)
-        name.textColor = heading || value.secondary ? .secondaryLabelColor : .labelColor
+        updateColors()
         name.lineBreakMode = value.truncatesMiddle ? .byTruncatingMiddle : .byTruncatingTail
         if previous.title != value.title { fadeChange(name) }
         name.stringValue = value.title
@@ -104,12 +107,10 @@ public final class NavigationRow<ID: Hashable>: Surface {
         detail.stringValue = value.detail
         if previous.symbol != value.symbol || previous.symbolColor != value.symbolColor { fadeChange(icon) }
         icon.image = symbol(value.symbol, size: value.symbolSize)
-        icon.contentTintColor = value.symbolColor
         if previous.trailingSymbol != value.trailingSymbol { fadeChange(trailing) }
         trailing.image = symbol(value.trailingSymbol, size: 12)
         if previous.indicator != value.indicator { fadeChange(indicator) }
         indicator.image = symbol(value.indicator, size: value.indicator == "circle.fill" ? 7 : 12)
-        indicator.contentTintColor = value.indicatorColor
         toolTip = value.toolTip
         primary.toolTip = value.toolTip
         primary.isHidden = heading && value.expanded == nil
@@ -177,6 +178,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
         if self.selected != selected {
             self.selected = selected
             setAccessibilitySelected(selected)
+            if style == .menu { updateColors() }
             updateHighlight()
         }
         if alphaValue != metrics.opacity { alphaValue = metrics.opacity }
@@ -199,8 +201,29 @@ public final class NavigationRow<ID: Hashable>: Surface {
         return true
     }
 
+    public override func mouseMoved(with event: NSEvent) {
+        guard let pointed else { return super.mouseMoved(with: event) }
+        // A few points of the next row can lie inside the bottom margin.
+        guard !retiring, !selected, item.role == .item,
+            visibleRect.contains(CGPoint(x: bounds.midX, y: bounds.midY))
+        else { return }
+        pointed()
+    }
+
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
+        if style == .menu {
+            // Filtering and keyboard reveals can move a row under a stationary
+            // pointer. Only actual mouse movement should take over selection.
+            if tracking == nil {
+                let area = NSTrackingArea(
+                    rect: .zero, options: [.activeInKeyWindow, .mouseMoved, .inVisibleRect],
+                    owner: self, userInfo: nil)
+                addTrackingArea(area)
+                tracking = area
+            }
+            return
+        }
         if tracking == nil {
             let area = NSTrackingArea(
                 rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect],
@@ -231,11 +254,26 @@ public final class NavigationRow<ID: Hashable>: Surface {
         updateHighlight(allowAnimation: false)
     }
 
+    private func updateColors() {
+        let text: NSColor? = style == .menu && selected ? .selectedMenuItemTextColor : nil
+        name.textColor = text ?? (heading || item.secondary ? .secondaryLabelColor : .labelColor)
+        subtitle.textColor = text ?? .secondaryLabelColor
+        detail.textColor = text ?? .secondaryLabelColor
+        icon.contentTintColor = text ?? item.symbolColor
+        trailing.contentTintColor = text ?? .secondaryLabelColor
+        indicator.contentTintColor = text ?? item.indicatorColor
+    }
+
     // A contents transition takes a rectangular snapshot of the departing
     // fill. Keep a single rounded layer and animate only its color instead.
     private func updateHighlight(allowAnimation: Bool = true) {
         guard let layer = highlight.layer else { return }
-        let fill: NSColor = selected ? .systemFill : hovered && !heading ? .tertiarySystemFill : .clear
+        let fill: NSColor
+        if style == .menu {
+            fill = selected ? .controlAccentColor : .clear
+        } else {
+            fill = selected ? .systemFill : hovered && !heading ? .tertiarySystemFill : .clear
+        }
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let color = fill.cgColor
             let current = layer.presentation()?.backgroundColor ?? layer.backgroundColor ?? NSColor.clear.cgColor
@@ -277,11 +315,12 @@ public final class NavigationRow<ID: Hashable>: Surface {
         // and buttons at their natural size throughout the fold.
         let h = metrics.contentHeight
         let y = heading ? h - 12 : h / 2
-        let x = 20 + metrics.indent
-        highlight.place(10, 0, w - 20, h - 1)
-        primary.place(10, 0, w - 20, h)
+        let inset = style.inset
+        let x = inset + 10 + metrics.indent
+        highlight.place(inset, 0, w - 2 * inset, h - 1)
+        primary.place(inset, 0, w - 2 * inset, h)
         icon.place(x, y - 9, 18, 18)
-        var end = w - 20
+        var end = w - inset - 10
         if !chevron.isHidden {
             let origin = heading ? end - 16 : branch ? x - 17 : x + 1
             chevron.frameCenterRotation = 0
@@ -302,7 +341,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
             indicator.place(end - 16, y - 8, 16, 16)
             end -= 21
         }
-        let start = heading ? 22 : x + (item.symbol.isEmpty ? 0 : 25)
+        let start = heading ? inset + 12 : x + (item.symbol.isEmpty ? 0 : 25)
         let width = ceil(detail.fittingSize.width)
         let room = end - start - width - 7
         detail.isHidden =
