@@ -5,6 +5,11 @@
 //!
 //! For a separate process, use [`Client`] with the typed [`protocol::methods`].
 
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
+
 pub use lil_code_client::Client;
 pub use lil_code_protocol as protocol;
 pub use lil_code_server::{ApiReference, Control, Providers, api_reference, open};

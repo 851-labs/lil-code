@@ -52,7 +52,7 @@ impl Service {
             .env("LANG", "C")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &self.paths.home)
-            .env("XDG_RUNTIME_DIR", self.paths.runtime.parent().unwrap())
+            .env("XDG_RUNTIME_DIR", &self.paths.runtime_root)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -86,8 +86,10 @@ impl Service {
             .stdin(Stdio::piped())
             .spawn()
             .context(ERROR)?;
+        let mut stdin = child.stdin.take().context(ERROR)?;
         let out = timeout(Duration::from_secs(30), async {
-            child.stdin.take().unwrap().write_all(input).await?;
+            stdin.write_all(input).await?;
+            drop(stdin);
             child.wait_with_output().await
         })
         .await

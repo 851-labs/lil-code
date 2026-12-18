@@ -8,6 +8,10 @@
 //! After a [`Refresh`], request a new [`Snapshot`] to read the latest history.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
 
 // V1 clients consume field descriptions through API discovery. An empty
 // Schemars description on a type keeps its Rust documentation out of those

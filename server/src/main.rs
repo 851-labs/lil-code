@@ -1,5 +1,10 @@
 //! Command-line entry point for the foreground server and its HTTP clients.
 
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
+
 mod api;
 mod pair;
 mod serve;

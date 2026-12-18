@@ -3,6 +3,11 @@
 //! All API clients use the same authenticated HTTP router. Server state,
 //! execution, device membership and durable receipts share a profile lifetime.
 
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
+
 mod accounts;
 mod api;
 mod attachments;

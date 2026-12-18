@@ -1,6 +1,5 @@
 //! Native terminals run with the host user's permissions. Keep shell
 //! environments, input and output out of receipts, replication and events.
-#![deny(unsafe_code)]
 
 mod history;
 mod pty;

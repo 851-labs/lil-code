@@ -5,7 +5,10 @@
 //! Network access applies to the entire process tree.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
 
 #[cfg(any(target_os = "linux", test))]
 mod linux;

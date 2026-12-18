@@ -70,6 +70,7 @@ impl Db {
         ensure!(!version.is_empty(), "Missing SQLCipher");
         // Bind through SQLCipher's API. The passphrase never appears in SQL text.
         let len = i32::try_from(passphrase.len())?;
+        #[expect(unsafe_code, reason = "SQLCipher accepts a key outside the SQL parser")]
         // SAFETY: the connection is exclusively owned here. SQLCipher copies
         // the specified number of bytes before the borrowed passphrase expires.
         let status =

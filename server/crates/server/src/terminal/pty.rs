@@ -92,7 +92,7 @@ impl Shell {
             .stdin(slave.try_clone()?)
             .stdout(slave.try_clone()?)
             .stderr(slave);
-        #[allow(
+        #[expect(
             unsafe_code,
             reason = "Command::pre_exec sets up the controlling terminal after fork"
         )]
@@ -204,7 +204,7 @@ fn terminate_jobs(leader: Pid, master: &File) {
 #[cfg(target_os = "macos")]
 fn jobs(leader: Pid) -> Vec<Pid> {
     let mut ids = [0_i32; 1024];
-    #[allow(
+    #[expect(
         unsafe_code,
         reason = "Darwin provides child enumeration through libproc"
     )]

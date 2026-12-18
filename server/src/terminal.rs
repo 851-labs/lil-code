@@ -80,6 +80,10 @@ impl Tty {
                 "Use a foreground terminal"
             );
         }
+        #[expect(
+            unsafe_code,
+            reason = "register the owned, nonblocking terminal descriptor"
+        )]
         // SAFETY: AsyncFd exclusively owns this File. Its descriptor is
         // stable until deregistration and is never replaced or closed here.
         let fd = unsafe { AsyncFd::register(File::from(file)) }?;

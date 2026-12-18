@@ -18,6 +18,7 @@ pub(super) fn uid() -> u32 {
 
 pub struct Paths {
     pub home: PathBuf,
+    pub runtime_root: PathBuf,
     pub runtime: PathBuf,
     pub root: PathBuf,
     pub unit: PathBuf,
@@ -56,6 +57,7 @@ impl Paths {
             unit: home.join(".config/systemd/user").join(UNIT),
             home,
             runtime: run.join("lil-code"),
+            runtime_root: run,
         })
     }
 

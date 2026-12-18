@@ -220,7 +220,7 @@ impl Service {
             .create(&config.profile)?;
         files::check_dir(&config.profile, true)?;
         config.profile = config.profile.canonicalize()?;
-        let runtime_root = p.runtime.parent().unwrap().canonicalize()?;
+        let runtime_root = p.runtime_root.canonicalize()?;
         let managed = p.root.canonicalize()?;
         ensure!(
             !config.profile.starts_with(runtime_root)
