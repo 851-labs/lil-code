@@ -117,6 +117,25 @@ struct SidebarTests {
         #expect(model.draft.identity.host == .mini)
     }
 
+    @Test func harnessMarksRemainVisibleBesideStatusAndHost() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: .init(width: 1220, height: 840))
+        defer { window.close() }
+        let items = root.sidebar.list.items
+        let threads = items.filter { if case .thread = $0.id { true } else { false } }
+        #expect(threads.contains { $0.symbol == "HarnessClaudeCode" })
+        #expect(threads.contains { $0.symbol == "HarnessCodex" && $0.indicator == "exclamationmark.bubble" })
+        #expect(threads.contains { $0.indicator == "circle.fill" })
+        for item in threads {
+            let row = try #require(root.sidebar.list.row(for: item.id))
+            #expect(row.icon.image?.isTemplate == true)
+            #expect(item.accessibilityLabel?.contains(item.symbol == "HarnessCodex" ? "Codex" : "Claude") == true)
+            #expect(item.toolTip == nil)
+        }
+    }
+
     @Test func disclosureAndHoverActionsHaveDistinctMouseTargets() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())

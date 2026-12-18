@@ -58,6 +58,7 @@ struct SidebarRow: Equatable {
     let item: Item
     let title: String
     var symbol = ""
+    var harness = ""
     var subtitle = ""
     var status = Status.normal
     var detail = ""
@@ -80,7 +81,7 @@ struct SidebarRow: Equatable {
     var help: String {
         if case .group = item { return (expanded ? "Collapse " : "Expand ") + title }
         let state = subtitle.hasPrefix(status.rawValue) ? "" : status.rawValue
-        return [title, state, subtitle, detail, host?.rawValue ?? "", archived ? "Archived" : ""]
+        return [title, harness, state, subtitle, detail, host?.rawValue ?? "", archived ? "Archived" : ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
@@ -149,11 +150,11 @@ struct SidebarLayout {
 
     private func row(for thread: Conversation, in group: SidebarGroup) -> SidebarRow {
         let host = thread.draft.identity.host
-        var row = SidebarRow(item: .thread(thread.id), title: thread.title, symbol: "bubble.left")
+        var row = SidebarRow(
+            item: .thread(thread.id), title: thread.title, harness: thread.draft.identity.provider)
         row.archived = thread.archived
         row.pinned = thread.pinned
         row.indented = !group.isSection
-        if thread.pinned && !thread.archived { row.symbol = "pin" }
         var details: [String] = []
         switch thread.phase {
         case .streaming:

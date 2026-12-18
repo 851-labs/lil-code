@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [.library(name: "LilCodeUI", targets: ["LilCodeUI"])],
     targets: [
-        .target(name: "LilCodeUI"),
+        .target(name: "LilCodeUI", resources: [.process("Resources")]),
         .testTarget(name: "LilCodeUITests", dependencies: ["LilCodeUI"]),
     ]
 )

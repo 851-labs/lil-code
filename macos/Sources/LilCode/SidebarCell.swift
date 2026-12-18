@@ -13,8 +13,11 @@ extension SidebarRow {
             entry.subtitle = detail.isEmpty ? subtitle : subtitle + " · " + detail
         }
         entry.trailingSymbol = host?.symbol ?? ""
-        entry.symbolSize = status == .unread ? 7 : 13
-        entry.symbolColor =
+        if case .thread = item {
+            entry.symbol = HarnessSymbol(provider: harness)?.rawValue ?? "bubble.left"
+            entry.indicator = symbol
+        }
+        entry.indicatorColor =
             switch status {
             case .streaming, .unread: .controlAccentColor
             case .approval: .systemOrange

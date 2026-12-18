@@ -60,7 +60,9 @@ import LilCode
                 CatalogItem(.toolbar), CatalogItem(.buttons), CatalogItem(.tooltips), CatalogItem(.menu),
                 CatalogItem(.splitter),
             ]),
-        CatalogItem("Foundations", [CatalogItem(.colors), CatalogItem(.typography), CatalogItem(.surfaces)]),
+        CatalogItem(
+            "Foundations",
+            [CatalogItem(.harnessSymbols), CatalogItem(.colors), CatalogItem(.typography), CatalogItem(.surfaces)]),
     ]
     static let all = sections.flatMap(\.leaves)
 

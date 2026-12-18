@@ -85,6 +85,17 @@ bundle() {
     fi
     printf '%s linked with macOS SDK %s, minimum %s\n' "$product" "$linked_sdk" "$minimum"
     cp "$bin/$product" "$app/Contents/MacOS/"
+    local ui="LilCodeUI_LilCodeUI.bundle"
+    ditto "$bin/$ui" "$app/Contents/Resources/$ui"
+    local resources="$app/Contents/Resources/$ui/Contents/Resources"
+    if [[ ! -d "$resources" ]]; then resources="$app/Contents/Resources/$ui"; fi
+    # Swift Build processes asset catalogs. Older SwiftPM toolchains only copy them.
+    if [[ ! -f "$resources/Assets.car" ]]; then
+        xcrun actool --platform macosx --minimum-deployment-target 15.0 --compile "$resources" \
+            Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets
+    fi
+    test -f "$resources/Assets.car"
+    test -f "$resources/Harness-Licenses.txt"
     if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
     swift -swift-version 6 Scripts/AppIcon.swift "$icons" "$product"
     iconutil --convert icns "$icons" --output "$app/Contents/Resources/AppIcon.icns"

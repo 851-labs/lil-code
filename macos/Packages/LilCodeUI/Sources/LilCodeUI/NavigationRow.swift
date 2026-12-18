@@ -31,6 +31,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
     private let subtitle = label("", NSFont.smallSystemFontSize, .secondaryLabelColor)
     private let detail = label("", NSFont.smallSystemFontSize, .secondaryLabelColor)
     private let trailing = NSImageView()
+    private let indicator = NSImageView()
     private let chevron = NSImageView()
     private let primary = RowButton(transparent: true)
     private let disclosure = RowButton(transparent: true)
@@ -62,7 +63,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
             text.wantsLayer = true
             text.setAccessibilityElement(false)
         }
-        for image in [icon, trailing, chevron] {
+        for image in [icon, trailing, indicator, chevron] {
             image.setAccessibilityElement(false)
             image.contentTintColor = .secondaryLabelColor
             image.wantsLayer = true
@@ -70,7 +71,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
         chevron.image = symbol("chevron.right", size: 10)
         primary.invoke = { [weak self] in self?.invoke() }
         disclosure.invoke = { [weak self] in self?.expand() }
-        add(highlight, icon, name, subtitle, detail, trailing, chevron, primary, disclosure)
+        add(highlight, icon, name, subtitle, detail, trailing, indicator, chevron, primary, disclosure)
         setAccessibilityElement(true)
         configure(item)
     }
@@ -78,7 +79,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
 
     private func symbol(_ name: String, size: CGFloat) -> NSImage? {
         guard !name.isEmpty else { return nil }
-        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+        return symbolImage(named: name)?
             .withSymbolConfiguration(.init(pointSize: size, weight: .regular))
     }
 
@@ -106,6 +107,9 @@ public final class NavigationRow<ID: Hashable>: Surface {
         icon.contentTintColor = value.symbolColor
         if previous.trailingSymbol != value.trailingSymbol { fadeChange(trailing) }
         trailing.image = symbol(value.trailingSymbol, size: 12)
+        if previous.indicator != value.indicator { fadeChange(indicator) }
+        indicator.image = symbol(value.indicator, size: value.indicator == "circle.fill" ? 7 : 12)
+        indicator.contentTintColor = value.indicatorColor
         toolTip = value.toolTip
         primary.toolTip = value.toolTip
         primary.isHidden = heading && value.expanded == nil
@@ -260,7 +264,9 @@ public final class NavigationRow<ID: Hashable>: Surface {
         for (index, button) in buttons.enumerated() {
             button.isHidden = !hovered || !item.actions.indices.contains(index)
         }
-        trailing.isHidden = item.trailingSymbol.isEmpty || (hovered && !item.actions.isEmpty)
+        let showingActions = hovered && !item.actions.isEmpty
+        trailing.isHidden = item.trailingSymbol.isEmpty || showingActions
+        indicator.isHidden = item.indicator.isEmpty || showingActions
         needsLayout = true
     }
 
@@ -291,6 +297,10 @@ public final class NavigationRow<ID: Hashable>: Surface {
         if !trailing.isHidden {
             trailing.place(end - 16, y - 8, 16, 16)
             end -= 23
+        }
+        if !indicator.isHidden {
+            indicator.place(end - 16, y - 8, 16, 16)
+            end -= 21
         }
         let start = heading ? 22 : x + (item.symbol.isEmpty ? 0 : 25)
         let width = ceil(detail.fittingSize.width)

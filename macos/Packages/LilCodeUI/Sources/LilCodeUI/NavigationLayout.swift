@@ -22,6 +22,8 @@ public struct NavigationItem<ID: Hashable>: Equatable {
     public var subtitle = ""
     public var detail = ""
     public var trailingSymbol = ""
+    public var indicator = ""
+    public var indicatorColor = NSColor.secondaryLabelColor
     public var toolTip: String?
     public var accessibilityLabel: String?
     public var expanded: Bool?
