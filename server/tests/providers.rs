@@ -433,11 +433,10 @@ async fn opencode_scripted_turns() {
     exercise("opencode").await;
 }
 
-// Bubblewrap uses a nested PID namespace on Linux. Only compare a child
-// PID with the host process table on macOS, where the lease is implemented.
-#[cfg(target_os = "macos")]
 #[tokio::test]
 async fn abrupt_server_death_ends_an_unresponsive_worker_before_restart() {
+    use std::io::{ErrorKind, Read};
+    use std::os::unix::fs::OpenOptionsExt;
     if !prerequisites() {
         return;
     }
@@ -445,6 +444,26 @@ async fn abrupt_server_death_ends_an_unresponsive_worker_before_restart() {
     let profile = root.path().join("state");
     let cwd = root.path().join("fixture");
     fs::create_dir(&cwd).unwrap();
+    // The worker's PID is scoped to its own namespace on Linux. Observe
+    // process lifetime through an open FIFO instead, without looking up PIDs.
+    let lease = cwd.join("fixture-lease");
+    let created = Command::new("/usr/bin/mkfifo")
+        .arg(&lease)
+        .env_clear()
+        .status()
+        .await
+        .unwrap();
+    assert!(created.success());
+    let mut reader = fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(lease)
+        .unwrap();
+    let mut alive = || match reader.read(&mut [0; 1]) {
+        Err(e) if e.kind() == ErrorKind::WouldBlock => true,
+        Ok(0) => false,
+        other => panic!("unexpected lease read: {other:?}"),
+    };
     let mut server = Server::boot(&profile).await;
     let project = server
         .ok("project.register", json!({"path":cwd,"trusted":true}))
@@ -465,15 +484,10 @@ async fn abrupt_server_death_ends_an_unresponsive_worker_before_restart() {
         )
         .await;
     server.until(&start, "running").await;
-    let pid = fs::read_to_string(cwd.join("fixture-pid"))
-        .unwrap()
-        .parse::<i32>()
-        .unwrap();
-    assert!(pid > 1);
+    assert!(alive(), "worker did not acquire the lease");
     server.child.kill().await.unwrap();
     timeout(Duration::from_secs(3), async {
-        // SAFETY: signal zero only checks the local test process's existence.
-        while unsafe { libc::kill(pid, 0) } == 0 {
+        while alive() {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     })
