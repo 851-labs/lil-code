@@ -58,9 +58,50 @@ public final class GlassButton: NSButton {
     @objc private func pressed() { invoke() }
 }
 
+@MainActor protocol FrameReceiver: AnyObject {
+    func advance(to time: CFTimeInterval, reduceMotion: Bool)
+}
+
+@MainActor final class FrameClock: NSObject {
+    private weak var receiver: (any FrameReceiver)?
+    private var link: CADisplayLink?
+
+    static func canAnimate(_ view: NSView) -> Bool {
+        view.window?.isVisible == true && !view.inLiveResize
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    static func easeOut(_ t: Double) -> CGFloat {
+        1 - pow(1 - min(1, max(0, t)), 3)
+    }
+
+    func start(in view: NSView, receiver: any FrameReceiver) {
+        guard link == nil else { return }
+        self.receiver = receiver
+        let timer = view.displayLink(target: self, selector: #selector(tick(_:)))
+        timer.add(to: .main, forMode: .common)
+        link = timer
+    }
+
+    @objc private func tick(_ timer: CADisplayLink) {
+        guard let receiver else {
+            stop()
+            return
+        }
+        receiver.advance(
+            to: timer.targetTimestamp, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        receiver = nil
+    }
+}
+
 /// Both widths share an eased timeline so a compact window can swap panes
 /// without squeezing the editor. A reversal starts at the last displayed frame.
-private struct PanelSlide {
+@MainActor private struct PanelSlide {
     let from: CGPoint
     let to: CGPoint
     let start: CFTimeInterval
@@ -73,13 +114,13 @@ private struct PanelSlide {
         let t = (time - start) / duration
         if t <= 0 { return from }
         if t >= 1 { return to }
-        let eased = 1 - pow(1 - t, 3)
+        let eased = FrameClock.easeOut(t)
         return CGPoint(x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased)
     }
 }
 
-@MainActor public final class PanelMotion: NSObject {
-    private var link: CADisplayLink?
+@MainActor public final class PanelMotion: NSObject, FrameReceiver {
+    private let clock = FrameClock()
     private var slide: PanelSlide?
     public private(set) var target = CGPoint.zero
     public private(set) var value = CGPoint.zero
@@ -87,9 +128,7 @@ private struct PanelSlide {
     public override init() { super.init() }
 
     public func move(to destination: CGPoint, in view: NSView, animated: Bool) {
-        let animate =
-            animated && view.window?.isVisible == true && !view.inLiveResize
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animate = animated && FrameClock.canAnimate(view)
         if target == destination && (value == target || animate) { return }
         guard animate, value != destination else {
             target = destination
@@ -97,15 +136,7 @@ private struct PanelSlide {
             return
         }
         beginSlide(to: destination, at: CACurrentMediaTime())
-        if link == nil {
-            let timer = view.displayLink(target: self, selector: #selector(tick(_:)))
-            timer.add(to: .main, forMode: .common)
-            link = timer
-        }
-    }
-
-    @objc private func tick(_ timer: CADisplayLink) {
-        advance(to: timer.targetTimestamp, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        clock.start(in: view, receiver: self)
     }
 
     // Keep the clock separate from AppKit scheduling so offscreen tests can
@@ -130,8 +161,7 @@ private struct PanelSlide {
     }
 
     public func finish() {
-        link?.invalidate()
-        link = nil
+        clock.stop()
         slide = nil
         if value != target {
             value = target
