@@ -60,6 +60,37 @@ public final class SourceHighlighter: Sendable {
         }
     }
 
+    /// Borrow the UTF-8 slices of a complete display document. Neither
+    /// bridging to NSString nor copying a String per fence is necessary.
+    public func highlight(in document: CodeRegions) throws -> [NamedHighlight] {
+        guard !document.regions.isEmpty else { return [] }
+        var text = document.text
+        return try text.withUTF8 { bytes in
+            var output = [NamedHighlight]()
+            try state.withLock { state in
+                do {
+                    for (i, region) in document.regions.enumerated() {
+                        let code = UnsafeBufferPointer(rebasing: bytes[document.bounds[i]])
+                        guard !code.isEmpty, !region.language.isEmpty, region.language.utf8.count <= 256
+                        else { continue }
+                        guard code.count <= Self.maximumSourceBytes else { throw HighlightError.sourceTooLarge }
+                        guard let id = languageID(region.language), id != 0 else { continue }
+                        try state.scan(code, id)
+                        state.convert(code, into: &output) { start, end, kind in
+                            NamedHighlight(range: NSRange(location: start + region.range.location, length: end - start),
+                                           name: tokens[kind])
+                        }
+                        if state.mem.count + state.runs.count * 4 > 2 << 20 { state = LexingState() }
+                    }
+                } catch {
+                    state = LexingState()
+                    throw error
+                }
+            }
+            return output
+        }
+    }
+
     /// Diagnostic count of merged UTF-8 runs, before display conversion.
     public func rawCount(_ source: String, language: String) throws -> Int {
         try perform(source, language, empty: 0) { state, _ in state.count }

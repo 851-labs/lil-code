@@ -38,6 +38,21 @@ document's coordinates. Both exclude carriage returns and line feeds.
 The returned values remain valid after subsequent calls. A mutex protects
 one reusable scanner. Separate instances can scan independently.
 
+A Markdown parser can also supply ordered, nonoverlapping UTF-16 ranges
+in its display string. The scanner borrows the corresponding UTF-8
+slices and returns names in document coordinates. Endpoints may separate
+combining scalars. A range splitting a surrogate pair throws.
+
+```swift
+import Foundation
+
+let title = "Example 🌏\n"
+let display = title + code
+let range = NSRange(location: title.utf16.count, length: code.utf16.count)
+let fences = try CodeRegions(display, regions: [.init(range: range, language: "swift")])
+let highlights = try lexer.highlight(in: fences)
+```
+
 Each call reparses the supplied snapshot. The one-shot lexer omits themes,
 HTML, editor sessions and plug-ins. Plain, disabled and unsupported languages
 return no spans. For nonempty tags of at most 256 UTF-8 bytes the input

@@ -135,3 +135,36 @@ import Testing
         #expect(result.allSatisfy { $0.name == "comment" })
     }
 }
+
+@Test func orderedDocumentRegions() throws {
+    let engine = SourceHighlighter()
+    let code = ["let value = \"αβ\"", "const x = '🔭';\r\n", "id = 2"]
+    let tags = ["swift", "ts", "python"]
+    for padding in 0..<32 {
+        var text = String(repeating: "🪴", count: padding) + "e\u{301}\n"
+        var regions = [CodeRegions.Region]()
+        var expected = [NamedHighlight]()
+        for (i, snippet) in code.enumerated() {
+            let offset = text.utf16.count
+            text += snippet + "\n 👋🏽 \n"
+            let range = NSRange(location: offset, length: snippet.utf16.count)
+            regions.append(.init(range: range, language: tags[i]))
+            try engine.appendNamed(snippet, language: tags[i], offset: offset, to: &expected)
+        }
+        let document = try CodeRegions(text, regions: regions)
+        #expect(try engine.highlight(in: document) == expected)
+        for i in regions.indices { #expect(document[i].utf8.elementsEqual(code[i].utf8)) }
+        #expect(throws: HighlightError.invalidOffset) {
+            try CodeRegions(text, regions: regions.reversed())
+        }
+    }
+}
+
+@Test func rejectInvalidUTF16Regions() throws {
+    for (location, length) in [(-1, 0), (1, 1), (0, 1), (2, -1), (2, 2), (2, Int.max), (Int.max, 1)] {
+        let r = CodeRegions.Region(range: NSRange(location: location, length: length), language: "swift")
+        #expect(throws: HighlightError.invalidOffset) { try CodeRegions("👋x", regions: [r]) }
+    }
+    let combining = CodeRegions.Region(range: NSRange(location: 1, length: 1), language: "text")
+    #expect(try CodeRegions("e\u{301}", regions: [combining])[0] == "\u{301}")
+}

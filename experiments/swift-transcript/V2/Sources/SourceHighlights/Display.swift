@@ -1,6 +1,6 @@
 /// Index the only bytes that disturb a straight UTF-8 to UTF-16 offset
 /// mapping. Each bit marks one CR, LF or multibyte scalar lead byte.
-private struct Events {
+struct Events {
     let source: UnsafeBufferPointer<UInt8>
     var block = -16
     var mask: Int32 = 0
