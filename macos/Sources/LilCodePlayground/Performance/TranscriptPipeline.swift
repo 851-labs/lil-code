@@ -17,6 +17,7 @@ struct RenderRecord: Sendable, Codable {
     let finished: Double
     let metrics: ViewportMetrics
     let rebuiltReplyBlocks: Int
+    let sharedBitmap: Bool
 }
 
 struct PreparedTranscript: Sendable {
@@ -210,15 +211,18 @@ final class TranscriptPipeline: @unchecked Sendable {
         let parsed = CACurrentMediaTime()
         guard let settings else { return nil }
         let stager = lock.withLock { inbox.stager }
-        var texture: TranscriptTexture?
+        var lease: TranscriptStager.Lease?
         let frame = try renderer.render(size: settings.size, scale: settings.scale, overscan: settings.overscan) {
-            pixels, width, height, stride, line in
-            texture = stager?.prepare(pixels, width: width, height: height, stride: stride, line: line)
+            width, height, stride in
+            lease = stager?.acquire(width: width, height: height, stride: stride)
+            return lease
         }
+        let texture = stager?.prepare(frame, lease: lease)
         if stager != nil && texture == nil { throw PresentationError.resourceUnavailable }
         let record = RenderRecord(
             revision: last?.receipt.revision ?? 0, started: started, parsed: parsed,
-            finished: CACurrentMediaTime(), metrics: frame.metrics, rebuiltReplyBlocks: rebuilt)
+            finished: CACurrentMediaTime(), metrics: frame.metrics, rebuiltReplyBlocks: rebuilt,
+            sharedBitmap: lease != nil)
         return PreparedTranscript(
             frame: frame, texture: texture, record: record, receipt: last?.receipt,
             consumedScroll: consumedScroll, nativeSyntax: renderer.hasHighlighter, imageLoaded: imageLoaded)

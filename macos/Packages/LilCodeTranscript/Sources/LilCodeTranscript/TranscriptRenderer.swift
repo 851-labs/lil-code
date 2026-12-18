@@ -5,6 +5,12 @@ import RuneHighlights
 
 public enum RenderError: Error { case invalidViewport, bitmapUnavailable }
 
+/// Dedicated storage for a single raster. The renderer writes into this
+/// allocation until render returns. Recycle it only when its owner is released.
+public protocol TranscriptBitmapStorage: AnyObject, Sendable {
+    var pixels: UnsafeMutableRawBufferPointer { get }
+}
+
 /// Serial worker-owned state. A mounted row owns only its nearby shaped
 /// fragments. Hidden children have neither metrics nor a mounted row.
 public final class TranscriptRenderer {
@@ -203,15 +209,11 @@ public final class TranscriptRenderer {
         return entries
     }
 
-    /// The optional consumer sees the finished pixels on the renderer's serial worker.
-    /// The rectangle uses bitmap pixel coordinates with an upper-left origin.
-    /// Copy any bytes needed for presentation before the consumer returns.
+    /// A presenter may supply shared memory for one BGRA8 strip. Leave the
+    /// allocation untouched until the last reference to the image is released.
     public func render(
         size: CGSize, scale: CGFloat = 2, overscan: CGFloat = 72,
-        consumePixels: (
-            (_ pixels: UnsafeRawBufferPointer, _ width: Int, _ height: Int, _ stride: Int, _ liveLine: CGRect?) ->
-                Void
-        )? = nil
+        storage: ((_ width: Int, _ height: Int, _ bytesPerRow: Int) -> (any TranscriptBitmapStorage)?)? = nil
     ) throws -> TranscriptFrame {
         guard size.width.isFinite, size.height.isFinite, scale.isFinite, overscan.isFinite,
             (120...4096).contains(size.width), (32...4096).contains(size.height),
@@ -226,11 +228,18 @@ public final class TranscriptRenderer {
         let width = Int(ceil(size.width * scale))
         let height = Int(ceil((bottom - origin) * scale))
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
-        guard width * height <= 16_777_216,
+        guard width * height <= 16_777_216 else { throw RenderError.bitmapUnavailable }
+        let stride = (width * 4 + 255) & ~255
+        let backing = storage?(width, height, stride)
+        let memory = backing?.pixels
+        if let memory, memory.count < stride * height || memory.baseAddress == nil {
+            throw RenderError.bitmapUnavailable
+        }
+        guard
             let space = CGColorSpace(name: CGColorSpace.sRGB),
             let context = CGContext(
-                data: nil, width: width, height: height, bitsPerComponent: 8,
-                bytesPerRow: (width * 4 + 63) & ~63, space: space, bitmapInfo: info)
+                data: memory?.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: stride, space: space, bitmapInfo: info)
         else { throw RenderError.bitmapUnavailable }
         context.setFillColor(theme.background)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
@@ -256,13 +265,27 @@ public final class TranscriptRenderer {
         // credit those lines as a presented revision of the live tail.
         if layout.replyEnd > bottom || layout.replyEnd <= origin { paint.liveInk = nil }
         stats.drawnLines = paint.lines.count
-        if let consumePixels, let bytes = context.data {
-            let pixels = UnsafeRawBufferPointer(start: bytes, count: context.bytesPerRow * height)
-            let ink = paint.liveInk?.offsetBy(dx: 0, dy: -origin).applying(
-                CGAffineTransform(scaleX: scale, y: scale))
-            consumePixels(pixels, width, height, context.bytesPerRow, ink)
+        let image: CGImage
+        if let backing, let pointer = memory?.baseAddress {
+            // A read-only wrapper lets the CGImage share the same allocation
+            // without forcing a copy of the mutable context's backing store.
+            let data = NSData(
+                bytesNoCopy: pointer, length: stride * height,
+                deallocator: { _, _ in
+                    withExtendedLifetime(backing) {}
+                })
+            guard let provider = CGDataProvider(data: data),
+                let snapshot = CGImage(
+                    width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                    bytesPerRow: stride, space: space, bitmapInfo: CGBitmapInfo(rawValue: info),
+                    provider: provider,
+                    decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+            else { throw RenderError.bitmapUnavailable }
+            image = snapshot
+        } else {
+            guard let snapshot = context.makeImage() else { throw RenderError.bitmapUnavailable }
+            image = snapshot
         }
-        guard let image = context.makeImage() else { throw RenderError.bitmapUnavailable }
         return TranscriptFrame(
             image: image, scale: scale, origin: origin, top: layout.top, viewport: size,
             documentHeight: layout.height, following: layout.following, liveInk: paint.liveInk,

@@ -92,14 +92,20 @@ private func waitForFrame(_ pipeline: TranscriptPipeline, revision: Int = 0) asy
     guard let device = MTLCreateSystemDefaultDevice() else { return }
     let pipeline = testPipeline()
     defer { pipeline.stop() }
-    _ = try await waitForFrame(pipeline)
+    let plain = try await waitForFrame(pipeline)
     pipeline.stageForDisplay(TranscriptStager(device))
     let initial = try await waitForFrame(pipeline)
     let texture = try #require(initial.texture)
     let image = initial.frame.image
     let row = image.bytesPerRow
     let size = row * image.height
-    let expected = try #require(image.dataProvider?.data)
+    let expected = try #require(plain.frame.image.dataProvider?.data)
+    #expect(plain.frame.image.bytesPerRow == row)
+    #expect(plain.frame.image.width == image.width && plain.frame.image.height == image.height)
+    if device.hasUnifiedMemory && device.supportsFamily(.apple7) {
+        #expect(texture.lease != nil && initial.record.sharedBitmap)
+        #expect(texture.texture.buffer != nil)
+    }
     #expect(texture.texture.width == image.width && texture.texture.height == image.height)
     #expect(texture.ink != nil)
     let time = CACurrentMediaTime()
@@ -125,6 +131,10 @@ private func waitForFrame(_ pipeline: TranscriptPipeline, revision: Int = 0) asy
         }
     }
     #expect(matches)
+    let held = try #require(image.dataProvider?.data)
+    #expect(CFDataGetLength(held) == size)
+    let snapshot = try #require(CFDataGetBytePtr(held))
+    #expect(memcmp(snapshot, original, size) == 0)
     pipeline.perform(.jump(MixedTranscript.middleOfFence))
     let history = try await waitForFrame(pipeline, revision: 1)
     #expect(history.texture != nil && history.texture?.ink == nil)

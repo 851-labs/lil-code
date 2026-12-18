@@ -111,6 +111,11 @@ private final class TranscriptGPU: @unchecked Sendable {
             }
             trace.committed(index, ink: request.staged.ink)
         }
+        // A Metal command retains its texture, but our pool also needs the
+        // storage lease until the last sample has completed on the GPU.
+        if let lease = request.staged.lease {
+            command.addCompletedHandler { _ in withExtendedLifetime(lease) {} }
+        }
         command.present(drawable)
         command.commit()
     }
