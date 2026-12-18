@@ -7,7 +7,9 @@ model!(QueueAdd {
     /// Must still be running or waiting for approval.
     turn_id: String,
     /// Nonblank, at most 128 KiB of UTF-8.
-    prompt: String
+    prompt: String,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    attachment_ids:Vec<String>
 });
 model!(QueueReceipt {
     thread_id: String,
@@ -19,6 +21,8 @@ model!(QueueItem {
     queue_id: String,
     /// One-based position. The head is 1.
     position: usize,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    attachment_ids:Vec<String>,
     prompt: String
 });
 model!(QueueUpdate {
@@ -27,6 +31,8 @@ model!(QueueUpdate {
     queue_id: String,
     /// Replace the prompt, move it, or both.
     prompt: Option<String>,
+    /// Replace attached files. An empty list clears them.
+    attachment_ids:Option<Vec<String>>,
     /// Final one-based position among currently pending items.
     #[schemars(range(min=1,max=32))]
     position: Option<usize>

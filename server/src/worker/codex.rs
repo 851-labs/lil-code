@@ -173,8 +173,14 @@ pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
         json!({"type":"readOnly","networkAccess":false})
     };
     let mut early = VecDeque::new();
+    let mut input = vec![json!({"type":"text","text":task.prompt})];
+    input.extend(
+        task.image_urls
+            .iter()
+            .map(|url| json!({"type":"image","url":url})),
+    );
     let mut params = json!({
-        "threadId":thread,"input":[{"type":"text","text":task.prompt}],
+        "threadId":thread,"input":input,
         "cwd":task.cwd,"sandboxPolicy":sandbox,"approvalPolicy":policy,
         "approvalsReviewer":"user"
     });

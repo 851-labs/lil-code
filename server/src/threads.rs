@@ -232,7 +232,7 @@ impl Call<'_> {
             origin: None,
             path: None,
         };
-        self.begin(thread, p.prompt, 1)
+        self.begin(thread, p.prompt, p.attachment_ids, 1)
     }
 
     pub(crate) fn start_turn(&mut self, p: StartTurn) -> Result<Receipt> {
@@ -243,19 +243,26 @@ impl Call<'_> {
             return Err(busy());
         }
         crate::queue::ensure_empty(self.db, &p.thread_id)?;
-        self.follow_up(thread, p.prompt, uid())
+        self.follow_up(thread, p.prompt, p.attachment_ids, uid())
     }
     pub(crate) fn follow_up(
         &mut self,
         mut thread: Thread,
         prompt: String,
+        attachment_ids: Vec<String>,
         turn_id: String,
     ) -> Result<Receipt> {
         let last: Turn = self.db.get("turn", &thread.turn_id)?;
         thread.turn_id = turn_id;
-        self.begin(thread, prompt, last.number + 1)
+        self.begin(thread, prompt, attachment_ids, last.number + 1)
     }
-    pub(crate) fn begin(&mut self, mut t: Thread, prompt: String, number: u64) -> Result<Receipt> {
+    pub(crate) fn begin(
+        &mut self,
+        mut t: Thread,
+        prompt: String,
+        attachment_ids: Vec<String>,
+        number: u64,
+    ) -> Result<Receipt> {
         let binding = self
             .db
             .local::<Binding>("binding", &t.project_id)?
@@ -354,6 +361,7 @@ impl Call<'_> {
         {
             return Err(Error::forbidden());
         }
+        let inputs = self.inputs(&t, attachment_ids, prompt.clone())?;
         if !self.app.providers.available(&t.agent) {
             return Err(Error::conflict(
                 "agent_unavailable",
@@ -408,7 +416,7 @@ impl Call<'_> {
             }
             if t.access != Access::Read || !matches!(t.location, Location::Local) {
                 return Err(Error::invalid(
-                    "A local login only supports text in a read-only Local thread",
+                    "A local login requires a read-only Local thread",
                 ));
             }
             let id = t.account_id.as_deref().ok_or_else(Error::forbidden)?;
@@ -429,7 +437,7 @@ impl Call<'_> {
                 .ok_or_else(|| Error::invalid("Choose a named account"))?;
             let key = accounts::credential(self.db, id, &t.agent)?;
             // This prompt and model become durable shared records.
-            if prompt.contains(key.as_str())
+            if inputs.prompt.contains(key.as_str())
                 || t.model
                     .as_ref()
                     .is_some_and(|value| value.contains(key.as_str()))
@@ -469,7 +477,8 @@ impl Call<'_> {
             item_id: uid(),
             role: "user".into(),
             position: 1,
-            text: prompt.clone(),
+            text: prompt,
+            attachments: inputs.refs,
         };
         self.db.put("item", &user.item_id, &user)?;
         let receipt = Receipt {
@@ -479,7 +488,8 @@ impl Call<'_> {
         self.changed = Some(Change::Project(t.project_id.clone()));
         self.effect = Some(Effect::Launch(Box::new(Job {
             thread: t,
-            prompt,
+            prompt: inputs.prompt,
+            image_urls: inputs.image_urls,
             folder,
             root,
             setup,
@@ -565,7 +575,8 @@ impl Call<'_> {
         if !(1..=100).contains(&limit) {
             return Err(Error::invalid("Use a page size from 1 to 100 turns"));
         }
-        let (turns, items, before) = self.db.page(&t, p.before, limit)?;
+        let (turns, mut items, before) = self.db.page(&t, p.before, limit)?;
+        crate::attachments::resolve_history(self.db, &t, &mut items)?;
         let pending = if t.owner_id == self.db.id() && t.status == Status::Waiting {
             self.db
                 .local::<Approval>("approval", &t.turn_id)?

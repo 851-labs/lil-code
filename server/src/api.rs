@@ -108,6 +108,8 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("agent.inspect","admin",false,"Inspect a local agent and optional account without starting a turn",(inspect::inspect_agent),InspectAgent=>AgentInspection,{"agent":"codex"}),
         method!("agent.list","read",false,"Discover configured agents",agents,Empty=>Agents,{}),
         method!("project.update","admin",true,"Rename a project",rename,ProjectUpdate=>ProjectId,{"requestId":"r5","projectId":"p1","name":"Demo"}),
+        method!("attachment.upload","run",true,"Upload bounded UTF-8 text, PNG or JPEG to a project",upload_attachment,UploadAttachment=>AttachmentRef,{"requestId":"upload-1","projectId":"p1","name":"note.txt","mediaType":"text/plain","dataBase64":"SGVsbG8="}),
+        method!("attachment.read","read",false,"Read one attachment and its standard base64 data",read_attachment,ReadAttachment=>Attachment,{"attachmentId":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}),
         method!("thread.start","run",true,"Create a thread and send the first prompt",start_thread,StartThread=>Receipt,{"requestId":"start-1","projectId":"p1","agent":"fake","access":"edit","location":{"kind":"local"},"prompt":"ask"}),
         method!("thread.list","read",false,"List thread summaries",threads,ThreadsQuery=>Threads,{}),
         method!("thread.read","read",false,"Read a page of turns with items and pending decisions",snapshot,ThreadQuery=>Snapshot,{"threadId":"t1"}),
@@ -313,6 +315,7 @@ impl Call<'_> {
             "approvals".into(),
             "promptQueue".into(),
             "turnSteer".into(),
+            "attachments".into(),
         ];
         if self.app.net.is_some() {
             capabilities.push("directSync".into());

@@ -414,6 +414,10 @@ pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> 
                 && model["inputModalities"]
                     .as_array()
                     .is_some_and(|m| m.iter().any(|s| s == "text"))
+                && (task.image_urls.is_empty()
+                    || model["inputModalities"]
+                        .as_array()
+                        .is_some_and(|m| m.iter().any(|s| s == "image")))
                 && task.effort.is_none_or(|level| {
                     model["supportedReasoningEfforts"]
                         .as_array()
@@ -905,6 +909,7 @@ mod tests {
                 native_login: true,
                 credential: Default::default(),
                 effort: None,
+                image_urls: vec![],
                 model: match case {
                     "resume" => Some("other".into()),
                     "unlisted" => Some("unknown".into()),

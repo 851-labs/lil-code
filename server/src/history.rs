@@ -104,12 +104,17 @@ impl Call<'_> {
             [&branch.thread_id, &source.thread_id],
         )?;
         if retry {
-            let prompt = original_prompt(self.db, &source, &selected)?;
-            check_prompt(&prompt)?;
+            let original = original_prompt(self.db, &source, &selected)?;
+            check_prompt(&original.text)?;
+            let ids = original
+                .attachments
+                .into_iter()
+                .map(|a| a.attachment_id)
+                .collect();
             // The normal start path checks grants, account, project trust,
             // checkout identity and writer limits. Its worker runs only after
             // the prefix and idempotency receipt commit in this transaction.
-            self.begin(branch.clone(), prompt, selected.number)?;
+            self.begin(branch.clone(), original.text, ids, selected.number)?;
         }
         copy_prefix(self.db, &source, &branch, &origin)?;
         if !retry {
@@ -131,13 +136,12 @@ fn incomplete() -> Error {
     Error::conflict("incomplete_history", "The selected history is incomplete")
 }
 
-fn original_prompt(db: &Db, source: &Thread, selected: &Turn) -> Result<String> {
+fn original_prompt(db: &Db, source: &Thread, selected: &Turn) -> Result<Item> {
     let (_, items, _) = db.page(source, Some(selected.number + 1), 1)?;
     items
         .into_iter()
         .next()
         .filter(|i| i.turn_id == selected.turn_id && i.role == "user" && i.position == 1)
-        .map(|i| i.text)
         .ok_or_else(incomplete)
 }
 

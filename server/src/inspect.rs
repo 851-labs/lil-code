@@ -332,6 +332,7 @@ fn claude_help(help: &str, out: &mut AgentInspection) {
                 if tokens.contains(&alias) && !out.models.iter().any(|m| m.id == alias) {
                     out.models.push(AgentModel {
                         id: alias.into(),
+                        input_modalities: vec![],
                         default: None,
                         reasoning_efforts: vec![],
                         default_reasoning_effort: None,
@@ -486,6 +487,15 @@ fn codex_model(entry: &Value) -> Option<AgentModel> {
     }
     Some(AgentModel {
         id: id.into(),
+        input_modalities: ["text", "image"]
+            .into_iter()
+            .filter(|kind| {
+                entry["inputModalities"]
+                    .as_array()
+                    .is_some_and(|values| values.iter().any(|v| v == *kind))
+            })
+            .map(str::to_owned)
+            .collect(),
         default: entry["isDefault"].as_bool(),
         default_reasoning_effort: efforts
             .iter()

@@ -51,6 +51,7 @@ impl Providers {
 pub struct Job {
     pub thread: Thread,
     pub prompt: String,
+    pub image_urls: Vec<String>,
     pub root: PathBuf,
     pub folder: PathBuf,
     pub setup: bool,
@@ -60,6 +61,7 @@ pub struct Job {
 }
 struct Task {
     prompt: String,
+    image_urls: Vec<String>,
     cwd: PathBuf,
     edit: bool,
     session: Option<String>,
@@ -297,6 +299,7 @@ impl Transcript {
                 position: self.position,
                 role: role.into(),
                 text: String::new(),
+                attachments: Vec::new(),
             });
         }
         let item = self.tail.as_mut().context("Missing item")?;
@@ -443,7 +446,7 @@ async fn prepare(
             || !job.credential.is_empty()
         {
             return Err(Error::invalid(
-                "Native sign-in accepts local text-only threads",
+                "Native sign-in requires a read-only Local thread",
             ));
         }
         // No worktree creation, baseline capture or patch publication.
@@ -752,6 +755,7 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
     let task = Task {
         prompt: job.prompt,
         cwd,
+        image_urls: job.image_urls,
         native_login: job.native_login,
         edit: job.thread.access == Access::Edit,
         session: job.session,

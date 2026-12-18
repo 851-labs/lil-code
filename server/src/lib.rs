@@ -1,6 +1,7 @@
 #![doc = include_str!("../PROTOCOL.md")]
 
 mod api;
+mod attachments;
 mod db;
 mod error;
 mod history;

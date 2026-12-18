@@ -1,4 +1,4 @@
-use super::{Deserialize, FileChange, HistoryOrigin, JsonSchema, Serialize, Value};
+use super::{AttachmentRef, Deserialize, FileChange, HistoryOrigin, JsonSchema, Serialize, Value};
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields, tag = "kind", rename_all = "camelCase")]
@@ -83,12 +83,20 @@ model!(StartThread {
     #[serde(default)]
     access: Access,
     /// Nonblank, at most 128 KiB of UTF-8.
-    prompt: String
+    prompt: String,
+    /// Up to four distinct uploads from this project. Images require Codex.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    #[schemars(length(max=4))]
+    attachment_ids: Vec<String>
 });
 model!(StartTurn {
     request_id: String,
     thread_id: String,
-    prompt: String
+    prompt: String,
+    /// Up to four distinct uploads from this project. Images require Codex.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    #[schemars(length(max=4))]
+    attachment_ids: Vec<String>
 });
 model!(Receipt {
     thread_id: String,
@@ -150,7 +158,11 @@ model!(Item {
     item_id: String,
     position: u64,
     role: String,
-    text: String
+    text: String,
+    /// User input only. Fetch the bytes separately with attachment.read.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    #[schemars(length(max=4))]
+    attachments: Vec<AttachmentRef>
 });
 model!(Approval {
     thread_id: String,

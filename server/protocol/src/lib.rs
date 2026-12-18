@@ -110,6 +110,8 @@ model!(FileChange {
 });
 mod inspect;
 pub use inspect::*;
+mod attachments;
+pub use attachments::*;
 mod accounts;
 pub use accounts::*;
 mod history;

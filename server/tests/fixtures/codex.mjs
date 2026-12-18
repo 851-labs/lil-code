@@ -109,6 +109,18 @@ for await (const line of createInterface({input:process.stdin})) {
     if (sandbox.type === "workspaceWrite") assert.deepEqual(params.sandboxPolicy.writableRoots,[cwd])
     assert.equal(params.input[0].type,"text")
     prompt = params.input[0].text
+    if (prompt.startsWith("inspect-inline")) {
+      assert.equal(prompt, "inspect-inline\n\n[Text attachment: note.txt]\nsample")
+      assert.equal(params.input.length, 3)
+      for (const [part, mime] of [[params.input[1], "png"], [params.input[2], "jpeg"]]) {
+        assert.deepEqual(Object.keys(part).sort(), ["type","url"])
+        assert.equal(part.type, "image")
+        assert.ok(part.url.startsWith("data:image/" + mime + ";base64,"))
+        const bytes = Buffer.from(part.url.split(",")[1], "base64")
+        assert.equal(bytes.toString("hex", 0, 2), mime === "png" ? "8950" : "ffd8")
+      }
+      prompt = "received text, PNG and JPEG"
+    }
     if (prompt === "early") {
       assert.equal(params.effort,"high")
       notify("item/agentMessage/delta", {threadId,turnId:"old",itemId:"m",delta:"WRONG"})

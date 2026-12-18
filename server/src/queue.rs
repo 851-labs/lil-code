@@ -24,6 +24,8 @@ struct Queue {
 #[derive(Serialize, Deserialize)]
 struct Entry {
     id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attachment_ids: Vec<String>,
     author: String,
     prompt: String,
 }
@@ -165,6 +167,7 @@ impl Call<'_> {
                 .enumerate()
                 .map(|(i, entry)| QueueItem {
                     queue_id: entry.id,
+                    attachment_ids: entry.attachment_ids,
                     prompt: entry.prompt,
                     position: i + 1,
                 })
@@ -182,8 +185,10 @@ impl Call<'_> {
         validate(self.db, &t, &p.prompt)?;
         let mut queue = Queue::get(self.db, &t.thread_id)?;
         let id = uid();
+        self.inputs(&t, p.attachment_ids.clone(), p.prompt.clone())?;
         queue.items.push(Entry {
             id: id.clone(),
+            attachment_ids: p.attachment_ids,
             author: self.grant.client_id.clone(),
             prompt: p.prompt,
         });
@@ -199,8 +204,14 @@ impl Call<'_> {
         let t = self.queue_thread(&p.thread_id)?;
         let mut queue = Queue::get(self.db, &t.thread_id)?;
         let index = queue.index(self.grant, &p.queue_id)?;
-        if p.prompt.is_none() && p.position.is_none() {
-            return Err(Error::invalid("Provide a prompt or a position"));
+        if p.prompt.is_none() && p.position.is_none() && p.attachment_ids.is_none() {
+            return Err(Error::invalid(
+                "Provide a prompt, attachments or a position",
+            ));
+        }
+        if let Some(ids) = p.attachment_ids {
+            self.inputs(&t, ids.clone(), String::new())?;
+            queue.items[index].attachment_ids = ids;
         }
         if let Some(prompt) = p.prompt {
             validate(self.db, &t, &prompt)?;
@@ -308,7 +319,7 @@ fn dispatch(app: &Arc<App>, db: &Db, t: Thread, mut queue: Queue) -> Result<(Rec
         changed: None,
         effect: None,
     };
-    let receipt = call.follow_up(t, entry.prompt, entry.id)?;
+    let receipt = call.follow_up(t, entry.prompt, entry.attachment_ids, entry.id)?;
     Ok((receipt, call.effect.ok_or_else(Error::internal)?))
 }
 
@@ -477,6 +488,7 @@ impl Delivery {
                 position,
                 role: "user".into(),
                 text: self.prompt.clone(),
+                attachments: vec![],
             };
             db.put("item", &self.id, &item)?;
         }

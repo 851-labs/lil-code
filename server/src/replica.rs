@@ -88,6 +88,7 @@ fn shared(kind: &str) -> bool {
     matches!(
         kind,
         "project"
+            | "attachment"
             | "thread"
             | "turn"
             | "item"
@@ -100,7 +101,7 @@ fn shared(kind: &str) -> bool {
 }
 
 fn owned(kind: &str) -> bool {
-    matches!(kind, "thread" | "turn" | "item" | "patch")
+    matches!(kind, "thread" | "turn" | "item" | "patch" | "attachment")
 }
 
 fn valid_id(id: &str) -> bool {
@@ -198,6 +199,9 @@ impl Record {
     }
 
     fn validate(&self, db: &Db, owners: &BTreeMap<(&str, &str), &str>) -> Result<()> {
+        if self.kind == "attachment" {
+            return crate::attachments::validate_record(&self.id, &self.writer, &self.body);
+        }
         if matches!(self.kind.as_str(), "account" | "preference") {
             return crate::accounts::validate_record(&self.kind, &self.id, &self.body);
         }
@@ -227,6 +231,7 @@ impl Record {
             }
             "item" => {
                 let i: Item = self.parse()?;
+                crate::attachments::validate_item(&i)?;
                 (i.item_id, i.owner_id, Some(i.thread_id), Some(i.turn_id))
             }
             "patch" => {

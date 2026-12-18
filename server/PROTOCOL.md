@@ -53,7 +53,7 @@ async fn follow_up(
     client: &reqwest::Client, url: &str, token: &str,
     request_id: String, thread_id: String, prompt: String,
 ) -> Result<Receipt, reqwest::Error> {
-    let input = StartTurn { request_id, thread_id, prompt };
+    let input = StartTurn { request_id, thread_id, prompt, attachment_ids: vec![] };
     client.post(format!("{url}/v1/turn.start"))
         .bearer_auth(token)
         .json(&input)
@@ -64,6 +64,27 @@ async fn follow_up(
 ```
 
 Use a loopback-only client with no redirects or proxy. For structured errors, inspect non-success bodies as `lil_code_protocol::Failure` before calling `error_for_status`.
+
+## Send attachments
+
+Upload each file with a project-scoped `run` grant or the owner token. Supply a display name without directories, the exact media type and standard padded base64. No operation resolves a client path or fetches a URL. Use private stdin for sensitive inputs.
+
+```sh
+lil-code api call attachment.upload - <<'JSON'
+{"requestId":"file-1","projectId":"p1","name":"note.txt","mediaType":"text/plain","dataBase64":"SGVsbG8="}
+JSON
+lil-code api call thread.start '{"requestId":"with-file","projectId":"p1","agent":"fake","prompt":"Read this","attachmentIds":["FILE_ID"]}'
+lil-code api call attachment.read '{"attachmentId":"FILE_ID"}'
+```
+
+Replace `p1` and `FILE_ID` with the actual project ID and returned `attachmentId`. The upload returns the attachment ID, project and owner IDs, name, media type and byte length. Uploads with identical names, media types and bytes on the same device and project reuse the same ID. A run-only client may attach files it uploaded. Reusing another client's file also requires `read` for that project.
+
+The `thread.start`, `turn.start` and `queue.add` methods accept up to four distinct `attachmentIds` from the thread’s project, alongside a nonblank prompt. Limit each turn to 768 KiB combined, including at most 128 KiB of text attachments.
+
+- **Text** accepts up to 64 KiB of UTF-8 `text/plain` per file. Every adapter receives the named text after the prompt.
+- **Images** accept static `image/png` or `image/jpeg` up to 512 KiB per file and 2048 pixels per side. Only Codex receives image parts, inline as data URLs. A particular provider model can still reject images.
+
+A user item’s optional `attachments` array holds metadata only. With `read`, call `attachment.read` to get `attachment` metadata and `dataBase64`. On a replica a reference becomes visible after its signed file arrives. Refresh after the next change or reconnect. Uploaded bytes, including embedded metadata and unused uploads, persist and replicate to every full member. Remove sensitive content and location metadata before uploading.
 
 ## Watch and reconnect
 
@@ -116,7 +137,7 @@ lil-code api call queue.update '{"requestId":"edit","threadId":"t1","queueId":"q
 lil-code api call turn.steer '{"requestId":"steer","threadId":"t1","turnId":"u1","prompt":"Focus on the parser."}'
 ```
 
-Positions start at one. `queue.remove` takes `threadId`, `queueId` and a fresh `requestId`. Success starts the next prompt after checking its original grant, account and checkout again. Failure, cancellation, interruption and uncertain steering pause dispatch. Inspect `pausedReason` and call `queue.resume` with the latest terminal `turnId`, displayed head `queueId`, `threadId` and a new `requestId`. Remove or resume queued prompts before `turn.start`.
+Positions start at one. To replace or clear queued files send `attachmentIds` to `queue.update`. An empty array clears them. `queue.remove` takes `threadId`, `queueId` and a fresh `requestId`. Success starts the next prompt after checking its original grant, account and checkout again. Failure, cancellation, interruption and uncertain steering pause dispatch. Inspect `pausedReason` and call `queue.resume` with the latest terminal `turnId`, displayed head `queueId`, `threadId` and a new `requestId`. Remove or resume queued prompts before `turn.start`.
 
 Only fake and Codex turns support steering. The receipt confirms submission. Match its `steerId` to `queue.list.steering` and look for `applied` before assuming the model received the text. `interrupted` means delivery is uncertain. A server restart never resends it. Local login queues require the owner token.
 
@@ -134,7 +155,7 @@ lil-code api call thread.rewind '{"requestId":"rewind","threadId":"t1","turnId":
 - Fork copies history through the selection and waits for `turn.start`.
 - Rewind also archives the original. Use `thread.list` with `includeArchived:true` to recover it. Clear a paused queue before rewinding.
 
-The copied turns are visible history. `origin.providerContext` is `fresh`. The first run sends only the new or retried prompt. The branch starts its own provider session and retains its local sign-in method. The checkout stays shared, and `origin.filesRestored` is false. Approvals and pending prompts stay with the original.
+Retries reuse the selected prompt's attachments after rechecking access. The copied turns are visible history. `origin.providerContext` is `fresh`. The first run sends only the new or retried prompt and any attachments. The branch starts its own provider session and retains its local sign-in method. The checkout stays shared, and `origin.filesRestored` is false. Approvals and pending prompts stay with the original.
 
 ## Client grants
 
@@ -143,8 +164,8 @@ An owner calls `client.issue` with `scopes` and optional `projectId`. Save the r
 | Grant | Operations |
 | --- | --- |
 | Any authenticated client | Discover version and methods |
-| `read` | Read accessible projects, threads, agents, reviews and SSE. Global account metadata and preferences require unrestricted read. |
-| `run` | Start, update and stop accessible threads. To permit a provider, issue the grant with both `projectId` and `accountId`. |
+| `read` | Read accessible projects, threads, agents, reviews, attachments and SSE. Global account metadata and preferences require unrestricted read. |
+| `run` | Upload attachments. Start, update and stop accessible threads. To permit a provider, issue the grant with both `projectId` and `accountId`. |
 | `approve` | Respond to one pending action on the owner device. Include read to inspect actions. |
 | Owner | Manage clients, project registration, trust, accounts, preferences and membership. This authority cannot be delegated by `client.issue`. |
 
@@ -187,7 +208,7 @@ lil-code api call account.bind '{"requestId":"disconnect","accountId":"a1","conn
 
 Disconnect after the last turn. This leaves the CLI signed in. A binding follows this OS user's active CLI login, including changes made in Codex itself. Only one named account per provider can be bound locally. `localLogin` describes the binding. If the CLI isn't signed in, the turn fails with `reauth_required`. Other machines see the profile and `reauthenticationRequired` until they bind their own login. A key added on another machine gives `credentialConflict` on the bound machine. Disconnect or remove the key explicitly. Existing threads keep their original sign-in method.
 
-Local sign-ins require the server owner's token, a trusted Local project and read access. These sessions send text only. The CLI works in an empty folder without repository tools, user plugins or shell access. Client grants and remote commands cannot use this sign-in. The Codex adapter targets [App Server 0.178.0](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L237-L243), a user-only file login at the default path and a native executable. [Credential renewal](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/login/src/auth/manager.rs#L4004-L4042) remains with the regular Codex CLI. Keychain-only Codex logins and alternate Codex homes are unsupported.
+Local sign-ins require the server owner's token, a trusted Local project and read access. These sessions produce text replies. Codex can accept inline images when its model advertises image input in `agent.inspect` under `models[].inputModalities`. The CLI works in an empty folder without repository tools, user plugins or shell access. Client grants and remote commands cannot use this sign-in. The Codex adapter targets [App Server 0.178.0](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/app-server-protocol/src/protocol/v2/turn.rs#L237-L243), a user-only file login at the default path and a native executable. [Credential renewal](https://github.com/openai/codex/blob/rust-v0.178.0/codex-rs/login/src/auth/manager.rs#L4004-L4042) remains with the regular Codex CLI. Keychain-only Codex logins and alternate Codex homes are unsupported.
 
 On macOS use `--claude /absolute/path/to/claude --provider-network` with the signed native Claude Code executable. Sign in through Claude Code first. Use `"agent":"claude"` in the same account and thread examples, optionally with `"model":"haiku"`. Claude profiles have provider `anthropic` and accept only local Claude.ai sign-ins. A fresh CLI process receives the current prompt and up to 32 completed turns of text within a 96 KiB history budget. The server stores no Claude session handle.
 
@@ -201,7 +222,7 @@ The separate authenticated QUIC transport defaults to a persistent loopback UDP 
 2. On a fresh profile run `lil-code pair join` and paste the code at the hidden prompt. A scanner can send the decoded code to `device.join`. Private launchers may use `pair invite --code-only` and `pair join --code-stdin`. The invitation pins the founder’s identity. Each participant has an independent device key.
 3. Use `device.list` to check membership. `lastSync` is local and updates at most every 30 seconds. The founder can use `device.revoke` with a device ID. Only the founder changes the roster. Groups support 64 active devices.
 
-**Full trust is bidirectional.** Every member automatically receives all supported account credentials, including future accounts, preferences, shortcuts, project names, pins, archive flags, thread history, tool results and saved patches. A Mac mini or VPS is an ordinary full replica. It can forward previously received changes while the origin sleeps. History is available offline up to the last successful exchange. There is no guarantee that an unsynced edit exists on another host.
+**Full trust is bidirectional.** Every member automatically receives all supported account credentials, including future accounts, preferences, shortcuts, project names, pins, archive flags, thread history, tool results, attachments and saved patches. A Mac mini or VPS is an ordinary full replica. It can forward previously received changes while the origin sleeps. History is available offline up to the last successful exchange. There is no guarantee that an unsynced edit exists on another host.
 
 Local paths and trust bindings, identity keys, client tokens, provider session handles, live approvals, terminals and processes stay local. Transcript and patch text may itself mention paths or contain sensitive material. Rebind a replicated project before starting a new local thread. Existing threads retain their original execution owner.
 

@@ -49,6 +49,9 @@ model!(AgentInspection {
 
 model!(AgentModel {
     id: String,
+    /// Empty if the provider does not advertise input capabilities.
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    input_modalities: Vec<String>,
     #[serde(skip_serializing_if="Option::is_none")]
     default: Option<bool>,
     reasoning_efforts: Vec<String>,

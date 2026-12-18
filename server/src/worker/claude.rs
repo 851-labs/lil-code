@@ -470,6 +470,7 @@ mod tests {
             position: 1,
             role: role.into(),
             text: text.into(),
+            attachments: vec![],
         }
     }
 
