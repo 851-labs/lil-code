@@ -19,7 +19,7 @@ cd lil-code
 | [Server and CLI](server/) | Rust with Cargo | `cargo run -- --help` |
 | [Documentation site](site/) | Node.js 24 or later and npm | `npm ci && npm run dev` |
 
-Try the [AppKit component examples](macos/Sources/LilCodeClient/Examples/), connect a client using the [HTTP API and event stream](server/PROTOCOL.md), or [run and edit the guides](site/README.md).
+Try the [AppKit component examples](macos/Sources/LilCodeClient/Examples/), connect a client using the [HTTP API and event stream](https://code.lil.tech/protocol), or [run and edit the guides](site/README.md).
 
 ## License
 
