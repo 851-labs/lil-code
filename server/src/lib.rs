@@ -14,6 +14,7 @@ mod inspect;
 mod interaction;
 mod protection;
 mod threads;
+mod vcs;
 mod worker;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use db::Db;

@@ -23,7 +23,7 @@ POST a JSON object to `/v1/<method>`. Send `Authorization: Bearer <token>` and `
 
 - `server.hello` returns `version`, `deviceId`, `capabilities` and `maxRequestBytes`. Check for version 1. Breaking changes require a new major version.
 - `api.list` returns method names, descriptions, required grants and mutation flags. `api.describe` accepts `{"method":"turn.start"}` and returns `method`, `inputSchema`, `resultSchema` and `example`. Examples use placeholder IDs. See the [discovery fixture](fixtures/discovery.json) and [typed messages](protocol/src/lib.rs).
-- Give each mutation a new `requestId` of 1–128 bytes. Persist it and the input securely before submission. After a lost reply retry the same method and input with the same ID, on the same profile and client identity. The change and receipt commit together. An identical retry returns the original result, even after restart. Changed input returns HTTP 409 `request_conflict`. Pairing reserves its ID before contacting the founder. Receipts are local and currently retained without expiry.
+- Give each mutation a new `requestId` of 1–128 bytes. Persist it and the input securely before submission. After a lost reply retry the same method and input with the same ID, on the same profile and client identity. Database changes and receipts commit together. Filesystem changes, Git operations and external processes cannot share that transaction. After a crash during one of these operations, inspect the current state before issuing a new request. An identical retry returns the original result, even after restart. Changed input returns HTTP 409 `request_conflict`. Pairing reserves its ID before contacting the founder. Receipts are local and currently retained without expiry.
 - An accepted turn receipt means the prompt is durable. It does not promise provider completion. A restart marks unresolved local work `interrupted` and drops outstanding approvals. Inspect history before starting another turn. There is no automatic prompt replay.
 
 ## Start a thread
@@ -215,6 +215,21 @@ lil-code api call file.write '{"projectId":"p1","path":"src/main.rs","version":"
 
 Use `file.read` for UTF-8 text up to 256 KiB. A save replaces the complete existing file and preserves ordinary permission bits. Extended attributes and ACLs may be lost. On `file_changed`, read again and merge before submitting a fresh request. On `file_recovery`, preserve the hidden backup and inspect both files. On `busy`, retry after overlapping turns finish. Rebinding a folder, replacing its identity or changing trust revokes client tokens with checkout access.
 
+## Review and commit with Git
+
+Use the `git` grant for one trusted project. Omit `threadId` for the registered repository or supply the local thread whose checkout you want. `git.branch.list` returns local branch tips. `git.status` reports `head`, `branch`, working and index changes, the staged patch and an opaque `state`. Refresh after every mutation. Use the latest value as `expectedState` and a fresh request ID for each new action.
+
+```sh
+lil-code api call git.status '{"projectId":"p1"}'
+lil-code api call git.stage '{"projectId":"p1","requestId":"stage-1","expectedState":"STATE","paths":["README.md"]}'
+lil-code api call git.status '{"projectId":"p1"}'
+lil-code api call git.commit '{"projectId":"p1","requestId":"commit-1","expectedState":"NEW_STATE","message":"Update examples","authorName":"Example","authorEmail":"example@example.invalid"}'
+```
+
+`git.stage` and `git.unstage` take up to 128 exact changed paths. Inspect the complete `stagedPatch` before committing. `git.commit` commits the entire reviewed index locally with the supplied author and committer identity. Hooks and signing are disabled. Private paths and file aliases can be excluded from status and saved reviews. Protected staged entries suppress the patch and block commits. Resolve `blocked`, `truncated` or `stale_git_state` before proceeding. Keep a separate backup of local changes.
+
+`git.branch.create` with `name` creates a local branch at HEAD. `git.branch.switch` selects an existing branch from a clean checkout. Git can reject a switch when an ignored file or another worktree would be affected. Neither method pushes to a remote.
+
 ## Client grants
 
 An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.
@@ -227,6 +242,7 @@ An owner calls `client.issue` with `scopes` and optional `projectId`. Save the r
 | `approve` | Respond to one pending action on the owner device. Include read to inspect actions. |
 | `fileRead` | List, search, read and poll files in one trusted project. |
 | `fileWrite` | Replace an existing file at a known version in one trusted project. Include `fileRead` to open it. |
+| `git` | Read branch and index state, stage, unstage, create or switch local branches and commit in one trusted project. |
 | Owner | Manage clients, project registration, trust, accounts, preferences and membership. This authority cannot be delegated by `client.issue`. |
 
 A token never creates a replica. Sandboxed workers receive a task, checkout and selected provider access. They get no Lil Code bearer token or device keys.

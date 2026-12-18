@@ -17,6 +17,7 @@ use lil_code_protocol::FileChange;
 use zeroize::Zeroizing;
 
 use crate::error::{Error, Result};
+use crate::protection::Checked;
 
 const MAX_FILES: usize = 128;
 const MAX_LIST: usize = 512 * 1024;
@@ -24,13 +25,13 @@ const MAX_PATCH: usize = 96 * 1024;
 const MAX_REVIEW: usize = 512 * 1024;
 const MAX_INPUT: u64 = 8 * 1024 * 1024;
 
-fn unavailable() -> Error {
+pub(crate) fn unavailable() -> Error {
     Error::conflict("git_unavailable", "Could not inspect this checkout safely")
 }
 
 // Deliberately do not inherit a caller's Git directory, index, credential
 // helpers, environment rewrites, askpass program, user config or pager.
-fn git(dir: &Path) -> Command {
+pub(crate) fn git(dir: &Path) -> Command {
     let mut cmd = Command::new("/usr/bin/git");
     cmd.current_dir(dir)
         .env_clear()
@@ -65,19 +66,19 @@ fn git(dir: &Path) -> Command {
     cmd
 }
 
-struct Output {
-    status: ExitStatus,
-    bytes: Vec<u8>,
-    truncated: bool,
+pub(crate) struct Output {
+    pub(crate) status: ExitStatus,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) truncated: bool,
 }
 
 // Pipe instead of Command::output so even a giant patch cannot exhaust the
 // server. Stop the whole command group if a checkout or filesystem stalls.
-fn run(cmd: &mut Command, limit: usize, deadline: Instant) -> Result<Output> {
+pub(crate) fn run(cmd: &mut Command, limit: usize, deadline: Instant) -> Result<Output> {
     run_with_input(cmd, limit, deadline, None)
 }
 
-fn run_with_input(
+pub(crate) fn run_with_input(
     cmd: &mut Command,
     limit: usize,
     deadline: Instant,
@@ -152,7 +153,7 @@ fn stop(child: &mut Child) -> Result<ExitStatus> {
     child.wait().map_err(|_| unavailable())
 }
 
-fn checked(cmd: &mut Command, deadline: Instant) -> Result<Vec<u8>> {
+pub(crate) fn checked(cmd: &mut Command, deadline: Instant) -> Result<Vec<u8>> {
     let out = run(cmd, MAX_LIST, deadline)?;
     if out.truncated || !out.status.success() {
         return Err(unavailable());
@@ -160,7 +161,7 @@ fn checked(cmd: &mut Command, deadline: Instant) -> Result<Vec<u8>> {
     Ok(out.bytes)
 }
 
-fn pointer(path: &Path, prefix: &str) -> Result<std::path::PathBuf> {
+pub(crate) fn pointer(path: &Path, prefix: &str) -> Result<std::path::PathBuf> {
     let f = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -187,7 +188,7 @@ fn pointer(path: &Path, prefix: &str) -> Result<std::path::PathBuf> {
 
 // Avoid repository discovery above the registered folder. A .git file is
 // normal for a linked worktree. Never follow a .git symlink.
-fn repository(root: &Path, deadline: Instant) -> Result<bool> {
+pub(crate) fn repository(root: &Path, deadline: Instant) -> Result<bool> {
     match root.join(".git").symlink_metadata() {
         Ok(m) if m.is_dir() => {}
         Ok(m) if m.is_file() => {
@@ -321,7 +322,7 @@ pub fn prepare(root: &Path, destination: &Path, base: &str) -> Result<String> {
     Ok(sha)
 }
 
-fn diff(root: &Path, untracked: bool) -> Command {
+pub(crate) fn diff(root: &Path, untracked: bool) -> Command {
     let mut cmd = git(root);
     cmd.arg("diff");
     if untracked {
@@ -345,7 +346,7 @@ fn names(data: &[u8]) -> impl Iterator<Item = Result<&str>> {
         .map(|s| std::str::from_utf8(s).map_err(|_| Error::invalid("Git paths must be UTF-8")))
 }
 
-fn head(root: &Path, deadline: Instant) -> Result<Option<String>> {
+pub(crate) fn head(root: &Path, deadline: Instant) -> Result<Option<String>> {
     if let Ok(hash) = resolve(root, "HEAD", deadline) {
         return Ok(Some(hash));
     }
@@ -497,6 +498,7 @@ pub struct Changes {
 #[derive(PartialEq)]
 enum Fingerprint {
     Absent,
+    Protected,
     Content(Zeroizing<Vec<u8>>, u32),
     Metadata {
         length: u64,
@@ -507,12 +509,9 @@ enum Fingerprint {
 }
 
 fn fingerprint(root: &Path, path: &str, budget: &mut u64) -> Result<Fingerprint> {
-    if !Path::new(path)
-        .components()
-        .all(|c| matches!(c, Component::Normal(_)))
-    {
-        return Err(unavailable());
-    }
+    let Ok(checked) = Checked::new(root, path) else {
+        return Ok(Fingerprint::Protected);
+    };
     let full = root.join(path);
     let parent = full.parent().ok_or_else(unavailable)?;
     match parent.canonicalize() {
@@ -526,21 +525,14 @@ fn fingerprint(root: &Path, path: &str, budget: &mut u64) -> Result<Fingerprint>
         _ => return Err(unavailable()),
     };
     if m.is_file() && m.len() <= (MAX_PATCH as u64).min(*budget) {
-        let f = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&full)
-            .map_err(|_| unavailable())?;
-        let mut bytes = Zeroizing::new(Vec::with_capacity(m.len() as usize + 1));
-        if f.take(m.len() + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| unavailable())? as u64
-            != m.len()
-        {
+        let Some(content) = checked.read(m.len())? else {
+            return Err(unavailable());
+        };
+        if content.bytes.len() as u64 != m.len() {
             return Err(unavailable());
         }
         *budget -= m.len();
-        return Ok(Fingerprint::Content(bytes, m.mode()));
+        return Ok(Fingerprint::Content(content.bytes, m.mode()));
     }
     Ok(Fingerprint::Metadata {
         length: m.len(),
@@ -689,6 +681,10 @@ pub fn changes(folder: &Path, before: &Baseline) -> Result<Option<Changes>> {
     let mut paths = paths_in_checkout(&root, prior.head.as_deref(), deadline)?;
 
     for (path, old) in &prior.dirty {
+        if matches!(old, Fingerprint::Protected) {
+            paths.remove(path);
+            continue;
+        }
         if Instant::now() >= deadline {
             return Ok(None);
         }
@@ -699,6 +695,9 @@ pub fn changes(folder: &Path, before: &Baseline) -> Result<Option<Changes>> {
             _ => 0,
         };
         let current = fingerprint(&root, path, &mut budget)?;
+        if matches!(current, Fingerprint::Protected) {
+            return Ok(None);
+        }
         if *old == current {
             paths.remove(path);
             continue;
@@ -738,6 +737,7 @@ fn render(
             }
             break;
         }
+        let checked = Checked::new(root, &path)?;
         let previous_size = if dirty.contains_key(&path) {
             serde_json::to_vec(&path)?.len() + 1
         } else {
@@ -746,14 +746,15 @@ fn render(
         let mut change = if let Some(old) = dirty.get(&path) {
             let (patch, truncated) = relative_patch(root, &path, old, status, budget, deadline)?;
             FileChange {
-                path,
+                path: path.clone(),
                 status: status.into(),
                 patch,
                 truncated,
             }
         } else {
-            file_change(root, path, status, head, budget, deadline)?
+            file_change(root, path.clone(), status, head, budget, deadline)?
         };
+        checked.recheck()?;
         let mut size = serde_json::to_vec(&change)?.len() + 1 + previous_size;
         while size > budget && !change.patch.is_empty() {
             change

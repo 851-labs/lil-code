@@ -31,6 +31,7 @@ pub enum Scope {
     Approve,
     FileRead,
     FileWrite,
+    Git,
 }
 
 impl Scope {
@@ -41,6 +42,7 @@ impl Scope {
             Self::Approve => "approve",
             Self::FileRead => "fileRead",
             Self::FileWrite => "fileWrite",
+            Self::Git => "git",
         }
     }
 }
@@ -65,7 +67,7 @@ model!(Issue {
     /// At least one permission. Owner authority cannot be delegated.
     #[schemars(length(min=1))]
     scopes: Vec<Scope>,
-    /// Required for fileRead and fileWrite. Restricted clients cannot read group settings.
+    /// Required for all checkout permissions. Restricted clients cannot read group settings.
     project_id: Option<String>,
     /// Explicitly allow runs with this named account. Requires run and projectId.
     account_id: Option<String>
@@ -137,3 +139,5 @@ mod interaction;
 pub use interaction::*;
 mod files;
 pub use files::*;
+mod vcs;
+pub use vcs::*;

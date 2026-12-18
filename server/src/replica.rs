@@ -333,6 +333,9 @@ pub fn export_allowed(db: &Db, after: i64, allowed: &Authority<'_>) -> Result<Ba
         };
         if shared(&record.kind)
             && record.authorized(allowed)
+            // Skip unsafe history from older profiles without modifying a
+            // signed record or preventing subsequent records from syncing.
+            && (record.kind != "patch" || crate::protection::safe_patch(db, &record.parse::<Patch>()?)?)
             && !record
                 .credential_for()
                 .map(|id| deleted(db, id))
@@ -393,6 +396,9 @@ pub fn apply(db: &Db, batch: Batch, allowed: &Authority<'_>) -> Result<usize> {
     let mut winners = Vec::new();
     for r in &batch.records {
         r.validate(db, &owners)?;
+        if r.kind == "patch" && !crate::protection::safe_patch(db, &r.parse::<Patch>()?)? {
+            continue;
+        }
         if let Some(id) = r.credential_for()
             && (retired.contains(id) || deleted(db, id)?)
         {
@@ -832,6 +838,63 @@ mod tests {
             export_allowed(&offline, 0, &allowed).unwrap().records.len(),
             1
         );
+    }
+
+    #[test]
+    fn legacy_private_patches_cannot_be_sent_or_forwarded_and_do_not_stall_sync() {
+        let temp = tempfile::tempdir().unwrap();
+        let a = open(&temp, "origin");
+        let b = open(&temp, "replica");
+        let founder = a.id();
+        let allowed = active(&founder, &[&a, &b]);
+        let export_old = |id: &str, path: &str| {
+            let patch = json!({"ownerId":founder,"threadId":"thread","turnId":id,
+                "files":[{"path":path,"status":"modified","patch":"fake-private-value","truncated":false}],
+                "preexisting":[],"available":true});
+            a.put("patch", id, &patch).unwrap();
+        };
+        export_old("old", ".env");
+        let legacy: Record = a
+            .conn
+            .query_row(
+                "SELECT kind,id,stamp,writer,body,sig FROM records WHERE kind='patch' AND id='old'",
+                [],
+                |row| {
+                    Ok(Record {
+                        kind: row.get(0)?,
+                        id: row.get(1)?,
+                        stamp: row.get(2)?,
+                        writer: row.get(3)?,
+                        body: row.get(4)?,
+                        sig: row.get(5)?,
+                        proof: None,
+                    })
+                },
+            )
+            .unwrap();
+        let root = temp.path().join("checkout");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("single"), "test").unwrap();
+        std::fs::hard_link(root.join("single"), temp.path().join("alias")).unwrap();
+        a.remember("checkout", "thread", &root).unwrap();
+        a.remember(
+            "checkoutIdentity",
+            "thread",
+            &crate::threads::identity(&root).unwrap(),
+        )
+        .unwrap();
+        export_old("alias", "single");
+        change(&a, "theme", "dark");
+        let mut page = export_allowed(&a, 0, &allowed).unwrap();
+        assert_eq!(page.through, a.revision().unwrap());
+        assert_eq!(page.records.len(), 1);
+        assert_eq!(page.records[0].kind, "preference");
+        // Simulate an older client that still exports a signed sensitive patch.
+        page.records.insert(0, legacy);
+        assert_eq!(incoming(&b, page, &allowed).unwrap(), 1);
+        assert!(b.get::<Patch>("patch", "old").is_err());
+        assert_eq!(preference(&b, "theme"), "dark");
+        assert_eq!(export_allowed(&b, 0, &allowed).unwrap().records.len(), 1);
     }
 
     #[test]

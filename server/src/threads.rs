@@ -606,11 +606,13 @@ impl Call<'_> {
     }
     pub(crate) fn review(&self, p: Review) -> Result<Patch> {
         let t = self.thread(&p.thread_id)?;
-        let patch = self
-            .db
-            .get::<Patch>("patch", p.turn_id.as_ref().unwrap_or(&t.turn_id))?;
-        if patch.thread_id != t.thread_id || patch.owner_id != t.owner_id {
+        let id = p.turn_id.as_ref().unwrap_or(&t.turn_id);
+        let patch = self.db.get::<Patch>("patch", id)?;
+        if patch.thread_id != t.thread_id || patch.owner_id != t.owner_id || &patch.turn_id != id {
             return Err(Error::missing());
+        }
+        if !crate::protection::safe_patch(self.db, &patch)? {
+            return Ok(crate::protection::unavailable(&patch));
         }
         Ok(patch)
     }

@@ -126,6 +126,14 @@ impl Sink {
         if state == Status::Failed {
             turn.error = error;
         }
+        // Recheck links after diff generation, immediately before persistence.
+        let hidden;
+        let patch = if crate::protection::safe_patch(&db, patch)? {
+            patch
+        } else {
+            hidden = crate::protection::unavailable(patch);
+            &hidden
+        };
         db.put("patch", &turn.turn_id, patch)?;
         db.conn.execute(
             "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",

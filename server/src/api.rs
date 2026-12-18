@@ -141,6 +141,13 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("interaction.read","read",false,"Read a turn's plan, tool activity and current question",interactions,InteractionQuery=>InteractionSnapshot,{"threadId":"t1"}),
         method!("question.dismiss","run",true,"Decline one live question without granting tool permission",dismiss_question,DismissQuestion=>Ack,{"requestId":"dismiss-1","threadId":"t1","turnId":"u1","questionId":"q1"}),
         method!("question.respond","run",true,"Answer one pending question on the owner without granting tool access",respond_question,AnswerQuestion=>Ack,{"requestId":"question-1","threadId":"t1","turnId":"u1","questionId":"q1","answers":[{"fieldId":"1","value":"Brief"}]}),
+        method!("git.status","git",false,"Inspect the local checkout and review its staged patch",git_status,GitQuery=>GitStatus,{"projectId":"p1"}),
+        method!("git.branch.list","git",false,"List local branches and tips",git_branches,GitQuery=>GitBranches,{"projectId":"p1"}),
+        method!("git.branch.create","git",true,"Create a local branch at HEAD without switching",git_create,GitBranchChange=>Ack,{"requestId":"gc1","projectId":"p1","expectedState":"STATE","name":"topic"}),
+        method!("git.branch.switch","git",true,"Switch a clean checkout to a local branch",git_switch,GitBranchChange=>Ack,{"requestId":"gs1","projectId":"p1","expectedState":"STATE","name":"topic"}),
+        method!("git.stage","git",true,"Stage only the selected paths",git_stage,GitSelection=>Ack,{"requestId":"gs2","projectId":"p1","expectedState":"STATE","paths":["README.md"]}),
+        method!("git.unstage","git",true,"Unstage selected paths without changing working files",git_unstage,GitSelection=>Ack,{"requestId":"gu1","projectId":"p1","expectedState":"STATE","paths":["README.md"]}),
+        method!("git.commit","git",true,"Commit the reviewed index locally with an explicit identity",git_commit,GitCommit=>GitCommitted,{"requestId":"gc2","projectId":"p1","expectedState":"STATE","message":"Update docs","authorName":"Example","authorEmail":"example@example.invalid"}),
         method!("changes.diff","read",false,"Read a saved patch after a turn",review,Review=>Patch,{"threadId":"t1"}),
         method!("file.list","fileRead",false,"List one checkout directory",list_files,ListFiles=>FileList,{"projectId":"p1","path":"src"}),
         method!("file.read","fileRead",false,"Read a versioned UTF-8 file",read_file,ReadFile=>FileText,{"projectId":"p1","path":"src/lib.rs"}),
@@ -380,7 +387,7 @@ impl Call<'_> {
         }
         if p.scopes
             .iter()
-            .any(|scope| matches!(scope, Scope::FileRead | Scope::FileWrite))
+            .any(|scope| matches!(scope, Scope::FileRead | Scope::FileWrite | Scope::Git))
         {
             let project = p
                 .project_id
