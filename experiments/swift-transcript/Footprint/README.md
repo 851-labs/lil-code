@@ -46,3 +46,7 @@ engine is linked into the probe.
   local symbols. Only the Rust probe needs the separate Release dylib.
   Differences include wrappers, linker padding and code signatures. Actual
   app size depends on its own linking choices.
+
+Use `python3 Footprint/summarize.py "$scratch/footprint.csv"` to check paired
+input sizes and output counts, and print group medians. Negative net deltas
+are possible if process-wide storage is released between snapshots.

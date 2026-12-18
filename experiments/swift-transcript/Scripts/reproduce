@@ -1,0 +1,45 @@
+#!/bin/bash
+# Run from a clean checkout. The only generated sources in the package are gitignored.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scratch=${1:?Pass an empty scratch directory}
+mkdir -p "$scratch"
+scratch=$(cd "$scratch" && pwd)
+rounds=${2:-100}
+results="$scratch/results"
+if [[ -e "$results" ]]; then
+    echo "Choose a new scratch directory to avoid mixing runs." >&2
+    exit 1
+fi
+
+# A detected overlap writes no stdout. Repeat that whole step from scratch.
+guarded() {
+    local status
+    while true; do
+        if Scripts/isolated.py "$@"; then return 0; else status=$?; fi
+        if [[ "$status" != 75 || -z "${TRANSCRIPT_WINDOW_MARKER:-}" ]]; then return "$status"; fi
+        sleep 10
+    done
+}
+
+guarded Scripts/baselines "$scratch"
+lib="$scratch/reference/RuneHighlights/.build/native/libRuneHighlights.dylib"
+python3 Specs/fetch.py > "$scratch/specs.jsonl"
+python3 Specs/noise.py > "$scratch/noise.jsonl"
+python3 Specs/structured.py > "$scratch/structured.jsonl"
+python3 -B Generation/generate.py "$scratch/reference/RuneHighlights"
+guarded swift test -c release --scratch-path "$scratch/test"
+guarded swift build --package-path Bench -c release --scratch-path "$scratch/bench"
+bin=$(swift build --package-path Bench -c release --scratch-path "$scratch/bench" --show-bin-path)
+mkdir -p "$results"
+cat "$scratch/specs.jsonl" "$scratch/noise.jsonl" "$scratch/structured.jsonl" | "$bin/CompareMarkdown" > "$results/markdown.json"
+guarded "$bin/CheckRune" "$lib" > "$results/rune.json"
+guarded "$bin/Measure" "$lib" "$rounds" > "$scratch/pairs.csv"
+python3 Scripts/summarize.py "$scratch/pairs.csv" > "$results/summary.csv"
+gzip -n -c "$scratch/pairs.csv" > "$results/pairs.csv.gz"
+guarded python3 Footprint/run.py "$bin" "$lib" > "$results/footprint.csv"
+python3 Footprint/summarize.py "$results/footprint.csv" > "$results/footprint-summary.csv"
+guarded python3 ParserProbe/run.py "$scratch" --rounds "$rounds" > "$scratch/native.csv"
+python3 ParserProbe/summarize.py "$scratch/native.csv" > "$results/native-summary.csv"
+gzip -n -c "$scratch/native.csv" > "$results/native.csv.gz"
+echo "Results in $results"

@@ -18,6 +18,34 @@ def fresh(marker):
     return False
 
 
+def suspend_compilation(child, marker):
+    # SwiftPM can start compiler workers in separate process groups. Stop the
+    # parent first, then descend only through children of this invocation.
+    paused = []
+
+    def pause(pid):
+        try:
+            os.kill(pid, signal.SIGSTOP)
+        except ProcessLookupError:
+            return
+        paused.append(pid)
+        children = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True)
+        for value in children.stdout.split():
+            pause(int(value))
+
+    try:
+        print("Pausing untimed SwiftPM work.", file=sys.stderr)
+        pause(child.pid)
+        while fresh(marker):
+            time.sleep(1)
+    finally:
+        for pid in reversed(paused):
+            try:
+                os.kill(pid, signal.SIGCONT)
+            except ProcessLookupError:
+                pass
+
+
 def run(command):
     path = os.getenv("TRANSCRIPT_WINDOW_MARKER")
     marker = Path(path) if path else None
@@ -29,6 +57,9 @@ def run(command):
         try:
             while True:
                 if fresh(marker):
+                    if command[:2] in (["swift", "build"], ["swift", "test"]):
+                        suspend_compilation(child, marker)
+                        continue
                     print("Window measurements overlapped. Discarding this run.", file=sys.stderr)
                     return 75
                 if child.poll() is not None:
