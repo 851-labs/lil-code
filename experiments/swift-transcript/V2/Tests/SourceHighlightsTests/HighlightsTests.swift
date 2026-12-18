@@ -80,3 +80,58 @@ import Testing
         }
     }
 }
+
+@Test func everyIdentifierLaneAndExtraByte() {
+    for extra in UInt8.min...UInt8.max {
+        for value in UInt8.min...UInt8.max {
+            let isLetter = (value | 32) &- 97 <= 25
+            let accepted = isLetter || value &- 48 <= 9 || value == 95 || value == extra || value >= 128
+            var input = SIMD16<UInt8>(repeating: 97)
+            for position in 0..<16 {
+                input[position] = value
+                if identifierLength(input, extra) != (accepted ? 16 : position) {
+                    Issue.record("Incorrect identifier stop for byte \(value), extra \(extra) at \(position)")
+                    return
+                }
+                input[position] = 97
+            }
+        }
+    }
+}
+
+@Test func everyMask() {
+    for bits in 0...65535 {
+        var data = SIMD16<UInt8>.zero
+        for i in 0..<16 {
+            data[i] = UInt8(((bits >> i) & 1) << 7 | ((bits + 37 * i) & 127))
+        }
+        if bitmask(data) != Int32(bits) {
+            Issue.record("Incorrect SIMD mask for \(bits)")
+            return
+        }
+    }
+}
+
+@Test func displayEventsAtEveryAlignment() throws {
+    // A single spanning run forces conversion across scalar and line edges.
+    // Compare against Foundation's offsets for exact UTF-16 agreement.
+    for padding in 0..<32 {
+        let prefix = String(repeating: "x", count: padding)
+        let text = prefix + "éन🔭\r\na\r東京\n\n👩🏽‍💻e\u{301}\n" + prefix
+        let expected = (text as NSString).components(separatedBy: CharacterSet(charactersIn: "\r\n"))
+        var ranges = [NSRange](), cursor = 0
+        for segment in expected {
+            let size = segment.utf16.count
+            if size > 0 { ranges.append(NSRange(location: cursor, length: size)) }
+            cursor += size + 1
+        }
+        var state = LexingState()
+        state.fuel = 100
+        try state.emit(4, inputBase, inputBase + Int32(text.utf8.count))
+        let bytes = Array(text.utf8)
+        var result = [Highlight]()
+        bytes.withUnsafeBufferPointer { state.convert($0, into: &result, make: Highlight.init) }
+        #expect(result.map(\.range) == ranges)
+        #expect(result.allSatisfy { $0.name == "comment" })
+    }
+}

@@ -1,33 +1,73 @@
+/// Index the only bytes that disturb a straight UTF-8 to UTF-16 offset
+/// mapping. Each bit marks one CR, LF or multibyte scalar lead byte.
+private struct Events {
+    let source: UnsafeBufferPointer<UInt8>
+    var block = -16
+    var mask: Int32 = 0
+
+    @inline(__always)
+    mutating func next() -> Int {
+        while mask == 0 {
+            block += 16
+            if block + 16 <= source.count {
+                typealias Bytes = SIMD16<UInt8>
+                let x = UnsafeRawPointer(source.baseAddress!).loadUnaligned(fromByteOffset: block, as: Bytes.self)
+                let lines = laneBytes(x .== Bytes(repeating: 10)) | laneBytes(x .== Bytes(repeating: 13))
+                let leads = laneBytes(x .>= Bytes(repeating: 192))
+                mask = bitmask(lines | leads)
+            } else {
+                if block >= source.count { return source.count }
+                for i in block..<source.count {
+                    let b = source[i]
+                    if b == 10 || b == 13 || b >= 192 { mask |= 1 << (i - block) }
+                }
+                if mask == 0 { return source.count }
+            }
+        }
+        let byte = block + mask.trailingZeroBitCount
+        mask &= mask &- 1
+        return byte
+    }
+}
+
 extension LexingState {
-    // The compiler specializes this for compact spans and for stored NSRange
-    // and String pairs. Scalar boundaries intentionally match the cumulative
-    // count of UTF-8 lead bytes in Pierre's output, even for a split scalar.
+    // Specialize once for compact spans and once for stored names. Every
+    // consumed scalar gives one unit, or two for a supplementary scalar.
+    // Round split-scalar ends forward as in Pierre's cumulative lead count.
     func convert<T>(_ bytes: UnsafeBufferPointer<UInt8>, into output: inout [T],
                     make: (Int, Int, Int) -> T) {
         output.reserveCapacity(output.count + count)
-        var byte = 0, unit = 0, previousKind = 0, previousStart = 0
+        var events = Events(source: bytes)
+        var next = events.next()
+        var byte = 0, removed = 0, previousKind = 0, previousStart = 0
         for index in 0..<count {
             let word = runs[index]
             let end = min(bytes.count, Int(word & 0x00ff_ffff))
             guard end > byte else { continue }
             let kind = Int(word >> 24)
             let typed = kind > 0 && kind < tokens.count
-            var start = unit
+            var start = byte - removed
             if typed && previousKind == kind {
                 output.removeLast()
                 start = previousStart
             }
-            while byte < end {
-                let b = bytes[byte]
-                if b == 10 || b == 13 {
+            while next < end {
+                let b = bytes[next]
+                if b < 128 {
+                    let unit = next - removed
                     if typed && unit > start { output.append(make(start, unit, kind)) }
                     start = unit + 1
+                } else {
+                    let width = b < 224 ? 2 : b < 240 ? 3 : 4
+                    byte = next + width
+                    removed += b < 224 ? 1 : 2
                 }
-                byte += b < 128 ? 1 : b < 224 ? 2 : b < 240 ? 3 : 4
-                unit += b < 240 ? 1 : 2
+                next = events.next()
             }
-            if typed && unit > start {
-                output.append(make(start, unit, kind))
+            byte = max(end, byte)
+            let limit = byte - removed
+            if typed && limit > start {
+                output.append(make(start, limit, kind))
                 previousKind = kind
                 previousStart = start
             } else {

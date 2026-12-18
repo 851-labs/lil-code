@@ -106,15 +106,9 @@ struct LexingState: ~Copyable, @unchecked Sendable {
         var position = g.g0
         let limit = g.g1
         guard UInt32(bitPattern: position) < UInt32(bitPattern: limit) else { return }
-        let lanes = SIMD16<UInt8>(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
         repeat {
             try tick()
-            let x = try ld128(position, 0)
-            let letter = ((x | 32) &- 97) .<= 25
-            let digit = (x &- 48) .<= 9
-            let extraByte = x .== UInt8(truncatingIfNeeded: extra)
-            let allowed = letter .| digit .| (x .== 95) .| extraByte .| (x .>= 128)
-            let stop = lanes.replacing(with: 16, where: allowed).min()
+            let stop = identifierLength(try ld128(position, 0), UInt8(truncatingIfNeeded: extra))
             position &+= Int32(stop)
             if stop < 16 { break }
         } while UInt32(bitPattern: position) < UInt32(bitPattern: limit)
