@@ -230,6 +230,7 @@ impl Call<'_> {
             pinned: false,
             archived: false,
             origin: None,
+            imported: None,
             path: None,
         };
         self.begin(thread, p.prompt, p.attachment_ids, 1)
@@ -238,6 +239,12 @@ impl Call<'_> {
     pub(crate) fn start_turn(&mut self, p: StartTurn) -> Result<Receipt> {
         check_prompt(&p.prompt)?;
         let thread = self.thread(&p.thread_id)?;
+        if thread.imported.is_some() {
+            return Err(Error::conflict(
+                "history_only",
+                "Imported sessions are read-only",
+            ));
+        }
         require_owner(self.db, &thread)?;
         if thread.status.active() {
             return Err(busy());

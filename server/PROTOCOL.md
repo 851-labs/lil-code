@@ -157,6 +157,22 @@ lil-code api call thread.rewind '{"requestId":"rewind","threadId":"t1","turnId":
 
 Retries reuse the selected prompt's attachments after rechecking access. The copied turns are visible history. `origin.providerContext` is `fresh`. The first run sends only the new or retried prompt and any attachments. The branch starts its own provider session and retains its local sign-in method. The checkout stays shared, and `origin.filesRestored` is false. Approvals and pending prompts stay with the original.
 
+## Import selected native sessions
+
+The owner can preview one local Codex or Claude Code JSONL file in a trusted project. A relative path starts under `~/.codex/sessions` or `~/.claude/projects`. An absolute path can also select `~/.codex/archived_sessions`. The file must belong to the current OS user, have no links, match the project and fit within 16 MiB.
+
+```sh
+lil-code api call session.preview '{"projectId":"p1","source":"codex","path":"2026/01/02/rollout-example.jsonl"}'
+```
+
+Show the complete `messages` from this response before asking the owner to share them. The preview excludes tools, reasoning, attachments and login metadata. Redaction is heuristic. Ordinary text can still contain secrets. Preview itself creates no thread. After confirmation use the same selection and the returned `origin.previewDigest`.
+
+```sh
+lil-code api call session.import '{"requestId":"import","projectId":"p1","source":"codex","path":"2026/01/02/rollout-example.jsonl","previewDigest":"DIGEST","confirmShared":true}'
+```
+
+Import shares up to 1,024 text messages and 512 KiB of text with every paired member. The thread has `imported.historyOnly:true` and no account, native session handle or local path. Identical content from the same session returns the existing thread. Changed content requires review and cannot overwrite the earlier import. Starting, retrying, forking or rewinding an imported thread returns `history_only`.
+
 ## Client grants
 
 An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.

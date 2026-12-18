@@ -6,6 +6,7 @@ mod db;
 mod error;
 mod history;
 mod http;
+mod imports;
 mod inspect;
 mod threads;
 mod worker;

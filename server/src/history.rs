@@ -48,6 +48,12 @@ impl Call<'_> {
         expected_head: Option<String>,
     ) -> Result<HistoryReceipt> {
         let source = self.thread(&thread_id)?;
+        if source.imported.is_some() {
+            return Err(Error::conflict(
+                "history_only",
+                "Imported sessions are read-only",
+            ));
+        }
         require_owner(self.db, &source)?;
         crate::queue::scope(self.db, self.grant, &source)?;
         if source.status.active() {

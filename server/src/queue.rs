@@ -315,6 +315,7 @@ fn dispatch(app: &Arc<App>, db: &Db, t: Thread, mut queue: Queue) -> Result<(Rec
         app,
         db,
         grant: &grant,
+        session: None,
         welcome: None,
         changed: None,
         effect: None,

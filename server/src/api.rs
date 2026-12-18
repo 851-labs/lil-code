@@ -21,6 +21,7 @@ pub struct Call<'a> {
     pub db: &'a Db,
     pub grant: &'a Grant,
     pub welcome: Option<crate::devices::Signed>,
+    pub session: Option<crate::imports::Draft>,
     pub changed: Option<Change>,
     pub effect: Option<crate::threads::Effect>,
 }
@@ -110,6 +111,8 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("project.update","admin",true,"Rename a project",rename,ProjectUpdate=>ProjectId,{"requestId":"r5","projectId":"p1","name":"Demo"}),
         method!("attachment.upload","run",true,"Upload bounded UTF-8 text, PNG or JPEG to a project",upload_attachment,UploadAttachment=>AttachmentRef,{"requestId":"upload-1","projectId":"p1","name":"note.txt","mediaType":"text/plain","dataBase64":"SGVsbG8="}),
         method!("attachment.read","read",false,"Read one attachment and its standard base64 data",read_attachment,ReadAttachment=>Attachment,{"attachmentId":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}),
+        method!("session.preview","admin",false,"Review the text of one selected native session before sharing",preview_session,PreviewSession=>SessionPreview,{"projectId":"p1","source":"codex","path":"2026/01/02/rollout-example.jsonl"}),
+        method!("session.import","admin",true,"Share reviewed text as a read-only thread",import_session,ImportSession=>SessionImported,{"requestId":"import-1","projectId":"p1","source":"codex","path":"2026/01/02/rollout-example.jsonl","previewDigest":"digest-from-preview","confirmShared":true}),
         method!("thread.start","run",true,"Create a thread and send the first prompt",start_thread,StartThread=>Receipt,{"requestId":"start-1","projectId":"p1","agent":"fake","access":"edit","location":{"kind":"local"},"prompt":"ask"}),
         method!("thread.list","read",false,"List thread summaries",threads,ThreadsQuery=>Threads,{}),
         method!("thread.read","read",false,"Read a page of turns with items and pending decisions",snapshot,ThreadQuery=>Snapshot,{"threadId":"t1"}),
@@ -179,6 +182,19 @@ impl App {
         if !grant.allows(&method.info.grant) {
             return Err(Error::forbidden());
         }
+        // Check the owner and project before opening any file. Release the DB
+        // for bounded disk I/O, then recheck trust and receipts under the lock.
+        let session = if let Some(source) = crate::imports::select(&db, name, &params)? {
+            drop(db);
+            let draft = source.read()?;
+            db = self.lock()?;
+            if self.shutdown.is_cancelled() {
+                return Err(Error::conflict("stopping", "Server is stopping"));
+            }
+            Some(draft)
+        } else {
+            None
+        };
         if !method.info.mutation {
             let run = match method.run {
                 Handler::Local(run) => run,
@@ -195,6 +211,7 @@ impl App {
                 changed: None,
                 effect: None,
                 welcome: None,
+                session,
             };
             return run(&mut call, params);
         }
@@ -279,6 +296,7 @@ impl App {
             changed: None,
             effect: None,
             welcome,
+            session,
         };
         let out = run(&mut call, params)?;
         if name == "device.join" {
