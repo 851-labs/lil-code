@@ -8,9 +8,10 @@ model!(SaveAccount {
     /// Omit to create. An update keeps the existing agent.
     account_id: Option<String>,
     name: String,
-    /// fake, codex, opencode or claude. Only Codex and OpenCode accept OpenAI API keys.
+    /// fake, codex, opencode or claude. Codex and OpenCode support OpenAI API keys.
     agent: String,
     /// A portable API key. Omit to preserve the stored key.
+    /// Fake profiles accept synthetic values for replication tests only.
     credential: Option<String>,
     /// Forget the key on every paired device while retaining the profile.
     #[serde(default)]

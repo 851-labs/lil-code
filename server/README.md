@@ -27,7 +27,7 @@ lil-code api describe turn.start
 lil-code api call project.list
 ```
 
-Use the [client walkthrough](PROTOCOL.md#start-a-thread) to start a deterministic turn, quit the CLI and reconnect with [Python](examples/watch.py). Ctrl-C stops the server. A disconnected client leaves the server and its work running.
+Use the [client walkthrough](PROTOCOL.md#start-a-thread) to start a deterministic turn, quit the CLI and reconnect with [Python](examples/watch.py). Ctrl-C stops the server. A disconnected client leaves the server and its work running. For a provider session, see [using a local sign-in](PROTOCOL.md#using-a-local-sign-in) and [checking agent readiness](PROTOCOL.md#checking-agent-readiness).
 
 ## Verify
 
@@ -60,7 +60,11 @@ The [test for installed providers](tests/installed.py) runs as an ordinary Linux
 python3 -I -B tests/installed.py --codex "$CODEX_BINARY" --opencode "$OPENCODE_BINARY"
 ```
 
-A private network namespace has only loopback. A test adapter points the installed clients at a local Responses fixture. It supplies a synthetic credential and a fixed `printf` command. The test checks the real tool result, OpenCode’s one-time approval, streamed replies, the model and request count, session recovery after restart and the absence of the synthetic key in profile files. Use `--inspect-only` in place of `--allow-inference` below to check the local login and count available models without sending a prompt. For a separate **live, potentially billable** test, sign in with the selected provider CLI first and supply the absolute path to its native executable. The test uses a fresh Lil Code profile, sends generated text only, follows SSE, checks request deduplication, restarts, verifies recall and cancels the next turn. It disconnects its own binding.
+A private network namespace has only loopback. A test adapter points the installed clients at a local Responses fixture. It supplies a synthetic credential and a fixed `printf` command. The test checks the real tool result, OpenCode’s one-time approval, streamed replies, the model and request count, session recovery after restart and the absence of the synthetic key in profile files.
+
+Use `--inspect-only` in place of `--allow-inference` below to check the local login and count advertised models. This check can contact the provider without sending a model prompt.
+
+For a **live, potentially billable** test, sign in with the selected provider CLI first and supply the absolute path to its native executable. The test uses a fresh Lil Code profile, sends generated text only, follows SSE, checks request deduplication, restarts, verifies recall and cancels the next turn. It disconnects its own binding.
 
 ```sh
 python3 -I -B tests/live.py --allow-inference --agent codex --executable /absolute/path/to/codex

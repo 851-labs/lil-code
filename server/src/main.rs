@@ -101,8 +101,10 @@ enum Api {
         #[arg(long)]
         json: bool,
     },
+    /// Invoke a method with JSON or read the JSON from private stdin with '-'
     Call {
         method: String,
+        /// JSON object. Use '-' for credentials, pairing codes or terminal input.
         #[arg(default_value = "{}")]
         params: String,
     },
