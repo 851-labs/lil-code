@@ -1,0 +1,20 @@
+[package]
+name = "lil-code-sync"
+description = "Device membership, pairing and direct replication rules for Lil Code"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+blake3.workspace = true
+iroh-base.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+zeroize = { workspace = true, features = ["serde"] }

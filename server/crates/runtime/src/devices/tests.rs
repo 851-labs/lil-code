@@ -1,7 +1,22 @@
-use super::{Signed, init, pairing::admit};
+use super::{
+    init,
+    pairing::admit,
+    roster::{authority, install, load},
+};
 use crate::{Providers, open};
-use crate::{db::Db, now, token};
+use crate::{db::Db, now};
+use lil_code_sync::{Group, Redemption, Signed};
 use std::{net::SocketAddr, time::Duration};
+
+fn admitted(db: &Db, peer: &str, address: SocketAddr) -> Group {
+    let group = load(db).unwrap();
+    let (code, pending) = group.invite(&[1; 32], now()).unwrap();
+    let request = Redemption::parse(&code, peer, address).unwrap().request();
+    group
+        .admit(&db.transport_key(), pending, peer, request, now())
+        .unwrap()
+        .group
+}
 
 #[test]
 fn expired_invites_and_modified_rosters_are_rejected() {
@@ -9,7 +24,9 @@ fn expired_invites_and_modified_rosters_are_rejected() {
     let db = Db::open(&root.path().join("device"), "sample pairing test profile").unwrap();
     let addr = SocketAddr::from(([127, 0, 0, 1], 12345));
     init(&db, addr).unwrap();
-    let secret = token();
+    let group = load(&db).unwrap();
+    let (code, _) = group.invite(&[2; 32], now()).unwrap();
+    let secret = code.rsplit(':').next().unwrap();
     let peer = iroh::SecretKey::generate().public().to_string();
     db.remember(
         "invite",
@@ -21,18 +38,19 @@ fn expired_invites_and_modified_rosters_are_rejected() {
         }),
     )
     .unwrap();
-    assert!(admit(&db, peer.clone(), addr, &secret).is_err());
-    let mut current = Signed::load(&db).unwrap();
-    assert!(!current.roster.members.contains_key(&peer));
-    current.roster.members.insert(peer.clone(), addr);
-    current.roster.generation += 1;
-    assert!(current.verify(&db.id()).is_err());
-    assert!(
-        current
-            .install_if_newer(&Signed::load(&db).unwrap(), &db, &peer)
-            .is_err()
+    let request = Redemption::parse(&code, &peer, addr).unwrap().request();
+    assert_eq!(
+        admit(&db, &peer, request).err().unwrap().code,
+        "pairing_failed"
     );
-    assert_eq!(Signed::load(&db).unwrap().roster.generation, 0);
+    assert!(!group.members().contains_key(&peer));
+    let mut altered = serde_json::to_value(group.signed()).unwrap();
+    altered["roster"]["members"][&peer] = serde_json::json!(addr);
+    altered["roster"]["generation"] = serde_json::json!(1);
+    let current: Signed = serde_json::from_value(altered).unwrap();
+    assert!(Group::restore(current.clone(), db.id()).is_err());
+    assert!(group.refresh(&peer, current).is_err());
+    assert_eq!(load(&db).unwrap().generation(), 0);
 }
 
 #[tokio::test]
@@ -92,7 +110,7 @@ fn v1_membership_signature_and_peer_frames_keep_their_wire_format() {
     let signature = URL_SAFE_NO_PAD.encode(db.transport_key().sign(message.as_bytes()).to_bytes());
     let signed = format!(r#"{{"roster":{roster},"signature":"{signature}"}}"#);
     assert_eq!(
-        serde_json::to_string(&Signed::load(&db).unwrap()).unwrap(),
+        serde_json::to_string(load(&db).unwrap().signed()).unwrap(),
         signed
     );
     unchanged::<Request>(r#"{"Join":{"secret":"fixture","address":"127.0.0.1:1234"}}"#);
@@ -119,12 +137,7 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     init(&db, ([127, 0, 0, 1], 12345).into()).unwrap();
     let peer = iroh::SecretKey::generate().public().to_string();
     db.remember("cursor", &peer, &7_i64).unwrap();
-    let mut roster = Signed::load(&db).unwrap().roster;
-    roster
-        .members
-        .insert(peer.clone(), ([127, 0, 0, 1], 12346).into());
-    roster.generation += 1;
-    let membership = roster.sign(&db).unwrap();
+    let membership = admitted(&db, &peer, ([127, 0, 0, 1], 12346).into()).into_signed();
     drop(db);
 
     let (_runtime, _, control) = open(&path, password, Providers::default(), None, true)
@@ -145,7 +158,7 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     assert!(pull(-1).is_err());
     {
         let db = app.lock().unwrap();
-        assert_eq!(Signed::load(&db).unwrap().roster.generation, 0);
+        assert_eq!(load(&db).unwrap().generation(), 0);
         assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), Some(7));
     }
     assert!(events.is_empty());
@@ -161,7 +174,7 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     assert!(matches!(events.try_recv(), Ok(Change::Refresh)));
     assert!(events.is_empty());
     let db = app.lock().unwrap();
-    assert_eq!(Signed::load(&db).unwrap().roster.generation, 1);
+    assert_eq!(load(&db).unwrap().generation(), 1);
     assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), None);
 }
 
@@ -206,13 +219,10 @@ async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
 
     // The founder has already consumed the invitation. The joining side
     // must retain only the reservation and publish no partial membership.
-    assert_eq!(
-        Signed::load(&a.lock().unwrap()).unwrap().roster.generation,
-        1
-    );
+    assert_eq!(load(&a.lock().unwrap()).unwrap().generation(), 1);
     {
         let db = b.lock().unwrap();
-        assert_eq!(Signed::load(&db).unwrap().roster.generation, 0);
+        assert_eq!(load(&db).unwrap().generation(), 0);
         assert!(!db.has_receipt("owner", "join").unwrap());
         assert!(db.local::<[u8; 32]>("joining", "join").unwrap().is_some());
         assert!(events.is_empty());
@@ -229,7 +239,7 @@ async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
     }
     {
         let db = b.lock().unwrap();
-        assert_eq!(Signed::load(&db).unwrap().roster.generation, 1);
+        assert_eq!(load(&db).unwrap().generation(), 1);
         assert!(db.has_receipt("owner", "join").unwrap());
         assert!(db.local::<[u8; 32]>("joining", "join").unwrap().is_none());
     }
@@ -248,22 +258,17 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
     let sender = Db::open(&root.path().join("sender"), "isolated sender").unwrap();
     let peer = sender.id();
     init(&db, ([127, 0, 0, 1], 12345).into()).unwrap();
-    let mut roster = Signed::load(&db).unwrap().roster;
-    roster
-        .members
-        .insert(peer.clone(), ([127, 0, 0, 1], 12346).into());
-    roster.generation += 1;
-    let group = roster.sign(&db).unwrap();
-    group.install(&db).unwrap();
+    let group = admitted(&db, &peer, ([127, 0, 0, 1], 12346).into());
+    install(&db, &group).unwrap();
     let receive = |after, batch| -> crate::error::Result<bool> {
         let tx = db.transaction()?;
-        let changed = sync::receive(&db, &peer, group.roster.generation, after, batch)?;
+        let changed =
+            sync::receive(&db, &peer, group.generation(), after, sync::Page(batch))?.changed;
         tx.commit()?;
         Ok(changed)
     };
 
-    let export =
-        |after| replica::export_allowed(&sender, after, &group.roster.authority()).unwrap();
+    let export = |after| replica::export_allowed(&sender, after, &authority(&group)).unwrap();
     assert!(!receive(0, export(0)).unwrap());
 
     // A page of private rows can advance the cursor without a single

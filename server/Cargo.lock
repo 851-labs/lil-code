@@ -1800,6 +1800,7 @@ dependencies = [
  "lil-code-projects",
  "lil-code-protocol",
  "lil-code-sandbox",
+ "lil-code-sync",
  "lil-code-terminal",
  "lil-code-transport",
  "png",
@@ -1847,6 +1848,20 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "lil-code-sync"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake3",
+ "iroh-base",
+ "serde",
+ "serde_json",
+ "subtle",
+ "thiserror 2.0.21",
+ "zeroize",
 ]
 
 [[package]]
@@ -4453,6 +4468,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

@@ -18,6 +18,7 @@ use crate::{
     db::Db,
     error::{Error, Result},
 };
+use lil_code_sync::Error as SyncError;
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::SocketAddr,
@@ -28,7 +29,6 @@ use tokio::{sync::Semaphore, task::JoinSet};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use pairing::join;
-use roster::Signed;
 pub(crate) use roster::route;
 pub(crate) use roster::{address, init};
 
@@ -36,8 +36,30 @@ pub(crate) use roster::{address, init};
 const SYNC_SLOTS: usize = 7;
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-fn stale() -> Error {
-    Error::conflict("stale_group", "Refresh group membership")
+impl From<SyncError> for Error {
+    fn from(error: SyncError) -> Self {
+        match error {
+            SyncError::Forbidden => Self::forbidden(),
+            SyncError::Missing => Self::missing(),
+            SyncError::FounderRemoval => Self::invalid("The founder cannot remove itself"),
+            SyncError::GroupFull => Self::invalid("Group is full"),
+            SyncError::RosterTooLarge => Self::invalid("Membership record exceeds 2 MiB"),
+            SyncError::AddressChanged => Self::conflict(
+                "address_changed",
+                "Restart with the original paired address",
+            ),
+            SyncError::AlreadyPaired => Self::conflict(
+                "already_paired",
+                "Use an unpaired device without a pending invitation",
+            ),
+            SyncError::PairingFailed => Self::conflict(
+                "pairing_failed",
+                "Check the invitation, device identity and connection",
+            ),
+            SyncError::StaleGroup => Self::conflict("stale_group", "Refresh group membership"),
+            SyncError::InvalidState => Self::internal(),
+        }
+    }
 }
 
 /// Cursor-only commits do not require refreshing the public snapshots.
@@ -69,9 +91,7 @@ impl App {
 
     fn sync_targets(&self) -> Result<BTreeMap<String, SocketAddr>> {
         let db = self.lock()?;
-        let mut members = Signed::load(&db)?.roster.members;
-        members.remove(&db.id());
-        Ok(members)
+        Ok(roster::load(&db)?.into_peers())
     }
 
     pub(crate) fn start_network(self: &Arc<Self>) {

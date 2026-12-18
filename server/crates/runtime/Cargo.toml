@@ -13,6 +13,7 @@ workspace = true
 lil-code-projects.workspace = true
 lil-code-protocol.workspace = true
 lil-code-sandbox.workspace = true
+lil-code-sync.workspace = true
 lil-code-terminal.workspace = true
 lil-code-transport.workspace = true
 

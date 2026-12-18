@@ -1,51 +1,17 @@
-//! One request and one reply per authenticated transport exchange. The
-//! sender identity comes from the transport, never a field in the packet.
-//! The variant and field names below are the v1 JSON format.
+//! One authenticated v1 exchange. Device identity always comes from the
+//! transport. Live commands enter the ordinary owner transaction.
 
-use super::{
-    Signed, Update,
-    pairing::{admit, pairing_failed},
-    sync,
-};
+use super::{Update, pairing::admit, remote, sync};
 use crate::{
     App,
     api::MAX_BODY,
-    db::replica::Batch,
-    devices::remote,
     error::{Error, Result},
 };
-use serde::{Deserialize, Serialize};
+use lil_code_sync::Error as SyncError;
 use std::{net::SocketAddr, sync::Arc};
 
-#[derive(Serialize, Deserialize)]
-pub(super) enum Request {
-    Remote(Box<remote::Packet>),
-    Join {
-        secret: String,
-        address: SocketAddr,
-    },
-    Pull {
-        membership: Signed,
-        after: i64,
-    },
-    Push {
-        generation: u64,
-        after: i64,
-        batch: Batch,
-    },
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) enum Reply {
-    Remote(remote::Reply),
-    Members(Signed),
-    Page {
-        generation: u64,
-        after: i64,
-        batch: Batch,
-    },
-    Stored,
-}
+pub(super) type Request = lil_code_sync::Request<sync::Page, remote::Packet>;
+pub(super) type Reply = lil_code_sync::Reply<sync::Page, remote::Reply>;
 
 impl App {
     pub(super) async fn exchange(
@@ -54,13 +20,13 @@ impl App {
         address: SocketAddr,
         msg: Request,
     ) -> Result<Reply> {
-        let pk = id.parse().map_err(|_| pairing_failed())?;
+        let pk = id.parse().map_err(|_| SyncError::PairingFailed)?;
         let bytes = self
             .transport()?
             .request(pk, address, serde_json::to_vec(&msg)?)
             .await
-            .map_err(|_| pairing_failed())?;
-        serde_json::from_slice(&bytes).map_err(|_| pairing_failed())
+            .map_err(|_| SyncError::PairingFailed)?;
+        serde_json::from_slice(&bytes).map_err(|_| SyncError::PairingFailed.into())
     }
 
     pub(crate) async fn send_remote(
@@ -92,8 +58,8 @@ impl App {
                     .map_err(|error| error.code.to_owned());
                 Reply::Remote(result)
             }
-            Request::Join { secret, address } => self.peer_transaction(|db| {
-                let welcome = admit(db, peer, address, &secret)?;
+            Request::Join(request) => self.peer_transaction(|db| {
+                let welcome = admit(db, &peer, request)?;
                 Ok(Update {
                     value: Reply::Members(welcome),
                     changed: true,
@@ -107,7 +73,7 @@ impl App {
                 after,
                 batch,
             } => self.peer_transaction(|db| {
-                let changed = sync::receive(db, &peer, generation, after, batch)?;
+                let changed = sync::receive(db, &peer, generation, after, batch)?.changed;
                 Ok(Update {
                     value: Reply::Stored,
                     changed,

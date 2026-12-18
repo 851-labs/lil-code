@@ -1,11 +1,10 @@
-//! Bidirectional sync between two active full members. A pull carries the
-//! requester's cursor in the responder's SQL sequence. A page carries the
-//! reverse cursor as well, allowing an immediate push over a fresh exchange.
-//! A membership change invalidates both cursors.
+//! Execute the protocol's plans under a profile lock. Release the guard
+//! before each network operation and check current membership on return.
 
 use super::{
-    Signed, Update, stale,
-    wire::{Reply, Request},
+    Update, remote,
+    roster::{authority, install, load},
+    wire::Reply,
 };
 use crate::{
     App,
@@ -16,76 +15,87 @@ use crate::{
     error::{Error, Result},
     now,
 };
+use lil_code_sync::{Error as SyncError, Group, PullPlan, Signed};
+use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, sync::Arc};
 
 const MAX_ROUNDS: usize = 16;
 const LAST_SYNC_INTERVAL_MS: u64 = 30_000;
 
+type Progress = lil_code_sync::Progress<Page, remote::Packet>;
+
+/// Adapt the store's signed records without changing a byte on the wire.
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+pub(super) struct Page(pub(super) Batch);
+
+impl lil_code_sync::Page for Page {
+    fn through(&self) -> i64 {
+        self.0.through
+    }
+
+    fn more(&self) -> bool {
+        self.0.more
+    }
+
+    fn continues_from(&self, after: i64) -> bool {
+        self.0.continues_from(after)
+    }
+}
+
 fn cursor(db: &Db, peer: &str) -> Result<i64> {
     Ok(db.local("cursor", peer)?.unwrap_or_default())
 }
 
-/// Respond only under a common founder-signed roster. If the sender is
-/// behind, return local membership and let it restart from a fresh cursor.
 pub(super) fn pull(db: &Db, peer: &str, membership: Signed, after: i64) -> Result<Update<Reply>> {
-    let local = Signed::load(db)?;
-    let changed = membership.install_if_newer(&local, db, peer)?;
-    let current = if changed { &membership } else { &local };
-    current.roster.authorize(peer)?;
-    let value = if current.signature != membership.signature {
-        Reply::Members(local)
-    } else {
-        let batch = replica::export_allowed(db, after, &current.roster.authority())?;
-        Reply::Page {
-            generation: current.roster.generation,
-            after: cursor(db, peer)?,
-            batch,
+    match load(db)?.plan_pull(peer, membership)? {
+        PullPlan::Members(signed) => Ok(Update {
+            value: Reply::Members(signed),
+            changed: false,
+        }),
+        PullPlan::Page { group, changed } => {
+            if changed {
+                install(db, &group)?;
+            }
+            let batch = replica::export_allowed(db, after, &authority(&group))?;
+            let value = Reply::Page {
+                generation: group.generation(),
+                after: cursor(db, peer)?,
+                batch: Page(batch),
+            };
+            Ok(Update { value, changed })
         }
-    };
-    Ok(Update { value, changed })
+    }
 }
 
-/// Pull responses and incoming pushes share this admission check. Moving
-/// the cursor and applying the signed records are a single transaction.
+/// Both pull responses and incoming pushes use the same transaction to
+/// admit the page, merge signed records and advance the cursor.
 pub(super) fn receive(
     db: &Db,
     peer: &str,
     generation: u64,
     after: i64,
-    batch: Batch,
-) -> Result<bool> {
-    let group = Signed::load(db)?.roster;
-    group.authorize(peer)?;
-    if group.generation != generation || cursor(db, peer)? != after || !batch.continues_from(after)
-    {
-        return Err(stale());
-    }
-    let through = batch.through;
-    let count = replica::apply(db, batch, &group.authority())?;
-    if through > after {
+    batch: Page,
+) -> Result<Update<Group>> {
+    let group = load(db)?;
+    let advance = group.receive(peer, generation, cursor(db, peer)?, after, &batch)?;
+    let count = replica::apply(db, batch.0, &authority(&group))?;
+    if let Some(through) = advance {
         db.remember("cursor", peer, &through)?;
     }
-    Ok(count > 0)
-}
-
-/// Plans the next network operations. It owns all data needed after releasing
-/// the profile lock.
-struct Progress {
-    more: bool,
-    push: Option<Request>,
+    Ok(Update {
+        value: group,
+        changed: count > 0,
+    })
 }
 
 fn handle_reply(db: &Db, peer: &str, from: i64, reply: Reply) -> Result<Update<Progress>> {
     match reply {
         Reply::Members(membership) => {
-            if !membership.install_if_newer(&Signed::load(db)?, db, peer)? {
-                return Err(stale());
-            }
+            let group = load(db)?.refresh(peer, membership)?;
+            install(db, &group)?;
             Ok(Update {
-                value: Progress {
-                    more: true,
-                    push: None,
-                },
+                value: Progress::restart(),
                 changed: true,
             })
         }
@@ -94,33 +104,17 @@ fn handle_reply(db: &Db, peer: &str, from: i64, reply: Reply) -> Result<Update<P
             after,
             batch,
         } => {
-            let peer_has_more = batch.more;
-            let changed = receive(db, peer, generation, from, batch)?;
-            let local = Signed::load(db)?;
-            let outgoing = replica::export_allowed(db, after, &local.roster.authority())?;
-            let more = peer_has_more || outgoing.more;
-            let push = (outgoing.through > after).then_some(Request::Push {
-                generation,
-                after,
-                batch: outgoing,
-            });
-            Ok(Update {
-                value: Progress { more, push },
+            let peer_has_more = batch.0.more;
+            let Update {
+                value: group,
                 changed,
-            })
+            } = receive(db, peer, generation, from, batch)?;
+            let outgoing = replica::export_allowed(db, after, &authority(&group))?;
+            let value = Progress::after_page(generation, after, peer_has_more, Page(outgoing));
+            Ok(Update { value, changed })
         }
-        Reply::Remote(_) | Reply::Stored => Err(stale()),
+        Reply::Remote(_) | Reply::Stored => Err(SyncError::StaleGroup.into()),
     }
-}
-
-/// A device may have been removed during the previous network round trip.
-fn check_membership(db: &Db, peer: &str, generation: u64) -> Result<()> {
-    let current = Signed::load(db)?.roster;
-    current.authorize(peer)?;
-    if current.generation != generation {
-        return Err(stale());
-    }
-    Ok(())
 }
 
 impl App {
@@ -128,16 +122,12 @@ impl App {
         // Never retain a database guard over network I/O. Concurrent pulls
         // and pushes that advanced our cursor make an earlier reply stale.
         for _ in 0..MAX_ROUNDS {
-            let (membership, from) = {
+            let (request, generation, from) = {
                 let db = self.lock()?;
-                let group = Signed::load(&db)?;
-                group.roster.authorize(id)?;
-                (group, cursor(&db, id)?)
-            };
-            let generation = membership.roster.generation;
-            let request = Request::Pull {
-                membership,
-                after: from,
+                let group = load(&db)?;
+                let from = cursor(&db, id)?;
+                let generation = group.generation();
+                (group.pull(id, from)?, generation, from)
             };
             let reply = self.exchange(id, address, request).await?;
             let app = self.clone();
@@ -151,15 +141,15 @@ impl App {
             if let Some(push) = next.push {
                 {
                     let db = self.lock()?;
-                    check_membership(&db, id, generation)?;
+                    load(&db)?.check_generation(id, generation)?;
                 }
                 if !matches!(self.exchange(id, address, push).await?, Reply::Stored) {
-                    return Err(stale());
+                    return Err(SyncError::StaleGroup.into());
                 }
             }
             if !next.more {
                 let db = self.lock()?;
-                check_membership(&db, id, generation)?;
+                load(&db)?.check_generation(id, generation)?;
                 // Only acknowledge successful exchanges. Coalesce idle writes
                 // to avoid one FULL WAL sync per peer every second.
                 let last = db.local::<u64>("syncTime", id)?.unwrap_or_default();
