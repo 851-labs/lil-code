@@ -3,8 +3,21 @@
 import Foundation
 
 public struct SwiftSpan: Equatable, Sendable {
-    public let range: NSRange
-    public let name: String
+    // The 1 MiB source limit leaves a spare byte in each UTF-16 offset.
+    // Keep the capture kind interned and expose the display API directly.
+    private let start: UInt32
+    private let limitAndKind: UInt32
+
+    init(start: Int, end: Int, kind: Int) {
+        self.start = UInt32(start)
+        self.limitAndKind = UInt32(end) | (UInt32(kind) << 24)
+    }
+
+    public var range: NSRange {
+        NSRange(location: Int(start), length: Int(limitAndKind & 0x00ff_ffff) - Int(start))
+    }
+
+    public var name: String { tokens[Int(limitAndKind >> 24)] }
 }
 
 public enum SwiftRuneError: Error, Equatable {
@@ -33,6 +46,8 @@ public final class SwiftHighlighter {
     }
 
     private func languageID(_ language: String) -> UInt8? {
+        // Fast path for the common, already-normalized fence name.
+        if language.utf8.allSatisfy({ $0 < 128 }), let id = aliases[language] { return id }
         let words = language.utf8.split(maxSplits: 1) {
             $0 == 32 || $0 == 9 || $0 == 10 || $0 == 12 || $0 == 13
         }
@@ -119,7 +134,7 @@ public final class SwiftHighlighter {
                 let b = source[byte]
                 if b == 10 || b == 13 {
                     if typed && unit > start {
-                        output.append(SwiftSpan(range: NSRange(location: start, length: unit - start), name: tokens[kind]))
+                        output.append(SwiftSpan(start: start, end: unit, kind: kind))
                     }
                     start = unit + 1
                 }
@@ -127,7 +142,7 @@ public final class SwiftHighlighter {
                 unit += b < 240 ? 1 : 2
             }
             if typed && unit > start {
-                output.append(SwiftSpan(range: NSRange(location: start, length: unit - start), name: tokens[kind]))
+                output.append(SwiftSpan(start: start, end: unit, kind: kind))
             }
         }
         return output

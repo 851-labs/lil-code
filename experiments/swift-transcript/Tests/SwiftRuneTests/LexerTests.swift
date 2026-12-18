@@ -2,15 +2,21 @@ import Foundation
 import Testing
 @testable import SwiftRune
 
+private struct NamedCapture: Equatable {
+    let range: NSRange
+    let name: String
+}
+
 @Test func namedUTF16Runs() throws {
     let lexer = SwiftHighlighter()
     let source = "let greeting = \"Hello 🌊\" // 世界"
-    #expect(try lexer.highlight(source, language: "  SWIFT file") == [
-        SwiftSpan(range: NSRange(location: 0, length: 4), name: "keyword.declaration"),
-        SwiftSpan(range: NSRange(location: 4, length: 9), name: "variable"),
-        SwiftSpan(range: NSRange(location: 13, length: 2), name: "operator"),
-        SwiftSpan(range: NSRange(location: 15, length: 11), name: "string"),
-        SwiftSpan(range: NSRange(location: 26, length: 5), name: "comment"),
+    let spans = try lexer.highlight(source, language: "  SWIFT file")
+    #expect(spans.map { NamedCapture(range: $0.range, name: $0.name) } == [
+        NamedCapture(range: NSRange(location: 0, length: 4), name: "keyword.declaration"),
+        NamedCapture(range: NSRange(location: 4, length: 9), name: "variable"),
+        NamedCapture(range: NSRange(location: 13, length: 2), name: "operator"),
+        NamedCapture(range: NSRange(location: 15, length: 11), name: "string"),
+        NamedCapture(range: NSRange(location: 26, length: 5), name: "comment"),
     ])
     #expect(try lexer.highlightRaw(source, language: "swift") >= 5)
 }

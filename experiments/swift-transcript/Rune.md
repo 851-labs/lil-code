@@ -41,6 +41,12 @@ Use a reusable SwiftHighlighter and call `try lexer.highlight(source, language: 
 The first ASCII whitespace-delimited word selects among 186 active languages.
 Unknown, disabled, auto and plain tags return no spans. Inputs above 1 MiB throw
 for nonempty tags up to 256 UTF-8 bytes. Each streamed prefix is a fresh snapshot.
+The immutable SwiftSpan stores a UTF-16 start and packs a UTF-16 end with
+an interned kind in eight bytes. The 1 MiB input cap leaves enough room for
+these offsets. Reading `range` or `name` costs a mask or a token table lookup.
+The benchmarks also measure conversion to an owned array with a stored
+NSRange and String in each record.
+
 Raw `highlightRaw` counts eight-byte Pierre records including gaps and line
 markers. Rune's public native bridge does extra work to map these records to
 typed UTF-8 ranges and back. Compare final named UTF-16 spans for deployment.
