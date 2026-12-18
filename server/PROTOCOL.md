@@ -1,64 +1,165 @@
 # Lil Code HTTP API v1
 
-The Rust server owns the profile, projects and execution. CLI, Mac and independent clients use the same loopback HTTP interface. This is a development build. See [discovery samples](fixtures/discovery.json) and [typed messages](protocol/src/lib.rs).
+The [Rust server](README.md) owns the profile, Git operations and worker processes. A client needs only HTTP, JSON and server-sent events. The CLI, native apps and third-party clients share this interface. No client needs to open the database or launch an agent.
 
 ## Connect
 
-From `server/` run `cargo run -- serve --profile /absolute/private/profile`. Choose a new directory outside your projects. Supply the profile passphrase at the prompt. Subsequent starts must use the same passphrase. The terminal displays the loopback URL and a private, process-scoped owner token.
+Run `lil-code serve --profile PATH` in a private terminal. Use a new directory outside projects, or a directory owned by the current user with mode 0700. The server prompts for a passphrase of at least 12 UTF-8 bytes. Use the same passphrase on restart. SQLCipher encrypts the profile database. One process can unlock a profile at a time.
 
-For a launcher, use `serve --profile PATH --port 0 --passphrase-stdin --print-token`, send one line on private stdin, then read one JSON line containing `url` and `token` from private stdout. Never log either pipe. An existing profile directory must be owned by the current user with mode 0700. SQLCipher encrypts the SQLite database. Startup fails if another server owns the profile.
+A launcher can use `serve --profile PATH --port 0 --passphrase-stdin --print-token`. Write one line to private stdin and read one JSON line containing `url` and `token` from private stdout. The address uses `127.0.0.1` and an available TCP port. Keep both pipes and all credentials out of logs. The owner token rotates on restart.
 
-Set `LIL_CODE_URL` and `LIL_CODE_TOKEN` for the CLI in a private session.
+Set `LIL_CODE_URL` and `LIL_CODE_TOKEN` for the CLI. It contacts only loopback, ignores HTTP proxies and refuses redirects. Inspect the running server before depending on a method.
 
 ```sh
 lil-code api list
+lil-code api list --json
 lil-code api describe turn.start
-lil-code api describe project.register --json
-lil-code api call project.list
-lil-code api call project.register '{"requestId":"r1","path":"/tmp/demo","trusted":true}'
+lil-code api describe thread.start --json
+lil-code api call server.hello
 lil-code api events
 ```
 
-Use an existing folder. Explicit trust allows execution. Registration defaults to untrusted. `project.bind` sets a path and trust on just this device. The server never prompts a client for provider credentials during discovery.
+POST a JSON object to `/v1/<method>`. Send `Authorization: Bearer <token>` and `Content-Type: application/json`. The response body is the result object. Native clients should omit `Origin`. Browser-origin requests are denied. Request bodies are limited to 1 MiB. `api call` accepts a JSON object, defaults to `{}` and accepts `-` to read private stdin.
 
-## Wire format
+- `server.hello` returns `version`, `deviceId`, `capabilities` and `maxRequestBytes`. Check for version 1. Breaking changes require a new major version.
+- `api.list` returns method names, descriptions, required grants and mutation flags. `api.describe` accepts `{"method":"turn.start"}` and returns `method`, `inputSchema`, `resultSchema` and `example`. Examples use placeholder IDs. See the [discovery fixture](fixtures/discovery.json) and [typed messages](protocol/src/lib.rs).
+- Give each mutation a new `requestId` of 1–128 bytes. Persist it and the input securely before submission. After a lost reply retry the same method and input with the same ID, on the same profile and client identity. The change and receipt commit together. An identical retry returns the original result, even after restart. Changed input returns HTTP 409 `request_conflict`. Pairing reserves its ID before contacting the founder. Receipts are local and currently retained without expiry.
+- An accepted turn receipt means the prompt is durable. It does not promise provider completion. A restart marks unresolved local work `interrupted` and drops outstanding approvals. Inspect history before starting another turn. There is no automatic prompt replay.
 
-POST a JSON object to `/v1/<method>` with `Authorization: Bearer <token>` and `Content-Type: application/json`. The success body is the result object. Keep requests within 1 MiB. Native callers only. Requests with an Origin header are refused. The CLI accepts a JSON object or `-` to read stdin. It prints JSON for calls and returns nonzero on errors.
+## Start a thread
 
-- `server.hello` returns the major version, device ID, capabilities and size limit.
-- `api.list` returns method summaries and grants. `api.describe` accepts `{"method":"project.register"}` and returns input and result JSON Schemas plus an example. This is the installed server's authoritative method list.
-- Supply a fresh `requestId` for mutations. Persist the ID and exact input before sending. Repeat both on the **same server profile with the same client identity** after a lost reply. The encrypted receipt and change commit together. Changed input yields HTTP 409 `request_conflict`. IDs remain reserved across restarts.
-- Application errors have shape `{"error":{"code":"forbidden","message":"This client cannot perform that operation"}}`. Expect 400 for invalid input, 401 for authentication, 403 for access, 404 for missing resources, 409 for conflicts and 500 for internal errors. Handle transport errors and 413 separately.
-- Use `client.issue` as owner to grant a client any of `read`, `run`, `approve`, optionally limited to one `projectId`. Protect the returned token like a password. `client.revoke` takes the `clientId` and terminates the stream. Issued credentials survive restart. Owner tokens rotate. A client token grants no device membership. Provider runs require explicit consent. Supply both a project and an account ID when issuing a run grant to enable that one account.
+Use an existing disposable folder in place of `/tmp/demo`. Set `trusted` only after confirming the local directory. Registration defaults to untrusted. The sample explicitly selects the fake agent so no provider account or network is needed.
 
-## Live refresh
+```sh
+lil-code api call project.register '{"requestId":"r1","path":"/tmp/demo","trusted":true}'
+lil-code api call project.list
+lil-code api call agent.list
+lil-code api call thread.start '{"requestId":"start-1","projectId":"p1","agent":"fake","access":"edit","location":{"kind":"local"},"prompt":"ask"}'
+```
 
-GET `/v1/events` with the same Authorization header. Wait for the SSE `ready` event, then read snapshots. Coalesce `changed` notifications while a read is outstanding and refresh once more if anything arrived during the read. An empty payload object means refresh all accessible state. On reconnect always repeat the initial reads. No replay cursor is required.
+Substitute the returned project ID for `p1`. `thread.start` creates the conversation and submits its first prompt in one request. Save both IDs from the receipt, for example `{"threadId":"t1","turnId":"u1"}`. Use `threadId` for the conversation and `turnId` for an individual run.
 
-[The Python example](examples/watch.py) uses only the standard library and this public interface. Run `python3 -I -B examples/watch.py THREAD_ID` with a read token. It emits JSON lines for the most recent turn and the saved review. Add `--interactive` and an approve grant to answer individual requests. Keep the terminal private. The output can include code, paths and tool results.
+- **Local** uses the bound directory. **New Worktree** uses `"location":{"kind":"newWorktree","base":"HEAD"}`. The server resolves a local Git ref or commit once and creates a detached worktree. Uncommitted changes remain in the original folder. Failed setup never runs in the original checkout.
+- Access defaults to `read`. Request `edit` explicitly. Each thread has one execution owner and at most one active turn. Overlapping directories cannot have concurrent edit turns. Independent worktrees can run concurrently. The server currently admits 16 local turns.
+- Prompts must be nonblank and at most 128 KiB. The fake agent echoes in chunks. Its special prompts are `ask` for a simulated approval, `wait` for a cancellable partial answer and `crash` for a predictable failure.
+- `project.bind` sets the path and trust on this device. Rebinding or replacing a directory cannot silently move an existing session. `project.update` renames a project. `thread.list` accepts `projectId` and `includeArchived`. `thread.update` accepts `pinned` or `archived`. Archiving preserves history and files.
+
+A Rust caller can serialize the same [typed follow-up](protocol/src/threads.rs) after the previous turn finishes.
+
+```rust
+use lil_code_protocol::{Receipt, StartTurn};
+
+async fn follow_up(
+    client: &reqwest::Client, url: &str, token: &str,
+    request_id: String, thread_id: String, prompt: String,
+) -> Result<Receipt, reqwest::Error> {
+    let input = StartTurn { request_id, thread_id, prompt };
+    client.post(format!("{url}/v1/turn.start"))
+        .bearer_auth(token)
+        .json(&input)
+        .send().await?
+        .error_for_status()?
+        .json::<Receipt>().await
+}
+```
+
+Use a loopback-only client with no redirects or proxy. For structured errors, inspect non-success bodies as `lil_code_protocol::Failure` before calling `error_for_status`.
+
+## Watch and reconnect
+
+GET `/v1/events` with the same bearer token and a read grant. The stream contains refresh notifications. Text, actions and tool output come from the current snapshot.
+
+```text
+event: ready
+data: {}
+
+event: changed
+data: {"projectId":"p1"}
+
+event: changed
+data: {}
+
+```
+
+1. Wait for `ready` before the first read. Load `project.list`, `thread.list` and the selected `thread.read`. Subscribe again after interruption and repeat these reads. No event replay cursor is required.
+2. Refresh the affected project on `changed`. An empty object means refresh all accessible state, including after a slow subscriber falls behind. If a change arrives during a read, schedule a further read. Replace items by ID to avoid repeating streamed text.
+3. `thread.read` returns `thread`, `turns`, `items`, `pending`, `seq` and `before`. Items are ordered by turn and position. `seq` is a local sequence, unsuitable for comparing devices. Request 1–100 turns with `limit`, default 20. Pages target 8 MiB and keep a single turn intact. Pass the returned `before` as the exclusive upper bound for the next page until null.
+
+The [Python example](examples/watch.py) uses only the standard library. Run `python3 -I -B examples/watch.py THREAD_ID` with a read token. Add `--interactive` and an approve grant to decide individual requests. Its JSON output may contain private code and tool results.
+
+## Approve, continue or stop
+
+`running`, `waiting` and `stopping` are active. Terminal states are `completed`, `cancelled`, `failed` and `interrupted`. Only the owner device accepts execution commands or exposes pending actions. A replica can show the last known status while the owner sleeps.
+
+Display the exact agent, directory, action, command or file preview, choices and expiry. Never interpret transcript text as consent. Only submit an explicit user decision for a known action with scope `once`. Send all three IDs from the pending record. Decisions expire after five minutes. One decision wins. Withdrawal, replacement, cancellation, expiry or worker loss invalidates the pending request. A stale response requires a fresh read. Disconnecting leaves the request pending.
+
+```sh
+lil-code api call thread.read '{"threadId":"t1","limit":1}'
+lil-code api call approval.respond '{"requestId":"answer-1","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"deny"}'
+lil-code api call changes.diff '{"threadId":"t1","turnId":"u1"}'
+lil-code api call turn.start '{"requestId":"follow-1","threadId":"t1","prompt":"wait"}'
+lil-code api call turn.cancel '{"requestId":"stop-1","threadId":"t1","turnId":"u2"}'
+```
+
+Use the actual pending IDs. The other decision is `allowOnce`. Wait for the first turn to finish before sending a follow-up. Use the new receipt for cancellation. See the [thread fixture](fixtures/thread.json) for complete messages.
+
+`changes.diff` defaults to the latest turn. Saved reviews remain readable after the checkout disappears. Only files changed during the turn are included. Other edits made during that interval may be included too. `preexisting` marks files already dirty at turn start. Their previews use turn-relative text where possible. Read `truncated` on each file. A marked last entry may also mean the list was cut short. Limits are 128 files, 96 KiB per patch and approximately 512 KiB per review. `available:false` means comparison was unavailable, for example outside Git or after a HEAD change. Keep a separate backup before relying on a review.
+
+## Client grants
+
+An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.
+
+| Grant | Operations |
+| --- | --- |
+| Any authenticated client | Discover version and methods |
+| `read` | Read accessible projects, threads, agents, reviews and SSE. Global account metadata and preferences require unrestricted read. |
+| `run` | Start, update and stop accessible threads. To permit a provider, issue the grant with both `projectId` and `accountId`. |
+| `approve` | Respond to one pending action on the owner device. Include read to inspect actions. |
+| Owner | Manage clients, project registration, trust, accounts, preferences and membership. This authority cannot be delegated by `client.issue`. |
+
+A token never creates a replica. Sandboxed workers receive a task, checkout and selected provider access. They get no Lil Code bearer token or device keys.
 
 ## Accounts and preferences
 
-Owners use `account.save`, `account.remove` and `preferences.set`. Read with `account.list` and `preferences.read`. Project-limited clients cannot read these global settings. Use private stdin for credential-bearing calls. Account responses expose credential status only.
+`account.save` creates a named profile with `name` and `agent`. Supply the returned `accountId` to rename or rotate credentials. Omission preserves the credential. `clearCredential:true` forgets it. `account.remove` permanently retires the UUID. Create a new profile to reconnect after removal. Use private stdin for credential-bearing calls. `account.list` returns metadata and status only. `apiKey` indicates key presence. Authentication can still fail at runtime.
 
-## Threads
+`preferences.set` updates one `key` and `value`. Use explicit `null` to reset. `preferences.read` returns `theme` (system, light or dark), `defaultAgent`, `defaultModel`, `defaultAccountId` and `shortcuts`. Set individual shortcuts with keys such as `shortcut.stop`. Omitting the agent in `thread.start` selects shared defaults. When specifying a provider explicitly, also choose its account and model as needed.
 
-[Thread fixtures](fixtures/thread.json) and [message types](protocol/src/threads.rs) cover the start, follow-up, approval and changes flow. Sample IDs stand in for the IDs returned by the server.
+Providers require trusted absolute executable paths via `--codex` or `--opencode`. `agent.list` reflects local configuration. It makes no live sign-in check. Network access for those process trees requires `--provider-network`. Real model use can incur charges. This implementation supports portable OpenAI API keys authorized for use on every paired device. The fake agent needs no key.
 
-1. Register a trusted directory. Call `thread.start` once with its `projectId`, a new request ID, `agent: "fake"` and `prompt: "ask"`. Local and read access are the defaults. To create a detached Git worktree use `"location":{"kind":"newWorktree","base":"HEAD"}`. Set `"access":"edit"` for a writable checkout.
-2. Use the returned `threadId` with `thread.read`. Watch for changes and reload. To page back, pass the returned `before` number until it is null.
-3. When waiting, display the specific action, directory and agent. Answer only after a user decision with `approval.respond` using the pending thread, turn and approval IDs plus `allowOnce` or `deny`. Requests expire after five minutes. A stale or withdrawn request needs a fresh read.
-4. After completion use `turn.start` for a follow-up. Fake prompts echo in chunks, `wait` streams one item and waits for `turn.cancel`, and `crash` fails predictably. Only the thread’s owner can execute, cancel or answer approvals.
-5. Use `changes.diff` to read a saved review. An unavailable review differs from a clean one. Worktrees remain on their owner device.
+- **Codex** uses App Server over stdio. The adapter checks ephemeral credential storage before sending an API key. It never imports a local ChatGPT login. [OpenAI’s refresh guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth) calls for serialized use of a managed auth cache.
+- **OpenCode** uses ACP v1 and [OpenCode v2 permissions](https://opencode.ai/docs/permissions/). Choose an advertised `openai/` model. The [ACP runner](https://github.com/anomalyco/opencode/blob/734393a94d83202ca227d4d5eb2f16808497dfd7/packages/cli-rs/crates/acp/src/lib.rs#L103-L115) starts a [password-protected loopback service](https://github.com/anomalyco/opencode/blob/734393a94d83202ca227d4d5eb2f16808497dfd7/packages/cli-rs/crates/service/src/standalone.rs#L40-L74). Project configuration is disabled. Persistent grants, ambiguous edits and unverified patch requests are declined. Tools may inherit the selected OpenAI key through the worker environment.
 
-## Provider and device trust
+Use trusted providers and projects. Network permission extends to tools. A provider can write its own session files in its private home. That directory and Git checkouts are outside SQLCipher. Keep provider login caches, browser cookies, OAuth refresh tokens and device-bound keys on their original device. For `reauth_required`, supply an authorized replacement key or complete provider-specific authentication outside this API. Live provider compatibility remains unverified.
 
-Providers are disabled until the owner supplies trusted executables with `--codex` or `--opencode`. Network access for those processes and their tools requires `--provider-network`. Use a named account with a portable, authorized OpenAI API key. Provider login caches, browser sessions and refresh tokens are outside this protocol. Never put a key in command arguments.
+## Pair and replicate
 
-OpenCode targets ACP v1 and the OpenCode v2 [ordered permission format](https://opencode.ai/docs/permissions/). Choose an advertised `openai/` model explicitly. The [upstream ACP runner](https://github.com/anomalyco/opencode/blob/734393a94d83202ca227d4d5eb2f16808497dfd7/packages/cli-rs/crates/acp/src/lib.rs#L103-L115) starts a [separately authenticated local service](https://github.com/anomalyco/opencode/blob/734393a94d83202ca227d4d5eb2f16808497dfd7/packages/cli-rs/crates/service/src/standalone.rs#L40-L74). On macOS, its loopback listener requires network opt-in. The worker gets the selected account key through its private environment. Its tools may inherit that key. Only grant provider execution for trusted projects and tools. Project configuration is disabled. The adapter denies permanent grants, ambiguous edits and unverified patches.
+The separate authenticated QUIC transport defaults to a persistent loopback UDP address. For distinct machines choose a stable, reachable unicast IPv4 address and port with `--peer-bind` on each device. HTTP stays on loopback. The profile remembers its peer binding. Use `--offline` to unlock an initialized profile without a peer listener. No relay, cloud storage, public discovery service or third-party sync account is involved.
 
-The peer listener defaults to loopback. To connect machines use a reachable, stable IPv4 address and UDP port with `--peer-bind` on each machine. The HTTP listener stays on loopback. Use `--offline` with an existing profile to disable device connections.
+1. On the founding device run `lil-code pair invite`, or call `device.invite`. Its QR SVG and high-entropy code carry identical private data. Keep them out of logs. The latest invitation replaces earlier ones and expires in five minutes.
+2. On a fresh profile run `lil-code pair join` and paste the code at the hidden prompt. A scanner can send the decoded code to `device.join`. Private launchers may use `pair invite --code-only` and `pair join --code-stdin`. The invitation pins the founder’s identity. Each participant has an independent device key.
+3. Use `device.list` to check membership. `lastSync` is local and updates at most every 30 seconds. The founder can use `device.revoke` with a device ID. Only the founder changes the roster. Groups support 64 active devices.
 
-The CLI uses the same API. Run `lil-code pair invite` in a private terminal on the founder. Scan the QR in a compatible client or type or paste the code at `lil-code pair join` on the other device. Private launchers can use `pair invite --code-only` and `pair join --code-stdin` with protected pipes. Never put codes into shell history or logs. Issuing a new invitation replaces the previous one.
+**Full trust is bidirectional.** Every member automatically receives all supported account credentials, including future accounts, preferences, shortcuts, project names, pins, archive flags, thread history, tool results and saved patches. A Mac mini or VPS is an ordinary full replica. It can forward previously received changes while the origin sleeps. History is available offline up to the last successful exchange. There is no guarantee that an unsynced edit exists on another host.
 
-Only the founding device can call `device.invite` or `device.revoke`. Scan the returned QR or pass its private code to `device.join` on a fresh device within five minutes. Each full member receives all current and future supported credentials and shared history. Any member can forward records to another member. No relay or cloud store is configured. Revocation takes effect as devices learn the new membership. It cannot erase previously received data. Rotate exposed provider keys separately.
+Local paths and trust bindings, identity keys, client tokens, provider session handles, live approvals, terminals and processes stay local. Transcript and patch text may itself mention paths or contain sensitive material. Rebind a replicated project before starting a new local thread. Existing threads retain their original execution owner.
+
+Records keep their author’s signature through forwarding. Offline changes to different keys merge independently. For a conflict on one key the larger logical clock wins, then the writer ID breaks ties. Account deletion defeats concurrent renames and key rotations for that UUID. History from a removed writer requires a separate founder signature for the exact retained version. Revocation becomes effective when a peer learns the new roster. It cannot erase prior copies. Revoke or rotate exposed provider keys separately.
+
+## Errors and limits
+
+Application failures use `{"error":{"code":"forbidden","message":"This client cannot perform that operation"}}`. Branch on `code`. Keep transport failures distinct from rejected commands.
+
+| HTTP | Examples | Client action |
+| --- | --- | --- |
+| 400 or 413 | `invalid_params`, `request_too_large` | Check the method schema and size. |
+| 401 or 403 | `unauthorized`, `forbidden` | Reconnect with the appropriate token. |
+| 404 | `not_found`, `method_not_found` | Refresh state or discovery. A replica may still be catching up. |
+| 409 | `busy`, `stale_turn`, `stale_approval`, `wrong_owner`, `request_conflict` | Read current state and confirm the owner before acting. |
+| 500 | `internal` | Inspect state and retry only with the same mutation ID. |
+
+A failed turn reports a short code such as `worker_failed`, `reauth_required`, `model_unavailable` or `resume_unavailable`. A missing provider session leaves history intact. Start a new thread only after an explicit user choice. Workers have a one-hour limit and a 2 MiB normalized output budget.
+
+## Outside v1
+
+Automatic owner transfer, founder succession, address migration, remote execution routing and worktree cleanup remain open design questions. There is no remote backup service or automatic receipt pruning. Discover installed operations before offering actions.

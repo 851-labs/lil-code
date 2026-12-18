@@ -1,0 +1,47 @@
+# Lil Code server
+
+The Rust server owns one private local profile. The CLI, native apps and third-party programs speak the same [HTTP and SSE protocol](PROTOCOL.md). A Mac app, cloud account and model subscription are unnecessary for the demo.
+
+## Run locally
+
+Use a recent stable Rust toolchain, a C compiler, OpenSSL development libraries and Git. Build from this directory.
+
+```sh
+cargo build --locked
+export PATH="$PWD/target/debug:$PATH"
+lil-code serve --profile /absolute/path/to/a/new/private/profile
+```
+
+Choose a profile outside all projects. Set a strong passphrase at the prompt and keep it safe. There is no recovery service. The terminal shows a loopback URL and a private session token. In a second private shell with the binary on its path, read both values without putting the token in shell history.
+
+```sh
+read -r LIL_CODE_URL
+read -rs LIL_CODE_TOKEN
+export LIL_CODE_URL LIL_CODE_TOKEN
+lil-code api list
+lil-code api describe turn.start
+lil-code api call project.list
+```
+
+Use the [client walkthrough](PROTOCOL.md#start-a-thread) to start a deterministic turn, quit the CLI and reconnect with [Python](examples/watch.py). Ctrl-C stops the server. A disconnected client leaves the server and its work running.
+
+## Verify
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+Tests create disposable profiles, synthetic accounts and local Git fixtures. The independent client test requires Python 3.9 or newer. Scripted provider tests need Node.js and the platform sandbox. On macOS the probes use the deprecated `sandbox-exec` utility. Worker launch fails closed when the sandbox is unavailable. On Linux the launcher requires Bubblewrap and unprivileged user namespaces. Provider tests report a skip under `--nocapture` when tools are unavailable. No live model call is part of this suite.
+
+The test entry points are [HTTP and CLI](tests/http.rs), [worktrees](tests/worktrees.rs), [device replication](tests/devices.rs) and [scripted providers](tests/providers.rs). Service tests use loopback. The Linux sandbox command has argument tests. Runtime testing so far covers macOS.
+
+## Implementation notes
+
+- [Protocol](protocol/src/lib.rs) contains Serde types and JSON Schemas with no I/O. [Dispatch](src/api.rs) gets its handlers, schemas and examples from one registry. That separation follows [Deadbolt’s protocol crate](https://github.com/anomalyco/deadbolt/blob/6972fd201caf6b24319e4a220a8e36ba2bbc0950/crates/proto/src/lib.rs#L1-L12). The CLI discovery commands follow [Rex](https://www.superlogical.com/rex/docs/automate/server-api).
+- [SQLite](src/db.rs) uses SQLCipher, a WAL, full durability and a single transaction for each mutation and its receipt. Inspired by [Deadbolt’s commit path](https://github.com/anomalyco/deadbolt/blob/6972fd201caf6b24319e4a220a8e36ba2bbc0950/crates/engine/src/state.rs#L321-L345), notifications and worker launch follow commit. [Replication](src/replica.rs) uses signed rows and logical clocks. The [offline forwarding test](https://github.com/anomalyco/deadbolt/blob/6972fd201caf6b24319e4a220a8e36ba2bbc0950/crates/cli/src/daemon/sim/tests.rs#L465-L507) informed our three-device test. We left out vault-specific logs, remote stores and relays.
+- [Worker supervision](src/worker.rs) checks active turn identity before accepting results, following [Rune’s stale-result rule](https://github.com/anomalyco/rune/blob/ebedb253f7053833a1dc6d0c00513977654bf944/crates/rune-core/src/latest.rs#L14-L27). The [workspace](Cargo.toml) denies ignored must-use results and locks held across await points, as in [Rune](https://github.com/anomalyco/rune/blob/ebedb253f7053833a1dc6d0c00513977654bf944/Cargo.toml#L663-L676) and [OpenCode](https://github.com/anomalyco/opencode/blob/734393a94d83202ca227d4d5eb2f16808497dfd7/packages/cli-rs/Cargo.toml#L11-L21).
+- [Transport](src/transport.rs) uses iroh with explicit addresses and authenticated QUIC. [OpenCode’s version and frame limits](https://github.com/anomalyco/opencode/blob/734393a94d83202ca227d4d5eb2f16808497dfd7/packages/process-daemon/src/protocol.rs#L12-L22) informed our bounded frames. [Harness Kit’s session references](https://github.com/851-labs/lil-harness-kit/blob/4c17ce6f4932b3249a91615648f9f48c5bfa9fe0/crates/harness-kit/src/events.rs#L8-L16) informed local resume handles. We start an isolated worker per turn and keep the normalized transcript in the server.
+
+Development software under the [MIT license](../LICENSE).
