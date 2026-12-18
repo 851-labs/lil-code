@@ -1,20 +1,21 @@
 //! Descriptor-relative reads and writes of a single reviewed file.
 //! Keep the parent directory open from validation through the final rename.
-use super::{Entry, MAX_FILE};
+mod apply;
+
+use super::MAX_FILE;
 use crate::{
-    error::{Error, Result},
+    error::Result,
     projects::restore::{Identity, digest, plain_metadata, stale, unsupported},
-    uid,
 };
 use rustix::{
-    fs::{self, AtFlags, Mode, OFlags, RenameFlags},
+    fs::{self, AtFlags, Mode, OFlags},
     io::Errno,
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::{File, Permissions},
-    io::{Read, Write},
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    fs::File,
+    io::Read,
+    os::unix::fs::MetadataExt,
     path::{Component, Path},
 };
 use zeroize::Zeroizing;
@@ -145,128 +146,17 @@ fn image(dir: &File, name: &str, limit: usize) -> Result<Image> {
         return Err(unsupported());
     }
     let mark = Mark::from_bytes(&m, &text);
-    if Mark::from_bytes(&f.metadata().map_err(|_| stale())?, &text) != mark {
+    let named = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).map_err(|_| stale())?;
+    if named.st_dev != stat.st_dev
+        || named.st_ino != m.ino()
+        || named.st_nlink != 1
+        || !fs::FileType::from_raw_mode(named.st_mode).is_file()
+        || Mark::from_bytes(&f.metadata().map_err(|_| stale())?, &text) != mark
+    {
         return Err(stale());
     }
     Ok(Image {
         mark: Some(mark),
         text,
     })
-}
-
-fn retained() -> Error {
-    Error::conflict(
-        "restore_conflict",
-        "Inspect the retained .lil-restore file before continuing",
-    )
-}
-
-fn moved_matches(dir: &File, name: &str, expected: &Mark) -> bool {
-    image(dir, name, MAX_FILE).is_ok_and(|im| {
-        im.mark.is_some_and(|mut actual| {
-            // Renaming changes ctime, even for an unchanged inode.
-            actual.changed = expected.changed;
-            actual == *expected
-        })
-    })
-}
-
-fn stage(dir: &File, temp: &str, before: &Mark, text: &str) -> Result<Mark> {
-    let mut f = File::from(
-        fs::openat(
-            dir,
-            temp,
-            OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
-        )
-        .map_err(|_| unsupported())?,
-    );
-    let done = f
-        .write_all(text.as_bytes())
-        .and_then(|_| f.set_permissions(Permissions::from_mode(before.mode)))
-        .and_then(|_| f.sync_all());
-    let m = f.metadata().map_err(|_| retained())?;
-    let mark = Mark::from_bytes(&m, text);
-    if done.is_err()
-        || !plain_metadata(&f)
-        || mark.group != before.group
-        || mark.mode != before.mode
-    {
-        if fs::statat(dir, temp, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|s| s.st_ino == m.ino()) {
-            fs::unlinkat(dir, temp, AtFlags::empty()).map_err(|_| retained())?;
-        }
-        return Err(unsupported());
-    }
-    Ok(mark)
-}
-
-impl Target {
-    pub(super) fn apply(
-        self,
-        root: &Path,
-        path: &str,
-        entry: &Entry,
-        restored: &str,
-    ) -> Result<()> {
-        let dir = &self.dir;
-        let name = self.name.as_str();
-        let temp = format!(".lil-restore-{}", uid());
-        let temp = temp.as_str();
-        let after = &entry.after;
-        let staged = entry
-            .before
-            .as_ref()
-            .map(|before| stage(dir, temp, before, restored))
-            .transpose()?;
-        let clean_stage = || -> Result<()> {
-            if let Some(mark) = &staged {
-                if !moved_matches(dir, temp, mark) {
-                    return Err(retained());
-                }
-                fs::unlinkat(dir, temp, AtFlags::empty()).map_err(|_| retained())?;
-            }
-            Ok(())
-        };
-        // Recheck directory and postimage after writing the temporary file.
-        if !Self::open(root, path)
-            .and_then(|current| identity(&current.dir))
-            .is_ok_and(|id| id == entry.parent)
-            || !self.read(MAX_FILE).is_ok_and(|im| im.mark == *after)
-        {
-            clean_stage()?;
-            return Err(stale());
-        }
-        // Atomic no-clobber for a deleted path. Otherwise move the file we
-        // displaced aside until we know it is still exactly the reviewed one.
-        let result = match (&staged, after) {
-            (_, None) => fs::renameat_with(dir, temp, dir, name, RenameFlags::NOREPLACE),
-            (None, _) => fs::renameat_with(dir, name, dir, temp, RenameFlags::NOREPLACE),
-            _ => fs::renameat_with(dir, temp, dir, name, RenameFlags::EXCHANGE),
-        };
-        if result.is_err() {
-            clean_stage()?;
-            return Err(stale());
-        }
-        if let Some(mark) = &staged
-            && !moved_matches(dir, name, mark)
-        {
-            // A competing writer has taken over. Keep both files.
-            return Err(retained());
-        }
-        if let Some(expected) = after {
-            if !moved_matches(dir, temp, expected) {
-                let flags = if staged.is_none() {
-                    RenameFlags::NOREPLACE
-                } else {
-                    RenameFlags::EXCHANGE
-                };
-                fs::renameat_with(dir, temp, dir, name, flags).map_err(|_| retained())?;
-                clean_stage()?;
-                return Err(stale());
-            }
-            fs::unlinkat(dir, temp, AtFlags::empty()).map_err(|_| retained())?;
-        }
-        dir.sync_all().map_err(|_| Error::internal())?;
-        Ok(())
-    }
 }
