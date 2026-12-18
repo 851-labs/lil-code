@@ -103,8 +103,8 @@ struct CheckSummary: AttachmentRenderer {
         theme.drawLabel("✓", in: context, rect: area.insetBy(dx: 12, dy: 0), color: theme.success, bold: true)
         let label = CGRect(x: rect.minX + 32, y: rect.minY, width: max(0, rect.width - 44), height: rect.height)
         theme.drawLabel(attachment.fallback, in: context, rect: label, color: theme.label, bold: true)
-        if rect.width >= 300 {
-            let names = CGRect(x: rect.maxX - 160, y: rect.minY, width: 150, height: rect.height)
+        if rect.width >= 336 {
+            let names = CGRect(x: rect.maxX - 184, y: rect.minY, width: 174, height: rect.height)
             theme.drawLabel("Layout  ·  Selection  ·  Copy", in: context, rect: names, color: theme.secondary)
         }
     }

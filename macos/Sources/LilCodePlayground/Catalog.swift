@@ -47,6 +47,7 @@ import LilCode
                     }),
                 CatalogItem(.composer), CatalogItem(.location),
             ]),
+        CatalogItem("Performance", [CatalogItem(.stress)]),
         CatalogItem(
             "Navigation",
             [

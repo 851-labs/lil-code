@@ -94,7 +94,8 @@ final class Stage: Surface {
         next.didChange = { [weak self] in self?.event($0) }
         next.needsMeasurement = { [weak self] in self?.needsLayout = true }
         let fullBleed: Set<String> = [
-            "transcript", "sidebar", "sections", "changes", "accounts", "palette", "divider", "panels", "settings",
+            "transcript", "transcript-stress", "sidebar", "sections", "changes", "accounts", "palette", "divider",
+            "panels", "settings",
         ]
         inset = fullBleed.contains(story.id) ? 0 : 24
         bezel.addSubview(next.view)

@@ -22,6 +22,7 @@ struct PreparedTranscript: Sendable {
     let frame: TranscriptFrame
     let record: RenderRecord
     let receipt: StreamReceipt?
+    let consumedScroll: CGFloat
     let nativeSyntax: Bool
     let imageLoaded: Bool
     var revision: Int { record.revision }
@@ -90,6 +91,7 @@ final class TranscriptPipeline: @unchecked Sendable {
     private var settings: RenderSettings?
     private var last: ReplyRevision?
     private var imageLoaded = false
+    private var consumedScroll: CGFloat = 0
 
     init(theme: TranscriptTheme, libraryURL: URL? = nil, available: @escaping @MainActor @Sendable () -> Void) {
         initialTheme = theme
@@ -178,7 +180,9 @@ final class TranscriptPipeline: @unchecked Sendable {
         for action in batch.events {
             switch action {
             case .appearance(let theme): renderer.updateTheme(theme)
-            case .scroll(let delta): renderer.scroll(by: delta)
+            case .scroll(let delta):
+                consumedScroll += delta
+                renderer.scroll(by: delta)
             case .jump(let position): renderer.jump(position)
             case .follow: renderer.follow()
             case .toggle(let id): renderer.toggle(id)
@@ -197,7 +201,7 @@ final class TranscriptPipeline: @unchecked Sendable {
             finished: CACurrentMediaTime(), metrics: frame.metrics)
         return PreparedTranscript(
             frame: frame, record: record, receipt: last?.receipt,
-            nativeSyntax: renderer.hasHighlighter, imageLoaded: imageLoaded)
+            consumedScroll: consumedScroll, nativeSyntax: renderer.hasHighlighter, imageLoaded: imageLoaded)
     }
 
     private func publish(_ frame: PreparedTranscript) {

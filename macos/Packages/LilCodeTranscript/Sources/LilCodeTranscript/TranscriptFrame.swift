@@ -23,6 +23,7 @@ public struct LineHit: Sendable {
     public let id: String
     public let rect: CGRect
     public let range: NSRange
+    public let text: String
     let stops: [Caret]
 
     func position(_ x: CGFloat) -> TextPosition {

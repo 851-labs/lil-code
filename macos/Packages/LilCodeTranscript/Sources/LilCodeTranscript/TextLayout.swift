@@ -8,6 +8,7 @@ import RuneHighlights
 struct ShapedLine {
     let line: CTLine
     let range: NSRange
+    let text: String
     let width: CGFloat
     let stops: [Caret]
 
@@ -19,6 +20,7 @@ struct ShapedLine {
         var stops = [Caret]()
         var index = local.location
         let ns = page as NSString
+        text = ns.substring(with: NSRange(location: local.location, length: local.length))
         while index <= local.location + local.length {
             let x = CTLineGetOffsetForStringIndex(line, index, nil)
             stops.append(Caret(x: x, offset: range.location + index))

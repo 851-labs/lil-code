@@ -24,6 +24,13 @@ import LilCode
         precondition(!window.isVisible)
         window.layoutIfNeeded()
         gallery.layoutSubtreeIfNeeded()
+        if let scene = gallery.stage.sample?.view as? StressScene {
+            let limit = Date().addingTimeInterval(4)
+            while scene.canvas.prepared?.imageLoaded != true && Date() < limit {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            }
+            guard scene.canvas.prepared != nil else { throw CocoaError(.fileReadUnknown) }
+        }
         let view = gallery.superview ?? gallery
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             throw CocoaError(.fileWriteUnknown)

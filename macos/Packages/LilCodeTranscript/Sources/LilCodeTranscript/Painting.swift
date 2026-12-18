@@ -118,7 +118,9 @@ struct Painting {
                     }
                 }
                 context.paint(line.line, rect: frame)
-                lines.append(LineHit(id: entry.row.node.id, rect: frame, range: line.range, stops: line.stops))
+                lines.append(
+                    LineHit(
+                        id: entry.row.node.id, rect: frame, range: line.range, text: line.text, stops: line.stops))
             }
         }
     }
