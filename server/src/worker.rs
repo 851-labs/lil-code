@@ -464,55 +464,87 @@ async fn run(job: Job, sink: Sink) -> anyhow::Result<()> {
     provider(job, output).await
 }
 
-/// A provider can split a key across arbitrary output chunks. Never persist
-/// a suffix that could still become a credential on the next read. Keys are
-/// validated ASCII, so the retained prefix always ends at a UTF-8 boundary.
+/// Provider text can contain a key split across events. Only keep the lengths
+/// of unresolved key prefixes, with the originating event for every byte.
+/// Assistant text can stream immediately. A tool result is one item and waits
+/// when its last bytes could still turn out to be part of a credential.
 #[derive(Default)]
 struct Filter {
-    prefix: usize,
-    tool: bool,
+    pending: Vec<Fragment>,
 }
-impl Filter {
-    fn event(tool: bool, text: String) -> Event {
-        if tool {
+
+struct Fragment {
+    tool: bool,
+    bytes: usize,
+    clean: String,
+}
+
+impl Fragment {
+    fn take(&mut self) -> Event {
+        let text = std::mem::take(&mut self.clean);
+        if self.tool {
             Event::Tool(text)
         } else {
             Event::Text(text)
         }
     }
+}
+
+impl Filter {
     fn feed(&mut self, key: &str, tool: bool, chunk: &str) -> Vec<Event> {
         debug_assert!(key.is_ascii() && !key.is_empty());
-        let mut raw = Zeroizing::new(String::from(&key[..self.prefix]));
+        if chunk.is_empty() {
+            return Vec::new();
+        }
+        let prefix = self.pending.iter().map(|part| part.bytes).sum::<usize>();
+        let mut raw = Zeroizing::new(String::from(&key[..prefix]));
         raw.push_str(chunk);
-        let mut out = Vec::new();
-        let mut end = 0;
-        let mut clean = String::new();
-        for (offset, _) in raw.match_indices(key) {
-            clean.push_str(&raw[end..offset]);
-            clean.push_str("[redacted]");
-            end = offset + key.len();
-        }
-        let suffix = &raw[end..];
-        let held = (1..=suffix.len().min(key.len() - 1))
+        self.pending.push(Fragment {
+            tool,
+            bytes: chunk.len(),
+            clean: String::new(),
+        });
+
+        let matches = raw.match_indices(key);
+        let offset = matches.clone().last().map_or(0, |(i, _)| i + key.len());
+        let held = (1..=(raw.len() - offset).min(key.len() - 1))
             .rev()
-            .find(|&n| suffix.ends_with(&key[..n]))
+            .find(|&n| raw.ends_with(&key[..n]))
             .unwrap_or(0);
-        clean.push_str(&suffix[..suffix.len() - held]);
-        if self.tool != tool && self.prefix > 0 {
-            let old_len = raw.find(key).unwrap_or(raw.len() - held).min(self.prefix);
-            if old_len > 0 {
-                out.push(Self::event(self.tool, clean.drain(..old_len).collect()))
+        let safe = raw.len() - held;
+        let mut matches = matches.peekable();
+        let mut out = Vec::new();
+        let (mut cursor, mut end) = (0, 0);
+        self.pending.retain_mut(|part| {
+            end += part.bytes;
+            let limit = end.min(safe);
+            // Put each replacement in the event where the match began.
+            // The cursor can pass this event's end when a match spans events.
+            while let Some((at, _)) = matches.next_if(|&(at, _)| at < limit) {
+                part.clean.push_str(&raw[cursor..at]);
+                part.clean.push_str("[redacted]");
+                cursor = at + key.len();
             }
-        }
-        if !clean.is_empty() {
-            out.push(Self::event(tool, clean))
-        }
-        self.prefix = held;
-        self.tool = tool;
+            if cursor < limit {
+                part.clean.push_str(&raw[cursor..limit]);
+                cursor = limit;
+            }
+            part.bytes = part.bytes.min(end - limit);
+            if (!part.tool || part.bytes == 0) && !part.clean.is_empty() {
+                out.push(part.take());
+            }
+            part.bytes > 0
+        });
         out
     }
-    fn finish(self, key: &str) -> Option<Event> {
-        (self.prefix > 0).then(|| Self::event(self.tool, key[..self.prefix].to_owned()))
+
+    fn finish(self, key: &str) -> impl Iterator<Item = Event> {
+        let mut start = 0;
+        self.pending.into_iter().map(move |mut part| {
+            part.clean.push_str(&key[start..start + part.bytes]);
+            start += part.bytes;
+            part.take()
+        })
     }
 }
 fn contains_key(value: &Value, key: &str) -> bool {
@@ -701,7 +733,7 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
     } else {
         opencode::run(&mut io, &task).await?
     }
-    if let Some(end) = io.filter.finish(&task.credential) {
+    for end in io.filter.finish(&task.credential) {
         io.output.emit(end)?
     }
     Ok(())
@@ -735,6 +767,79 @@ mod tests {
         assert!(contains_key(&json!({"contents":[{"value":key}]}), key));
         assert!(!contains_key(&json!({"safe":true}), key));
     }
+    #[test]
+    fn preserve_tool_boundaries_while_redacting_across_roles() {
+        let key = "local-key";
+        type Parts<'a> = &'a [(bool, &'a str)];
+        let cases: &[(Parts<'_>, Parts<'_>)] = &[
+            (
+                &[(true, "tool"), (false, "answer")],
+                &[(true, "tool"), (false, "answer")],
+            ),
+            (
+                &[(true, "tool"), (true, "other tool")],
+                &[(true, "tool"), (true, "other tool")],
+            ),
+            (
+                &[
+                    (true, "tool"),
+                    (true, "oc"),
+                    (false, "al-"),
+                    (true, "key done"),
+                ],
+                &[(true, "too[redacted]"), (true, " done")],
+            ),
+            (
+                &[(false, "l"), (true, "oc"), (false, "al")],
+                &[(false, "l"), (true, "oc"), (false, "al")],
+            ),
+        ];
+        for (input, expected) in cases {
+            let mut filter = Filter::default();
+            let mut events = Vec::new();
+            for &(tool, text) in *input {
+                events.extend(filter.feed(key, tool, text));
+            }
+            events.extend(filter.finish(key));
+            let actual: Vec<_> = events
+                .iter()
+                .map(|v| match v {
+                    Event::Tool(s) => (true, s.as_str()),
+                    Event::Text(s) => (false, s.as_str()),
+                    Event::Session(_) => unreachable!(),
+                })
+                .collect();
+            assert_eq!(&actual, expected);
+        }
+    }
+
+    #[test]
+    fn repeated_key_prefixes_match_whole_string_redaction() {
+        for (key, text) in [
+            ("aaab", "aaaaabaaabaaabaaaabaaa"),
+            ("aba", "abababa [aba]aba ab"),
+            ("x", "xxzzxx"),
+        ] {
+            for first in 0..=text.len() {
+                for second in first..=text.len() {
+                    let mut f = Filter::default();
+                    let mut events = f.feed(key, true, &text[..first]);
+                    events.extend(f.feed(key, false, &text[first..second]));
+                    events.extend(f.feed(key, true, &text[second..]));
+                    events.extend(f.finish(key));
+                    let output: String = events
+                        .into_iter()
+                        .map(|e| match e {
+                            Event::Text(text) | Event::Tool(text) => text,
+                            Event::Session(_) => unreachable!(),
+                        })
+                        .collect();
+                    assert_eq!(output, text.replace(key, "[redacted]"), "{first} {second}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn saved_review_with_credential_in_path_or_text_is_unavailable() {
         let marker = "local-test-marker";
