@@ -34,6 +34,9 @@ pub(super) fn configure(command: &mut tokio::process::Command, task: &Task) {
         .env(
             "OPENCODE_CONFIG_CONTENT",
             json!({
+                // Lil Code already keeps the thread summary. A separate OpenCode
+                // title request could send the prompt to another, unselected model.
+                "agents":{"title":{"disabled":true}},
                 "automations":false,"snapshots":false,"permissions":rules
             })
             .to_string(),
