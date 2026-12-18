@@ -35,6 +35,7 @@ pub struct Providers {
     pub claude: Option<PathBuf>,
     pub codex: Option<PathBuf>,
     pub opencode: Option<PathBuf>,
+    pub gh: Option<PathBuf>,
     pub network: bool,
 }
 impl Providers {

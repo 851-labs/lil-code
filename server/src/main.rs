@@ -37,6 +37,9 @@ enum Command {
         /// Explicit trusted OpenCode executable. Disabled when omitted
         #[arg(long)]
         opencode: Option<PathBuf>,
+        /// Trusted GitHub CLI for pull requests. Also needs --provider-network.
+        #[arg(long)]
+        gh: Option<PathBuf>,
         /// Permit network access to configured provider process trees
         #[arg(long)]
         provider_network: bool,
@@ -110,6 +113,7 @@ async fn main() -> Result<()> {
             claude,
             codex,
             opencode,
+            gh,
             provider_network,
             peer_bind,
             offline,
@@ -131,6 +135,7 @@ async fn main() -> Result<()> {
                     claude,
                     codex,
                     opencode,
+                    gh,
                     network: provider_network,
                 },
                 peer_bind,

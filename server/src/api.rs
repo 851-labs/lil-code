@@ -158,6 +158,9 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("changes.restore","git",true,"Restore the reviewed working file after checking its state",restore_file,RestoreFile=>Ack,{"requestId":"restore-1","projectId":"p1","threadId":"t1","turnId":"u1","path":"demo.txt","expectedState":"s1"}),
         method!("worktree.list","git",false,"Inspect managed worktrees on this host",managed_trees,ManagedQuery=>ManagedList,{"projectId":"p1"}),
         method!("worktree.remove","git",true,"Remove one verified clean inactive worktree",remove_tree,RemoveTree=>Ack,{"requestId":"cleanup-1","projectId":"p1","threadId":"t1","expectedState":"s1"}),
+        method!("pull.list","admin",false,"List recent open GitHub pull requests",(pulls::list),ListPulls=>PullList,{"projectId":"p1","repository":"example/sample"}),
+        method!("pull.read","admin",false,"Inspect a GitHub pull request, checks and review comments",(pulls::read),ReadPull=>PullDetails,{"projectId":"p1","repository":"example/sample","number":42}),
+        method!("pull.create","admin",true,"Open a GitHub pull request from an already-pushed reviewed branch",(pulls::create),CreatePull=>PublishedPull,{"requestId":"pr1","projectId":"p1","repository":"example/sample","base":"main","head":"topic","expectedHead":"0123456789abcdef0123456789abcdef01234567","title":"Publish reviewed change","draft":true,"publish":true}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
 });
@@ -261,6 +264,9 @@ impl App {
                     "request_conflict",
                     "This requestId already has different parameters",
                 ));
+            }
+            if value == "null" && name == "pull.create" {
+                return Err(crate::pulls::uncertain());
             }
             return Ok(serde_json::from_str(&value)?);
         }

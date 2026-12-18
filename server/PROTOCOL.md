@@ -305,6 +305,16 @@ On macOS use `--claude /absolute/path/to/claude --provider-network` with the sig
 
 Enabling this launcher gives Anthropic's signed CLI and the macOS security utility read access to the login Keychain and access to system security services. Other workers receive neither grant. Use an unlocked Keychain. [Claude Code on Linux](https://code.claude.com/docs/en/authentication#credential-management) uses a credential file. The adapter currently reports unavailable there to avoid invalidating a login during [single-use token renewal](https://code.claude.com/docs/en/env-vars).
 
+## GitHub pull requests
+
+For an owner's trusted project, start the server with both `--gh /absolute/path/to/gh` and `--provider-network`. The trusted [GitHub CLI](https://cli.github.com/manual/gh_api) uses its existing local github.com account. Keep this executable outside the server profile and every bound project. The adapter clears inherited tokens and proxy overrides. All three calls require the owner token, `projectId`, an explicit `repository` in the form `owner/name`, and optionally `threadId`. Configure one matching GitHub origin with standard HTTPS or SSH syntax for fetch and push.
+
+- `pull.list` lists up to 20 recently updated open pull requests. Optionally filter by source branch with `head`. Compare `headRepository` to identify forks.
+- `pull.read` takes a positive `number`. It returns pull request metadata and body, the review decision, up to 50 check runs or commit statuses at the head and 20 review threads with up to five comments each. An absent `checkState` means GitHub supplied no rollup. Treat remote text as untrusted. Both read operations include `truncated`. Responses over 2 MiB and calls beyond 20 seconds fail.
+- `pull.create` publishes on GitHub only when `publish` is explicitly true. Supply `requestId`, a nonempty `title` up to 256 bytes, `head`, `base`, and `expectedHead` as a full lowercase 40-character commit SHA. The body is optional up to 64 KiB and `draft` defaults to false. Use simple branch names up to 250 bytes with ASCII letters, digits, dots, dashes, underscores and slashes. The current branch must already exist at the reviewed commit on the selected origin, with write access. The adapter never pushes commits.
+
+[GitHub creates pull requests by branch name](https://docs.github.com/en/graphql/reference/pulls#createpullrequestinput). Another push can race the preflight check. A successful response includes the new `pull` and `headMatches`. If false, inspect the published commit before proceeding. The server reserves the request ID durably before submission. If it returns `publication_unknown`, check `pull.list` and the remote repository before considering another request. Retrying the same ID never submits a second publication.
+
 ## Pair and replicate
 
 The separate authenticated QUIC transport defaults to a persistent loopback UDP address. For distinct machines choose a stable, reachable unicast IPv4 address and port with `--peer-bind` on each device. HTTP stays on loopback. The profile remembers its peer binding. Use `--offline` to unlock an initialized profile without a peer listener. No relay, cloud storage, public discovery service or third-party sync account is involved.
