@@ -1,0 +1,132 @@
+//! Durable writes for one turn. Revalidate the turn and owner inside every
+//! transaction. A stopping turn can only finish setup or commit its result.
+
+use super::{Job, Outcome, Review};
+use crate::{
+    App, Change,
+    db::Db,
+    error::Result,
+    queue,
+    threads::{absent, identity, set_status, stale},
+};
+use lil_code_protocol::{Location, Status, Thread, Turn};
+use std::{path::PathBuf, sync::Arc, time::Duration};
+use tokio::time::sleep;
+
+#[derive(Clone)]
+pub(crate) struct Sink {
+    pub(crate) app: Arc<App>,
+    pub(super) thread: Thread,
+    pub(super) folder: PathBuf,
+}
+
+impl Sink {
+    pub(super) fn new(app: Arc<App>, job: &Job) -> Self {
+        Self {
+            app,
+            thread: job.thread.clone(),
+            folder: job.folder.clone(),
+        }
+    }
+
+    /// Read the live records. The launch snapshot is only an identity fence.
+    pub(crate) fn current(&self, db: &Db) -> Result<(Thread, Turn)> {
+        let thread: Thread = db.get("thread", &self.thread.thread_id)?;
+        if thread.turn_id != self.thread.turn_id
+            || thread.owner_id != db.id()
+            || !thread.status.active()
+        {
+            return Err(stale());
+        }
+        let turn = db.get("turn", &thread.turn_id)?;
+        Ok((thread, turn))
+    }
+
+    /// Only publish progress after the write has committed.
+    pub(crate) fn change(
+        &self,
+        op: impl FnOnce(&Db, &mut Thread, &mut Turn) -> Result<()>,
+    ) -> Result<()> {
+        let db = self.app.lock()?;
+        let tx = db.conn.unchecked_transaction()?;
+        let (mut thread, mut turn) = self.current(&db)?;
+        if thread.status == Status::Stopping {
+            return Err(stale());
+        }
+        op(&db, &mut thread, &mut turn)?;
+        tx.commit()?;
+        self.app.notify(Change::Project(thread.project_id));
+        Ok(())
+    }
+
+    // Worktree creation can finish while the turn is stopping. Record that
+    // completed filesystem change without reopening the turn for output.
+    pub(super) fn worktree_ready(&self, sha: String) -> Result<()> {
+        let db = self.app.lock()?;
+        let tx = db.conn.unchecked_transaction()?;
+        let (mut thread, _) = self.current(&db)?;
+        let id = &thread.thread_id;
+        if !matches!(thread.location, Location::NewWorktree { .. })
+            || thread.base_commit.is_some()
+            || self.folder != db.profile.join("worktrees").join(id)
+            || db.local::<PathBuf>("checkout", id)?.as_ref() != Some(&self.folder)
+        {
+            return Err(absent());
+        }
+        db.remember("checkoutIdentity", id, &identity(&self.folder)?)?;
+        thread.base_commit = Some(sha);
+        db.put("thread", id, &thread)?;
+        tx.commit()?;
+        self.app.notify(Change::Project(thread.project_id));
+        Ok(())
+    }
+
+    /// Retry finalization without re-running the worker. If saving the review
+    /// fails persistently, try to commit an interruption with no review data.
+    pub(super) async fn finish(&self, outcome: Outcome, review: Review) {
+        for delay in [0, 50, 250, 1000] {
+            if delay != 0 {
+                sleep(Duration::from_millis(delay)).await;
+            }
+            if self.complete(outcome, &review).is_ok() {
+                return;
+            }
+        }
+
+        let fallback = Review::unavailable(&self.thread);
+        if self.complete(Outcome::Interrupted, &fallback).is_err() {
+            eprintln!(
+                "Could not persist final turn state. Restart to recover the interrupted turn."
+            );
+        }
+    }
+
+    fn complete(&self, outcome: Outcome, review: &Review) -> Result<()> {
+        let db = self.app.lock()?;
+        let tx = db.conn.unchecked_transaction()?;
+        let (mut thread, mut turn) = self.current(&db)?;
+        let status = match outcome {
+            _ if thread.status == Status::Stopping => Status::Cancelled,
+            Outcome::Completed => Status::Completed,
+            Outcome::Interrupted => Status::Interrupted,
+            Outcome::Failed(code) => {
+                turn.error = Some(code.into());
+                Status::Failed
+            }
+        };
+        review.save(&db, &turn.turn_id)?;
+        db.conn.execute(
+            "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",
+            [&turn.turn_id],
+        )?;
+        set_status(&db, &mut thread, &mut turn, status)?;
+        let advance = queue::settle(&db, &thread)?;
+        tx.commit()?;
+
+        if advance {
+            queue::advance(&self.app, &db, &thread);
+        }
+        self.app.notify(Change::Project(thread.project_id));
+        Ok(())
+    }
+}

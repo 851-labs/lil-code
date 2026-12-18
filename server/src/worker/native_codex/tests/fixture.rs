@@ -1,0 +1,201 @@
+//! A network-free Codex peer running in a child copy of the test binary.
+use super::config;
+use serde_json::{Value, json};
+use std::{fs, io::BufRead, path::Path};
+
+fn check_sandbox(cwd: &Path) {
+    let home = std::env::home_dir().unwrap();
+    assert_eq!(std::env::var("PATH").unwrap(), "/nonexistent");
+    assert!(std::env::var_os("OPENAI_API_KEY").is_none());
+    assert!(std::env::var_os("CODEX_API_KEY").is_none());
+    for key in [
+        "CODEX_REFRESH_TOKEN_URL_OVERRIDE",
+        "CODEX_REVOKE_TOKEN_URL_OVERRIDE",
+    ] {
+        let uri = reqwest::Url::parse(&std::env::var(key).unwrap()).unwrap();
+        assert_eq!(uri.scheme(), "about");
+        assert!(uri.host().is_none());
+    }
+    assert!(
+        std::process::Command::new("/bin/sh")
+            .args(["-c", "true"])
+            .status()
+            .is_err()
+    );
+    assert!(fs::write(cwd.join("unexpected"), "x").is_err());
+    assert!(fs::read(cwd.parent().unwrap().join("source/config.toml")).is_err());
+    let link = home.join(".codex/auth.json");
+    assert_eq!(link.metadata().unwrap().len(), 8);
+    assert!(fs::File::options().write(true).open(link).is_err());
+}
+
+pub(super) fn run() {
+    let Ok(case) = std::env::var("LIL_TEST_SCENARIO") else {
+        return;
+    };
+    let cwd = std::env::current_dir().unwrap();
+    check_sandbox(&cwd);
+    println!("\nready");
+    let mut resumed = false;
+    let mut verified = false;
+    let mut model_selected = false;
+    for line in std::io::stdin().lock().lines() {
+        let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let p = &msg["params"];
+        let reply = |result: Value| println!("{}", json!({"id":msg["id"],"result":result}));
+        let thread = "fixture";
+        let model = if case == "resume" { "other" } else { "sample" };
+        match msg["method"].as_str().unwrap() {
+            "initialize" => reply(json!({"userAgent":"fixture"})),
+            "initialized" => {}
+            "config/read" => {
+                assert_eq!(p["cwd"], json!(cwd));
+                reply(config())
+            }
+            "account/read" => {
+                assert_eq!(*p, json!({"refreshToken":false}));
+                let account = match case.as_str() {
+                    "logged-out" => Value::Null,
+                    "api-key" => json!({"type":"apiKey"}),
+                    _ => {
+                        json!({"type":"chatgpt","email":"ignored@example.invalid","planType":"plus"})
+                    }
+                };
+                reply(json!({"account":account,"requiresOpenaiAuth":true}))
+            }
+            "model/list" => {
+                assert_eq!(p["modelProvider"], "openai");
+                assert_eq!(p["includeHidden"], false);
+                if p["cursor"].is_null() {
+                    reply(model_page("sample", true, Some("more")));
+                } else {
+                    assert_eq!(p["cursor"], "more");
+                    reply(model_page("other", false, None));
+                }
+                model_selected = true;
+            }
+            "thread/start" | "thread/resume" => {
+                assert!(model_selected);
+                assert_eq!(p["model"], model);
+                assert_eq!(p["sandbox"], "read-only");
+                assert_eq!(p["approvalPolicy"], "never");
+                assert_eq!(p["cwd"], json!(cwd));
+                if case == "resume" {
+                    assert_eq!(msg["method"], "thread/resume");
+                    assert_eq!(p["threadId"], thread);
+                    assert_eq!(p["excludeTurns"], true);
+                    resumed = true;
+                } else {
+                    assert_eq!(msg["method"], "thread/start");
+                    assert_eq!(p["environments"], json!([]));
+                }
+                reply(json!({
+                    "thread": {"id": thread},
+                    "model": model,
+                    "modelProvider": "openai",
+                    "cwd": cwd,
+                    "approvalPolicy": "never",
+                    "approvalsReviewer": "user",
+                    "sandbox": {"type": "readOnly", "networkAccess": false}
+                }))
+            }
+            "thread/settings/update" => {
+                assert!(resumed);
+                assert_eq!(p["environments"], json!([]));
+                resumed = false;
+                reply(json!({}));
+            }
+            "thread/read" => {
+                assert!(!resumed);
+                let envs = if case == "executor" {
+                    json!([{"environmentId":"local"}])
+                } else {
+                    json!([])
+                };
+                reply(json!({"thread": {
+                    "id": thread,
+                    "model": model,
+                    "modelProvider": "openai",
+                    "cwd": cwd,
+                    "environments": envs
+                }}));
+                verified = true;
+            }
+            "turn/start" => {
+                assert!(verified);
+                assert_eq!(p["environments"], json!([]));
+                assert_eq!(p["model"], model);
+                assert_eq!(p["input"], json!([{"type":"text","text":"test message"}]));
+                assert_eq!(
+                    p["sandboxPolicy"],
+                    json!({"type":"readOnly","networkAccess":false})
+                );
+                stream_turn(&case, thread, reply);
+            }
+            _ => panic!("unexpected native method"),
+        }
+    }
+}
+
+fn model_page(name: &str, default: bool, cursor: Option<&str>) -> Value {
+    json!({
+        "data": [{
+            "model": name,
+            "isDefault": default,
+            "hidden": false,
+            "inputModalities": ["text"]
+        }],
+        "nextCursor": cursor
+    })
+}
+
+// A provider may send notifications before acknowledging turn/start.
+fn stream_turn(case: &str, thread: &str, reply: impl FnOnce(Value)) {
+    let notify = |method: &str, params: Value| {
+        println!("{}", json!({"method": method, "params": params}));
+    };
+    if case == "tool" {
+        notify(
+            "item/started",
+            json!({
+                "threadId": thread,
+                "turnId": "t",
+                "item": {"id": "bad", "type": "commandExecution"}
+            }),
+        );
+        return;
+    }
+    notify(
+        "item/agentMessage/delta",
+        json!({
+            "threadId": thread,
+            "turnId": "t",
+            "itemId": "msg",
+            "delta": "hello"
+        }),
+    );
+    reply(json!({"turn": {"id": "t", "status": "inProgress"}}));
+    if case == "cancel" {
+        return;
+    }
+    notify(
+        "item/completed",
+        json!({
+            "threadId": thread,
+            "turnId": "t",
+            "item": {"id": "msg", "type": "agentMessage", "text": "hello world"}
+        }),
+    );
+    let status = if case == "interrupt" {
+        "interrupted"
+    } else {
+        "completed"
+    };
+    notify(
+        "turn/completed",
+        json!({
+            "threadId": thread,
+            "turn": {"id": "t", "status": status}
+        }),
+    );
+}
