@@ -80,9 +80,9 @@ def host(root):
 class Outer:
     """Keep the slave open after process exit so restoration is observable."""
 
-    def __init__(self, env, *arguments):
+    def __init__(self, env, *arguments, command="terminal"):
         self.env = env
-        self.arguments = arguments
+        self.arguments = (command, *arguments)
         self.output = bytearray()
 
     def __enter__(self):
@@ -91,7 +91,7 @@ class Outer:
         self.flags = file_flags(self.slave)
         self.settings = termios.tcgetattr(self.slave)
         self.child = subprocess.Popen(
-            [BINARY, "terminal", *self.arguments], env=self.env,
+            [BINARY, *self.arguments], env=self.env,
             stdin=self.slave, stdout=self.slave, stderr=self.slave,
             start_new_session=True,
         )
@@ -149,11 +149,33 @@ def reject_redirects(env, project):
             os.close(fd)
 
 
+def private_input(env):
+    """Explicit stdin can also be a terminal. No key should be echoed."""
+    marker = "synthetic-terminal-marker"
+    payload = json.dumps({
+        "requestId": "private-input", "agent": "codex",
+        "name": "Terminal test", "credential": marker,
+    }).encode()
+    with Outer(env, "call", "account.save", "-", command="api") as tty:
+        tty.until(b"Private JSON")
+        deadline = time.monotonic() + WAIT
+        while termios.tcgetattr(tty.slave)[3] & termios.ECHO:
+            assert time.monotonic() < deadline, "Private prompt did not disable echo"
+            time.sleep(0.01)
+        tty.send(payload + b"\rprivate-trailing-line\r")
+        tty.until(b'"credentialStatus":"apiKey"')
+        tty.finish()
+        assert marker.encode() not in tty.output
+        assert b"private-trailing-line" not in tty.output
+        assert not select.select([tty.slave], [], [], 0)[0], "Private input left for the shell"
+
+
 def exercise(root):
     project_dir = root / "isolated project"
     project_dir.mkdir()
     with host(root) as (env, api):
         project = api("project.register", path=str(project_dir), trusted=True)["projectId"]
+        private_input(env)
         reject_redirects(env, project)
         with Outer(env, "attach", "missing") as tty:
             tty.until(b"HTTP 404")

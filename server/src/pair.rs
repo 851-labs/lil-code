@@ -8,7 +8,7 @@ use lil_code_protocol::{
     methods::{DEVICE_INVITE, DEVICE_JOIN},
 };
 use qrcode::{QrCode, render::unicode::Dense1x2};
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal};
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Subcommand)]
@@ -21,7 +21,7 @@ pub(crate) enum Pair {
     },
     /// Trust every member with all supported accounts and shared data
     Join {
-        /// Read the private code from a pipe instead of a hidden prompt
+        /// Read the private code from stdin. Terminal input stays hidden
         #[arg(long)]
         code_stdin: bool,
     },
@@ -72,14 +72,9 @@ fn show_qr(code: &str) -> Result<()> {
     Ok(())
 }
 
-fn read_code(from_pipe: bool) -> Result<Zeroizing<String>> {
-    if from_pipe {
-        ensure!(
-            !io::stdin().is_terminal(),
-            "Supply a private pipe or omit --code-stdin"
-        );
-        let mut code = Zeroizing::new(String::new());
-        io::stdin().take(258).read_to_string(&mut code)?;
+fn read_code(from_stdin: bool) -> Result<Zeroizing<String>> {
+    if from_stdin {
+        let code = crate::input::read(257, Some("Private invitation code: "))?;
         ensure!(code.len() <= 257, "Invitation is too long");
         Ok(code)
     } else {

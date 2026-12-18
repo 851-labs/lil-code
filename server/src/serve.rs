@@ -88,6 +88,9 @@ fn passphrase(from_stdin: bool) -> Result<Zeroizing<String>> {
             "Profile passphrase: ",
         )?));
     }
+    if io::stdin().is_terminal() {
+        return crate::input::hidden_line("Profile passphrase: ");
+    }
     // Read one line. A launcher may keep its pipe open for the server lifetime.
     let mut line = Zeroizing::new(String::new());
     io::stdin().read_line(&mut line)?;

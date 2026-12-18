@@ -9,7 +9,7 @@ use lil_code_protocol::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::io::{self, IsTerminal, Read, Write};
+use std::io::{self, Write};
 use zeroize::Zeroizing;
 
 const MAX_INPUT: usize = 1024 * 1024;
@@ -35,10 +35,11 @@ pub(crate) enum Api {
         #[arg(long)]
         json: bool,
     },
-    /// Invoke a method with JSON or read the JSON from private stdin with '-'
+    /// Invoke a method with JSON or read stdin with '-'
     Call {
         method: String,
-        /// JSON object. Credentials, pairing codes and terminal input require '-' and private stdin.
+        /// JSON object. Use '-' for credentials, pairing codes and terminal input.
+        /// Pipe private JSON or enter one hidden line at the prompt.
         #[arg(default_value = "{}")]
         params: String,
     },
@@ -114,17 +115,10 @@ impl Api {
 }
 
 fn parse_input(method: &str, params: String) -> Result<Value> {
-    let mut raw = Zeroizing::new(params);
+    let raw = Zeroizing::new(params);
     if *raw == "-" {
-        if io::stdin().is_terminal()
-            && matches!(method, "device.join" | "terminal.input" | "account.save")
-        {
-            bail!("Supply private input through a pipe");
-        }
-        raw.clear();
-        io::stdin()
-            .take((MAX_INPUT + 1) as u64)
-            .read_to_string(&mut raw)?;
+        let private = matches!(method, "device.join" | "terminal.input" | "account.save");
+        let raw = crate::input::read(MAX_INPUT, private.then_some("Private JSON (one line): "))?;
         ensure!(raw.len() <= MAX_INPUT, "Input exceeds 1 MiB");
         return Ok(serde_json::from_str(&raw)?);
     }

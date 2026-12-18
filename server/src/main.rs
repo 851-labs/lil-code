@@ -6,6 +6,7 @@
 )]
 
 mod api;
+mod input;
 mod pair;
 mod serve;
 mod service;
