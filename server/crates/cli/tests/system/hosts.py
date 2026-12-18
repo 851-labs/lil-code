@@ -30,7 +30,9 @@ def peer_path(args, local):
 def scratch():
     folder = WORKSPACE / "target"
     folder.mkdir(exist_ok=True)
-    return folder
+    # Project registration records a canonical path. The peer's Cargo
+    # target directory can itself be a symlink to another volume.
+    return folder.resolve(strict=True)
 
 
 def worker(binary, bind):
