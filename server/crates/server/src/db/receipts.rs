@@ -1,0 +1,121 @@
+//! Idempotency keys are local to one authenticated client. Ordinary mutations
+//! store their result in the same transaction as the change. A non-repeatable
+//! external operation can reserve the key first and fill in its result later.
+
+use super::Db;
+use crate::error::{Error, Result};
+use rusqlite::{OptionalExtension, params};
+use serde::{Serialize, de::DeserializeOwned};
+use zeroize::Zeroizing;
+
+pub(crate) struct ReceiptKey<'a> {
+    pub client: &'a str,
+    pub request: String,
+    pub fingerprint: blake3::Hash,
+}
+
+pub(crate) enum Lookup<T> {
+    Vacant,
+    Conflict,
+    Replay(T),
+}
+
+impl Db {
+    pub fn has_receipt(&self, client: &str, request: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM receipts WHERE client=? AND request=?)",
+            [client, request],
+            |row| row.get(0),
+        )?)
+    }
+}
+
+impl ReceiptKey<'_> {
+    pub fn lookup<T: DeserializeOwned>(&self, db: &Db) -> Result<Lookup<T>> {
+        let saved = db
+            .conn
+            .query_row(
+                "SELECT fingerprint, result FROM receipts WHERE client=? AND request=?",
+                params![self.client, self.request],
+                |row| {
+                    Ok((
+                        row.get::<_, Vec<u8>>(0)?,
+                        Zeroizing::new(row.get::<_, String>(1)?),
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((fingerprint, result)) = saved else {
+            return Ok(Lookup::Vacant);
+        };
+        if fingerprint != self.fingerprint.as_bytes() {
+            return Ok(Lookup::Conflict);
+        }
+        Ok(Lookup::Replay(serde_json::from_str(&result)?))
+    }
+
+    pub fn insert(&self, db: &Db, output: &impl Serialize) -> Result<()> {
+        let body = Zeroizing::new(serde_json::to_string(output)?);
+        db.conn.execute(
+            "INSERT INTO receipts(client, request, fingerprint, result) VALUES(?,?,?,?)",
+            params![
+                self.client,
+                self.request,
+                self.fingerprint.as_bytes(),
+                body.as_str()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Complete exactly one pending external operation. Never overwrite a
+    /// known result, including when a competing request won the race.
+    pub fn complete(&self, db: &Db, result: &impl Serialize) -> Result<()> {
+        let body = Zeroizing::new(serde_json::to_string(result)?);
+        let changed = db.conn.execute(
+            "UPDATE receipts SET result=? WHERE client=? AND request=? AND fingerprint=?
+             AND result='null'",
+            params![
+                body.as_str(),
+                self.client,
+                self.request,
+                self.fingerprint.as_bytes()
+            ],
+        )?;
+        if changed != 1 {
+            return Err(Error::internal());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_receipt_rolls_back_with_its_change_and_is_private_to_its_client() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Db::open(&root.path().join("store"), "test receipt profile").unwrap();
+        let key = ReceiptKey {
+            client: "first",
+            request: "operation".into(),
+            fingerprint: blake3::hash(b"input"),
+        };
+        let result = json!({"created": true});
+        {
+            let _tx = db.conn.unchecked_transaction().unwrap();
+            db.put("pin", "project", &true).unwrap();
+            key.insert(&db, &result).unwrap();
+        }
+        assert!(db.list::<bool>("pin").unwrap().is_empty());
+        assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Vacant));
+        key.insert(&db, &result).unwrap();
+        assert!(!db.has_receipt("second", "operation").unwrap());
+        assert!(key.complete(&db, &json!({})).is_err());
+        assert!(
+            matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Replay(saved) if saved == result)
+        );
+    }
+}

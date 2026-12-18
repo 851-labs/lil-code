@@ -15,11 +15,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use self::{
-    receipt::ReceiptKey,
-    repository::{Checkout, valid_branch, valid_oid},
+use self::repository::{Checkout, valid_branch, valid_oid};
+use crate::{
+    App, Error, Result,
+    db::{Db, ReceiptKey},
+    threads,
 };
-use crate::{App, Error, Result, db::Db, threads};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -74,12 +75,7 @@ fn query(
     Ok(repo)
 }
 
-pub(crate) fn list(
-    app: &Arc<App>,
-    grant: &Grant,
-    request: ListPulls,
-    _: Option<blake3::Hash>,
-) -> Result<PullList> {
+pub(crate) fn list(app: &Arc<App>, grant: &Grant, request: ListPulls) -> Result<PullList> {
     if request.head.as_ref().is_some_and(|h| !valid_branch(h)) {
         return Err(Error::invalid("Expected a branch name"));
     }
@@ -94,12 +90,7 @@ pub(crate) fn list(
     response::list(&repo, &request)
 }
 
-pub(crate) fn read(
-    app: &Arc<App>,
-    grant: &Grant,
-    request: ReadPull,
-    _: Option<blake3::Hash>,
-) -> Result<PullDetails> {
+pub(crate) fn read(app: &Arc<App>, grant: &Grant, request: ReadPull) -> Result<PullDetails> {
     if !(1..=i32::MAX as u32).contains(&request.number) {
         return Err(Error::invalid("Expected a pull request number"));
     }
@@ -139,15 +130,10 @@ pub(crate) fn create(
     app: &Arc<App>,
     grant: &Grant,
     request: CreatePull,
-    hash: Option<blake3::Hash>,
+    receipt: &ReceiptKey<'_>,
 ) -> Result<PublishedPull> {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = ONE_AT_A_TIME.try_lock().map_err(|_| threads::busy())?;
-    let receipt = ReceiptKey {
-        client: &grant.client_id,
-        request: &request.request_id,
-        fingerprint: hash.ok_or_else(Error::internal)?,
-    };
     let parts = repository::parts(&request.repository)?;
     validate_create(&request)?;
     let resolve = |db: &Db| {
@@ -178,12 +164,12 @@ pub(crate) fn create(
         if Instant::now() >= deadline {
             return Err(unavailable());
         }
-        if let Some(saved) = receipt.reserve(&db)? {
+        if let Some(saved) = receipt::reserve(receipt, &db)? {
             return Ok(saved);
         }
     }
     let result =
         gh::publish(&program, &request, &repository_id, deadline).map_err(|_| uncertain())?;
-    receipt.complete(app, &result)?;
+    receipt::complete(receipt, app, &result)?;
     Ok(result)
 }

@@ -185,15 +185,7 @@ impl App {
                 return Err(Error::forbidden());
             }
         }
-        let call = Call {
-            app: self,
-            db: &db,
-            grant,
-            changed: None,
-            effect: None,
-            welcome: None,
-            session: None,
-        };
+        let call = Call::new(self, &db, grant);
         let root = checkout::resolve(&call, project, None, false)?;
         let identity = threads::identity(&root)?;
         let registration = if let Some(p) = request {

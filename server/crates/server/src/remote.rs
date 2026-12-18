@@ -3,7 +3,7 @@
 //! Only the execution owner stores the receipt, atomically with the change.
 use crate::{
     App,
-    db::Db,
+    db::{Db, ReceiptKey},
     devices,
     error::{Error, Kind, Result},
     threads,
@@ -136,14 +136,14 @@ impl App {
         self: &Arc<Self>,
         db: MutexGuard<'_, Db>,
         (owner, command): (String, Command),
-        reservation: Option<(&str, &[u8; 32])>,
+        reservation: Option<&ReceiptKey<'_>>,
     ) -> Result<Value> {
         if owner == db.id() {
             return Err(Error::invalid("Choose a different paired device"));
         }
         let (address, roster) = devices::route(&db, &owner)?;
-        if let Some((request, fingerprint)) = reservation {
-            db.remember("forwarded", request, fingerprint)?;
+        if let Some(key) = reservation {
+            db.remember("forwarded", &key.request, key.fingerprint.as_bytes())?;
         }
         drop(db);
         let expected = match &command {

@@ -26,6 +26,7 @@ mod inspect;
 mod interaction;
 mod maintenance;
 mod mcp;
+mod projects;
 mod protection;
 mod pulls;
 mod queue;

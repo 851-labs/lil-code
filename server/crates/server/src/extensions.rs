@@ -368,15 +368,7 @@ impl App {
                     return Err(Error::forbidden());
                 }
             }
-            let call = Call {
-                app: self,
-                db: &db,
-                grant,
-                changed: None,
-                effect: None,
-                welcome: None,
-                session: None,
-            };
+            let call = Call::new(self, &db, grant);
             Local::open(&call, project)
         };
         let before = snapshot()?;

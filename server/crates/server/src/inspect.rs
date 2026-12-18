@@ -30,7 +30,6 @@ pub(crate) fn inspect_agent(
     app: &Arc<App>,
     grant: &Grant,
     req: InspectAgent,
-    _: Option<blake3::Hash>,
 ) -> Result<AgentInspection> {
     if grant.client_id != "owner" {
         return Err(Error::forbidden());

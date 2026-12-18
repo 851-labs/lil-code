@@ -1,68 +1,36 @@
-//! At most one attempt to publish for a given client and request ID.
-use lil_code_protocol::PublishedPull;
-use rusqlite::{OptionalExtension, params};
+//! Publishing a pull request is not repeatable. Leave a null receipt when
+//! the client cannot distinguish a lost reply from a failed publication.
 
 use super::uncertain;
-use crate::{App, Error, Result, db::Db};
+use crate::{
+    App, Error, Result,
+    db::{Db, Lookup, ReceiptKey},
+};
+use lil_code_protocol::PublishedPull;
 
-pub(super) struct ReceiptKey<'a> {
-    pub(super) client: &'a str,
-    pub(super) request: &'a str,
-    pub(super) fingerprint: blake3::Hash,
+// A competing request may have claimed this ID during preflight. Recheck
+// under the profile lock and commit the reservation before contacting GitHub.
+pub(super) fn reserve(key: &ReceiptKey<'_>, db: &Db) -> Result<Option<PublishedPull>> {
+    let conflict = || Error::conflict("request_conflict", "Request ID already reserved");
+    if db.local::<[u8; 32]>("joining", &key.request)?.is_some()
+        || db.local::<[u8; 32]>("forwarded", &key.request)?.is_some()
+    {
+        return Err(conflict());
+    }
+    match key.lookup(db)? {
+        Lookup::Vacant => {
+            key.insert(db, &serde_json::Value::Null)?;
+            Ok(None)
+        }
+        Lookup::Conflict => Err(conflict()),
+        Lookup::Replay(None) => Err(uncertain()),
+        Lookup::Replay(Some(result)) => Ok(Some(result)),
+    }
 }
 
-impl ReceiptKey<'_> {
-    // A competing request may have claimed this ID during preflight. Check
-    // again under the profile lock, then commit a null receipt before dispatch.
-    // A crash or an ambiguous GitHub response leaves this marker in place.
-    pub(super) fn reserve(&self, db: &Db) -> Result<Option<PublishedPull>> {
-        let conflict = || Error::conflict("request_conflict", "Request ID already reserved");
-        if db.local::<[u8; 32]>("joining", self.request)?.is_some()
-            || db.local::<[u8; 32]>("forwarded", self.request)?.is_some()
-        {
-            return Err(conflict());
-        }
-        let old = db
-            .conn
-            .query_row(
-                "SELECT fingerprint,result FROM receipts WHERE client=? AND request=?",
-                params![self.client, self.request],
-                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?)),
-            )
-            .optional()?;
-        if let Some((fingerprint, result)) = old {
-            if fingerprint != self.fingerprint.as_bytes() {
-                return Err(conflict());
-            }
-            if result == "null" {
-                return Err(uncertain());
-            }
-            return Ok(Some(serde_json::from_str(&result)?));
-        }
-        db.conn.execute(
-            "INSERT INTO receipts VALUES(?,?,?,'null')",
-            params![self.client, self.request, self.fingerprint.as_bytes()],
-        )?;
-        Ok(None)
-    }
-
-    pub(super) fn complete(self, app: &App, result: &PublishedPull) -> Result<()> {
-        let json = serde_json::to_string(result).map_err(|_| uncertain())?;
-        let changed = app
-            .lock()
-            .map_err(|_| uncertain())?
-            .conn
-            .execute(
-                "UPDATE receipts SET result=? WHERE client=? AND request=? AND fingerprint=?
-                AND result='null'",
-                params![json, self.client, self.request, self.fingerprint.as_bytes()],
-            )
-            .map_err(|_| uncertain())?;
-        if changed != 1 {
-            return Err(uncertain());
-        }
-        Ok(())
-    }
+pub(super) fn complete(key: &ReceiptKey<'_>, app: &App, result: &PublishedPull) -> Result<()> {
+    let db = app.lock().map_err(|_| uncertain())?;
+    key.complete(&db, result).map_err(|_| uncertain())
 }
 
 #[cfg(test)]
@@ -75,25 +43,25 @@ mod tests {
         let db = Db::open(&dir.path().join("profile"), "temporary test profile").unwrap();
         let key = ReceiptKey {
             client: "owner",
-            request: "publish",
+            request: "publish".into(),
             fingerprint: blake3::hash(b"publish"),
         };
 
         for kind in ["joining", "forwarded"] {
             db.remember(kind, kind, key.fingerprint.as_bytes()).unwrap();
             let competing = ReceiptKey {
-                request: kind,
+                request: kind.into(),
                 ..key
             };
-            assert!(matches!(competing.reserve(&db), Err(e) if e.code == "request_conflict"));
+            assert!(matches!(reserve(&competing, &db), Err(e) if e.code == "request_conflict"));
         }
 
-        assert!(key.reserve(&db).unwrap().is_none());
-        assert!(matches!(key.reserve(&db), Err(e) if e.code == "publication_unknown"));
+        assert!(reserve(&key, &db).unwrap().is_none());
+        assert!(matches!(reserve(&key, &db), Err(e) if e.code == "publication_unknown"));
         let changed = ReceiptKey {
             fingerprint: blake3::hash(b"changed"),
             ..key
         };
-        assert!(matches!(changed.reserve(&db), Err(e) if e.code == "request_conflict"));
+        assert!(matches!(reserve(&changed, &db), Err(e) if e.code == "request_conflict"));
     }
 }

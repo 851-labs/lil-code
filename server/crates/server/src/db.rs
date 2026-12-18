@@ -4,8 +4,10 @@
 mod history;
 mod local;
 mod profile;
+mod receipts;
 mod records;
 
+pub(crate) use receipts::{Lookup, ReceiptKey};
 pub(crate) use records::{MAX_STAMP, signing_bytes};
 
 use iroh::SecretKey;

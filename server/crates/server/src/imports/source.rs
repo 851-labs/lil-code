@@ -68,12 +68,7 @@ pub(crate) fn select(db: &Db, method: &str, params: &Value) -> Result<Option<Sel
         "session.preview" => PreviewSession::deserialize(params).map_err(invalid)?,
         "session.import" => {
             let request = ImportSession::deserialize(params).map_err(invalid)?;
-            let replay: bool = db.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM receipts WHERE client='owner' AND request=?)",
-                [&request.request_id],
-                |row| row.get(0),
-            )?;
-            if replay {
+            if db.has_receipt("owner", &request.request_id)? {
                 return Ok(None);
             }
             confirmed_input(request)?

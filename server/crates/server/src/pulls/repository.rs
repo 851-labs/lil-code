@@ -91,15 +91,7 @@ impl Checkout {
         if app.shutdown.is_cancelled() {
             return Err(Error::conflict("stopping", "Server is stopping"));
         }
-        let call = Call {
-            app,
-            db,
-            grant,
-            changed: None,
-            effect: None,
-            welcome: None,
-            session: None,
-        };
+        let call = Call::new(app, db, grant);
         let root = checkout::resolve(&call, project, None, false)?;
         let folder = checkout::resolve(&call, project, thread, write)?;
         let identity = threads::identity(&folder)?;

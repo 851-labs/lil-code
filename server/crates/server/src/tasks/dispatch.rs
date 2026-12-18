@@ -69,15 +69,7 @@ impl StoredTask {
             project_id: Some(task.project_id.clone()),
             account_id: task.account_id.clone(),
         };
-        let mut call = Call {
-            app,
-            db,
-            grant: &grant,
-            welcome: None,
-            session: None,
-            changed: None,
-            effect: None,
-        };
+        let mut call = Call::new(app, db, &grant);
         let receipt = call.start_thread(thread_input(task))?;
         let effect = call.effect.ok_or_else(Error::internal)?;
         Ok(PreparedRun { receipt, effect })

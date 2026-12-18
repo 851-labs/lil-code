@@ -179,24 +179,6 @@ impl Call<'_> {
                 .collect(),
         })
     }
-    pub(crate) fn rename(&mut self, p: ProjectUpdate) -> Result<ProjectId> {
-        self.db.get::<Project>("project", &p.project_id)?;
-        if p.name.trim().is_empty() || p.name.len() > 200 {
-            return Err(Error::invalid("Invalid project name"));
-        }
-        self.db.put(
-            "project",
-            &p.project_id,
-            &Project {
-                project_id: p.project_id.clone(),
-                name: p.name,
-            },
-        )?;
-        self.changed = Some(Change::Project(p.project_id.clone()));
-        Ok(ProjectId {
-            project_id: p.project_id,
-        })
-    }
     pub(crate) fn thread(&self, id: &str) -> Result<Thread> {
         let t: Thread = self.db.get("thread", id)?;
         if !self.grant.permits(&t.project_id) {

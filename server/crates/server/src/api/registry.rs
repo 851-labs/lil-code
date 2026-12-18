@@ -5,6 +5,7 @@
 use super::{Call, decode};
 use crate::{
     App,
+    db::ReceiptKey,
     error::{Error, Result},
     remote::Command,
 };
@@ -14,16 +15,19 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::sync::{Arc, LazyLock};
 
-type Local = dyn Fn(&mut Call<'_>, Value) -> Result<Value> + Send + Sync;
-type External =
-    dyn Fn(&Arc<App>, &Grant, Value, Option<blake3::Hash>) -> Result<Value> + Send + Sync;
+pub(super) type Local = dyn Fn(&mut Call<'_>, Value) -> Result<Value> + Send + Sync;
+type External = dyn Fn(&Arc<App>, &Grant, Value) -> Result<Value> + Send + Sync;
+type ExternalWrite =
+    dyn Fn(&Arc<App>, &Grant, Value, &ReceiptKey<'_>) -> Result<Value> + Send + Sync;
 type Forward = dyn Fn(Value) -> Result<(String, Command)> + Send + Sync;
 
 pub(super) enum Handler {
     /// Runs under the database guard. Mutations share a transaction with the receipt.
     Local(Box<Local>),
-    /// Does slow I/O outside the guard and manages its own short transactions.
+    /// Does slow I/O outside the guard. The handler rechecks its authority.
     External(Box<External>),
+    /// Owns its own short transactions around a non-repeatable external write.
+    ExternalWrite(Box<ExternalWrite>),
     /// Sends a typed command to its paired execution owner.
     Remote(Box<Forward>),
 }
@@ -84,7 +88,7 @@ where
 
 fn external<I, O>(
     method: Method<I, O>,
-    handle: impl Fn(&Arc<App>, &Grant, I, Option<blake3::Hash>) -> Result<O> + Send + Sync + 'static,
+    handle: impl Fn(&Arc<App>, &Grant, I) -> Result<O> + Send + Sync + 'static,
 ) -> Route
 where
     I: DeserializeOwned + JsonSchema + 'static,
@@ -92,9 +96,26 @@ where
 {
     Route::bind(
         method,
-        Handler::External(Box::new(move |app, grant, params, hash| {
+        Handler::External(Box::new(move |app, grant, params| {
             let input = decode(params)?;
-            let result = handle(app, grant, input, hash)?;
+            let result = handle(app, grant, input)?;
+            Ok(serde_json::to_value(result)?)
+        })),
+    )
+}
+
+fn external_write<I, O>(
+    method: Method<I, O>,
+    handle: impl Fn(&Arc<App>, &Grant, I, &ReceiptKey<'_>) -> Result<O> + Send + Sync + 'static,
+) -> Route
+where
+    I: DeserializeOwned + JsonSchema + 'static,
+    O: Serialize + JsonSchema + 'static,
+{
+    Route::bind(
+        method,
+        Handler::ExternalWrite(Box::new(move |app, grant, params, key| {
+            let result = handle(app, grant, decode(params)?, key)?;
             Ok(serde_json::to_value(result)?)
         })),
     )
@@ -201,7 +222,7 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         local(WORKTREE_REMOVE, |call, input| call.remove_tree(input)),
         external(PULL_LIST, crate::pulls::list),
         external(PULL_READ, crate::pulls::read),
-        external(PULL_CREATE, crate::pulls::create),
+        external_write(PULL_CREATE, crate::pulls::create),
         local(TERMINAL_OPEN, |call, input| call.terminal_open(input)),
         local(TERMINAL_LIST, |call, input| call.terminal_list(input)),
         local(TERMINAL_READ, |call, input| call.terminal_read(input)),
@@ -209,17 +230,17 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         local(TERMINAL_RESIZE, |call, input| call.terminal_resize(input)),
         local(TERMINAL_CLOSE, |call, input| call.terminal_close(input)),
         local(CLIENT_CURRENT, |call, input| call.current(input)),
-        external(MCP_DISCOVER, |app, grant, input, _| {
+        external(MCP_DISCOVER, |app, grant, input| {
             app.mcp_discover(grant, input)
         }),
         local(MCP_REGISTER, |call, input| call.mcp_register(input)),
         local(MCP_LIST, |call, input| call.mcp_list(input)),
-        external(MCP_CALL, |app, grant, input, _| app.mcp_call(grant, input)),
+        external(MCP_CALL, |app, grant, input| app.mcp_call(grant, input)),
         local(MCP_REVOKE, |call, input| call.mcp_revoke(input)),
-        external(EXTENSION_LIST, |app, grant, input, _| {
+        external(EXTENSION_LIST, |app, grant, input| {
             app.extension_list(grant, input)
         }),
-        external(EXTENSION_INSPECT, |app, grant, input, _| {
+        external(EXTENSION_INSPECT, |app, grant, input| {
             app.extension_inspect(grant, input)
         }),
         local(EXTENSION_ENABLE, |call, input| call.extension_enable(input)),

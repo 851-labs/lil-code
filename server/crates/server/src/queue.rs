@@ -109,18 +109,6 @@ fn original_grant(db: &Db, author: &str, thread: &Thread) -> Result<Grant> {
     Ok(grant)
 }
 
-fn author_call<'a>(app: &'a Arc<App>, db: &'a Db, grant: &'a Grant) -> Call<'a> {
-    Call {
-        app,
-        db,
-        grant,
-        session: None,
-        welcome: None,
-        changed: None,
-        effect: None,
-    }
-}
-
 fn validate(db: &Db, thread: &Thread, prompt: &str) -> Result<()> {
     check_prompt(prompt)?;
     if let Some(id) = thread.account_id.as_deref() {
@@ -224,7 +212,7 @@ impl Call<'_> {
             // An owner may edit another client's prompt. Dispatch still
             // uses that client's grant and its own upload permissions.
             let grant = original_grant(self.db, &queue.items[index].author, &t)?;
-            author_call(self.app, self.db, &grant).inputs(&t, ids.clone(), String::new())?;
+            Call::new(self.app, self.db, &grant).inputs(&t, ids.clone(), String::new())?;
             queue.items[index].attachment_ids = ids;
         }
         if let Some(prompt) = p.prompt {
@@ -325,7 +313,7 @@ fn dispatch(app: &Arc<App>, db: &Db, t: Thread, mut queue: Queue) -> Result<(Rec
     let entry = queue.items.remove(0);
     queue.paused = None;
     queue.save(db, &t.thread_id)?;
-    let mut call = author_call(app, db, &grant);
+    let mut call = Call::new(app, db, &grant);
     let receipt = call.follow_up(t, entry.prompt, entry.attachment_ids, entry.id)?;
     Ok((receipt, call.effect.ok_or_else(Error::internal)?))
 }
