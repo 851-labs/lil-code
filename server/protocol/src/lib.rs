@@ -112,6 +112,8 @@ mod inspect;
 pub use inspect::*;
 mod accounts;
 pub use accounts::*;
+mod history;
+pub use history::*;
 mod threads;
 pub use threads::*;
 mod devices;

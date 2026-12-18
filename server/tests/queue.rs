@@ -263,6 +263,7 @@ async fn cancellation_and_process_loss_preserve_pending_work_without_replay() {
         .await;
     s.fails("turn.steer", message(&t, "late"), "stale_turn")
         .await;
+    s.fails("thread.rewind", t.clone(), "queue_paused").await;
     s.fails("queue.resume", resume(&t, &tail), "stale_queue")
         .await;
     s.fails(

@@ -1,4 +1,4 @@
-use super::{Deserialize, FileChange, JsonSchema, Serialize, Value};
+use super::{Deserialize, FileChange, HistoryOrigin, JsonSchema, Serialize, Value};
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema, Default)]
 #[serde(deny_unknown_fields, tag = "kind", rename_all = "camelCase")]
@@ -136,6 +136,9 @@ model!(Thread {
     pinned: bool,
     #[serde(default)]
     archived: bool,
+    /// Present only on a non-destructive fork, rewind or retry.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    origin: Option<HistoryOrigin>,
     /// Local checkout path. Null on a replica.
     path: Option<String>
 });

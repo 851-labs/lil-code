@@ -79,7 +79,7 @@ fn stale_turn() -> Error {
     )
 }
 
-fn scope(db: &Db, grant: &Grant, thread: &Thread) -> Result<()> {
+pub(crate) fn scope(db: &Db, grant: &Grant, thread: &Thread) -> Result<()> {
     if grant.client_id != "owner"
         && db
             .local::<bool>("nativeSession", &thread.thread_id)?

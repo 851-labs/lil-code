@@ -3,6 +3,7 @@
 mod api;
 mod db;
 mod error;
+mod history;
 mod http;
 mod inspect;
 mod threads;

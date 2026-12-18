@@ -136,7 +136,16 @@ pub(super) async fn run(task: Task, mut output: Transcript, base: &Path) -> Resu
         db.page(&thread, Some(current.number), 32)
             .map_err(|_| Interrupted)?
     };
-    let prompt = with_history(&task.prompt, &turns, &items, more.is_some())?;
+    let inherited = output
+        .sink
+        .thread
+        .origin
+        .as_ref()
+        .map_or(0, |origin| origin.inherited_turns);
+    let start = turns.partition_point(|t| t.number <= inherited);
+    let turns = &turns[start..];
+    let truncated = more.is_some() && turns.first().is_some_and(|t| t.number > inherited + 1);
+    let prompt = with_history(&task.prompt, turns, &items, truncated)?;
     output.emit(Event::Session(REPLAY.into()))?;
     let scratch = Scratch::new(base).context("sandbox_unavailable")?;
     let model = task.model.as_deref();

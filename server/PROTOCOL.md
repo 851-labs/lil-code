@@ -120,6 +120,22 @@ Positions start at one. `queue.remove` takes `threadId`, `queueId` and a fresh `
 
 Only fake and Codex turns support steering. The receipt confirms submission. Match its `steerId` to `queue.list.steering` and look for `applied` before assuming the model received the text. `interrupted` means delivery is uncertain. A server restart never resends it. Local login queues require the owner token.
 
+## Retry, fork or rewind
+
+On the execution owner choose an idle thread and a turn. All three operations return a new thread ID, turn ID and `origin`. Include `expectedHeadTurnId` to reject stale selections. Each example here is independent.
+
+```sh
+lil-code api call turn.retry '{"requestId":"retry","threadId":"t1","turnId":"u2","expectedHeadTurnId":"u3"}'
+lil-code api call thread.fork '{"requestId":"fork","threadId":"t1","turnId":"u2"}'
+lil-code api call thread.rewind '{"requestId":"rewind","threadId":"t1","turnId":"u2","expectedHeadTurnId":"u3"}'
+```
+
+- Retry copies earlier turns and runs the selected turn's original prompt once.
+- Fork copies history through the selection and waits for `turn.start`.
+- Rewind also archives the original. Use `thread.list` with `includeArchived:true` to recover it. Clear a paused queue before rewinding.
+
+The copied turns are visible history. `origin.providerContext` is `fresh`. The first run sends only the new or retried prompt. The branch starts its own provider session and retains its local sign-in method. The checkout stays shared, and `origin.filesRestored` is false. Approvals and pending prompts stay with the original.
+
 ## Client grants
 
 An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.

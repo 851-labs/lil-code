@@ -229,6 +229,7 @@ impl Call<'_> {
             updated_at: now(),
             pinned: false,
             archived: false,
+            origin: None,
             path: None,
         };
         self.begin(thread, p.prompt, 1)
@@ -254,7 +255,7 @@ impl Call<'_> {
         thread.turn_id = turn_id;
         self.begin(thread, prompt, last.number + 1)
     }
-    fn begin(&mut self, mut t: Thread, prompt: String, number: u64) -> Result<Receipt> {
+    pub(crate) fn begin(&mut self, mut t: Thread, prompt: String, number: u64) -> Result<Receipt> {
         let binding = self
             .db
             .local::<Binding>("binding", &t.project_id)?
@@ -271,15 +272,24 @@ impl Call<'_> {
         {
             return Err(absent());
         }
-        let creating = number == 1;
+        // The branch inherits only the original checkout authority. Its first
+        // execution always starts a fresh native provider session, even for
+        // retry of turn one. Later turns must resume that branch's own session.
+        let creating = number == 1 && t.origin.is_none();
+        let first_branch_run = t
+            .origin
+            .as_ref()
+            .is_some_and(|o| o.inherited_turns == number - 1);
         if creating {
             self.db.remember("source", &t.thread_id, &source)?;
         } else if self.db.local::<(u64, u64)>("source", &t.thread_id)? != Some(source)
-            || matches!(t.location, Location::NewWorktree { .. }) && t.base_commit.is_none()
+            || (!first_branch_run
+                && matches!(t.location, Location::NewWorktree { .. })
+                && t.base_commit.is_none())
         {
             return Err(absent());
         }
-        let setup = creating && matches!(t.location, Location::NewWorktree { .. });
+        let setup = matches!(t.location, Location::NewWorktree { .. }) && t.base_commit.is_none();
         let folder = if setup {
             self.db.profile.join("worktrees").join(&t.thread_id)
         } else if creating {
@@ -430,8 +440,13 @@ impl Call<'_> {
             }
             key
         };
-        let session = self.db.local::<String>("session", &t.thread_id)?;
-        if !creating && t.agent != "fake" && session.is_none() {
+        let fresh = creating || first_branch_run;
+        let session = if fresh {
+            None
+        } else {
+            self.db.local::<String>("session", &t.thread_id)?
+        };
+        if !fresh && t.agent != "fake" && session.is_none() {
             return Err(Error::conflict(
                 "resume_unavailable",
                 "Provider did not return a resumable session",

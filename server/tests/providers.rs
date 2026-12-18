@@ -673,6 +673,13 @@ async fn local_login_is_owner_only_and_cannot_fall_back_to_a_key() {
     // This is a fresh HOME with no provider cache. No process should start.
     let result = server.until(&receipt, "failed").await;
     assert_eq!(result["turns"][0]["error"], "reauth_required");
+    let retry = server.ok("turn.retry",json!({"requestId":"new-attempt","threadId":receipt["threadId"],"turnId":receipt["turnId"]})).await;
+    assert_ne!(retry["threadId"], receipt["threadId"]);
+    assert_eq!(retry["origin"]["providerContext"], "fresh");
+    assert_eq!(
+        server.until(&retry, "failed").await["turns"][0]["error"],
+        "reauth_required"
+    );
     server
         .ok("account.bind", json!({"accountId":id,"connected":false}))
         .await;
