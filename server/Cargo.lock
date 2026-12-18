@@ -1773,22 +1773,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "lil-code-sandbox"
+name = "lil-code-runtime"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "rustix",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "lil-code-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-stream",
- "axum",
  "base64 0.22.1",
  "blake3",
  "futures-util",
@@ -1815,6 +1803,33 @@ dependencies = [
  "uuid",
  "zeroize",
  "zune-jpeg",
+]
+
+[[package]]
+name = "lil-code-sandbox"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "lil-code-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "axum",
+ "lil-code-protocol",
+ "lil-code-runtime",
+ "reqwest 0.12.28",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

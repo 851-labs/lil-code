@@ -9,8 +9,9 @@ The workspace builds one executable, `lil-code`. The CLI, Mac app and third-part
 | [cli](crates/cli/) | Commands, foreground server, terminal attachment and the [Linux service](crates/cli/src/service/) |
 | [client](crates/client/) | Typed requests and server-sent events over loopback HTTP |
 | [protocol](crates/protocol/) | Wire types, method signatures, permissions and discovery |
+| [runtime](crates/runtime/) | Authenticated commands, permissions, turn ownership, scheduling and change notifications |
 | [sandbox](crates/sandbox/) | Process and filesystem isolation on macOS and Linux |
-| [server](crates/server/) | HTTP handlers, projects, threads, agent execution and durable state |
+| [server](crates/server/) | Profile startup, HTTP requests, error responses and server-sent events |
 | [transport](crates/transport/) | Authenticated connections between paired devices |
 
 ## Development
@@ -28,11 +29,13 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
 
 To install the executable locally, run `cargo install --locked --path crates/cli` from `server/`.
 
-To change an API method, start with its [protocol definition](crates/protocol/src/methods.rs) and [server registration](crates/server/src/api/registry.rs). The [dispatcher](crates/server/src/api.rs) checks permissions and retries, commits changes, then [starts work](crates/server/src/api/effect.rs). Check the docs against the built binary with `target/debug/lil-code api export | node ../site/scripts/import-api.mjs --check`.
+To change an API method, start with its [protocol definition](crates/protocol/src/methods.rs) and [runtime registration](crates/runtime/src/api/registry.rs). The [dispatcher](crates/runtime/src/api.rs) checks permissions and retries, commits changes, then [starts work](crates/runtime/src/api/effect.rs). Check the docs against the built binary with `target/debug/lil-code api export | node ../site/scripts/import-api.mjs --check`.
 
 ## Tests
 
-Each crate owns its tests. The [CLI integration tests](crates/cli/tests/) run the executable with temporary profiles and scripted providers. Install Python 3.9+ and Node.js. Provider tests use `sandbox-exec` on macOS or Bubblewrap with unprivileged user namespaces on Linux. The [MCP bridge test](crates/cli/tests/mcp.rs) exercises the [public download](https://code.lil.tech/examples/mcp_stdio.py) from a full repository checkout.
+Each crate owns its tests. Keep checks of private details in a `#[cfg(test)]` module under `src/`. Exercise public behavior in named integration tests under `tests/`, such as [peer connections](crates/transport/tests/peers.rs) and [turns without HTTP](crates/runtime/tests/turns.rs).
+
+The [CLI integration tests](crates/cli/tests/) run the executable with temporary profiles and scripted providers. Install Python 3.9+ and Node.js. Provider tests use `sandbox-exec` on macOS or Bubblewrap with unprivileged user namespaces on Linux. The [MCP bridge test](crates/cli/tests/mcp.rs) exercises the [public download](https://code.lil.tech/examples/mcp_stdio.py) from a full repository checkout.
 
 [System tests](crates/cli/tests/system/) cover terminal attachment, pairing, remote execution and live providers. Run two-host checks from `server/` with the same source revision on both hosts. Set `--peer-dir` to the peer’s absolute `server/` path. Live inference requires `--allow-inference` and can incur charges.
 

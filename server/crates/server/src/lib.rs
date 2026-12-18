@@ -1,50 +1,29 @@
-//! The per-user Lil Code server. Embedders call [`open`] once per profile.
-//!
-//! All API clients use the same authenticated HTTP router. Server state,
-//! execution, device membership and durable receipts share a profile lifetime.
+//! The loopback HTTP interface to Lil Code. Serve the returned router
+//! on a local listener and keep the owner token private.
 
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
 #![cfg_attr(
     not(test),
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
-mod accounts;
-mod api;
-mod app;
-mod db;
-mod devices;
-mod error;
-mod extensions;
-mod mcp;
-mod projects;
-mod tasks;
-mod terminal;
-mod threads;
-mod worker;
+mod http;
 
-pub use api::{ApiReference, api_reference};
-pub use app::{Control, open};
-pub use worker::Providers;
+pub use lil_code_runtime::{ApiReference, Control, Providers, api_reference};
+use std::{net::SocketAddr, path::Path};
 
-use app::{App, Change};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use error::{Error, Result};
-use lil_code_sandbox as sandbox;
-use lil_code_transport as transport;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-fn token() -> String {
-    B64.encode(rand::random::<[u8; 32]>())
-}
-
-fn uid() -> String {
-    uuid::Uuid::new_v4().to_string()
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
+/// Unlock a profile and return its HTTP router, owner token and shutdown handle.
+/// Only authenticated peer traffic uses the optional device address. Offline
+/// mode requires an initialized device and leaves provider policy unchanged.
+pub async fn open(
+    profile: &Path,
+    passphrase: &str,
+    providers: Providers,
+    peer_bind: Option<SocketAddr>,
+    offline: bool,
+) -> anyhow::Result<(axum::Router, String, Control)> {
+    let (runtime, token, control) =
+        lil_code_runtime::open(profile, passphrase, providers, peer_bind, offline).await?;
+    Ok((http::router(runtime), token, control))
 }
