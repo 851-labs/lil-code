@@ -33,6 +33,7 @@ pub enum Scope {
     FileWrite,
     Git,
     Mcp,
+    Extension,
     /// Host user shell access. Requires an explicit trusted project.
     Terminal,
 }
@@ -47,6 +48,7 @@ impl Scope {
             Self::FileWrite => "fileWrite",
             Self::Git => "git",
             Self::Mcp => "mcp",
+            Self::Extension => "extension",
             Self::Terminal => "terminal",
         }
     }
@@ -154,6 +156,8 @@ mod vcs;
 pub use vcs::*;
 mod pulls;
 pub use pulls::*;
+mod extensions;
+pub use extensions::*;
 mod mcp;
 pub use mcp::*;
 mod terminal;

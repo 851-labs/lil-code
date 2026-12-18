@@ -277,6 +277,12 @@ The owner can run `mcp.discover` on a reviewed program, select tools with `mcp.r
 
 An authorized agent uses `mcp.list` and `mcp.call` through HTTP or the [stdio bridge](MCP.md#connect-an-outside-agent-over-stdio). A project token with `mcp` can call every approved tool in that project. The bridge exposes a selected subset. [Setup and protocol limits](MCP.md) cover local registration, version checks and revocation. Native provider sessions receive no automatic tool injection.
 
+## Review local skills and plugins
+
+Use `extension.list` on a trusted project, then `extension.inspect` with the relative manifest `path`. The owner calls `extension.enable` with the reviewed `digest`, `projectId`, `path` and `requestId`. Clients with `extension` can read the approved skill instructions or plugin metadata. An edit invalidates the approved version. Call `extension.revoke` with the same project and path and a new request ID to remove access.
+
+Approvals stay on this device. Treat skill instructions and declared components as untrusted content. Enabling a package grants no additional tools, installs no code and runs no hooks. See [supported directories and manifest fields](EXTENSIONS.md).
+
 ## Client grants
 
 Call `client.current` with `{}` to see the current client ID, scopes and project and account restrictions. The response contains no token. An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.
@@ -292,6 +298,7 @@ Call `client.current` with `{}` to see the current client ID, scopes and project
 | `git` | Read branch and index state, stage, unstage, create or switch local branches, commit, restore files and remove managed worktrees in one trusted project. |
 | `terminal` | Full host-user shell access. Requires a trusted project and `allowHostShell:true`. |
 | `mcp` | List and invoke approved read-only tools in one trusted project. |
+| `extension` | Inspect approved local skills and plugin metadata in one trusted project. |
 | Owner | Manage clients, project registration, trust, accounts, preferences and membership. This authority cannot be delegated by `client.issue`. |
 
 A token never creates a replica. Sandboxed workers receive a task, checkout and selected provider access. They get no Lil Code bearer token or device keys.

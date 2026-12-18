@@ -179,6 +179,10 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("mcp.list","mcp",false,"List locally approved tools in a trusted project",mcp_list,McpList=>McpServers,{"projectId":"p1"}),
         method!("mcp.call","mcp",false,"Run an approved read-only MCP tool in a fresh sandbox",(App::mcp_call),McpCall=>McpResult,{"projectId":"p1","serverId":"s1","tool":"headings","arguments":{}}),
         method!("mcp.revoke","admin",true,"Remove a local MCP registration or one approved tool",mcp_revoke,McpRevoke=>Ack,{"requestId":"m2","projectId":"p1","serverId":"s1"}),
+        method!("extension.list","extension",false,"List skills and plugin metadata in a trusted project",(App::extension_list),ExtensionList=>Extensions,{"projectId":"p1"}),
+        method!("extension.inspect","extension",false,"Read a skill or inspect plugin requirements without executing code",(App::extension_inspect),ExtensionInspect=>ExtensionContent,{"projectId":"p1","path":".agents/skills/review/SKILL.md"}),
+        method!("extension.enable","admin",true,"Expose a reviewed local extension version to this project's clients",extension_enable,ExtensionEnable=>Ack,{"requestId":"e1","projectId":"p1","path":".agents/skills/review/SKILL.md","digest":"reviewed-digest"}),
+        method!("extension.revoke","admin",true,"Withdraw project access to one local extension",extension_revoke,ExtensionRevoke=>Ack,{"requestId":"e2","projectId":"p1","path":".agents/skills/review/SKILL.md"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
 });
@@ -426,7 +430,12 @@ impl Call<'_> {
         if p.scopes.iter().any(|scope| {
             matches!(
                 scope,
-                Scope::FileRead | Scope::FileWrite | Scope::Git | Scope::Terminal | Scope::Mcp
+                Scope::FileRead
+                    | Scope::FileWrite
+                    | Scope::Git
+                    | Scope::Terminal
+                    | Scope::Mcp
+                    | Scope::Extension
             )
         }) {
             let project = p

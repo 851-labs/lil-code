@@ -6,6 +6,7 @@ mod checkout;
 mod db;
 mod delegation;
 mod error;
+mod extensions;
 mod files;
 mod history;
 mod http;
