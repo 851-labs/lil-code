@@ -94,8 +94,7 @@ async fn a_failed_receipt_neither_publishes_nor_consumes_the_request_id() {
     // Simulate failure after creating the project and before COMMIT.
     app.lock()
         .unwrap()
-        .conn
-        .execute_batch(
+        .execute_test_sql(
             "CREATE TEMP TRIGGER fail_receipt BEFORE INSERT ON receipts
          BEGIN SELECT RAISE(ABORT, 'simulated receipt failure'); END;",
         )
@@ -106,7 +105,7 @@ async fn a_failed_receipt_neither_publishes_nor_consumes_the_request_id() {
         let db = app.lock().unwrap();
         assert!(db.list::<Value>("project").unwrap().is_empty());
         assert!(!db.has_receipt("owner", "same").unwrap());
-        db.conn.execute_batch("DROP TRIGGER fail_receipt").unwrap();
+        db.execute_test_sql("DROP TRIGGER fail_receipt").unwrap();
     }
     let result = register().unwrap();
     assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if result["projectId"] == id));

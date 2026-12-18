@@ -31,6 +31,31 @@ impl Db {
         Ok(())
     }
 
+    /// The private table's primary key must reject reused slots, events and
+    /// run numbers. Use remember only when overwriting is intentional.
+    pub(crate) fn insert_once(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
+        let body = Zeroizing::new(serde_json::to_string(value)?);
+        self.conn.execute(
+            "INSERT INTO private VALUES(?,?,?)",
+            params![kind, id, body.as_str()],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn reset_sync_cursors(&self) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM private WHERE kind IN ('cursor','syncTime')",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn clear_invites(&self) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM private WHERE kind='invite'", [])?;
+        Ok(())
+    }
+
     pub(crate) fn forget(&self, kind: &str, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM private WHERE kind=? AND id=?", [kind, id])?;

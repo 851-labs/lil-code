@@ -1,5 +1,5 @@
 use super::*;
-use crate::{devices::replica, uid};
+use crate::{db::replica, uid};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::json;
 use std::collections::BTreeSet;

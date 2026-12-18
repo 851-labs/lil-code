@@ -77,7 +77,7 @@ impl App {
         if self.shutdown.is_cancelled() || enabled(&db)?.as_deref() != Some(generation) {
             return Ok(false);
         }
-        if let Some(id) = storage::next_due_id(&db, at.min(MAX_TIME) as i64)? {
+        if let Some(id) = db.next_due_task(at.min(MAX_TIME) as i64)? {
             dispatch(self, &db, &id, at)?;
         }
         Ok(true)

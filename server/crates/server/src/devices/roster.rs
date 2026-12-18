@@ -6,8 +6,7 @@ use super::stale;
 use crate::{
     Change,
     api::Call,
-    db::Db,
-    devices::replica,
+    db::{Db, replica},
     error::{Error, Result},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
@@ -125,10 +124,7 @@ impl Signed {
         for id in &roster.removed {
             replica::prune(db, id)?;
         }
-        db.conn.execute(
-            "DELETE FROM private WHERE kind IN ('cursor','syncTime')",
-            [],
-        )?;
+        db.reset_sync_cursors()?;
         db.remember("group", "current", self)
     }
 
@@ -196,8 +192,7 @@ pub(crate) fn init(db: &Db, addr: SocketAddr) -> Result<()> {
             let mut roster = existing.roster;
             roster.members.insert(id, addr);
             roster.sign(db)?.install(db)?;
-            db.conn
-                .execute("DELETE FROM private WHERE kind='invite'", [])?;
+            db.clear_invites()?;
         }
     } else {
         Roster {
@@ -250,9 +245,7 @@ impl Call<'_> {
         roster.removed.insert(p.device_id);
         roster.generation += 1;
         roster.sign(self.db)?.install(self.db)?;
-        self.db
-            .conn
-            .execute("DELETE FROM private WHERE kind='invite'", [])?;
+        self.db.clear_invites()?;
         self.changed = Some(Change::Refresh);
         Ok(Ack { ok: true })
     }

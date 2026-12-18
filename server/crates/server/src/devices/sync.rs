@@ -9,8 +9,10 @@ use super::{
 };
 use crate::{
     App,
-    db::Db,
-    devices::replica::{self, Batch},
+    db::{
+        Db,
+        replica::{self, Batch},
+    },
     error::{Error, Result},
     now,
 };

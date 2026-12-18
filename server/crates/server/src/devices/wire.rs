@@ -10,7 +10,8 @@ use super::{
 use crate::{
     App,
     api::MAX_BODY,
-    devices::{remote, replica::Batch},
+    db::replica::Batch,
+    devices::remote,
     error::{Error, Result},
 };
 use serde::{Deserialize, Serialize};

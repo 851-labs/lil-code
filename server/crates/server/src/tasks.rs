@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) use storage::enabled;
 
 #[derive(Serialize, Deserialize)]
-struct StoredTask {
+pub(crate) struct StoredTask {
     info: TaskInfo,
     // Original directory identity. Project rebinding must never redirect a job.
     source: (u64, u64),
@@ -81,7 +81,7 @@ impl Call<'_> {
     }
 
     pub(crate) fn delete_task(&mut self, input: DeleteTask) -> Result<Ack> {
-        storage::delete(self.db, &input.task_id)?;
+        self.db.delete_task(&input.task_id)?;
         self.changed = Some(Change::Refresh);
         Ok(Ack { ok: true })
     }

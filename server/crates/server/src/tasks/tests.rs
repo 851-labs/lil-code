@@ -79,8 +79,7 @@ async fn replayed_ticks_rollback_and_coalesce_with_a_finite_attempt_cap() {
     // due marker and run count must roll back. No effect may be published.
     app.lock()
         .unwrap()
-        .conn
-        .execute_batch(
+        .execute_test_sql(
             "CREATE TEMP TRIGGER no_history BEFORE INSERT ON private
          WHEN new.kind LIKE 'taskRun:%' BEGIN SELECT RAISE(ABORT,'fixture'); END",
         )
@@ -92,8 +91,7 @@ async fn replayed_ticks_rollback_and_coalesce_with_a_finite_attempt_cap() {
     assert_eq!(call("thread.list", json!({}))["threads"], json!([]));
     app.lock()
         .unwrap()
-        .conn
-        .execute_batch("DROP TRIGGER no_history")
+        .execute_test_sql("DROP TRIGGER no_history")
         .unwrap();
     app.tick(&active, late).unwrap();
     app.tick(&active, late).unwrap();

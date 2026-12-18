@@ -34,7 +34,7 @@ The tests use temporary profiles, disposable repositories and scripted providers
 3. The dispatcher commits the turn and [receipt](crates/server/src/db/receipts.rs) together. Only then does it [launch the worker](crates/server/src/api/effect.rs) and notify clients.
 4. The [worker](crates/server/src/worker.rs) runs the selected adapter. Its [progress writes](crates/server/src/worker/sink.rs) check that the turn is still current. A reconnecting client reads a fresh [snapshot](crates/server/src/threads/views.rs).
 
-Find file and Git operations in [projects](crates/server/src/projects/), conversation state in [threads](crates/server/src/threads/) and pairing, replication and remote commands in [devices](crates/server/src/devices/). The [store](crates/server/src/db/) keeps device-local data separate from signed records.
+Find file and Git operations in [projects](crates/server/src/projects/), conversation state in [threads](crates/server/src/threads/) and pairing, replication and remote commands in [devices](crates/server/src/devices/). The [store](crates/server/src/db.rs) owns the database connection. [Local rows](crates/server/src/db/local.rs) stay on one device. [Replication](crates/server/src/db/replica.rs) verifies and merges signed records from peers.
 
 ## Change the API
 

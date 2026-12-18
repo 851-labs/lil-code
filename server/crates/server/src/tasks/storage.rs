@@ -9,8 +9,6 @@ use crate::{
 use lil_code_protocol::{
     Receipt, Status, TaskReceipt, TaskRun, TaskRuns, TaskRunsQuery, Tasks, TriggerTask, Turn,
 };
-use rusqlite::{OptionalExtension, params};
-use serde::Serialize;
 
 const MAX_TASKS: i64 = 64;
 
@@ -33,46 +31,22 @@ pub(super) fn configure(db: &Db, enable: bool) -> Result<Option<String>> {
 }
 
 pub(super) fn check_capacity(db: &Db) -> Result<()> {
-    let count: i64 = db.conn.query_row(
-        "SELECT count(*) FROM private WHERE kind='task'",
-        [],
-        |row| row.get(0),
-    )?;
-    if count >= MAX_TASKS {
+    if db.task_count()? >= MAX_TASKS {
         return Err(Error::invalid("At most 64 tasks per profile"));
     }
     Ok(())
 }
 
 pub(super) fn list(db: &Db) -> Result<Tasks> {
-    let mut query = db
-        .conn
-        .prepare("SELECT body FROM private WHERE kind='task' ORDER BY id")?;
-    let tasks = query
-        .query_map([], |row| row.get::<_, String>(0))?
-        .map(|body| Ok(serde_json::from_str::<StoredTask>(&body?)?.info))
-        .collect::<Result<Vec<_>>>()?;
+    let tasks = db
+        .stored_tasks()?
+        .into_iter()
+        .map(|task| task.info)
+        .collect();
     Ok(Tasks {
         enabled: enabled(db)?.is_some(),
         tasks,
     })
-}
-
-pub(super) fn delete(db: &Db, id: &str) -> Result<()> {
-    let removed = db.conn.execute(
-        "DELETE FROM private WHERE kind IN ('task','taskDue') AND id=?",
-        [id],
-    )?;
-    if removed == 0 {
-        return Err(Error::missing());
-    }
-    Ok(())
-}
-
-pub(super) fn next_due_id(db: &Db, at: i64) -> Result<Option<String>> {
-    let sql = "SELECT id FROM private WHERE kind='taskDue' AND CAST(body AS INTEGER)<=?
-               ORDER BY CAST(body AS INTEGER), id LIMIT 1";
-    Ok(db.conn.query_row(sql, [at], |row| row.get(0)).optional()?)
 }
 
 impl StoredTask {
@@ -122,23 +96,13 @@ impl StoredTask {
             },
             error: outcome.err().map(|err| err.code.into()),
         };
-        insert(db, &run_key(&row.task_id), &run_id(row.run_number), &row)?;
+        db.insert_once(&run_key(&row.task_id), &run_id(row.run_number), &row)?;
         self.save(db)
     }
 }
 
-// The (kind, id) primary key prevents reusing a slot, event or run number.
-// INSERT OR REPLACE would defeat that protection.
-fn insert(db: &Db, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
-    db.conn.execute(
-        "INSERT INTO private VALUES(?,?,?)",
-        params![kind, id, serde_json::to_string(value)?],
-    )?;
-    Ok(())
-}
-
 pub(super) fn reserve_slot(db: &Db, id: &str, due: u64, number: u64) -> Result<()> {
-    insert(db, &format!("taskSlot:{id}"), &due.to_string(), &number)
+    db.insert_once(&format!("taskSlot:{id}"), &due.to_string(), &number)
 }
 
 pub(super) fn event_receipt(db: &Db, event: &TriggerTask) -> Result<Option<TaskReceipt>> {
@@ -146,7 +110,7 @@ pub(super) fn event_receipt(db: &Db, event: &TriggerTask) -> Result<Option<TaskR
 }
 
 pub(super) fn save_event(db: &Db, id: &str, receipt: &TaskReceipt) -> Result<()> {
-    insert(db, &format!("taskEvent:{}", receipt.task_id), id, receipt)
+    db.insert_once(&format!("taskEvent:{}", receipt.task_id), id, receipt)
 }
 
 fn run_key(task: &str) -> String {
@@ -169,23 +133,11 @@ pub(super) fn runs(db: &Db, query: TaskRunsQuery) -> Result<TaskRuns> {
         return Err(Error::invalid("Read 1 to 100 runs per page"));
     }
     let before = run_id(query.before.unwrap_or(u64::MAX));
-    let mut stmt = db
-        .conn
-        .prepare("SELECT body FROM private WHERE kind=? AND id<? ORDER BY id DESC LIMIT ?")?;
-    let mut rows = stmt.query(params![run_key(&query.task_id), before, limit as i64 + 1])?;
-    let mut runs = Vec::<TaskRun>::new();
-    while let Some(row) = rows.next()? {
-        if runs.len() == limit {
-            return Ok(TaskRuns {
-                before: runs.last().map(|r| r.run_number),
-                runs,
-            });
-        }
-        let mut run = serde_json::from_str(&row.get::<_, String>(0)?)?;
-        refresh_status(db, &mut run)?;
-        runs.push(run);
+    let mut page = db.task_run_page(&run_key(&query.task_id), &before, limit)?;
+    for run in &mut page.runs {
+        refresh_status(db, run)?;
     }
-    Ok(TaskRuns { runs, before: None })
+    Ok(page)
 }
 
 // Cancellation and startup recovery update the original turn. A later turn
