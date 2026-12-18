@@ -72,12 +72,11 @@ struct ShortcutTests {
         let window = makeWindow(content: root, size: .init(width: 1150, height: 820))
         defer { window.close() }
         let editor = root.composer.editor
-        let buttons = root.historyButtons
         let first = model.project
         let second = model.projects[1]
         let thread = model.threads[2].id
         window.makeFirstResponder(editor)
-        #expect(!buttons.isEnabled(forSegment: 0) && !buttons.isEnabled(forSegment: 1))
+        #expect(!root.history.canGoBack && !root.history.canGoForward)
         editor.insertText("first draft", replacementRange: .init(location: 0, length: 0))
         editor.setSelectedRange(.init(location: 0, length: 5))
         let undo = try #require(editor.undoManager)
@@ -86,21 +85,21 @@ struct ShortcutTests {
         model.perform(.select(thread))
         model.perform(.select(thread))
         model.perform(.access(.readOnly))
-        #expect(buttons.isEnabled(forSegment: 0) && !buttons.isEnabled(forSegment: 1))
-        buttons.navigate(-1)
+        #expect(root.history.canGoBack && !root.history.canGoForward)
+        root.navigate(-1)
         #expect(model.selected == nil && model.project == second && editor.string == "second draft")
         root.refresh()
         #expect(root.history.canGoBack && root.history.canGoForward)
-        buttons.navigate(-1)
+        root.navigate(-1)
         #expect(model.project == first && editor.string == "first draft")
         #expect(editor.selectedRange() == .init(location: 0, length: 5) && editor.undoManager === undo)
-        #expect(!buttons.isEnabled(forSegment: 0) && buttons.isEnabled(forSegment: 1))
+        #expect(!root.history.canGoBack && root.history.canGoForward)
         let action = try #require(root.paletteActions().first { $0.hint == "⌘]" })
         action.run()
         #expect(model.project == second && editor.string == "second draft")
         model.perform(.select(model.threads[0].id))
-        #expect(!root.history.canGoForward && !buttons.isEnabled(forSegment: 1))
-        buttons.navigate(1)
+        #expect(!root.history.canGoForward)
+        root.navigate(1)
         #expect(model.selected == model.threads[0].id)
         #expect(window.firstResponder === editor)
     }

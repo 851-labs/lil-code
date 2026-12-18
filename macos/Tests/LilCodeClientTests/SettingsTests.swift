@@ -53,6 +53,7 @@ struct SettingsTests {
         let thread = app.model.threads[0]
         #expect(app.root.sidebar.timestamp(for: thread) == "8m")
         for control in [general.animationSwitch, general.timestamps] {
+            #expect(control.controlSize == .small)
             #expect(control.state == .on)
             #expect(!control.visibleRect.isEmpty)
             control.state = .off

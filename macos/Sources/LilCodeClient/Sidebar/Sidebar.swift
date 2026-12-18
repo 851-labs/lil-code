@@ -28,7 +28,6 @@ final class Sidebar: MaterialPane {
         list.onSelect = { [weak self] item, source in
             guard let self else { return }
             switch item {
-            case .newThread: model.perform(.new(model.project))
             case .thread(let id):
                 model.perform(.select(id))
                 if case .waiting = model.current?.phase { revealRequest() }
@@ -78,7 +77,7 @@ final class Sidebar: MaterialPane {
         guard switched || next != rows || id != nil else { return }
         selection = model.selected
         selectedGroup = group
-        let selected = selection.map(SidebarRow.Item.thread) ?? .newThread
+        let selected = selection.map(SidebarRow.Item.thread)
         let reveal = id.map(SidebarRow.Item.thread) ?? (switched ? selected : nil)
         rows = next
         visibleThreads = rows.compactMap { row in

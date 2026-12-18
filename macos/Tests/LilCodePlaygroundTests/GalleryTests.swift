@@ -495,7 +495,7 @@ extension NSView {
 }
 
 extension GalleryTests {
-    @Test func embeddedHistoryUsesGlassAndKeepsBothSegmentTargets() throws {
+    @Test func embeddedToolbarGroupsKeepGlassAndIndependentSegmentTargets() throws {
         let (window, gallery) = fixture()
         defer {
             gallery.stage.clear()
@@ -505,19 +505,27 @@ extension GalleryTests {
             gallery.choose(story)
             window.layoutIfNeeded()
             let root = try #require(gallery.stage.sections.first?.example.view)
-            let history = try #require(root.find(HistoryButtons.self))
+            let settings = story.id == ComponentStory.settings.id
+            let control: NSSegmentedControl
+            if settings {
+                control = try #require(root.find(HistoryButtons.self))
+            } else {
+                control = try #require(root.find(SidebarActions.self))
+                #expect(root.find(HistoryButtons.self) == nil)
+            }
+            let width: CGFloat = settings ? 74 : SidebarActions.width
             if #available(macOS 26, *) {
-                var ancestor = history.superview
+                var ancestor = control.superview
                 while let view = ancestor, !(view is NSGlassEffectView) { ancestor = view.superview }
                 let glass = try #require(ancestor as? NSGlassEffectView)
-                #expect(glass.bounds.size == CGSize(width: 74, height: 36))
-                #expect(history.cell?.isBordered == false)
-                #expect(glass.contentView?.find(NSBox.self)?.boxType == .separator)
+                #expect(glass.bounds.size == CGSize(width: width, height: 36))
+                #expect(control.cell?.isBordered == false)
+                #expect((glass.contentView?.find(NSBox.self)?.boxType == .separator) == settings)
             }
-            for x: CGFloat in [1, 18, 56, 73] {
-                let point = history.convert(CGPoint(x: x, y: 18), to: root.superview)
+            for x: CGFloat in [1, width / 4, 3 * width / 4, width - 1] {
+                let point = control.convert(CGPoint(x: x, y: 18), to: root.superview)
                 let hit = try #require(root.hitTest(point))
-                #expect(hit === history || hit.isDescendant(of: history))
+                #expect(hit === control || hit.isDescendant(of: control))
             }
         }
     }

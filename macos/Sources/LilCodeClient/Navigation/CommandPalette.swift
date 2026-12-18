@@ -17,10 +17,7 @@ extension Content {
                 "New thread", icon: "square.and.pencil", hint: Shortcut.newThread.hint,
                 keywords: "create conversation"
             ) {
-                [weak self] in
-                guard let self else { return }
-                model.perform(.new(model.project))
-                window?.makeFirstResponder(composer.editor)
+                [weak self] in self?.startDraft()
             },
             PaletteAction(
                 "Settings…", icon: "gearshape", hint: Shortcut.settings.hint,
@@ -118,7 +115,7 @@ extension Content {
             items.append(
                 PaletteAction("New thread in \(project)", icon: "folder", hint: hint, keywords: "project") {
                     [weak self] in
-                    self?.model.perform(.new(project))
+                    self?.startDraft(in: project)
                 })
         }
         return items

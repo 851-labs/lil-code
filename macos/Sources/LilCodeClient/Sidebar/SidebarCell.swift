@@ -42,7 +42,6 @@ extension SidebarRow {
                 entry.actions = [.init(pinned ? "pin.slash" : "pin", (pinned ? "Unpin " : "Pin ") + title)]
                 if canArchive { entry.actions.append(.init("archivebox", "Archive " + title)) }
             }
-        case .newThread: break
         }
         return entry
     }

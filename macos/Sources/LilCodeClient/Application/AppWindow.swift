@@ -12,13 +12,13 @@ package class AppWindow: NSWindow {
     }
 
     package func configureToolbar(
-        _ identifier: NSToolbar.Identifier, navigation: (HistoryButtons, ToolbarLeadingItem)? = nil
+        _ identifier: NSToolbar.Identifier, navigation: (NSView, ToolbarLeadingItem)? = nil
     ) {
         titleVisibility = .hidden
         toolbarStyle = .unified
         let bar: NSToolbar
-        if let (history, sidebar) = navigation {
-            bar = NavigationToolbar(identifier, history: history, sidebar: sidebar)
+        if let (actions, sidebar) = navigation {
+            bar = NavigationToolbar(identifier, actions: actions, sidebar: sidebar)
         } else {
             bar = NSToolbar(identifier: identifier)
         }
@@ -29,8 +29,8 @@ package class AppWindow: NSWindow {
         isMovableByWindowBackground = true
     }
 
-    func positionHistory(at x: CGFloat) {
-        (toolbar as? NavigationToolbar)?.positionHistory(at: x)
+    func positionActions(at x: CGFloat) {
+        (toolbar as? NavigationToolbar)?.positionActions(at: x)
     }
 
     enum TitleBarAction {
@@ -96,7 +96,7 @@ package class AppWindow: NSWindow {
     }
 }
 
-/// Empty space between the toggle and history remains available for dragging.
+/// Empty space between the toggle and actions remains available for dragging.
 private final class SidebarSlot: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
@@ -111,9 +111,9 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
 
     private let slotWidth: NSLayoutConstraint
 
-    init(_ id: Identifier, history: HistoryButtons, sidebar: AppWindow.ToolbarLeadingItem) {
+    init(_ id: Identifier, actions: NSView, sidebar: AppWindow.ToolbarLeadingItem) {
         // AppKit applies four points on either side of a custom toolbar view.
-        // Size the first item to place history without replacing either control.
+        // Size the first item to place the trailing group without replacing either control.
         let slot = SidebarSlot(frame: NSRect(x: 0, y: 0, width: 44, height: 36))
         switch sidebar {
         case .toggle(let button):
@@ -127,15 +127,21 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
         slotWidth = slot.widthAnchor.constraint(equalToConstant: slot.frame.width)
         let first = Self.item("SidebarSpace", slot, width: slotWidth)
         first.isBordered = false
-        leading = [first, Self.item("History", history)]
+        let trailing = Self.item("Navigation", actions)
+        // The sidebar supplies its own undivided glass surface. Settings
+        // uses the standard toolbar bezel for its history control.
+        if case .toggle = sidebar { trailing.isBordered = false }
+        leading = [first, trailing]
         super.init(identifier: id)
         delegate = self
     }
 
     private static let leadingInset: CGFloat = 96
 
-    func positionHistory(at x: CGFloat) {
-        let width = x - Self.leadingInset
+    func positionActions(at x: CGFloat) {
+        // An unbordered trailing item starts four points earlier than
+        // AppKit's standard bordered history item.
+        let width = x - Self.leadingInset + 4
         if slotWidth.constant != width { slotWidth.constant = width }
     }
 

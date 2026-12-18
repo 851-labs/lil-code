@@ -4,32 +4,35 @@ import LilCodeUI
 extension ComponentStory {
     package static let toolbar = ComponentStory(
         "toolbar", "Toolbar buttons", "circle.grid.2x2",
-        "The sidebar, history and inspector controls use native Liquid Glass on macOS 26 and later.",
+        "The sidebar toggle, thread actions and inspector use Liquid Glass on macOS 26 and later.",
         variants: ["Enabled", "Disabled"]
     ) { variant in
         let root = ExampleGroup()
         let sample = ComponentExample(root, widths: 190...470) { _, _ in ToolbarLayout.standardHeight }
         sample.note =
             variant == 0
-            ? "Try both sides of the history control. Hover over an arrow to see its shortcut."
-            : "Back and Forward are dimmed when there’s no history to navigate."
+            ? "Search opens the command palette. The pencil starts a thread in the current project."
+            : "Disabled actions keep their position and shortcut hints."
         let buttons = [
             GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar")),
             GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector")),
         ]
-        let history = HistoryButtons("Thread history")
-        history.update(back: variant == 0, forward: variant == 0)
-        history.navigate = { [weak sample] step in sample?.didChange(step < 0 ? "Back" : "Forward") }
-        let historyView = history.embeddedView()
-        root.addSubview(historyView)
+        let actions = SidebarActions()
+        actions.isEnabled = variant == 0
+        actions.search = { [weak sample] in sample?.didChange("Open command palette") }
+        actions.compose = { [weak sample] in sample?.didChange("New thread") }
+        let actionView = actions.glassView()
+        root.addSubview(actionView)
         for button in buttons {
             button.isEnabled = variant == 0
             button.invoke = { [weak sample, weak button] in sample?.didChange(button?.toolTip ?? "") }
             root.addSubview(button)
         }
         root.arrange = { size in
-            let bar = ToolbarLayout(in: history.window)
-            bar.position(historyView, x: 56, width: 74)
+            let bar = ToolbarLayout(in: actions.window)
+            bar.position(
+                actionView, x: min(Sidebar.defaultWidth, size.width - 48) - 8 - SidebarActions.width,
+                width: SidebarActions.width)
             for (i, button) in buttons.enumerated() {
                 bar.position(button, x: i == 0 ? 12 : size.width - 48)
             }
@@ -61,7 +64,7 @@ extension ComponentStory {
         prefs.panelAnimations = variant != 2
         let model = ConversationModel(client: MockClient())
         model.perform(.select(model.threads[0].id))
-        let view = Content(model: model, preferences: prefs, embedded: true)
+        let view = Content(model: model, preferences: prefs)
         let settings = SettingsPresenter(model: model, preferences: prefs)
         view.openSettings = { [weak view] page in settings.open(page, from: view?.window) }
         view.onModelChange = { [weak settings] in settings?.content.refresh() }

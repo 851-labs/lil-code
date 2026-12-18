@@ -7,8 +7,8 @@ final class Content: Surface {
     let sidebar: Sidebar
     let preferences: WindowPreferences
     let motion = PanelMotion()
-    let historyButtons = HistoryButtons("Thread history")
-    private let historyView: NSView
+    let actions = SidebarActions()
+    let actionView: NSView
     private(set) var history: NavigationHistory<Composer.DraftKey>
     private let center = Surface(.windowBackgroundColor)
     var openSettings: (SettingsSection) -> Void = { _ in }
@@ -32,8 +32,8 @@ final class Content: Surface {
     private var previous: Composer.DraftKey?
     private var pendingOutput: Task<Void, Never>?
 
-    init(model: ConversationModel, preferences: WindowPreferences = WindowPreferences(), embedded: Bool = false) {
-        historyView = embedded ? historyButtons.embeddedView() : historyButtons
+    init(model: ConversationModel, preferences: WindowPreferences = WindowPreferences()) {
+        actionView = actions.glassView()
         self.model = model
         history = NavigationHistory(Composer.DraftKey(project: model.project, thread: model.selected))
         sidebar = Sidebar(model: model)
@@ -44,11 +44,12 @@ final class Content: Surface {
         heading.alignment = .center
         add(
             center, sidebar, header, transcript, rule, heading, context, composer,
-            changes, divider, inspectorDivider, sidebar.toggle, historyView, changes.close, palette)
-        historyButtons.navigate = { [weak self] in self?.navigate($0) }
+            changes, divider, inspectorDivider, sidebar.toggle, actionView, changes.close, palette)
+        actions.search = { [weak self] in self?.toggleCommands() }
+        actions.compose = { [weak self] in self?.startDraft() }
         motion.changed = { [weak self] in
             guard let self else { return }
-            if window?.contentView === self { (window as? AppWindow)?.positionHistory(at: historyX) }
+            if window?.contentView === self { (window as? AppWindow)?.positionActions(at: actionsX) }
             needsLayout = true
         }
         changes.close.invoke = { [weak self] in self?.toggleChanges() }
@@ -113,7 +114,6 @@ final class Content: Surface {
         let wasFresh = previous?.thread == nil
         previous = key
         if switched { history.visit(key) }
-        history.update(historyButtons)
         header.stringValue = thread?.title ?? "New Thread"
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
         window?.title = "\(header.stringValue) — Lil Code"
@@ -156,6 +156,12 @@ final class Content: Surface {
             }
             window?.makeFirstResponder(composer.editor)
         }
+    }
+
+    func startDraft(in project: String? = nil) {
+        palette.dismiss()
+        model.perform(.new(project ?? model.project))
+        focusComposer()
     }
 
     func navigate(_ delta: Int) {
@@ -213,7 +219,7 @@ final class Content: Surface {
         layoutSubtreeIfNeeded()
     }
     // Stop beside the fixed toggle when there isn't room for the trailing inset.
-    private var historyX: CGFloat { max(140, motion.value.x.rounded() - 10 - 74) }
+    private var actionsX: CGFloat { max(140, motion.value.x.rounded() - 8 - SidebarActions.width) }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { motion.finish() }
@@ -247,13 +253,13 @@ final class Content: Surface {
         inspectorDivider.place(w - right - 4, 0, 8, h)
         divider.place(left - 4, 0, 8, h)
         let bar = ToolbarLayout(in: window)
-        if historyView.superview === self {
+        if actionView.superview === self {
             bar.position(sidebar.toggle, x: 96)
-            bar.position(historyView, x: historyX, width: 74)
+            bar.position(actionView, x: actionsX, width: SidebarActions.width)
         }
         bar.position(changes.close, x: w - 48)
         let fresh = model.selected == nil
-        let offset = max(left + 14, historyX + 74 + 12)
+        let offset = max(left + 14, actionsX + SidebarActions.width + 12)
         let end = min(w - right - 14, changes.close.frame.minX - 12)
         header.place(offset, bar.midY - 10, end - offset, 22)
         rule.endsAtSplitter = right > 0
@@ -278,12 +284,12 @@ final class Content: Surface {
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
         backing: .buffered, defer: false)
     window.title = "Lil Code"
-    window.configureToolbar("LilCode", navigation: (content.historyButtons, .toggle(content.sidebar.toggle)))
+    window.configureToolbar("LilCode", navigation: (content.actionView, .toggle(content.sidebar.toggle)))
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 760, height: 540)
     window.contentView = content
     window.toolbarControls = [
-        content.sidebar.toggle, content.historyButtons, content.changes.close,
+        content.sidebar.toggle, content.actionView, content.changes.close,
         content.divider, content.inspectorDivider, content.palette,
     ]
     window.initialFirstResponder = content.composer.editor

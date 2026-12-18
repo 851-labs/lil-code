@@ -24,6 +24,7 @@ final class SettingsGeneral: Surface {
         for (control, name) in [
             (animationSwitch, "Animate sidebar and inspector"), (timestamps, "Show thread timestamps"),
         ] {
+            control.controlSize = .small
             control.setAccessibilityLabel(name)
             control.toolTip = name
             control.target = self

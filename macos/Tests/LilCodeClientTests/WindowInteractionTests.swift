@@ -27,6 +27,39 @@ struct WindowInteractionTests {
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1))
     }
 
+    @Test func threadActionsOpenCommandsAndResumeTheProjectDraft() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: .init(width: 1050, height: 720))
+        defer { window.close() }
+        let editor = root.composer.editor
+        window.makeFirstResponder(editor)
+        editor.insertText("Unsent draft", replacementRange: editor.selectedRange())
+        let thread = try #require(model.threads.first { $0.project == model.project })
+        model.perform(.select(thread.id))
+        #expect(root.sidebar.list.selectedID == .thread(thread.id))
+        #expect(root.sidebar.rows.first?.item == .group(.pinned))
+        #expect(!root.sidebar.rows.contains { $0.title == "New thread" })
+        let control = root.actions
+        #expect(control.segmentCount == 2)
+        #expect(control.toolTip(forSegment: 0) == Shortcut.palette.help("Open command palette"))
+        #expect(control.toolTip(forSegment: 1) == Shortcut.newThread.help("New thread"))
+        // Momentary segments only report a selection during the action.
+        let segments = try #require(control.cell?.accessibilityChildren() as? [NSAccessibilityProtocol])
+        try #require(segments.count == 2)
+        _ = segments[0].accessibilityPerformPress()
+        #expect(!root.palette.isHidden && model.selected == thread.id)
+        root.palette.dismiss()
+        _ = segments[1].accessibilityPerformPress()
+        #expect(model.selected == nil && root.sidebar.list.selectedID == nil)
+        #expect(window.firstResponder === editor && editor.string == "Unsent draft")
+        root.navigate(-1)
+        #expect(model.selected == thread.id)
+        root.navigate(1)
+        #expect(model.selected == nil && editor.string == "Unsent draft")
+    }
+
     @Test func doubleClickUsesAppKitWindowActionsWithoutChangingSystemDefaults() throws {
         _ = NSApplication.shared
         let window = ActionWindow(
@@ -71,7 +104,7 @@ struct WindowInteractionTests {
         #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 54)))
         let close = try #require(window.standardWindowButton(.closeButton))
         for view in [
-            root.sidebar.toggle, root.historyButtons, root.changes.close, close,
+            root.sidebar.toggle, root.actions, root.changes.close, close,
             root.divider, root.inspectorDivider,
         ] as [NSView] {
             let event = try mouse(in: view, x: view.bounds.midX, y: min(26, view.bounds.midY))
@@ -95,7 +128,7 @@ struct WindowInteractionTests {
         let id = model.threads[0].id
         model.perform(.select(id))
         let width = root.motion.target.x
-        for control in [root.sidebar.toggle, root.historyButtons] as [NSView] {
+        for control in [root.sidebar.toggle, root.actions] as [NSView] {
             window.makeFirstResponder(root.composer.editor)
             root.toggleCommands()
             let press = try mouse(in: control, x: 18, y: 18, count: 1)

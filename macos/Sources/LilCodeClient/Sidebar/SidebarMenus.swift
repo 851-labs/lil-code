@@ -63,7 +63,7 @@ extension Sidebar {
                 threadActions(thread, in: menu)
                 menu.divide()
             }
-        case .newThread, nil: break
+        case nil: break
         }
 
         menu.item("New Section…", "folder.badge.plus") { [weak self] in self?.promptForSection() }

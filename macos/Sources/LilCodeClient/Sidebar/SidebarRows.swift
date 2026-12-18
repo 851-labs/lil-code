@@ -42,7 +42,6 @@ enum SidebarGroup: Hashable {
 /// on the list unless a visible property, position or selection changes.
 struct SidebarRow: Equatable {
     enum Item: Hashable {
-        case newThread
         case group(SidebarGroup)
         case thread(UUID)
     }
@@ -74,7 +73,6 @@ struct SidebarRow: Equatable {
     }
     var height: CGFloat {
         if isHeading { return 32 }
-        if item == .newThread { return 28 }
         return subtitle.isEmpty ? 27 : 41
     }
     var canArchive: Bool { status != .approval && status != .streaming }
@@ -115,7 +113,7 @@ struct SidebarLayout {
 
     @MainActor func rows(for model: ConversationModel) -> [SidebarRow] {
         let groups = Dictionary(grouping: model.threads, by: parent(of:))
-        var rows = [SidebarRow(item: .newThread, title: "New thread", symbol: "square.and.pencil")]
+        var rows: [SidebarRow] = []
         func add(_ group: SidebarGroup, _ title: String, _ symbol: String = "") {
             let open = !collapsed.contains(group)
             rows.append(SidebarRow(item: .group(group), title: title, symbol: symbol, expanded: open))

@@ -146,13 +146,8 @@ import AppKit
     }
     @objc private func previousThread() { root.sidebar.advance(-1) }
     @objc private func nextThread() { root.sidebar.advance(1) }
-    @objc private func newInProject(_ sender: NSMenuItem) { startDraft(sender.title) }
-    @objc private func newThread() { startDraft(model.project) }
-    private func startDraft(_ project: String) {
-        root.palette.dismiss()
-        model.perform(.new(project))
-        window.makeFirstResponder(root.composer.editor)
-    }
+    @objc private func newInProject(_ sender: NSMenuItem) { root.startDraft(in: sender.title) }
+    @objc private func newThread() { root.startDraft() }
     @objc private func send() { if root.palette.isHidden { root.composer.send() } }
     @objc private func reviewRequest() {
         root.transcript.focusReview()

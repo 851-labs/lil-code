@@ -11,24 +11,25 @@ struct PanelTests {
         root.window?.layoutIfNeeded()
         let frame = try #require(root.superview)
         let toggle = root.sidebar.toggle
-        let history = root.historyButtons
+        let actions = root.actions
         let position = toggle.convert(toggle.bounds, to: root)
-        let group = history.convert(history.bounds, to: root)
+        let group = actions.convert(actions.bounds, to: root)
         let slot = try #require(root.window?.toolbar?.items.first?.view)
         #expect(toggle.isDescendant(of: slot))
-        #expect(root.window?.toolbar?.items.last?.view === history)
-        #expect(history.cell?.isBordered == true)
-        #expect(history.trackingMode == .momentary && history.segmentDistribution == .fillEqually)
+        #expect(root.window?.toolbar?.items.last?.view === root.actionView)
+        #expect(actions.trackingMode == .momentary && actions.segmentDistribution == .fillEqually)
         if #available(macOS 26, *) {
-            #expect(history.controlSize == .extraLarge)
+            #expect(root.actionView is NSGlassEffectView)
+            #expect(actions.cell?.isBordered == false)
+            #expect(actions.controlSize == .extraLarge)
             #expect(position.minX == 96)
-            let edge = max(position.maxX + 8 + 74, root.sidebar.frame.maxX - 10)
-            #expect(group == CGRect(x: edge - 74, y: 8, width: 74, height: 36))
+            let edge = max(position.maxX + 8 + SidebarActions.width, root.sidebar.frame.maxX - 8)
+            #expect(group == CGRect(x: edge - SidebarActions.width, y: 8, width: SidebarActions.width, height: 36))
         }
-        for x in [0.5, history.bounds.width / 4, 3 * history.bounds.width / 4, history.bounds.maxX - 0.5] {
-            let point = history.convert(CGPoint(x: x, y: history.bounds.midY), to: frame.superview)
+        for x in [0.5, actions.bounds.width / 4, 3 * actions.bounds.width / 4, actions.bounds.maxX - 0.5] {
+            let point = actions.convert(CGPoint(x: x, y: actions.bounds.midY), to: frame.superview)
             let hit = try #require(frame.hitTest(point))
-            #expect(hit === history || hit.isDescendant(of: history))
+            #expect(hit === actions || hit.isDescendant(of: actions))
         }
         #expect(root.changes.close.frame.maxX == root.bounds.maxX - 12)
         #expect(group.midY == position.midY)
@@ -48,7 +49,7 @@ struct PanelTests {
         }
     }
 
-    @Test func historyFollowsTheSidebarAcrossResizesAndCollapse() throws {
+    @Test func actionsFollowTheSidebarAcrossResizesAndCollapse() throws {
         _ = NSApplication.shared
         let root = Content(model: ConversationModel(client: MockClient()))
         let window = makeWindow(content: root, size: .init(width: 1240, height: 824))
@@ -86,7 +87,7 @@ struct PanelTests {
             #expect(root.rule.endsAtSplitter && root.inspectorDivider.frame.midX == bar.maxX)
             #expect(
                 root.changes.close.frame.midY
-                    == root.historyButtons.convert(root.historyButtons.bounds, to: root).midY)
+                    == root.actions.convert(root.actions.bounds, to: root).midY)
             #expect(root.changes.close.frame.midY == inset / 2)
         }
         root.toggleChanges()
