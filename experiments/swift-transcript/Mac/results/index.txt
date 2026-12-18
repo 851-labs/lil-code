@@ -1,0 +1,1 @@
+cases=106448 growingPrefixes=16281 checkedBlocks=134413 codeBlocks=12055 reusedBlocks=12449

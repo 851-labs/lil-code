@@ -8,6 +8,10 @@ For syntax highlighting, see [direct Swift V2](V2/README.md) and its
 It generates native Swift from the verified Pierre module with no Rune
 archive or Rust toolchain needed for that standalone package.
 
+The [Mac integration comparison](Mac/README.md) follows the scanner into
+the virtualized transcript renderer. It compares the Rust baseline, the
+first Swift integration and the optimized display path on identical frames.
+
 For Markdown, start with the [corrected Release comparison](results/corrected/README.md)
 on Apple M4 Max. The [initial measurements](results/README.md) remain
 available, including the separate native Rune Markdown probe. See the
