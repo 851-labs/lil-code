@@ -19,6 +19,7 @@ public final class SwiftHighlighter {
     var testFuelLimit: Int?
     private var mem = UnsafeMutableRawBufferPointer(start: nil, count: 0)
     var g = Globals()
+    var depth = 0
     var memPages: Int32 { Int32(mem.count >> 16) }
 
     public init() {}

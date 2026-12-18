@@ -47,7 +47,8 @@ typed UTF-8 ranges and back. Compare final named UTF-16 spans for deployment.
 
 Each instance serializes scans. A single pass over source bytes accounts for
 surrogate pairs and omits CR and LF from captures. The Swift runtime retains at
-most 2 MiB of scratch pages and imposes a 64 MiB allocation ceiling. Exhausting
+most 2 MiB of scratch pages and imposes a 64 MiB allocation ceiling. Recursive call cycles pass through depth guards.
+At most 32 guarded calls may be active at once. Exceeding this or exhausting
 Rune's work budget throws SwiftRuneError.exhausted and resets the instance.
 The Rust baseline instead reports an empty settled result on budget exhaustion.
 This is an experimental translator for this pinned input. Passing differential

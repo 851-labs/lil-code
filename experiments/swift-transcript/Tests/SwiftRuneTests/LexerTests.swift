@@ -61,3 +61,14 @@ import Testing
     #expect(!fresh.isEmpty)
     #expect(try lexer.highlight(source, language: "rust") == fresh)
 }
+
+@Test func recursiveDispatchGuard() throws {
+    let lexer = SwiftHighlighter()
+    lexer.depth = 32
+    #expect(throws: SwiftRuneError.exhausted) {
+        try lexer.call_indirect_0(163)
+    }
+    lexer.depth = 0
+    #expect(try !lexer.highlight("let x = 1", language: "swift").isEmpty)
+    #expect(lexer.depth == 0)
+}

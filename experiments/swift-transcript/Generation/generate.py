@@ -70,18 +70,58 @@ def statement(s):
     return s.replace("'", '').rstrip(';')
 
 
-def translate(name, body):
+def trim_unreachable(lines):
+    """Drop only dead terminators following an unconditional transfer.
+
+    Rust's generated loop template always includes a final break. Swift
+    diagnoses that break and some following traps when every path exits.
+    Keep every possible branch target of a conditional break.
+    """
+    frames = []
+    breaks = set()
+    reachable = True
+    for line in lines:
+        s = line.strip()
+        if s.startswith("'"):
+            frames.append((s.split(':')[0], reachable, ' if ' in s))
+        elif s == '} else {':
+            label, before, _ = frames.pop()
+            frames.append((label, before, reachable))
+            reachable = before
+        elif s.startswith('match '):
+            frames.append((None, reachable, True))
+        elif s in ('}', '} }'):
+            label, before, other = frames.pop()
+            reachable = before and (other or reachable or label in breaks)
+        elif not reachable and s.startswith(('break ', 'trap()', 'return ')):
+            continue
+        elif not reachable and re.fullmatch(r's\d+[ilv]', s):
+            continue
+        if s.startswith(('continue ', 'return', 'trap()', 'break ')):
+            reachable = False
+        breaks.update(re.findall(r"break ('l\d+)", s))
+        yield line
+    assert not frames
+
+
+def translate(name, body, guarded):
     head, *lines = body.strip().splitlines()
     args = re.findall(r'mut (a\d+): i(32|64)', head)
     ret = re.search(r' -> i(32|64)', head)
     signature = ', '.join(f'_ {a}: Int{bits}' for a, bits in args)
     result = ' -> Int' + ret[1] if ret else ''
     output = [f'func {name}({signature}) throws{result} {{']
+    if name in guarded:
+        output.extend(['  guard depth < 32 else { throw SwiftRuneError.exhausted }',
+                       '  depth += 1', '  defer { depth -= 1 }'])
+    # Constant false condition in this pinned routine leaves only the else arm.
+    if name == 'f254':
+        return output[0] + '\n  try tick()\n  return try f757(a0, a1)\n}\n'
     # Rust uses the same identifiers for labels and locals.
     instructions = re.sub(r"'l[0-9]+", "", '\n'.join(line for line in lines if 'let mut ' not in line))
     used = set(re.findall(r'\b[ls]\d+[ilv]?\b', instructions))
     written = set(re.findall(r'\b([ls]\d+[ilv]?) = ', instructions))
-    for line in lines[:-1]:
+    for line in trim_unreachable(lines[:-1]):
         s = line.strip()
         if s.startswith('let mut '):
             var, val = s[8:-1].split(' = ')
@@ -110,21 +150,39 @@ def main():
                       for name in ('generated_highlights.rs.inc', 'langs.rs')]
     dispatch = {int(k): v for k, v in re.findall(r' (\d+) => (f\d+)\(m\),', src)}
     selected = set(dispatch) - DISABLED
-    if '--core' in sys.argv:
-        selected = {0, 163, 145, 83, 174, 135}
+    assert len(selected) == 187  # active languages plus the plain tag
     funcs = dict(re.findall(r'^fn (f\d+)(\(.*?^\})', src, re.M | re.S))
-    pending = {'f804'} | {dispatch[k] for k in selected}
-    reachable = set()
-    while pending:
-        name = pending.pop()
+    # Every recursive cycle includes a depth-checked DFS back-edge target.
+    reachable, active, guarded = set(), set(), set()
+
+    def visit(name):
+        if name in active:
+            guarded.add(name)
+        if name in reachable:
+            return
         reachable.add(name)
-        pending.update(set(re.findall(r'\b(f\d+)\(m', funcs[name])) - reachable)
-    swift = NOTICE + 'extension SwiftHighlighter {\nfunc call_indirect_0(_ at: Int32) throws {\n    switch at {\n'
+        active.add(name)
+        callees = re.findall(r'\b(f\d+|call_indirect_0)\(m', funcs[name])
+        for child in callees:
+            visit(child)
+        active.remove(name)
+
+    funcs['call_indirect_0'] = '\n'.join(dispatch[k] + '(m)' for k in sorted(selected))
+    visit('f804')
+    reachable.remove('call_indirect_0')
+    assert 'call_indirect_0' in guarded and len(reachable) == 740
+    swift = NOTICE + '''extension SwiftHighlighter {
+func call_indirect_0(_ at: Int32) throws {
+    guard depth < 32 else { throw SwiftRuneError.exhausted }
+    depth += 1
+    defer { depth -= 1 }
+    switch at {
+'''
     for k in sorted(selected):
         swift += f'    case {k}: try {dispatch[k]}()\n'
     swift += '    default: throw SwiftRuneError.invalidOutput\n    }\n}\n'
     for name in sorted(reachable, key=lambda n: int(n[1:])):
-        swift += '\n' + translate(name, funcs[name])
+        swift += '\n' + translate(name, funcs[name], guarded)
     (OUT / 'Lexer.generated.swift').write_text(swift + '}\n')
     (OUT / 'Tables.generated.swift').write_text(tables(src, langs, selected))
     print(f'Generated {len(reachable)} functions')
