@@ -70,7 +70,11 @@ import LilCodeClient
     static let all = sections.flatMap(\.leaves)
 
     static func componentID(_ id: String) -> String {
-        id == "harness-symbols" ? "symbols" : id
+        switch id {
+        case "harness-symbols": "symbols"
+        case "combo-box": "combobox"
+        default: id
+        }
     }
 
     static func matching(_ text: String) -> [CatalogItem] {

@@ -55,7 +55,7 @@ final class Stage: Surface {
             let example = story.make(i)
             let name = story.variants[i]
             let section = GuideSection(
-                title: isStress || name == "Default" ? "" : name, example: example, divided: !sections.isEmpty)
+                title: isStress || name == "Default" ? "" : name, example: example, framed: !isStress)
             example.needsMeasurement = { [weak self] in self?.needsLayout = true }
             sections.append(section)
             column.addSubview(section.view)
@@ -137,7 +137,7 @@ final class Stage: Surface {
         for section in sections {
             let height = section.arrange(width: width, available: available)
             section.view.place(0, y, width, height)
-            y += height + (isStress ? margin : 29)
+            y += height + (isStress ? margin : 32)
         }
         let height = max(viewport.height, y + (isStress ? 0 : 19))
         page.place(0, 0, viewport.width, height)

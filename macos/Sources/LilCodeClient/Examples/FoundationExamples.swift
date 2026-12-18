@@ -67,7 +67,7 @@ extension ComponentStory {
         let view = Reading()
         let sample = samples[index]
         view.display(sample)
-        return ComponentExample(view, widths: 248...634) { width, _ in Typeset.size(sample, width: width).height }
+        return ComponentExample(view, widths: 248...760) { width, _ in Typeset.size(sample, width: width).height }
     }
 
     package static let surfaces = ComponentStory(

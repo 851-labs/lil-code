@@ -40,6 +40,11 @@ struct GalleryTests {
             gallery.stage.clear()
             window.close()
         }
+        #expect(ComponentStory.combo.title == "Combobox")
+        #expect(Catalog.componentID("combo-box") == ComponentStory.combo.id)
+        for query in ["combobox", "combo box", "combo-box"] {
+            #expect(Catalog.matching(query).flatMap(\.leaves).contains { $0.id == "combobox" })
+        }
         gallery.choose(.combo)
         let example = try #require(gallery.stage.sections.first?.example)
         let button = try #require(example.view.subviews.compactMap { $0 as? ComboBox }.first)
@@ -183,6 +188,23 @@ struct GalleryTests {
                     #expect(view.frame.width >= sample.widths.lowerBound, "Small width for \(key)")
                     #expect(view.frame.width <= sample.widths.upperBound, "Excess width for \(key)")
                     #expect(view.frame.height.isFinite && view.frame.height > 0, "Invalid height for \(key)")
+                    let frame = section.preview
+                    #expect(frame.framed == !stress)
+                    #expect(frame.frame.width == section.view.bounds.width)
+                    #expect(view.isDescendant(of: frame))
+                    if !stress {
+                        let content = view.convert(view.visibleRect, to: frame)
+                        let padding: CGFloat = frame.frame.width < 580 ? 16 : 24
+                        let inner = frame.bounds.insetBy(dx: padding, dy: padding)
+                        let sampleFrame = view.convert(view.bounds, to: frame)
+                        #expect(sampleFrame.minY >= inner.minY && sampleFrame.maxY <= inner.maxY, "\(key)")
+                        if sampleFrame.width <= inner.width {
+                            #expect(inner.contains(sampleFrame), "\(key)")
+                        } else {
+                            #expect(view.enclosingScrollView?.hasHorizontalScroller == true, "\(key)")
+                            #expect(content.isEmpty || inner.contains(content), "\(key)")
+                        }
+                    }
                     let rect = view.convert(view.bounds, to: section.view)
                     #expect(rect.minY >= 0 && rect.maxY <= section.view.bounds.maxY, "Clipped frame for \(key)")
                     if rect.width > section.view.bounds.width {

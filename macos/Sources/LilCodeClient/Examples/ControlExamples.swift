@@ -33,9 +33,9 @@ extension ComponentStory {
             root.addSubview(button)
             button.isEnabled = variant != 2
         }
-        root.arrange = { _ in
+        root.arrange = { size in
             let widths: [CGFloat] = variant == 1 ? [34, 34, 34] : [75, 83, 34]
-            var x: CGFloat = 0
+            var x = (size.width - widths.reduce(0, +) - 20) / 2
             for (item, width) in zip(items, widths) {
                 item.place(x, 1, width, 34)
                 x += width + 10
@@ -95,9 +95,10 @@ extension ComponentStory {
             root.addSubview(button)
             return button
         }
-        root.arrange = { _ in
+        root.arrange = { size in
+            let x = (size.width - CGFloat(buttons.count) * 44 + 10) / 2
             for (i, b) in buttons.enumerated() {
-                b.place(44 * CGFloat(i), 1, 34, 34)
+                b.place(x + 44 * CGFloat(i), 1, 34, 34)
             }
         }
         return result
@@ -117,7 +118,7 @@ extension ComponentStory {
         let example = ComponentExample(root) { _, _ in 36 }
         root.arrange = { size in
             let fit = button.fittingSize
-            button.place(0, (size.height - fit.height) / 2, fit.width, fit.height)
+            button.place((size.width - fit.width) / 2, (size.height - fit.height) / 2, fit.width, fit.height)
         }
         button.example = example
         button.target = button

@@ -10,16 +10,16 @@ import LilCodeUI
     let heading: NSTextField
     let feedback = Chrome.label("", 12, color: .secondaryLabelColor)
     private let note: NSTextField
-    private let rule = Chrome.separator()
+    let preview = ExampleFrame()
     private let wide: HorizontalPreview?
     private var timeout: Task<Void, Never>?
 
-    init(title: String, example: ComponentExample, divided: Bool) {
+    init(title: String, example: ComponentExample, framed: Bool) {
         self.example = example
         heading = Chrome.label(title, 17, weight: .semibold)
         note = Chrome.paragraph(example.note)
         wide = example.widths.lowerBound > 480 ? HorizontalPreview() : nil
-        rule.isHidden = !divided
+        preview.framed = framed
         heading.isHidden = title.isEmpty
         if !title.isEmpty {
             view.setAccessibilityElement(true)
@@ -28,12 +28,12 @@ import LilCodeUI
         }
         feedback.alignment = .right
         note.isHidden = note.stringValue.isEmpty
-        view.add(rule, heading, note, feedback)
+        view.add(heading, note, feedback, preview)
         if let wide {
             wide.documentView = example.view
-            view.addSubview(wide)
+            preview.addSubview(wide)
         } else {
-            view.addSubview(example.view)
+            preview.addSubview(example.view)
         }
         example.didChange = { [weak self] in self?.report($0) }
     }
@@ -61,10 +61,6 @@ import LilCodeUI
 
     func arrange(width: CGFloat, available: CGFloat) -> CGFloat {
         var y: CGFloat = 0
-        if !rule.isHidden {
-            rule.place(0, 0, width, 1)
-            y = 25
-        }
         let titleWidth = heading.isHidden ? 0 : min(ceil(heading.fittingSize.width), width)
         heading.place(0, y, titleWidth, 23)
         feedback.place(titleWidth + 12, y + 2, width - titleWidth - 12, 20)
@@ -73,16 +69,39 @@ import LilCodeUI
             y += 5
             y += Chrome.placeParagraph(note, at: y, width: width)
         }
-        if y > 0 { y += 17 }
-        let w = max(example.widths.lowerBound, min(width, example.widths.upperBound))
-        let h = example.height(width: w, available: available)
+        if y > 0 { y += 14 }
+
+        let padding: CGFloat = preview.framed ? (width < 580 ? 16 : 24) : 0
+        let inner = width - 2 * padding
+        let w = min(example.widths.upperBound, max(example.widths.lowerBound, inner))
+        let h = example.height(width: w, available: max(0, available - 2 * padding))
+        let height = preview.framed ? max(100, h + 2 * padding) : h
+        preview.place(0, y, width, height)
+
+        let visibleWidth = min(w, inner)
+        let x = floor((width - visibleWidth) / 2)
+        let top = floor((height - h) / 2)
         if let wide {
             example.view.place(0, 0, w, h)
-            wide.place(0, y, width, h)
+            wide.place(x, top, visibleWidth, h)
         } else {
-            example.view.place(0, y, w, h)
+            example.view.place(x, top, w, h)
         }
-        return y + h
+        return y + height
+    }
+}
+
+/// Keep the live example on its own background. The outline follows the
+/// window appearance and leaves room for focus rings and glass shadows.
+final class ExampleFrame: Surface {
+    var framed = true
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard framed else { return }
+        let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
+        NSColor.separatorColor.setStroke()
+        border.lineWidth = 1
+        border.stroke()
     }
 }
 

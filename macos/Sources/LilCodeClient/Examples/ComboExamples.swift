@@ -3,9 +3,9 @@ import LilCodeUI
 
 extension ComponentStory {
     package static let combo = ComponentStory(
-        "combo-box", "Combo box", "magnifyingglass",
+        "combobox", "Combobox", "magnifyingglass",
         "Type to filter. Use ↑ and ↓ to move, Return to choose a result and Esc to close the menu.",
-        variants: ["Pickers", "Branches", "Filtered", "No results"], keywords: ["button", "host"]
+        variants: ["Pickers", "Branches", "Filtered", "No results"], keywords: ["button", "host", "combo-box"]
     ) { variant in
         let model = ConversationModel(client: MockClient())
         let root = ExampleGroup()
@@ -22,8 +22,9 @@ extension ComponentStory {
             root.arrange = { size in
                 let hostWidth = ceil(host.fittingSize.width)
                 let width = min(ceil(branch.fittingSize.width), size.width - hostWidth - 12)
-                branch.place(0, 2, width, 26)
-                host.place(width + 12, 2, hostWidth, 26)
+                let x = (size.width - width - hostWidth - 12) / 2
+                branch.place(x, 2, width, 26)
+                host.place(x + width + 12, 2, hostWidth, 26)
             }
             model.changed = { [weak bar, weak root, weak sample] in
                 bar?.refresh()
