@@ -146,6 +146,20 @@ Local paths and trust bindings, identity keys, client tokens, provider session h
 
 Records keep their author’s signature through forwarding. Offline changes to different keys merge independently. For a conflict on one key the larger logical clock wins, then the writer ID breaks ties. Account deletion defeats concurrent renames and key rotations for that UUID. History from a removed writer requires a separate founder signature for the exact retained version. Revocation becomes effective when a peer learns the new roster. It cannot erase prior copies. Revoke or rotate exposed provider keys separately.
 
+## Run on a paired machine
+
+An owner can address a reachable full member by its `deviceId` from `device.list`. The destination must have its own trusted local binding for the project. Choose the destination in `ownerId` at thread creation. Follow-ups and cancellation go to that same owner. The other fields match the corresponding local command.
+
+```sh
+lil-code api call remote.thread.start '{"ownerId":"device-b","requestId":"r-start","projectId":"p1","agent":"fake","prompt":"hello"}'
+lil-code api call remote.turn.start '{"ownerId":"device-b","requestId":"r-follow","threadId":"t1","prompt":"wait"}'
+lil-code api call remote.turn.cancel '{"ownerId":"device-b","requestId":"r-stop","threadId":"t1","turnId":"u2"}'
+```
+
+Use the returned IDs for each command and wait for completion before the follow-up. Use ordinary `thread.read` and SSE on the controller for replicated history. A new receipt may arrive before the thread. Only the chosen machine runs the job. This requires two servers supporting remote operations and a current authenticated connection. No HTTP token, remote path or checkout trust decision travels with a command. Scoped client tokens cannot send remote commands.
+
+A full member can start work and spend a shared account's budget on a trusted peer. Each side checks the signed roster and the caller's device identity. The sender reserves the request ID and the owner commits a receipt per sending device. If the owner is unreachable, the command is never queued for later delivery. A lost reply can still mean the owner ran it. Retry on the same controller with identical parameters and ID. Wait for the roster to converge after `stale_group`.
+
 ## Errors and limits
 
 Application failures use `{"error":{"code":"forbidden","message":"This client cannot perform that operation"}}`. Branch on `code`. Keep transport failures distinct from rejected commands.
@@ -157,9 +171,10 @@ Application failures use `{"error":{"code":"forbidden","message":"This client ca
 | 404 | `not_found`, `method_not_found` | Refresh state or discovery. A replica may still be catching up. |
 | 409 | `busy`, `stale_turn`, `stale_approval`, `wrong_owner`, `request_conflict` | Read current state and confirm the owner before acting. |
 | 500 | `internal` | Inspect state and retry only with the same mutation ID. |
+| 503 | `owner_unavailable` | Reconnect to the requested owner and retry with the same ID. |
 
 A failed turn reports a short code such as `worker_failed`, `reauth_required`, `model_unavailable` or `resume_unavailable`. A missing provider session leaves history intact. Start a new thread only after an explicit user choice. Workers have a one-hour limit and a 2 MiB normalized output budget.
 
 ## Outside v1
 
-Automatic owner transfer, founder succession, address migration, remote execution routing and worktree cleanup remain open design questions. There is no remote backup service or automatic receipt pruning. Discover installed operations before offering actions.
+Automatic owner transfer, founder succession, address migration and worktree cleanup remain open design questions. There is no remote backup service or automatic receipt pruning. Discover installed operations before offering actions.

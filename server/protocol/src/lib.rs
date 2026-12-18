@@ -114,3 +114,5 @@ mod threads;
 pub use threads::*;
 mod devices;
 pub use devices::*;
+mod remote;
+pub use remote::*;

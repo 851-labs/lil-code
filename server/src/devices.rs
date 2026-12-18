@@ -157,6 +157,20 @@ impl Signed {
     }
 }
 
+/// Pin the exact founder-signed membership at both ends of a live call.
+/// No peer-supplied address can override the local roster.
+pub(crate) fn route(db: &Db, peer: &str) -> Result<(SocketAddr, String)> {
+    let local = Signed::load(db)?;
+    local.verify(&local.roster.founder)?;
+    local.roster.authorize(&db.id())?;
+    let address = local
+        .roster
+        .members
+        .get(peer)
+        .ok_or_else(Error::forbidden)?;
+    Ok((*address, local.signature))
+}
+
 pub fn address(db: &Db, requested: Option<SocketAddr>) -> Result<SocketAddr> {
     let cached: Option<SocketAddr> = db.local("group", "listen")?;
     if let Some(a) = requested {
@@ -300,6 +314,7 @@ impl Call<'_> {
 
 #[derive(Serialize, Deserialize)]
 enum Request {
+    Remote(Box<crate::remote::Packet>),
     Join {
         secret: String,
         address: SocketAddr,
@@ -316,6 +331,7 @@ enum Request {
 }
 #[derive(Serialize, Deserialize)]
 enum Reply {
+    Remote(crate::remote::Reply),
     Members(Signed),
     Page {
         generation: u64,
@@ -432,12 +448,38 @@ impl App {
         }
         Ok(s)
     }
-    fn incoming(&self, peer: String, packet: &[u8]) -> Result<Vec<u8>> {
+    pub(crate) async fn send_remote(
+        &self,
+        id: &str,
+        address: SocketAddr,
+        request: crate::remote::Packet,
+    ) -> Result<crate::remote::Reply> {
+        self.transport()?;
+        match self
+            .exchange(id, address, Request::Remote(Box::new(request)))
+            .await
+        {
+            Ok(Reply::Remote(reply)) => Ok(reply),
+            _ => Err(crate::remote::unavailable()),
+        }
+    }
+    fn incoming(self: &Arc<Self>, peer: String, packet: &[u8]) -> Result<Vec<u8>> {
         let request: Request = serde_json::from_slice(packet)?;
+        if let Request::Remote(command) = request {
+            // Remote commands use the same receipt transaction as local calls.
+            if packet.len() > crate::api::MAX_BODY + 1024 {
+                return Err(Error::invalid("Oversized remote command"));
+            }
+            let reply = self
+                .receive_remote(&peer, *command)
+                .map_err(|e| e.1.to_owned());
+            return Ok(serde_json::to_vec(&Reply::Remote(reply))?);
+        }
         let db = self.lock()?;
         let tx = db.conn.unchecked_transaction()?;
         let mut changed = false;
         let reply = match request {
+            Request::Remote(_) => unreachable!("handled before the sync transaction"),
             Request::Join { secret, address } => {
                 let s = admit(&db, peer.clone(), address, &secret)?;
                 changed = true;

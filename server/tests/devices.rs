@@ -614,3 +614,6 @@ async fn pair_cli_accepts_private_stdin_and_replaces_an_unused_invite() {
     b.stop().await;
     a.stop().await;
 }
+
+#[path = "devices/remote.rs"]
+mod remote;

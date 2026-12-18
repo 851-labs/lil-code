@@ -1,4 +1,4 @@
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, MutexGuard};
 
 use crate::{
     App, Change,
@@ -30,7 +30,11 @@ struct Method {
     #[cfg(test)]
     accepts: fn(Value) -> bool,
     schemas: fn() -> (Value, Value),
-    run: fn(&mut Call<'_>, Value) -> Result<Value>,
+    run: Handler,
+}
+enum Handler {
+    Local(fn(&mut Call<'_>, Value) -> Result<Value>),
+    Remote(fn(Value) -> Result<(String, crate::remote::Command)>),
 }
 
 fn schemas<I: JsonSchema, O: JsonSchema>() -> (Value, Value) {
@@ -43,7 +47,19 @@ fn encode<O: Serialize>(out: O) -> Result<Value> {
     Ok(serde_json::to_value(out)?)
 }
 macro_rules! method {
-    ($name:literal,$grant:literal,$write:literal,$summary:literal,$handler:ident,$input:ty=>$output:ty,$example:tt) => {
+    (@run $handler:ident,$input:ty=>$output:ty) => {
+        Handler::Local(|ctx, params| {
+            let result: $output = ctx.$handler(decode::<$input>(params)?)?;
+            encode(result)
+        })
+    };
+    (@run [$variant:ident],$input:ty=>$output:ty) => {
+        Handler::Remote(|params| {
+            let remote = decode::<$input>(params)?;
+            Ok((remote.owner_id, crate::remote::Command::$variant(remote.command)))
+        })
+    };
+    ($name:literal,$grant:literal,$write:literal,$summary:literal,$handler:tt,$input:ty=>$output:ty,$example:tt) => {
         Method {
             info: Info {
                 name: $name.into(),
@@ -55,10 +71,7 @@ macro_rules! method {
             #[cfg(test)]
             accepts: |value| decode::<$input>(value).is_ok(),
             schemas: schemas::<$input, $output>,
-            run: |ctx, params| {
-                let result: $output = ctx.$handler(decode::<$input>(params)?)?;
-                encode(result)
-            },
+            run: method!(@run $handler,$input=>$output),
         }
     };
 }
@@ -91,6 +104,9 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("turn.start","run",true,"Send a follow-up prompt",start_turn,StartTurn=>Receipt,{"requestId":"follow-1","threadId":"t1","prompt":"hello"}),
         method!("turn.cancel","run",true,"Stop the named turn",cancel,Cancel=>Ack,{"requestId":"stop-1","threadId":"t1","turnId":"u2"}),
         method!("approval.respond","approve",true,"Answer a pending request once",answer,Respond=>Ack,{"requestId":"answer-1","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"allowOnce"}),
+        method!("remote.thread.start","admin",true,"Start on a paired device using its local project binding",[Thread],Remote<StartThread> =>Receipt,{"ownerId":"device-b","requestId":"r-start","projectId":"p1","agent":"fake","prompt":"ask"}),
+        method!("remote.turn.start","admin",true,"Send a follow-up to the live thread owner",[Turn],Remote<StartTurn> =>Receipt,{"ownerId":"device-b","requestId":"r-follow","threadId":"t1","prompt":"hello"}),
+        method!("remote.turn.cancel","admin",true,"Stop the named turn on its owner",[Cancel],Remote<Cancel> =>Ack,{"ownerId":"device-b","requestId":"r-stop","threadId":"t1","turnId":"u1"}),
         method!("changes.diff","read",false,"Read a saved patch after a turn",review,Review=>Patch,{"threadId":"t1"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
@@ -117,16 +133,29 @@ pub fn authenticate(db: &Db, owner: &[u8; 32], hash: &[u8; 32]) -> Result<Grant>
 }
 impl App {
     pub fn execute(self: &Arc<Self>, auth: [u8; 32], name: &str, params: Value) -> Result<Value> {
-        let mut db = self.lock()?;
+        let db = self.lock()?;
+        let grant = authenticate(&db, &self.owner, &auth)?;
+        self.dispatch(db, grant, name, params)
+    }
+    pub(crate) fn dispatch<'a>(
+        self: &'a Arc<Self>,
+        mut db: MutexGuard<'a, Db>,
+        grant: Grant,
+        name: &str,
+        params: Value,
+    ) -> Result<Value> {
         if self.shutdown.is_cancelled() {
             return Err(Error::conflict("stopping", "Server is stopping"));
         }
-        let grant = authenticate(&db, &self.owner, &auth)?;
         let method = method_by_name(name)?;
         if !grant.allows(&method.info.grant) {
             return Err(Error::forbidden());
         }
         if !method.info.mutation {
+            let run = match method.run {
+                Handler::Local(run) => run,
+                Handler::Remote(parse) => return self.forward(db, parse(params)?, None),
+            };
             let mut call = Call {
                 db: &db,
                 app: self,
@@ -135,7 +164,7 @@ impl App {
                 effect: None,
                 welcome: None,
             };
-            return (method.run)(&mut call, params);
+            return run(&mut call, params);
         }
         let request = params
             .get("requestId")
@@ -163,15 +192,25 @@ impl App {
             }
             return Ok(serde_json::from_str(&value)?);
         }
-        // A join drops the database lock while it contacts the founder.
-        // Reserve its request ID durably before that first remote side effect.
-        let joining: Option<[u8; 32]> = db.local("joining", &request)?;
-        if joining.is_some_and(|digest| digest != *hash.as_bytes()) {
-            return Err(Error::conflict(
-                "request_conflict",
-                "This requestId is reserved for pairing",
-            ));
+        // A join or remote command drops the database lock to contact a peer.
+        // These reservations belong only to this profile's local owner.
+        if grant.client_id == "owner" {
+            for kind in ["joining", "forwarded"] {
+                let reserved: Option<[u8; 32]> = db.local(kind, &request)?;
+                if reserved.is_some_and(|digest| digest != *hash.as_bytes()) {
+                    return Err(Error::conflict(
+                        "request_conflict",
+                        "This requestId is reserved for another command",
+                    ));
+                }
+            }
         }
+        let run = match method.run {
+            Handler::Local(run) => run,
+            Handler::Remote(parse) => {
+                return self.forward(db, parse(params)?, Some((&request, hash.as_bytes())));
+            }
+        };
         let _pairing;
         let welcome = if name == "device.join" {
             let input = decode::<Join>(params.clone())?;
@@ -205,7 +244,7 @@ impl App {
             effect: None,
             welcome,
         };
-        let out = (method.run)(&mut call, params)?;
+        let out = run(&mut call, params)?;
         if name == "device.join" {
             tx.execute(
                 "DELETE FROM private WHERE kind='joining' AND id=?",
@@ -236,7 +275,8 @@ impl Call<'_> {
     fn hello(&self, _: Empty) -> Result<Hello> {
         let mut capabilities = vec!["sse".into(), "newWorktree".into(), "approvals".into()];
         if self.app.net.is_some() {
-            capabilities.push("directSync".into())
+            capabilities.push("directSync".into());
+            capabilities.push("remoteCommands".into())
         }
         Ok(Hello {
             version: 1,

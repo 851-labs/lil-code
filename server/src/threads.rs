@@ -68,7 +68,7 @@ pub fn set_status(db: &Db, thread: &mut Thread, turn: &mut Turn, status: Status)
     Ok(())
 }
 
-fn require_owner(db: &Db, t: &Thread) -> Result<()> {
+pub(crate) fn require_owner(db: &Db, t: &Thread) -> Result<()> {
     if db.id() == t.owner_id {
         return Ok(());
     }
@@ -325,8 +325,10 @@ impl Call<'_> {
         }
         // A run grant alone must never spend an account's budget or expose
         // the selected provider key to tools on another client's behalf.
+        // Only local owners and authenticated full members have pairedRun.
+        // It is intentionally absent from the public client Scope enum.
         if t.agent != "fake"
-            && !self.grant.allows("admin")
+            && !self.grant.allows("pairedRun")
             && (self.grant.account_id.is_none() || self.grant.account_id != t.account_id)
         {
             return Err(Error::forbidden());

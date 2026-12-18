@@ -116,6 +116,7 @@ pub async fn open(
 mod accounts;
 mod devices;
 mod git;
+mod remote;
 mod replica;
 mod sandbox;
 mod transport;
