@@ -1,9 +1,11 @@
 # SourceHighlights in the Mac transcript renderer
 
 The Mac app and Playground now use [SourceHighlights](../../../macos/Packages/SourceHighlights).
-The app uses file labels for selectable code rows. Playground passes fence
-tags to the renderer as rows become visible. Both link generated Swift
-from Pierre 0.7.0. Neither app bundles the Rust library or runs WebAssembly.
+The app uses file labels for selectable code rows. It also colors code
+in raw streamed replies using the embedded languages in Pierre's Markdown
+lexer. It keeps the original prose and fence markers selectable. Playground
+passes fence tags to the renderer as rows become visible. Both link generated
+Swift from Pierre 0.7.0. Neither app bundles Rust or runs WebAssembly.
 
 On an M4 Max, the final renderer took **30.5% less time** at the median
 for the ordinary stream than the original Rust-backed renderer. The first
@@ -60,7 +62,10 @@ stages do not add up to percentiles of the whole.
 These timings exclude source creation, loading the initial history,
 verification, writing results, Metal submission, display presentation
 and user input. They describe the virtualized Playground renderer.
-The selectable AppKit rows in the main app have their own tests.
+The main app's selectable AppKit rows have [file](../../../macos/Tests/LilCodeTests/CodeHighlightTests.swift)
+and [reply tests](../../../macos/Tests/LilCodeTests/ReplyHighlightTests.swift).
+The support for fences in raw replies came after these timings. It leaves
+the measured Playground code unchanged.
 See the [scanner comparison](../V2/results/README.md) for the isolated
 engine costs and the development-time tradeoffs.
 

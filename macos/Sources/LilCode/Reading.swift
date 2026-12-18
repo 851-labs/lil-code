@@ -25,10 +25,18 @@ final class Reading: NSTextView {
     }
     required init?(coder: NSCoder) { nil }
 
-    func display(_ text: NSAttributedString) {
-        if string.utf8.elementsEqual(text.string.utf8), textStorage?.isEqual(to: text) == true { return }
+    func display(_ text: NSAttributedString, keepingPrefix: Bool = false) {
+        guard let storage = textStorage else { return }
+        if storage.length == text.length, string.utf8.elementsEqual(text.string.utf8), storage.isEqual(to: text) {
+            return
+        }
         let range = selectedRange()
-        textStorage?.setAttributedString(text)
+        if keepingPrefix, storage.length < text.length {
+            let suffix = NSRange(location: storage.length, length: text.length - storage.length)
+            storage.append(text.attributedSubstring(from: suffix))
+        } else {
+            storage.setAttributedString(text)
+        }
         if NSMaxRange(range) <= text.length { setSelectedRange(range) }
     }
 }
@@ -39,7 +47,27 @@ extension Block {
         if case .code(let file, let source) = self, case .code(let oldFile, let oldSource) = other {
             return file.utf8.elementsEqual(oldFile.utf8) && source.utf8.elementsEqual(oldSource.utf8)
         }
+        if case .reply(let text) = self, case .reply(let oldText) = other {
+            return text.utf8.elementsEqual(oldText.utf8)
+        }
         return self == other
+    }
+}
+
+private enum CodeTarget: Sendable {
+    case file(String)
+    case reply
+
+    var language: String {
+        switch self {
+        case .file(let tag): tag
+        case .reply: "markdown"
+        }
+    }
+
+    var isReply: Bool {
+        if case .reply = self { return true }
+        return false
     }
 }
 
@@ -58,18 +86,25 @@ enum Typeset {
     // A short preview never waits on a long background scan.
     private static let preview = SourceHighlighter()
 
-    static func code(
-        _ string: String, language: String, highlighter: SourceHighlighter = preview
+    static func code(_ string: String, language: String) -> NSAttributedString {
+        highlighted(string, as: .file(language))
+    }
+
+    fileprivate static func highlighted(
+        _ string: String, as target: CodeTarget, highlighter: SourceHighlighter = preview
     ) -> NSAttributedString {
-        let base = text(string, mono: true)
-        guard let spans = try? highlighter.highlight(string, language: language), !spans.isEmpty else {
+        let base = text(string, mono: !target.isReply)
+        guard let spans = try? highlighter.highlight(string, language: target.language), !spans.isEmpty else {
             return base
         }
+        var fences = ReplyFences()
+        let reply: NSString? = target.isReply ? base.string as NSString : nil
         let result = NSMutableAttributedString(attributedString: base)
         result.beginEditing()
         defer { result.endEditing() }
         for (i, span) in spans.enumerated() {
             if i.isMultiple(of: 512), Task.isCancelled { return base }
+            if let reply, !fences.includes(span, in: reply) { continue }
             let color: NSColor
             switch span.role {
             case .plain: continue
@@ -99,9 +134,9 @@ private actor CodeWorker {
     static let shared = CodeWorker()
     private let highlighter = SourceHighlighter()
 
-    func format(_ source: String, language: String) -> sending NSAttributedString? {
+    func format(_ source: String, as target: CodeTarget) -> sending NSAttributedString? {
         guard !Task.isCancelled else { return nil }
-        return Typeset.code(source, language: language, highlighter: highlighter)
+        return Typeset.highlighted(source, as: target, highlighter: highlighter)
     }
 }
 
@@ -176,11 +211,33 @@ final class BlockRow: Surface {
 
     deinit { highlight?.cancel() }
 
+    private func styled(_ source: String, as target: CodeTarget) -> NSAttributedString {
+        switch target {
+        case .reply:
+            guard ReplyFences.possible(in: source) else { return Typeset.text(source) }
+        case .file:
+            guard source.utf8.count <= SourceHighlighter.maximumSourceBytes else {
+                return Typeset.text(source, mono: true)
+            }
+        }
+        if source.utf8.count <= 1024 { return Typeset.highlighted(source, as: target) }
+        highlight = Task { [weak self] in
+            guard let styled = await CodeWorker.shared.format(source, as: target),
+                let self, !Task.isCancelled
+            else { return }
+            content = styled
+            body.display(styled)
+        }
+        return Typeset.text(source, mono: !target.isReply)
+    }
+
     func show(_ block: Block, expanded: Bool) {
         guard self.expanded != expanded || !block.matchesForDisplay(self.block) else { return }
         measurement = nil
         highlight?.cancel()
         highlight = nil
+        let previous = self.block
+        var keepColors = false
         self.block = block
         self.expanded = expanded
         panel.isHidden = true
@@ -204,22 +261,18 @@ final class BlockRow: Surface {
             content = Typeset.text(text)
             panel.isHidden = false
         case .reply(let text):
-            content = Typeset.text(text)
+            content = styled(text, as: .reply)
+            // While a longer reply is being scanned, keep the already visible
+            // colors on an exact byte prefix. Only the new suffix starts plain.
+            if highlight != nil, case .reply(var old) = previous, old.utf8.count < text.utf8.count {
+                var next = text
+                keepColors = next.withUTF8 { bytes in old.withUTF8 { bytes.starts(with: $0) } }
+            }
         case .code(let file, let source):
-            let language = SourceHighlighter.language(forFilename: file)
-            if let language, source.utf8.count <= 1024 {
-                content = Typeset.code(source, language: language)
+            if let language = SourceHighlighter.language(forFilename: file) {
+                content = styled(source, as: .file(language))
             } else {
                 content = Typeset.text(source, mono: true)
-                if let language, source.utf8.count <= SourceHighlighter.maximumSourceBytes {
-                    highlight = Task { [weak self] in
-                        guard let styled = await CodeWorker.shared.format(source, language: language),
-                            let self, !Task.isCancelled
-                        else { return }
-                        content = styled
-                        body.display(styled)
-                    }
-                }
             }
             panel.isHidden = false
             rule.isHidden = false
@@ -240,7 +293,7 @@ final class BlockRow: Surface {
         case .status(let text):
             content = Typeset.text(text, color: .secondaryLabelColor)
         }
-        body.display(content)
+        body.display(content, keepingPrefix: keepColors)
     }
 
     func arrange(width w: CGFloat) -> CGFloat {
