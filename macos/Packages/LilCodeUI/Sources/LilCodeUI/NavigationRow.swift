@@ -239,7 +239,9 @@ public final class NavigationRow<ID: Hashable>: Surface {
     public override func layout() {
         super.layout()
         let w = bounds.width
-        let h = bounds.height
+        // During disclosure the row is clipped by its frame. Keep glyphs
+        // and buttons at their natural size throughout the fold.
+        let h = metrics.contentHeight
         let y = heading ? h - 12 : h / 2
         let x = 20 + metrics.indent
         highlight.place(10, 0, w - 20, h - 1)

@@ -48,6 +48,7 @@ public struct NavigationItem<ID: Hashable>: Equatable {
 struct NavigationLayout<ID: Hashable> {
     struct Metrics: Equatable {
         var height: CGFloat
+        var contentHeight: CGFloat
         var opacity: CGFloat
         var indent: CGFloat
         var subtitle: CGFloat
@@ -55,6 +56,7 @@ struct NavigationLayout<ID: Hashable> {
 
         init(_ item: NavigationItem<ID>) {
             height = item.height
+            contentHeight = item.height
             opacity = 1
             indent = item.indentation
             subtitle = item.subtitle.isEmpty ? 0 : 1
@@ -73,6 +75,7 @@ struct NavigationLayout<ID: Hashable> {
             if progress <= 0 || self == end { return self }
             var value = self
             value.height += (end.height - height) * progress
+            value.contentHeight += (end.contentHeight - contentHeight) * progress
             value.opacity += (end.opacity - opacity) * progress
             value.indent += (end.indent - indent) * progress
             value.subtitle += (end.subtitle - subtitle) * progress
@@ -88,8 +91,16 @@ struct NavigationLayout<ID: Hashable> {
         var from: Metrics
         var current: Metrics
         var target: Metrics
+        var begins: CGFloat = 0
+        var ends: CGFloat = 1
         var retiring: Bool { target.height == 0 }
         var bottom: CGFloat { origin + current.height }
+
+        mutating func update(_ progress: CGFloat, origin: CGFloat) {
+            self.origin = origin
+            let local = (progress - begins) / (ends - begins)
+            current = from.interpolating(to: target, progress: local)
+        }
     }
 
     private(set) var slots: [Slot] = []
@@ -114,6 +125,8 @@ struct NavigationLayout<ID: Hashable> {
                 if animated && slot.current.height > 0 {
                     slot.from = slot.current
                     slot.target = slot.from.collapsed
+                    slot.begins = 0
+                    slot.ends = 1
                     result.append(slot)
                 }
                 continue
@@ -135,8 +148,42 @@ struct NavigationLayout<ID: Hashable> {
             next += 1
         }
         slots = result
+        if animated { scheduleFolds() }
         rebuildIndex()
         advance(animated ? 0 : 1)
+    }
+
+    // Give a contiguous group one moving edge. Allocate the remaining travel
+    // in order, so the edge clips only one row at a time. Using deltas from
+    // the last frame also works if the direction changes midway through a row.
+    private mutating func scheduleFolds() {
+        var first = 0
+        while first < slots.count {
+            let closing = slots[first].retiring
+            guard closing || slots[first].from.opacity < 1 else {
+                first += 1
+                continue
+            }
+            var end = first
+            var distance: CGFloat = 0
+            while end < slots.count && slots[end].retiring == closing && (closing || slots[end].from.opacity < 1) {
+                distance += abs(slots[end].target.height - slots[end].from.height)
+                end += 1
+            }
+            if distance > 0 && end > first + 1 {
+                var spent: CGFloat = 0
+                for n in first..<end {
+                    let i = closing ? end - 1 - (n - first) : n
+                    let amount = abs(slots[i].target.height - slots[i].from.height)
+                    if amount > 0 {
+                        slots[i].begins = spent / distance
+                        spent += amount
+                        slots[i].ends = spent / distance
+                    }
+                }
+            }
+            first = end
+        }
     }
 
     mutating func advance(_ progress: CGFloat) {
@@ -146,9 +193,7 @@ struct NavigationLayout<ID: Hashable> {
         }
         var y: CGFloat = 0
         for position in slots.indices {
-            slots[position].origin = y
-            slots[position].current = slots[position].from.interpolating(
-                to: slots[position].target, progress: progress)
+            slots[position].update(progress, origin: y)
             y += slots[position].current.height
         }
     }

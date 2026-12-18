@@ -198,6 +198,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         let active = focusGroup ?? selectedID
         for index in range {
             let slot = positions.slots[index]
+            guard slot.current.height > 0 else { continue }
             let key = slot.key
             let row: NavigationRow<ID>
             if let existing = mounted[key] {

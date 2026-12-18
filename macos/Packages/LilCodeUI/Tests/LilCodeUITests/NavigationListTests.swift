@@ -78,6 +78,26 @@ struct NavigationListTests {
         #expect(list.documentVisibleRect.minY == 0)
     }
 
+    @Test func foldingLargeGroupsUsesOnlyOneClippedRowAndKeepsVirtualization() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        let items = (0..<500).map { Item($0, "Row \($0)", symbol: "folder") }
+        let folded = [items[0], items[499]]
+        list.apply(folded, selected: 0)
+        for round in 0..<4 {
+            let start = Double(round)
+            let rows = round.isMultiple(of: 2) ? items : folded
+            list.update(rows, selected: 0, reveal: nil, at: start)
+            for tick in 0...27 {
+                list.advance(to: start + Double(tick) / 120, reduceMotion: false)
+                let mounted = list.documentView!.subviews
+                #expect(mounted.count < 24)
+                #expect(mounted.filter { $0.frame.height != 27 }.count <= 1)
+            }
+        }
+        #expect(list.documentView?.subviews.count == 2)
+    }
+
     @Test func disclosureSelectionAndCustomActionsAreIndependent() throws {
         let (window, list) = scene()
         defer { window.close() }
