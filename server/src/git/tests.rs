@@ -425,3 +425,21 @@ fn new_protected_paths_are_omitted_without_hiding_verified_changes() {
     assert_eq!(result.files[0].path, "tracked.txt");
     assert!(!result.files[0].patch.contains("fixture only"));
 }
+
+#[test]
+fn commands_can_stream_output_before_consuming_all_input() {
+    let root = tempfile::tempdir().unwrap();
+    let mut cmd = Command::new("/bin/cat");
+    cmd.env_clear().current_dir(root.path());
+    let bytes = vec![b'x'; 512 * 1024];
+    let result = run_with_input(
+        &mut cmd,
+        bytes.len(),
+        Instant::now() + Duration::from_secs(3),
+        Some(&bytes),
+    )
+    .unwrap();
+    assert!(result.status.success());
+    assert!(!result.truncated);
+    assert!(result.bytes == bytes);
+}

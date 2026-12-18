@@ -119,9 +119,9 @@ pub(crate) fn run_with_input(
     })
 }
 
-// A pipe can block on either stdin or stdout. Keep both off the thread
-// responsible for enforcing the deadline. Retain one byte past the output
-// budget to distinguish a complete response from a truncated prefix.
+// Drain stdout while feeding stdin. A child can fill its stdout pipe
+// before it consumes the full request, leaving both ends blocked if we
+// serialize the transfers. Both workers share the command's deadline.
 fn read_pipes(
     child: &mut Child,
     input: Option<&[u8]>,
@@ -129,31 +129,45 @@ fn read_pipes(
     deadline: Instant,
 ) -> Result<Vec<u8>> {
     let stdout = child.stdout.take().ok_or_else(unavailable)?;
-    let stdin = match input {
-        Some(data) => Some((
-            child.stdin.take().ok_or_else(unavailable)?,
-            Zeroizing::new(data.to_vec()),
-        )),
-        None => None,
+    let reader = start_pipe(move || {
+        let mut bytes = Vec::new();
+        stdout
+            .take((limit as u64).saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        Ok(bytes)
+    })?;
+    let writer = if let Some(data) = input {
+        let mut stdin = child.stdin.take().ok_or_else(unavailable)?;
+        let data = Zeroizing::new(data.to_vec());
+        Some(start_pipe(move || stdin.write_all(&data))?)
+    } else {
+        None
     };
 
+    let bytes = finish_pipe(reader, deadline)?;
+    // At the output limit, let the caller stop the group immediately.
+    // Otherwise confirm the entire request was written before returning.
+    if bytes.len() <= limit
+        && let Some(writer) = writer
+    {
+        finish_pipe(writer, deadline)?;
+    }
+    Ok(bytes)
+}
+
+fn start_pipe<T: Send + 'static>(
+    transfer: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<mpsc::Receiver<io::Result<T>>> {
     let (tx, rx) = mpsc::sync_channel(1);
-    let _reader = thread::Builder::new()
+    thread::Builder::new()
         .spawn(move || {
-            let transfer = || -> io::Result<Vec<u8>> {
-                if let Some((mut stdin, data)) = stdin {
-                    stdin.write_all(&data)?;
-                }
-                let mut bytes = Vec::new();
-                stdout
-                    .take((limit as u64).saturating_add(1))
-                    .read_to_end(&mut bytes)?;
-                Ok(bytes)
-            };
             let _ = tx.send(transfer());
         })
         .map_err(|_| unavailable())?;
+    Ok(rx)
+}
 
+fn finish_pipe<T>(rx: mpsc::Receiver<io::Result<T>>, deadline: Instant) -> Result<T> {
     rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
         .map_err(|_| unavailable())?
         .map_err(|_| unavailable())
