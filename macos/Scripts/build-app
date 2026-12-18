@@ -1,0 +1,109 @@
+#!/bin/bash
+# Bundle a native client. Local builds never select a signing identity implicitly.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+usage() {
+    echo 'Usage: Scripts/build-app [lil-code|lil-code-playground|both] [--developer-id]' >&2
+    exit 64
+}
+[[ $# -le 2 ]] || usage
+target=${1:-both}
+mode=${2:-local}
+case "$target" in lil-code|lil-code-playground|both) ;; *) usage ;; esac
+case "$mode" in local|--developer-id) ;; *) usage ;; esac
+
+base_id=com.dylanplayer.lil-code
+sign_args=(--force --sign -)
+if [[ $mode == --developer-id ]]; then
+    : "${APPLE_TEAM_ID:?Set the Apple team ID in the signing environment}"
+    team=$APPLE_TEAM_ID
+    if [[ ! $team =~ ^[A-Z0-9]{10}$ ]]; then
+        echo "Expected a ten-character Apple team ID" >&2
+        exit 1
+    fi
+    requirement="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\""
+    : "${APPLE_CODESIGN_IDENTITY:?Set the exact Developer ID Application name or fingerprint in the signing environment}"
+    # Resolve the requested identity to one usable certificate on the expected
+    # team before signing. Never pick the first available identity.
+    fingerprint=$(/usr/bin/security find-identity -v -p codesigning | /usr/bin/awk -F'"' -v team="$team" -v wanted="$APPLE_CODESIGN_IDENTITY" '
+        NF == 3 && $2 ~ /^Developer ID Application: / && $2 ~ ("\\(" team "\\)$") && $3 ~ /^[[:space:]]*$/ {
+            split($1, fields, " ")
+            hash = fields[2]
+            if ($2 == wanted || hash == toupper(wanted)) print hash
+        }' | sort -u)
+    if [[ ! "$fingerprint" =~ ^[0-9A-F]{40}$ ]]; then
+        echo "Expected one usable Developer ID Application identity for team $team. No app signed." >&2
+        exit 1
+    fi
+    sign_args=(--force --options runtime --timestamp --sign "$fingerprint")
+fi
+
+# File providers can add Finder metadata inside Documents. Sign in a private
+# temporary directory and verify again after moving each app into place.
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/lil-code-build.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+bin=$(swift build --configuration release --show-bin-path)
+
+verify() {
+    local app=$1 bundle_id=$2 details
+    /usr/bin/codesign --verify --strict "$app"
+    details=$(/usr/bin/codesign --display --verbose=4 "$app" 2>&1)
+    grep -Fxq "Identifier=$bundle_id" <<< "$details"
+    [[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == "$bundle_id" ]]
+    if [[ $mode == --developer-id ]]; then
+        /usr/bin/codesign --verify --strict -R="$requirement and identifier \"$bundle_id\"" "$app"
+        grep -q '^Timestamp=' <<< "$details"
+        grep -q '^CodeDirectory .*runtime' <<< "$details"
+    else
+        grep -Fxq 'Signature=adhoc' <<< "$details"
+    fi
+}
+
+bundle() {
+    local product=$1 name=$2 bundle_id=$3
+    local app="$scratch/$name.app" icons="$scratch/$product.iconset"
+    swift build --configuration release --product "$product"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
+    # A build linked as SDK 15 would silently use AppKit's legacy controls.
+    local metadata linked_sdk minimum
+    metadata=$(xcrun vtool -show-build "$bin/$product")
+    linked_sdk=$(awk '$1=="sdk" {print $2; exit}' <<<"$metadata")
+    minimum=$(awk '$1=="minos" {print $2; exit}' <<<"$metadata")
+    if [[ "$minimum" != 15.0 || -z "$linked_sdk" || ${linked_sdk%%.*} -lt 26 ]]; then
+        echo "Expected macOS 15.0 deployment and SDK 26 or later for $product, got $minimum / $linked_sdk" >&2
+        exit 1
+    fi
+    printf '%s linked with macOS SDK %s, minimum %s\n' "$product" "$linked_sdk" "$minimum"
+    cp "$bin/$product" "$app/Contents/MacOS/"
+    if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
+    swift -swift-version 6 Scripts/AppIcon.swift "$icons" "$product"
+    iconutil --convert icns "$icons" --output "$app/Contents/Resources/AppIcon.icns"
+    cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>$name</string>
+    <key>CFBundleDisplayName</key><string>$name</string>
+    <key>CFBundleIdentifier</key><string>$bundle_id</string>
+    <key>CFBundleExecutable</key><string>$product</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+    /usr/bin/plutil -lint "$app/Contents/Info.plist" > /dev/null
+    /usr/bin/codesign "${sign_args[@]}" "$app"
+    verify "$app" "$bundle_id"
+    if [[ -e ".build/$name.app" ]]; then mv ".build/$name.app" "$scratch/previous-$product.app"; fi
+    mv "$app" ".build/$name.app"
+    verify ".build/$name.app" "$bundle_id"
+    printf '%s\n' "$PWD/.build/$name.app"
+}
+
+if [[ $target != lil-code-playground ]]; then bundle lil-code "Lil Code" "$base_id"; fi
+if [[ $target != lil-code ]]; then bundle lil-code-playground "Lil Code Playground" "$base_id.playground"; fi
