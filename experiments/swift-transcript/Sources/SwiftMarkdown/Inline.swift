@@ -271,15 +271,17 @@ extension Output {
             case .code(let code):
                 beginInline(.code, &stack)
                 var start = code.startIndex
-                for i in code.indices where code[i] == 10 || code[i] == 0 {
+                for i in code.indices where code[i] == 10 {
                     append(code[start..<i])
-                    append(code[i] == 0 ? "�" : " ")
+                    append(" ")
                     start = i + 1
                 }
                 append(code[start...])
                 endInline(&stack)
             case .auto(let destination, let range):
-                if links.isEmpty || input[mark.start] == 60 {
+                let precededByDelimiter = mark.start > input.startIndex
+                    && [42, 95, 126].contains(input[mark.start - 1])
+                if input[mark.start] == 60 || links.isEmpty && (!precededByDelimiter || !stack.isEmpty) {
                     beginInline(.link(destination: destination), &stack)
                     append(input[range])
                     endInline(&stack)
