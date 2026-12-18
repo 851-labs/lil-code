@@ -3,6 +3,9 @@
 This lab is separate from the app and Playground. The Mac packages remain the
 reference for structured display output. No default engine changes here.
 
+See the [M4 Max results and recommendations](results/README.md) for the
+paired Release samples, exact comparisons, known differences and resource use.
+
 ## Prepare the comparisons
 
 Run from this directory on macOS 15 or later with Xcode, Python 3.9+ and a Rust

@@ -1,0 +1,13 @@
+family,group,engine,processes,incremental_binary_bytes,warm_state_bytes,held_blocks,held_bytes,peak_rss_bytes
+markdown,32k,MarkdownBlocks,5,92968,0,11,247072,7192576
+markdown,32k,SwiftMarkdown,5,114024,16,16,247552,7389184
+markdown,long,MarkdownBlocks,5,92968,0,11,738592,9093120
+markdown,long,SwiftMarkdown,5,114024,16,16,739072,9584640
+markdown,reply,MarkdownBlocks,5,92968,48,56,33568,6553600
+markdown,reply,SwiftMarkdown,5,114024,496,56,29104,6799360
+rune,32k,RuneHighlights,5,1384968,791232,6,1867856,9814016
+rune,32k,SwiftRune,5,1216288,627744,6,688208,8617984
+rune,long,RuneHighlights,5,1384968,2364096,6,7307344,23101440
+rune,long,SwiftRune,5,1216288,758816,6,3244112,13582336
+rune,reply,RuneHighlights,5,1384968,140992,6,32848,6799360
+rune,reply,SwiftRune,5,1216288,300064,6,13136,7127040
