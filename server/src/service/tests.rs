@@ -226,7 +226,7 @@ fn service_rejects_exposed_or_redirected_private_files() {
     assert!(!s.paths.home.join("runtime/lib").exists());
 }
 
-async fn relaunch(service: &Service) -> tokio::task::JoinHandle<Result<()>> {
+async fn relaunch(service: &Service) -> Result<tokio::task::JoinHandle<Result<()>>> {
     let marker = service.paths.home.join("start");
     timeout(Duration::from_secs(10), async {
         while !marker.exists() {
@@ -235,8 +235,8 @@ async fn relaunch(service: &Service) -> tokio::task::JoinHandle<Result<()>> {
         fs::remove_file(marker).unwrap();
     })
     .await
-    .unwrap();
-    running(service).await
+    .context("Test service manager never requested a relaunch")?;
+    Ok(running(service).await)
 }
 
 fn checksum(path: &Path) -> String {
@@ -316,22 +316,22 @@ async fn trusted_service_swap_rollback_and_failed_start_restore() {
     assert_eq!(checksum(&p.binary()), checksum(&original));
     assert_eq!(s.status().await.unwrap()["healthy"], true);
     fs::write(p.home.join("relaunch"), "").unwrap();
-    let (result, upgraded) = tokio::join!(s.replace(Some((&newer, &digest))), relaunch(&s));
-    result.unwrap();
+    let ((), upgraded) =
+        tokio::try_join!(s.replace(Some((&newer, &digest))), relaunch(&s)).unwrap();
     handle.await.unwrap().unwrap();
     assert_eq!(checksum(&p.binary()), digest);
-    let (result, rolled_back) = tokio::join!(s.replace(None), relaunch(&s));
-    result.unwrap();
+    let ((), rolled_back) = tokio::try_join!(s.replace(None), relaunch(&s)).unwrap();
     upgraded.await.unwrap().unwrap();
     assert_eq!(checksum(&p.binary()), checksum(&original));
     let bad_boot = checksum(&broken);
-    let (result, restored) = tokio::join!(s.replace(Some((&broken, &bad_boot))), relaunch(&s));
-    assert!(
-        result
-            .unwrap_err()
-            .to_string()
-            .contains("restored and healthy")
-    );
+    let failed_boot = async {
+        match s.replace(Some((&broken, &bad_boot))).await {
+            Err(e) if e.to_string().contains("restored and healthy") => Ok(()),
+            Err(e) => Err(e),
+            Ok(()) => bail!("A broken update unexpectedly started"),
+        }
+    };
+    let ((), restored) = tokio::try_join!(failed_boot, relaunch(&s)).unwrap();
     rolled_back.await.unwrap().unwrap();
     assert_eq!(checksum(&p.binary()), checksum(&original));
     assert_eq!(

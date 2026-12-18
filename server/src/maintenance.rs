@@ -10,7 +10,15 @@ impl Control {
     /// may drop that lock across I/O, so also check the pairing reservation.
     pub fn stop_if_idle(&self) -> Result<bool> {
         let app = self.0.upgrade().ok_or_else(|| anyhow!("Server stopped"))?;
-        let db = app.lock().map_err(|_| anyhow!("Profile unavailable"))?;
+        // The service manager waits only five seconds for an answer. Never
+        // queue a stop behind a long checkout operation that may outlive it.
+        let db = match app.db.try_lock() {
+            Ok(db) => db,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(anyhow!("Profile unavailable"));
+            }
+        };
         ensure!(!app.shutdown.is_cancelled(), "Server stopping");
         let Ok(_pairing) = app.pairing.try_lock() else {
             return Ok(false);
@@ -49,6 +57,11 @@ async fn service_stop_is_atomic_with_server_work() {
     .unwrap();
     let app = control.0.upgrade().unwrap();
     let owner = *blake3::hash(token.as_bytes()).as_bytes();
+    {
+        let _checkout_operation = app.lock().unwrap();
+        assert!(!control.stop_if_idle().unwrap());
+        assert!(!app.shutdown.is_cancelled());
+    }
     {
         let _pairing = app.pairing.lock().unwrap();
         assert!(!control.stop_if_idle().unwrap());

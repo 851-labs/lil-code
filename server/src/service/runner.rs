@@ -138,7 +138,11 @@ impl Paths {
                     _ = terminate.recv() => break,
                     _ = tokio::signal::ctrl_c() => break,
                     result = stop.accept() => {
-                        let Ok((mut peer, _)) = result else {break};
+                        // A transient accept error is never a shutdown request.
+                        let Ok((mut peer, _)) = result else {
+                            sleep(Duration::from_millis(100)).await;
+                            continue;
+                        };
                         if !peer.peer_cred().is_ok_and(|cred|cred.uid()==uid()) { continue }
                         let mut presented = Zeroizing::new(vec![0u8;ready.token.len()]);
                         if !matches!(timeout(Duration::from_secs(2), peer.read_exact(&mut presented)).await, Ok(Ok(_)))
