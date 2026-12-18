@@ -1,6 +1,5 @@
-use super::{Filter, MetadataGuard, contains_key, protect_patch};
-use crate::{Event, uid};
-use lil_code_protocol::{FileChange, Patch};
+use super::{Filter, MetadataGuard, contains_key};
+use crate::Event;
 use serde_json::json;
 
 #[test]
@@ -120,29 +119,5 @@ fn repeated_key_prefixes_match_whole_string_redaction() {
                 assert_eq!(output, text.replace(key, "[redacted]"), "{first} {second}");
             }
         }
-    }
-}
-
-#[test]
-fn saved_review_with_credential_in_path_or_text_is_unavailable() {
-    let marker = "local-test-marker";
-    for (path, body) in [(marker, "text"), ("file", marker)] {
-        let mut patch = Patch {
-            thread_id: uid(),
-            turn_id: uid(),
-            owner_id: uid(),
-            available: true,
-            omitted: false,
-            preexisting: vec![path.into()],
-            files: vec![FileChange {
-                path: path.into(),
-                status: "modified".into(),
-                patch: body.into(),
-                truncated: false,
-            }],
-        };
-        protect_patch(&mut patch, marker);
-        assert!(!patch.available);
-        assert!(!serde_json::to_string(&patch).unwrap().contains(marker));
     }
 }

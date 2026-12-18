@@ -1,10 +1,11 @@
-//! Review token, exact selection and one-shot write checks via the public API.
+//! Git reviews, selected writes and bounded helpers through the public API.
 mod support;
 
-use lil_code_projects::Error;
+use lil_code_projects::{Error, run_helper};
 use lil_code_protocol::{GitBranchChange, GitCommit, GitSelection};
 use std::{
     fs,
+    process::Command,
     time::{Duration, Instant},
 };
 use support::Repo;
@@ -165,4 +166,37 @@ fn switch_rejects_a_branch_that_moved_after_review() {
         Err(Error::StaleGitState)
     );
     assert_eq!(repo.git(&["branch", "--show-current"]), "main");
+}
+
+#[test]
+fn deadline_applies_while_reading_and_after_stdout_closes() {
+    let root = tempfile::tempdir().unwrap();
+    for script in ["exec /bin/sleep 10", "exec 1>&-; exec /bin/sleep 10"] {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.env_clear()
+            .current_dir(root.path())
+            .args(["-c", script]);
+        let start = Instant::now();
+        let deadline = start + Duration::from_millis(200);
+        let result = run_helper(&mut cmd, &[], 1024, deadline);
+        assert_eq!(result, Err(Error::GitUnavailable));
+        assert!(Instant::now() >= deadline);
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+}
+
+#[test]
+fn commands_can_stream_output_before_consuming_all_input() {
+    let root = tempfile::tempdir().unwrap();
+    let mut cmd = Command::new("/bin/cat");
+    cmd.env_clear().current_dir(root.path());
+    let bytes = vec![b'x'; 512 * 1024];
+    let result = run_helper(
+        &mut cmd,
+        &bytes,
+        bytes.len(),
+        Instant::now() + Duration::from_secs(3),
+    )
+    .unwrap();
+    assert!(result == bytes);
 }

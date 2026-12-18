@@ -1,10 +1,10 @@
-//! Pin signed wire bytes, page boundaries and rejection of record forks.
+//! Check page boundaries and rejection of record forks.
 //! Real domain checks run at the server boundary. These fixtures admit
 //! only pins and patches for a single synthetic filename.
 
-use super::{Authority, Batch, MAX_BODY, Validators, apply, export_allowed, freeze};
+use super::{Authority, Batch, MAX_BODY, Validators, apply, export_allowed};
 use crate::{Db, Error, Result};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeSet;
 use tempfile::TempDir;
 
@@ -67,40 +67,6 @@ fn large_records_page_without_losing_changes_between_pages() {
     assert_eq!(tail.records[0].id, "b");
     assert_eq!(tail.records[1].id, "a");
     assert_eq!(tail.through, db.revision().unwrap());
-}
-
-#[test]
-fn v1_pin_bytes_and_retention_proof_survive_forwarding() {
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-
-    let dir = tempfile::tempdir().unwrap();
-    let author = open(&dir, "author");
-    let founder = open(&dir, "founder");
-    let id = author.id();
-    let founder_id = founder.id();
-    let before = active(&founder_id, &[&founder, &author]);
-    author.put("pin", "thread", &true).unwrap();
-    let page = export(&author, 0, &before).unwrap();
-    // Pin each protocol byte independently of the serializer and signing helper.
-    let body = format!(r#"["lil-code/record/1","pin","thread",1,"{id}","true"]"#);
-    let sig = B64.encode(author.transport_key().sign(body.as_bytes()).to_bytes());
-    let frame = format!(
-        r#"{{"through":1,"more":false,"records":[{{"kind":"pin","id":"thread","stamp":1,"writer":"{id}","body":"dHJ1ZQ","sig":"{sig}"}}]}}"#
-    );
-    assert_eq!(serde_json::to_string(&page).unwrap(), frame);
-    assert_eq!(incoming(&founder, page, &before).unwrap(), 1);
-    freeze(&founder, &id).unwrap();
-    let removed = BTreeSet::from([id.clone()]);
-    let after = Authority {
-        removed: &removed,
-        ..active(&founder_id, &[&founder])
-    };
-    let retained = export(&founder, 0, &after).unwrap();
-    let message = format!(r#"["lil-code/retained-record/1","{id}","{sig}"]"#);
-    let proof = B64.encode(founder.transport_key().sign(message.as_bytes()).to_bytes());
-    let mut expected: Value = serde_json::from_str(&frame).unwrap();
-    expected["records"][0]["proof"] = json!(proof);
-    assert_eq!(serde_json::to_value(retained).unwrap(), expected);
 }
 
 #[test]

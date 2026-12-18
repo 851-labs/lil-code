@@ -10,6 +10,16 @@ use std::{
 use support::Repo;
 
 #[test]
+fn saved_checkpoint_round_trips_with_the_same_field_order() {
+    let saved = concat!(
+        r#"{"revision":"rev","entries":{"pathhash":{"parent":[1,2],"before":{"hash":"digest","#,
+        r#""mode":420,"inode":[1,3],"group":4,"modified":[5,6],"changed":[7,8]},"after":null}}}"#,
+    );
+    let checkpoint: Checkpoint = serde_json::from_str(saved).unwrap();
+    assert_eq!(serde_json::to_string(&checkpoint).unwrap(), saved);
+}
+
+#[test]
 fn a_restored_checkpoint_undoes_only_the_reviewed_turn() {
     let repo = Repo::new();
     let path = repo.path.join("draft.txt");

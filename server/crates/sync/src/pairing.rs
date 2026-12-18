@@ -204,35 +204,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn malformed_codes_are_rejected_before_dialing() {
+    fn invitation_size_is_checked_before_trimming() {
         let key = SecretKey::generate();
         let local = SecretKey::generate().public().to_string();
         let address = ([127, 0, 0, 1], 12001).into();
         let group = Group::new(&key, address).unwrap();
-        let token = B64.encode([1; 32]);
-        let (code, _) = group.invite(&[1; 32], 50).unwrap();
+        let (mut code, _) = group.invite(&[1; 32], 50).unwrap();
+        code.push_str(&" ".repeat(MAX_CODE_BYTES - code.len()));
+        assert!(Redemption::parse(&code, &local, address).is_ok());
+        code.push(' ');
         assert_eq!(
-            code,
-            format!("lil-code:1:{}:{address}:{token}", group.founder())
-        );
-        assert!(Redemption::parse(&format!(" {code}\n"), &local, address).is_ok());
-        assert_eq!(
-            Redemption::parse(&code, group.founder(), address).err(),
+            Redemption::parse(&code, &local, address).err(),
             Some(Error::PairingFailed)
         );
-        for bad in [
-            format!("{code}{}", " ".repeat(MAX_CODE_BYTES)),
-            code.replace("lil-code:1:", "lil-code:2:"),
-            code.replace(group.founder(), "unparseable"),
-            code.replace("127.0.0.1", "0.0.0.0"),
-            code.replace("12001", "0"),
-            code.replace(&token, "truncated"),
-            format!("{code}:trailing"),
-        ] {
-            assert_eq!(
-                Redemption::parse(&bad, &local, address).err(),
-                Some(Error::PairingFailed)
-            );
-        }
     }
 }

@@ -93,6 +93,7 @@ fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
         assert_eq!(error.to_string(), "Server could not complete the operation");
     }
     assert_eq!(db.revision().unwrap(), 0);
+    assert!(db.list::<bool>("pin").unwrap().is_empty());
     assert!(db.local::<String>("local", "p").unwrap().is_none());
     assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Vacant));
 
@@ -108,6 +109,8 @@ fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
         db.local::<String>("local", "p").unwrap().as_deref(),
         Some("fixture")
     );
+    assert!(key.release_pending(&db).is_err());
+    assert!(key.complete(&db, &json!({})).is_err());
     assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Replay(saved) if saved == result));
     let conflict = ReceiptKey {
         request: key.request.clone(),
@@ -119,4 +122,30 @@ fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
         Lookup::Conflict
     ));
     assert!(!db.has_receipt("client-b", &key.request).unwrap());
+}
+
+#[test]
+fn only_a_matching_pending_receipt_can_be_released_or_completed() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("profile"), PASSWORD).unwrap();
+    let key = ReceiptKey {
+        client: "client-a",
+        request: "operation".into(),
+        fingerprint: blake3::hash(b"input"),
+    };
+    let conflict = ReceiptKey {
+        request: key.request.clone(),
+        fingerprint: blake3::hash(b"different input"),
+        ..key
+    };
+    key.insert(&db, &Value::Null).unwrap();
+    assert!(conflict.release_pending(&db).is_err());
+    assert!(conflict.complete(&db, &json!({})).is_err());
+    key.release_pending(&db).unwrap();
+    assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Vacant));
+
+    key.insert(&db, &Value::Null).unwrap();
+    let result = json!({"created": true});
+    key.complete(&db, &result).unwrap();
+    assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Replay(saved) if saved == result));
 }

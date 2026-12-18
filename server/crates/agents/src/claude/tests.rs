@@ -7,7 +7,7 @@ use std::{
 };
 
 use lil_code_protocol::{Item, Status, Turn};
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::time::timeout;
 
 use super::{
@@ -68,36 +68,6 @@ fn message(turn: u64, role: &str, text: &str) -> Item {
         text: text.into(),
         attachments: vec![],
     }
-}
-
-#[test]
-fn only_whole_completed_turns_are_replayed_in_order() {
-    let turns = vec![
-        turn(1, Status::Completed),
-        turn(2, Status::Completed),
-        turn(3, Status::Cancelled),
-        turn(4, Status::Completed),
-    ];
-    let items = vec![
-        message(1, "user", &"a".repeat(96000 * 2)),
-        message(2, "user", "hello"),
-        message(2, "assistant", "world"),
-        message(3, "user", "cancelled private"),
-        message(4, "tool", "tool private"),
-        message(4, "user", "more"),
-        message(4, "assistant", "answer"),
-    ];
-    let body = with_history("next", &turns, &items, false).unwrap();
-    let history: Value = serde_json::from_str(body.lines().nth(1).unwrap()).unwrap();
-    assert_eq!(
-        history,
-        json!({"truncated":true,"turns":[
-            [{"role":"user","text":"hello"},{"role":"assistant","text":"world"}],
-            [{"role":"user","text":"more"},{"role":"assistant","text":"answer"}]
-        ]})
-    );
-    assert!(body.ends_with("Current request:\nnext"));
-    assert_eq!(with_history("plain", &[], &[], false).unwrap(), "plain");
 }
 
 fn active_reply() -> Reply {

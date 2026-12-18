@@ -2,7 +2,7 @@
 use super::{
     baseline, changes, checked, git, prepare,
     review::{MAX_FILES, MAX_PATCH, MAX_REVIEW, capture},
-    run, run_with_input,
+    run_with_input,
 };
 use std::{
     fs,
@@ -400,21 +400,6 @@ fn pipe_limit_distinguishes_an_exact_fit_from_a_truncated_prefix() {
 }
 
 #[test]
-fn deadline_applies_while_reading_and_after_stdout_closes() {
-    let root = tempfile::tempdir().unwrap();
-    for script in ["exec /bin/sleep 10", "exec 1>&-; exec /bin/sleep 10"] {
-        let mut cmd = Command::new("/bin/sh");
-        cmd.env_clear()
-            .current_dir(root.path())
-            .args(["-c", script]);
-        let start = Instant::now();
-        let result = run(&mut cmd, 1024, start + Duration::from_millis(200));
-        assert!(result.is_err());
-        assert!(start.elapsed() < Duration::from_secs(5));
-    }
-}
-
-#[test]
 fn new_protected_paths_are_omitted_without_hiding_verified_changes() {
     let fixture = repo();
     let root = fixture.path();
@@ -427,22 +412,4 @@ fn new_protected_paths_are_omitted_without_hiding_verified_changes() {
     assert_eq!(result.files.len(), 1);
     assert_eq!(result.files[0].path, "tracked.txt");
     assert!(!result.files[0].patch.contains("fixture only"));
-}
-
-#[test]
-fn commands_can_stream_output_before_consuming_all_input() {
-    let root = tempfile::tempdir().unwrap();
-    let mut cmd = Command::new("/bin/cat");
-    cmd.env_clear().current_dir(root.path());
-    let bytes = vec![b'x'; 512 * 1024];
-    let result = run_with_input(
-        &mut cmd,
-        bytes.len(),
-        Instant::now() + Duration::from_secs(3),
-        Some(&bytes),
-    )
-    .unwrap();
-    assert!(result.status.success());
-    assert!(!result.truncated);
-    assert!(result.bytes == bytes);
 }

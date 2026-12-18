@@ -6,27 +6,6 @@ const ADDRESS: SocketAddr = SocketAddr::V4(std::net::SocketAddrV4::new(
 ));
 
 #[test]
-fn only_an_unpaired_device_may_change_its_listen_address() {
-    let key = SecretKey::generate();
-    let next = ([127, 0, 0, 1], 12001).into();
-    let ephemeral = ([127, 0, 0, 1], 0).into();
-    let other_ip = ([127, 0, 0, 2], 0).into();
-    assert_eq!(listen_address(None, None), ephemeral);
-    assert_eq!(listen_address(Some(ADDRESS), None), ADDRESS);
-    assert_eq!(listen_address(Some(ADDRESS), Some(ephemeral)), ADDRESS);
-    assert_eq!(listen_address(Some(ADDRESS), Some(other_ip)), other_ip);
-    assert_eq!(listen_address(Some(ADDRESS), Some(next)), next);
-    let group = Group::new(&key, ADDRESS).unwrap();
-    let rebound = group.rebind(&key, next).unwrap().unwrap();
-    assert_eq!(rebound.route(rebound.founder()).unwrap().0, next);
-    let paired = rebound.signed.roster.advance(&key).unwrap();
-    assert_eq!(
-        paired.rebind(&key, ADDRESS).err(),
-        Some(Error::AddressChanged)
-    );
-}
-
-#[test]
 fn signatures_cover_roster_order_and_do_not_override_local_constraints() {
     let key = SecretKey::generate();
     let founder = key.public().to_string();

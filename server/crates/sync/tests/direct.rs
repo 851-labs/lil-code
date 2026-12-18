@@ -4,7 +4,7 @@
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use iroh_base::SecretKey;
-use lil_code_sync::{Error, Group, PendingInvite, PullPlan, Redemption, Signed};
+use lil_code_sync::{Error, Group, PendingInvite, PullPlan, Redemption, Signed, listen_address};
 use serde::{Serialize, de::DeserializeOwned};
 use std::net::SocketAddr;
 
@@ -59,6 +59,74 @@ impl Device {
         let reply = Reply::Members(admission.group.signed().clone());
         let joined = redemption.welcome(roundtrip(&reply)).unwrap();
         (admission.group, joined)
+    }
+}
+
+#[test]
+fn only_a_never_paired_device_may_change_its_listen_address() {
+    let host = Device::new(12001);
+    let guest = Device::new(12002);
+    let previous = ([127, 0, 0, 1], 12000).into();
+    let ephemeral = ([127, 0, 0, 1], 0).into();
+    let other_ip = ([127, 0, 0, 2], 0).into();
+    assert_eq!(listen_address(None, None), ephemeral);
+    assert_eq!(listen_address(Some(previous), None), previous);
+    assert_eq!(listen_address(Some(previous), Some(ephemeral)), previous);
+    assert_eq!(listen_address(Some(previous), Some(other_ip)), other_ip);
+    assert_eq!(
+        listen_address(Some(previous), Some(host.address)),
+        host.address
+    );
+
+    let group = Group::new(&host.key, previous).unwrap();
+    let rebound = group.rebind(&host.key, host.address).unwrap().unwrap();
+    assert_eq!(rebound.route(&host.id).unwrap().0, host.address);
+    let (paired, _) = host.pair(rebound, &guest);
+    assert_eq!(
+        host.reopen(paired.signed())
+            .rebind(&host.key, previous)
+            .err(),
+        Some(Error::AddressChanged)
+    );
+    // Removing the last peer does not reset the signed address.
+    let alone = paired.revoke(&host.key, &guest.id).unwrap();
+    assert_eq!(
+        alone.rebind(&host.key, previous).err(),
+        Some(Error::AddressChanged)
+    );
+}
+
+#[test]
+fn malformed_codes_are_rejected_before_dialing() {
+    let host = Device::new(12001);
+    let guest = Device::new(12002);
+    let token = B64.encode([1; 32]);
+    let (code, _) = host.fresh().invite(&[1; 32], 50).unwrap();
+    assert_eq!(
+        code,
+        format!("lil-code:1:{}:{}:{token}", host.id, host.address)
+    );
+    let padded = format!(" {code}\n");
+    assert_eq!(
+        guest.redeem(&padded).destination(),
+        (host.id.as_str(), host.address)
+    );
+    assert_eq!(
+        Redemption::parse(&code, &host.id, guest.address).err(),
+        Some(Error::PairingFailed)
+    );
+    for bad in [
+        code.replace("lil-code:1:", "lil-code:2:"),
+        code.replace(&host.id, "unparseable"),
+        code.replace("127.0.0.1", "0.0.0.0"),
+        code.replace(":12001:", ":0:"),
+        code.replace(&token, "truncated"),
+        format!("{code}:trailing"),
+    ] {
+        assert_eq!(
+            Redemption::parse(&bad, &guest.id, guest.address).err(),
+            Some(Error::PairingFailed)
+        );
     }
 }
 

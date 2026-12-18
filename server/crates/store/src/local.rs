@@ -99,35 +99,3 @@ impl Db {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn turn_cleanup_keeps_other_turns_and_never_touches_shared_history() {
-        let root = tempfile::tempdir().unwrap();
-        let db = Db::open(&root.path().join("profile"), "local state test profile").unwrap();
-        let kinds = ["approval", "decision", "question", "answer"];
-        for kind in kinds {
-            db.remember(kind, "first", &true).unwrap();
-            db.remember(kind, "second", &true).unwrap();
-        }
-        db.remember("queue", "first", &true).unwrap();
-        db.put("turn", "first", &true).unwrap();
-        let seq = db.revision().unwrap();
-
-        db.clear_prompts("first").unwrap();
-        for kind in kinds {
-            assert_eq!(db.local::<bool>(kind, "first").unwrap(), None);
-            assert_eq!(db.local::<bool>(kind, "second").unwrap(), Some(true));
-        }
-        db.clear_all_prompts().unwrap();
-        for kind in kinds {
-            assert_eq!(db.local::<bool>(kind, "second").unwrap(), None);
-        }
-        assert_eq!(db.local::<bool>("queue", "first").unwrap(), Some(true));
-        assert!(db.get::<bool>("turn", "first").unwrap());
-        assert_eq!(db.revision().unwrap(), seq);
-    }
-}

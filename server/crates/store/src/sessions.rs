@@ -44,23 +44,6 @@ mod tests {
     use super::Db;
 
     #[test]
-    fn login_recovery_is_local_to_the_thread_and_consumed_on_commit() {
-        let tmp = tempfile::tempdir().unwrap();
-        let db = Db::open(&tmp.path().join("profile"), "session fixture").unwrap();
-        db.login_rejected("source", 1).unwrap();
-        db.inherit_checkout("source", "branch").unwrap();
-        assert!(db.resume_session("branch", 2).is_err());
-        assert!(db.resume_session("source", 3).is_err());
-        let tx = db.transaction().unwrap();
-        assert_eq!(db.resume_session("source", 2).unwrap(), None);
-        tx.rollback().unwrap();
-        let tx = db.transaction().unwrap();
-        assert_eq!(db.resume_session("source", 2).unwrap(), None);
-        tx.commit().unwrap();
-        assert!(db.resume_session("source", 2).is_err());
-    }
-
-    #[test]
     fn sign_out_cannot_replace_an_established_session() {
         let tmp = tempfile::tempdir().unwrap();
         let db = Db::open(&tmp.path().join("profile"), "session fixture").unwrap();

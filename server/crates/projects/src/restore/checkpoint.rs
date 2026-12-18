@@ -346,16 +346,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_checkpoint_round_trips_with_the_same_field_order() {
-        let saved = concat!(
-            r#"{"revision":"rev","entries":{"pathhash":{"parent":[1,2],"before":{"hash":"digest","#,
-            r#""mode":420,"inode":[1,3],"group":4,"modified":[5,6],"changed":[7,8]},"after":null}}}"#,
-        );
-        let checkpoint: Checkpoint = serde_json::from_str(saved).unwrap();
-        assert_eq!(serde_json::to_string(&checkpoint).unwrap(), saved);
-    }
-
-    #[test]
     fn checkpoint_contains_no_user_content_and_does_not_treat_ignored_files_as_new() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
