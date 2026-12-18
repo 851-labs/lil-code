@@ -26,6 +26,7 @@ final class Composer: Surface, NSTextViewDelegate {
     private var undoHistory: [DraftKey: UndoManager] = [:]
     var openAccounts: () -> Void = {}
     var heightChanged: () -> Void = {}
+    var draftPresenceChanged: () -> Void = {}
     private(set) var height: CGFloat = 104
 
     struct DraftKey: Hashable {
@@ -192,7 +193,10 @@ final class Composer: Surface, NSTextViewDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
-        model.draft.text = editor.string
+        let text = editor.string
+        let changed = model.selected != nil && model.draft.text.isEmpty != text.isEmpty
+        model.draft.text = text
+        if changed { draftPresenceChanged() }
         updateSubmit()
         updateHeight()
     }

@@ -46,8 +46,13 @@ struct SidebarRow: Equatable {
         case group(SidebarGroup)
         case thread(UUID)
     }
-    enum Status {
-        case normal, streaming, approval, failure, draft, unread
+    enum Status: String {
+        case normal = ""
+        case streaming = "Working"
+        case approval = "Needs approval"
+        case failure = "Failed"
+        case draft = "Draft"
+        case unread = "Unread"
     }
 
     let item: Item
@@ -74,7 +79,8 @@ struct SidebarRow: Equatable {
     var canArchive: Bool { status != .approval && status != .streaming }
     var help: String {
         if case .group = item { return (expanded ? "Collapse " : "Expand ") + title }
-        return [title, subtitle, detail, host?.rawValue ?? "", archived ? "Archived" : ""]
+        let state = subtitle.hasPrefix(status.rawValue) ? "" : status.rawValue
+        return [title, state, subtitle, detail, host?.rawValue ?? "", archived ? "Archived" : ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
@@ -153,23 +159,22 @@ struct SidebarLayout {
         case .streaming:
             row.status = .streaming
             row.symbol = "waveform"
-            if properties.contains(.status) { details.append("Working") }
         case .waiting:
             row.status = .approval
             row.symbol = "exclamationmark.bubble"
-            if properties.contains(.status) { details.append("Needs approval") }
         case .failed:
             row.status = .failure
             row.symbol = "exclamationmark.triangle"
-            if properties.contains(.status) { details.append("Failed") }
         case .idle where !thread.draft.text.isEmpty:
             row.status = .draft
             row.symbol = "pencil"
-            if properties.contains(.status) { details.append("Draft") }
         case .idle where thread.unread:
             row.status = .unread
             row.symbol = "circle.fill"
         case .idle: break
+        }
+        if properties.contains(.status), row.status != .normal, row.status != .unread {
+            details.append(row.status.rawValue)
         }
         if properties.contains(.project), group != .project(thread.project) { details.append(thread.project) }
         if properties.contains(.branch) { details.append(thread.draft.location == .local ? "main" : "demo") }

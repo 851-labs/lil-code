@@ -16,6 +16,7 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
     private lazy var scroll = scrollView(list)
     private var updating = false
     private var selection: UUID?
+    private var selectedGroup: SidebarGroup?
     private(set) var rows: [SidebarRow] = []
     private(set) var arrangement: SidebarLayout
     var focusEditor: () -> Void = {}
@@ -68,13 +69,17 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
     func timestamp(for thread: Conversation) -> String { arrangement.timestamp(for: thread) }
 
     func update() {
-        let switched = model.selected != selection
-        if switched, let current = model.current { arrangement.reveal(current) }
+        // Replying from Archived can move a thread without changing its ID.
+        let current = model.current
+        let group = current.map(arrangement.parent(of:))
+        let switched = model.selected != selection || group != selectedGroup
+        if switched, let current { arrangement.reveal(current) }
         let next = arrangement.rows(for: model)
         guard switched || next != rows else { return }
         updating = true
         defer { updating = false }
         selection = model.selected
+        selectedGroup = group
         let selected = selection.map(SidebarRow.Item.thread) ?? .newThread
         if rows != next {
             rows = next

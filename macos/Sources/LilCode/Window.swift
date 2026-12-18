@@ -51,6 +51,7 @@ final class Content: Surface {
         sidebar.timestampChanged = { [weak preferences] in preferences?.showTimestamps = $0 }
         applyPreferences()
         composer.heightChanged = { [weak self] in self?.needsLayout = true }
+        composer.draftPresenceChanged = { [weak sidebar] in sidebar?.update() }
         divider.resize = { [weak self] width in
             guard let self else { return }
             sidebarWidth = min(390, max(220, min(bounds.width - motion.value.y - 478, width)))

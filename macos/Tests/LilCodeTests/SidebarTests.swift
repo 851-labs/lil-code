@@ -44,6 +44,41 @@ struct SidebarTests {
         #expect(ConversationModel(client: MockClient()).sections.isEmpty)
     }
 
+    @Test func editorAndArchiveStayInSyncWhenASectionIsFolded() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: CGSize(width: 1080, height: 810))
+        defer { window.close() }
+        let side = root.sidebar
+        let thread = model.threads[3]
+        let editor = root.composer.editor
+        func visibleRow() -> SidebarRow? { side.rows.first { $0.item == .thread(thread.id) } }
+        let today = ThreadSection(id: UUID(), name: "This week")
+        side.organize(.create(today, moving: thread.id))
+        model.perform(.select(thread.id))
+        editor.insertText("Reply", replacementRange: editor.selectedRange())
+        #expect(visibleRow()?.status == .draft)
+        side.toggleProperty(.status)
+        #expect(visibleRow()?.subtitle == thread.project)
+        #expect(visibleRow()?.help.contains("Draft") == true)
+        side.toggleProperty(.status)
+        #expect(window.firstResponder === editor && editor.string == "Reply")
+        editor.insertText("", replacementRange: NSRange(location: 0, length: 5))
+        #expect(visibleRow()?.status == .normal)
+        editor.insertText("Next turn", replacementRange: editor.selectedRange())
+        side.organize(.archive(thread.id, true))
+        side.toggleGroup(.custom(today.id))
+        model.perform(.select(thread.id))
+        #expect(visibleRow()?.archived == true && editor.string == "Next turn")
+        root.composer.send()
+        #expect(model.current?.archived == false && model.current?.sectionID == today.id)
+        #expect(visibleRow()?.status == .streaming && visibleRow()?.archived == false)
+        model.perform(.stop)
+        #expect(visibleRow()?.status == .normal)
+        #expect(window.firstResponder === editor && editor.string.isEmpty)
+    }
+
     @Test func nativeMenusWorkFromProjectAndBlankSpace() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())
