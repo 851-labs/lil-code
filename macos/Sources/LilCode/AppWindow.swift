@@ -29,6 +29,10 @@ package class AppWindow: NSWindow {
         isMovableByWindowBackground = true
     }
 
+    func positionHistory(at x: CGFloat) {
+        (toolbar as? NavigationToolbar)?.positionHistory(at: x)
+    }
+
     enum TitleBarAction {
         case zoom, minimize, none
 
@@ -92,32 +96,52 @@ package class AppWindow: NSWindow {
     }
 }
 
+/// Empty space between the toggle and history remains available for dragging.
+private final class SidebarSlot: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
+}
+
 /// Place the navigation controls in AppKit's toolbar context. The rest of
 /// the title bar stays transparent for the moving pane headers underneath.
 private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
     private let leading: [NSToolbarItem]
 
+    private let slotWidth: NSLayoutConstraint
+
     init(_ id: Identifier, history: HistoryButtons, sidebar: AppWindow.ToolbarLeadingItem) {
-        let first: NSToolbarItem
+        // AppKit applies four points on either side of a custom toolbar view.
+        // Size the first item to place history without replacing either control.
+        let slot = SidebarSlot(frame: NSRect(x: 0, y: 0, width: 44, height: 36))
         switch sidebar {
         case .toggle(let button):
-            first = Self.item("Sidebar", button)
+            button.removeFromSuperview()
+            slot.addSubview(button)
+            button.setFrameOrigin(NSPoint(x: 4, y: 0))
         case .fixed(let width):
-            // The unified toolbar begins 96 points from the leading edge.
-            // Reserve the remainder of the Settings sidebar plus its 8pt inset.
-            let spacer = NSView(frame: NSRect(x: 0, y: 0, width: width + 8 - 96, height: 36))
-            spacer.setAccessibilityElement(false)
-            first = Self.item("SidebarSpace", spacer)
-            first.isBordered = false
+            slot.setFrameSize(NSSize(width: width + 8 - Self.leadingInset, height: 36))
         }
+        slot.setAccessibilityElement(false)
+        slotWidth = slot.widthAnchor.constraint(equalToConstant: slot.frame.width)
+        let first = Self.item("SidebarSpace", slot, width: slotWidth)
+        first.isBordered = false
         leading = [first, Self.item("History", history)]
         super.init(identifier: id)
         delegate = self
     }
 
-    private static func item(_ id: String, _ view: NSView) -> NSToolbarItem {
+    private static let leadingInset: CGFloat = 96
+
+    func positionHistory(at x: CGFloat) {
+        let width = x - Self.leadingInset
+        if slotWidth.constant != width { slotWidth.constant = width }
+    }
+
+    private static func item(_ id: String, _ view: NSView, width: NSLayoutConstraint? = nil) -> NSToolbarItem {
         view.removeFromSuperview()
-        view.widthAnchor.constraint(equalToConstant: view.frame.width).isActive = true
+        (width ?? view.widthAnchor.constraint(equalToConstant: view.frame.width)).isActive = true
         view.heightAnchor.constraint(equalToConstant: view.frame.height).isActive = true
         let item = NSToolbarItem(itemIdentifier: .init(id))
         item.isNavigational = true

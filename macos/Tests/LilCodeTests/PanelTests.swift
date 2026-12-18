@@ -7,19 +7,23 @@ import Testing
 @MainActor
 struct PanelTests {
     private func verifyButtons(_ root: Content) throws {
+        // The toolbar belongs to the window and is outside the content subtree.
+        root.window?.layoutIfNeeded()
         let frame = try #require(root.superview)
         let toggle = root.sidebar.toggle
         let history = root.historyButtons
         let position = toggle.convert(toggle.bounds, to: root)
         let group = history.convert(history.bounds, to: root)
-        #expect(root.window?.toolbar?.items.first?.view === toggle)
+        let slot = try #require(root.window?.toolbar?.items.first?.view)
+        #expect(toggle.isDescendant(of: slot))
         #expect(root.window?.toolbar?.items.last?.view === history)
         #expect(history.cell?.isBordered == true)
         #expect(history.trackingMode == .momentary && history.segmentDistribution == .fillEqually)
         if #available(macOS 26, *) {
             #expect(history.controlSize == .extraLarge)
             #expect(position.minX == 96)
-            #expect(group == CGRect(x: position.maxX + 8, y: 8, width: 74, height: 36))
+            let edge = max(position.maxX + 8 + 74, root.sidebar.frame.maxX - 10)
+            #expect(group == CGRect(x: edge - 74, y: 8, width: 74, height: 36))
         }
         for x in [0.5, history.bounds.width / 4, 3 * history.bounds.width / 4, history.bounds.maxX - 0.5] {
             let point = history.convert(CGPoint(x: x, y: history.bounds.midY), to: frame.superview)
@@ -41,6 +45,21 @@ struct PanelTests {
             let point = button.convert(CGPoint(x: 18, y: 18), to: frame.superview)
             let hit = frame.hitTest(point)
             #expect(hit === button || hit?.isDescendant(of: button) == true, "\(button.toolTip ?? "") at \(point)")
+        }
+    }
+
+    @Test func historyFollowsTheSidebarAcrossResizesAndCollapse() throws {
+        _ = NSApplication.shared
+        let root = Content(model: ConversationModel(client: MockClient()))
+        let window = makeWindow(content: root, size: .init(width: 1240, height: 824))
+        defer { window.close() }
+        for width: CGFloat in [254, 390, 234, 220, 345] {
+            root.divider.resize(width)
+            try verifyButtons(root)
+            root.toggleSidebar()
+            try verifyButtons(root)
+            root.toggleSidebar()
+            try verifyButtons(root)
         }
     }
 

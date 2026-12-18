@@ -44,7 +44,11 @@ final class Content: Surface {
             center, sidebar, header, transcript, rule, heading, context, composer,
             changes, divider, inspectorDivider, sidebar.toggle, historyButtons, changes.close, palette)
         historyButtons.navigate = { [weak self] in self?.navigate($0) }
-        motion.changed = { [weak self] in self?.needsLayout = true }
+        motion.changed = { [weak self] in
+            guard let self else { return }
+            if window?.contentView === self { (window as? AppWindow)?.positionHistory(at: historyX) }
+            needsLayout = true
+        }
         changes.close.invoke = { [weak self] in self?.toggleChanges() }
         composer.openAccounts = { [weak self] in self?.openSettings(.accounts) }
         preferences.onChange = { [weak self] in
@@ -206,6 +210,9 @@ final class Content: Surface {
         needsLayout = true
         layoutSubtreeIfNeeded()
     }
+    // Stop beside the fixed toggle when there isn't room for the trailing inset.
+    private var historyX: CGFloat { max(140, motion.value.x.rounded() - 10 - 74) }
+
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { motion.finish() }
         super.viewWillMove(toWindow: newWindow)
@@ -237,15 +244,14 @@ final class Content: Surface {
         inspectorDivider.isHidden = right == 0
         inspectorDivider.place(w - right - 4, 0, 8, h)
         divider.place(left - 4, 0, 8, h)
-        // The buttons belong to the window. Only the panes slide underneath them.
         let bar = ToolbarLayout(in: window)
         if historyButtons.superview === self {
             bar.position(sidebar.toggle, x: 96)
-            bar.position(historyButtons, x: sidebar.toggle.frame.maxX + 8, width: 74)
+            bar.position(historyButtons, x: historyX, width: 74)
         }
         bar.position(changes.close, x: w - 48)
         let fresh = model.selected == nil
-        let offset = max(left + 14, historyButtons.convert(historyButtons.bounds, to: self).maxX + 12)
+        let offset = max(left + 14, historyX + 74 + 12)
         let end = min(w - right - 14, changes.close.frame.minX - 12)
         header.place(offset, bar.midY - 10, end - offset, 22)
         rule.endsAtSplitter = right > 0
