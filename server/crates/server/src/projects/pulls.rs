@@ -11,7 +11,7 @@ use lil_code_protocol::{
 };
 use serde_json::Value;
 use std::{
-    sync::Arc,
+    sync::{Arc, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -128,6 +128,7 @@ fn validate_create(request: &CreatePull) -> Result<()> {
 
 pub(crate) fn create(
     app: &Arc<App>,
+    db: MutexGuard<'_, Db>,
     grant: &Grant,
     request: CreatePull,
     receipt: &ReceiptKey<'_>,
@@ -146,10 +147,9 @@ pub(crate) fn create(
             true,
         )
     };
-    let (target, program) = {
-        let db = app.lock()?;
-        (resolve(&db)?, gh::executable(app, &db)?)
-    };
+    let target = resolve(&db)?;
+    let program = gh::executable(app, &db)?;
+    drop(db);
     let deadline = Instant::now() + TIMEOUT;
     target.check_head(&request, deadline)?;
     let repository_id = gh::preflight(&program, parts, &request, deadline)?;

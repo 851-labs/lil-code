@@ -29,12 +29,6 @@ pub(crate) struct Db {
 }
 
 impl Db {
-    #[cfg(test)]
-    pub(crate) fn execute_test_sql(&self, sql: &str) -> Result<()> {
-        self.conn.execute_batch(sql)?;
-        Ok(())
-    }
-
     /// The profile mutex keeps this connection exclusive. Begin through a
     /// shared reference so handlers can use the same Db methods inside a
     /// transaction. SQLite rejects nesting. Dropping the guard rolls back.
@@ -55,5 +49,31 @@ impl Transaction<'_> {
 
     pub(crate) fn rollback(self) -> Result<()> {
         Ok(self.0.rollback()?)
+    }
+}
+
+// Abort real SQLite writes on one connection. Leave the surrounding
+// transaction and the caller's normal error handling intact.
+#[cfg(test)]
+impl Db {
+    pub(crate) fn fail_receipt_writes(&self, fail: bool) {
+        let sql = if fail {
+            "CREATE TEMP TRIGGER fail_receipt BEFORE INSERT ON receipts
+             BEGIN SELECT RAISE(ABORT, 'simulated receipt failure'); END;"
+        } else {
+            "DROP TRIGGER fail_receipt"
+        };
+        self.conn.execute_batch(sql).unwrap();
+    }
+
+    pub(crate) fn fail_task_run_writes(&self, fail: bool) {
+        let sql = if fail {
+            "CREATE TEMP TRIGGER fail_run BEFORE INSERT ON private
+             WHEN new.kind LIKE 'taskRun:%'
+             BEGIN SELECT RAISE(ABORT, 'simulated task history failure'); END;"
+        } else {
+            "DROP TRIGGER fail_run"
+        };
+        self.conn.execute_batch(sql).unwrap();
     }
 }

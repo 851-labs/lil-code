@@ -5,7 +5,7 @@
 use super::{Call, decode};
 use crate::{
     App,
-    db::ReceiptKey,
+    db::{Db, ReceiptKey},
     devices::remote::Command,
     error::{Error, Result},
 };
@@ -16,12 +16,13 @@ use lil_code_protocol::{
 use schemars::{JsonSchema, schema_for};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, MutexGuard};
 
 pub(super) type Local = dyn Fn(&mut Call<'_>, Value) -> Result<Value> + Send + Sync;
 type External = dyn Fn(&Arc<App>, &Grant, Value) -> Result<Value> + Send + Sync;
-type ExternalWrite =
-    dyn Fn(&Arc<App>, &Grant, Value, &ReceiptKey<'_>) -> Result<Value> + Send + Sync;
+type ExternalWrite = dyn Fn(&Arc<App>, MutexGuard<'_, Db>, &Grant, Value, &ReceiptKey<'_>) -> Result<Value>
+    + Send
+    + Sync;
 type Forward = dyn Fn(Value) -> Result<(String, Command)> + Send + Sync;
 
 pub(super) enum Handler {
@@ -29,7 +30,8 @@ pub(super) enum Handler {
     Local(Box<Local>),
     /// Does slow I/O outside the guard. The handler rechecks its authority.
     External(Box<External>),
-    /// Owns its own short transactions around a non-repeatable external write.
+    /// Checks preconditions under the original guard, then releases it for I/O.
+    /// The handler commits its own receipt after the external write.
     ExternalWrite(Box<ExternalWrite>),
     /// Sends a typed command to its paired execution owner.
     Remote(Box<Forward>),
@@ -107,18 +109,19 @@ where
     )
 }
 
-fn external_write<I, O>(
-    method: Method<I, O>,
-    handle: impl Fn(&Arc<App>, &Grant, I, &ReceiptKey<'_>) -> Result<O> + Send + Sync + 'static,
-) -> Route
+fn external_write<I, O, F>(method: Method<I, O>, handle: F) -> Route
 where
+    F: Fn(&Arc<App>, MutexGuard<'_, Db>, &Grant, I, &ReceiptKey<'_>) -> Result<O>
+        + Send
+        + Sync
+        + 'static,
     I: DeserializeOwned + JsonSchema + 'static,
     O: Serialize + JsonSchema + 'static,
 {
     Route::bind(
         method,
-        Handler::ExternalWrite(Box::new(move |app, grant, params, key| {
-            let result = handle(app, grant, decode(params)?, key)?;
+        Handler::ExternalWrite(Box::new(move |app, db, grant, params, key| {
+            let result = handle(app, db, grant, decode(params)?, key)?;
             Ok(serde_json::to_value(result)?)
         })),
     )
@@ -178,7 +181,7 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
             call.set_preference(input)
         }),
         local(methods::DEVICE_INVITE, |call, input| call.invite(input)),
-        local(methods::DEVICE_JOIN, |call, input| call.join(input)),
+        external_write(methods::DEVICE_JOIN, crate::devices::join),
         local(methods::DEVICE_LIST, |call, input| call.devices(input)),
         local(methods::DEVICE_REVOKE, |call, input| {
             call.revoke_device(input)

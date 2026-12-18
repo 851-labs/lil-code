@@ -27,9 +27,10 @@ use std::{
 use tokio::{sync::Semaphore, task::JoinSet};
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use pairing::can_join;
+pub(crate) use pairing::join;
+use roster::Signed;
 pub(crate) use roster::route;
-pub(crate) use roster::{Signed, address, init};
+pub(crate) use roster::{address, init};
 
 // Leave one outbound transport slot for an explicit pairing request.
 const SYNC_SLOTS: usize = 7;

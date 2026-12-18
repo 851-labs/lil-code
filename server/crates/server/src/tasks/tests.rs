@@ -77,22 +77,13 @@ async fn replayed_ticks_rollback_and_coalesce_with_a_finite_attempt_cap() {
 
     // Force a write failure after a launch was prepared. Even its thread,
     // due marker and run count must roll back. No effect may be published.
-    app.lock()
-        .unwrap()
-        .execute_test_sql(
-            "CREATE TEMP TRIGGER no_history BEFORE INSERT ON private
-         WHEN new.kind LIKE 'taskRun:%' BEGIN SELECT RAISE(ABORT,'fixture'); END",
-        )
-        .unwrap();
+    app.lock().unwrap().fail_task_run_writes(true);
     let late = DUE + 47 * STEP + 500;
     assert!(app.tick(&active, late).is_err());
     assert_eq!(history(), json!([]));
     assert!(app.running.lock().unwrap().is_empty());
     assert_eq!(call("thread.list", json!({}))["threads"], json!([]));
-    app.lock()
-        .unwrap()
-        .execute_test_sql("DROP TRIGGER no_history")
-        .unwrap();
+    app.lock().unwrap().fail_task_run_writes(false);
     app.tick(&active, late).unwrap();
     app.tick(&active, late).unwrap();
     app.tick(&active, DUE).unwrap();

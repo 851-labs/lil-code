@@ -164,3 +164,75 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     assert_eq!(Signed::load(&db).unwrap().roster.generation, 1);
     assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), None);
 }
+
+#[tokio::test]
+async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let password = "isolated join retry fixture";
+    let (_a, _, founder) = open(
+        &root.path().join("founder"),
+        password,
+        Providers::default(),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let (_b, _, member) = open(
+        &root.path().join("member"),
+        password,
+        Providers::default(),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let a = founder.app();
+    let b = member.app();
+    let invite = a
+        .execute(a.owner, "device.invite", json!({"requestId":"invite"}))
+        .unwrap();
+    let params = json!({"requestId":"join","code":invite["code"]});
+    let events = b.bus.subscribe();
+    let join = || {
+        let b = b.clone();
+        let request = params.clone();
+        tokio::task::spawn_blocking(move || b.execute(b.owner, "device.join", request))
+    };
+    b.lock().unwrap().fail_receipt_writes(true);
+    assert_eq!(join().await.unwrap().unwrap_err().code, "internal");
+
+    // The founder has already consumed the invitation. The joining side
+    // must retain only the reservation and publish no partial membership.
+    assert_eq!(
+        Signed::load(&a.lock().unwrap()).unwrap().roster.generation,
+        1
+    );
+    {
+        let db = b.lock().unwrap();
+        assert_eq!(Signed::load(&db).unwrap().roster.generation, 0);
+        assert!(!db.has_receipt("owner", "join").unwrap());
+        assert!(db.local::<[u8; 32]>("joining", "join").unwrap().is_some());
+        assert!(events.is_empty());
+        db.fail_receipt_writes(false);
+    }
+    let conflict = b.execute(
+        b.owner,
+        "device.join",
+        json!({"requestId":"join","code":"different"}),
+    );
+    assert_eq!(conflict.unwrap_err().code, "request_conflict");
+    for _ in 0..2 {
+        assert_eq!(join().await.unwrap().unwrap(), json!({"ok":true}));
+    }
+    {
+        let db = b.lock().unwrap();
+        assert_eq!(Signed::load(&db).unwrap().roster.generation, 1);
+        assert!(db.has_receipt("owner", "join").unwrap());
+        assert!(db.local::<[u8; 32]>("joining", "join").unwrap().is_none());
+    }
+    member.shutdown().await;
+    founder.shutdown().await;
+}

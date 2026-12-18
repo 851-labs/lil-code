@@ -20,7 +20,7 @@ use crate::{
     db::{Db, ReceiptKey},
     error::{Error, Result},
 };
-use lil_code_protocol::{Grant, Join};
+use lil_code_protocol::Grant;
 use registry::{Handler, Local, method_by_name};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -32,7 +32,6 @@ pub(crate) struct Call<'a> {
     pub app: &'a Arc<App>,
     pub db: &'a Db,
     pub grant: &'a Grant,
-    pub welcome: Option<crate::devices::Signed>,
     pub session: Option<crate::threads::imports::Draft>,
     pub changed: Option<Change>,
     pub effect: Option<Effect>,
@@ -44,7 +43,6 @@ impl<'a> Call<'a> {
             app,
             db,
             grant,
-            welcome: None,
             session: None,
             changed: None,
             effect: None,
@@ -55,12 +53,8 @@ impl<'a> Call<'a> {
         let Some(key) = key else {
             return run(&mut self, params);
         };
-        let joining = self.welcome.is_some();
         let tx = self.db.transaction()?;
         let output = run(&mut self, params)?;
-        if joining {
-            self.db.forget("joining", &key.request)?;
-        }
         key.insert(self.db, &output)?;
         tx.commit()?;
         self.publish();
@@ -148,42 +142,15 @@ impl App {
                 return run(self, &grant, params);
             }
             Handler::ExternalWrite(run) => {
-                drop(db);
                 let key = key.as_ref().ok_or_else(Error::internal)?;
-                return run(self, &grant, params, key);
+                return run(self, db, &grant, params, key);
             }
             Handler::Remote(parse) => {
                 return self.forward(db, parse(params)?, key.as_ref());
             }
         };
 
-        // Pairing stays serialized through redemption and the local commit.
-        let _pairing = if matches!(name, "device.join" | "device.invite") {
-            Some(
-                self.pairing
-                    .try_lock()
-                    .map_err(|_| crate::threads::busy())?,
-            )
-        } else {
-            None
-        };
-        let welcome = if name == "device.join" {
-            let input = decode::<Join>(params.clone())?;
-            let key = key.as_ref().ok_or_else(Error::internal)?;
-            crate::devices::can_join(&db)?;
-            let id = db.id();
-            db.remember("joining", &key.request, key.fingerprint.as_bytes())?;
-            drop(db);
-            let signed =
-                tokio::runtime::Handle::current().block_on(self.redeem(&id, input.code))?;
-            db = self.lock()?;
-            Some(signed)
-        } else {
-            None
-        };
-
         let call = Call {
-            welcome,
             session,
             ..Call::new(self, &db, &grant)
         };

@@ -10,15 +10,19 @@ use super::{
 use crate::{
     App, Change,
     api::Call,
-    db::Db,
+    db::{Db, ReceiptKey},
     error::{Error, Result},
     now, token,
 };
-use lil_code_protocol::{Ack, Invitation, Invite, Join};
+use lil_code_protocol::{Ack, Grant, Invitation, Invite, Join};
 use qrcode::{QrCode, render::svg};
 use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
+use std::{
+    net::SocketAddr,
+    sync::{Arc, MutexGuard},
+};
 use subtle::ConstantTimeEq;
+use zeroize::Zeroizing;
 
 const LIFETIME_MS: u64 = 300_000;
 const SECRET_LENGTH: usize = 43;
@@ -50,7 +54,7 @@ impl PendingInvite {
 }
 
 /// Checked before the network request and again in the local receipt transaction.
-pub(crate) fn can_join(db: &Db) -> Result<()> {
+fn can_join(db: &Db) -> Result<()> {
     let current = Signed::load(db)?;
     let pending = db
         .local::<PendingInvite>("invite", "active")?
@@ -66,17 +70,22 @@ pub(crate) fn can_join(db: &Db) -> Result<()> {
 
 impl Call<'_> {
     pub(crate) fn invite(&mut self, _p: Invite) -> Result<Invitation> {
+        let _pairing = self
+            .app
+            .pairing
+            .try_lock()
+            .map_err(|_| crate::threads::busy())?;
         let group = Signed::load(self.db)?;
         group.roster.require_founder(self.db)?;
         if group.roster.members.len() >= MAX_GROUP {
             return Err(Error::invalid("Group is full"));
         }
-        let secret = token();
+        let secret = Zeroizing::new(token());
         let code = format!(
             "lil-code:1:{}:{}:{}",
             self.db.id(),
             self.app.transport()?.address(),
-            secret
+            secret.as_str()
         );
         let expires_at = now() + LIFETIME_MS;
         let qr_svg = QrCode::new(&code)
@@ -99,16 +108,37 @@ impl Call<'_> {
             expires_at,
         })
     }
+}
 
-    pub(crate) fn join(&mut self, _: Join) -> Result<Ack> {
-        can_join(self.db)?;
-        self.welcome
-            .take()
-            .ok_or_else(pairing_failed)?
-            .install(self.db)?;
-        self.changed = Some(Change::Refresh);
-        Ok(Ack { ok: true })
-    }
+/// Serialize invitation redemption through the local commit, releasing the
+/// profile lock while the founder is contacted. An interrupted redemption can
+/// be retried only with the original request and the same device identity.
+pub(crate) fn join(
+    app: &Arc<App>,
+    db: MutexGuard<'_, Db>,
+    _: &Grant,
+    input: Join,
+    key: &ReceiptKey<'_>,
+) -> Result<Ack> {
+    let code = Zeroizing::new(input.code);
+    let _pairing = app.pairing.try_lock().map_err(|_| crate::threads::busy())?;
+    can_join(&db)?;
+    let id = db.id();
+    db.remember("joining", &key.request, key.fingerprint.as_bytes())?;
+    drop(db);
+
+    let welcome = tokio::runtime::Handle::current().block_on(app.redeem(&id, &code))?;
+    drop(code);
+    let db = app.lock()?;
+    let tx = db.transaction()?;
+    can_join(&db)?;
+    welcome.install(&db)?;
+    db.forget("joining", &key.request)?;
+    let ack = Ack { ok: true };
+    key.insert(&db, &ack)?;
+    tx.commit()?;
+    app.notify(Change::Refresh);
+    Ok(ack)
 }
 
 /// Called inside the founder's peer transaction. Failure rolls back both the
@@ -145,7 +175,7 @@ pub(super) fn admit(db: &Db, peer: String, address: SocketAddr, secret: &str) ->
 }
 
 impl App {
-    pub(crate) async fn redeem(&self, me: &str, code: String) -> Result<Signed> {
+    async fn redeem(&self, me: &str, code: &str) -> Result<Signed> {
         if code.len() > MAX_CODE_BYTES {
             return Err(pairing_failed());
         }
