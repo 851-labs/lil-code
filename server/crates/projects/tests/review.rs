@@ -1,10 +1,11 @@
-//! Exercise saved undo and worktree cleanup across checkout lifetimes.
+//! Exercise patch privacy, saved undo and cleanup across checkout lifetimes.
 mod support;
 
 use lil_code_projects::{Checkout, Checkpoint, CleanupScope, Error, identity};
 use lil_code_protocol::PreviewRestore;
 use std::{
     fs,
+    os::unix::fs::symlink,
     time::{Duration, Instant},
 };
 use support::Repo;
@@ -66,6 +67,51 @@ fn a_restored_checkpoint_undoes_only_the_reviewed_turn() {
     );
     assert!(matches!(plan("turn"), Err(Error::StaleState)));
     assert_eq!(repo.git(&["show", ":draft.txt"]), "base");
+}
+
+#[test]
+fn review_sees_a_revert_and_a_deleted_untracked_file_without_copying_prior_text() {
+    let repo = Repo::new();
+    let temporary = repo.path.join("temporary");
+    let tracked = repo.path.join("draft.txt");
+    fs::write(&temporary, "prior temporary text").unwrap();
+    fs::write(&tracked, "earlier\n").unwrap();
+    let start = repo.root.baseline(false).unwrap();
+    fs::remove_file(&temporary).unwrap();
+    fs::write(&tracked, "base\n").unwrap();
+    let after = start.finish().unwrap().unwrap();
+    assert_eq!(after.preexisting, ["draft.txt", "temporary"]);
+    assert_eq!(after.files.len(), 2);
+    assert_eq!(after.files[0].path, "draft.txt");
+    assert!(after.files[0].patch.contains("-earlier\n+base"));
+    assert_eq!(after.files[1].path, "temporary");
+    assert_eq!(after.files[1].status, "deleted");
+    assert_eq!(after.files[1].patch, "");
+    assert!(after.files[1].truncated);
+}
+
+#[test]
+fn repeated_turns_do_not_expose_junk_between_hunks_or_the_contents_of_a_link() {
+    let repo = Repo::new();
+    repo.git(&["config", "diff.interHunkContext", "10"]);
+    let outside = repo.path.with_file_name("target");
+    fs::write(&outside, "private").unwrap();
+    let new_file = repo.path.join("new");
+    let other = repo.path.join("other");
+    fs::write(&new_file, "first\nprivate gap\nlast\n").unwrap();
+    fs::write(&other, "before").unwrap();
+    let start = repo.root.baseline(false).unwrap();
+    fs::write(&new_file, "one\nprivate gap\ntwo\n").unwrap();
+    fs::remove_file(&other).unwrap();
+    symlink(&outside, &other).unwrap();
+    let after = start.finish().unwrap().unwrap();
+    assert_eq!(after.preexisting, ["new", "other"]);
+    assert_eq!(after.files.len(), 2);
+    assert!(after.files[0].patch.contains("+one"));
+    assert!(after.files[0].patch.contains("+two"));
+    assert!(!after.files[0].patch.contains("private gap"));
+    assert_eq!(after.files[1].patch, "");
+    assert!(after.files[1].truncated);
 }
 
 #[test]

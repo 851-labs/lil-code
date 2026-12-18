@@ -1,11 +1,15 @@
 //! The public router served directly, without a CLI or a provider.
 #![forbid(unsafe_code)]
 
-use lil_code_protocol::{Failure, Hello, Issued};
+use lil_code_protocol::{Devices, Failure, Hello, Issued};
 use lil_code_server::{Control, Loopback};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, header};
 use serde_json::json;
-use std::time::Duration;
+use std::{
+    net::{SocketAddr, UdpSocket},
+    time::Duration,
+};
+use tempfile::TempDir;
 use tokio::{sync::oneshot, task::JoinHandle};
 
 struct Server {
@@ -15,18 +19,21 @@ struct Server {
     control: Control,
     close: oneshot::Sender<()>,
     task: JoinHandle<()>,
-    _root: tempfile::TempDir,
+    root: TempDir,
 }
 
 impl Server {
     async fn start() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        Self::open(tempfile::tempdir().unwrap(), None, false).await
+    }
+
+    async fn open(root: TempDir, peer_bind: Option<SocketAddr>, offline: bool) -> Self {
         let (router, owner, control) = lil_code_server::open(
             &root.path().join("profile"),
             "isolated http tests",
             Default::default(),
-            None,
-            false,
+            peer_bind,
+            offline,
         )
         .await
         .unwrap();
@@ -56,7 +63,7 @@ impl Server {
             control,
             close,
             task,
-            _root: root,
+            root,
         }
     }
 
@@ -79,11 +86,20 @@ impl Server {
         self.client.get(format!("{}/events", self.base))
     }
 
-    async fn stop(self) {
+    async fn peer_address(&self) -> SocketAddr {
+        let request = self.owner_post("device.list").json(&json!({}));
+        let roster: Devices = send(request, StatusCode::OK).await.json().await.unwrap();
+        assert_eq!(roster.devices.len(), 1);
+        assert_eq!(roster.device_id, roster.devices[0].device_id);
+        roster.devices[0].address.parse().unwrap()
+    }
+
+    async fn stop(self) -> TempDir {
         self.control.shutdown().await;
         drop(self.client);
         self.close.send(()).unwrap();
         self.task.await.unwrap();
+        self.root
     }
 }
 
@@ -106,6 +122,56 @@ async fn rejected(request: RequestBuilder, status: StatusCode, code: &str) {
     assert_eq!(failure.error.code, code);
     assert!(!failure.error.message.is_empty());
     assert!(!failure.error.message.contains("private-marker"));
+}
+
+#[tokio::test]
+async fn dropping_router_releases_port_and_offline_retains_bound_address() {
+    let bind = SocketAddr::from(([127, 0, 0, 1], 0));
+    let server = Server::open(tempfile::tempdir().unwrap(), Some(bind), false).await;
+    let address = server.peer_address().await;
+    assert_eq!(address.ip(), bind.ip());
+    assert_ne!(address.port(), 0);
+    assert_eq!(
+        UdpSocket::bind(address).unwrap_err().kind(),
+        std::io::ErrorKind::AddrInUse
+    );
+
+    // End HTTP serving without calling Control::shutdown. The router alone
+    // owns the running profile, even while its control handle is still live.
+    drop(server.client);
+    server.close.send(()).unwrap();
+    server.task.await.unwrap();
+    let guard = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(socket) = UdpSocket::bind(address) {
+                break socket;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let offline = Server::open(server.root, None, true).await;
+    assert_eq!(offline.peer_address().await, address);
+    rejected(
+        offline
+            .owner_post("device.invite")
+            .json(&json!({"requestId":"offline"})),
+        StatusCode::CONFLICT,
+        "offline",
+    )
+    .await;
+    let root = offline.stop().await;
+    drop(guard);
+
+    let again = Server::open(root, Some(bind), false).await;
+    assert_eq!(again.peer_address().await, address);
+    assert_eq!(
+        UdpSocket::bind(address).unwrap_err().kind(),
+        std::io::ErrorKind::AddrInUse
+    );
+    again.stop().await;
 }
 
 #[tokio::test]

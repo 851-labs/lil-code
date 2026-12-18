@@ -7,7 +7,7 @@ use crate::{Providers, open};
 use crate::{db::Db, now};
 use lil_code_store::testing::Faults;
 use lil_code_sync::{Group, Redemption, Signed};
-use std::{net::SocketAddr, time::Duration};
+use std::net::SocketAddr;
 
 fn admitted(db: &Db, peer: &str, address: SocketAddr) -> Group {
     let group = load(db).unwrap();
@@ -44,6 +44,7 @@ fn expired_invites_and_modified_rosters_are_rejected() {
         admit(&db, &peer, request).err().unwrap().code,
         "pairing_failed"
     );
+    let group = load(&db).unwrap();
     assert!(!group.members().contains_key(&peer));
     let mut altered = serde_json::to_value(group.signed()).unwrap();
     altered["roster"]["members"][&peer] = serde_json::json!(addr);
@@ -52,40 +53,6 @@ fn expired_invites_and_modified_rosters_are_rejected() {
     assert!(Group::restore(current.clone(), db.id()).is_err());
     assert!(group.refresh(&peer, current).is_err());
     assert_eq!(load(&db).unwrap().generation(), 0);
-}
-
-#[tokio::test]
-async fn dropping_router_releases_port_and_offline_retains_bound_address() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("device");
-    let password = "only a local device test";
-    let bind = SocketAddr::from(([127, 0, 0, 1], 0));
-    let (runtime, _, control) = open(&path, password, Providers::default(), Some(bind), false)
-        .await
-        .unwrap();
-    let addr = control.app().transport().unwrap().address();
-    drop(runtime);
-    let guard = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(socket) = std::net::UdpSocket::bind(addr) {
-                break socket;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let (runtime, _, offline) = open(&path, password, Providers::default(), None, true)
-        .await
-        .unwrap();
-    assert!(offline.app().transport().is_err());
-    drop(runtime);
-    drop(guard);
-    let (runtime, _, again) = open(&path, password, Providers::default(), Some(bind), false)
-        .await
-        .unwrap();
-    assert_eq!(again.app().transport().unwrap().address(), addr);
-    drop(runtime);
 }
 
 #[test]

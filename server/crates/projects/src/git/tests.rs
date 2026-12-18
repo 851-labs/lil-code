@@ -342,46 +342,6 @@ fn dirty_files_outside_budget_cannot_become_new_patches() {
 }
 
 #[test]
-fn review_sees_a_revert_and_a_deleted_untracked_file_without_copying_prior_text() {
-    let main = repo();
-    let root = main.path();
-    fs::write(root.join("temporary"), "prior temporary text").unwrap();
-    fs::write(root.join("tracked.txt"), "earlier\n").unwrap();
-    let start = baseline(root).unwrap();
-    fs::remove_file(root.join("temporary")).unwrap();
-    fs::write(root.join("tracked.txt"), "base\n").unwrap();
-    let after = changes(root, &start).unwrap().unwrap();
-    assert_eq!(after.preexisting, ["temporary", "tracked.txt"]);
-    assert_eq!(after.files[0].status, "deleted");
-    assert_eq!(after.files[0].patch, "");
-    assert!(after.files[0].truncated);
-    assert!(after.files[1].patch.contains("-earlier\n+base"));
-}
-
-#[test]
-fn repeated_turns_do_not_expose_junk_between_hunks_or_the_contents_of_a_link() {
-    let main = repo();
-    let root = main.path();
-    local(root, &["config", "diff.interHunkContext", "10"]);
-    let other = tempfile::tempdir().unwrap();
-    let outside = other.path().join("target");
-    fs::write(&outside, "private").unwrap();
-    fs::write(root.join("new"), "first\nprivate gap\nlast\n").unwrap();
-    fs::write(root.join("other"), "before").unwrap();
-    let start = baseline(root).unwrap();
-    fs::write(root.join("new"), "one\nprivate gap\ntwo\n").unwrap();
-    fs::remove_file(root.join("other")).unwrap();
-    symlink(&outside, root.join("other")).unwrap();
-    let after = changes(root, &start).unwrap().unwrap();
-    assert_eq!(after.preexisting, ["new", "other"]);
-    assert!(after.files[0].patch.contains("+one"));
-    assert!(after.files[0].patch.contains("+two"));
-    assert!(!after.files[0].patch.contains("private gap"));
-    assert_eq!(after.files[1].patch, "");
-    assert!(after.files[1].truncated);
-}
-
-#[test]
 fn pipe_limit_distinguishes_an_exact_fit_from_a_truncated_prefix() {
     let root = tempfile::tempdir().unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
