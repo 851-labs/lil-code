@@ -90,14 +90,14 @@ struct ReplyHighlightTests {
         #expect(!ReplyFences.possible(in: "~~~swift" + String(repeating: "a", count: 1 << 20)))
     }
 
-    @Test func largeRepliesPreserveSelectionAndCancelSupersededWork() async throws {
+    @Test(.timeLimit(.minutes(1))) func largeRepliesPreserveSelectionAndCancelSupersededWork() async throws {
         _ = NSApplication.shared
         let row = BlockRow()
         let text = "~~~js\n" + String(repeating: "const city = \"京都\";\n", count: 120) + "~~~"
         row.show(.reply(text), expanded: false)
         let selection = (text as NSString).range(of: "京都")
         row.body.setSelectedRange(selection)
-        try await eventually { (try? color(row, "京都")) == .systemRed }
+        try await waitForTextEdit { (try? color(row, "京都")) == .systemRed }
         #expect(row.body.selectedRange() == selection)
         #expect(row.body.string.utf8.elementsEqual(text.utf8))
         row.show(.reply(text + "\nExtra"), expanded: false)
@@ -116,7 +116,7 @@ struct ReplyHighlightTests {
         #expect(try color(row, "3") == .systemBlue)
     }
 
-    @Test func streamedDeltasReachTheMountedReply() async throws {
+    @Test(.timeLimit(.minutes(1))) func streamedDeltasReachTheMountedReply() async throws {
         _ = NSApplication.shared
         let client = ControlledClient()
         let model = ConversationModel(client: client)
@@ -133,12 +133,12 @@ struct ReplyHighlightTests {
                 $0.body.string.hasPrefix(opening)
             }
         }
-        try await eventually { findReply() != nil }
+        try await waitForTextEdit { findReply() != nil }
         let row = try #require(findReply())
         #expect(try color(row, "let n") == .systemPink)
         let rest = "7\n```\n[More](sample)"
         input.yield(.delta(rest))
-        try await eventually { row.body.string == opening + rest }
+        try await waitForTextEdit { row.body.string == opening + rest }
         #expect(try color(row, "37") == .systemBlue)
         #expect(try color(row, "[More") == .textColor)
         #expect(!window.isVisible)

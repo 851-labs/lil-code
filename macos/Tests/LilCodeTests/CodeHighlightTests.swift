@@ -3,6 +3,17 @@ import Testing
 
 @testable import LilCode
 
+// Parallel AppKit suites share the main actor. Observe real TextKit
+// edits so time spent in another window's layout cannot exhaust a poll.
+@MainActor func waitForTextEdit(_ matches: () -> Bool) async throws {
+    let edits = NotificationCenter.default.notifications(named: NSTextStorage.didProcessEditingNotification)
+    if matches() { return }
+    for await _ in edits.map({ _ in () }) {
+        if matches() { return }
+    }
+    try #require(matches())
+}
+
 @MainActor
 struct CodeHighlightTests {
     private func color(_ row: BlockRow, at offset: Int) -> NSColor? {
@@ -50,7 +61,7 @@ struct CodeHighlightTests {
         #expect(color(row, at: (code as NSString).range(of: "42").location) == .systemBlue)
     }
 
-    @Test func backgroundColoringKeepsSelectionAndRejectsSupersededWork() async throws {
+    @Test(.timeLimit(.minutes(1))) func backgroundColoringKeepsSelectionAndRejectsSupersededWork() async throws {
         _ = NSApplication.shared
         let row = BlockRow()
         let previous = String(repeating: "let previous = 1\n", count: 8000)
@@ -60,10 +71,7 @@ struct CodeHighlightTests {
         row.show(.code(file: "Current.js", source: code), expanded: false)
         let selected = (code as NSString).range(of: "🌱")
         row.body.setSelectedRange(selected)
-        for _ in 0..<200 {
-            if color(row, at: selected.location) == .systemRed { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await waitForTextEdit { color(row, at: selected.location) == .systemRed }
         #expect(row.body.string.utf8.elementsEqual(code.utf8))
         #expect(row.body.selectedRange() == selected)
         #expect(color(row, at: selected.location) == .systemRed)
