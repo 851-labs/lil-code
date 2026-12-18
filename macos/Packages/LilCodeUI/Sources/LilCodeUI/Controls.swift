@@ -44,8 +44,26 @@ open class Surface: NSView {
     }
 }
 
+extension NSScrollView {
+    // Short examples on a scrolling page should not trap the wheel.
+    // An overflowing list or editor keeps its own scrolling and momentum.
+    func forwardScrollIfContentFits(_ event: NSEvent) -> Bool {
+        guard let documentView, documentView.frame.height <= contentSize.height,
+            let parent = enclosingScrollView
+        else { return false }
+        parent.scrollWheel(with: event)
+        return true
+    }
+}
+
+private final class DocumentScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        if !forwardScrollIfContentFits(event) { super.scrollWheel(with: event) }
+    }
+}
+
 @MainActor public func scrollView(_ document: NSView) -> NSScrollView {
-    let scroll = NSScrollView()
+    let scroll = DocumentScrollView()
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
     scroll.autohidesScrollers = true

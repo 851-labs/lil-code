@@ -218,7 +218,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
 
     public override func scrollWheel(with event: NSEvent) {
         scrollMotion = nil
-        super.scrollWheel(with: event)
+        if !forwardScrollIfContentFits(event) { super.scrollWheel(with: event) }
     }
 
     private func displayRows(progress: CGFloat?, animated: Bool) {

@@ -174,6 +174,44 @@ struct ComboBoxTests {
         #expect(panel.intrinsicContentSize.width == 300)
     }
 
+    @Test func embeddedResultsPassScrollGesturesToThePageWhenAllChoicesFit() throws {
+        final class Page: NSScrollView {
+            var gestures = 0
+            override func scrollWheel(with event: NSEvent) { gestures += 1 }
+        }
+
+        _ = NSApplication.shared
+        let panel = ComboPanel(placeholder: "Search branches…")
+        panel.update(options, selected: "a")
+        let page = Page(frame: CGRect(x: 0, y: 0, width: 440, height: 360))
+        let document = Surface()
+        document.place(0, 0, 440, 720)
+        page.documentView = document
+        let preview = scrollView(panel)
+        document.addSubview(preview)
+        preview.frame = CGRect(origin: .zero, size: panel.intrinsicContentSize)
+        panel.frame = preview.bounds
+        page.layoutSubtreeIfNeeded()
+
+        let delta = try #require(
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -60, wheel2: 0, wheel3: 0))
+        let event = try #require(NSEvent(cgEvent: delta))
+        panel.list.scrollWheel(with: event)
+        #expect(page.gestures == 1)
+
+        panel.update((0..<30).map { ComboOption("\($0)", "Item \($0)") }, selected: "0")
+        panel.list.scrollWheel(with: event)
+        #expect(page.gestures == 1)
+        panel.query = "Item 28"
+        panel.list.scrollWheel(with: event)
+        #expect(page.gestures == 2)
+
+        preview.setFrameSize(NSSize(width: panel.bounds.width, height: 90))
+        preview.layoutSubtreeIfNeeded()
+        panel.list.scrollWheel(with: event)
+        #expect(page.gestures == 2)
+    }
+
     @Test func searchScrollsToTheActiveRowAndKeepsTheHighlightAcrossRefresh() throws {
         _ = NSApplication.shared
         let panel = ComboPanel(placeholder: "Search models…")
