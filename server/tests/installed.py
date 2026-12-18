@@ -19,6 +19,7 @@ import uuid
 
 
 SAMPLE = "local-only-synthetic-credential"
+PRIVATE = "private synthetic diagnostic"
 MODEL = "gpt-5.2"
 TEXT = "local fixture response"
 COMMAND = "printf fixture_tool"
@@ -140,6 +141,15 @@ class Backend(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(size))
         first_agent = self.server.agent if not self.server.requests else None
         self.server.requests.append((request["model"], request["input"]))
+        if self.server.failure:
+            status, kind, code = self.server.failure
+            body = json.dumps(dict(error=dict(message=PRIVATE, type=kind, code=code))).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -173,14 +183,14 @@ def server(agent, password):
 
         def call(method, **params):
             if method != "thread.read":
-                params["requestId"] = uuid.uuid4().hex
+                params.setdefault("requestId", uuid.uuid4().hex)
             with contextlib.closing(
                 http.client.HTTPConnection(url.hostname, url.port, timeout=10)
             ) as conn:
                 conn.request("POST", "/v1/" + method, json.dumps(params).encode(), headers)
                 reply = conn.getresponse()
                 raw = reply.read()
-                assert SAMPLE.encode() not in raw
+                assert SAMPLE.encode() not in raw and PRIVATE.encode() not in raw
                 assert reply.status == 200, (method, reply.status)
                 return json.loads(raw)
 
@@ -191,13 +201,68 @@ def server(agent, password):
         assert status == 0
 
 
+def wait_for_turn(call, receipt, allow_command=False):
+    deadline = time.monotonic() + 50
+    approved = False
+    while time.monotonic() < deadline:
+        snapshot = call("thread.read", threadId=receipt["threadId"])
+        if snapshot["pending"]:
+            (prompt,) = snapshot["pending"]
+            assert allow_command and not approved
+            assert prompt["scope"] == "once" and prompt["turnId"] == receipt["turnId"]
+            action = prompt["action"]
+            assert action["kind"] == "command" and action["cwd"] == "/work"
+            assert action["command"] == COMMAND
+            call(
+                "approval.respond",
+                **receipt,
+                approvalId=prompt["approvalId"],
+                decision="allowOnce",
+            )
+            approved = True
+        elif snapshot["thread"]["status"] != "running":
+            assert snapshot["turns"][-1]["turnId"] == receipt["turnId"]
+            assert approved == allow_command
+            return snapshot
+        time.sleep(0.1)
+    raise TimeoutError("Provider did not finish the turn")
+
+
+def check_recovery(backend, password, thread, failure, expected):
+    prompt = f"Rejected sample {failure[0]}"
+    backend.failure = failure
+    with server(backend.agent, password) as call:
+        failed = call("turn.start", threadId=thread, prompt=prompt)
+        before = wait_for_turn(call, failed)
+        assert before["thread"]["status"] == "failed"
+        assert before["turns"][-1]["error"] == expected, before["turns"][-1]["error"]
+
+    # A CLI can internally retry a rejected HTTP request. Count successful
+    # requests only after the endpoint recovers and Lil Code restarts.
+    backend.failure = None
+    count = len(backend.requests)
+    with server(backend.agent, password) as call:
+        params = dict(requestId=uuid.uuid4().hex, **failed, expectedHeadTurnId=failed["turnId"])
+        retry = call("turn.retry", **params)
+        assert retry == call("turn.retry", **params)
+        assert retry["threadId"] != thread
+        after = wait_for_turn(call, retry)
+        assert after["thread"]["status"] == "completed"
+        assert after["items"][-1]["text"] == TEXT
+        assert call("thread.read", threadId=thread)["turns"] == before["turns"]
+    assert len(backend.requests) == count + 1
+    model, items = backend.requests[-1]
+    assert model == MODEL and json.dumps(items).count(prompt) == 1
+    return retry["threadId"]
+
+
 def check(agent):
     isolated()
     password = secrets.token_urlsafe(32).encode() + b"\n"
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
         backend.requests = []
         backend.agent = agent
-        approved = False
+        backend.failure = None
         Path("/work/port").write_text(str(backend.server_port))
         threading.Thread(target=backend.serve_forever, daemon=True).start()
         for n in (1, 2):
@@ -218,47 +283,31 @@ def check(agent):
                     thread = receipt["threadId"]
                 else:
                     receipt = call("turn.start", threadId=thread, prompt="Second sample")
-                deadline = time.monotonic() + 50
-                while time.monotonic() < deadline:
-                    snapshot = call("thread.read", threadId=thread)
-                    if snapshot["pending"]:
-                        (prompt,) = snapshot["pending"]
-                        assert agent == "opencode" and n == 1 and not approved
-                        assert prompt["scope"] == "once" and prompt["turnId"] == receipt["turnId"]
-                        action = prompt["action"]
-                        assert action["kind"] == "command" and action["cwd"] == "/work"
-                        assert action["command"] == COMMAND
-                        call(
-                            "approval.respond",
-                            **receipt,
-                            approvalId=prompt["approvalId"],
-                            decision="allowOnce",
-                        )
-                        approved = True
-                        continue
-                    if snapshot["thread"]["status"] != "running":
-                        break
-                    time.sleep(0.1)
+                snapshot = wait_for_turn(call, receipt, allow_command=agent == "opencode" and n == 1)
                 assert snapshot["thread"]["status"] == "completed", snapshot["turns"][-1]["error"]
                 assert [i["text"] for i in snapshot["items"] if i["role"] == "assistant"] == [TEXT] * n
-                assert snapshot["turns"][-1]["turnId"] == receipt["turnId"]
                 results = [i["text"] for i in snapshot["items"] if i["role"] == "tool"]
                 assert (
                     sum(text.endswith("\nfixture_tool") for text in results) == 1
                 ), "Missing or split tool output"
-        backend.shutdown()
-        assert approved == (agent == "opencode")
         assert [m for m, _ in backend.requests] == [MODEL] * 3, "Unexpected model or extra request"
         first, result, follow_up = (items for _, items in backend.requests)
         assert "First sample" in json.dumps(first)
         outputs = [i["output"] for i in result if i.get("type") == "function_call_output"]
         assert len(outputs) == 1 and outputs[0].strip().endswith("fixture_tool")
         assert TEXT in json.dumps(follow_up) and "Second sample" in json.dumps(follow_up)
+        for failure, expected in [
+            ((401, "invalid_request_error", "invalid_api_key"), "reauth_required"),
+            ((429, "insufficient_quota", "insufficient_quota"), "usage_limit"),
+        ]:
+            thread = check_recovery(backend, password, thread, failure, expected)
+        backend.shutdown()
     for path in PROFILE.rglob("*"):
         if not path.is_symlink() and path.is_file():
             assert SAMPLE.encode() not in path.read_bytes(), "Synthetic credential written to disk"
     print(
-        f"{agent} passed command, output, approval policy, streaming, restart, resume and credential checks"
+        f"{agent} passed command, output, approval policy, streaming, restart, resume, "
+        "sign-in, quota, retry and credential checks"
     )
 
 
@@ -308,7 +357,7 @@ def main():
                 agent,
             ]
         )
-        subprocess.run(cmd, env={"PATH": "/usr/bin:/bin"}, timeout=140, check=True)
+        subprocess.run(cmd, env={"PATH": "/usr/bin:/bin"}, timeout=340, check=True)
 
 
 if __name__ == "__main__":
