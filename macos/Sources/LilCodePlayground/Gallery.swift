@@ -9,28 +9,16 @@ final class Gallery: Surface {
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
     let topRule = WindowSeparator(.horizontal)
-    private let lowerRule = Chrome.separator()
     let toggle = GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     private let group = Chrome.label("", 13, color: .secondaryLabelColor, weight: .medium)
     private let arrow = NSImageView()
     private let name = Chrome.label("", 14, weight: .semibold)
-    let dots = GlassButton("circle.grid.3x3.fill", Shortcut.grid.help("Toggle the canvas grid"))
-    let reset = GlassButton("arrow.counterclockwise", Shortcut.resetExample.help("Reset example"))
-    private let exampleTitle = Chrome.label("Variant", 12, color: .secondaryLabelColor, weight: .medium)
-    let variants = NSSegmentedControl()
-    private let widthTitle = Chrome.label("Width", 12, color: .secondaryLabelColor, weight: .medium)
-    let width = NSSlider()
-    private let measurement = Chrome.label("", 12, color: .labelColor, weight: .medium)
-    let fit = NSButton()
-    private let infoSymbol = NSImageView()
-    let info = Chrome.label("", 12, color: .secondaryLabelColor)
-    private var actionTimeout: Task<Void, Never>?
+    let reset = GlassButton("arrow.counterclockwise", Shortcut.resetExample.help("Reset examples"))
     private(set) var story = ComponentStory.transcript
-    private(set) var variant = 0
     private(set) var sidebarHidden = false
     private var sidebarWidth: CGFloat = 255
     private let splitter = PanelDivider(.leading)
-    var toolbarControls: [NSView] { [toggle, dots, reset, splitter] }
+    var toolbarControls: [NSView] { [toggle, reset, splitter] }
     private var availableSidebar: CGFloat { min(344, max(210, bounds.width - 542)) }
 
     init() {
@@ -38,36 +26,8 @@ final class Gallery: Surface {
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
         side.content.addSubview(navigator)
-        add(
-            main, side, lowerRule, toggle, group, arrow, name, dots, reset,
-            stage, topRule, exampleTitle, variants, widthTitle, width, measurement, fit, infoSymbol, info, splitter
-        )
-        measurement.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        measurement.alignment = .right
-        variants.controlSize = .regular
-        variants.segmentStyle = .automatic
-        variants.trackingMode = .selectOne
-        variants.setAccessibilityLabel("Example variant")
-        variants.target = self
-        variants.action = #selector(variantChanged)
-        width.setAccessibilityLabel("Preview width in points")
-        width.controlSize = .small
-        width.isContinuous = true
-        width.target = self
-        width.action = #selector(widthChanged)
-        width.toolTip = "Adjust the preview width"
-        dots.setButtonType(.pushOnPushOff)
-        dots.state = stage.showsGrid ? .on : .off
-        dots.invoke = { [weak self] in self?.toggleGrid() }
+        add(main, side, toggle, group, arrow, name, reset, stage, topRule, splitter)
         reset.invoke = { [weak self] in self?.resetPreview() }
-        fit.title = ""
-        fit.image = NSImage(systemSymbolName: "arrow.left.and.right", accessibilityDescription: "Fit preview")
-        fit.imagePosition = .imageOnly
-        fit.setButtonType(.pushOnPushOff)
-        fit.target = self
-        fit.action = #selector(fitPreview)
-        fit.toolTip = Shortcut.fit.help("Fit preview to available width")
-        fit.setAccessibilityLabel("Fit preview to available width")
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
         splitter.reset = { [weak self] in self?.splitter.resize(255) }
         splitter.resize = { [weak self] requested in
@@ -75,45 +35,36 @@ final class Gallery: Surface {
             sidebarWidth = min(availableSidebar, max(210, requested))
             needsLayout = true
         }
-        navigator.onChoose = { [weak self] story in self?.choose(story) }
-        stage.widthChanged = { [weak self] in self?.syncSlider() }
-        stage.event = { [weak self] message in self?.report(message) }
+        navigator.onChoose = { [weak self] story in
+            guard let self else { return }
+            choose(story, section: navigator.matchingSection(in: story))
+        }
     }
     required init?(coder: NSCoder) { nil }
     override var mouseDownCanMoveWindow: Bool { true }
 
-    func choose(_ next: ComponentStory, variant index: Int = 0) {
+    func choose(_ next: ComponentStory, section index: Int = 0) {
         guard next.variants.indices.contains(index) else { return }
-        let changed = next.id != story.id
+        let samePage = next.id == story.id && !stage.sections.isEmpty
         story = next
-        variant = index
         let path = Catalog.path(story.id)
         group.stringValue = path.dropLast().last?.title ?? ""
         name.stringValue = story.title
         navigator.select(story.id)
-        variants.segmentCount = story.variants.count
-        for (i, text) in story.variants.enumerated() {
-            variants.setLabel(text, forSegment: i)
-            variants.setWidth(0, forSegment: i)
-        }
-        variants.selectedSegment = index
-        variants.sizeToFit()
-        variants.isHidden = story.variants.count == 1
-        exampleTitle.isHidden = variants.isHidden
-        variants.isEnabled = !variants.isHidden
-        load(resetWidth: changed)
-    }
-
-    private func load(resetWidth: Bool) {
-        actionTimeout?.cancel()
-        showTip()
+        window?.title = story.title + " — Lil Code Playground"
         needsLayout = true
         layoutSubtreeIfNeeded()
-        stage.mount(story, variant: variant, resetWidth: resetWidth)
-        window?.title = story.title + " — Lil Code Playground"
+        if samePage && story.id != ComponentStory.stress.id {
+            stage.reveal(index)
+        } else {
+            stage.mount(story, section: index)
+        }
     }
 
-    func resetPreview() { load(resetWidth: false) }
+    func resetPreview() {
+        let index = story.id == ComponentStory.stress.id ? stage.streams.selectedSegment : 0
+        stage.mount(story, section: index, restoring: true)
+    }
     func toggleSidebar() {
         sidebarHidden.toggle()
         motion.move(to: sidebarTarget, in: self, animated: true)
@@ -124,10 +75,6 @@ final class Gallery: Surface {
         side.isHidden = false
         navigator.focusSearch()
     }
-    func toggleGrid() {
-        stage.showsGrid.toggle()
-        dots.state = stage.showsGrid ? .on : .off
-    }
     func navigate(_ step: Int) {
         let items = navigator.sections.flatMap(\.leaves)
         guard !items.isEmpty else { return }
@@ -135,40 +82,8 @@ final class Gallery: Surface {
         choose(items[(i + step + items.count) % items.count])
     }
     func openPalette() {
-        if story.id != "palette" { choose(.palette) } else { stage.sample?.activate() }
-    }
-
-    @objc private func fitPreview() { stage.setWidth(nil) }
-    @objc private func variantChanged() { choose(story, variant: variants.selectedSegment) }
-    @objc private func widthChanged() { stage.setWidth(CGFloat(width.doubleValue)) }
-
-    private func syncSlider() {
-        width.minValue = Double(stage.range.lowerBound)
-        width.maxValue = Double(stage.range.upperBound)
-        width.doubleValue = Double(stage.contentWidth)
-        width.isEnabled = width.minValue != width.maxValue
-        fit.state = stage.fits ? .on : .off
-        measurement.stringValue = "\(Int(stage.contentWidth)) pt"
-        measurement.setAccessibilityLabel("Preview width \(Int(stage.contentWidth)) points")
-    }
-
-    private func showTip() {
-        infoSymbol.image = Chrome.symbol("info.circle", 12)
-        info.stringValue = story.help
-        info.textColor = .secondaryLabelColor
-        info.toolTip = story.help
-    }
-
-    private func report(_ message: String) {
-        infoSymbol.image = Chrome.symbol("checkmark.circle", 12, weight: .medium)
-        info.stringValue = message
-        info.toolTip = message
-        info.textColor = .labelColor
-        actionTimeout?.cancel()
-        actionTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.5))
-            if !Task.isCancelled { self?.showTip() }
-        }
+        choose(.palette)
+        stage.sections.first?.example.activate()
     }
 
     private var sidebarTarget: CGPoint {
@@ -191,7 +106,6 @@ final class Gallery: Surface {
         let origin = max(138, left + 14)
         let bar = ToolbarLayout(in: window)
         let top = bar.height
-        let footer = h - 87
         main.place(left, 0, widthAvailable, h)
         side.isHidden = left == 0 && sidebarHidden
         side.place(left - fullWidth, 0, fullWidth, h)
@@ -203,28 +117,9 @@ final class Gallery: Surface {
             ceil((group.stringValue as NSString).size(withAttributes: [.font: group.font!]).width) + 9
         group.place(origin, bar.midY - 9, parentWidth, 20)
         arrow.place(group.frame.maxX + 4, bar.midY - 8, 12, 17)
-        name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, w - arrow.frame.maxX - 117), 21)
+        name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, w - arrow.frame.maxX - 74), 21)
         bar.position(reset, x: w - 49)
-        bar.position(dots, x: w - 91)
+        stage.place(left, top, widthAvailable, h - top)
         topRule.place(left, top, widthAvailable, 1)
-        lowerRule.place(left, footer, widthAvailable, 1)
-        stage.place(left, top, widthAvailable, footer - top)
-        let y = footer + 13
-        let compact = widthAvailable < 730
-        widthTitle.isHidden = compact
-        exampleTitle.isHidden = compact || variants.isHidden
-        fit.place(w - 51, y + (27 - fit.fittingSize.height) / 2, 34, fit.fittingSize.height)
-        measurement.place(w - 116, y + 4, 58, 18)
-        let desired = ceil(variants.fittingSize.width)
-        let sliderWidth = min(156, max(60, widthAvailable - desired - (compact ? 163 : 274)))
-        width.place(w - 126 - sliderWidth, y + 4, sliderWidth, 19)
-        widthTitle.place(width.frame.minX - 50, y + 4, 44, 18)
-        exampleTitle.place(left + 21, y + 4, 51, 18)
-        let start = left + (compact ? 20 : 79)
-        let stop = width.frame.minX - (compact ? 12 : 68)
-        let variantHeight = variants.fittingSize.height
-        variants.place(start, y + (27 - variantHeight) / 2, min(desired + 3, stop - start), variantHeight)
-        infoSymbol.place(left + 22, footer + 53, 15, 16)
-        info.place(left + 43, footer + 52, widthAvailable - 62, 18)
     }
 }

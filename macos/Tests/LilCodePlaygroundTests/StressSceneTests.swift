@@ -21,7 +21,7 @@ private enum SceneError: Error { case timedOut(line: Int) }
         gallery.stage.clear()
         window.close()
     }
-    let scene = try #require(gallery.stage.sample?.view as? StressScene)
+    let scene = try #require(gallery.stage.sections.first?.example.view as? StressScene)
     try await awaitScene { scene.canvas.prepared?.imageLoaded == true }
     let canvas = scene.canvas
     let editor = scene.composer.editor
@@ -66,4 +66,28 @@ private enum SceneError: Error { case timedOut(line: Int) }
     gallery.choose(.composer)
     #expect(scene.source == nil && scene.pipeline == nil && !scene.running)
     #expect(!window.isVisible)
+}
+
+@MainActor @Test func stressPageHasOnlyOneActiveStreamCount() throws {
+    _ = NSApplication.shared
+    let (window, gallery) = galleryWindow(size: CGSize(width: 820, height: 550), story: .stress)
+    defer {
+        gallery.stage.clear()
+        window.close()
+    }
+    let stage = gallery.stage
+    var previous = try #require(stage.sections.first?.example.view as? StressScene)
+    #expect(previous.agents == 500)
+    #expect(stage.streams.segmentCount == 3)
+    for (index, count) in [(1, 5), (2, 1), (0, 500)] {
+        stage.streams.selectedSegment = index
+        #expect(stage.streams.sendAction(stage.streams.action, to: stage.streams.target))
+        #expect(previous.pipeline == nil && previous.source == nil && !previous.running)
+        #expect(stage.sections.count == 1)
+        previous = try #require(stage.sections.first?.example.view as? StressScene)
+        #expect(previous.agents == count)
+        #expect(previous.visibleRect.contains(previous.bounds))
+    }
+    gallery.choose(.buttons)
+    #expect(stage.streams.isHidden && previous.pipeline == nil)
 }

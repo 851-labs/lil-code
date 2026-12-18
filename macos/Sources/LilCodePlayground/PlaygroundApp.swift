@@ -66,8 +66,6 @@ final class PlaygroundApp: NSObject, NSApplicationDelegate {
         view.bind(.nextExample, #selector(next), target: self)
         view.addItem(.separator())
         view.bind(.resetExample, #selector(reset), target: self)
-        view.bind(.fit, #selector(fit), target: self)
-        view.bind(.grid, #selector(grid), target: self)
         view.bind(.sidebar, #selector(sidebar), target: self)
         let windows = menu("Window")
         windows.bind(.close, #selector(NSWindow.performClose(_:)))
@@ -82,7 +80,5 @@ final class PlaygroundApp: NSObject, NSApplicationDelegate {
     @objc private func previous() { gallery.navigate(-1) }
     @objc private func next() { gallery.navigate(1) }
     @objc private func reset() { gallery.resetPreview() }
-    @objc private func fit() { gallery.stage.setWidth(nil) }
-    @objc private func grid() { gallery.toggleGrid() }
     @objc private func sidebar() { gallery.toggleSidebar() }
 }

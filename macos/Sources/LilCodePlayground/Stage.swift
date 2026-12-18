@@ -2,148 +2,143 @@ import AppKit
 import LilCode
 import LilCodeUI
 
-private final class GridSurface: Surface {
-    var grid = true { didSet { needsDisplay = true } }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard grid else { return }
-        NSColor.separatorColor.setFill()
-        let path = NSBezierPath()
-        let step: CGFloat = 18
-        for x in stride(from: floor(dirtyRect.minX / step) * step + 9, through: dirtyRect.maxX + 1, by: step) {
-            for y in stride(from: floor(dirtyRect.minY / step) * step + 9, through: dirtyRect.maxY + 1, by: step) {
-                path.appendOval(in: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6))
-            }
-        }
-        path.fill()
-    }
-}
-
-private final class Grip: NSImageView {
-    var resize: (CGFloat) -> Void = { _ in }
-    var fit: () -> Void = {}
-    private var offset: CGFloat = 0
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
-    override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 {
-            fit()
-            return
-        }
-        let x = convert(event.locationInWindow, from: nil).x
-        offset = x - bounds.midX
-    }
-    override func mouseDragged(with event: NSEvent) {
-        guard let parent = superview else { return }
-        let point = parent.convert(event.locationInWindow, from: nil)
-        resize(abs(point.x - offset - parent.bounds.midX) * 2)
-    }
-}
-
+/// Component guides have one reading position. Only the stress test swaps
+/// examples, since each of its choices owns a complete streaming session.
 final class Stage: Surface {
-    private let scroll = NSScrollView()
-    private let canvas = GridSurface()
-    private let bezel = Surface()
-    private let left = Grip()
-    private let right = Grip()
-    private var inset: CGFloat = 0
-    private var preferredWidth: CGFloat?
-    private(set) var sample: ComponentExample?
-    private(set) var contentWidth: CGFloat = 0
-    private(set) var range: ClosedRange<CGFloat> = 1...1
-    var widthChanged: () -> Void = {}
-    var event: (String) -> Void = { _ in }
-    var showsGrid: Bool {
-        get { canvas.grid }
-        set { canvas.grid = newValue }
-    }
-    var fits: Bool { preferredWidth == nil }
+    private let page = Surface()
+    private let column = Surface()
+    private let title = Chrome.label("", 27, weight: .bold)
+    private let introduction = Chrome.paragraph("", size: 14)
+    private let streamsLabel = Chrome.label("Local streams", weight: .medium)
+    let streams = NSSegmentedControl()
+    private(set) var sections = [GuideSection]()
+    private(set) lazy var scroll = scrollView(page)
+    private var isStress = false
+    private var waitingForDisplay = false
 
     init() {
         super.init()
-        scroll.automaticallyAdjustsContentInsets = false
-        scroll.backgroundColor = .underPageBackgroundColor
-        scroll.hasHorizontalScroller = true
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.documentView = canvas
         addSubview(scroll)
-        canvas.add(bezel, left, right)
-        bezel.clipsToBounds = true
-        let background = Chrome.windowBackground()
-        background.autoresizingMask = [.width, .height]
-        bezel.addSubview(background)
-        for grip in [left, right] {
-            grip.image = NSImage(
-                systemSymbolName: "arrow.left.and.right", accessibilityDescription: "Resize preview")
-            grip.toolTip = "Drag to resize, double-click to fit"
-            grip.resize = { [weak self] span in
-                guard let self else { return }
-                setWidth(span - 36 - inset * 2)
-            }
-            grip.fit = { [weak self] in self?.setWidth(nil) }
-        }
+        page.addSubview(column)
+        streams.trackingMode = .selectOne
+        streams.setAccessibilityLabel("Number of local streams")
+        streams.target = self
+        streams.action = #selector(changeStreams)
+        column.add(title, introduction, streamsLabel, streams)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(startVisibleExamples),
+            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     }
     required init?(coder: NSCoder) { nil }
 
-    func mount(_ story: ComponentStory, variant: Int, resetWidth: Bool) {
+    func mount(_ story: ComponentStory, section index: Int, restoring: Bool = false) {
+        let previous = scroll.documentVisibleRect.origin
         clear()
-        if resetWidth { preferredWidth = nil }
-        let next = story.make(variant)
-        sample = next
-        next.didChange = { [weak self] in self?.event($0) }
-        next.needsMeasurement = { [weak self] in self?.needsLayout = true }
-        let fullBleed: Set<String> = [
-            "transcript", "transcript-stress", "sidebar", "sections", "changes", "accounts", "palette", "divider",
-            "panels", "settings",
-        ]
-        inset = fullBleed.contains(story.id) ? 0 : 24
-        bezel.addSubview(next.view)
+        isStress = story.id == ComponentStory.stress.id
+        scroll.setAccessibilityLabel(story.title)
+        title.stringValue = story.title
+        title.isHidden = isStress
+        introduction.stringValue = story.help
+        introduction.isHidden = isStress
+        streamsLabel.isHidden = !isStress
+        streams.isHidden = !isStress
+        if isStress {
+            streams.segmentCount = story.variants.count
+            for (i, text) in story.variants.enumerated() {
+                streams.setLabel(text.replacingOccurrences(of: " streams", with: ""), forSegment: i)
+            }
+            streams.selectedSegment = index
+            streams.toolTip = story.help
+        }
+        for i in story.variants.indices where !isStress || i == index {
+            let example = story.make(i)
+            let name = story.variants[i]
+            let section = GuideSection(
+                title: isStress || name == "Default" ? "" : name, example: example, divided: !sections.isEmpty)
+            example.needsMeasurement = { [weak self] in self?.needsLayout = true }
+            sections.append(section)
+            column.addSubview(section.view)
+        }
         needsLayout = true
         layoutSubtreeIfNeeded()
-        scroll.contentView.scroll(to: .zero)
-        scroll.reflectScrolledClipView(scroll.contentView)
-        next.activate()
+        if restoring {
+            move(to: previous.y)
+        } else {
+            reveal(isStress ? 0 : index)
+        }
+        waitingForDisplay = sections.contains { $0.example.onFirstDisplay != nil }
+        startVisibleExamples()
+    }
+
+    @objc private func changeStreams() {
+        guard isStress, ComponentStory.stress.variants.indices.contains(streams.selectedSegment) else { return }
+        mount(.stress, section: streams.selectedSegment)
     }
 
     func clear() {
-        sample?.didChange = { _ in }
-        sample?.needsMeasurement = {}
-        sample?.stop()
-        sample?.view.removeFromSuperview()
-        sample = nil
+        waitingForDisplay = false
+        for section in sections { section.stop() }
+        sections.removeAll()
     }
 
-    func setWidth(_ width: CGFloat?) {
-        preferredWidth = width.map { min(range.upperBound, max(range.lowerBound, $0.rounded())) }
-        needsLayout = true
-        layoutSubtreeIfNeeded()
+    func reveal(_ index: Int) {
+        guard sections.indices.contains(index) else { return }
+        move(to: index == 0 ? 0 : column.frame.minY + sections[index].view.frame.minY)
+    }
+
+    private func move(to y: CGFloat) {
+        let limit = max(0, page.bounds.height - scroll.contentSize.height)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: min(max(y, 0), limit)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    @objc private func startVisibleExamples() {
+        guard waitingForDisplay else { return }
+        for section in sections where section.example.onFirstDisplay != nil {
+            let view = section.example.view
+            // A sliver of the next example often peeks above the bottom edge.
+            guard view.bounds.height > 0,
+                view.visibleRect.intersection(view.bounds).height >= min(140, view.bounds.height / 3)
+            else {
+                continue
+            }
+            let start = section.example.onFirstDisplay
+            section.example.onFirstDisplay = nil
+            start?()
+        }
+        waitingForDisplay = sections.contains { $0.example.onFirstDisplay != nil }
     }
 
     override func layout() {
         super.layout()
         scroll.frame = bounds
-        guard let sample, bounds.width > 0, bounds.height > 0 else { return }
         let viewport = scroll.contentSize
-        let minimum = sample.widths.lowerBound
-        let maximum = max(minimum, min(sample.widths.upperBound, floor(viewport.width - 72 - inset * 2)))
-        range = minimum...maximum
-        let width = min(maximum, max(minimum, preferredWidth ?? maximum))
-        let height = sample.height(width: width, available: viewport.height - 64 - inset * 2)
-        let frameWidth = width + 2 * inset
-        let frameHeight = height + 2 * inset
-        let docWidth = max(viewport.width, frameWidth + 20)
-        let docHeight = max(viewport.height, frameHeight + 50)
-        let x = (docWidth - frameWidth) / 2
-        let y = (docHeight - frameHeight) / 2
-        canvas.place(0, 0, docWidth, docHeight)
-        bezel.place(x, y, frameWidth, frameHeight)
-        sample.view.place(inset, inset, width, height)
-        left.place(bezel.frame.minX - 27, y + frameHeight / 2 - 33, 18, 66)
-        right.place(bezel.frame.maxX + 9, y + frameHeight / 2 - 33, 18, 66)
-        left.isHidden = x < 28 || maximum == minimum
-        right.isHidden = left.isHidden
-        contentWidth = width
-        widthChanged()
+        guard viewport.width > 0, viewport.height > 0, !sections.isEmpty else { return }
+        let margin: CGFloat = isStress ? 14 : viewport.width < 640 ? 22 : 44
+        let preferred = max(760, sections.map { $0.example.widths.upperBound }.max() ?? 0)
+        let width = min(floor(viewport.width - 2 * margin), preferred)
+        let left = floor((viewport.width - width) / 2)
+        var y: CGFloat = 0
+        if isStress {
+            streamsLabel.place(0, 13, 96, 20)
+            let size = streams.fittingSize
+            streams.place(99, (46 - size.height) / 2, size.width, size.height)
+            y = 48
+        } else {
+            title.place(0, 32, width, 36)
+            y = 75
+            y += Chrome.placeParagraph(introduction, at: y, width: width)
+            y += 34
+        }
+        let available = isStress ? viewport.height - y - margin : min(540, max(320, viewport.height - 210))
+        for section in sections {
+            let height = section.arrange(width: width, available: available)
+            section.view.place(0, y, width, height)
+            y += height + (isStress ? margin : 29)
+        }
+        let height = max(viewport.height, y + (isStress ? 0 : 19))
+        page.place(0, 0, viewport.width, height)
+        column.place(left, 0, width, height)
+        startVisibleExamples()
     }
 }

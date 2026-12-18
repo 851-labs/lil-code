@@ -14,22 +14,28 @@ import LilCodeUI
 extension ComponentStory {
     package static let buttons = ComponentStory(
         "buttons", "Buttons", "button.horizontal",
-        "Try hover, press and keyboard focus. Actions stay in this preview.",
-        variants: ["Actions", "Icons", "Disabled"]
+        "Try the same actions with labels, with icons and while disabled. Each example keeps its own state.",
+        variants: ["Actions", "Icon buttons", "Disabled buttons"], keywords: ["icons"]
     ) { variant in
         let run = exampleButton(variant == 1 ? "play.fill" : "", variant == 1 ? "" : "Run", tip: "Run sample")
         let pin = exampleButton("pin", variant == 1 ? "" : "Pin", tip: "Pin example")
         let more = exampleButton("ellipsis", tip: "More options")
         let items = [run, pin, more]
         let root = ExampleGroup()
-        let result = ComponentExample(root) { _, _ in 36 }
+        let result = ComponentExample(root, widths: 212...760) { _, _ in 36 }
+        result.note =
+            [
+                "Click Run to switch to Stop, or open the More menu to choose another action.",
+                "Hover to see what each icon does. Pin fills in when the item is pinned.",
+                "The buttons keep their labels and spacing while their actions are unavailable.",
+            ][variant]
         for button in items {
             root.addSubview(button)
             button.isEnabled = variant != 2
         }
-        root.arrange = { size in
+        root.arrange = { _ in
             let widths: [CGFloat] = variant == 1 ? [34, 34, 34] : [75, 83, 34]
-            var x = (size.width - widths.reduce(0, +) - 20) / 2
+            var x: CGFloat = 0
             for (item, width) in zip(items, widths) {
                 item.place(x, 1, width, 34)
                 x += width + 10
@@ -60,7 +66,7 @@ extension ComponentStory {
 
     package static let tooltips = ComponentStory(
         "tooltips", "Tooltips", "text.bubble",
-        "Pause the pointer over each control to inspect its native tooltip.",
+        "Rest the pointer on a button to see its tooltip. Click the button to read it immediately.",
         variants: ["Actions", "Shortcuts", "Long text"]
     ) { variant in
         let root = ExampleGroup()
@@ -74,6 +80,12 @@ extension ComponentStory {
             "Review proposed file changes alongside the current conversation",
         ]
         let result = ComponentExample(root, widths: 180...226) { _, _ in 36 }
+        result.note =
+            [
+                "A short label names the action behind each icon.",
+                "The shortcut comes from the same command as the menu item.",
+                "A longer description explains what will change and where.",
+            ][variant]
         let buttons = icons.enumerated().map { i, icon in
             let tip = [labels[i], shortcuts[i].help(labels[i]), descriptions[i]][variant]
             let button = exampleButton(icon, tip: tip)
@@ -83,9 +95,9 @@ extension ComponentStory {
             root.addSubview(button)
             return button
         }
-        root.arrange = { size in
+        root.arrange = { _ in
             for (i, b) in buttons.enumerated() {
-                b.place((size.width - 166) / 2 + 44 * CGFloat(i), 1, 34, 34)
+                b.place(44 * CGFloat(i), 1, 34, 34)
             }
         }
         return result
@@ -105,7 +117,7 @@ extension ComponentStory {
         let example = ComponentExample(root) { _, _ in 36 }
         root.arrange = { size in
             let fit = button.fittingSize
-            button.place((size.width - fit.width) / 2, (size.height - fit.height) / 2, fit.width, fit.height)
+            button.place(0, (size.height - fit.height) / 2, fit.width, fit.height)
         }
         button.example = example
         button.target = button

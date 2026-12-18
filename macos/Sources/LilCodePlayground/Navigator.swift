@@ -21,7 +21,7 @@ final class Navigator: Surface, NSSearchFieldDelegate {
         search.delegate = self
         search.toolTip = Shortcut.find.help("Find a component")
         list.onSelect = { [weak self] id, _ in
-            guard let self, id != current, let story = Catalog.path(id, nodes: sections).last?.story else {
+            guard let self, let story = Catalog.path(id, nodes: sections).last?.story else {
                 return
             }
             onChoose(story)
@@ -120,6 +120,17 @@ final class Navigator: Surface, NSSearchFieldDelegate {
             return true
         }
         return false
+    }
+
+    func matchingSection(in story: ComponentStory) -> Int {
+        let path = Catalog.path(story.id).map(\.title)
+        let common = (path + [story.id] + story.keywords).joined(separator: " ")
+        let terms = search.stringValue.split(whereSeparator: \.isWhitespace)
+            .filter { !common.localizedCaseInsensitiveContains(String($0)) }
+        guard !terms.isEmpty else { return 0 }
+        return story.variants.firstIndex { name in
+            terms.allSatisfy { name.localizedCaseInsensitiveContains(String($0)) }
+        } ?? 0
     }
 
     var firstResult: ComponentStory? {

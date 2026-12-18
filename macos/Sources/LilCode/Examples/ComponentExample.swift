@@ -9,6 +9,8 @@ package final class ComponentExample {
     package let widths: ClosedRange<CGFloat>
     package var didChange: (String) -> Void = { _ in }
     package var needsMeasurement: () -> Void = {}
+    package var note = ""
+    package var onFirstDisplay: (() -> Void)?
     package var activate: () -> Void = {}
     package var stop: () -> Void = {}
     private let measure: (CGFloat, CGFloat) -> CGFloat

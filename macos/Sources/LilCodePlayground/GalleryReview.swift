@@ -24,7 +24,7 @@ import LilCode
         precondition(!window.isVisible)
         window.layoutIfNeeded()
         gallery.layoutSubtreeIfNeeded()
-        if let scene = gallery.stage.sample?.view as? StressScene {
+        if let scene = gallery.stage.sections.first?.example.view as? StressScene {
             let limit = Date().addingTimeInterval(4)
             while scene.canvas.prepared?.imageLoaded != true && Date() < limit {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.01))

@@ -22,7 +22,7 @@ struct GalleryTests {
             #expect(Catalog.matching(symbol.title).flatMap(\.leaves).contains { $0.id == "symbols" })
         }
         gallery.choose(.symbols)
-        let view = try #require(gallery.stage.sample?.view as? SymbolBrowser)
+        let view = try #require(gallery.stage.sections.first?.example.view as? SymbolBrowser)
         let icons = view.subviews.compactMap { $0 as? NSImageView }
         #expect(
             icons.count == HarnessSymbol.allCases.count * 4 && icons.allSatisfy { $0.image?.isTemplate == true })
@@ -41,13 +41,19 @@ struct GalleryTests {
             window.close()
         }
         gallery.choose(.combo)
-        let example = try #require(gallery.stage.sample)
+        let example = try #require(gallery.stage.sections.first?.example)
         let button = try #require(example.view.subviews.compactMap { $0 as? ComboBox }.first)
+        let pickers = example.view.subviews.compactMap { $0 as? ComboBox }
+        let host = try #require(pickers.last)
+        #expect(pickers.count == 2)
+        #expect(host.panel.intrinsicContentSize.width < button.panel.intrinsicContentSize.width)
+        host.choose(Host.mini.rawValue)
+        #expect(host.selectedID == Host.mini.rawValue)
         button.choose("release")
         #expect(button.selectedID == "release" && button.title == "release")
         for (index, query) in ["", "fix", "no matches"].enumerated() {
-            gallery.choose(.combo, variant: index + 1)
-            let root = try #require(gallery.stage.sample?.view)
+            gallery.choose(.combo, section: index + 1)
+            let root = gallery.stage.sections[index + 1].example.view
             let panel = try #require(root.subviews.flatMap(\.subviews).compactMap { $0 as? ComboPanel }.first)
             #expect(panel.query == query)
             #expect(panel.bounds.size == panel.intrinsicContentSize)
@@ -58,7 +64,7 @@ struct GalleryTests {
             editor.insertText("searchable", replacementRange: editor.selectedRange())
             #expect(panel.query == "searchable")
             var selected = ""
-            gallery.stage.sample?.didChange = { selected = $0 }
+            gallery.stage.sections[index + 1].example.didChange = { selected = $0 }
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             #expect(selected == "feature/searchable-pickers")
         }
@@ -108,8 +114,8 @@ struct GalleryTests {
             gallery.stage.clear()
             window.close()
         }
-        func sidebar() throws -> Sidebar {
-            let view = try #require(gallery.stage.sample?.view)
+        func sidebar(_ index: Int = 0) throws -> Sidebar {
+            let view = gallery.stage.sections[index].example.view
             return try #require(view.subviews.first { $0 is Sidebar } as? Sidebar)
         }
         #expect(Catalog.path("sections").map(\.id) == ["Navigation", "sidebar", "sections"])
@@ -128,56 +134,65 @@ struct GalleryTests {
         gallery.resetPreview()
         let fresh = try sidebar()
         #expect(fresh !== custom && fresh.model.sections.count == 2)
-        gallery.choose(.sections, variant: 1)
-        let archive = try sidebar()
+        gallery.choose(.sections, section: 1)
+        let archive = try sidebar(1)
         let archived = try #require(archive.model.current)
         #expect(archived.archived && archive.rows.contains { $0.archived })
         archive.organize(.archive(archived.id, false), reveal: archived.id)
         #expect(archive.model.current?.archived == false)
         #expect(archive.rows.contains { $0.item == .thread(archived.id) })
-        gallery.choose(.sections, variant: 2)
-        let hosts = try sidebar()
+        gallery.choose(.sections, section: 2)
+        let hosts = try sidebar(2)
         #expect(hosts.arrangement.grouping == .host && hosts.model.sections.isEmpty)
         #expect(hosts.model.current?.draft.identity.host == .mini)
     }
 
-    @Test func everyVariantFits() throws {
+    @Test func pagesKeepEverySectionInReadingOrderAtBothWindowSizes() throws {
         let (window, gallery) = fixture()
         defer {
             gallery.stage.clear()
             window.close()
         }
+        let stage = gallery.stage
         for size in [CGSize(width: 1220, height: 870), CGSize(width: 820, height: 550)] {
             window.setContentSize(size)
-            gallery.layoutSubtreeIfNeeded()
             for story in Catalog.all {
-                for index in story.variants.indices {
-                    gallery.choose(story, variant: index)
+                gallery.choose(story)
+                window.layoutIfNeeded()
+                let stress = story.id == ComponentStory.stress.id
+                #expect(gallery.navigator.current == story.id)
+                #expect(stage.sections.count == (stress ? 1 : story.variants.count))
+                #expect(stage.streams.isHidden == !stress)
+                let page = try #require(stage.scroll.documentView)
+                #expect(page.frame.width <= stage.scroll.contentSize.width)
+                #expect(stage.scroll.documentVisibleRect.minY == 0)
+                var last: CGFloat = 0
+                for (index, section) in stage.sections.enumerated() {
                     let key = "\(story.id) / \(story.variants[index]) at \(size.width)"
-                    let sample = try #require(gallery.stage.sample)
-                    #expect(sample.view.window === window, "Missing view for \(key)")
-                    #expect(!sample.view.isHiddenOrHasHiddenAncestor, "Hidden preview for \(key)")
-                    #expect(gallery.variants.selectedSegment == index)
-                    #expect(gallery.navigator.current == story.id)
-                    for width in [sample.widths.lowerBound, sample.widths.upperBound] {
-                        gallery.stage.setWidth(width)
-                        gallery.layoutSubtreeIfNeeded()
-                        let view = sample.view
-                        #expect(view.frame.width >= sample.widths.lowerBound, "Small width for \(key)")
-                        #expect(view.frame.width <= sample.widths.upperBound, "Excess width for \(key)")
-                        #expect(view.frame.height.isFinite && view.frame.height > 0, "Invalid height for \(key)")
-                        #expect(view.superview?.bounds.contains(view.frame) ?? false, "Clipped frame for \(key)")
-                        #expect(
-                            !gallery.variants.frame.intersects(gallery.width.frame),
-                            "Overlapping controls for \(key)")
+                    let sample = section.example
+                    let view = sample.view
+                    #expect(view.window === window && !view.isHiddenOrHasHiddenAncestor, "Missing view for \(key)")
+                    #expect(section.view.frame.minY >= last, "Overlapping sections for \(key)")
+                    #expect(section.view.frame.maxY <= page.bounds.maxY, "Clipped section for \(key)")
+                    last = section.view.frame.maxY
+                    #expect(view.frame.width >= sample.widths.lowerBound, "Small width for \(key)")
+                    #expect(view.frame.width <= sample.widths.upperBound, "Excess width for \(key)")
+                    #expect(view.frame.height.isFinite && view.frame.height > 0, "Invalid height for \(key)")
+                    let rect = view.convert(view.bounds, to: section.view)
+                    #expect(rect.minY >= 0 && rect.maxY <= section.view.bounds.maxY, "Clipped frame for \(key)")
+                    if rect.width > section.view.bounds.width {
+                        #expect(view.enclosingScrollView?.hasHorizontalScroller == true)
                     }
-                    gallery.stage.setWidth(nil)
+                    stage.reveal(index)
+                    #expect(view.visibleRect.intersects(view.bounds), "Could not reach \(key)")
                 }
+                page.scrollToVisible(CGRect(x: 0, y: last - 1, width: 1, height: 1))
+                #expect(stage.scroll.documentVisibleRect.maxY >= last)
             }
         }
     }
 
-    @Test func nativeControlsTrackTheCanvasAndSystemAppearance() throws {
+    @Test func nativeControlsAndIndependentButtonSections() throws {
         let (window, gallery) = fixture()
         defer {
             gallery.stage.clear()
@@ -187,21 +202,23 @@ struct GalleryTests {
         #expect(window.initialFirstResponder === gallery.navigator.list)
         #expect(gallery.navigator.list.items.first?.role == .heading)
         #expect(gallery.navigator.search.focusRingType != .none)
-        #expect(gallery.variants.segmentStyle == .automatic)
-        #expect(gallery.variants.trackingMode == .selectOne)
-        #expect(gallery.fit.isBordered)
-        #expect(gallery.dots.state == .on && gallery.stage.showsGrid)
-        gallery.dots.performClick(nil)
-        #expect(gallery.dots.state == .off && !gallery.stage.showsGrid)
-        gallery.toggleGrid()
-        #expect(gallery.dots.state == .on && gallery.stage.showsGrid)
-        gallery.width.doubleValue = 515
-        _ = gallery.width.sendAction(gallery.width.action, to: gallery.width.target)
-        #expect(gallery.stage.contentWidth == 515 && gallery.fit.state == .off)
-        gallery.fit.performClick(nil)
-        #expect(gallery.stage.fits && gallery.fit.state == .on)
+        gallery.choose(.buttons)
+        let sections = gallery.stage.sections
+        #expect(sections.map { $0.heading.stringValue } == ComponentStory.buttons.variants)
+        #expect(gallery.find(NSSlider.self) == nil)
+        #expect(gallery.stage.frame.maxY == gallery.bounds.maxY)
+        let actions = try #require(sections[0].example.view.find(Tool.self))
+        let icons = try #require(sections[1].example.view.find(Tool.self))
+        let disabled = try #require(sections[2].example.view.find(Tool.self))
+        actions.performClick(nil)
+        #expect(actions.title == "Stop" && icons.icon == "play.fill")
+        #expect(sections[0].feedback.stringValue == "Running")
+        #expect(sections[1].feedback.stringValue.isEmpty)
+        icons.performClick(nil)
+        #expect(icons.icon == "stop.fill" && !disabled.isEnabled)
+        #expect(sections[2].feedback.stringValue.isEmpty)
         if #available(macOS 26, *) {
-            for button in [gallery.toggle, gallery.dots, gallery.reset] {
+            for button in [gallery.toggle, gallery.reset] {
                 #expect(button.bezelStyle == .glass && button.borderShape == .circle)
             }
         }
@@ -281,33 +298,58 @@ struct GalleryTests {
         #expect(gallery.story.id == "prompt")
     }
 
-    @Test func resetKeepsWidthAndVariantAndClearsEdits() throws {
-        let (window, gallery) = fixture()
+    @Test func searchScrollsToTheExampleAndResetRebuildsThePageInPlace() throws {
+        let (window, gallery) = fixture(width: 820, height: 550)
         defer {
             gallery.stage.clear()
             window.close()
         }
-        gallery.choose(.composer, variant: 1)
-        gallery.stage.setWidth(520)
-        let composer = try #require(gallery.stage.sample?.view.find(Composer.self))
+        gallery.choose(.composer)
+        let stage = gallery.stage
+        let composer = try #require(stage.sections[1].example.view.find(Composer.self))
         let original = composer.editor.string
         #expect(!original.isEmpty)
         composer.editor.string = "Edited locally."
         composer.editor.didChangeText()
+        gallery.navigator.filter("composer disconnected")
+        let target = try #require(gallery.navigator.firstResult)
+        gallery.navigator.onChoose(target)
+        #expect(stage.sections[3].example.view.visibleRect.intersects(stage.sections[3].example.view.bounds))
+        #expect(stage.sections[1].example.view.find(Composer.self) === composer)
+        #expect(composer.editor.string == "Edited locally.")
+        let position = stage.scroll.documentVisibleRect.origin
+        #expect(position.y > 0)
         gallery.reset.performClick(nil)
         gallery.layoutSubtreeIfNeeded()
-        let reset = try #require(gallery.stage.sample?.view.find(Composer.self))
+        let reset = try #require(stage.sections[1].example.view.find(Composer.self))
         #expect(reset !== composer)
         #expect(reset.editor.string == original)
-        #expect(gallery.stage.contentWidth == 520)
-        #expect(gallery.variant == 1)
-        gallery.fit.performClick(nil)
-        #expect(gallery.stage.fits)
-        #expect(gallery.stage.contentWidth == 760)
-        gallery.variants.selectedSegment = 3
-        _ = gallery.variants.sendAction(gallery.variants.action, to: gallery.variants.target)
-        #expect(gallery.variant == 3)
-        #expect(gallery.stage.sample?.view.find(Composer.self) != nil)
+        #expect(stage.scroll.documentVisibleRect.origin == position)
+        #expect(stage.sections[3].example.view.find(Composer.self) != nil)
+    }
+
+    @Test func streamStartsOnScrollAndPaletteDoesNotStealFocus() throws {
+        let (window, gallery) = fixture(width: 820, height: 550)
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        let stage = gallery.stage
+        let streaming = stage.sections[1].example
+        #expect(streaming.onFirstDisplay != nil)
+        stage.reveal(1)
+        #expect(streaming.view.visibleRect.intersects(streaming.view.bounds) && streaming.onFirstDisplay == nil)
+        stage.reveal(0)
+        stage.reveal(1)
+        #expect(streaming.onFirstDisplay == nil)
+        let list = gallery.navigator.list
+        #expect(window.makeFirstResponder(list))
+        gallery.choose(.palette)
+        #expect(window.firstResponder === list)
+        for section in stage.sections {
+            let palette = try #require(section.example.view.find(CommandPalette.self))
+            #expect(!palette.isHidden)
+        }
     }
 
     @Test func switchingExamplesStopsTheOldSession() throws {
@@ -316,8 +358,8 @@ struct GalleryTests {
             gallery.stage.clear()
             window.close()
         }
-        gallery.choose(.transcript, variant: 1)
-        let previous = { [weak sample = gallery.stage.sample] in sample }
+        gallery.choose(.transcript, section: 1)
+        let previous = { [weak sample = gallery.stage.sections[1].example] in sample }
         var stopped = 0
         let cancel = try #require(previous()?.stop)
         previous()?.stop = {
@@ -329,9 +371,11 @@ struct GalleryTests {
         #expect(previous() == nil)
         for item in Catalog.all {
             gallery.choose(item)
-            let released = { [weak sample = gallery.stage.sample] in sample == nil }
+            let released = gallery.stage.sections.map { section in
+                { [weak sample = section.example] in sample == nil }
+            }
             gallery.resetPreview()
-            #expect(released(), "A reset retained the previous \(item.title) example")
+            #expect(released.allSatisfy { $0() }, "A reset retained the previous \(item.title) example")
         }
         #expect(stopped == 1)
     }
@@ -343,34 +387,34 @@ struct GalleryTests {
             window.close()
         }
         gallery.choose(try #require(Catalog.path("activity").last?.story))
-        let row = try #require(gallery.stage.sample?.view as? BlockRow)
+        let row = try #require(gallery.stage.sections.first?.example.view as? BlockRow)
         let height = row.frame.height
         row.toggle()
         gallery.layoutSubtreeIfNeeded()
         #expect(row.frame.height > height)
         gallery.choose(.approval)
-        let footer = try #require(gallery.stage.sample?.view.find(TurnFooter.self))
+        let footer = try #require(gallery.stage.sections.first?.example.view.find(TurnFooter.self))
         footer.primary.performClick(nil)
-        #expect(gallery.info.stringValue == "Approved once")
-        gallery.choose(.approval, variant: 1)
-        let disconnected = try #require(gallery.stage.sample?.view.find(TurnFooter.self))
+        #expect(gallery.stage.sections[0].feedback.stringValue == "Approved once")
+        gallery.choose(.approval, section: 1)
+        let disconnected = try #require(gallery.stage.sections[1].example.view.find(TurnFooter.self))
         #expect(!disconnected.primary.isEnabled)
         disconnected.secondary.performClick(nil)
-        #expect(gallery.info.stringValue == "Declined")
+        #expect(gallery.stage.sections[1].feedback.stringValue == "Declined")
         gallery.choose(.failure)
-        try #require(gallery.stage.sample?.view.find(TurnFooter.self)).primary.performClick(nil)
-        #expect(gallery.info.stringValue == "Retry completed")
+        try #require(gallery.stage.sections.first?.example.view.find(TurnFooter.self)).primary.performClick(nil)
+        #expect(gallery.stage.sections[0].feedback.stringValue == "Retry completed")
         gallery.choose(.changes)
-        let changes = try #require(gallery.stage.sample?.view.find(ChangesView.self))
+        let changes = try #require(gallery.stage.sections.first?.example.view.find(ChangesView.self))
         let patch = changes.displayedPatch
         changes.choose(MockClient.existing.id)
         #expect(!patch.isEmpty && patch != changes.displayedPatch)
         gallery.choose(.buttons)
-        let button = try #require(gallery.stage.sample?.view.find(Tool.self))
+        let button = try #require(gallery.stage.sections.first?.example.view.find(Tool.self))
         button.performClick(nil)
-        #expect(gallery.info.stringValue == "Running")
+        #expect(gallery.stage.sections[0].feedback.stringValue == "Running")
         gallery.choose(.tooltips)
-        let tips = try #require(gallery.stage.sample?.view.subviews.compactMap { $0.toolTip })
+        let tips = try #require(gallery.stage.sections.first?.example.view.subviews.compactMap { $0.toolTip })
         #expect(tips.count == 4)
     }
 
@@ -403,18 +447,18 @@ struct GalleryTests {
             window.close()
         }
         gallery.openPalette()
-        let palette = try #require(gallery.stage.sample?.view.find(CommandPalette.self))
+        let palette = try #require(gallery.stage.sections.first?.example.view.find(CommandPalette.self))
         #expect(!palette.results.isEmpty)
         palette.filter("new thread")
         palette.move(1)
         let title = try #require(palette.results.dropFirst().first?.title)
         palette.execute()
-        #expect(gallery.info.stringValue == title)
+        #expect(gallery.stage.sections[0].feedback.stringValue == title)
         #expect(palette.isHidden)
         gallery.openPalette()
         #expect(!palette.isHidden)
         let frame = try #require(gallery.superview)
-        for control in [gallery.reset, gallery.dots, gallery.fit] {
+        for control in [gallery.reset, gallery.toggle] {
             let p = control.convert(CGPoint(x: control.bounds.midX, y: control.bounds.midY), to: frame.superview)
             #expect(frame.hitTest(p) === control)
         }
@@ -449,7 +493,7 @@ extension GalleryTests {
         for story in [ComponentStory.toolbar, .settings, .panels] {
             gallery.choose(story)
             window.layoutIfNeeded()
-            let root = try #require(gallery.stage.sample?.view)
+            let root = try #require(gallery.stage.sections.first?.example.view)
             let history = try #require(root.find(HistoryButtons.self))
             if #available(macOS 26, *) {
                 var ancestor = history.superview
@@ -477,30 +521,31 @@ extension GalleryTests {
         let side = try #require(gallery.find(MaterialPane.self))
         #expect(gallery.navigator.isDescendant(of: side.content))
         gallery.choose(.toolbar)
-        let buttons = try #require(gallery.stage.sample?.view.subviews.compactMap { $0 as? GlassButton })
+        let buttons = try #require(
+            gallery.stage.sections.first?.example.view.subviews.compactMap { $0 as? GlassButton })
         #expect(buttons.count == 2)
         for button in buttons {
             #expect(button.toolTip != nil && button.image != nil)
             button.invoke()
-            #expect(gallery.info.stringValue == button.toolTip)
+            #expect(gallery.stage.sections[0].feedback.stringValue == button.toolTip)
         }
         gallery.choose(.settings)
-        let settings = try #require(gallery.stage.sample?.view as? SettingsContent)
+        let settings = try #require(gallery.stage.sections.first?.example.view as? SettingsContent)
         settings.select(.accounts)
         #expect(settings.find(AccountsView.self)?.isHiddenOrHasHiddenAncestor == false)
         gallery.resetPreview()
-        #expect((gallery.stage.sample?.view as? SettingsContent)?.section == .general)
-        gallery.choose(.panels, variant: 1)
-        let panels = try #require(gallery.stage.sample?.view as? Content)
+        #expect((gallery.stage.sections.first?.example.view as? SettingsContent)?.section == .general)
+        gallery.choose(.panels, section: 1)
+        let panels = try #require(gallery.stage.sections[1].example.view as? Content)
         #expect(panels.reviewing)
         panels.changes.close.invoke()
         #expect(!panels.reviewing)
-        gallery.choose(.panels, variant: 2)
-        let reduced = try #require(gallery.stage.sample?.view as? Content)
+        gallery.choose(.panels, section: 2)
+        let reduced = try #require(gallery.stage.sections[2].example.view as? Content)
         #expect(!reduced.preferences.panelAnimations)
         for story in [ComponentStory.sidebar, .changes] {
             gallery.choose(story)
-            let example = try #require(gallery.stage.sample?.view)
+            let example = try #require(gallery.stage.sections.first?.example.view)
             let panel = try #require(example.find(MaterialPane.self))
             let toggle = try #require(example.subviews.compactMap { $0 as? GlassButton }.first)
             let pinned = toggle.frame

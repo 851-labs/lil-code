@@ -30,19 +30,21 @@ extension ComponentStory {
             thread.entries = [Entry(.prompt("How do we preserve the reading position?")), Entry(.reply(""))]
             let reply =
                 "Remember the first visible message and its distance from the top of the window. When the sidebar opens, remeasure the visible messages and restore that distance. Keep following new replies if the reader is at the bottom."
-            let task = Task { @MainActor [weak view, weak example, thread] in
-                var current = thread
-                var text = ""
-                for word in reply.split(separator: " ") {
-                    try? await Task.sleep(for: .milliseconds(135))
-                    guard !Task.isCancelled, let view else { return }
-                    text += (text.isEmpty ? "" : " ") + word
-                    current.entries[1].block = .reply(text)
-                    view.show(current)
+            example.onFirstDisplay = { [weak view, weak example, thread] in
+                let task = Task { @MainActor [weak view, weak example] in
+                    var current = thread
+                    var text = ""
+                    for word in reply.split(separator: " ") {
+                        try? await Task.sleep(for: .milliseconds(135))
+                        guard !Task.isCancelled, let view else { return }
+                        text += (text.isEmpty ? "" : " ") + word
+                        current.entries[1].block = .reply(text)
+                        view.show(current)
+                    }
+                    example?.didChange("Stream finished")
                 }
-                example?.didChange("Stream finished")
+                example?.stop = { task.cancel() }
             }
-            example.stop = { task.cancel() }
         case 2:
             thread.entries = (1...100).flatMap { n in
                 [
@@ -100,7 +102,8 @@ extension ComponentStory {
                 ),
             ]),
         block(
-            "Assistant message", "text.alignleft", "Select a passage, then change the preview width.",
+            "Assistant message", "text.alignleft",
+            "Select a passage, then resize the window to see how the text wraps.",
             [
                 ("Short", .reply("The selected thread stays open when the sidebar closes.")),
                 (

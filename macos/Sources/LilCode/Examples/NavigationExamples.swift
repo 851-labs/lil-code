@@ -76,7 +76,7 @@ extension ComponentStory {
             open.place((size.width - 194) / 2, (size.height - 36) / 2, 194, 36)
             palette.frame = CGRect(origin: .zero, size: size)
         }
-        let example = ComponentExample(root, widths: 365...820) { _, height in max(330, min(530, height)) }
+        let example = ComponentExample(root, widths: 365...820) { _, _ in 330 }
         let model = ConversationModel(client: MockClient())
         let scene = Content(model: model)
         let reveal = { [weak example, weak palette, scene] in
@@ -91,6 +91,9 @@ extension ComponentStory {
             palette.present(actions, query: ["", "lil", "no-matches"][variant])
         }
         open.invoke = reveal
+        // Prepare the embedded list while it has no window. Only opening
+        // the palette explicitly should take focus from another section.
+        reveal()
         example.activate = reveal
         return example
     }
@@ -126,6 +129,7 @@ private final class PanelExample: Surface {
         self.toggle = toggle
         self.leading = leading
         super.init()
+        clipsToBounds = true
         add(pane, toggle)
         motion.changed = { [weak self] in self?.needsLayout = true }
         toggle.invoke = { [weak self] in

@@ -7,7 +7,7 @@ package enum Shortcut: CaseIterable {
     case newThread, newInProject, send, newline, review, stop
     case palette, sidebar, inspector, settings
     case general, accounts, shortcuts, nextSection, previousSection
-    case find, previousExample, nextExample, resetExample, fit, grid
+    case find, previousExample, nextExample, resetExample
     case close, minimize, hide, quit, undo, redo, cut, copy, paste, selectAll
 
     enum Group: String, CaseIterable {
@@ -113,9 +113,7 @@ package enum Shortcut: CaseIterable {
         case .find: .init(.playground, "Find Component…", "f")
         case .previousExample: .init(.playground, "Previous Component", "[")
         case .nextExample: .init(.playground, "Next Component", "]")
-        case .resetExample: .init(.playground, "Reset Example", "r")
-        case .fit: .init(.playground, "Fit Preview", "0")
-        case .grid: .init(.playground, "Toggle Grid", "g")
+        case .resetExample: .init(.playground, "Reset Examples", "r")
         case .close: .init(.common, "Close Window", "w")
         case .minimize: .init(.common, "Minimize", "m")
         case .hide: .init(.common, "Hide Application", "h")

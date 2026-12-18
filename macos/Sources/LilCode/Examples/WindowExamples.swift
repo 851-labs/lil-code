@@ -4,11 +4,15 @@ import LilCodeUI
 extension ComponentStory {
     package static let toolbar = ComponentStory(
         "toolbar", "Toolbar buttons", "circle.grid.2x2",
-        "Hover for a shortcut or press a button. Uses native Liquid Glass on macOS 26 and later.",
+        "The sidebar, history and inspector controls use native Liquid Glass on macOS 26 and later.",
         variants: ["Enabled", "Disabled"]
     ) { variant in
         let root = ExampleGroup()
         let sample = ComponentExample(root, widths: 190...470) { _, _ in ToolbarLayout.standardHeight }
+        sample.note =
+            variant == 0
+            ? "Try both sides of the history control. Hover over an arrow to see its shortcut."
+            : "Back and Forward are dimmed when there’s no history to navigate."
         let buttons = [
             GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar")),
             GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector")),

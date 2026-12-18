@@ -20,8 +20,8 @@ if args.first == "--benchmark" {
                lil-code-playground --benchmark report.json [--agents 1|5|500] [--duration 60...240] [--warmup 3...30] [--no-cache] [--smoke]
 
         Open an example by ID, or run without an argument to start with Transcript.
-        Use \(Shortcut.find.hint) to find examples, \(Shortcut.resetExample.hint) to reset the example, and \(Shortcut.fit.hint) to fit the preview.
-        --list shows the available IDs and variants.
+        Use \(Shortcut.find.hint) to find examples and \(Shortcut.resetExample.hint) to reset the page.
+        --list shows the available IDs and sections.
         --review renders the requested components offscreen in .build/playground-review/.
         Open transcript-stress to scroll a live reply, inspect nested tools or type in the composer.
         --benchmark needs the bundled app. It opens a visible click-through panel on the fastest display.
