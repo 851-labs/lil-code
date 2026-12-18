@@ -7,6 +7,9 @@ swift run lil-code
 swift run pixelbook segmented-controls
 ```
 
+See the [Codex transcript specification](Docs/CodexTranscript.md) for how the
+Mac client should group work, show images and render completed replies.
+
 ## Where the code lives
 
 [Package.swift](Package.swift) defines one Swift package with three source targets.
