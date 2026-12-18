@@ -11,7 +11,9 @@ payload. It reads individual data files. No npm scripts or JavaScript run.
   translating the one-shot lexers from the published binary to Swift,
   selecting built-in languages, replacing the record emitter and adapting
   the language and capture tables. No themes or palettes from the package
-  are distributed. Its NOTICE.md covers those themes.
+  are distributed. Its NOTICE.md covers those themes. The benchmark-only
+  JavaScriptCore host adapts the package's highlighter.js for typed buffer
+  access from Swift and for the same disabled languages as the reference.
 - Unicode Character Database, copyright © 1991–2025 Unicode, Inc.,
   [Unicode License v3](../Generation/Licenses/Unicode-3.0.txt). The generator
   packs ID_Start and ID_Continue into deduplicated pages.
