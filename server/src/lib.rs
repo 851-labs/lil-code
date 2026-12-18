@@ -4,6 +4,7 @@ mod api;
 mod db;
 mod error;
 mod http;
+mod inspect;
 mod threads;
 mod worker;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};

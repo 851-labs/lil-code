@@ -42,6 +42,7 @@ for (const [key, expected] of Object.entries({
 for (const arg of ["--resume", "--continue", "--add-dir", "--settings", "--dangerously-skip-permissions"]) {
   assert.ok(!args.includes(arg))
 }
+if (args.includes("--effort")) assert.equal(args[args.indexOf("--effort")+1], "low")
 const lines = []
 for await (const line of createInterface({input: process.stdin})) lines.push(JSON.parse(line))
 assert.equal(lines.length, 1)

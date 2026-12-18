@@ -108,6 +108,8 @@ model!(FileChange {
     patch: String,
     truncated: bool
 });
+mod inspect;
+pub use inspect::*;
 mod accounts;
 pub use accounts::*;
 mod threads;

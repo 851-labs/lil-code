@@ -38,6 +38,31 @@ model!(Agent {
     requires_account: bool
 });
 model!(Agents{agents:Vec<Agent>});
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ReasoningEffort {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+impl ReasoningEffort {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+}
+
 model!(StartThread {
     /// Reuse only when retrying the same input against the same profile.
     request_id: String,
@@ -51,6 +76,9 @@ model!(StartThread {
     account_id: Option<String>,
     /// OpenCode requires an advertised openai/ model.
     model: Option<String>,
+    /// Optional Codex or Claude reasoning effort from agent.inspect.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    effort: Option<ReasoningEffort>,
     /// Read-only unless the caller explicitly requests edit access.
     #[serde(default)]
     access: Access,
@@ -95,6 +123,9 @@ model!(Thread {
     agent: String,
     account_id: Option<String>,
     model: Option<String>,
+    /// Optional Codex or Claude reasoning effort from agent.inspect.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    effort: Option<ReasoningEffort>,
     location: Location,
     base_commit: Option<String>,
     access: Access,

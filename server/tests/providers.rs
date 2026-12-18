@@ -279,10 +279,19 @@ async fn exercise(agent: &str) {
         assert!(text(&failure).is_empty());
     }
     server.ok("account.save", account_with(SAMPLE)).await;
+    let mut unsupported = start.clone();
+    unsupported["effort"] = json!("max");
+    server
+        .request("thread.start", unsupported, StatusCode::BAD_REQUEST)
+        .await;
+    if codex {
+        start["effort"] = json!("high");
+    }
     let receipt = server.ok("thread.start", start.clone()).await;
     let first = server.until(&receipt, "completed").await;
     assert_eq!(text(&first), if codex { "🚀" } else { "echo: hello" });
     assert_eq!(first["thread"]["accountId"], *id);
+    assert_eq!(first["thread"]["effort"], start["effort"]);
 
     // A fresh server and a fresh provider process must recover the native
     // session ID without re-submitting the original prompt.

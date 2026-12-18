@@ -110,6 +110,7 @@ for await (const line of createInterface({input:process.stdin})) {
     assert.equal(params.input[0].type,"text")
     prompt = params.input[0].text
     if (prompt === "early") {
+      assert.equal(params.effort,"high")
       notify("item/agentMessage/delta", {threadId,turnId:"old",itemId:"m",delta:"WRONG"})
       notify("turn/completed",{threadId,turn:{id:"old",status:"failed"}})
       notify("item/agentMessage/delta", {threadId:"wrong",turnId,itemId:"m",delta:"WRONG"})

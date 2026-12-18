@@ -414,6 +414,15 @@ pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> 
                 && model["inputModalities"]
                     .as_array()
                     .is_some_and(|m| m.iter().any(|s| s == "text"))
+                && task.effort.is_none_or(|level| {
+                    model["supportedReasoningEfforts"]
+                        .as_array()
+                        .is_some_and(|options| {
+                            options
+                                .iter()
+                                .any(|e| e["reasoningEffort"] == level.as_str())
+                        })
+                })
                 && task
                     .model
                     .as_deref()
@@ -895,6 +904,7 @@ mod tests {
                 edit: false,
                 native_login: true,
                 credential: Default::default(),
+                effort: None,
                 model: match case {
                     "resume" => Some("other".into()),
                     "unlisted" => Some("unknown".into()),

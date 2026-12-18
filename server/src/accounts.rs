@@ -252,7 +252,7 @@ fn bind_login(db: &Db, input: BindAccount) -> Result<Account> {
     account_view(db, p)
 }
 
-fn key_agent(db: &Db, id: &str) -> Result<Option<String>> {
+pub(crate) fn key_agent(db: &Db, id: &str) -> Result<Option<String>> {
     // Only read the agent from the credential row. No key belongs in a
     // response buffer, even when a different peer rotated it recently.
     Ok(db.conn.query_row(

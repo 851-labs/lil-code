@@ -64,6 +64,7 @@ struct Task {
     edit: bool,
     session: Option<String>,
     model: Option<String>,
+    effort: Option<ReasoningEffort>,
     credential: Zeroizing<String>,
     native_login: bool,
 }
@@ -647,13 +648,13 @@ impl Peer {
 // guardian can clean up an unresponsive provider without consulting a PID
 // file after restart. Its own membership keeps the PGID from being reused.
 #[cfg(target_os = "macos")]
-struct Group {
+pub(crate) struct Group {
     pid: i32,
     watcher: Option<tokio::process::Child>,
 }
 #[cfg(target_os = "macos")]
 impl Group {
-    fn watch(id: u32) -> anyhow::Result<Self> {
+    pub(crate) fn watch(id: u32) -> anyhow::Result<Self> {
         let pid = i32::try_from(id)?;
         ensure!(pid > 1, "Invalid provider process group");
         let mut guard = Self { pid, watcher: None };
@@ -719,6 +720,7 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
         edit: job.thread.access == Access::Edit,
         session: job.session,
         model: job.thread.model,
+        effort: job.thread.effort,
         credential: job.credential,
     };
     if job.thread.agent == "claude" {

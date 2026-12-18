@@ -219,6 +219,7 @@ impl Call<'_> {
             agent,
             account_id,
             model,
+            effort: p.effort,
             location: p.location,
             base_commit: None,
             access: p.access,
@@ -338,6 +339,16 @@ impl Call<'_> {
                 "agent_unavailable",
                 "Agent is not configured on this device",
             ));
+        }
+        if let Some(effort) = t.effort {
+            let supported = match t.agent.as_str() {
+                "codex" => effort != ReasoningEffort::Max,
+                "claude" => !matches!(effort, ReasoningEffort::None | ReasoningEffort::Minimal),
+                _ => false,
+            };
+            if !supported {
+                return Err(Error::invalid("Choose an effort supported by this agent"));
+            }
         }
         if t.agent == "opencode"
             && !t

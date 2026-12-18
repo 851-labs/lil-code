@@ -25,7 +25,7 @@ use crate::sandbox;
 // Never mount or copy that file, or give a worker the user's configuration.
 // https://code.claude.com/docs/en/authentication#credential-management
 // https://code.claude.com/docs/en/env-vars (CLAUDE_CODE_OAUTH_REFRESH_TOKEN)
-pub(super) const NATIVE_LOGIN_SUPPORTED: bool = cfg!(target_os = "macos");
+pub(crate) const NATIVE_LOGIN_SUPPORTED: bool = cfg!(target_os = "macos");
 
 fn command(executable: &Path, home: &Path, cwd: &Path, network: bool) -> Result<Command> {
     // Offline scripted peers have neither networking nor host login access.
@@ -140,9 +140,15 @@ pub(super) async fn run(task: Task, mut output: Transcript, base: &Path) -> Resu
     output.emit(Event::Session(REPLAY.into()))?;
     let scratch = Scratch::new(base).context("sandbox_unavailable")?;
     let model = task.model.as_deref();
-    execute(&path, &scratch, network, model, &prompt, |chunk| {
-        output.emit(Event::Text(chunk))
-    })
+    execute(
+        &path,
+        &scratch,
+        network,
+        model,
+        task.effort,
+        &prompt,
+        |chunk| output.emit(Event::Text(chunk)),
+    )
     .await
 }
 
@@ -151,6 +157,7 @@ async fn execute(
     scratch: &Scratch,
     network: bool,
     model: Option<&str>,
+    effort: Option<lil_code_protocol::ReasoningEffort>,
     prompt: &str,
     mut emit: impl FnMut(String) -> Result<()>,
 ) -> Result<()> {
@@ -237,6 +244,9 @@ async fn execute(
     ]);
     if let Some(name) = model {
         cmd.args(["--model", name]);
+    }
+    if let Some(level) = effort {
+        cmd.args(["--effort", level.as_str()]);
     }
     #[cfg(target_os = "macos")]
     cmd.process_group(0);
@@ -520,10 +530,18 @@ mod tests {
             let scratch = Scratch::new(tmp.path()).unwrap();
             fs::write(scratch.0.join("outside.txt"), "not visible").unwrap();
             let mut chunks = vec![];
-            execute(&script, &scratch, false, Some("haiku"), prompt, |chunk| {
-                chunks.push(chunk);
-                Ok(())
-            })
+            execute(
+                &script,
+                &scratch,
+                false,
+                Some("haiku"),
+                Some(lil_code_protocol::ReasoningEffort::Low),
+                prompt,
+                |chunk| {
+                    chunks.push(chunk);
+                    Ok(())
+                },
+            )
             .await
             .unwrap();
             assert_eq!(chunks.len(), 3);
@@ -621,7 +639,7 @@ mod tests {
             (&script, "hello", "--plugin-dir", "model_unavailable"),
         ] {
             let scratch = Scratch::new(tmp.path()).unwrap();
-            let error = execute(path, &scratch, false, Some(model), prompt, |_| {
+            let error = execute(path, &scratch, false, Some(model), None, prompt, |_| {
                 panic!("unexpected output")
             })
             .await
@@ -638,7 +656,7 @@ mod tests {
         let mut chunks = Vec::new();
         let scratch = Scratch::new(tmp.path()).unwrap();
         tokio::select! {
-            result = execute(&script,&scratch,false,Some("haiku"),"wait",|chunk| {
+            result = execute(&script,&scratch,false,Some("haiku"),None,"wait",|chunk| {
                 chunks.push(chunk);signal.notify_one();Ok(())
             }) => panic!("premature exit {result:?}"),
             _ = timeout(Duration::from_secs(10), signal.notified()) => {}

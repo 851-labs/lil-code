@@ -182,6 +182,9 @@ pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
         params["environments"] = json!([]);
         params["model"] = json!(model);
     }
+    if let Some(level) = task.effort {
+        params["effort"] = json!(level);
+    }
     let started = rpc(io, 5, "turn/start", params, Some(&mut early)).await?;
     let turn = id(&started["turn"]["id"])?;
     consume(io, task, thread, turn, early).await

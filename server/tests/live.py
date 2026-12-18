@@ -99,7 +99,7 @@ def wait_for_reply(call, event, receipt, expected):
     raise RuntimeError("timed out waiting for provider")
 
 
-def check(binary, agent, executable, model):
+def check(binary, agent, executable, model, inspect_only):
     password = secrets.token_urlsafe(32).encode()
     text = "OK_" + secrets.token_hex(4)
     with tempfile.TemporaryDirectory(prefix="lil-live-") as directory:
@@ -113,9 +113,15 @@ def check(binary, agent, executable, model):
             bound = call("account.bind", requestId="bind", accountId=aid, connected=True)
             if bound["credentialStatus"] != "localLogin":
                 raise RuntimeError("no local binding")
-            if any(row["name"] == "agent.inspect" for row in call("api.list")["methods"]):
-                info = call("agent.inspect", accountId=aid, agent=agent)
-                print(agent, "readiness", info["status"], "models", len(info["models"]), flush=True)
+            info = call("agent.inspect", accountId=aid, agent=agent)
+            print(agent, "version", info.get("version"), "readiness", info["status"],
+                  "models", len(info["models"]), "quota windows", len(info["limits"]),
+                  "usage available", "usage" in info, flush=True)
+            if not info["ready"] or info["status"] != "ready":
+                raise RuntimeError("native sign-in unavailable")
+            if inspect_only:
+                call("account.bind", requestId="detach", accountId=aid, connected=False)
+                return
             data = dict(projectId=pid, accountId=aid, agent=agent, model=model, access="read",
                         prompt="Respond with exactly " + text + ". No tools or other text.", requestId="first")
             receipt = call("thread.start", **data)
@@ -143,9 +149,11 @@ def main():
     parser.add_argument("--agent", choices=("codex", "claude"), required=True)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--model")
-    parser.add_argument("--allow-inference", action="store_true", required=True)
+    choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--allow-inference", action="store_true")
+    choice.add_argument("--inspect-only", action="store_true", help="Probe local sign-in without a turn")
     args = parser.parse_args()
-    check(args.binary.resolve(strict=True), args.agent, args.executable.resolve(strict=True), args.model)
+    check(args.binary.resolve(strict=True), args.agent, args.executable.resolve(strict=True), args.model, args.inspect_only)
 
 
 if __name__ == "__main__":

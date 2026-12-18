@@ -132,6 +132,17 @@ Providers require trusted absolute executable paths via `--codex`, `--opencode` 
 
 Use trusted providers and projects. Network permission extends to tools. A provider can write its own session files in its private home. That directory and Git checkouts are outside SQLCipher. Keep provider login caches, browser cookies, OAuth refresh tokens and device-bound keys on their original device. For `reauth_required`, supply an authorized replacement key or complete provider-specific authentication outside this API. The [headless tests](README.md#optional-headless-checks) exercise installed clients against a local fixture. The [opt-in live check](tests/live.py) uses generated prompts and the owner's existing subscription.
 
+### Checking agent readiness
+
+```sh
+lil-code api call agent.inspect '{"agent":"codex","accountId":"a1"}'
+lil-code api call agent.inspect '{"agent":"claude"}'
+```
+
+Only the owner can probe a provider. Omit `accountId` to inspect the local program without checking sign-in. A bound account permits a provider status check and may cause network requests. Probes never start a model turn. `ready:true` means a native status check passed or the agent is built in. `keyConfigured` leaves `ready:false` because portable keys are untested. `networkDisabled`, `unsupportedPlatform`, `notConfigured`, `invalidExecutable`, `timedOut` and `probeFailed` distinguish launch failures from a missing account, a conflicting credential or an expired login.
+
+Use `models[].id` for `thread.start.model` and select an optional `effort` from that model's `reasoningEfforts` or the CLI's `cliReasoningEfforts`. The selected effort persists across turns. Codex supplies a catalog for the current ChatGPT login. Claude's help lists examples of aliases, which can be incomplete and may vary by plan. Empty `limits` or absent `usage` mean the provider supplied no usable values. Quota windows report `usedPercent` and optional `resetsAt` in Unix seconds. No raw provider account details are exposed.
+
 ### Using a local sign-in
 
 Sign in through Codex first. Start Lil Code with `--codex /absolute/path/to/codex --provider-network`. The following owner calls use example IDs. Replace them with the IDs returned by `account.save` and `project.register`.

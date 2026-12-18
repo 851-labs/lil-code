@@ -32,7 +32,10 @@ struct Method {
     schemas: fn() -> (Value, Value),
     run: Handler,
 }
+/// Operations that manage their own short transactions and may wait on I/O.
+type External = fn(&Arc<App>, &Grant, Value, Option<blake3::Hash>) -> Result<Value>;
 enum Handler {
+    External(External),
     Local(fn(&mut Call<'_>, Value) -> Result<Value>),
     Remote(fn(Value) -> Result<(String, crate::remote::Command)>),
 }
@@ -50,6 +53,12 @@ macro_rules! method {
     (@run $handler:ident,$input:ty=>$output:ty) => {
         Handler::Local(|ctx, params| {
             let result: $output = ctx.$handler(decode::<$input>(params)?)?;
+            encode(result)
+        })
+    };
+    (@run ($module:ident::$run:ident),$input:ty=>$output:ty) => {
+        Handler::External(|app, grant, params, hash| {
+            let result: $output = crate::$module::$run(app, grant, decode::<$input>(params)?, hash)?;
             encode(result)
         })
     };
@@ -96,6 +105,7 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("device.join","admin",true,"Join a group as a full member",join,Join=>Ack,{"requestId":"join-1","code":"INVITATION"}),
         method!("device.list","admin",false,"Inspect paired devices and last successful exchange",devices,Empty=>Devices,{}),
         method!("device.revoke","admin",true,"Remove a paired device",revoke_device,RemoveDevice=>Ack,{"requestId":"remove-1","deviceId":"device-b"}),
+        method!("agent.inspect","admin",false,"Inspect a local agent and optional account without starting a turn",(inspect::inspect_agent),InspectAgent=>AgentInspection,{"agent":"codex"}),
         method!("agent.list","read",false,"Discover configured agents",agents,Empty=>Agents,{}),
         method!("project.update","admin",true,"Rename a project",rename,ProjectUpdate=>ProjectId,{"requestId":"r5","projectId":"p1","name":"Demo"}),
         method!("thread.start","run",true,"Create a thread and send the first prompt",start_thread,StartThread=>Receipt,{"requestId":"start-1","projectId":"p1","agent":"fake","access":"edit","location":{"kind":"local"},"prompt":"ask"}),
@@ -157,6 +167,10 @@ impl App {
         if !method.info.mutation {
             let run = match method.run {
                 Handler::Local(run) => run,
+                Handler::External(run) => {
+                    drop(db);
+                    return run(self, &grant, params, None);
+                }
                 Handler::Remote(parse) => return self.forward(db, parse(params)?, None),
             };
             let mut call = Call {
@@ -210,6 +224,10 @@ impl App {
         }
         let run = match method.run {
             Handler::Local(run) => run,
+            Handler::External(run) => {
+                drop(db);
+                return run(self, &grant, params, Some(hash));
+            }
             Handler::Remote(parse) => {
                 return self.forward(db, parse(params)?, Some((&request, hash.as_bytes())));
             }
