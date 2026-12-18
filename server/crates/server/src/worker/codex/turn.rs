@@ -36,7 +36,7 @@ pub(super) async fn consume(
                 }
             }
         };
-        if task.native_login {
+        if task.provider.native() {
             native_codex::validate_frame(&frame, true)?;
         }
         if frame.get("method").is_none()
@@ -91,7 +91,8 @@ async fn steer(
     turn: &str,
     delivery: Delivery,
 ) -> Result<Option<Delivery>> {
-    if !task.credential.is_empty() && delivery.prompt.contains(task.credential.as_str()) {
+    let key = task.provider.redaction_key();
+    if !key.is_empty() && delivery.prompt.contains(key) {
         io.output.steered(&delivery, false)?;
         return Ok(None);
     }

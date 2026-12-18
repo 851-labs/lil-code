@@ -33,7 +33,7 @@ fn unavailable() -> Error {
 
 impl Call<'_> {
     pub(crate) fn terminal_effect(&mut self, effect: Effect) {
-        self.effect = Some(threads::Effect::Terminal(Box::new(effect)));
+        self.effect = Some(crate::api::Effect::Terminal(Box::new(effect)));
     }
 
     pub(crate) fn terminal_open(&mut self, p: OpenTerminal) -> Result<Terminal> {

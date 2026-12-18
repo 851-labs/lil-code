@@ -9,10 +9,10 @@ mod tests;
 
 use crate::{
     Change,
-    api::Call,
+    api::{Call, Effect},
     db::Db,
     error::{Error, Result},
-    threads::{Effect, now},
+    threads::now,
 };
 use lil_code_protocol::{
     Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, Empty, PauseTask, Receipt,

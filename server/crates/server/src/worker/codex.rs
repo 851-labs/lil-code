@@ -35,7 +35,7 @@ pub(super) async fn rpc(
     let mut bytes = 0;
     loop {
         let frame = io.recv().await?;
-        if io.native_login {
+        if io.provider.native() {
             native_codex::validate_frame(&frame, early.is_some())?;
         }
         if frame.get("method").is_none() {
@@ -43,7 +43,7 @@ pub(super) async fn rpc(
             if frame["error"]["code"] == -32000 && method == "account/login/start" {
                 bail!("reauth_required");
             }
-            if io.native_login && method == "thread/resume" && frame.get("error").is_some() {
+            if io.provider.native() && method == "thread/resume" && frame.get("error").is_some() {
                 bail!("resume_unavailable");
             }
             ensure!(
@@ -74,7 +74,7 @@ pub(super) async fn rpc(
 
 pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
     let model = initialize(io, task).await?;
-    let policy = if task.native_login {
+    let policy = if task.provider.native() {
         "never"
     } else {
         "on-request"
@@ -111,7 +111,7 @@ async fn initialize(io: &mut Peer, task: &Task) -> Result<Option<String>> {
     // checks ephemeral storage before delivering an account key via stdin.
     let config = rpc(io, 2, "config/read", json!({"cwd":task.cwd}), None).await?;
 
-    if task.native_login {
+    if task.provider.native() {
         return native_codex::select_model(io, task, &config)
             .await
             .map(Some);
@@ -123,12 +123,15 @@ async fn initialize(io: &mut Peer, task: &Task) -> Result<Option<String>> {
             && config["model_providers"]["openai"].is_null(),
         "Untrusted Codex configuration"
     );
-    ensure!(!task.credential.is_empty(), "Missing Codex API key");
+    let super::Provider::CodexKey(key) = &task.provider else {
+        bail!("Missing Codex API key");
+    };
+    ensure!(!key.is_empty(), "Missing Codex API key");
     let login = rpc(
         io,
         3,
         "account/login/start",
-        json!({"type":"apiKey","apiKey":task.credential.as_str()}),
+        json!({"type":"apiKey","apiKey":key.as_str()}),
         None,
     )
     .await?;
@@ -156,13 +159,13 @@ async fn open_thread(
     });
     let method = if let Some(saved) = &task.session {
         options["threadId"] = json!(saved);
-        if task.native_login {
+        if task.provider.native() {
             options["excludeTurns"] = json!(true);
         }
         "thread/resume"
     } else {
         options["allowProviderModelFallback"] = json!(false);
-        if task.native_login {
+        if task.provider.native() {
             options["environments"] = json!([]);
             options["developerInstructions"] =
                 json!("Respond in text only. Tools, commands and the project are unavailable.");
@@ -184,7 +187,7 @@ async fn open_thread(
             && opened["approvalsReviewer"] == "user",
         "Codex changed the requested policy"
     );
-    if task.native_login {
+    if task.provider.native() {
         native_codex::verify_thread(io, thread, task, model.context("model_unavailable")?).await?;
     }
     Ok(thread.to_owned())
@@ -216,7 +219,7 @@ fn turn_params(task: &Task, thread: &str, model: Option<&str>, policy: &str) -> 
         "approvalPolicy": policy,
         "approvalsReviewer": "user"
     });
-    if task.native_login {
+    if task.provider.native() {
         params["environments"] = json!([]);
         params["model"] = json!(model);
     }

@@ -61,16 +61,45 @@ impl Providers {
     }
 }
 
+/// The only supported agent and login combinations. Clones share the same
+/// zeroized secret, including the final patch review after the worker exits.
+#[derive(Clone)]
+pub(crate) enum Provider {
+    Fake,
+    CodexLogin,
+    ClaudeLogin,
+    CodexKey(Arc<Zeroizing<String>>),
+    OpenCode(Arc<Zeroizing<String>>),
+}
+
+impl Provider {
+    fn native(&self) -> bool {
+        matches!(self, Self::CodexLogin | Self::ClaudeLogin)
+    }
+
+    /// Empty disables key matching for workers that never receive an API key.
+    fn redaction_key(&self) -> &str {
+        match self {
+            Self::CodexKey(key) | Self::OpenCode(key) => key.as_str(),
+            Self::Fake | Self::CodexLogin | Self::ClaudeLogin => "",
+        }
+    }
+}
+
+/// Create this detached worktree before the first turn.
+pub(crate) struct Worktree {
+    pub root: PathBuf,
+    pub base: String,
+}
+
 /// An authorized turn with its local checkout and any provider session.
-pub struct Job {
+pub(crate) struct Job {
     pub thread: Thread,
     pub prompt: String,
     pub image_urls: Vec<String>,
-    pub root: PathBuf,
     pub folder: PathBuf,
-    pub setup: bool,
-    pub credential: Zeroizing<String>,
-    pub native_login: bool,
+    pub worktree: Option<Worktree>,
+    pub provider: Provider,
     pub session: Option<String>,
 }
 
@@ -83,8 +112,7 @@ struct Task {
     session: Option<String>,
     model: Option<String>,
     effort: Option<ReasoningEffort>,
-    credential: Zeroizing<String>,
-    native_login: bool,
+    provider: Provider,
 }
 
 /// A stale turn, cancelled request or lost provider may not emit more output.
@@ -154,15 +182,15 @@ async fn execute(job: Job, sink: Sink, cancel: CancellationToken) -> (Outcome, R
     };
 
     // Changes may exist even on cancellation, timeout or provider failure.
-    let key = job.credential.clone();
+    let provider = job.provider.clone();
     let outcome = run(job, Transcript::new(sink.clone()), &cancel).await;
-    let review = workspace.review(&sink, &key).await;
+    let review = workspace.review(&sink, provider.redaction_key()).await;
     (outcome, review)
 }
 
 async fn run(job: Job, output: Transcript, cancel: &CancellationToken) -> Outcome {
     let provider = async move {
-        if job.thread.agent == "fake" {
+        if matches!(job.provider, Provider::Fake) {
             fake::run(&job.prompt, output).await
         } else {
             process::run(job, output).await

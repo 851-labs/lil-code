@@ -90,8 +90,7 @@ fn model_selection_requires_visibility_and_every_requested_capability() {
         session: None,
         model: None,
         effort: None,
-        credential: Default::default(),
-        native_login: true,
+        provider: crate::worker::Provider::CodexLogin,
     };
     let mut model = json!({
         "model": "sample",

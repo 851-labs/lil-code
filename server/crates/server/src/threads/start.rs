@@ -1,0 +1,182 @@
+//! All starts, follow-ups, retries, delegates and queued turns converge on
+//! begin. Validation and history writes happen in the caller's transaction.
+
+use super::{
+    busy, check_prompt,
+    location::{Start, Target},
+    now, require_owner, set_status,
+};
+use crate::{
+    Change, accounts,
+    api::{Call, Effect},
+    error::{Error, Result},
+    uid,
+    worker::Job,
+};
+use lil_code_protocol::{
+    Item, ListSubagents, Project, Receipt, StartThread, StartTurn, Status, Thread, Turn,
+};
+
+impl Call<'_> {
+    pub(crate) fn start_thread(&mut self, input: StartThread) -> Result<Receipt> {
+        self.start_scoped(input, None)
+    }
+
+    pub(crate) fn start_scoped(
+        &mut self,
+        input: StartThread,
+        parent: Option<&Thread>,
+    ) -> Result<Receipt> {
+        check_prompt(&input.prompt)?;
+        if !self.grant.permits(&input.project_id) {
+            return Err(Error::forbidden());
+        }
+        self.db.get::<Project>("project", &input.project_id)?;
+        let pref = accounts::read_preferences(self.db)?;
+        let use_defaults = input.agent.is_none();
+        let agent = input
+            .agent
+            .or(pref.default_agent)
+            .unwrap_or_else(|| "fake".into());
+        let account_id = input.account_id.or(if use_defaults {
+            pref.default_account_id
+        } else {
+            None
+        });
+        let model = input.model.or(if use_defaults {
+            pref.default_model
+        } else {
+            None
+        });
+        let thread = Thread {
+            thread_id: uid(),
+            project_id: input.project_id,
+            owner_id: self.db.id(),
+            title: input
+                .prompt
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(90)
+                .collect(),
+            agent,
+            account_id,
+            model,
+            effort: input.effort,
+            location: input.location,
+            base_commit: parent.and_then(|thread| thread.base_commit.clone()),
+            access: input.access,
+            turn_id: uid(),
+            status: Status::Running,
+            updated_at: now(),
+            pinned: false,
+            archived: false,
+            origin: None,
+            parent: parent.map(|parent| ListSubagents {
+                parent_thread_id: parent.thread_id.clone(),
+                parent_turn_id: parent.turn_id.clone(),
+            }),
+            imported: None,
+            path: None,
+        };
+        if let Some(parent) = parent {
+            crate::delegation::attach(self.db, parent, &thread)?;
+        }
+        self.begin(thread, input.prompt, input.attachment_ids, 1)
+    }
+
+    pub(crate) fn start_turn(&mut self, input: StartTurn) -> Result<Receipt> {
+        check_prompt(&input.prompt)?;
+        let thread = self.thread(&input.thread_id)?;
+        if thread.imported.is_some() {
+            return Err(Error::conflict(
+                "history_only",
+                "Imported sessions are read-only",
+            ));
+        }
+        require_owner(self.db, &thread)?;
+        if thread.status.active() {
+            return Err(busy());
+        }
+        crate::queue::ensure_empty(self.db, &input.thread_id)?;
+        self.follow_up(thread, input.prompt, input.attachment_ids, uid())
+    }
+
+    pub(crate) fn follow_up(
+        &mut self,
+        mut thread: Thread,
+        prompt: String,
+        attachment_ids: Vec<String>,
+        turn_id: String,
+    ) -> Result<Receipt> {
+        let last: Turn = self.db.get("turn", &thread.turn_id)?;
+        thread.turn_id = turn_id;
+        self.begin(thread, prompt, attachment_ids, last.number + 1)
+    }
+
+    pub(crate) fn begin(
+        &mut self,
+        mut thread: Thread,
+        prompt: String,
+        attachment_ids: Vec<String>,
+        number: u64,
+    ) -> Result<Receipt> {
+        let target = Target::resolve(self, &thread, number)?;
+        self.authorize_account(&thread)?;
+        let inputs = self.inputs(&thread, attachment_ids, prompt.clone())?;
+        let provider = self.provider(&thread, &inputs.prompt, target.start)?;
+        let session = match target.start {
+            Start::New | Start::Branch | Start::Delegate => None,
+            Start::Resume => {
+                let session = self.db.local::<String>("session", &thread.thread_id)?;
+                if thread.agent != "fake" && session.is_none() {
+                    return Err(Error::conflict(
+                        "resume_unavailable",
+                        "Provider did not return a resumable session",
+                    ));
+                }
+                session
+            }
+        };
+
+        let path = target.folder.to_str().ok_or_else(super::absent)?;
+        self.db.remember("checkout", &thread.thread_id, &path)?;
+        let mut turn = Turn {
+            thread_id: thread.thread_id.clone(),
+            owner_id: thread.owner_id.clone(),
+            turn_id: thread.turn_id.clone(),
+            number,
+            status: Status::Running,
+            error: None,
+        };
+        set_status(self.db, &mut thread, &mut turn, Status::Running)?;
+        let user = Item {
+            thread_id: thread.thread_id.clone(),
+            owner_id: thread.owner_id.clone(),
+            turn_id: thread.turn_id.clone(),
+            item_id: uid(),
+            role: "user".into(),
+            position: 1,
+            text: prompt,
+            attachments: inputs.refs,
+        };
+        self.db.put("item", &user.item_id, &user)?;
+        let receipt = Receipt {
+            thread_id: thread.thread_id.clone(),
+            turn_id: thread.turn_id.clone(),
+        };
+        self.changed = Some(Change::Project(thread.project_id.clone()));
+        self.effect = Some(Effect::Launch(Box::new(Job {
+            thread,
+            prompt: inputs.prompt,
+            image_urls: inputs.image_urls,
+            folder: target.folder,
+            worktree: target.worktree,
+            provider,
+            session,
+        })));
+        Ok(receipt)
+    }
+}

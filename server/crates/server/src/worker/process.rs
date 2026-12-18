@@ -3,10 +3,11 @@
 //! returns or the supervisor drops this future.
 
 use super::{
-    Interrupted, Job, Peer, Providers, Task, Transcript, claude, codex, native_codex, opencode,
+    Interrupted, Job, Peer, Provider, Providers, Task, Transcript, claude, codex, native_codex,
+    opencode,
 };
 use crate::sandbox::{self, Checkout, Launch, Network};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use lil_code_protocol::Access;
 use std::{
     os::unix::fs::DirBuilderExt,
@@ -23,25 +24,21 @@ pub(super) async fn run(job: Job, output: Transcript) -> Result<()> {
         prompt: job.prompt,
         cwd,
         image_urls: job.image_urls,
-        native_login: job.native_login,
+        provider: job.provider,
         edit: job.thread.access == Access::Edit,
         session: job.session,
         model: job.thread.model,
         effort: job.thread.effort,
-        credential: job.credential,
     };
-    if job.thread.agent == "claude" {
-        return claude::run(task, output, &home).await;
-    }
-
-    let adapter = if job.thread.agent == "codex" {
-        Adapter::Codex
-    } else {
-        Adapter::OpenCode
+    let adapter = match &task.provider {
+        Provider::ClaudeLogin => return claude::run(task, output, &home).await,
+        Provider::CodexKey(_) | Provider::CodexLogin => Adapter::Codex,
+        Provider::OpenCode(_) => Adapter::OpenCode,
+        Provider::Fake => bail!("A test turn cannot launch a provider process"),
     };
     let (mut cmd, _login) = adapter.command(&app.providers, home, &task).await?;
-    if matches!(adapter, Adapter::OpenCode) {
-        opencode::configure(&mut cmd, &task);
+    if let Provider::OpenCode(key) = &task.provider {
+        opencode::configure(&mut cmd, task.edit, key);
     }
     let mut child = spawn(cmd)?;
     #[cfg(target_os = "macos")]
@@ -52,12 +49,12 @@ pub(super) async fn run(job: Job, output: Transcript) -> Result<()> {
         Adapter::Codex => codex::run(&mut io, &task).await?,
         Adapter::OpenCode => opencode::run(&mut io, &task).await?,
     }
-    io.finish(&task)
+    io.finish()
 }
 
 fn directories(profile: &Path, job: &Job) -> Result<(PathBuf, PathBuf)> {
     let thread_id = &job.thread.thread_id;
-    if !job.native_login {
+    if !job.provider.native() {
         let home = profile.join("workers").join(thread_id);
         std::fs::DirBuilder::new()
             .recursive(true)
@@ -115,11 +112,13 @@ impl Adapter {
         };
         let path = path.to_owned();
         let cwd = task.cwd.clone();
-        let native_login = task.native_login;
+        let native_login = task.provider.native();
         // Only a read-only Codex session may enter the separate native launcher.
         if native_login {
             ensure!(
-                matches!(self, Self::Codex) && !task.edit && task.credential.is_empty(),
+                matches!(self, Self::Codex)
+                    && !task.edit
+                    && matches!(task.provider, Provider::CodexLogin),
                 "sandbox_unavailable"
             );
         }

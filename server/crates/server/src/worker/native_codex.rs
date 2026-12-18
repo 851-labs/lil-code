@@ -70,7 +70,9 @@ fn requested_model<'a>(model: &'a Value, task: &Task) -> Option<&'a str> {
 // device owner's currently signed-in Codex account, not a bearer credential.
 pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> Result<String> {
     ensure!(
-        !task.edit && task.credential.is_empty() && native_configuration_valid(config),
+        !task.edit
+            && matches!(task.provider, super::Provider::CodexLogin)
+            && native_configuration_valid(config),
         "sandbox_unavailable"
     );
     let result = rpc(io, 3, "account/read", json!({"refreshToken":false}), None)

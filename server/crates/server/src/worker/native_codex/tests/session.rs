@@ -152,8 +152,7 @@ fn seed_turn(
         session,
         cwd: cwd.to_owned(),
         edit: false,
-        native_login: true,
-        credential: Default::default(),
+        provider: crate::worker::Provider::CodexLogin,
         effort: None,
         image_urls: vec![],
         model: match case {
@@ -204,8 +203,7 @@ async fn start_peer(
     .await
     .unwrap();
     let peer = Peer {
-        native_login: true,
-        key: Default::default(),
+        provider: crate::worker::Provider::CodexLogin,
         filter: Filter::default(),
         metadata: Default::default(),
         buffer: Vec::new(),

@@ -2,7 +2,7 @@
 //! Keep partial frames and redaction state alive across adapter select loops.
 
 use super::{
-    Event, Task, Transcript,
+    Event, Provider, Task, Transcript,
     redaction::{Filter, MetadataGuard, contains_key},
 };
 use anyhow::{Context, Result, ensure};
@@ -15,33 +15,31 @@ use tokio::{
 use zeroize::Zeroizing;
 
 pub(super) struct Peer {
-    pub(super) native_login: bool,
+    pub(super) provider: Provider,
     pub(super) filter: Filter,
     pub(super) metadata: MetadataGuard,
     pub(super) input: ChildStdin,
     pub(super) reader: BufReader<ChildStdout>,
     pub(super) buffer: Vec<u8>,
     pub(super) output: Transcript,
-    pub(super) key: Zeroizing<String>,
 }
 
 impl Peer {
     pub(super) fn connect(child: &mut Child, output: Transcript, task: &Task) -> Result<Self> {
         Ok(Self {
-            native_login: task.native_login,
+            provider: task.provider.clone(),
             filter: Filter::default(),
             metadata: MetadataGuard::default(),
             input: child.stdin.take().context("Missing worker stdin")?,
             reader: BufReader::new(child.stdout.take().context("Missing worker stdout")?),
             buffer: vec![],
             output,
-            key: task.credential.clone(),
         })
     }
 
     pub(super) fn plan(&mut self, explanation: Option<String>, steps: Vec<PlanStep>) -> Result<()> {
         let fields = explanation.iter().chain(steps.iter().map(|s| &s.step));
-        if !self.metadata.allows(&self.key, fields) {
+        if !self.metadata.allows(self.provider.redaction_key(), fields) {
             return Ok(());
         }
         self.output
@@ -73,7 +71,7 @@ impl Peer {
     }
 
     pub(super) async fn event(&mut self, event: Event) -> Result<()> {
-        if self.native_login {
+        if self.provider.native() {
             ensure!(!matches!(event, Event::Tool(_)), "sandbox_unavailable");
             return self.output.emit(event);
         }
@@ -81,19 +79,20 @@ impl Peer {
         let (Event::Text(mut text) | Event::Tool(mut text)) = event else {
             return self.output.emit(event);
         };
-        self.metadata.output(&self.key, &mut text);
-        for value in self.filter.feed(&self.key, tool, &text) {
-            self.emit_filtered(value)?;
+        self.metadata
+            .output(self.provider.redaction_key(), &mut text);
+        for value in self.filter.feed(self.provider.redaction_key(), tool, &text) {
+            Self::emit_filtered(&mut self.output, value)?;
         }
         Ok(())
     }
 
-    fn emit_filtered(&mut self, event: Event) -> Result<()> {
+    fn emit_filtered(output: &mut Transcript, event: Event) -> Result<()> {
         let event = match event {
             Event::Tool(body) => Event::Tool(format!("Tool\n{body}")),
             other => other,
         };
-        self.output.emit(event)
+        output.emit(event)
     }
 
     pub(super) fn approve(
@@ -101,7 +100,7 @@ impl Peer {
         action: Value,
     ) -> impl Future<Output = Result<bool>> + Send + 'static {
         let sink = self.output.sink.clone();
-        let reject = self.native_login || contains_key(&action, &self.key);
+        let reject = self.provider.native() || contains_key(&action, self.provider.redaction_key());
         async move {
             if reject {
                 return Ok(false);
@@ -112,9 +111,9 @@ impl Peer {
 
     /// Only flush on successful completion. Failed or cancelled providers
     /// cannot make an uncertain credential prefix visible.
-    pub(super) fn finish(&mut self, task: &Task) -> Result<()> {
-        for event in std::mem::take(&mut self.filter).finish(&task.credential) {
-            self.emit_filtered(event)?;
+    pub(super) fn finish(&mut self) -> Result<()> {
+        for event in std::mem::take(&mut self.filter).finish(self.provider.redaction_key()) {
+            Self::emit_filtered(&mut self.output, event)?;
         }
         Ok(())
     }

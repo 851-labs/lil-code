@@ -8,7 +8,9 @@ mod process;
 #[cfg(test)]
 mod tests;
 
-use lil_code_protocol::{AgentInspection, Grant, InspectAgent, InspectionStatus as Status};
+use lil_code_protocol::{
+    Agent, AgentInspection, Agents, Empty, Grant, InspectAgent, InspectionStatus as Status,
+};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -170,5 +172,20 @@ async fn inspect(path: &Path, login: LoginCheck, out: &mut AgentInspection) -> S
         Ok(Err(e)) if e.to_string().contains("signed native Claude") => Status::InvalidExecutable,
         Ok(Err(_)) => Status::ProbeFailed,
         Err(_) => Status::TimedOut,
+    }
+}
+
+impl crate::api::Call<'_> {
+    pub(crate) fn agents(&self, _: Empty) -> Result<Agents> {
+        Ok(Agents {
+            agents: ["fake", "codex", "opencode", "claude"]
+                .into_iter()
+                .map(|agent| Agent {
+                    agent: agent.into(),
+                    available: self.app.providers.available(agent),
+                    requires_account: agent != "fake",
+                })
+                .collect(),
+        })
     }
 }

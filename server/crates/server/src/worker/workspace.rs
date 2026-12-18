@@ -1,7 +1,7 @@
 //! A workspace brackets the provider lifetime. Capture a baseline before
 //! execution and collect the diff afterwards. Native sign-in skips both.
 
-use super::{Job, Sink, redaction::protect_patch};
+use super::{Job, Sink, Worktree, redaction::protect_patch};
 use crate::{
     db::Db,
     error::{Error, Result},
@@ -33,11 +33,11 @@ pub(super) async fn prepare(
     if cancel.is_cancelled() {
         return Ok(Preparation::Interrupted);
     }
-    if job.native_login {
+    if job.provider.native() {
         if !matches!(job.thread.agent.as_str(), "codex" | "claude")
             || job.thread.access != Access::Read
             || !matches!(job.thread.location, Location::Local)
-            || !job.credential.is_empty()
+            || job.worktree.is_some()
         {
             return Err(Error::invalid(
                 "Native sign-in requires a read-only Local thread",
@@ -46,10 +46,8 @@ pub(super) async fn prepare(
         return Ok(Preparation::Ready(Workspace::Native));
     }
 
-    if job.setup
-        && let Location::NewWorktree { base } = &job.thread.location
-    {
-        create_worktree(job, base, sink, cancel).await?;
+    if let Some(worktree) = &job.worktree {
+        create_worktree(worktree, sink, cancel).await?;
     }
     if cancel.is_cancelled() {
         return Ok(Preparation::Interrupted);
@@ -74,13 +72,12 @@ pub(super) async fn prepare(
 }
 
 async fn create_worktree(
-    job: &Job,
-    base: &str,
+    worktree: &Worktree,
     sink: &Sink,
     cancel: &CancellationToken,
 ) -> Result<()> {
-    let root = job.root.clone();
-    let base = base.to_owned();
+    let root = worktree.root.clone();
+    let base = worktree.base.clone();
     let sink = sink.clone();
     let cancel = cancel.clone();
     // Once Git starts, its durable setup must finish in this same blocking

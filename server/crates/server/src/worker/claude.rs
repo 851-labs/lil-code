@@ -31,7 +31,7 @@ const MAX_HISTORY_BYTES: usize = 96 * 1024;
 pub(super) async fn run(task: Task, mut output: Transcript, base: &Path) -> Result<()> {
     ensure!(NATIVE_LOGIN_SUPPORTED, "sandbox_unavailable");
     ensure!(
-        task.native_login && task.credential.is_empty(),
+        matches!(task.provider, super::Provider::ClaudeLogin),
         "reauth_required"
     );
     ensure!(

@@ -3,6 +3,7 @@
 
 mod access;
 mod discovery;
+mod effect;
 mod registry;
 mod retries;
 #[cfg(test)]
@@ -10,6 +11,7 @@ mod tests;
 
 pub(crate) use access::{authenticate, owner_grant};
 pub use discovery::{ApiReference, api_reference};
+pub(crate) use effect::Effect;
 
 use crate::{
     App, Change,
@@ -31,7 +33,7 @@ pub(crate) struct Call<'a> {
     pub welcome: Option<crate::devices::Signed>,
     pub session: Option<crate::imports::Draft>,
     pub changed: Option<Change>,
-    pub effect: Option<crate::threads::Effect>,
+    pub effect: Option<Effect>,
 }
 
 impl<'a> Call<'a> {

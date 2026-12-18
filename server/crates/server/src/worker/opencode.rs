@@ -15,7 +15,7 @@ use super::{Event, Interrupted, Peer, Task};
 /// OpenCode v2 applies ordered permissions. Turn off checkout-supplied
 /// configuration and limit tools to reading the project and once-only edits.
 /// These provider settings supplement the OS sandbox.
-pub(super) fn configure(command: &mut tokio::process::Command, task: &Task) {
+pub(super) fn configure(command: &mut tokio::process::Command, edit: bool, key: &str) {
     let mut rules = Vec::new();
     for (action, effect) in [
         ("*", "deny"),
@@ -23,13 +23,13 @@ pub(super) fn configure(command: &mut tokio::process::Command, task: &Task) {
         ("glob", "allow"),
         ("grep", "allow"),
         ("external_directory", "deny"),
-        ("shell", if task.edit { "ask" } else { "deny" }),
-        ("edit", if task.edit { "ask" } else { "deny" }),
+        ("shell", if edit { "ask" } else { "deny" }),
+        ("edit", if edit { "ask" } else { "deny" }),
     ] {
         rules.push(json!({"action":action,"resource":"*","effect":effect}));
     }
     command
-        .env("OPENAI_API_KEY", task.credential.as_str())
+        .env("OPENAI_API_KEY", key)
         .env("OPENCODE_DISABLE_PROJECT_CONFIG", "1")
         .env("OPENCODE_DISABLE_CLAUDE_CODE", "1")
         .env("OPENCODE_DISABLE_AUTOUPDATE", "1")

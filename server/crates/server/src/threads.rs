@@ -1,18 +1,21 @@
-//! Thread ownership lives in the signed thread. Checkout paths, provider
-//! session handles, live approvals and worker lifetimes belong to this host.
+//! Execution ownership lives in the signed thread. Only its owner can
+//! change live status, consume an approval or cancel a worker.
+
+mod authorize;
+mod location;
+mod start;
+mod views;
+
 use crate::{
-    App, Change, accounts,
-    api::Call,
+    Change,
+    api::{Call, Effect},
     db::Db,
     error::{Error, Result},
-    uid,
-    worker::Job,
 };
-use lil_code_protocol::*;
+use lil_code_protocol::{Ack, Approval, Cancel, Decision, Respond, Status, Thread, Turn};
 use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -22,12 +25,15 @@ pub fn now() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
+
 pub fn busy() -> Error {
     Error::conflict("busy", "A turn or another writer is already active")
 }
+
 pub fn stale() -> Error {
     Error::conflict("stale_approval", "The decision is no longer pending")
 }
+
 /// Both thread.read and direct peers see the same currently answerable action.
 pub(crate) fn pending(db: &Db, thread: &Thread) -> Result<Option<Approval>> {
     if thread.owner_id != db.id() || thread.status != Status::Waiting {
@@ -83,8 +89,8 @@ pub fn set_status(db: &Db, thread: &mut Thread, turn: &mut Turn, status: Status)
     Ok(())
 }
 
-pub(crate) fn require_owner(db: &Db, t: &Thread) -> Result<()> {
-    if db.id() == t.owner_id {
+pub(crate) fn require_owner(db: &Db, thread: &Thread) -> Result<()> {
+    if db.id() == thread.owner_id {
         return Ok(());
     }
     Err(Error::conflict(
@@ -109,6 +115,7 @@ pub(crate) fn identity(p: &Path) -> Result<(u64, u64)> {
     }
     Ok((meta.dev(), meta.ino()))
 }
+
 pub(crate) fn directory(raw: &str) -> Result<PathBuf> {
     let p = Path::new(raw);
     if !p.is_dir() || p.canonicalize().ok().as_deref() != Some(p) {
@@ -116,6 +123,7 @@ pub(crate) fn directory(raw: &str) -> Result<PathBuf> {
     }
     Ok(p.to_path_buf())
 }
+
 pub fn ensure_idle(db: &Db, project: &str) -> Result<()> {
     if db
         .list::<Thread>("thread")?
@@ -127,392 +135,16 @@ pub fn ensure_idle(db: &Db, project: &str) -> Result<()> {
     Ok(())
 }
 
-fn view(db: &Db, mut t: Thread) -> Result<Thread> {
-    if t.owner_id == db.id() {
-        t.path = db.local::<String>("checkout", &t.thread_id)?;
-    } else {
-        t.path = None;
-    }
-    t.pinned = flag(db, "pin", &t.thread_id)?;
-    t.archived = flag(db, "organization", &t.thread_id)?;
-    Ok(t)
-}
-fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
-    match db.get(kind, id) {
-        Ok(v) => Ok(v),
-        Err(e) if e.code == "not_found" => Ok(false),
-        Err(e) => Err(e),
-    }
-}
-
-pub enum Effect {
-    Launch(Box<Job>),
-    Cancel(Vec<String>),
-    Scheduler(String),
-    Terminal(Box<crate::terminal::Effect>),
-}
-impl Effect {
-    pub fn run(self, app: &Arc<App>) {
-        match self {
-            Self::Launch(job) => app.launch(*job),
-            Self::Terminal(effect) => effect.run(app),
-            Self::Scheduler(generation) => app.start_scheduler(generation),
-            Self::Cancel(ids) => {
-                for id in ids {
-                    app.stop(&id)
-                }
-            }
-        }
-    }
-}
-
 impl Call<'_> {
-    pub(crate) fn agents(&self, _: Empty) -> Result<Agents> {
-        Ok(Agents {
-            agents: ["fake", "codex", "opencode", "claude"]
-                .into_iter()
-                .map(|agent| Agent {
-                    agent: agent.into(),
-                    available: self.app.providers.available(agent),
-                    requires_account: agent != "fake",
-                })
-                .collect(),
-        })
-    }
-    pub(crate) fn thread(&self, id: &str) -> Result<Thread> {
-        let t: Thread = self.db.get("thread", id)?;
-        if !self.grant.permits(&t.project_id) {
-            return Err(Error::forbidden());
-        }
-        Ok(t)
-    }
-    pub(crate) fn start_thread(&mut self, p: StartThread) -> Result<Receipt> {
-        self.start_scoped(p, None)
-    }
-    pub(crate) fn start_scoped(
-        &mut self,
-        p: StartThread,
-        parent: Option<&Thread>,
-    ) -> Result<Receipt> {
-        check_prompt(&p.prompt)?;
-        if !self.grant.permits(&p.project_id) {
-            return Err(Error::forbidden());
-        }
-        self.db.get::<Project>("project", &p.project_id)?;
-        let pref = accounts::read_preferences(self.db)?;
-        let use_defaults = p.agent.is_none();
-        let agent = p
-            .agent
-            .or(pref.default_agent)
-            .unwrap_or_else(|| "fake".into());
-        let account_id = p.account_id.or(if use_defaults {
-            pref.default_account_id
-        } else {
-            None
-        });
-        let model = p.model.or(if use_defaults {
-            pref.default_model
-        } else {
-            None
-        });
-        let thread = Thread {
-            thread_id: uid(),
-            project_id: p.project_id,
-            owner_id: self.db.id(),
-            title: p
-                .prompt
-                .trim()
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .take(90)
-                .collect(),
-            agent,
-            account_id,
-            model,
-            effort: p.effort,
-            location: p.location,
-            base_commit: parent.and_then(|t| t.base_commit.clone()),
-            access: p.access,
-            turn_id: uid(),
-            status: Status::Running,
-            updated_at: now(),
-            pinned: false,
-            archived: false,
-            origin: None,
-            parent: parent.map(|t| ListSubagents {
-                parent_thread_id: t.thread_id.clone(),
-                parent_turn_id: t.turn_id.clone(),
-            }),
-            imported: None,
-            path: None,
-        };
-        if let Some(parent) = parent {
-            crate::delegation::attach(self.db, parent, &thread)?;
-        }
-        self.begin(thread, p.prompt, p.attachment_ids, 1)
-    }
-
-    pub(crate) fn start_turn(&mut self, p: StartTurn) -> Result<Receipt> {
-        check_prompt(&p.prompt)?;
-        let thread = self.thread(&p.thread_id)?;
-        if thread.imported.is_some() {
-            return Err(Error::conflict(
-                "history_only",
-                "Imported sessions are read-only",
-            ));
-        }
+    pub(crate) fn cancel(&mut self, input: Cancel) -> Result<Ack> {
+        let thread = self.thread(&input.thread_id)?;
         require_owner(self.db, &thread)?;
-        if thread.status.active() {
-            return Err(busy());
-        }
-        crate::queue::ensure_empty(self.db, &p.thread_id)?;
-        self.follow_up(thread, p.prompt, p.attachment_ids, uid())
-    }
-    pub(crate) fn follow_up(
-        &mut self,
-        mut thread: Thread,
-        prompt: String,
-        attachment_ids: Vec<String>,
-        turn_id: String,
-    ) -> Result<Receipt> {
-        let last: Turn = self.db.get("turn", &thread.turn_id)?;
-        thread.turn_id = turn_id;
-        self.begin(thread, prompt, attachment_ids, last.number + 1)
-    }
-    pub(crate) fn begin(
-        &mut self,
-        mut t: Thread,
-        prompt: String,
-        attachment_ids: Vec<String>,
-        number: u64,
-    ) -> Result<Receipt> {
-        let (root, source) = crate::checkout::root(self.db, &t.project_id)?;
-        // The branch inherits only the original checkout authority. Its first
-        // execution always starts a fresh native provider session, even for
-        // retry of turn one. Later turns must resume that branch's own session.
-        let delegated = crate::delegation::is_child(self.db, &t.thread_id)?;
-        if delegated && number != 1 {
-            return Err(crate::delegation::single_turn());
-        }
-        let creating = number == 1 && t.origin.is_none() && !delegated;
-        let first_branch_run = t
-            .origin
-            .as_ref()
-            .is_some_and(|o| o.inherited_turns == number - 1);
-        if creating {
-            self.db.remember("source", &t.thread_id, &source)?;
-        } else if self.db.local::<(u64, u64)>("source", &t.thread_id)? != Some(source)
-            || (!first_branch_run
-                && matches!(t.location, Location::NewWorktree { .. })
-                && t.base_commit.is_none())
-        {
-            return Err(absent());
-        }
-        let setup = matches!(t.location, Location::NewWorktree { .. }) && t.base_commit.is_none();
-        let folder = if setup {
-            self.db.profile.join("worktrees").join(&t.thread_id)
-        } else if creating {
-            root.clone()
-        } else {
-            crate::checkout::current(self.db, &t, &root)?
-        };
-        let path = folder.to_str().ok_or_else(absent)?.to_owned();
-        if creating && !setup {
-            self.db
-                .remember("checkoutIdentity", &t.thread_id, &source)?;
-        }
-        if t.access == Access::Edit && crate::terminal::overlaps(self.app, &folder)? {
-            return Err(busy());
-        }
-        // Unique worktree destinations live inside the disjoint profile. They
-        // are reserved by thread ID even before Git creates the directory.
-        let active = self
-            .db
-            .list::<Thread>("thread")?
-            .into_iter()
-            .filter(|o| o.owner_id == t.owner_id && o.status.active())
-            .collect::<Vec<_>>();
-        if active.len() >= 16 {
-            return Err(busy());
-        }
-        for other in active {
-            if other.access != Access::Edit || t.access != Access::Edit {
-                continue;
-            }
-            let other_path = self
-                .db
-                .local::<String>("checkout", &other.thread_id)?
-                .ok_or_else(busy)?;
-            let other_dir = Path::new(&other_path);
-            if path == other_path
-                || (!setup
-                    && (other_dir.exists()
-                        || !matches!(other.location, Location::NewWorktree { .. }))
-                    && crate::sandbox::overlaps(&folder, other_dir).unwrap_or(true))
-            {
-                return Err(busy());
-            }
-        }
-        // A run grant alone must never spend an account's budget or expose
-        // the selected provider key to tools on another client's behalf.
-        // Only local owners and authenticated full members have pairedRun.
-        // It is intentionally absent from the public client Scope enum.
-        if t.agent != "fake"
-            && !self.grant.allows("pairedRun")
-            && (self.grant.account_id.is_none() || self.grant.account_id != t.account_id)
-        {
-            return Err(Error::forbidden());
-        }
-        let inputs = self.inputs(&t, attachment_ids, prompt.clone())?;
-        if !self.app.providers.available(&t.agent) {
-            return Err(Error::conflict(
-                "agent_unavailable",
-                "Agent is not configured on this device",
-            ));
-        }
-        if let Some(effort) = t.effort {
-            let supported = match t.agent.as_str() {
-                "codex" => effort != ReasoningEffort::Max,
-                "claude" => !matches!(effort, ReasoningEffort::None | ReasoningEffort::Minimal),
-                _ => false,
-            };
-            if !supported {
-                return Err(Error::invalid("Choose an effort supported by this agent"));
-            }
-        }
-        if t.agent == "opencode"
-            && !t
-                .model
-                .as_deref()
-                .is_some_and(|m| m.starts_with("openai/") && m.len() > 7)
-        {
-            return Err(Error::invalid("Choose an openai/ model for OpenCode"));
-        }
-        let native_login = match t.account_id.as_deref() {
-            Some(id) => accounts::native_bound(self.db, id, &t.agent)?,
-            None => false,
-        };
-        if !creating
-            && self
-                .db
-                .local::<bool>("nativeSession", &t.thread_id)?
-                .unwrap_or(false)
-                != native_login
-        {
-            return Err(Error::conflict(
-                "reauth_required",
-                "Reconnect the original sign-in method for this thread",
-            ));
-        }
-        // An issued run grant or a remote device can use an explicitly
-        // portable account, never this machine's own interactive login.
-        let credential = if native_login {
-            if self.grant.client_id != "owner" || !self.grant.allows("admin") {
-                return Err(Error::forbidden());
-            }
-            if !self.app.providers.network {
-                return Err(Error::conflict(
-                    "network_disabled",
-                    "The local provider needs network access",
-                ));
-            }
-            if t.access != Access::Read || !matches!(t.location, Location::Local) {
-                return Err(Error::invalid(
-                    "A local login requires a read-only Local thread",
-                ));
-            }
-            let id = t.account_id.as_deref().ok_or_else(Error::forbidden)?;
-            accounts::validate_native(self.db, id, &t.agent)?;
-            self.db.remember("nativeSession", &t.thread_id, &true)?;
-            Default::default()
-        } else if t.agent == "fake" {
-            if let Some(id) = &t.account_id
-                && accounts::agent(self.db, id)? != "fake"
-            {
-                return Err(Error::invalid("Account does not match agent"));
-            }
-            Default::default()
-        } else {
-            let id = t
-                .account_id
-                .as_deref()
-                .ok_or_else(|| Error::invalid("Choose a named account"))?;
-            let key = accounts::credential(self.db, id, &t.agent)?;
-            // This prompt and model become durable shared records.
-            if inputs.prompt.contains(key.as_str())
-                || t.model
-                    .as_ref()
-                    .is_some_and(|value| value.contains(key.as_str()))
-            {
-                return Err(Error::invalid(
-                    "Keep the account credential out of prompts and model IDs",
-                ));
-            }
-            key
-        };
-        let fresh = creating || first_branch_run || delegated;
-        let session = if fresh {
-            None
-        } else {
-            self.db.local::<String>("session", &t.thread_id)?
-        };
-        if !fresh && t.agent != "fake" && session.is_none() {
-            return Err(Error::conflict(
-                "resume_unavailable",
-                "Provider did not return a resumable session",
-            ));
-        }
-        self.db.remember("checkout", &t.thread_id, &path)?;
-        let mut turn = Turn {
-            thread_id: t.thread_id.clone(),
-            owner_id: t.owner_id.clone(),
-            turn_id: t.turn_id.clone(),
-            number,
-            status: Status::Running,
-            error: None,
-        };
-        set_status(self.db, &mut t, &mut turn, Status::Running)?;
-        let user = Item {
-            thread_id: t.thread_id.clone(),
-            owner_id: t.owner_id.clone(),
-            turn_id: t.turn_id.clone(),
-            item_id: uid(),
-            role: "user".into(),
-            position: 1,
-            text: prompt,
-            attachments: inputs.refs,
-        };
-        self.db.put("item", &user.item_id, &user)?;
-        let receipt = Receipt {
-            thread_id: t.thread_id.clone(),
-            turn_id: t.turn_id.clone(),
-        };
-        self.changed = Some(Change::Project(t.project_id.clone()));
-        self.effect = Some(Effect::Launch(Box::new(Job {
-            thread: t,
-            prompt: inputs.prompt,
-            image_urls: inputs.image_urls,
-            folder,
-            root,
-            setup,
-            credential,
-            native_login,
-            session,
-        })));
-        Ok(receipt)
-    }
-
-    pub(crate) fn cancel(&mut self, p: Cancel) -> Result<Ack> {
-        let t = self.thread(&p.thread_id)?;
-        require_owner(self.db, &t)?;
-        if t.turn_id != p.turn_id || !t.status.active() {
+        if thread.turn_id != input.turn_id || !thread.status.active() {
             return Err(Error::conflict("stale_turn", "Turn has already ended"));
         }
-        let mut targets = crate::delegation::active_children(self.db, &t)?;
-        self.changed = Some(Change::Project(t.project_id.clone()));
-        targets.push(t);
+        let mut targets = crate::delegation::active_children(self.db, &thread)?;
+        self.changed = Some(Change::Project(thread.project_id.clone()));
+        targets.push(thread);
         let mut ids = Vec::with_capacity(targets.len());
         for mut target in targets {
             let mut turn = self.db.get::<Turn>("turn", &target.turn_id)?;
@@ -523,77 +155,25 @@ impl Call<'_> {
         self.effect = Some(Effect::Cancel(ids));
         Ok(Ack { ok: true })
     }
-    pub(crate) fn answer(&mut self, p: Respond) -> Result<Ack> {
-        let mut t = self.thread(&p.thread_id)?;
-        require_owner(self.db, &t)?;
-        pending(self.db, &t)?
-            .filter(|a| a.turn_id == p.turn_id && a.approval_id == p.approval_id)
+
+    pub(crate) fn answer(&mut self, input: Respond) -> Result<Ack> {
+        let mut thread = self.thread(&input.thread_id)?;
+        require_owner(self.db, &thread)?;
+        pending(self.db, &thread)?
+            .filter(|a| a.turn_id == input.turn_id && a.approval_id == input.approval_id)
             .ok_or_else(stale)?;
-        let mut turn = self.db.get::<Turn>("turn", &p.turn_id)?;
-        self.db.forget("approval", &p.turn_id)?;
+        let mut turn = self.db.get::<Turn>("turn", &input.turn_id)?;
+        self.db.forget("approval", &input.turn_id)?;
         self.db.remember(
             "decision",
-            &p.turn_id,
-            &(p.approval_id, matches!(p.decision, Decision::AllowOnce)),
+            &input.turn_id,
+            &(
+                input.approval_id,
+                matches!(input.decision, Decision::AllowOnce),
+            ),
         )?;
-        set_status(self.db, &mut t, &mut turn, Status::Running)?;
-        self.changed = Some(Change::Project(t.project_id));
+        set_status(self.db, &mut thread, &mut turn, Status::Running)?;
+        self.changed = Some(Change::Project(thread.project_id));
         Ok(Ack { ok: true })
-    }
-    pub(crate) fn update_thread(&mut self, p: ThreadUpdate) -> Result<Ack> {
-        let t = self.thread(&p.thread_id)?;
-        if let Some(v) = p.pinned {
-            self.db.put("pin", &p.thread_id, &v)?
-        }
-        if let Some(v) = p.archived {
-            self.db.put("organization", &p.thread_id, &v)?
-        }
-        self.changed = Some(Change::Project(t.project_id));
-        Ok(Ack { ok: true })
-    }
-    pub(crate) fn threads(&self, p: ThreadsQuery) -> Result<Threads> {
-        let mut threads = vec![];
-        for t in self.db.list::<Thread>("thread")? {
-            if self.grant.permits(&t.project_id)
-                && p.project_id.as_ref().is_none_or(|id| id == &t.project_id)
-            {
-                let t = view(self.db, t)?;
-                if p.include_archived || !t.archived {
-                    threads.push(t)
-                }
-            }
-        }
-        threads.sort_by_key(|t| std::cmp::Reverse((t.pinned, t.updated_at)));
-        Ok(Threads { threads })
-    }
-    pub(crate) fn snapshot(&self, p: ThreadQuery) -> Result<Snapshot> {
-        let t = view(self.db, self.thread(&p.thread_id)?)?;
-        let limit = p.limit.unwrap_or(20);
-        if !(1..=100).contains(&limit) {
-            return Err(Error::invalid("Use a page size from 1 to 100 turns"));
-        }
-        let mut page = self.db.page(&t, p.before, limit)?;
-        crate::attachments::resolve_history(self.db, &t, &mut page.items)?;
-        let pending = pending(self.db, &t)?.into_iter().collect();
-        Ok(Snapshot {
-            seq: self.db.revision()?,
-            thread: t,
-            turns: page.turns,
-            items: page.items,
-            pending,
-            before: page.before,
-        })
-    }
-    pub(crate) fn review(&self, p: Review) -> Result<Patch> {
-        let t = self.thread(&p.thread_id)?;
-        let id = p.turn_id.as_ref().unwrap_or(&t.turn_id);
-        let patch = self.db.get::<Patch>("patch", id)?;
-        if patch.thread_id != t.thread_id || patch.owner_id != t.owner_id || &patch.turn_id != id {
-            return Err(Error::missing());
-        }
-        if !crate::protection::safe_patch(self.db, &patch)? {
-            return Ok(crate::protection::unavailable(&patch));
-        }
-        Ok(patch)
     }
 }

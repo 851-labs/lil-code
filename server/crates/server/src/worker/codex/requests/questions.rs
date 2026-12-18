@@ -83,14 +83,14 @@ pub(super) fn question(io: &mut Peer, request: &Value, params: &Value) -> Option
                 .flat_map(|option| [&option.label, &option.description]),
         )
     });
-    if !io.metadata.allows(&io.key, visible) {
+    if !io.metadata.allows(io.provider.redaction_key(), visible) {
         return None;
     }
-    let future = io
-        .output
-        .sink
-        .clone()
-        .ask(fields, input.auto_resolution_ms, io.key.clone());
+    let future = io.output.sink.clone().ask(
+        fields,
+        input.auto_resolution_ms,
+        zeroize::Zeroizing::new(io.provider.redaction_key().to_owned()),
+    );
     Some(Pending {
         id: request.clone(),
         item: input.item_id,
