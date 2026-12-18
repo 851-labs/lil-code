@@ -1,10 +1,23 @@
 #!/usr/bin/env node
 // A local ACP v1 peer for the Rust supervisor. It performs no model or tool calls.
 import { strict as assert } from 'node:assert'
+import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 
 assert.deepEqual(process.argv.slice(2), ['acp'])
+assert.equal(process.env.OPENCODE_DISABLE_PROJECT_CONFIG, '1')
+assert.equal(process.env.OPENCODE_DISABLE_CLAUDE_CODE, '1')
+assert.equal(process.env.LIL_CODE_TOKEN, undefined)
+assert.ok(process.env.OPENAI_API_KEY === 'local-synthetic-test-key')
+const policy = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT)
+assert.equal(policy.automations, false)
+assert.equal(policy.snapshots, false)
+const rules = Object.fromEntries(policy.permissions.map(rule => [rule.action, rule.effect]))
+assert.equal(rules['*'], 'deny')
+assert.equal(rules.external_directory, 'deny')
+assert.equal(rules.shell, rules.edit)
+assert.ok(['ask', 'deny'].includes(rules.edit))
 const write = frame => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...frame}) + '\n')
 const sessionId = 'ses_fixture'
 const update = (sessionUpdate, data, source = sessionId) => write({
@@ -45,7 +58,7 @@ for await (const line of createInterface({input: process.stdin})) {
   if (method === 'session/new' || method === 'session/resume') {
     assert.equal(params.cwd, process.cwd())
     assert.deepEqual(params.mcpServers, [])
-    if (method === 'session/resume' && params.sessionId !== sessionId) {
+    if (method === 'session/resume' && (params.sessionId !== sessionId || existsSync('fixture-expired'))) {
       fail(-32602)
       continue
     }

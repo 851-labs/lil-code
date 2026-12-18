@@ -94,7 +94,7 @@ pub(crate) fn command(
         }
     }
 
-    let mut cmd = platform(&executable, &cwd, &home, edit, network)?;
+    let mut cmd = platform(&executable, &cwd, &home, edit, network, args == ["acp"])?;
     cmd.current_dir(&cwd)
         .env_clear()
         .env("HOME", &home)
@@ -144,6 +144,7 @@ fn platform(
     home: &Path,
     edit: bool,
     network: bool,
+    acp: bool,
 ) -> Result<Command> {
     const PROGRAM: &str = "/usr/bin/sandbox-exec";
     ensure!(
@@ -192,6 +193,16 @@ fn platform(
 "##,
         );
     }
+    // The supported OpenCode ACP runner starts its own password-protected
+    // child service. Keep its listening permission on loopback only. A Codex
+    // worker never needs this grant, even with outbound access enabled.
+    if acp && network {
+        policy.push_str(
+            r#"
+(allow network-bind network-inbound (local tcp "localhost:*"))
+"#,
+        );
+    }
     if network {
         policy.push_str(r#"
 (allow network-outbound (remote ip) (literal "/private/var/run/mDNSResponder"))
@@ -217,6 +228,7 @@ fn platform(
     home: &Path,
     edit: bool,
     network: bool,
+    _acp: bool,
 ) -> Result<Command> {
     let program = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
@@ -313,7 +325,7 @@ fn bubblewrap(
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn platform(_: &Path, _: &Path, _: &Path, _: bool, _: bool) -> Result<Command> {
+fn platform(_: &Path, _: &Path, _: &Path, _: bool, _: bool, _: bool) -> Result<Command> {
     anyhow::bail!("Provider sandbox unavailable on this platform")
 }
 
@@ -600,5 +612,50 @@ mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(output.stdout, b"fixture ready\n");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn only_network_enabled_acp_can_start_a_private_local_service() {
+        if !Path::new("/opt/homebrew/bin/node").is_file() {
+            return;
+        }
+        let s = Setup::new();
+        let script = s.home.join("service.mjs");
+        fs::write(&script,r#"#!/usr/bin/env node
+import http from 'node:http'
+import {randomBytes} from 'node:crypto'
+const secret = randomBytes(32).toString('base64url')
+const local = http.createServer((req, res) => {
+  res.statusCode = req.headers.authorization === 'Bearer ' + secret ? 204 : 401
+  res.end()
+})
+local.on('error', e => process.exit(e.code === 'EPERM' || e.code === 'EACCES' ? 7 : 8))
+local.listen(0, '127.0.0.1', () => {
+  http.get({host: '127.0.0.1', port: local.address().port, headers: {Authorization: 'Bearer ' + secret}}, res => {
+    local.close()
+    process.exit(res.statusCode === 204 ? 0 : 9)
+  })
+})
+"#).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        for (arg, network, expected) in
+            [("acp", false, 7), ("app-server", true, 7), ("acp", true, 0)]
+        {
+            let mut cmd = command(&script, &[arg], &s.cwd, &s.home, false, network).unwrap();
+            let output = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                cmd.stderr(Stdio::piped()).output(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                output.status.code(),
+                Some(expected),
+                "{arg} network={network} {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 }

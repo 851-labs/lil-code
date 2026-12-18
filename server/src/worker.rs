@@ -637,7 +637,7 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
     )
     .context("sandbox_unavailable")?;
     if !codex {
-        cmd.env("OPENAI_API_KEY", task.credential.as_str());
+        opencode::configure(&mut cmd, &task);
     }
     let mut child = cmd
         .stdin(Stdio::piped())

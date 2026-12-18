@@ -9,6 +9,37 @@ use serde_json::{Value, json};
 
 use super::{Event, Interrupted, Peer, Task};
 
+/// OpenCode v2 applies ordered permissions. Turn off checkout-supplied
+/// configuration and limit tools to reading the project and once-only edits.
+/// These provider settings supplement the OS sandbox.
+pub(super) fn configure(command: &mut tokio::process::Command, task: &Task) {
+    let mut rules = Vec::new();
+    for (action, effect) in [
+        ("*", "deny"),
+        ("read", "allow"),
+        ("glob", "allow"),
+        ("grep", "allow"),
+        ("external_directory", "deny"),
+        ("shell", if task.edit { "ask" } else { "deny" }),
+        ("edit", if task.edit { "ask" } else { "deny" }),
+    ] {
+        rules.push(json!({"action":action,"resource":"*","effect":effect}));
+    }
+    command
+        .env("OPENAI_API_KEY", task.credential.as_str())
+        .env("OPENCODE_DISABLE_PROJECT_CONFIG", "1")
+        .env("OPENCODE_DISABLE_CLAUDE_CODE", "1")
+        .env("OPENCODE_DISABLE_AUTOUPDATE", "1")
+        .env("OPENCODE_DISABLE_MODELS_FETCH", "1")
+        .env(
+            "OPENCODE_CONFIG_CONTENT",
+            json!({
+                "automations":false,"snapshots":false,"permissions":rules
+            })
+            .to_string(),
+        );
+}
+
 pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
     let init = rpc(
         io,

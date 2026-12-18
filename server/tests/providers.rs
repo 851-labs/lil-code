@@ -362,6 +362,18 @@ async fn exercise(agent: &str) {
             server.reply(&receipt, name, denied).await;
         }
         server.reply(&receipt, "unsupported", "unsupported").await;
+        let mut unknown = start.clone();
+        unknown["model"] = json!("openai/not-advertised");
+        let failed = server.ok("thread.start", unknown).await;
+        let invalid = server.until(&failed, "failed").await;
+        assert_eq!(invalid["turns"][0]["error"], "model_unavailable");
+        fs::write(cwd.join("fixture-expired"), "fake timeout").unwrap();
+        let lost = server.next(&receipt, "do not replay").await;
+        let invalid = server.until(&lost, "failed").await;
+        assert_eq!(invalid["turns"][0]["error"], "resume_unavailable");
+        assert!(text(&invalid).is_empty());
+        fs::remove_file(cwd.join("fixture-expired")).unwrap();
+        server.reply(&receipt, "resume-check", "resumed").await;
         let failure = server.next(&receipt, "error").await;
         let snapshot = server.until(&failure, "failed").await;
         assert_eq!(snapshot["turns"][0]["error"], "reauth_required");
