@@ -95,10 +95,7 @@ impl Pending {
         if id != self.id {
             return Err(Interrupted.into());
         }
-        db.conn.execute(
-            "DELETE FROM private WHERE kind='decision' AND id=?",
-            [&thread.turn_id],
-        )?;
+        db.forget("decision", &thread.turn_id)?;
         Ok(Some(allow && now() < self.expires_at))
     }
 }
@@ -110,20 +107,14 @@ impl Drop for Pending {
                 .local::<(String, bool)>("decision", &thread.turn_id)?
                 .is_some_and(|(id, _)| id == self.id)
             {
-                db.conn.execute(
-                    "DELETE FROM private WHERE kind='decision' AND id=?",
-                    [&thread.turn_id],
-                )?;
+                db.forget("decision", &thread.turn_id)?;
             }
             if thread.status == Status::Waiting
                 && db
                     .local::<Approval>("approval", &thread.turn_id)?
                     .is_some_and(|a| a.approval_id == self.id)
             {
-                db.conn.execute(
-                    "DELETE FROM private WHERE kind='approval' AND id=?",
-                    [&thread.turn_id],
-                )?;
+                db.forget("approval", &thread.turn_id)?;
                 set_status(db, thread, turn, Status::Running)?;
             }
             Ok(())

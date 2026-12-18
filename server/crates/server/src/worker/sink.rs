@@ -115,10 +115,7 @@ impl Sink {
             }
         };
         review.save(&db, &turn.turn_id)?;
-        db.conn.execute(
-            "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",
-            [&turn.turn_id],
-        )?;
+        db.clear_prompts(&turn.turn_id)?;
         set_status(&db, &mut thread, &mut turn, status)?;
         let advance = queue::settle(&db, &thread)?;
         tx.commit()?;

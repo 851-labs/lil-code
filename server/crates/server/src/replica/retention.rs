@@ -4,7 +4,6 @@
 
 use super::Batch;
 use crate::{db::Db, error::Result};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 
 pub(super) fn message(writer: &str, sig: &str) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&(
@@ -37,7 +36,7 @@ pub fn freeze(db: &Db, writer: &str) -> Result<()> {
     let signatures = stmt.query_map([writer], |r| r.get::<_, String>(0))?;
     for sig in signatures {
         let sig = sig?;
-        let proof = B64.encode(db.key.sign(&message(writer, &sig)?).to_bytes());
+        let proof = db.sign(&message(writer, &sig)?);
         insert.execute([sig, proof])?;
     }
     Ok(())

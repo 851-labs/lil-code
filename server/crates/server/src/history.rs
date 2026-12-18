@@ -146,8 +146,8 @@ fn incomplete() -> Error {
 }
 
 fn original_prompt(db: &Db, source: &Thread, selected: &Turn) -> Result<Item> {
-    let (_, items, _) = db.page(source, Some(selected.number + 1), 1)?;
-    items
+    db.page(source, Some(selected.number + 1), 1)?
+        .items
         .into_iter()
         .next()
         .filter(|i| i.turn_id == selected.turn_id && i.role == "user" && i.position == 1)
@@ -159,12 +159,12 @@ fn original_prompt(db: &Db, source: &Thread, selected: &Turn) -> Result<Item> {
 fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin) -> Result<()> {
     let mut remaining = origin.inherited_turns;
     while remaining > 0 {
-        let (turns, items, _) = db.page(source, Some(remaining + 1), 32)?;
-        if turns.is_empty() {
+        let page = db.page(source, Some(remaining + 1), 32)?;
+        if page.turns.is_empty() {
             return Err(incomplete());
         }
         let mut ids = HashMap::new();
-        for mut turn in turns.into_iter().rev() {
+        for mut turn in page.turns.into_iter().rev() {
             if turn.status.active() || turn.number != remaining {
                 return Err(incomplete());
             }
@@ -215,7 +215,7 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
             ids.insert(old, turn.turn_id);
             remaining -= 1;
         }
-        for mut item in items {
+        for mut item in page.items {
             item.thread_id.clone_from(&branch.thread_id);
             item.turn_id = ids.get(&item.turn_id).ok_or_else(incomplete)?.clone();
             item.item_id = uid();

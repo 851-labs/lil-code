@@ -44,11 +44,7 @@ impl Queue {
 
     fn save(&self, db: &Db, thread_id: &str) -> Result<()> {
         if self.items.is_empty() {
-            db.conn.execute(
-                "DELETE FROM private WHERE kind='queue' AND id=?",
-                [thread_id],
-            )?;
-            return Ok(());
+            return db.forget("queue", thread_id);
         }
         if self.items.len() > 32
             || self.items.iter().map(|e| e.prompt.len()).sum::<usize>() > 1024 * 1024

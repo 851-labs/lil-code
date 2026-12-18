@@ -266,10 +266,7 @@ impl Call<'_> {
                 },
             )?;
         }
-        self.db.conn.execute(
-            "DELETE FROM private WHERE kind='question' AND id=?",
-            [&p.turn_id],
-        )?;
+        self.db.forget("question", &p.turn_id)?;
         self.db
             .remember("answer", &p.turn_id, &(p.question_id, p.answers))?;
         set_status(self.db, &mut t, &mut turn, Status::Running)?;
@@ -292,20 +289,14 @@ impl Drop for Pending {
                 .local::<Mailbox>("answer", &t.turn_id)?
                 .is_some_and(|(id, _)| id == self.id)
             {
-                db.conn.execute(
-                    "DELETE FROM private WHERE kind='answer' AND id=?",
-                    [&t.turn_id],
-                )?;
+                db.forget("answer", &t.turn_id)?;
             }
             if t.status == Status::Waiting
                 && db
                     .local::<Question>("question", &t.turn_id)?
                     .is_some_and(|q| q.question_id == self.id)
             {
-                db.conn.execute(
-                    "DELETE FROM private WHERE kind='question' AND id=?",
-                    [&t.turn_id],
-                )?;
+                db.forget("question", &t.turn_id)?;
                 set_status(db, t, turn, Status::Running)?;
             }
             Ok(())
@@ -382,10 +373,7 @@ impl Sink {
                     return Ok(None);
                 }
                 let tx = db.conn.unchecked_transaction()?;
-                db.conn.execute(
-                    "DELETE FROM private WHERE kind='answer' AND id=?",
-                    [&turn.turn_id],
-                )?;
+                db.forget("answer", &turn.turn_id)?;
                 History::append(
                     &db,
                     &turn,

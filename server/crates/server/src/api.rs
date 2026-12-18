@@ -344,9 +344,7 @@ impl Call<'_> {
             .db
             .local::<String>("clientId", &p.client_id)?
             .ok_or_else(Error::missing)?;
-        self.db
-            .conn
-            .execute("DELETE FROM private WHERE kind='client' AND id=?", [hash])?;
+        self.db.forget("client", &hash)?;
         self.terminal_effect(crate::terminal::Effect::Revoke(p.client_id));
         self.changed = Some(Change::Access);
         Ok(Ack { ok: true })

@@ -23,10 +23,7 @@ fn native_supported(provider: &str) -> bool {
 
 pub(super) fn unbind(db: &Db, profile: &Profile) -> Result<()> {
     if native_bound(db, &profile.account_id, &profile.agent)? {
-        db.conn.execute(
-            "DELETE FROM private WHERE kind = ? AND id = ?",
-            [NATIVE_LOGIN, &profile.agent],
-        )?;
+        db.forget(NATIVE_LOGIN, &profile.agent)?;
     }
     Ok(())
 }

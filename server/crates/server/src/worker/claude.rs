@@ -69,7 +69,7 @@ pub(super) async fn run(task: Task, mut output: Transcript, base: &Path) -> Resu
 // that ran on this branch, preserving the current turn as a separate prompt.
 fn replay_prompt(output: &Transcript, prompt: &str) -> Result<String> {
     let app = &output.sink.app;
-    let (turns, items, more) = {
+    let page = {
         let db = app.lock().map_err(|_| Interrupted)?;
         let (thread, current) = output.sink.current(&db).map_err(|_| Interrupted)?;
         db.page(&thread, Some(current.number), MAX_HISTORY_TURNS)
@@ -81,10 +81,11 @@ fn replay_prompt(output: &Transcript, prompt: &str) -> Result<String> {
         .origin
         .as_ref()
         .map_or(0, |origin| origin.inherited_turns);
-    let start = turns.partition_point(|t| t.number <= inherited);
-    let turns = &turns[start..];
-    let truncated = more.is_some() && turns.first().is_some_and(|t| t.number > inherited + 1);
-    with_history(prompt, turns, &items, truncated)
+    let start = page.turns.partition_point(|t| t.number <= inherited);
+    let turns = &page.turns[start..];
+    let truncated =
+        page.before.is_some() && turns.first().is_some_and(|t| t.number > inherited + 1);
+    with_history(prompt, turns, &page.items, truncated)
 }
 
 fn with_history(prompt: &str, turns: &[Turn], items: &[Item], more: bool) -> Result<String> {

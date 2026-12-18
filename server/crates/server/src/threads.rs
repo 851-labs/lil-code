@@ -60,10 +60,7 @@ pub fn recover(db: &Db) -> Result<()> {
         set_status(db, &mut thread, &mut turn, Status::Interrupted)?;
         crate::queue::settle(db, &thread)?;
     }
-    db.conn.execute(
-        "DELETE FROM private WHERE kind IN ('approval','decision','question','answer')",
-        [],
-    )?;
+    db.clear_all_prompts()?;
     tx.commit()?;
     Ok(())
 }
@@ -538,10 +535,7 @@ impl Call<'_> {
         for mut target in targets {
             let mut turn = self.db.get::<Turn>("turn", &target.turn_id)?;
             set_status(self.db, &mut target, &mut turn, Status::Stopping)?;
-            self.db.conn.execute(
-                "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",
-                [&target.turn_id],
-            )?;
+            self.db.clear_prompts(&target.turn_id)?;
             ids.push(target.turn_id);
         }
         self.effect = Some(Effect::Cancel(ids));
@@ -554,10 +548,7 @@ impl Call<'_> {
             .filter(|a| a.turn_id == p.turn_id && a.approval_id == p.approval_id)
             .ok_or_else(stale)?;
         let mut turn = self.db.get::<Turn>("turn", &p.turn_id)?;
-        self.db.conn.execute(
-            "DELETE FROM private WHERE kind='approval' AND id=?",
-            [&p.turn_id],
-        )?;
+        self.db.forget("approval", &p.turn_id)?;
         self.db.remember(
             "decision",
             &p.turn_id,
@@ -599,16 +590,16 @@ impl Call<'_> {
         if !(1..=100).contains(&limit) {
             return Err(Error::invalid("Use a page size from 1 to 100 turns"));
         }
-        let (turns, mut items, before) = self.db.page(&t, p.before, limit)?;
-        crate::attachments::resolve_history(self.db, &t, &mut items)?;
+        let mut page = self.db.page(&t, p.before, limit)?;
+        crate::attachments::resolve_history(self.db, &t, &mut page.items)?;
         let pending = pending(self.db, &t)?.into_iter().collect();
         Ok(Snapshot {
             seq: self.db.revision()?,
             thread: t,
-            turns,
-            items,
+            turns: page.turns,
+            items: page.items,
             pending,
-            before,
+            before: page.before,
         })
     }
     pub(crate) fn review(&self, p: Review) -> Result<Patch> {

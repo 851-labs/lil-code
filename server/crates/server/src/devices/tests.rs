@@ -92,7 +92,7 @@ fn v1_membership_signature_and_peer_frames_keep_their_wire_format() {
         r#"{{"founder":"{id}","generation":0,"members":{{"{id}":"{address}"}},"removed":[]}}"#
     );
     let message = format!(r#"["lil-code/members/1",{roster}]"#);
-    let signature = URL_SAFE_NO_PAD.encode(db.key.sign(message.as_bytes()).to_bytes());
+    let signature = URL_SAFE_NO_PAD.encode(db.transport_key().sign(message.as_bytes()).to_bytes());
     let signed = format!(r#"{{"roster":{roster},"signature":"{signature}"}}"#);
     assert_eq!(
         serde_json::to_string(&Signed::load(&db).unwrap()).unwrap(),

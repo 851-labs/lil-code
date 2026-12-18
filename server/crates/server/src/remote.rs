@@ -350,7 +350,7 @@ mod tests {
             .execute(local.owner, "device.invite", json!({"requestId":"one"}))
             .unwrap();
         let (id, addr) = (
-            local.lock().unwrap().key.public(),
+            local.lock().unwrap().public_key(),
             local.net.as_ref().unwrap().address(),
         );
         let key = SecretKey::generate();

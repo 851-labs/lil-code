@@ -136,7 +136,7 @@ pub async fn open(
         devices::init(&db, address)?;
         None
     } else {
-        let net = transport::Transport::bind(db.key.clone(), address)
+        let net = transport::Transport::bind(db.transport_key(), address)
             .await
             .map_err(|e| anyhow::anyhow!(
                 "Could not bind direct peer address ({e}). Use --offline to unlock an existing profile without sync."

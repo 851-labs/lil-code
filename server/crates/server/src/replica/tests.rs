@@ -441,7 +441,7 @@ fn v1_pin_bytes_and_retention_proof_survive_forwarding() {
     let page = export_allowed(&author, 0, &before).unwrap();
     // Pin each protocol byte independently of the serializer and signing helper.
     let body = format!(r#"["lil-code/record/1","pin","thread",1,"{id}","true"]"#);
-    let sig = B64.encode(author.key.sign(body.as_bytes()).to_bytes());
+    let sig = B64.encode(author.transport_key().sign(body.as_bytes()).to_bytes());
     let frame = format!(
         r#"{{"through":1,"more":false,"records":[{{"kind":"pin","id":"thread","stamp":1,"writer":"{id}","body":"dHJ1ZQ","sig":"{sig}"}}]}}"#
     );
@@ -455,7 +455,7 @@ fn v1_pin_bytes_and_retention_proof_survive_forwarding() {
     };
     let retained = export_allowed(&founder, 0, &after).unwrap();
     let message = format!(r#"["lil-code/retained-record/1","{id}","{sig}"]"#);
-    let proof = B64.encode(founder.key.sign(message.as_bytes()).to_bytes());
+    let proof = B64.encode(founder.transport_key().sign(message.as_bytes()).to_bytes());
     let mut expected: Value = serde_json::from_str(&frame).unwrap();
     expected["records"][0]["proof"] = json!(proof);
     assert_eq!(serde_json::to_value(retained).unwrap(), expected);
@@ -483,7 +483,7 @@ fn duplicate_page_keys_and_same_writer_forks_leave_the_original_unchanged() {
     let signed =
         crate::db::signing_bytes(&record.kind, &record.id, record.stamp, &id, &record.body)
             .unwrap();
-    record.sig = B64.encode(author.key.sign(&signed).to_bytes());
+    record.sig = B64.encode(author.transport_key().sign(&signed).to_bytes());
     assert_eq!(
         incoming(&receiver, page, &allowed).unwrap_err().code,
         "record_fork"

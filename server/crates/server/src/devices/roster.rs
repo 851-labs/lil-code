@@ -81,7 +81,7 @@ impl Roster {
 
     pub(super) fn sign(self, db: &Db) -> Result<Signed> {
         self.require_founder(db)?;
-        let signature = B64.encode(db.key.sign(&self.bytes()?).to_bytes());
+        let signature = db.sign(&self.bytes()?);
         Ok(Signed {
             roster: self,
             signature,

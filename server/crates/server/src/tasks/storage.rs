@@ -21,10 +21,7 @@ pub(crate) fn enabled(db: &Db) -> Result<Option<String>> {
 /// Return a new generation only on a transition from disabled to enabled.
 pub(super) fn configure(db: &Db, enable: bool) -> Result<Option<String>> {
     if !enable {
-        db.conn.execute(
-            "DELETE FROM private WHERE kind='taskConfig' AND id='generation'",
-            [],
-        )?;
+        db.forget("taskConfig", "generation")?;
         return Ok(None);
     }
     if enabled(db)?.is_some() {
@@ -92,10 +89,7 @@ impl StoredTask {
         {
             db.remember("taskDue", &task.task_id, &due)?;
         } else {
-            db.conn.execute(
-                "DELETE FROM private WHERE kind='taskDue' AND id=?",
-                [&task.task_id],
-            )?;
+            db.forget("taskDue", &task.task_id)?;
         }
         Ok(())
     }
