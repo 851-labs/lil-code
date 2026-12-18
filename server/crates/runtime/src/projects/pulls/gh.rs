@@ -85,7 +85,7 @@ pub(super) fn executable(app: &App, db: &Db) -> Result<PathBuf> {
         || meta.mode() & 0o022 != 0
         || (meta.uid() != 0 && meta.uid() != rustix::process::geteuid().as_raw())
         || meta.nlink() != 1
-        || sandbox::contains(&db.profile, &path).unwrap_or(true)
+        || sandbox::contains(db.profile(), &path).unwrap_or(true)
     {
         return Err(disabled());
     }

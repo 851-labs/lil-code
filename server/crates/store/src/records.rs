@@ -1,8 +1,7 @@
 //! Replicated records. Signing, logical time and the local sequence cursor
 //! are separate so pruning a departed writer cannot rewind either clock.
 
-use super::Db;
-use crate::error::{Error, Result};
+use crate::{Db, Error, Result, SqlResult};
 use rusqlite::{OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
@@ -11,7 +10,8 @@ use zeroize::Zeroizing;
 pub(crate) const MAX_STAMP: i64 = (1 << 53) - 1;
 
 impl Db {
-    pub(crate) fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
+    /// Decode the current signed value, treating a tombstone as missing.
+    pub fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
         let body: String = self
             .conn
             .query_row(
@@ -19,28 +19,36 @@ impl Db {
                 [kind, id],
                 |r| r.get(0),
             )
-            .optional()?
+            .optional()
+            .safe()?
             .ok_or_else(Error::missing)?;
         Ok(serde_json::from_str(&Zeroizing::new(body))?)
     }
 
-    pub(crate) fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT body FROM records
-             WHERE kind=? AND body != 'null'
-             ORDER BY stamp DESC, writer DESC, id",
-        )?;
-        let rows = stmt.query_map([kind], |r| r.get::<_, String>(0))?;
-        rows.map(|row| Ok(serde_json::from_str(&Zeroizing::new(row?))?))
+    /// List live records of one kind in descending version order.
+    pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT body FROM records
+                 WHERE kind=? AND body != 'null'
+                 ORDER BY stamp DESC, writer DESC, id",
+            )
+            .safe()?;
+        let rows = stmt.query_map([kind], |r| r.get::<_, String>(0)).safe()?;
+        rows.map(|row| Ok(serde_json::from_str(&Zeroizing::new(row.safe()?))?))
             .collect()
     }
 
-    pub(crate) fn revision(&self) -> Result<i64> {
-        Ok(self.conn.query_row(
-            "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='records'),0)",
-            [],
-            |r| r.get(0),
-        )?)
+    /// Read the local sequence cursor, which survives record pruning.
+    pub fn revision(&self) -> Result<i64> {
+        self.conn
+            .query_row(
+                "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='records'),0)",
+                [],
+                |r| r.get(0),
+            )
+            .safe()
     }
 
     // Observe inside the same transaction as the imported page. Never use
@@ -49,14 +57,18 @@ impl Db {
         if !(0..=MAX_STAMP).contains(&stamp) {
             return Err(Error::invalid("Invalid record clock"));
         }
-        self.conn.execute(
-            "UPDATE local_clock SET stamp=? WHERE slot=1 AND stamp<?",
-            [stamp, stamp],
-        )?;
+        self.conn
+            .execute(
+                "UPDATE local_clock SET stamp=? WHERE slot=1 AND stamp<?",
+                [stamp, stamp],
+            )
+            .safe()?;
         Ok(())
     }
 
-    pub(crate) fn put(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
+    /// Sign and replace one shared record. JSON null represents deletion.
+    /// Validate the value locally and write it within the caller’s transaction.
+    pub fn put(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
         if body.len() > 4 * 1024 * 1024 {
             return Err(Error::invalid("Record exceeds 4 MiB"));
@@ -68,7 +80,8 @@ impl Db {
                 [MAX_STAMP],
                 |r| r.get(0),
             )
-            .optional()?
+            .optional()
+            .safe()?
             .ok_or(Error::conflict(
                 "clock_exhausted",
                 "Profile clock is exhausted",
@@ -76,10 +89,12 @@ impl Db {
         let writer = self.id();
         let message = Zeroizing::new(signing_bytes(kind, id, stamp, &writer, &body)?);
         let sig = self.sign(&message);
-        self.conn.execute(
-            "INSERT OR REPLACE INTO records(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
-            params![kind, id, stamp, writer, body.as_str(), sig],
-        )?;
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO records(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
+                params![kind, id, stamp, writer, body.as_str(), sig],
+            )
+            .safe()?;
         Ok(())
     }
 }

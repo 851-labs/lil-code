@@ -3,19 +3,18 @@
 //! together. Ineligible records can still advance the local logical clock.
 
 use super::{
-    Authority, Batch, Record, account_deleted, retention,
+    Authority, Batch, Record, Validators, account_deleted, retention,
     wire::{Ownership, Writers},
 };
-use crate::{
-    db::Db,
-    error::{Error, Result},
-};
+use crate::{Db, Error, Result, SqlResult};
 use rusqlite::{OptionalExtension, Row, params};
 use std::collections::BTreeSet;
 
-pub(crate) fn apply(db: &Db, batch: Batch, allowed: &Authority<'_>) -> Result<usize> {
+/// Authenticate the entire page and apply its winning versions.
+/// Call inside the transaction that also advances the sender's cursor.
+pub fn apply(db: &Db, batch: Batch, allowed: &Authority<'_>, rules: &Validators) -> Result<usize> {
     let writers = batch.authenticate(allowed)?;
-    let plan = Merge::plan(db, &batch, &writers)?;
+    let plan = Merge::plan(db, &batch, &writers, rules)?;
     plan.install(db, &batch)
 }
 
@@ -65,7 +64,7 @@ struct Merge<'a> {
 }
 
 impl<'a> Merge<'a> {
-    fn plan(db: &Db, batch: &'a Batch, writers: &Writers<'_>) -> Result<Self> {
+    fn plan(db: &Db, batch: &'a Batch, writers: &Writers<'_>, rules: &Validators) -> Result<Self> {
         // A key rotation can precede the profile's tombstone on the page.
         let mut retired: BTreeSet<_> = batch
             .records
@@ -75,11 +74,12 @@ impl<'a> Merge<'a> {
             .collect();
         let mut current = db
             .conn
-            .prepare("SELECT stamp,writer,sig,body='null' FROM records WHERE kind=? AND id=?")?;
+            .prepare("SELECT stamp,writer,sig,body='null' FROM records WHERE kind=? AND id=?")
+            .safe()?;
         let mut winners = Vec::new();
         for record in &batch.records {
-            record.validate(db, writers)?;
-            if record.private_patch(db)? {
+            record.validate(db, writers, rules)?;
+            if record.private_patch(db, rules)? {
                 continue;
             }
             if let Some(id) = record.credential_for()
@@ -90,7 +90,8 @@ impl<'a> Merge<'a> {
             }
             let stored = current
                 .query_row([&record.kind, &record.id], StoredVersion::from_row)
-                .optional()?;
+                .optional()
+                .safe()?;
             if let Some(version) = stored {
                 if record.is_account_profile() && version.tombstone {
                     retired.insert(&record.id);
@@ -109,18 +110,26 @@ impl<'a> Merge<'a> {
             db.observe(highest)?;
         }
         retention::keep_proofs(db, batch)?;
-        let mut insert = db.conn.prepare(
-            "INSERT OR REPLACE INTO records(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
-        )?;
+        let mut insert = db
+            .conn
+            .prepare(
+                "INSERT OR REPLACE INTO records(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
+            )
+            .safe()?;
         let mut changed = self.winners.len();
         for r in self.winners {
-            insert.execute(params![r.kind, r.id, r.stamp, r.writer, r.body, r.sig])?;
+            insert
+                .execute(params![r.kind, r.id, r.stamp, r.writer, r.body, r.sig])
+                .safe()?;
         }
         for id in self.retired {
-            changed += db.conn.execute(
-                "DELETE FROM records WHERE kind='account' AND id=?",
-                [format!("credential:{id}")],
-            )?;
+            changed += db
+                .conn
+                .execute(
+                    "DELETE FROM records WHERE kind='account' AND id=?",
+                    [format!("credential:{id}")],
+                )
+                .safe()?;
         }
         Ok(changed)
     }

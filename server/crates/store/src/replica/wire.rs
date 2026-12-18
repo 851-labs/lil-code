@@ -5,22 +5,24 @@
 use std::collections::BTreeMap;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use iroh::{PublicKey, Signature};
+use iroh_base::{PublicKey, Signature};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::{Authority, MAX_BATCH, MAX_BODY, MAX_ID, MAX_ROWS, retention};
 use crate::{
-    db::{MAX_STAMP, signing_bytes},
-    error::{Error, Result},
+    Error, Result,
+    records::{MAX_STAMP, signing_bytes},
 };
 
 /// The sender's high-water mark may advance over private or filtered rows.
 /// It belongs exclusively to that sender, even when the records were forwarded.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Batch {
+pub struct Batch {
+    /// Sender sequence scanned, including any rows excluded by policy.
     pub through: i64,
+    /// Whether the sender has another page to offer.
     pub more: bool,
     pub(super) records: Vec<Record>,
 }
@@ -77,7 +79,7 @@ impl Batch {
     /// Each record consumes one distinct SQL sequence number. Filtering
     /// can leave gaps, even an empty page. Promising more requires progress
     /// on this page and at least one possible sequence number after it.
-    pub(crate) fn continues_from(&self, after: i64) -> bool {
+    pub fn continues_from(&self, after: i64) -> bool {
         if after < 0 || self.through < after {
             return false;
         }

@@ -19,19 +19,6 @@ use lil_code_protocol::{
 };
 use std::path::Path;
 
-impl From<lil_code_projects::Error> for Error {
-    fn from(error: lil_code_projects::Error) -> Self {
-        use lil_code_projects::Error as ProjectError;
-        match error {
-            ProjectError::Invalid(message) => Self::invalid(message),
-            ProjectError::Missing => Self::missing(),
-            ProjectError::Forbidden => Self::forbidden(),
-            ProjectError::Internal => Self::internal(),
-            conflict => Self::conflict(conflict.code(), conflict.message()),
-        }
-    }
-}
-
 impl Call<'_> {
     pub(crate) fn register(&mut self, p: Register) -> Result<ProjectId> {
         let path = self.folder(&p.path)?;
@@ -102,7 +89,7 @@ impl Call<'_> {
         let p = p
             .canonicalize()
             .map_err(|_| Error::invalid("Cannot open that directory"))?;
-        if !p.is_dir() || crate::sandbox::overlaps(&p, &self.db.profile).unwrap_or(true) {
+        if !p.is_dir() || crate::sandbox::overlaps(&p, self.db.profile()).unwrap_or(true) {
             return Err(Error::invalid(
                 "Choose a directory outside the server profile",
             ));

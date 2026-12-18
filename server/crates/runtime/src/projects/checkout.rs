@@ -30,7 +30,7 @@ pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
     let path = directory(&binding.path)?;
     let key = identity(&path)?;
     if db.local::<Identity>("bindingIdentity", project)? != Some(key)
-        || sandbox::overlaps(&path, &db.profile).unwrap_or(true)
+        || sandbox::overlaps(&path, db.profile()).unwrap_or(true)
     {
         return Err(absent());
     }
@@ -82,7 +82,7 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
                 .file_name()
                 .and_then(|name| name.to_str())
                 .ok_or_else(absent)?;
-            if path.parent() != Some(&db.profile.join("worktrees"))
+            if path.parent() != Some(&db.profile().join("worktrees"))
                 || !uuid::Uuid::parse_str(owner).is_ok_and(|v| v.to_string() == owner)
             {
                 return Err(absent());

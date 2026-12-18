@@ -1795,11 +1795,12 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "futures-util",
- "iroh",
+ "iroh-base",
  "libc",
  "lil-code-projects",
  "lil-code-protocol",
  "lil-code-sandbox",
+ "lil-code-store",
  "lil-code-sync",
  "lil-code-terminal",
  "lil-code-transport",
@@ -1807,7 +1808,6 @@ dependencies = [
  "qrcode",
  "rand",
  "reqwest 0.12.28",
- "rusqlite",
  "rustix",
  "schemars",
  "serde",
@@ -1843,11 +1843,28 @@ dependencies = [
  "lil-code-protocol",
  "lil-code-runtime",
  "reqwest 0.12.28",
- "rusqlite",
  "serde_json",
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "lil-code-store"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "blake3",
+ "iroh-base",
+ "libc",
+ "lil-code-protocol",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]
@@ -1857,6 +1874,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "iroh-base",
+ "lil-code-protocol",
  "serde",
  "serde_json",
  "subtle",

@@ -1,6 +1,7 @@
 //! Drive Undo through the real dispatcher and a disposable Git repository.
 //! The only injected failures are SQLite triggers on this profile.
 use crate::{App, Change, Providers, open};
+use lil_code_store::testing::Faults;
 use serde_json::{Value, json};
 use std::{fs, sync::Arc, time::Duration};
 
@@ -85,16 +86,16 @@ async fn receipt_failures_before_and_after_an_undo_never_repeat_the_write() {
     let restore = |p: &Value| app.execute(app.owner, "changes.restore", p.clone());
     let mut events = app.bus.subscribe();
 
-    app.lock().unwrap().fail_receipt_writes(true);
+    app.lock().unwrap().fail_receipt_writes(true).unwrap();
     assert_eq!(restore(&before).unwrap_err().code, "internal");
     assert_eq!(fs::read_to_string(&first).unwrap(), "first");
     assert!(events.try_recv().is_err());
-    app.lock().unwrap().fail_receipt_writes(false);
+    app.lock().unwrap().fail_receipt_writes(false).unwrap();
     assert_eq!(restore(&before).unwrap()["ok"], true);
     assert!(!first.exists());
     assert!(matches!(events.try_recv(),Ok(Change::Project(id)) if id==project));
 
-    app.lock().unwrap().fail_receipt_completion();
+    app.lock().unwrap().fail_receipt_completion().unwrap();
     assert_eq!(restore(&after).unwrap_err().code, "restore_uncertain");
     assert!(!second.exists());
     assert!(matches!(events.try_recv(),Ok(Change::Project(id)) if id==project));

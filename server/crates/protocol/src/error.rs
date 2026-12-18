@@ -1,44 +1,48 @@
-//! Errors safe to return to clients. Never include SQL, paths, provider
-//! output or untrusted peer messages in a public error.
+//! Transport-neutral failures that server components can safely report.
+//!
+//! Codes and messages are static. Never forward SQL diagnostics, paths,
+//! provider output or untrusted peer text. Each transport decides how to
+//! represent a failure on its wire.
 
-/// Result of a runtime operation.
+use std::fmt;
+
+/// A server operation with a safe failure.
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Stable failure categories shared by embedders.
+/// Classification used by transports to select a response status.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Kind {
-    /// Invalid request.
+    /// Malformed request or unsupported input.
     Invalid,
-    /// Authentication required.
+    /// Missing or invalid authentication.
     Unauthorized,
-    /// Insufficient permissions.
+    /// The caller lacks the required authority.
     Forbidden,
-    /// Missing resource or method.
+    /// The requested method or resource does not exist.
     NotFound,
-    /// Conflicting state.
+    /// The current state prevents this operation.
     Conflict,
-    /// Request exceeds a limit.
+    /// The input exceeds a size limit.
     TooLarge,
-    /// Service unavailable.
+    /// A required service is unavailable.
     Unavailable,
-    /// Internal failure.
+    /// An implementation failure with details withheld.
     Internal,
 }
 
-/// A sanitized failure suitable for returning to a client.
-#[derive(Debug, thiserror::Error)]
-#[error("{message}")]
+/// A failure safe to expose as a protocol [problem](crate::Problem).
+#[derive(Debug)]
 pub struct Error {
-    /// Failure category.
+    /// Status category independent of transport.
     pub kind: Kind,
-    /// Machine-readable client code.
+    /// Stable code for programmatic handling.
     pub code: &'static str,
-    /// Safe information for the caller.
+    /// Short client-facing explanation.
     pub message: &'static str,
 }
 
 impl Error {
-    /// Construct an error using fixed, public text.
+    /// Construct a failure from a reviewed code and message.
     pub const fn new(kind: Kind, code: &'static str, message: &'static str) -> Self {
         Self {
             kind,
@@ -47,32 +51,32 @@ impl Error {
         }
     }
 
-    /// Reject invalid parameters.
+    /// Reject a malformed request.
     pub const fn invalid(message: &'static str) -> Self {
         Self::new(Kind::Invalid, "invalid_params", message)
     }
 
-    /// Reject a command that conflicts with current state.
+    /// Report a conflict with the current state.
     pub const fn conflict(code: &'static str, message: &'static str) -> Self {
         Self::new(Kind::Conflict, code, message)
     }
 
-    /// Report a missing resource.
+    /// Report a missing resource without disclosing its identifier.
     pub const fn missing() -> Self {
         Self::new(Kind::NotFound, "not_found", "No matching resource")
     }
 
-    /// Reject an unrecognized command.
+    /// Report an unrecognized method.
     pub const fn unknown_method() -> Self {
         Self::new(Kind::NotFound, "method_not_found", "Unknown method")
     }
 
-    /// Reject a missing or invalid credential.
+    /// Require bearer authentication.
     pub const fn auth() -> Self {
         Self::new(Kind::Unauthorized, "unauthorized", "Bearer token required")
     }
 
-    /// Reject an unauthorized operation.
+    /// Deny an operation without revealing protected state.
     pub const fn forbidden() -> Self {
         Self::new(
             Kind::Forbidden,
@@ -81,7 +85,7 @@ impl Error {
         )
     }
 
-    /// Hide the underlying implementation error.
+    /// Hide implementation details on unexpected failures.
     pub const fn internal() -> Self {
         Self::new(
             Kind::Internal,
@@ -91,11 +95,13 @@ impl Error {
     }
 }
 
-impl From<rusqlite::Error> for Error {
-    fn from(_: rusqlite::Error) -> Self {
-        Self::internal()
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.message)
     }
 }
+
+impl std::error::Error for Error {}
 
 impl From<serde_json::Error> for Error {
     fn from(_: serde_json::Error) -> Self {

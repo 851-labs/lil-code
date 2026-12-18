@@ -13,20 +13,6 @@ use lil_code_terminal::{
 };
 use std::{path::Path, sync::Arc};
 
-impl From<TerminalError> for Error {
-    fn from(error: TerminalError) -> Self {
-        use TerminalError::*;
-        let message = error.message();
-        match error {
-            InvalidSize | InvalidInput | InvalidRead => Self::invalid(message),
-            Limit => Self::conflict("terminal_limit", message),
-            Busy => Self::conflict("terminal_busy", message),
-            Exited => Self::conflict("terminal_exited", message),
-            Unavailable => Self::conflict("terminal_unavailable", message),
-        }
-    }
-}
-
 // Only publish the new session, deliver input or invalidate shells after
 // the command and its receipt commit. Dropping a failed call cancels them.
 pub(crate) enum Effect {

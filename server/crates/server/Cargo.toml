@@ -20,7 +20,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 reqwest.workspace = true
-rusqlite.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 uuid.workspace = true

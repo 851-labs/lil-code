@@ -39,7 +39,7 @@ pub(super) fn check_capacity(db: &Db) -> Result<()> {
 
 pub(super) fn list(db: &Db) -> Result<Tasks> {
     let tasks = db
-        .stored_tasks()?
+        .stored_tasks::<StoredTask>()?
         .into_iter()
         .map(|task| task.info)
         .collect();

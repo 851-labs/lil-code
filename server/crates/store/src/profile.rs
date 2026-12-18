@@ -1,10 +1,10 @@
 //! Open and lock a profile before touching the encrypted database.
 //! A single device identity is generated on first use.
 
-use super::Db;
+use crate::{Db, SqlResult};
 use anyhow::{Context, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-use iroh::{PublicKey, SecretKey};
+use iroh_base::{PublicKey, SecretKey};
 use rusqlite::{Connection, OptionalExtension};
 use std::{
     fs::{self, File},
@@ -25,7 +25,9 @@ impl Drop for ProfileLock {
 }
 
 impl Db {
-    pub(crate) fn open(path: &Path, passphrase: &str) -> anyhow::Result<Self> {
+    /// Exclusively lock a profile and open or create its encrypted database.
+    /// The lock is held until this handle closes. A failed unlock preserves the identity.
+    pub fn open(path: &Path, passphrase: &str) -> anyhow::Result<Self> {
         ensure!(
             passphrase.len() >= 12 && !passphrase.contains('\0'),
             "Use a profile passphrase of at least 12 bytes"
@@ -41,19 +43,22 @@ impl Db {
         })
     }
 
-    pub(crate) fn id(&self) -> String {
+    /// Return the canonical public identity used in signed records.
+    pub fn id(&self) -> String {
         self.public_key().to_string()
     }
 
-    pub(crate) fn public_key(&self) -> PublicKey {
+    /// Return the verification key for this device.
+    pub fn public_key(&self) -> PublicKey {
         self.key.public()
     }
 
     /// The peer endpoint authenticates as this profile for its entire lifetime.
-    pub(crate) fn transport_key(&self) -> SecretKey {
+    pub fn transport_key(&self) -> SecretKey {
         self.key.clone()
     }
 
+    /// Sign a domain-separated message and return unpadded URL-safe base64.
     pub(crate) fn sign(&self, message: &[u8]) -> String {
         B64.encode(self.key.sign(message).to_bytes())
     }
@@ -88,9 +93,11 @@ fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
     let conn = Connection::open_with_flags(
         profile.join("state.sqlite"),
         rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
+    )
+    .safe()?;
     let version: String = conn
         .query_row("PRAGMA cipher_version", [], |r| r.get(0))
+        .safe()
         .context("SQLCipher is required")?;
     ensure!(!version.is_empty(), "Missing SQLCipher");
     // Bind through SQLCipher's API. The passphrase never appears in SQL text.
@@ -105,13 +112,16 @@ fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
         "Profile encryption failed"
     );
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+        .safe()
         .context("Could not unlock profile")?;
-    let schema: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let schema: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .safe()?;
     ensure!(
         schema <= 1,
         "This profile needs a newer version of Lil Code"
     );
-    conn.execute_batch(include_str!("schema.sql"))?;
+    conn.execute_batch(include_str!("schema.sql")).safe()?;
     Ok(conn)
 }
 
@@ -120,13 +130,15 @@ fn identity(conn: &Connection) -> anyhow::Result<SecretKey> {
         .query_row("SELECT seed FROM identity WHERE slot=1", [], |r| {
             r.get::<_, [u8; 32]>(0).map(Zeroizing::new)
         })
-        .optional()?;
+        .optional()
+        .safe()?;
     let key = match seed {
         Some(seed) => SecretKey::from_bytes(&seed),
         None => {
             let key = SecretKey::generate();
             let raw = Zeroizing::new(key.to_bytes());
-            conn.execute("INSERT INTO identity VALUES(1,?)", [raw.as_slice()])?;
+            conn.execute("INSERT INTO identity VALUES(1,?)", [raw.as_slice()])
+                .safe()?;
             key
         }
     };

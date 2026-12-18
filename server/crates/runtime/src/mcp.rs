@@ -209,7 +209,7 @@ impl App {
             root,
             identity,
             project: project.into(),
-            profile: db.profile.clone(),
+            profile: db.profile().to_owned(),
             registration,
         })
     }

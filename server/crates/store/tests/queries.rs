@@ -1,0 +1,99 @@
+//! Query projections can be consumed without server implementation types.
+
+use lil_code_protocol::Thread;
+use lil_code_store::Db;
+use serde::Deserialize;
+use serde_json::json;
+
+#[test]
+fn metadata_queries_exclude_credentials_and_deleted_profiles() {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Profile {
+        name: String,
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("fixture"), "metadata fixture").unwrap();
+    db.put("account", "p", &json!({"name":"Sample"})).unwrap();
+    db.put("account", "old", &()).unwrap();
+    db.put(
+        "account",
+        "credential:p",
+        &json!({
+            "agent":"fake","credential":"fixture-only-value",
+        }),
+    )
+    .unwrap();
+
+    // Neither the credential nor the tombstone can decode into Profile.
+    let profiles = db.account_profiles::<Profile>().unwrap();
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0].name, "Sample");
+    assert!(!db.account_exists("old").unwrap());
+    assert_eq!(
+        db.credential_agent("credential:p").unwrap().as_deref(),
+        Some("fake")
+    );
+    assert!(!db.contains_credential("Sample", None).unwrap());
+    assert!(
+        db.contains_credential("", Some(b"file: fixture-only-value"))
+            .unwrap()
+    );
+}
+
+#[test]
+fn history_pages_filter_by_owner_and_status_before_counting_turns() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("fixture"), "history fixture").unwrap();
+    let mut thread: Thread = serde_json::from_value(json!({
+        "threadId":"t","projectId":"p","ownerId":db.id(),"title":"Sample",
+        "agent":"fake","location":{"kind":"local"},"access":"read",
+        "turnId":"three","status":"completed","updatedAt":1,
+    }))
+    .unwrap();
+    for (number, id, status) in [
+        (1, "one", "completed"),
+        (2, "two", "failed"),
+        (3, "three", "completed"),
+    ] {
+        db.put(
+            "turn",
+            id,
+            &json!({
+                "threadId":"t","turnId":id,"ownerId":db.id(),"number":number,"status":status,
+            }),
+        )
+        .unwrap();
+    }
+    db.put(
+        "item",
+        "m",
+        &json!({
+            "threadId":"t","turnId":"three","ownerId":db.id(),"itemId":"m",
+            "position":1,"role":"assistant","text":"a\0é",
+        }),
+    )
+    .unwrap();
+    let page = db.page(&thread, None, 2).unwrap();
+    assert_eq!(page.before, Some(2));
+    assert_eq!(page.turns[0].turn_id, "two");
+    assert_eq!(page.items[0].text, "a\0é");
+    assert_eq!(db.assistant_text(&thread, 3).unwrap(), ("a\0".into(), true));
+    let completed = db.completed_history(&thread, 0, 4, 2).unwrap();
+    assert_eq!(completed.before, None);
+    assert_eq!(completed.turns[0].turn_id, "one");
+    assert_eq!(completed.turns[1].turn_id, "three");
+
+    thread.owner_id = "another writer".into();
+    assert!(db.page(&thread, None, 2).unwrap().turns.is_empty());
+    assert_eq!(
+        db.assistant_text(&thread, 32).unwrap(),
+        (String::new(), false)
+    );
+    #[cfg(target_pointer_width = "64")]
+    for oversized in [i64::MAX as usize, usize::MAX] {
+        assert!(db.page(&thread, None, oversized).is_err());
+        assert!(db.task_run_page("taskRun:t", "100", oversized).is_err());
+    }
+}

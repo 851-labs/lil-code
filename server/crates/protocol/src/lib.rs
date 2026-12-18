@@ -1,7 +1,8 @@
 //! Version 1 client messages for Lil Code.
 //!
 //! This crate performs no I/O and does not depend on a running server, SQLite
-//! or provider binaries. All public types are available at the crate root.
+//! or provider binaries. Wire types are available at the crate root.
+//! The error module holds the sanitized errors shared by server components.
 //!
 //! Use [`Hello`] to check the protocol version and [`Description`] to inspect
 //! an operation. [`StartThread`] and [`StartTurn`] both return a [`Receipt`].
@@ -25,6 +26,7 @@ mod common;
 mod delegation;
 mod devices;
 mod discovery;
+pub mod error;
 mod extensions;
 mod files;
 mod grants;

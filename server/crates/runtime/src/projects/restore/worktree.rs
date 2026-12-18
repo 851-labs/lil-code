@@ -85,7 +85,7 @@ impl Call<'_> {
     }
 
     fn managed_path(&self, thread: &Thread) -> PathBuf {
-        self.db.profile.join("worktrees").join(&thread.thread_id)
+        self.db.profile().join("worktrees").join(&thread.thread_id)
     }
 
     // A child or fork can share the owner's worktree. Include every user

@@ -2,36 +2,47 @@
 //! store their result in the same transaction as the change. A non-repeatable
 //! external operation can reserve the key first and fill in its result later.
 
-use super::Db;
-use crate::error::{Error, Result};
+use crate::{Db, Error, Result, SqlResult};
 use rusqlite::{OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
-pub(crate) struct ReceiptKey<'a> {
+/// A client-scoped idempotency key bound to the exact request.
+pub struct ReceiptKey<'a> {
+    /// Authenticated client, independent of the request body.
     pub client: &'a str,
+    /// Caller-provided operation identifier.
     pub request: String,
+    /// Digest of the operation and its arguments.
     pub fingerprint: blake3::Hash,
 }
 
-pub(crate) enum Lookup<T> {
+/// Possible outcomes of a receipt lookup.
+pub enum Lookup<T> {
+    /// No reservation or response exists for this client and request.
     Vacant,
+    /// The same key was already used for a different operation.
     Conflict,
+    /// A matching response, or JSON null for a pending reservation.
     Replay(T),
 }
 
 impl Db {
-    pub(crate) fn has_receipt(&self, client: &str, request: &str) -> Result<bool> {
-        Ok(self.conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM receipts WHERE client=? AND request=?)",
-            [client, request],
-            |row| row.get(0),
-        )?)
+    /// Check for a prior operation without loading its result.
+    pub fn has_receipt(&self, client: &str, request: &str) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM receipts WHERE client=? AND request=?)",
+                [client, request],
+                |row| row.get(0),
+            )
+            .safe()
     }
 }
 
 impl ReceiptKey<'_> {
-    pub(crate) fn lookup<T: DeserializeOwned>(&self, db: &Db) -> Result<Lookup<T>> {
+    /// Compare fingerprints before deserializing the stored response.
+    pub fn lookup<T: DeserializeOwned>(&self, db: &Db) -> Result<Lookup<T>> {
         let saved = db
             .conn
             .query_row(
@@ -44,7 +55,8 @@ impl ReceiptKey<'_> {
                     ))
                 },
             )
-            .optional()?;
+            .optional()
+            .safe()?;
         let Some((fingerprint, result)) = saved else {
             return Ok(Lookup::Vacant);
         };
@@ -54,27 +66,30 @@ impl ReceiptKey<'_> {
         Ok(Lookup::Replay(serde_json::from_str(&result)?))
     }
 
-    pub(crate) fn insert(&self, db: &Db, output: &impl Serialize) -> Result<()> {
+    /// Store a new response or reserve a pending operation with JSON null.
+    pub fn insert(&self, db: &Db, output: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(output)?);
-        db.conn.execute(
-            "INSERT INTO receipts(client, request, fingerprint, result) VALUES(?,?,?,?)",
-            params![
-                self.client,
-                self.request,
-                self.fingerprint.as_bytes(),
-                body.as_str()
-            ],
-        )?;
+        db.conn
+            .execute(
+                "INSERT INTO receipts(client, request, fingerprint, result) VALUES(?,?,?,?)",
+                params![
+                    self.client,
+                    self.request,
+                    self.fingerprint.as_bytes(),
+                    body.as_str()
+                ],
+            )
+            .safe()?;
         Ok(())
     }
 
     /// Release only our own reservation after a known non-effect. A stored
     /// result or another input with the same request ID must survive.
-    pub(crate) fn release_pending(&self, db: &Db) -> Result<()> {
+    pub fn release_pending(&self, db: &Db) -> Result<()> {
         let changed = db.conn.execute(
             "DELETE FROM receipts WHERE client=? AND request=? AND fingerprint=? AND result='null'",
             params![self.client, self.request, self.fingerprint.as_bytes()],
-        )?;
+        ).safe()?;
         if changed != 1 {
             return Err(Error::internal());
         }
@@ -83,18 +98,21 @@ impl ReceiptKey<'_> {
 
     /// Complete exactly one pending external operation. Never overwrite a
     /// known result, including when a competing request won the race.
-    pub(crate) fn complete(&self, db: &Db, result: &impl Serialize) -> Result<()> {
+    pub fn complete(&self, db: &Db, result: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(result)?);
-        let changed = db.conn.execute(
-            "UPDATE receipts SET result=? WHERE client=? AND request=? AND fingerprint=?
-             AND result='null'",
-            params![
-                body.as_str(),
-                self.client,
-                self.request,
-                self.fingerprint.as_bytes()
-            ],
-        )?;
+        let changed = db
+            .conn
+            .execute(
+                "UPDATE receipts SET result=? WHERE client=? AND request=? AND fingerprint=?
+                 AND result='null'",
+                params![
+                    body.as_str(),
+                    self.client,
+                    self.request,
+                    self.fingerprint.as_bytes()
+                ],
+            )
+            .safe()?;
         if changed != 1 {
             return Err(Error::internal());
         }
@@ -118,7 +136,7 @@ mod tests {
         };
         let result = json!({"created": true});
         {
-            let _tx = db.conn.unchecked_transaction().unwrap();
+            let _tx = db.transaction().unwrap();
             db.put("pin", "project", &true).unwrap();
             key.insert(&db, &result).unwrap();
         }

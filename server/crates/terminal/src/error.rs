@@ -41,3 +41,17 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl From<Error> for lil_code_protocol::error::Error {
+    fn from(error: Error) -> Self {
+        use Error::*;
+        let message = error.message();
+        match error {
+            InvalidSize | InvalidInput | InvalidRead => Self::invalid(message),
+            Limit => Self::conflict("terminal_limit", message),
+            Busy => Self::conflict("terminal_busy", message),
+            Exited => Self::conflict("terminal_exited", message),
+            Unavailable => Self::conflict("terminal_unavailable", message),
+        }
+    }
+}

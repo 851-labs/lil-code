@@ -3,27 +3,50 @@
 //! have the same writer. Snapshot queries enforce that relationship on reads.
 
 use super::wire::{Ownership, Record, Writers, valid_id};
-use crate::{
-    db::Db,
-    error::{Error, Result},
-    threads::interaction::History,
-};
+use crate::{Db, Error, Result, SqlResult};
 use lil_code_protocol::{Item, Patch, Project, Thread, Turn};
 use rusqlite::OptionalExtension;
+
+/// Required application checks for record formats owned outside the store.
+/// The signed JSON is passed unmodified. The store verifies signatures before
+/// calling these functions and checks ownership and parent links itself.
+pub struct Validators {
+    /// Validate an account, credential or preference, including a tombstone.
+    pub settings: fn(kind: &str, id: &str, body: &str) -> Result<()>,
+    /// Verify attachment metadata, content identity and media limits.
+    pub attachment: fn(id: &str, writer: &str, body: &str) -> Result<()>,
+    /// Validate the attachment references on an item.
+    pub item: fn(&Item) -> Result<()>,
+    /// Validate interaction history and return its untrusted identifiers.
+    pub interaction: fn(body: &str) -> Result<InteractionLinks>,
+    /// Check sensitive paths and local aliases before import and export.
+    pub safe_patch: fn(&Db, &Patch) -> Result<bool>,
+}
+
+/// Identifiers extracted from an interaction after validating its event history.
+pub struct InteractionLinks {
+    /// Claimed writer, checked against the signing key.
+    pub owner_id: String,
+    /// Claimed parent thread.
+    pub thread_id: String,
+    /// Claimed parent turn and record ID.
+    pub turn_id: String,
+}
 
 fn invalid() -> Error {
     Error::invalid("Invalid replicated record")
 }
 
 impl Record {
-    pub(super) fn validate(&self, db: &Db, writers: &Writers<'_>) -> Result<()> {
+    pub(super) fn validate(
+        &self,
+        db: &Db,
+        writers: &Writers<'_>,
+        rules: &Validators,
+    ) -> Result<()> {
         match self.kind.as_str() {
-            "attachment" => {
-                crate::threads::attachments::validate_record(&self.id, &self.writer, &self.body)
-            }
-            "account" | "preference" => {
-                crate::accounts::validate_record(&self.kind, &self.id, &self.body)
-            }
+            "attachment" => (rules.attachment)(&self.id, &self.writer, &self.body),
+            "account" | "preference" => (rules.settings)(&self.kind, &self.id, &self.body),
             // Account and preference tombstones above have additional key rules.
             _ if self.body == "null" && self.ownership() == Ownership::AnyMember => Ok(()),
             "project" => {
@@ -54,13 +77,12 @@ impl Record {
             }
             "item" => {
                 let item: Item = self.parse()?;
-                crate::threads::attachments::validate_item(&item)?;
+                (rules.item)(&item)?;
                 self.check_identity(&item.owner_id, &item.item_id)?;
                 self.check_parents(db, writers, &item.thread_id, &item.turn_id)
             }
             "interaction" => {
-                let history: History = self.parse()?;
-                history.validate()?;
+                let history = (rules.interaction)(&self.body)?;
                 self.check_identity(&history.owner_id, &history.turn_id)?;
                 self.check_parents(db, writers, &history.thread_id, &history.turn_id)
             }
@@ -108,7 +130,8 @@ impl Record {
                     [kind, id],
                     |row| row.get(0),
                 )
-                .optional()?;
+                .optional()
+                .safe()?;
             writer.is_some_and(|writer| writer != self.writer)
         };
         if mismatch {

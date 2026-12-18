@@ -14,7 +14,6 @@ mod api;
 mod app;
 mod db;
 mod devices;
-mod error;
 mod extensions;
 mod mcp;
 mod projects;
@@ -31,7 +30,8 @@ pub use worker::Providers;
 
 use app::{App, Change};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
-pub use error::{Error, Kind, Result};
+use lil_code_protocol::error;
+pub use lil_code_protocol::error::{Error, Kind, Result};
 use lil_code_sandbox as sandbox;
 use lil_code_transport as transport;
 use std::time::{SystemTime, UNIX_EPOCH};

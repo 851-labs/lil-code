@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Providers, open, transport::Transport};
-use iroh::SecretKey;
+use iroh_base::SecretKey;
 use serde_json::json;
 use std::{sync::Mutex, time::Duration};
 use tokio::time::timeout;

@@ -115,24 +115,22 @@ mod tests {
     use serde_json::{Value, json};
 
     #[tokio::test]
-    async fn internal_failures_never_echo_storage_or_parser_details() {
-        let storage = rusqlite::Error::InvalidParameterName("private database field".into());
+    async fn internal_failures_never_echo_parser_details() {
         let parser = serde_json::from_str::<bool>(r#""private input""#).unwrap_err();
-        for error in [Error::from(storage), Error::from(parser)] {
-            let response = HttpError(error).into_response();
-            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-            let body = axum::body::to_bytes(response.into_body(), 1024)
-                .await
-                .unwrap();
-            assert_eq!(
-                serde_json::from_slice::<Value>(&body).unwrap(),
-                json!({
-                    "error": {
-                        "code": "internal",
-                        "message": "Server could not complete the operation"
-                    }
-                })
-            );
-        }
+        let error = Error::from(parser);
+        let response = HttpError(error).into_response();
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({
+                "error": {
+                    "code": "internal",
+                    "message": "Server could not complete the operation"
+                }
+            })
+        );
     }
 }

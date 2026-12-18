@@ -82,7 +82,7 @@ impl Sink {
         let id = &thread.thread_id;
         if !matches!(thread.location, Location::NewWorktree { .. })
             || thread.base_commit.is_some()
-            || self.folder != db.profile.join("worktrees").join(id)
+            || self.folder != db.profile().join("worktrees").join(id)
             || db.local::<PathBuf>("checkout", id)?.as_ref() != Some(&self.folder)
         {
             return Err(absent());

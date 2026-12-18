@@ -70,7 +70,7 @@ impl Target {
         let target = if let Some(base) = base {
             Self {
                 start,
-                folder: db.profile.join("worktrees").join(id),
+                folder: db.profile().join("worktrees").join(id),
                 worktree: Some(Worktree {
                     root,
                     base: base.clone(),

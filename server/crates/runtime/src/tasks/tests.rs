@@ -1,5 +1,6 @@
 use super::{StoredTask, enabled, storage};
 use crate::{Providers, db::Db, open};
+use lil_code_store::testing::Faults;
 use serde_json::{Value, json};
 
 // Seed the previous private format explicitly so a type or key rename cannot
@@ -77,13 +78,13 @@ async fn replayed_ticks_rollback_and_coalesce_with_a_finite_attempt_cap() {
 
     // Force a write failure after a launch was prepared. Even its thread,
     // due marker and run count must roll back. No effect may be published.
-    app.lock().unwrap().fail_task_run_writes(true);
+    app.lock().unwrap().fail_task_run_writes(true).unwrap();
     let late = DUE + 47 * STEP + 500;
     assert!(app.tick(&active, late).is_err());
     assert_eq!(history(), json!([]));
     assert!(app.running.lock().unwrap().is_empty());
     assert_eq!(call("thread.list", json!({}))["threads"], json!([]));
-    app.lock().unwrap().fail_task_run_writes(false);
+    app.lock().unwrap().fail_task_run_writes(false).unwrap();
     app.tick(&active, late).unwrap();
     app.tick(&active, late).unwrap();
     app.tick(&active, DUE).unwrap();

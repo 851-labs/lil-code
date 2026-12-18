@@ -1,14 +1,14 @@
 //! Private rows stay on this machine. There is no writer, signature or
 //! replication cursor for these values.
 
-use super::Db;
-use crate::error::Result;
+use crate::{Db, Result, SqlResult};
 use rusqlite::{OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
 impl Db {
-    pub(crate) fn local<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
+    /// Decode one device-private value, if any.
+    pub fn local<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
         let value: Option<String> = self
             .conn
             .query_row(
@@ -16,69 +16,86 @@ impl Db {
                 [kind, id],
                 |r| r.get(0),
             )
-            .optional()?;
+            .optional()
+            .safe()?;
         Ok(value
             .map(|s| serde_json::from_str(&Zeroizing::new(s)))
             .transpose()?)
     }
 
-    pub(crate) fn remember(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
+    /// Insert or replace a device-private value.
+    pub fn remember(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
-        self.conn.execute(
-            "INSERT OR REPLACE INTO private VALUES(?,?,?)",
-            params![kind, id, body.as_str()],
-        )?;
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO private VALUES(?,?,?)",
+                params![kind, id, body.as_str()],
+            )
+            .safe()?;
         Ok(())
     }
 
     /// The private table's primary key must reject reused slots, events and
     /// run numbers. Use remember only when overwriting is intentional.
-    pub(crate) fn insert_once(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
+    pub fn insert_once(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
-        self.conn.execute(
-            "INSERT INTO private VALUES(?,?,?)",
-            params![kind, id, body.as_str()],
-        )?;
-        Ok(())
-    }
-
-    pub(crate) fn reset_sync_cursors(&self) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM private WHERE kind IN ('cursor','syncTime')",
-            [],
-        )?;
-        Ok(())
-    }
-
-    pub(crate) fn clear_invites(&self) -> Result<()> {
         self.conn
-            .execute("DELETE FROM private WHERE kind='invite'", [])?;
+            .execute(
+                "INSERT INTO private VALUES(?,?,?)",
+                params![kind, id, body.as_str()],
+            )
+            .safe()?;
         Ok(())
     }
 
-    pub(crate) fn forget(&self, kind: &str, id: &str) -> Result<()> {
+    /// Discard all peer cursors and timestamps after a membership change.
+    pub fn reset_sync_cursors(&self) -> Result<()> {
         self.conn
-            .execute("DELETE FROM private WHERE kind=? AND id=?", [kind, id])?;
+            .execute(
+                "DELETE FROM private WHERE kind IN ('cursor','syncTime')",
+                [],
+            )
+            .safe()?;
+        Ok(())
+    }
+
+    /// Invalidate every outstanding local invitation.
+    pub fn clear_invites(&self) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM private WHERE kind='invite'", [])
+            .safe()?;
+        Ok(())
+    }
+
+    /// Remove one device-private value, if present.
+    pub fn forget(&self, kind: &str, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM private WHERE kind=? AND id=?", [kind, id])
+            .safe()?;
         Ok(())
     }
 
     /// Approval and question decisions belong to one live turn. Cancel and
     /// completion discard both the pending request and any unconsumed answer.
-    pub(crate) fn clear_prompts(&self, turn_id: &str) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM private
-             WHERE kind IN ('approval','decision','question','answer') AND id=?",
-            [turn_id],
-        )?;
+    pub fn clear_prompts(&self, turn_id: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "DELETE FROM private
+                 WHERE kind IN ('approval','decision','question','answer') AND id=?",
+                [turn_id],
+            )
+            .safe()?;
         Ok(())
     }
 
     /// No local worker survives an interrupted process.
-    pub(crate) fn clear_all_prompts(&self) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM private WHERE kind IN ('approval','decision','question','answer')",
-            [],
-        )?;
+    pub fn clear_all_prompts(&self) -> Result<()> {
+        self.conn
+            .execute(
+                "DELETE FROM private WHERE kind IN ('approval','decision','question','answer')",
+                [],
+            )
+            .safe()?;
         Ok(())
     }
 }

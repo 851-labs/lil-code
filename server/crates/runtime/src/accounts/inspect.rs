@@ -82,7 +82,7 @@ impl LoginCheck {
         }
         Ok(match agent {
             "codex" if bound => Self::Codex {
-                profile: db.profile.clone(),
+                profile: db.profile().to_owned(),
             },
             "claude" if bound => Self::Claude,
             _ => Self::Skip(Status::ReauthenticationRequired),

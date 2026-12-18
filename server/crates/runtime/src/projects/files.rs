@@ -74,6 +74,7 @@ pub(crate) fn uncertain() -> Error {
 mod tests {
     use super::*;
     use crate::{Providers, open};
+    use lil_code_store::testing::Faults;
     use serde_json::json;
     use std::fs;
     use tempfile::tempdir;
@@ -106,19 +107,19 @@ mod tests {
         let original = call("file.read", input.clone()).unwrap();
         let first = save("before", &original["version"], "first save");
         let mut events = app.bus.subscribe();
-        app.lock().unwrap().fail_receipt_writes(true);
+        app.lock().unwrap().fail_receipt_writes(true).unwrap();
         assert_eq!(
             call("file.write", first.clone()).unwrap_err().code,
             "internal"
         );
         assert_eq!(call("file.read", input).unwrap(), original);
         assert!(events.try_recv().is_err());
-        app.lock().unwrap().fail_receipt_writes(false);
+        app.lock().unwrap().fail_receipt_writes(false).unwrap();
         let saved = call("file.write", first.clone()).unwrap();
         assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if id == project));
 
         let second = save("after", &saved["version"], "second save");
-        app.lock().unwrap().fail_receipt_completion();
+        app.lock().unwrap().fail_receipt_completion().unwrap();
         assert_eq!(
             call("file.write", second.clone()).unwrap_err().code,
             "file_uncertain"

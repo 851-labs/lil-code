@@ -1,0 +1,122 @@
+//! Exercise the public profile and transaction contract on disposable data.
+
+use lil_code_protocol::error::Kind;
+use lil_code_store::{Db, Lookup, ReceiptKey};
+use serde_json::{Value, json};
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+
+const PASSWORD: &str = "temporary profile fixture";
+
+#[test]
+fn a_profile_stays_private_encrypted_and_exclusive_across_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("profile");
+    let db = Db::open(&path, PASSWORD).unwrap();
+    let identity = db.id();
+    assert_eq!(db.profile(), path.canonicalize().unwrap());
+    assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
+    assert!(Db::open(&path, PASSWORD).is_err());
+
+    let marker = "storage-fixture-private-value";
+    db.remember("binding", "sample", &marker).unwrap();
+    for entry in fs::read_dir(&path).unwrap() {
+        let bytes = fs::read(entry.unwrap().path()).unwrap();
+        assert!(!bytes.windows(marker.len()).any(|s| s == marker.as_bytes()));
+    }
+    drop(db);
+
+    let wrong = Db::open(&path, "different fixture password").err().unwrap();
+    assert_eq!(wrong.to_string(), "Could not unlock profile");
+    assert!(!format!("{wrong:#}").contains("different fixture password"));
+    let db = Db::open(&path, PASSWORD).unwrap();
+    assert_eq!(db.id(), identity);
+    assert_eq!(
+        db.local::<String>("binding", "sample").unwrap().as_deref(),
+        Some(marker)
+    );
+}
+
+#[test]
+fn weak_passphrases_public_directories_and_symlinks_are_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("profile");
+    for password in ["short", "fixture with a\0byte"] {
+        assert!(Db::open(&path, password).is_err());
+    }
+    assert!(!path.exists());
+    fs::create_dir(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(Db::open(&path, PASSWORD).is_err());
+    assert!(!path.join("server.lock").exists());
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let alias = root.path().join("alias");
+    symlink(&path, &alias).unwrap();
+    assert!(Db::open(&alias, PASSWORD).is_err());
+    let other = root.path().join("other");
+    // A valid, unlocked database with the same password would open if
+    // SQLite or the lock implementation followed either symlink.
+    let original = Db::open(&other, PASSWORD).unwrap().id();
+    for file in ["server.lock", "state.sqlite"] {
+        let link = path.join(file);
+        symlink(other.join(file), &link).unwrap();
+        assert!(Db::open(&path, PASSWORD).is_err());
+        fs::remove_file(link).unwrap();
+    }
+    assert_eq!(Db::open(&other, PASSWORD).unwrap().id(), original);
+}
+
+#[test]
+fn changes_private_rows_and_client_receipts_commit_or_roll_back_together() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("profile");
+    let db = Db::open(&path, PASSWORD).unwrap();
+    let key = ReceiptKey {
+        client: "client-a",
+        request: "create".into(),
+        fingerprint: blake3::hash(b"fixture input"),
+    };
+    let result = json!({"projectId":"p"});
+    let save = || {
+        db.put("pin", "p", &true).unwrap();
+        db.insert_once("local", "p", &"fixture").unwrap();
+        key.insert(&db, &result).unwrap();
+    };
+    {
+        let _transaction = db.transaction().unwrap();
+        save();
+        assert!(db.transaction().is_err());
+        let error = db.insert_once("local", "p", &"private").unwrap_err();
+        assert_eq!(error.kind, Kind::Internal);
+        assert_eq!(error.code, "internal");
+        assert_eq!(error.to_string(), "Server could not complete the operation");
+    }
+    assert_eq!(db.revision().unwrap(), 0);
+    assert!(db.local::<String>("local", "p").unwrap().is_none());
+    assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Vacant));
+
+    let tx = db.transaction().unwrap();
+    save();
+    tx.commit().unwrap();
+    drop(db);
+
+    let db = Db::open(&path, PASSWORD).unwrap();
+    assert!(db.get::<bool>("pin", "p").unwrap());
+    assert_eq!(db.revision().unwrap(), 1);
+    assert_eq!(
+        db.local::<String>("local", "p").unwrap().as_deref(),
+        Some("fixture")
+    );
+    assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Replay(saved) if saved == result));
+    let conflict = ReceiptKey {
+        request: key.request.clone(),
+        fingerprint: blake3::hash(b"different input"),
+        ..key
+    };
+    assert!(matches!(
+        conflict.lookup::<Value>(&db).unwrap(),
+        Lookup::Conflict
+    ));
+    assert!(!db.has_receipt("client-b", &key.request).unwrap());
+}

@@ -18,7 +18,7 @@ use tokio::process::{Child, Command};
 
 pub(super) async fn run(job: Job, output: Transcript) -> Result<()> {
     let app = &output.sink.app;
-    let profile = app.lock().map_err(|_| Interrupted)?.profile.clone();
+    let profile = app.lock().map_err(|_| Interrupted)?.profile().to_owned();
     let (home, cwd) = directories(&profile, &job)?;
     let task = Task {
         prompt: job.prompt,

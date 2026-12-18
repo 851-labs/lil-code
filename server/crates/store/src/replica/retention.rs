@@ -3,7 +3,7 @@
 //! Proofs travel on records, keeping the roster independent of history size.
 
 use super::Batch;
-use crate::{db::Db, error::Result};
+use crate::{Db, Result, SqlResult};
 
 pub(super) fn message(writer: &str, sig: &str) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&(
@@ -18,36 +18,43 @@ pub(super) fn message(writer: &str, sig: &str) -> Result<Vec<u8>> {
 pub(super) fn keep_proofs(db: &Db, batch: &Batch) -> Result<()> {
     let mut insert = db
         .conn
-        .prepare("INSERT OR IGNORE INTO attestations(sig,proof) VALUES(?,?)")?;
+        .prepare("INSERT OR IGNORE INTO attestations(sig,proof) VALUES(?,?)")
+        .safe()?;
     for record in &batch.records {
         if let Some(proof) = &record.proof {
-            insert.execute([&record.sig, proof])?;
+            insert.execute([&record.sig, proof]).safe()?;
         }
     }
     Ok(())
 }
 
 /// The founder calls this in the transaction that removes the writer.
-pub(crate) fn freeze(db: &Db, writer: &str) -> Result<()> {
-    let mut stmt = db.conn.prepare("SELECT sig FROM records WHERE writer=?")?;
+pub fn freeze(db: &Db, writer: &str) -> Result<()> {
+    let mut stmt = db
+        .conn
+        .prepare("SELECT sig FROM records WHERE writer=?")
+        .safe()?;
     let mut insert = db
         .conn
-        .prepare("INSERT OR IGNORE INTO attestations(sig,proof) VALUES(?,?)")?;
-    let signatures = stmt.query_map([writer], |r| r.get::<_, String>(0))?;
+        .prepare("INSERT OR IGNORE INTO attestations(sig,proof) VALUES(?,?)")
+        .safe()?;
+    let signatures = stmt.query_map([writer], |r| r.get::<_, String>(0)).safe()?;
     for sig in signatures {
-        let sig = sig?;
+        let sig = sig.safe()?;
         let proof = db.sign(&message(writer, &sig)?);
-        insert.execute([sig, proof])?;
+        insert.execute([sig, proof]).safe()?;
     }
     Ok(())
 }
 
 /// A partitioned replica may have accepted newer writes before learning of
 /// revocation. A fresh scan restores the founder's attested versions.
-pub(crate) fn prune(db: &Db, revoked: &str) -> Result<usize> {
-    Ok(db.conn.execute(
-        "DELETE FROM records WHERE writer=? AND NOT EXISTS
-        (SELECT 1 FROM attestations WHERE attestations.sig=records.sig)",
-        [revoked],
-    )?)
+pub fn prune(db: &Db, revoked: &str) -> Result<usize> {
+    db.conn
+        .execute(
+            "DELETE FROM records WHERE writer=? AND NOT EXISTS
+             (SELECT 1 FROM attestations WHERE attestations.sig=records.sig)",
+            [revoked],
+        )
+        .safe()
 }

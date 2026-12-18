@@ -140,7 +140,7 @@ fn account_view(db: &Db, p: Profile) -> Result<Account> {
 }
 
 fn profiles(db: &Db) -> Result<Vec<Profile>> {
-    let mut all = db.account_profiles()?;
+    let mut all = db.account_profiles::<Profile>()?;
     all.sort_by(|a, b| (&a.name, &a.account_id).cmp(&(&b.name, &b.account_id)));
     Ok(all)
 }

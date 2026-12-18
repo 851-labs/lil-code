@@ -137,7 +137,7 @@ pub async fn open(
     offline: bool,
 ) -> anyhow::Result<(Runtime, String, Control)> {
     let db = Db::open(profile, passphrase)?;
-    crate::worker::native_codex::recover_logins(&db.profile)?;
+    crate::worker::native_codex::recover_logins(db.profile())?;
     threads::recover(&db).map_err(|_| anyhow::anyhow!("Profile recovery failed"))?;
     let address = devices::address(&db, peer_bind)
         .map_err(|_| anyhow::anyhow!("Cannot load device address"))?;

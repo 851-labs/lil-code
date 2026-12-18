@@ -13,6 +13,7 @@ The workspace builds one executable, `lil-code`. The CLI, Mac app and third-part
 | [runtime](crates/runtime/) | Authenticated commands, permissions, turn ownership, scheduling and change notifications |
 | [sandbox](crates/sandbox/) | Process and filesystem isolation on macOS and Linux |
 | [server](crates/server/) | Profile startup, HTTP requests, error responses and server-sent events |
+| [store](crates/store/) | Encrypted local profiles, records, transaction receipts and durable history |
 | [sync](crates/sync/) | Pairing invitations, signed membership and replication rules |
 | [terminal](crates/terminal/) | Host shells, input, resizing, reconnects and bounded output history |
 | [transport](crates/transport/) | Authenticated connections between paired devices |

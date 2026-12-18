@@ -1,5 +1,6 @@
 use super::registry::{Handler, METHODS, method_by_name};
 use lil_code_protocol::{Failure, Patch, Projects, Receipt, Refresh, Snapshot};
+use lil_code_store::testing::Faults;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -92,14 +93,14 @@ async fn a_failed_receipt_neither_publishes_nor_consumes_the_request_id() {
     };
 
     // Simulate failure after creating the project and before COMMIT.
-    app.lock().unwrap().fail_receipt_writes(true);
+    app.lock().unwrap().fail_receipt_writes(true).unwrap();
     assert_eq!(register().unwrap_err().code, "internal");
     assert!(matches!(events.try_recv(), Err(TryRecvError::Empty)));
     {
         let db = app.lock().unwrap();
         assert!(db.list::<Value>("project").unwrap().is_empty());
         assert!(!db.has_receipt("owner", "same").unwrap());
-        db.fail_receipt_writes(false);
+        db.fail_receipt_writes(false).unwrap();
     }
     let result = register().unwrap();
     assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if result["projectId"] == id));

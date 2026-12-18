@@ -183,3 +183,15 @@ impl From<serde_json::Error> for Error {
         Self::Internal
     }
 }
+
+impl From<Error> for lil_code_protocol::error::Error {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Invalid(message) => Self::invalid(message),
+            Error::Missing => Self::missing(),
+            Error::Forbidden => Self::forbidden(),
+            Error::Internal => Self::internal(),
+            conflict => Self::conflict(conflict.code(), conflict.message()),
+        }
+    }
+}

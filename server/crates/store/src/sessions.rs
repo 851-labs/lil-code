@@ -1,19 +1,20 @@
 //! The session belongs to the execution owner. An initial sign-in rejection
 //! is different from losing an established provider conversation.
-use super::Db;
-use crate::error::{Error, Result};
+
+use crate::{Db, Error, Result};
 
 const SESSION: &str = "session";
 const LOGIN_REJECTED_AT: &str = "loginRejectedAt";
 
 impl Db {
-    pub(crate) fn save_session(&self, thread: &str, session: &str) -> Result<()> {
+    /// Persist the provider session identifier only on its execution owner.
+    pub fn save_session(&self, thread: &str, session: &str) -> Result<()> {
         self.remember(SESSION, thread, &session)
     }
 
     /// All adapters record a session before sending the prompt. Remember a
     /// rejection before that point in the same transaction as the failure.
-    pub(crate) fn login_rejected(&self, thread: &str, number: u64) -> Result<()> {
+    pub fn login_rejected(&self, thread: &str, number: u64) -> Result<()> {
         if self.local::<String>(SESSION, thread)?.is_none() {
             self.remember(LOGIN_REJECTED_AT, thread, &number)?;
         }
@@ -22,7 +23,7 @@ impl Db {
 
     /// Consume the exception only when admitting the next explicit prompt.
     /// A failed admission rolls it back along with the receipt and queue.
-    pub(crate) fn resume_session(&self, thread: &str, number: u64) -> Result<Option<String>> {
+    pub fn resume_session(&self, thread: &str, number: u64) -> Result<Option<String>> {
         if let Some(session) = self.local(SESSION, thread)? {
             return Ok(Some(session));
         }

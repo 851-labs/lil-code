@@ -175,7 +175,7 @@ async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
         Sink {
             app: app.clone(),
             thread: db.get("thread", id).unwrap(),
-            folder: db.profile.join("worktrees").join(id),
+            folder: db.profile().join("worktrees").join(id),
         }
     };
     // Model a successful blocking worktree creation returning just after

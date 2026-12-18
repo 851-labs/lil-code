@@ -5,6 +5,7 @@ use super::{
 };
 use crate::{Providers, open};
 use crate::{db::Db, now};
+use lil_code_store::testing::Faults;
 use lil_code_sync::{Group, Redemption, Signed};
 use std::{net::SocketAddr, time::Duration};
 
@@ -27,7 +28,7 @@ fn expired_invites_and_modified_rosters_are_rejected() {
     let group = load(&db).unwrap();
     let (code, _) = group.invite(&[2; 32], now()).unwrap();
     let secret = code.rsplit(':').next().unwrap();
-    let peer = iroh::SecretKey::generate().public().to_string();
+    let peer = iroh_base::SecretKey::generate().public().to_string();
     db.remember(
         "invite",
         "active",
@@ -135,7 +136,7 @@ async fn failed_pull_rolls_back_membership_and_cursor_before_any_notification() 
     let password = "isolated transaction test";
     let db = Db::open(&path, password).unwrap();
     init(&db, ([127, 0, 0, 1], 12345).into()).unwrap();
-    let peer = iroh::SecretKey::generate().public().to_string();
+    let peer = iroh_base::SecretKey::generate().public().to_string();
     db.remember("cursor", &peer, &7_i64).unwrap();
     let membership = admitted(&db, &peer, ([127, 0, 0, 1], 12346).into()).into_signed();
     drop(db);
@@ -214,7 +215,7 @@ async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
         let request = params.clone();
         tokio::task::spawn_blocking(move || b.execute(b.owner, "device.join", request))
     };
-    b.lock().unwrap().fail_receipt_writes(true);
+    b.lock().unwrap().fail_receipt_writes(true).unwrap();
     assert_eq!(join().await.unwrap().unwrap_err().code, "internal");
 
     // The founder has already consumed the invitation. The joining side
@@ -226,7 +227,7 @@ async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
         assert!(!db.has_receipt("owner", "join").unwrap());
         assert!(db.local::<[u8; 32]>("joining", "join").unwrap().is_some());
         assert!(events.is_empty());
-        db.fail_receipt_writes(false);
+        db.fail_receipt_writes(false).unwrap();
     }
     let conflict = b.execute(
         b.owner,
