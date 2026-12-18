@@ -38,3 +38,41 @@ the Pierre distribution. The comparator verifies every source hash and
 adds 25% and 80% Unicode scalar prefixes and an unfinished Markdown fence
 for each file. These supplement all 266 original snapshots. Prefix calls
 are independent full parses. No personal chat data is used.
+
+## Reproduce
+
+From the experiment directory on Apple silicon with Swift 6, Python 3.9+,
+Cargo, access to the pinned public Git history, npm and Unicode archives
+and the original Mac package revisions, run the following.
+
+```sh
+scratch=$(mktemp -d)
+V2/Bench/reproduce "$scratch" 120
+```
+
+The comparison requires Rust to build the reference. The [direct Swift
+target](../README.md) builds separately without Rust. When coordinating
+with a frame benchmark, set `TRANSCRIPT_WINDOW_MARKER` to its marker path.
+The script defers while fresh, pauses SwiftPM builds and discards and
+repeats any overlapping timing run.
+
+The summary contains nearest-rank percentiles of pooled individual calls
+and of the per-round sums across a group. The latter gives more weight to
+expensive inputs. Wins compare each input's median for V2 with the other
+engine's median. To regenerate just the table from published data, use
+
+```sh
+python3 -B V2/Bench/summarize.py V2/results/paired.csv.gz "$scratch"
+```
+
+The separate resource probe links one engine at a time with the Release
+objects. It rotates through all orders in 24 groups of four fresh processes.
+Setup includes construction and the first named Swift reply after decoding
+fixtures. It excludes process launch and may benefit from OS file caches.
+After warming all five long code samples, it holds their named arrays at
+once, then releases them. Heap counts measure live blocks and bytes from
+malloc zones at snapshots. Peak resident size covers the process so far.
+These are neither cumulative allocations nor physical memory attributable
+solely to one engine. The byte estimate subtracts a no-engine host from
+the stripped probe and adds the Rust dylib or Wasm and catalog assets.
+System frameworks are excluded.
