@@ -546,6 +546,14 @@ extension GalleryTests {
                 #expect(glass.bounds.size == CGSize(width: width, height: 36))
                 #expect(control.cell?.isBordered == false)
                 #expect((glass.contentView?.find(NSBox.self)?.boxType == .separator) == settings)
+                if !settings {
+                    let segments = try #require(
+                        control.cell?.accessibilityChildren() as? [NSAccessibilityProtocol])
+                    try #require(segments.count == 2)
+                    for segment in segments {
+                        #expect(abs(segment.accessibilityFrame().width - width / 2) <= 1)
+                    }
+                }
             }
             for x: CGFloat in [1, width / 4, 3 * width / 4, width - 1] {
                 let point = control.convert(CGPoint(x: x, y: 18), to: root.superview)

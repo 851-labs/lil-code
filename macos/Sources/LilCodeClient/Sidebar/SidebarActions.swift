@@ -23,6 +23,9 @@ final class SidebarActions: NSSegmentedControl {
         let size = NSImage.SymbolConfiguration(pointSize: NSFont.systemFontSize, weight: .medium, scale: .large)
         for (index, item) in items.enumerated() {
             let image = NSImage(systemSymbolName: item.0, accessibilityDescription: item.1)
+            // Image-only segments otherwise keep AppKit's 40-point toolbar minimum
+            // even when the group is narrower, shifting the second hit target.
+            setWidth(Self.width / CGFloat(segmentCount), forSegment: index)
             setImage(image?.withSymbolConfiguration(size), forSegment: index)
             setToolTip(item.1, forSegment: index)
         }

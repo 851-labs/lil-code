@@ -8,7 +8,8 @@ import Testing
 struct PanelTests {
     private func verifyButtons(_ root: Content) throws {
         // The toolbar belongs to the window and is outside the content subtree.
-        root.window?.layoutIfNeeded()
+        let window = try #require(root.window)
+        window.layoutIfNeeded()
         let frame = try #require(root.superview)
         let toggle = root.sidebar.toggle
         let actions = root.actions
@@ -25,6 +26,13 @@ struct PanelTests {
             #expect(position.minX == 96)
             let edge = max(position.maxX + 8 + SidebarActions.width, root.sidebar.frame.maxX - 8)
             #expect(group == CGRect(x: edge - SidebarActions.width, y: 8, width: SidebarActions.width, height: 36))
+            let segments = try #require(actions.cell?.accessibilityChildren() as? [NSAccessibilityProtocol])
+            try #require(segments.count == 2)
+            for (index, segment) in segments.enumerated() {
+                let rect = actions.convert(window.convertFromScreen(segment.accessibilityFrame()), from: nil)
+                #expect(abs(rect.minX - CGFloat(index) * group.width / 2) <= 1)
+                #expect(abs(rect.width - group.width / 2) <= 1)
+            }
         }
         for x in [0.5, actions.bounds.width / 4, 3 * actions.bounds.width / 4, actions.bounds.maxX - 0.5] {
             let point = actions.convert(CGPoint(x: x, y: actions.bounds.midY), to: frame.superview)
