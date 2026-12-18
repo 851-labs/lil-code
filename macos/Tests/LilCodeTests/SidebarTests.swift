@@ -133,6 +133,7 @@ struct SidebarTests {
             cell.layoutSubtreeIfNeeded()
             let point = CGPoint(x: cell.bounds.maxX - inset, y: cell.bounds.midY + 3)
             let hit = try #require(frame.hitTest(cell.convert(point, to: frame.superview)) as? NSButton)
+            #expect(hit.toolTip == nil)
             return hit
         }
         let thread = model.threads[3]
@@ -141,13 +142,13 @@ struct SidebarTests {
         let projects = SidebarRow.Item.group(.main)
         for width in [220, 390] as [CGFloat] {
             root.divider.resize(width)
-            #expect(try button(projects, inset: 28).toolTip == "Collapse Projects")
-            #expect(try button(projects, inset: 52).toolTip == "New Section…")
-            #expect(try button(project, inset: 28).toolTip == "New thread in " + thread.project)
-            #expect(try button(key, inset: 28).toolTip == "Archive " + thread.title)
-            #expect(try button(key, inset: 52).toolTip == "Pin " + thread.title)
+            #expect(try button(projects, inset: 28).accessibilityLabel() == "Collapse Projects")
+            #expect(try button(projects, inset: 52).accessibilityLabel() == "New Section…")
+            #expect(try button(project, inset: 28).accessibilityLabel() == "New thread in " + thread.project)
+            #expect(try button(key, inset: 28).accessibilityLabel() == "Archive " + thread.title)
+            #expect(try button(key, inset: 52).accessibilityLabel() == "Pin " + thread.title)
             let toggle = try button(project, inset: width - 29)
-            #expect(toggle.toolTip == "Collapse " + thread.project)
+            #expect(toggle.accessibilityLabel() == "Collapse " + thread.project)
             let event = try #require(
                 NSEvent.mouseEvent(
                     with: .rightMouseDown, location: toggle.convert(.init(x: 18, y: 12), to: nil),
@@ -161,10 +162,10 @@ struct SidebarTests {
         try button(projects, inset: 28).performClick(nil)
         #expect(side.rows.contains { $0.item == project })
         try button(key, inset: 52).performClick(nil)
-        #expect(try button(key, inset: 52).toolTip == "Unpin " + thread.title)
+        #expect(try button(key, inset: 52).accessibilityLabel() == "Unpin " + thread.title)
         try button(key, inset: 28).performClick(nil)
         try button(.group(.archived), inset: 28).performClick(nil)
-        #expect(try button(key, inset: 28).toolTip == "Restore " + thread.title)
+        #expect(try button(key, inset: 28).accessibilityLabel() == "Restore " + thread.title)
         try button(key, inset: 28).performClick(nil)
         #expect(model.threads.first { $0.id == thread.id }?.archived == false)
     }

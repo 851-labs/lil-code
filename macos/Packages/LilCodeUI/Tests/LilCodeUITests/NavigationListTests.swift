@@ -124,6 +124,34 @@ struct NavigationListTests {
         #expect(list.documentView!.subviews.count < 24)
     }
 
+    @Test func rapidHoverAndSelectionOnlyAnimateTheFillInsideRoundedCorners() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        let items = [Item(0, "General", height: 32), Item(1, "Accounts", height: 32)]
+        list.apply(items, selected: 0)
+        let row = try #require(list.row(for: 1))
+        let layer = try #require(row.highlight.layer)
+        row.layoutSubtreeIfNeeded()
+        for tick in 0..<24 {
+            list.update(items, selected: tick % 3 == 1 ? 1 : 0, reveal: nil, at: Double(tick) / 120)
+            row.setHovered(tick.isMultiple(of: 2))
+            #expect(row.highlight.layer === layer)
+            #expect(layer.masksToBounds && layer.cornerRadius == 8 && layer.cornerCurve == .continuous)
+            for key in layer.animationKeys() ?? [] {
+                let animation = try #require(layer.animation(forKey: key) as? CABasicAnimation)
+                #expect(animation.keyPath == "backgroundColor")
+            }
+            if tick.isMultiple(of: 2) || tick % 3 == 1 {
+                let color = try #require(layer.backgroundColor)
+                #expect(color.alpha > 0 && color.alpha < 1)
+            }
+        }
+        list.apply(items, selected: 1, animated: false)
+        #expect(layer.animationKeys()?.isEmpty != false)
+        #expect(row.accessibilityLabel() == "Accounts")
+        #expect(row.subviews.allSatisfy { $0.toolTip == nil })
+    }
+
     @Test func disclosureSelectionAndCustomActionsAreIndependent() throws {
         let (window, list) = scene()
         defer { window.close() }

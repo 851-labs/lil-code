@@ -4,7 +4,6 @@ import LilCodeUI
 extension SidebarRow {
     func navigationItem(parent: SidebarGroup?) -> NavigationItem<Item> {
         var entry = NavigationItem(item, title, symbol: symbol, height: height)
-        entry.toolTip = help
         entry.accessibilityLabel = help
         entry.secondary = archived
         entry.indentation = indented ? 8 : 0
@@ -14,7 +13,6 @@ extension SidebarRow {
             entry.subtitle = detail.isEmpty ? subtitle : subtitle + " · " + detail
         }
         entry.trailingSymbol = host?.symbol ?? ""
-        entry.trailingHelp = host?.rawValue
         entry.symbolSize = status == .unread ? 7 : 13
         entry.symbolColor =
             switch status {

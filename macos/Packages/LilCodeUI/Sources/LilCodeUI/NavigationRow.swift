@@ -25,7 +25,7 @@ private final class RowButton: NSButton {
 public final class NavigationRow<ID: Hashable>: Surface {
     typealias Metrics = NavigationLayout<ID>.Metrics
 
-    private let highlight = Surface()
+    let highlight = NSView()
     public let icon = NSImageView()
     private let name = label("")
     private let subtitle = label("", NSFont.smallSystemFontSize, .secondaryLabelColor)
@@ -52,6 +52,8 @@ public final class NavigationRow<ID: Hashable>: Surface {
         metrics = Metrics(item)
         super.init()
         clipsToBounds = true
+        highlight.wantsLayer = true
+        highlight.layer?.masksToBounds = true
         highlight.layer?.cornerCurve = .continuous
         highlight.layer?.cornerRadius = 8
         detail.alignment = .right
@@ -104,13 +106,11 @@ public final class NavigationRow<ID: Hashable>: Surface {
         icon.contentTintColor = value.symbolColor
         if previous.trailingSymbol != value.trailingSymbol { fadeChange(trailing) }
         trailing.image = symbol(value.trailingSymbol, size: 12)
-        trailing.toolTip = value.trailingHelp
         toolTip = value.toolTip
-        primary.isHidden = heading && value.expanded == nil
         primary.toolTip = value.toolTip
+        primary.isHidden = heading && value.expanded == nil
         disclosure.isHidden = !branch
         let disclosureHelp = (value.expanded == true ? "Collapse " : "Expand ") + value.title
-        disclosure.toolTip = branch ? disclosureHelp : nil
         let description = value.accessibilityLabel ?? value.title
         setAccessibilityRole(primary.isHidden ? .staticText : .row)
         setAccessibilityLabel(description)
@@ -134,13 +134,11 @@ public final class NavigationRow<ID: Hashable>: Surface {
         }
         for (index, button) in buttons.enumerated() {
             guard value.actions.indices.contains(index) else {
-                button.toolTip = nil
                 button.image = nil
                 continue
             }
             let entry = value.actions[index]
             button.image = symbol(entry.symbol, size: 12)
-            button.toolTip = entry.label
             button.setAccessibilityLabel(entry.label)
             actions.append(
                 NSAccessibilityCustomAction(name: entry.label) { [weak self] in
@@ -224,11 +222,34 @@ public final class NavigationRow<ID: Hashable>: Surface {
         updateHighlight()
     }
 
-    private func updateHighlight() {
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateHighlight(allowAnimation: false)
+    }
+
+    // A contents transition takes a rectangular snapshot of the departing
+    // fill. Keep a single rounded layer and animate only its color instead.
+    private func updateHighlight(allowAnimation: Bool = true) {
+        guard let layer = highlight.layer else { return }
         let fill: NSColor = selected ? .systemFill : hovered && !heading ? .tertiarySystemFill : .clear
-        if highlight.fill != fill {
-            fadeChange(highlight)
-            highlight.fill = fill
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let color = fill.cgColor
+            let current = layer.presentation()?.backgroundColor ?? layer.backgroundColor ?? NSColor.clear.cgColor
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.backgroundColor = color
+            layer.removeAnimation(forKey: "backgroundColor")
+            if allowAnimation && animate && current != color
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            {
+                let fade = CABasicAnimation(keyPath: "backgroundColor")
+                fade.fromValue = current
+                fade.toValue = color
+                fade.duration = 0.12
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                layer.add(fade, forKey: "backgroundColor")
+            }
+            CATransaction.commit()
         }
     }
 

@@ -102,7 +102,7 @@ struct InteractionTests {
             list.items.first { $0.title == name }?.id
         }
         let disclosure = try #require(
-            allViews(list).compactMap { $0 as? NSButton }.first { $0.toolTip == "Collapse lil-code" })
+            allViews(list).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Collapse lil-code" })
         #expect(disclosure.isTransparent)
         #expect(row("Simplify the composer") != nil)
         disclosure.performClick(nil)
@@ -120,7 +120,9 @@ struct InteractionTests {
         let project = try #require(row("atlas"))
         let cell = try #require(list.row(for: project))
         let plus = try #require(
-            allViews(cell).compactMap { $0 as? NSButton }.first { $0.toolTip == "New thread in atlas" })
+            allViews(cell).compactMap { $0 as? NSButton }.first {
+                $0.accessibilityLabel() == "New thread in atlas"
+            })
         #expect(plus.isHidden)
         cell.setHovered(true)
         cell.layoutSubtreeIfNeeded()
@@ -160,7 +162,7 @@ struct InteractionTests {
             for item in list.items {
                 let cell = try #require(list.row(for: item.id))
                 #expect(cell.accessibilityLabel()?.isEmpty == false)
-                #expect(cell.toolTip?.isEmpty == false)
+                #expect(cell.toolTip == nil && allViews(cell).allSatisfy { $0.toolTip == nil })
                 #expect(list.documentVisibleRect.contains(cell.frame))
             }
             list.layoutSubtreeIfNeeded()
@@ -171,12 +173,17 @@ struct InteractionTests {
             #expect(buttons.count >= model.projects.count + 2)
             for button in buttons {
                 #expect(button.accessibilityLabel()?.isEmpty == false)
-                #expect(button.toolTip?.isEmpty == false)
+                if button.isDescendant(of: root.sidebar) {
+                    #expect(button.toolTip == nil)
+                } else {
+                    #expect(button.toolTip?.isEmpty == false)
+                }
                 let center = CGPoint(x: button.bounds.midX, y: button.bounds.midY)
                 let frame = try #require(root.superview)
                 let hit = frame.hitTest(button.convert(center, to: frame.superview))
                 #expect(
-                    hit === button || hit?.isDescendant(of: button) == true, "\(button.toolTip ?? button.title)")
+                    hit === button || hit?.isDescendant(of: button) == true,
+                    "\(button.accessibilityLabel() ?? button.title)")
             }
         }
         #expect(!window.isVisible)

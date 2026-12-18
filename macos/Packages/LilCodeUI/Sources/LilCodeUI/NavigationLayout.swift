@@ -22,7 +22,6 @@ public struct NavigationItem<ID: Hashable>: Equatable {
     public var subtitle = ""
     public var detail = ""
     public var trailingSymbol = ""
-    public var trailingHelp: String?
     public var toolTip: String?
     public var accessibilityLabel: String?
     public var expanded: Bool?
