@@ -9,8 +9,8 @@
     "pending":[{"threadId":"t1","turnId":"u1","approvalId":"a1","agent":"fake","cwd":"/tmp/demo","action":{"kind":"demo","description":"Record a simulated tool result"},"scope":"once","choices":["allowOnce","deny"],"expiresAt":1800000300000}],
     "before":null
   },
-  "approval.respond":{"requestId":"answer-1","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"allowOnce"},
-  "turn.start":{"requestId":"follow-1","threadId":"t1","prompt":"hello"},
+  "approval.respond":{"requestId":"answer-1","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"deny"},
+  "turn.start":{"requestId":"follow-1","threadId":"t1","prompt":"wait"},
   "turn.cancel":{"requestId":"stop-1","threadId":"t1","turnId":"u2"},
   "changes.diff":{"threadId":"t1","turnId":"u1","ownerId":"device-a","files":[],"preexisting":[],"available":true}
 }

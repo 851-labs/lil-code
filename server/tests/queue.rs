@@ -323,6 +323,7 @@ async fn revalidate_original_account_grant_and_checkout_before_dispatch() {
     let id = &account["accountId"];
     let t = s.start(&project, "fake", Some(id)).await;
     for grant in [
+        json!({"projectId":project,"scopes":["read"]}),
         json!({"projectId":project,"scopes":["run","read"]}),
         json!({"projectId":other,"scopes":["run","read"],"accountId":id}),
     ] {

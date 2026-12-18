@@ -57,6 +57,9 @@ fn rejected(code: String) -> Error {
         "stale_turn",
         "wrong_owner",
         "request_conflict",
+        "queue_paused",
+        "history_only",
+        "single_turn",
         "checkout_unavailable",
         "untrusted",
         "agent_unavailable",
@@ -225,6 +228,16 @@ mod tests {
     use serde_json::json;
     use std::{sync::Mutex, time::Duration};
     use tokio::time::timeout;
+
+    #[test]
+    fn preserve_known_turn_conflicts_without_reflecting_unknown_codes() {
+        for code in ["queue_paused", "history_only", "single_turn"] {
+            let Error(status, returned, _) = rejected(code.to_owned());
+            assert_eq!(status, StatusCode::CONFLICT);
+            assert_eq!(returned, code);
+        }
+        assert_eq!(rejected("unknown".into()).1, "owner_unavailable");
+    }
 
     #[test]
     fn strict_wire_rejects_admin_operations_and_impersonation() {

@@ -282,27 +282,36 @@ impl Call<'_> {
         Ok(meta)
     }
 
-    fn attachment(&self, id: &str) -> Result<Attachment> {
+    fn attachment(&self, id: &str, turn_project: Option<&str>) -> Result<Attachment> {
         if !valid_hash(id) {
             return Err(invalid());
         }
-        if !self.grant.allows("read")
-            && !self
-                .db
-                .local::<bool>("upload", &format!("{}:{id}", self.grant.client_id))?
-                .unwrap_or_default()
-        {
-            return Err(Error::forbidden());
+        // A full member can use replicated input on a paired turn. The
+        // device-local upload marker still limits ordinary run-only clients.
+        if !self.grant.allows("read") {
+            if turn_project.is_none() {
+                return Err(Error::forbidden());
+            }
+            if !self.grant.allows("pairedRun")
+                && !self
+                    .db
+                    .local::<bool>("upload", &format!("{}:{id}", self.grant.client_id))?
+                    .unwrap_or_default()
+            {
+                return Err(Error::forbidden());
+            }
         }
         let file: Attachment = self.db.get(KIND, id)?;
-        if !self.grant.permits(&file.attachment.project_id) {
+        if !self.grant.permits(&file.attachment.project_id)
+            || turn_project.is_some_and(|project| project != file.attachment.project_id)
+        {
             return Err(Error::forbidden());
         }
         Ok(file)
     }
 
     pub(crate) fn read_attachment(&self, p: ReadAttachment) -> Result<Attachment> {
-        let file = self.attachment(&p.attachment_id)?;
+        let file = self.attachment(&p.attachment_id, None)?;
         let bytes = decode(file.attachment.media_type, &file.data_base64)?;
         check_private(self.db, &file.attachment.name, &bytes)?;
         Ok(file)
@@ -320,11 +329,8 @@ impl Call<'_> {
         let mut refs = Vec::new();
         let mut image_urls = Vec::new();
         for id in ids {
-            let file = self.attachment(&id)?;
+            let file = self.attachment(&id, Some(&thread.project_id))?;
             let meta = file.attachment;
-            if meta.project_id != thread.project_id {
-                return Err(Error::forbidden());
-            }
             let bytes = decode(meta.media_type, &file.data_base64)?;
             check_private(self.db, &meta.name, &bytes)?;
             match meta.media_type {

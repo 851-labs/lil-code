@@ -673,6 +673,7 @@ async fn independent_clients_race_one_approval_and_follow_up() {
         fixture["thread.read"]["pending"][0]["choices"]
     );
     let mut yes = fixture["approval.respond"].clone();
+    yes["decision"] = json!("allowOnce");
     yes["threadId"] = receipt["threadId"].clone();
     yes["turnId"] = receipt["turnId"].clone();
     yes["approvalId"] = pending["approvalId"].clone();
@@ -731,8 +732,7 @@ async fn independent_clients_race_one_approval_and_follow_up() {
         .collect::<Vec<_>>();
     assert_eq!(tools, [if allowed { "approved" } else { "denied" }]);
 
-    let mut follow = fixture["turn.start"].clone();
-    follow["threadId"] = receipt["threadId"].clone();
+    let follow = json!({"requestId":"echo","threadId":receipt["threadId"],"prompt":"hello"});
     let next = server.ok("turn.start", follow.clone()).await;
     assert_eq!(next["threadId"], receipt["threadId"]);
     assert_ne!(next["turnId"], receipt["turnId"]);
@@ -810,7 +810,9 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
     let mut events = Events::open(&server, &server.token).await;
     let first = server.ok("thread.start", start).await;
     events.until(&server, &first, waiting_text).await;
-    let follow = json!({"requestId":"follow","threadId":first["threadId"],"prompt":"wait"});
+    let fixture: Value = serde_json::from_str(include_str!("../fixtures/thread.json")).unwrap();
+    let mut follow = fixture["turn.start"].clone();
+    follow["threadId"] = first["threadId"].clone();
     let busy = server
         .request(
             &server.token,
@@ -820,8 +822,9 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
         )
         .await;
     assert_eq!(busy["error"]["code"], "busy");
-    let mut cancel = first.clone();
-    cancel["requestId"] = json!("cancel");
+    let mut cancel = fixture["turn.cancel"].clone();
+    cancel["threadId"] = first["threadId"].clone();
+    cancel["turnId"] = first["turnId"].clone();
     server.ok("turn.cancel", cancel).await;
     let cancelled = events
         .until(&server, &first, |s| s["thread"]["status"] == "cancelled")

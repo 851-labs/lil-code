@@ -387,3 +387,167 @@ async fn remote_denial_does_not_grant_other_operations() {
     b.stop().await;
     a.stop().await;
 }
+
+#[tokio::test]
+async fn paired_turns_accept_synced_inputs_only_for_their_project() {
+    let temp = tempdir().unwrap();
+    let (host, controller, project) = pair(temp.path()).await;
+    controller
+        .until("project.list", json!({}), |v| {
+            v["projects"][0]["projectId"] == project
+        })
+        .await;
+    let file = controller
+        .ok(
+            "attachment.upload",
+            json!({
+                "requestId":"file","projectId":project,"name":"note.txt",
+                "mediaType":"text/plain","dataBase64":"SGVsbG8="
+            }),
+        )
+        .await;
+    let id = &file["attachmentId"];
+    host.until("attachment.read", json!({"attachmentId":id}), |v| {
+        v["attachment"] == file
+    })
+    .await;
+
+    let start = json!({
+        "ownerId":host.id,"requestId":"file-start","projectId":project,
+        "agent":"fake","prompt":"Read","attachmentIds":[id]
+    });
+    let first = controller.ok(START, start.clone()).await;
+    assert_eq!(first, controller.ok(START, start.clone()).await);
+    let read = json!({"threadId":first["threadId"]});
+    host.until("thread.read", read.clone(), |v| {
+        v["thread"]["status"] == "completed"
+    })
+    .await;
+
+    // The owner must have the referenced file before accepting the turn.
+    let mut missing = start.clone();
+    missing["requestId"] = json!("missing");
+    missing["attachmentIds"] = json!(["0".repeat(64)]);
+    rejected(
+        &controller,
+        START,
+        &missing,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    )
+    .await;
+
+    let path = temp.path().join("other");
+    fs::create_dir(&path).unwrap();
+    let other = host
+        .ok(
+            "project.register",
+            json!({"requestId":"other","path":path,"trusted":true}),
+        )
+        .await;
+    let mut cross = start;
+    cross["requestId"] = json!("wrong-project");
+    cross["projectId"] = other["projectId"].clone();
+    rejected(
+        &controller,
+        START,
+        &cross,
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    )
+    .await;
+    assert_eq!(
+        host.ok("thread.list", json!({})).await["threads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let follow = json!({
+        "ownerId":host.id,"requestId":"file-follow","threadId":first["threadId"],
+        "prompt":"Again","attachmentIds":[id]
+    });
+    let second = controller.ok(FOLLOW, follow.clone()).await;
+    assert_eq!(second, controller.ok(FOLLOW, follow).await);
+    let done = host
+        .until("thread.read", read, |v| {
+            v["thread"]["status"] == "completed"
+        })
+        .await;
+    assert_eq!(done["turns"].as_array().unwrap().len(), 2);
+    let items = done["items"].as_array().unwrap();
+    assert_eq!(items.len(), 4);
+    for [user, reply] in items.as_chunks::<2>().0 {
+        assert_eq!(user["attachments"], json!([file]));
+        assert!(
+            reply["text"]
+                .as_str()
+                .unwrap()
+                .ends_with("[Text attachment: note.txt]\nHello")
+        );
+    }
+    controller.stop().await;
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn paused_queue_is_an_owner_conflict_until_resolved_locally() {
+    let temp = tempdir().unwrap();
+    let (host, controller, project) = pair(temp.path()).await;
+    let first = controller
+        .ok(
+            START,
+            json!({
+                "ownerId":host.id,"projectId":project,"requestId":"start",
+                "agent":"fake","prompt":"wait"
+            }),
+        )
+        .await;
+    let id = &first["threadId"];
+    let queued = host
+        .ok(
+            "queue.add",
+            json!({
+                "threadId":id,"turnId":first["turnId"],"requestId":"queued","prompt":"Later"
+            }),
+        )
+        .await;
+    controller
+        .ok(
+            STOP,
+            json!({
+                "ownerId":host.id,"requestId":"stop","threadId":id,"turnId":first["turnId"]
+            }),
+        )
+        .await;
+    host.until("queue.list", json!({"threadId":id}), |v| {
+        v["pausedReason"] == "cancelled"
+    })
+    .await;
+    let follow = json!({"ownerId":host.id,"requestId":"follow","threadId":id,"prompt":"Next"});
+    rejected(
+        &controller,
+        FOLLOW,
+        &follow,
+        StatusCode::CONFLICT,
+        "queue_paused",
+    )
+    .await;
+    host.ok(
+        "queue.remove",
+        json!({"threadId":id,"requestId":"remove","queueId":queued["queueId"]}),
+    )
+    .await;
+    let next = controller.ok(FOLLOW, follow.clone()).await;
+    assert_eq!(controller.ok(FOLLOW, follow).await, next);
+    let done = host
+        .until("thread.read", json!({"threadId":id}), |v| {
+            v["thread"]["status"] == "completed"
+        })
+        .await;
+    assert_eq!(done["turns"].as_array().unwrap().len(), 2);
+    assert_eq!(done["turns"][1]["turnId"], next["turnId"]);
+    controller.stop().await;
+    host.stop().await;
+}

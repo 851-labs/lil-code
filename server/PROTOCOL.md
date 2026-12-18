@@ -141,7 +141,11 @@ Use the actual pending IDs. The other decision is `allowOnce`. Wait for the firs
 
 ## Queue and steer
 
-Call `queue.add` while the target turn is running or waiting. Its `queueId` reserves the next turn ID for that prompt. Use `queue.list` after reconnect or a change event. Unsent prompts stay on the owner's encrypted device. A queue holds up to 32 prompts or 1 MiB total.
+Call `queue.add` while the target turn is running or waiting. Its `queueId` reserves the next turn ID for that prompt. Use `queue.list` after reconnect or a change event. Unsent prompts stay on the owner's encrypted device. A queue holds up to 32 prompts with at most 1 MiB of prompt text in total.
+
+On the execution owner, `queue.list` requires `read`. Queue changes and steering require `run`. For a thread with a named account, even listing the queue requires a grant with `run` and the matching `projectId` and `accountId`. The owner token works for all queues and is required for local sign-ins.
+
+For the following example, start a fresh fake turn with prompt `wait`. Substitute its IDs and the returned `queueId`. Steering requires a running turn.
 
 ```sh
 lil-code api call queue.add '{"requestId":"add","threadId":"t1","turnId":"u1","prompt":"Run the tests next."}'
@@ -150,9 +154,11 @@ lil-code api call queue.update '{"requestId":"edit","threadId":"t1","queueId":"q
 lil-code api call turn.steer '{"requestId":"steer","threadId":"t1","turnId":"u1","prompt":"Focus on the parser."}'
 ```
 
+Only the submitting client or server owner may edit, remove or resume a queued prompt. Resuming always rechecks the original grant. If the submitter was revoked, the owner can remove that prompt and submit it again under a valid grant.
+
 Positions start at one. To replace or clear queued files send `attachmentIds` to `queue.update`. An empty array clears them. `queue.remove` takes `threadId`, `queueId` and a fresh `requestId`. Success starts the next prompt after checking its original grant, account and checkout again. Failure, cancellation, interruption and uncertain steering pause dispatch. Inspect `pausedReason` and call `queue.resume` with the latest terminal `turnId`, displayed head `queueId`, `threadId` and a new `requestId`. Remove or resume queued prompts before `turn.start`.
 
-Only fake and Codex turns support steering. The receipt confirms submission. Match its `steerId` to `queue.list.steering` and look for `applied` before assuming the model received the text. `interrupted` means delivery is uncertain. A server restart never resends it. Local login queues require the owner token.
+Only fake and Codex turns support steering. The receipt confirms submission. Match its `steerId` to `queue.list.steering` and look for `applied` before assuming the model received the text. `interrupted` means delivery is uncertain. A server restart never resends it.
 
 ## Retry, fork or rewind
 
@@ -268,8 +274,8 @@ An owner calls `client.issue` with `scopes` and optional `projectId`. Save the r
 | Grant | Operations |
 | --- | --- |
 | Any authenticated client | Discover version and methods |
-| `read` | Read accessible projects, threads, interactions, agents, reviews, attachments and SSE. Global account metadata and preferences require unrestricted read. |
-| `run` | Upload attachments. Start, update and stop accessible threads and answer questions. To permit a provider, issue the grant with both `projectId` and `accountId`. |
+| `read` | Read accessible projects, threads, interactions, agents, reviews, attachments and SSE. See [queue restrictions](#queue-and-steer). Global account metadata and preferences require unrestricted read. |
+| `run` | Upload attachments, queue prompts and steer running turns. Start, update and stop accessible threads and answer questions. To permit a provider, issue the grant with both `projectId` and `accountId`. |
 | `approve` | Respond to one pending action on the owner device. Include read to inspect actions. |
 | `fileRead` | List, search, read and poll files in one trusted project. |
 | `fileWrite` | Replace an existing file at a known version in one trusted project. Include `fileRead` to open it. |
@@ -359,6 +365,10 @@ lil-code api call remote.turn.cancel '{"ownerId":"device-b","requestId":"r-stop"
 Use the returned IDs for each command and wait for completion before the follow-up. Use ordinary `thread.read` and SSE on the controller for replicated history. A new receipt may arrive before the thread. Only the chosen machine runs the job. This requires two servers supporting remote operations and a current authenticated connection. No HTTP token, remote path or checkout trust decision travels with a command. Scoped client tokens cannot send remote commands.
 
 A full member can start work and spend a shared account's budget on a trusted peer. Each side checks the signed roster and the caller's device identity. The sender reserves the request ID and the owner commits a receipt per sending device. If the owner is unreachable, the command is never queued for later delivery. A lost reply can still mean the owner ran it. Retry on the same controller with identical parameters and ID. Wait for the roster to converge after `stale_group`.
+
+Both remote start methods accept `attachmentIds` from the thread's project. Upload on the controller or another full member. The owner must receive the files through replication before it can run the turn. If a known ID returns `not_found`, wait for replication and retry with the same input and request ID. A file from another project returns `forbidden`.
+
+Remote follow-ups preserve the owner's HTTP 409 conflicts. On `queue_paused`, resolve the queue on the execution owner before retrying. Imported histories (`history_only`) and delegated children (`single_turn`) cannot accept follow-ups. Choose a different thread.
 
 ### Respond on another device
 
