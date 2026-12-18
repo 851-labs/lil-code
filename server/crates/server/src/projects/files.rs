@@ -4,13 +4,20 @@ mod access;
 mod browse;
 mod save;
 
-use crate::{Change, Error, Result, api::Call};
+use crate::{
+    App, Change, Error, Result,
+    api::Call,
+    db::{Db, ReceiptKey},
+};
 use access::directory_path;
 use lil_code_protocol::{
-    FileList, FileMatches, FileSaved, FileState, FileText, ListFiles, ReadFile, SearchFiles,
+    FileList, FileMatches, FileSaved, FileState, FileText, Grant, ListFiles, ReadFile, SearchFiles,
     WatchFile, WriteFile,
 };
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{Arc, MutexGuard},
+};
 
 const MAX_TEXT: usize = 256 * 1024;
 const MAX_SEARCH: usize = 8 * 1024 * 1024;
@@ -85,13 +92,40 @@ impl Call<'_> {
         }
         checkout.search(directory_path(p.path)?, &p.query, limit(p.limit, 50, 100)?)
     }
+}
 
-    pub(crate) fn write_file(&mut self, p: WriteFile) -> Result<FileSaved> {
-        let checkout = self.files(&p.project_id, p.thread_id.as_deref(), true)?;
-        let saved = checkout.replace(&p.path, &p.version, &p.text)?;
-        self.changed = Some(Change::Project(p.project_id));
-        Ok(saved)
-    }
+/// A filesystem exchange cannot participate in a SQLite transaction. The
+/// reservation survives a crash between the rename and the confirmation.
+pub(crate) fn write_file(
+    app: &Arc<App>,
+    db: MutexGuard<'_, Db>,
+    grant: &Grant,
+    p: WriteFile,
+    key: &ReceiptKey<'_>,
+) -> Result<FileSaved> {
+    let checkout = Call::new(app, &db, grant).files(&p.project_id, p.thread_id.as_deref(), true)?;
+    key.insert(&db, &serde_json::Value::Null)?;
+    let result = match checkout.replace(&p.path, &p.version, &p.text) {
+        Ok(saved) => key
+            .complete(&db, &saved)
+            .map(|()| saved)
+            .map_err(|_| uncertain()),
+        Err(err) if matches!(err.code, "file_recovery" | "file_uncertain") => Err(err),
+        // Validation failed or the original file was safely put back.
+        Err(err) => {
+            key.release_pending(&db).map_err(|_| uncertain())?;
+            return Err(err);
+        }
+    };
+    app.notify(Change::Project(p.project_id));
+    result
+}
+
+pub(crate) fn uncertain() -> Error {
+    Error::conflict(
+        "file_uncertain",
+        "Save may have changed the file. Read it again and inspect any .lil-code backup before saving",
+    )
 }
 
 #[cfg(test)]
@@ -107,8 +141,76 @@ impl Checkout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Providers, open};
+    use serde_json::json;
     use std::fs::{self, File};
     use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn a_save_requires_a_durable_request_before_replacing_the_file() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("checkout");
+        fs::create_dir(&root).unwrap();
+        let file = root.join("example.c");
+        fs::write(&file, "original").unwrap();
+        let profile = tmp.path().join("profile");
+        let pass = "disposable save test";
+        let (router, _, control) = open(&profile, pass, Providers::default(), None, false)
+            .await
+            .unwrap();
+        let app = control.app();
+        let call = |method, params| app.execute(app.owner, method, params);
+        let project = call(
+            "project.register",
+            json!({"requestId":"register","path":root,"trusted":true}),
+        )
+        .unwrap()["projectId"]
+            .clone();
+        let input = json!({"projectId":project,"path":"example.c"});
+        let save = |request: &str, version: &serde_json::Value, text: &str| {
+            json!({"requestId":request,"projectId":project,"path":"example.c",
+                   "version":version,"text":text})
+        };
+        let original = call("file.read", input.clone()).unwrap();
+        let first = save("before", &original["version"], "first save");
+        let mut events = app.bus.subscribe();
+        app.lock().unwrap().fail_receipt_writes(true);
+        assert_eq!(
+            call("file.write", first.clone()).unwrap_err().code,
+            "internal"
+        );
+        assert_eq!(call("file.read", input).unwrap(), original);
+        assert!(events.try_recv().is_err());
+        app.lock().unwrap().fail_receipt_writes(false);
+        let saved = call("file.write", first.clone()).unwrap();
+        assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if id == project));
+
+        let second = save("after", &saved["version"], "second save");
+        app.lock().unwrap().fail_receipt_completion();
+        assert_eq!(
+            call("file.write", second.clone()).unwrap_err().code,
+            "file_uncertain"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "second save");
+        assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if id == project));
+        control.shutdown().await;
+        drop((router, app));
+
+        fs::write(&file, "other editor").unwrap();
+        let (_router, _, control) = open(&profile, pass, Providers::default(), None, false)
+            .await
+            .unwrap();
+        let app = control.app();
+        assert_eq!(app.execute(app.owner, "file.write", first).unwrap(), saved);
+        assert_eq!(
+            app.execute(app.owner, "file.write", second)
+                .unwrap_err()
+                .code,
+            "file_uncertain"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "other editor");
+        control.shutdown().await;
+    }
 
     #[test]
     fn text_size_directory_budget_and_lock_limits_are_enforced() {

@@ -275,7 +275,7 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         local(methods::FILE_LIST, |call, input| call.list_files(input)),
         local(methods::FILE_READ, |call, input| call.read_file(input)),
         local(methods::FILE_SEARCH, |call, input| call.search_files(input)),
-        local(methods::FILE_WRITE, |call, input| call.write_file(input)),
+        external_write(methods::FILE_WRITE, crate::projects::files::write_file),
         local(methods::FILE_WATCH, |call, input| call.watch_file(input)),
         local(methods::CHANGES_PREVIEW, |call, input| {
             call.preview_restore(input)

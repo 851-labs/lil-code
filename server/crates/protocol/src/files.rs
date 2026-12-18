@@ -119,7 +119,8 @@ pub struct WriteFile {
     pub project_id: String,
     pub thread_id: Option<String>,
     pub path: String,
-    /// Required revision of the existing file. Re-read after a conflict.
+    /// Required revision of the existing file. On file_uncertain or file_recovery,
+    /// re-read the file and inspect any recovery copy before starting a new save.
     pub version: String,
     /// Complete replacement UTF-8 text, at most 256 KiB without NUL bytes.
     pub text: String,

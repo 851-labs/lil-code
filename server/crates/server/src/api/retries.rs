@@ -31,6 +31,9 @@ pub(super) fn replay(db: &Db, key: &ReceiptKey<'_>, method: &str) -> Result<Opti
         Lookup::Replay(Value::Null) if method == "changes.restore" => {
             return Err(crate::projects::restore::uncertain());
         }
+        Lookup::Replay(Value::Null) if method == "file.write" => {
+            return Err(crate::projects::files::uncertain());
+        }
         Lookup::Replay(output) => return Ok(Some(output)),
         Lookup::Conflict => {
             return Err(Error::conflict(

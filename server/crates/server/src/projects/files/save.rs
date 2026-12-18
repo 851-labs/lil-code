@@ -15,6 +15,13 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
 };
 
+fn recovery() -> Error {
+    Error::conflict(
+        "file_recovery",
+        "Concurrent save. Inspect the file and hidden .lil-code backup",
+    )
+}
+
 impl Checkout {
     pub(super) fn replace(&self, path: &str, expected: &str, text: &str) -> Result<FileSaved> {
         let target = Target::parse(path)?;
@@ -51,8 +58,6 @@ impl Checkout {
             return Err(stale());
         }
         self.verify(target.folder, &dir)?;
-        ensure_named(&dir, target.name, &old)?;
-        ensure_named(&dir, &staged.name, &staged.file)?;
         self.publish(staged, &old, target, expected, saved)
     }
 
@@ -69,7 +74,12 @@ impl Checkout {
         // Never write or truncate an existing inode. Atomic exchange requires
         // both names to exist and preserves whatever was actually displaced.
         // Fail closed on filesystems without this primitive.
+        ensure_named(dir, &staged.name, &staged.file)?;
+        ensure_named(dir, name, old)?;
         staged.exchange(name)?;
+        // From here on, only a verified rollback may release the request.
+        // Flush the new name before removing the recovery copy.
+        dir.sync_all().map_err(|_| super::uncertain())?;
         let ours = || {
             snapshot(&staged.file, path, MAX_TEXT).is_ok_and(|f| f.version == saved)
                 && ensure_named(dir, name, &staged.file).is_ok()
@@ -81,18 +91,17 @@ impl Checkout {
         if !verified {
             // Don't replace a subsequent writer's file. Leave the displaced
             // data intact if the exchange cannot safely be undone.
-            if ours() {
-                staged.exchange(name)?;
+            if ours() && ensure_named(dir, &staged.name, old).is_ok() {
+                staged.exchange(name).map_err(|_| recovery())?;
+                ensure_named(dir, name, old).map_err(|_| recovery())?;
+                dir.sync_all().map_err(|_| super::uncertain())?;
                 return Err(stale());
             }
-            return Err(Error::conflict(
-                "file_recovery",
-                "Concurrent save. Inspect the file and hidden .lil-code backup",
-            ));
+            return Err(recovery());
         }
-        ensure_named(dir, &staged.name, old)?;
-        unlinkat(dir, &staged.name, AtFlags::empty()).map_err(io)?;
-        dir.sync_all().map_err(io)?;
+        ensure_named(dir, &staged.name, old).map_err(|_| recovery())?;
+        unlinkat(dir, &staged.name, AtFlags::empty()).map_err(|_| super::uncertain())?;
+        dir.sync_all().map_err(|_| super::uncertain())?;
         Ok(FileSaved {
             path: path.into(),
             version: saved,
