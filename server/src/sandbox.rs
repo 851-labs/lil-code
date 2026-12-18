@@ -94,7 +94,7 @@ pub(crate) fn command(
         }
     }
 
-    let mut cmd = platform(&executable, &cwd, &home, edit, network, args == ["acp"])?;
+    let mut cmd = platform(&executable, &cwd, &home, edit, network, args)?;
     cmd.current_dir(&cwd)
         .env_clear()
         .env("HOME", &home)
@@ -144,7 +144,7 @@ fn platform(
     home: &Path,
     edit: bool,
     network: bool,
-    acp: bool,
+    args: &[&str],
 ) -> Result<Command> {
     const PROGRAM: &str = "/usr/bin/sandbox-exec";
     ensure!(
@@ -193,10 +193,23 @@ fn platform(
 "##,
         );
     }
+    // Codex consults macOS managed configuration before config/read. Allow
+    // resolution of /etc and synchronization of the one preferences domain.
+    // This does not grant access to user login files or the keychain.
+    if args.first() == Some(&"app-server") {
+        policy.push_str(
+            r#"
+(allow file-read-metadata (literal "/etc"))
+(allow mach-lookup (global-name "com.apple.cfprefsd.agent" "com.apple.cfprefsd.daemon"))
+(allow ipc-posix-shm-read* (ipc-posix-name-prefix "apple.cfprefs."))
+(allow user-preference-read (preference-domain "com.openai.codex"))
+"#,
+        );
+    }
     // The supported OpenCode ACP runner starts its own password-protected
     // child service. Keep its listening permission on loopback only. A Codex
     // worker never needs this grant, even with outbound access enabled.
-    if acp && network {
+    if args == ["acp"] && network {
         policy.push_str(
             r#"
 (allow network-bind network-inbound (local tcp "localhost:*"))
@@ -228,7 +241,7 @@ fn platform(
     home: &Path,
     edit: bool,
     network: bool,
-    _acp: bool,
+    _args: &[&str],
 ) -> Result<Command> {
     let program = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
@@ -331,7 +344,7 @@ fn bubblewrap(
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn platform(_: &Path, _: &Path, _: &Path, _: bool, _: bool, _: bool) -> Result<Command> {
+fn platform(_: &Path, _: &Path, _: &Path, _: bool, _: bool, _: &[&str]) -> Result<Command> {
     anyhow::bail!("Provider sandbox unavailable on this platform")
 }
 
@@ -562,6 +575,31 @@ mod tests {
             assert_eq!(policy.contains("network-outbound"), network);
             assert!(policy.contains("(deny default)"));
             assert!(!policy.contains("(allow default)"));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn codex_can_consult_managed_preferences_without_network_or_keychain_access() {
+        let s = Setup::new();
+        for mode in ["app-server", "acp", "other"] {
+            let cmd =
+                command(Path::new("/bin/sh"), &[mode], &s.cwd, &s.home, false, false).unwrap();
+            let args: Vec<_> = cmd.as_std().get_args().collect();
+            let policy = args.windows(2).find(|pair| pair[0] == "-p").unwrap()[1]
+                .to_str()
+                .unwrap();
+            for rule in [
+                "com.apple.cfprefsd.agent",
+                "com.apple.cfprefsd.daemon",
+                "apple.cfprefs.",
+                "com.openai.codex",
+            ] {
+                assert_eq!(policy.contains(rule), mode == "app-server");
+            }
+            assert!(!policy.contains("user-preference-write"));
+            assert!(!policy.contains("securityd"));
+            assert!(!policy.contains("network-outbound"));
         }
     }
 
