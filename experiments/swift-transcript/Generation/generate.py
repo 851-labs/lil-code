@@ -117,6 +117,9 @@ def translate(name, body, guarded):
     # Constant false condition in this pinned routine leaves only the else arm.
     if name == 'f254':
         return output[0] + '\n  try tick()\n  return try f757(a0, a1)\n}\n'
+    # Inline small functions used on the common identifier / run path.
+    if name in {'f12', 'f16', 'f23', 'f25', 'f27', 'f65', 'f69', 'f70'}:
+        output.insert(0, '@inline(__always)')
     # Rust uses the same identifiers for labels and locals.
     instructions = re.sub(r"'l[0-9]+", "", '\n'.join(line for line in lines if 'let mut ' not in line))
     used = set(re.findall(r'\b[ls]\d+[ilv]?\b', instructions))
@@ -182,10 +185,14 @@ func call_indirect_0(_ at: Int32) throws {
         swift += f'    case {k}: try {dispatch[k]}()\n'
     swift += '    default: throw SwiftRuneError.invalidOutput\n    }\n}\n'
     for name in sorted(reachable, key=lambda n: int(n[1:])):
-        swift += '\n' + translate(name, funcs[name], guarded)
+        # Records.swift specializes emission for records mode. Its six-byte
+        # UTF-8 runs go directly to unpack, bypassing f94 and f80's second
+        # set of allocations and conversion to eight-byte UTF-16 records.
+        if name not in {'f80', 'f81', 'f82', 'f94'}:
+            swift += '\n' + translate(name, funcs[name], guarded)
     (OUT / 'Lexer.generated.swift').write_text(swift + '}\n')
     (OUT / 'Tables.generated.swift').write_text(tables(src, langs, selected))
-    print(f'Generated {len(reachable)} functions')
+    print(f'Translated {len(reachable)} reachable functions including records specializations')
 
 
 if __name__ == '__main__':

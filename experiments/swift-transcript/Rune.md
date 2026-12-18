@@ -31,7 +31,7 @@ inputs. Regenerate them before using SwiftPM from a clean checkout.
 ## Translation and scope
 
 The generator follows the call graph from Rune's one-shot highlight function
-(f804) and built-in language dispatch table. It translates 740 reachable
+(f804) and built-in language dispatch table. It visits 740 reachable
 functions and skips the live editing, theming and external plug-in interfaces.
 It projects Rune's Unicode 17 ID_Start and ID_Continue properties into packed
 pages and copies Pierre's language, token, alias and keyword tables. The four
@@ -47,8 +47,8 @@ these offsets. Reading `range` or `name` costs a mask or a token table lookup.
 The benchmarks also measure conversion to an owned array with a stored
 NSRange and String in each record.
 
-Raw `highlightRaw` counts eight-byte Pierre records including gaps and line
-markers. Rune's public native bridge does extra work to map these records to
+Raw `highlightRaw` counts six-byte UTF-8 runs including gaps before line
+splitting. Rune's public native bridge does extra work to map these records to
 typed UTF-8 ranges and back. Compare final named UTF-16 spans for deployment.
 
 Each instance serializes scans. A single pass over source bytes accounts for
@@ -76,3 +76,13 @@ tests does not prove parity on every input.
   [Unicode License v3](Generation/Licenses/Unicode-3.0.txt).
 
 Keep these notices and license texts with any redistribution.
+
+### One-shot specialization
+
+The native one-shot path always requests records mode. The experiment keeps
+the original rule functions and specializes the common emission and finalization
+routines (f81, f82 and f94) for that mode. It reads six-byte runs with UTF-8 end
+offsets and a 16-bit token kind directly. One pass maps them to UTF-16 while
+splitting CR/LF and joining equal adjacent kinds exposed by zero-width runs.
+This replaces f80's intermediate conversion and the bridge's conversion back
+to UTF-8. Fuel consumption and buffer growth therefore differ from Rune.

@@ -61,10 +61,10 @@ public final class SwiftHighlighter {
         try perform(source, language: language, empty: []) { try unpack($0) }
     }
 
-    /// Number of Pierre records, including untyped runs and line markers.
+    /// Number of six-byte UTF-8 runs before line splitting, including untyped runs.
     public func highlightRaw(_ source: String, language: String) throws -> Int {
         try perform(source, language: language, empty: 0) { _ in
-            try records().count / 8
+            try records().count / 6
         }
     }
 
@@ -112,25 +112,32 @@ public final class SwiftHighlighter {
     private func records() throws -> (offset: Int, count: Int) {
         let offset = Int(UInt32(bitPattern: try ld32(0, 6)))
         let count = Int(UInt32(bitPattern: try ld32(0, 10)))
-        guard offset + count <= mem.count, count % 8 == 0 else { throw SwiftRuneError.invalidOutput }
+        guard offset + count <= mem.count, count % 6 == 0 else { throw SwiftRuneError.invalidOutput }
         return (offset, count)
     }
 
-    // Pierre already emits UTF-16 end offsets. Walk original bytes once,
-    // rounding to scalar boundaries and omitting CR/LF as Rune does.
+    // Fuse Pierre's records conversion (f80) and Rune's line splitting.
+    // Six-byte input runs use UTF-8 ends and 16-bit token IDs. Advancing
+    // entire scalars preserves f80's count of leading bytes plus a second
+    // UTF-16 unit for four-byte sequences, even on split boundaries.
     private func unpack(_ source: UnsafeBufferPointer<UInt8>) throws -> [SwiftSpan] {
         let (offset, count) = try records()
         var output: [SwiftSpan] = []
-        output.reserveCapacity(count / 8)
-        var unit = 0, byte = 0
+        output.reserveCapacity(count / 6)
+        var unit = 0, byte = 0, previousKind = 0
         var p = offset
         while p < offset + count {
             let end = Int(mem.loadUnaligned(fromByteOffset: p, as: UInt32.self))
-            let kind = Int(mem.loadUnaligned(fromByteOffset: p + 4, as: UInt32.self))
+            let kind = Int(mem.loadUnaligned(fromByteOffset: p + 4, as: UInt16.self))
+            p += 6
+            guard byte < end && byte < source.count else { continue }
             let typed = kind > 0 && kind < tokens.count
-            p += 8
             var start = unit
-            while unit < end && byte < source.count {
+            if typed && kind == previousKind {
+                // A zero-width intervening record can expose equal kinds.
+                start = output.removeLast().range.location
+            }
+            while byte < end && byte < source.count {
                 let b = source[byte]
                 if b == 10 || b == 13 {
                     if typed && unit > start {
@@ -143,6 +150,9 @@ public final class SwiftHighlighter {
             }
             if typed && unit > start {
                 output.append(SwiftSpan(start: start, end: unit, kind: kind))
+                previousKind = kind
+            } else {
+                previousKind = 0
             }
         }
         return output
@@ -153,7 +163,7 @@ public final class SwiftHighlighter {
         if fuel < 0 { throw SwiftRuneError.exhausted }
     }
 
-    // A 1 MiB snapshot needs at most one eight-byte record per byte
+    // A 1 MiB snapshot needs at most one six-byte record per byte
     // plus scratch. Reject excessive allocations in experimental code.
     func grow(_ pages: Int32) -> Int32 {
         let old = memPages
