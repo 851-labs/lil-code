@@ -1,23 +1,31 @@
 import AppKit
 import LilCodeUI
 
+/// Keep the same control size, shape and hit area in both examples.
+@MainActor private func exampleButton(_ icon: String, _ text: String = "", tip: String) -> Tool {
+    let button = Tool(icon, text, tip: tip)
+    button.controlSize = .large
+    if text.isEmpty {
+        if #available(macOS 26, *) { button.borderShape = .circle } else { button.bezelStyle = .circular }
+    }
+    return button
+}
+
 extension ComponentStory {
     package static let buttons = ComponentStory(
         "buttons", "Buttons", "button.horizontal",
         "Try hover, press and keyboard focus. Actions stay in this preview.",
         variants: ["Actions", "Icons", "Disabled"]
     ) { variant in
-        let run = Tool(variant == 1 ? "play.fill" : "", variant == 1 ? "" : "Run", tip: "Run sample")
-        let pin = Tool("pin", variant == 1 ? "" : "Pin", tip: "Pin example")
-        let more = Tool("ellipsis", tip: "More options")
+        let run = exampleButton(variant == 1 ? "play.fill" : "", variant == 1 ? "" : "Run", tip: "Run sample")
+        let pin = exampleButton("pin", variant == 1 ? "" : "Pin", tip: "Pin example")
+        let more = exampleButton("ellipsis", tip: "More options")
         let items = [run, pin, more]
         let root = ExampleGroup()
         let result = ComponentExample(root) { _, _ in 36 }
         for button in items {
             root.addSubview(button)
             button.isEnabled = variant != 2
-            button.controlSize = .large
-            if #available(macOS 26, *), button.title.isEmpty { button.borderShape = .circle }
         }
         root.arrange = { size in
             let widths: [CGFloat] = variant == 1 ? [34, 34, 34] : [75, 83, 34]
@@ -56,7 +64,7 @@ extension ComponentStory {
         variants: ["Actions", "Shortcuts", "Long text"]
     ) { variant in
         let root = ExampleGroup()
-        let buttons = [Tool("square.and.pencil"), Tool("sidebar.left"), Tool("command"), Tool("sidebar.right")]
+        let icons = ["square.and.pencil", "sidebar.left", "command", "sidebar.right"]
         let labels = ["New thread", "Toggle sidebar", "Command palette", "Toggle inspector"]
         let shortcuts: [Shortcut] = [.newThread, .sidebar, .palette, .inspector]
         let descriptions = [
@@ -65,17 +73,19 @@ extension ComponentStory {
             "Find a command or start a thread in another project",
             "Review proposed file changes alongside the current conversation",
         ]
-        let result = ComponentExample(root, widths: 206...226) { _, _ in 56 }
-        for (i, button) in buttons.enumerated() {
-            button.toolTip = [labels[i], shortcuts[i].help(labels[i]), descriptions[i]][variant]
+        let result = ComponentExample(root, widths: 180...226) { _, _ in 36 }
+        let buttons = icons.enumerated().map { i, icon in
+            let tip = [labels[i], shortcuts[i].help(labels[i]), descriptions[i]][variant]
+            let button = exampleButton(icon, tip: tip)
             button.setAccessibilityLabel(labels[i])
             button.iconSize = 16
             button.invoke = { [weak result, weak button] in result?.didChange(button?.toolTip ?? "") }
             root.addSubview(button)
+            return button
         }
         root.arrange = { size in
             for (i, b) in buttons.enumerated() {
-                b.place((size.width - 182) / 2 + 48 * CGFloat(i), 9, 38, 38)
+                b.place((size.width - 166) / 2 + 44 * CGFloat(i), 1, 34, 34)
             }
         }
         return result

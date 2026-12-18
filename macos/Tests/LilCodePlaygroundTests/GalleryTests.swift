@@ -370,6 +370,28 @@ struct GalleryTests {
         #expect(tips.count == 4)
     }
 
+    @Test func tooltipExamplesUseTheSameRoundIconButtons() throws {
+        _ = NSApplication.shared
+        for story in [ComponentStory.buttons, .tooltips] {
+            for i in story.variants.indices {
+                let sample = story.make(i)
+                let view = sample.view
+                let w = sample.widths.lowerBound
+                view.setFrameSize(CGSize(width: w, height: sample.height(width: w, available: 200)))
+                view.layoutSubtreeIfNeeded()
+                let icons = view.subviews.compactMap { $0 as? Tool }.filter { $0.title.isEmpty }
+                #expect(icons.count == (story.id == "tooltips" ? 4 : i == 1 ? 3 : 1))
+                for icon in icons {
+                    #expect(icon.controlSize == .large)
+                    #expect(icon.frame.size == CGSize(width: 34, height: 34))
+                    #expect(view.bounds.contains(icon.frame))
+                    #expect(icon.toolTip?.isEmpty == false && icon.accessibilityLabel()?.isEmpty == false)
+                    if #available(macOS 26, *) { #expect(icon.borderShape == .circle) }
+                }
+            }
+        }
+    }
+
     @Test func keyboardPaletteAndHitTargets() throws {
         let (window, gallery) = fixture()
         defer {
