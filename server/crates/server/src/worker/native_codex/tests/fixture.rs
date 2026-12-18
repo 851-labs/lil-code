@@ -54,6 +54,13 @@ pub(super) fn run() {
             }
             "account/read" => {
                 assert_eq!(*p, json!({"refreshToken":false}));
+                if case == "account-error" {
+                    println!(
+                        "{}",
+                        json!({"id":msg["id"],"error":{"code":-32603,"message":"private auth details"}})
+                    );
+                    continue;
+                }
                 let account = match case.as_str() {
                     "logged-out" => Value::Null,
                     "api-key" => json!({"type":"apiKey"}),
@@ -154,6 +161,27 @@ fn stream_turn(case: &str, thread: &str, reply: impl FnOnce(Value)) {
     let notify = |method: &str, params: Value| {
         println!("{}", json!({"method": method, "params": params}));
     };
+    let auth = json!({"codexErrorInfo":"unauthorized","message":"private auth details"});
+    if case == "stale-auth" {
+        notify(
+            "error",
+            json!({"threadId":thread,"turnId":"t","error":auth,"willRetry":true}),
+        );
+        notify(
+            "turn/completed",
+            json!({"threadId":thread,
+            "turn":{"id":"other","status":"failed","error":auth}}),
+        );
+    }
+    if case == "expired" {
+        reply(json!({"turn":{"id":"t","status":"inProgress"}}));
+        notify(
+            "turn/completed",
+            json!({"threadId":thread,
+            "turn":{"id":"t","status":"failed","error":auth}}),
+        );
+        return;
+    }
     if case == "tool" {
         notify(
             "item/started",

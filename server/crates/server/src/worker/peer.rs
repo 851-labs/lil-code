@@ -2,12 +2,13 @@
 //! Keep partial frames and redaction state alive across adapter select loops.
 
 use super::{
-    Event, Provider, Task, Transcript,
+    Event, Interrupted, Provider, Task, Transcript,
     redaction::{Filter, MetadataGuard, contains_key},
 };
 use anyhow::{Context, Result, ensure};
 use lil_code_protocol::{InteractionEvent, PlanStep};
 use serde_json::Value;
+use std::io::{self, ErrorKind};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout},
@@ -50,21 +51,42 @@ impl Peer {
     pub(super) async fn send(&mut self, value: Value) -> Result<()> {
         let mut line = Zeroizing::new(serde_json::to_vec(&value)?);
         line.push(b'\n');
-        self.input.write_all(&line).await?;
-        Ok(())
+        self.input
+            .write_all(&line)
+            .await
+            .map_err(|err| self.transport_error(err))
+    }
+
+    // A closed pipe after visible progress interrupts a turn. Keep startup
+    // failures, malformed responses and protocol limits distinct from EOF.
+    fn transport_error(&self, error: io::Error) -> anyhow::Error {
+        if self.output.bytes != 0
+            && matches!(
+                error.kind(),
+                ErrorKind::BrokenPipe
+                    | ErrorKind::UnexpectedEof
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::ConnectionAborted
+            )
+        {
+            Interrupted.into()
+        } else {
+            error.into()
+        }
     }
 
     // read_until is cancellation safe. Keep partial bytes across select! polls.
     pub(super) async fn recv(&mut self) -> Result<Value> {
         const LIMIT: usize = 2 * 1024 * 1024;
-        let n = (&mut self.reader)
+        (&mut self.reader)
             .take((LIMIT - self.buffer.len()) as u64)
             .read_until(b'\n', &mut self.buffer)
-            .await?;
-        ensure!(
-            n != 0 && self.buffer.last() == Some(&b'\n'),
-            "Incomplete or oversized provider response"
-        );
+            .await
+            .map_err(|err| self.transport_error(err))?;
+        if self.buffer.last() != Some(&b'\n') {
+            ensure!(self.buffer.len() < LIMIT, "Oversized provider response");
+            return Err(self.transport_error(ErrorKind::UnexpectedEof.into()));
+        }
         let value = serde_json::from_slice(&self.buffer)?;
         self.buffer.clear();
         Ok(value)

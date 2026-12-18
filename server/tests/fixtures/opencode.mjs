@@ -26,6 +26,11 @@ const update = (sessionUpdate, data, source = sessionId) => write({
   params: {sessionId: source, update: {sessionUpdate, ...data}},
 })
 const say = (text, source) => update('agent_message_chunk', {content: {type: 'text', text}}, source)
+const partial = () => {
+  say('partial')
+  // A failed or interrupted prompt must not flush a possible credential prefix.
+  say('local-synthetic-')
+}
 const settings = currentValue => ({
   configOptions: [{
     id: 'model', type: 'select', category: 'model', name: 'Model', currentValue,
@@ -43,7 +48,11 @@ for await (const line of createInterface({input: process.stdin})) {
   const {jsonrpc, method, id, params, result, error} = JSON.parse(line)
   assert.equal(jsonrpc, '2.0')
   const reply = result => write({id, result})
-  const fail = code => write({id, error: {code, message: 'private provider error'}})
+  const fail = (code, data) => write({id, error: {code, message: 'private provider error', data}})
+  const sessionError = (errorName, status) => {
+    partial()
+    fail(-32603, {service: 'session', errorName, status, retryAfterMs: 60000})
+  }
   if (method === 'initialize') {
     assert.equal(params.protocolVersion, 1)
     assert.deepEqual(params.clientCapabilities, {})
@@ -115,7 +124,14 @@ for await (const line of createInterface({input: process.stdin})) {
     case 'crash': process.exit(42)
     case 'malformed': process.stdout.write('{"id":1}\n'); break
     case 'error': fail(-32000); break
-    case 'limited': say('partial'); finish('max_tokens'); break
+    case 'partial-rate': sessionError('provider.rate-limit', 429); break
+    case 'partial-quota': sessionError('provider.quota', 429); break
+    case 'partial-timeout': sessionError('provider.timeout', 504); break
+    case 'partial-unknown': sessionError('provider.transport', 429); break
+    case 'partial-auth': partial(); fail(-32000); break
+    case 'partial-cancelled': partial(); finish('cancelled'); break
+    case 'partial-request-cancelled': partial(); fail(-32800); break
+    case 'limited': partial(); finish('max_tokens'); break
     case 'cancelled': finish('cancelled'); break
     case 'unsupported':
       write({id: 0, method: 'terminal/create', params: {sessionId}})

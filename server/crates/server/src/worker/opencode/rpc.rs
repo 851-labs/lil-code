@@ -1,6 +1,6 @@
 //! Keep processing incoming messages while the user reviews a tool request.
 //! A withdrawal or tool update has priority over an answer ready at the same time.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use serde_json::{Value, json};
 
 use super::{
@@ -81,17 +81,40 @@ async fn response(
         io.send(decision(&pending_id, None)).await?;
     }
     if let Some(error) = msg.get("error") {
-        match error["code"].as_i64() {
-            Some(-32000) => bail!("reauth_required"),
-            Some(-32800) => return Err(Interrupted.into()),
-            _ if matches!(method, "session/resume" | "session/load") => {
-                bail!("resume_unavailable")
-            }
-            _ => bail!("acp_request_failed"),
-        }
+        return Err(request_error(method, error));
     }
     ensure!(msg["result"].is_object(), "invalid_acp_result");
     Ok(msg["result"].clone())
+}
+
+pub(super) fn request_error(method: &str, error: &Value) -> anyhow::Error {
+    // OpenCode wraps session failures in ACP internal errors. A status like
+    // 429 can mean either a temporary throttle or an exhausted budget. Use
+    // only the typed session error and never forward provider messages.
+    let data = &error["data"];
+    let code = match error["code"].as_i64() {
+        Some(-32000) => "reauth_required",
+        Some(-32800) => return Interrupted.into(),
+        Some(-32603) if method == "session/prompt" && data["service"] == "session" => {
+            match data["errorName"].as_str() {
+                Some("provider.rate-limit") => "rate_limited",
+                Some("provider.timeout") => "timeout",
+                Some(
+                    "provider.quota"
+                    | "provider.chatgpt-limit"
+                    | "provider.chatgpt-workspace-limit"
+                    | "provider.free-limit"
+                    | "provider.budget-limit"
+                    | "provider.model-budget-limit"
+                    | "provider.go-limit",
+                ) => "usage_limit",
+                _ => "acp_request_failed",
+            }
+        }
+        _ if matches!(method, "session/resume" | "session/load") => "resume_unavailable",
+        _ => "acp_request_failed",
+    };
+    anyhow!(code)
 }
 
 async fn request(

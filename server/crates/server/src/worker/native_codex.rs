@@ -75,9 +75,7 @@ pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> 
             && native_configuration_valid(config),
         "sandbox_unavailable"
     );
-    let result = rpc(io, 3, "account/read", json!({"refreshToken":false}), None)
-        .await
-        .context("reauth_required")?;
+    let result = rpc(io, 3, "account/read", json!({"refreshToken":false}), None).await?;
     ensure!(
         result["account"]["type"] == "chatgpt" && result["requiresOpenaiAuth"] == true,
         "reauth_required"
@@ -182,10 +180,8 @@ pub(super) fn validate_frame(frame: &Value, active: bool) -> Result<()> {
     match method {
         "account/updated" if p["authMode"] != "chatgpt" => bail!("reauth_required"),
         "account/login/completed" | "account/chatgptAuthTokens/refresh" => bail!("reauth_required"),
-        "error" if p["error"]["codexErrorInfo"] == "unauthorized" => bail!("reauth_required"),
-        "turn/completed" if p["turn"]["error"]["codexErrorInfo"] == "unauthorized" => {
-            bail!("reauth_required")
-        }
+        // Turn errors are scoped to the active thread and turn. Let
+        // codex::turn match those IDs after the start acknowledgement.
         _ => {}
     }
     ensure!(frame.get("id").is_none(), "sandbox_unavailable");

@@ -233,6 +233,9 @@ impl Outcome {
             "resume_unavailable" => "resume_unavailable",
             "model_unavailable" => "model_unavailable",
             "sandbox_unavailable" => "sandbox_unavailable",
+            "usage_limit" => "usage_limit",
+            "rate_limited" => "rate_limited",
+            "timeout" => "timeout",
             _ => "worker_failed",
         })
     }

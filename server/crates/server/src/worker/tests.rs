@@ -1,5 +1,6 @@
 //! Isolated turn lifecycle and credential boundary regression tests.
 
+mod recovery;
 use super::{
     App, Event, Filter, Interrupted, Outcome, Providers, Sink,
     redaction::{MetadataGuard, contains_key, protect_patch},
@@ -16,6 +17,9 @@ fn provider_errors_only_publish_known_status_codes() {
         "resume_unavailable",
         "model_unavailable",
         "sandbox_unavailable",
+        "usage_limit",
+        "rate_limited",
+        "timeout",
     ] {
         assert_eq!(
             Outcome::provider_error(anyhow::anyhow!(code)),

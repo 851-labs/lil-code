@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Scripted Codex v2 peer. No provider, configuration files or network.
 import assert from "node:assert/strict"
-import { openSync } from "node:fs"
+import { appendFileSync, openSync } from "node:fs"
 import { createInterface } from "node:readline"
 
 assert.equal(process.argv[2], "app-server")
@@ -21,6 +21,58 @@ const delta = text => notify("item/agentMessage/delta", {...context(), itemId:"m
 function reply(text) {
   notify("item/completed", {...context(), item:{id:"m", type:"agentMessage", text}})
   finish()
+}
+// Replies to these follow-ups fail in the original session. A user retry
+// should submit the one original prompt in a fresh process and thread.
+async function failureCase() {
+  if (!resumed) {
+    appendFileSync(process.env.HOME + "/retry-attempts", "start\n")
+    return reply("recovered")
+  }
+  const error = codexErrorInfo => ({
+    message:"private provider error: unauthorized HTTP 429",
+    additionalDetails:"local-synthetic-test-key",
+    codexErrorInfo,
+  })
+  const failed = info => notify("turn/completed", {
+    threadId, turn:{id:turnId, status:"failed", error:error(info)}
+  })
+  const report = (info, willRetry, ids = context()) =>
+    notify("error", {...ids, willRetry, error:error(info)})
+  switch (prompt) {
+    case "failure-expired":
+      return failed("unauthorized")
+    case "failure-signed-out":
+      notify("account/updated", {authMode:null, planType:null, reason:null})
+      return failed(null)
+    case "failure-usage":
+      report("usageLimitExceeded", false)
+      return failed(null)
+    case "failure-rate":
+      report("usageLimitExceeded", false)
+      return failed("rateLimitExceeded")
+    case "failure-http":
+      return failed({responseTooManyFailedAttempts:{httpStatusCode:429}})
+    case "failure-stale":
+      report("unauthorized", false, {...context(), turnId:"old"})
+      report("usageLimitExceeded", false, {...context(), threadId:"wrong"})
+      return failed(null)
+    case "failure-unknown":
+      report("rateLimitExceeded", true)
+      return failed(null)
+    case "failure-transient":
+      report("rateLimitExceeded", true)
+      return reply("continued")
+    case "failure-interrupted":
+      delta("safe partial 🎯 local-synthetic-")
+      return finish("interrupted")
+    case "failure-timeout":
+      delta("safe partial 🎯 local-synthetic-")
+      await new Promise(resolve => setTimeout(resolve, 100))
+      return failed({responseStreamDisconnected:{httpStatusCode:504}})
+    default:
+      assert.fail("Unknown failure case")
+  }
 }
 function request() {
   const file = ["ask-file", "ask-root", "ask-outside", "ask-file-replaced", "ask-patch-updated"].includes(prompt)
@@ -118,6 +170,11 @@ for await (const line of createInterface({input:process.stdin})) {
   } else if (method === "account/login/start") {
     assert.equal(params.type,"apiKey")
     assert.ok(params.apiKey.length > 0)
+    if (params.apiKey === "expired-local-synthetic-test-key") {
+      notify("account/login/completed", {loginId:null, success:false, error:"private provider error"})
+      ok({type:"apiKey"})
+      continue
+    }
     if (params.apiKey === "local-invalid-test-key") {
       write({id,error:{code:-32000,message:"private provider error"}})
       continue
@@ -173,6 +230,16 @@ for await (const line of createInterface({input:process.stdin})) {
     }
     ok({turn:{id:turnId,status:"inProgress",items:[]}})
     if (prompt === "early") continue
+    if (prompt.startsWith("failure-")) {
+      assert.equal(params.input.length, 1)
+      await failureCase()
+      continue
+    }
+    if (prompt === "lost-stream") {
+      delta("kept before disconnect")
+      process.stdout.write('{"method":"item/agentMessage/delta","params":{"delta":"private provider error', () => process.exit(2))
+      continue
+    }
     if (prompt === "crash") process.exit(2)
     if (prompt === "orphan") {
       // Stay alive even after the server's stdin writer disappears. Stop

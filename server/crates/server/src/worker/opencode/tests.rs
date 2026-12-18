@@ -1,11 +1,51 @@
 use super::{
     has_choice, model_option,
     permissions::{Pending, action, decision, invalidate_tool},
-    resume_method, session_id,
+    resume_method,
+    rpc::request_error,
+    session_id,
     updates::event,
 };
 use crate::worker::Event;
 use serde_json::{Value, json};
+
+#[test]
+fn quota_requires_an_explicit_opencode_session_failure() {
+    let classify = |method: &str, code: i64, service: &str, name: Option<&str>| {
+        let error = json!({
+            "code": code, "message": "private provider error: provider.quota",
+            "data": {"service": service, "status": 429, "retryAfterMs": 60000, "errorName": name}
+        });
+        request_error(method, &error).to_string()
+    };
+    let prompt = "session/prompt";
+    let session = |name| classify(prompt, -32603, "session", name);
+    for name in [
+        "provider.quota",
+        "provider.chatgpt-limit",
+        "provider.chatgpt-workspace-limit",
+        "provider.free-limit",
+        "provider.budget-limit",
+        "provider.model-budget-limit",
+        "provider.go-limit",
+    ] {
+        assert_eq!(session(Some(name)), "usage_limit", "{name}");
+    }
+    for name in [None, Some("provider.transport"), Some("provider.go-access")] {
+        assert_eq!(session(name), "acp_request_failed", "{name:?}");
+    }
+    for (method, code, service, expected) in [
+        (prompt, -32603, "other", "acp_request_failed"),
+        (prompt, -32602, "session", "acp_request_failed"),
+        ("session/load", -32603, "session", "resume_unavailable"),
+        ("session/resume", -32000, "session", "reauth_required"),
+    ] {
+        assert_eq!(
+            classify(method, code, service, Some("provider.quota")),
+            expected
+        );
+    }
+}
 
 #[test]
 fn only_advertised_sessions_resume() {

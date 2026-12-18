@@ -68,6 +68,9 @@ pub(super) async fn exercise() {
     for case in [
         "start",
         "resume",
+        "expired",
+        "stale-auth",
+        "account-error",
         "logged-out",
         "api-key",
         "unlisted",
@@ -247,7 +250,15 @@ fn check_result(app: &App, turn_id: &str, case: &str, result: anyhow::Result<()>
         .map(|item| item.text.as_str())
         .collect::<Vec<_>>();
     match case {
-        "start" | "resume" => {
+        "account-error" => {
+            use crate::worker::Outcome;
+            assert_eq!(
+                Outcome::provider_error(result.unwrap_err()),
+                Outcome::Failed("worker_failed")
+            );
+            assert!(messages.is_empty());
+        }
+        "start" | "resume" | "stale-auth" => {
             result.unwrap();
             assert_eq!(messages, ["hello world"]);
         }
@@ -266,7 +277,7 @@ fn check_result(app: &App, turn_id: &str, case: &str, result: anyhow::Result<()>
             assert_eq!(
                 result.unwrap_err().to_string(),
                 match case {
-                    "logged-out" | "api-key" => "reauth_required",
+                    "logged-out" | "api-key" | "expired" => "reauth_required",
                     "unlisted" => "model_unavailable",
                     _ => "sandbox_unavailable",
                 },

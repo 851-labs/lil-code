@@ -1,9 +1,10 @@
 //! One turn's event loop. Drain pre-ack messages first, then prioritize
 //! provider notifications over local decisions and new steering instructions.
+mod failure;
 mod items;
 
-use super::{Peer, Task, id, native_codex, requests::Requests};
-use crate::{threads::queue::Delivery, worker::Interrupted};
+use super::{Peer, Task, check_account, id, native_codex, requests::Requests};
+use crate::threads::queue::Delivery;
 use anyhow::{Context, Result, bail, ensure};
 use items::Items;
 use serde_json::{Value, json};
@@ -20,6 +21,7 @@ pub(super) async fn consume(
     let mut items = Items::default();
     let mut inbox = io.output.inbox();
     let mut steering = None;
+    let mut reported_error = None;
 
     loop {
         let frame = if let Some(queued) = early.pop_front() {
@@ -39,6 +41,7 @@ pub(super) async fn consume(
         if task.provider.native() {
             native_codex::validate_frame(&frame, true)?;
         }
+        check_account(&frame, true)?;
         if frame.get("method").is_none()
             && let Some(delivery) = steering.take()
         {
@@ -66,13 +69,10 @@ pub(super) async fn consume(
                 if id(&p["turn"]["id"])? != turn {
                     continue;
                 }
-                return match p["turn"]["status"].as_str() {
-                    Some("completed") => Ok(()),
-                    Some("interrupted") => Err(Interrupted.into()),
-                    _ => bail!("Codex turn failed or ended unexpectedly"),
-                };
+                return failure::outcome(&p["turn"], reported_error);
             }
             _ if p["turnId"] != turn => continue,
+            "error" => reported_error = failure::reported(p),
             "item/started" => {
                 items.start(io, &p["item"])?;
                 if task.edit {

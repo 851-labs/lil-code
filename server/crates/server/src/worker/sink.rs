@@ -81,8 +81,8 @@ impl Sink {
         Ok(())
     }
 
-    /// Retry finalization without re-running the worker. If saving the review
-    /// fails persistently, try to commit an interruption with no review data.
+    /// Retry finalization without re-running the worker. A missing review
+    /// must pause the queue even if the provider finished successfully.
     pub(super) async fn finish(&self, outcome: Outcome, review: Review) {
         for delay in [0, 50, 250, 1000] {
             if delay != 0 {
@@ -94,7 +94,11 @@ impl Sink {
         }
 
         let fallback = Review::unavailable(&self.thread);
-        if self.complete(Outcome::Interrupted, &fallback).is_err() {
+        let status = match outcome {
+            Outcome::Completed => Outcome::Interrupted,
+            other => other,
+        };
+        if self.complete(status, &fallback).is_err() {
             eprintln!(
                 "Could not persist final turn state. Restart to recover the interrupted turn."
             );

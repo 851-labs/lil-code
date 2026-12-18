@@ -21,6 +21,29 @@ fn id(v: &Value) -> Result<&str> {
         .context("Invalid Codex ID")
 }
 
+// Credentials are scoped to this stdio process. A signed-out account update
+// is expected during initialization, but cannot be ignored after login.
+fn check_account(frame: &Value, signed_in: bool) -> Result<()> {
+    if frame.get("id").is_some() {
+        return Ok(());
+    }
+    let params = &frame["params"];
+    match frame["method"].as_str() {
+        Some("account/login/completed") => match params["success"].as_bool() {
+            Some(true) => {}
+            Some(false) => bail!("reauth_required"),
+            None => bail!("Malformed Codex login event"),
+        },
+        Some("account/updated")
+            if signed_in && params.get("authMode").is_some_and(Value::is_null) =>
+        {
+            bail!("reauth_required")
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 // A native request ID can be a string or a number and can also happen to be
 // equal to one of our own RPC IDs. Check for a method before matching a reply.
 pub(super) async fn rpc(
@@ -32,6 +55,7 @@ pub(super) async fn rpc(
 ) -> Result<Value> {
     io.send(json!({"id":n,"method":method,"params":params}))
         .await?;
+    let signed_in = matches!(method, "thread/start" | "thread/resume" | "turn/start");
     let mut bytes = 0;
     loop {
         let frame = io.recv().await?;
@@ -52,12 +76,11 @@ pub(super) async fn rpc(
             );
             return Ok(frame["result"].clone());
         }
-        if frame["method"] == "account/login/completed" {
-            ensure!(
-                frame["params"]["success"] == true,
-                "Codex authentication failed"
-            );
-        } else if let Some(queue) = &mut early {
+        check_account(&frame, signed_in)?;
+        if frame["method"] == "account/login/completed" && frame.get("id").is_none() {
+            continue;
+        }
+        if let Some(queue) = &mut early {
             // A turn's output can precede the acknowledgement containing its
             // real ID. Never surface or approve these frames until matched.
             bytes += serde_json::to_vec(&frame)?.len();

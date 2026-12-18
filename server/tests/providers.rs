@@ -1,5 +1,9 @@
 //! End-to-end scripted provider tests. The only executables passed to the
 //! server are the two checked-in protocol peers. No model traffic is enabled.
+#[path = "providers/codex_failures.rs"]
+mod codex_failures;
+#[path = "providers/opencode_failures.rs"]
+mod opencode_failures;
 mod support;
 use support::Server;
 
