@@ -34,6 +34,8 @@ import LilCode
 }
 
 @MainActor enum Catalog {
+    // Define each ComponentStory in LilCode/Examples, then register it here.
+    // The catalog drives search, --list and the offscreen review command.
     static let sections: [CatalogItem] = [
         CatalogItem(
             "Conversation",

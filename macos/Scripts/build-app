@@ -2,6 +2,16 @@
 # Bundle a native client. Local builds never select a signing identity implicitly.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+    cat <<'HELP'
+Usage: Scripts/build-app [lil-code|lil-code-playground|both] [--developer-id]
+
+Build both macOS apps by default. Local builds are signed ad hoc in .build/.
+For a Developer ID build, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
+Use the complete identity name or certificate fingerprint. Notarization is separate.
+HELP
+    exit 0
+fi
 usage() {
     echo 'Usage: Scripts/build-app [lil-code|lil-code-playground|both] [--developer-id]' >&2
     exit 64
