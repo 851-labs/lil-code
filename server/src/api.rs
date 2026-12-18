@@ -1,0 +1,139 @@
+//! API discovery, private input handling and presentation.
+
+use anyhow::{Result, bail, ensure};
+use clap::Subcommand;
+use lil_code_client::Client;
+use lil_code_protocol::{
+    Describe, Empty,
+    methods::{API_DESCRIBE, API_LIST},
+};
+use serde::Serialize;
+use serde_json::Value;
+use std::io::{self, IsTerminal, Read, Write};
+use zeroize::Zeroizing;
+
+const MAX_INPUT: usize = 1024 * 1024;
+
+#[derive(Subcommand)]
+pub(crate) enum Command {
+    /// Write the complete JSON reference without a server or credentials
+    Export,
+    #[command(flatten)]
+    Online(Api),
+}
+
+#[derive(Subcommand)]
+pub(crate) enum Api {
+    /// List methods and summaries
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect one request, response and example
+    Describe {
+        method: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Invoke a method with JSON or read the JSON from private stdin with '-'
+    Call {
+        method: String,
+        /// JSON object. Credentials, pairing codes and terminal input require '-' and private stdin.
+        #[arg(default_value = "{}")]
+        params: String,
+    },
+    /// Stream refresh notifications as server-sent events
+    Events,
+}
+
+pub(crate) fn export() -> Result<()> {
+    print_json(&lil_code::api_reference(), true)
+}
+
+fn print_json(value: &impl Serialize, pretty: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if pretty {
+        serde_json::to_writer_pretty(&mut out, value)?;
+    } else {
+        serde_json::to_writer(&mut out, value)?;
+    }
+    writeln!(out)?;
+    Ok(())
+}
+
+impl Api {
+    pub(crate) async fn execute(self, client: Client) -> Result<()> {
+        match self {
+            Self::List { json } => {
+                let catalog = client.request(API_LIST, &Empty {}).await?;
+                if json {
+                    return print_json(&catalog, false);
+                }
+                let mut out = io::stdout().lock();
+                for method in catalog.methods {
+                    writeln!(out, "{:<24} {}", method.name, method.summary)?;
+                }
+                Ok(())
+            }
+            Self::Describe { method, json } => {
+                let result = client.request(API_DESCRIBE, &Describe { method }).await?;
+                print_json(&result, !json)
+            }
+            Self::Call { method, params } => {
+                let input = parse_input(&method, params)?;
+                let result = client.call(&method, &input).await?;
+                print_json(&result, false)
+            }
+            Self::Events => {
+                let mut stream = client.event_bytes().await?;
+                while let Some(chunk) = stream.next_chunk().await? {
+                    let mut out = io::stdout().lock();
+                    out.write_all(&chunk)?;
+                    out.flush()?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+fn parse_input(method: &str, params: String) -> Result<Value> {
+    let mut raw = Zeroizing::new(params);
+    if *raw == "-" {
+        if io::stdin().is_terminal()
+            && matches!(method, "device.join" | "terminal.input" | "account.save")
+        {
+            bail!("Supply private input through a pipe");
+        }
+        raw.clear();
+        io::stdin()
+            .take((MAX_INPUT + 1) as u64)
+            .read_to_string(&mut raw)?;
+        ensure!(raw.len() <= MAX_INPUT, "Input exceeds 1 MiB");
+        return Ok(serde_json::from_str(&raw)?);
+    }
+    if matches!(method, "device.join" | "terminal.input") {
+        bail!("Read private input from stdin with api call {method} -");
+    }
+    let input: Value = serde_json::from_str(&raw)?;
+    if method == "account.save" && input.get("credential").is_some() {
+        bail!("Read credentials from private stdin with api call account.save -");
+    }
+    Ok(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_values_never_belong_in_command_line_arguments() {
+        for method in ["device.join", "account.save", "terminal.input"] {
+            let error =
+                parse_input(method, r#"{"credential":"synthetic-marker"}"#.into()).unwrap_err();
+            assert!(!error.to_string().contains("synthetic-marker"));
+            assert!(error.to_string().contains("stdin"));
+        }
+        assert!(parse_input("account.save", r#"{"name":"Work"}"#.into()).is_ok());
+    }
+}

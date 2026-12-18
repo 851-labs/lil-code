@@ -1,9 +1,12 @@
 //! A terminal frontend using only the public API. The host shell survives
 //! detach, client disconnect and this process exiting.
-use crate::Client;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use clap::Subcommand;
+use lil_code_client::Client;
+use lil_code_protocol::methods::{
+    Method, TERMINAL_INPUT, TERMINAL_OPEN, TERMINAL_READ, TERMINAL_RESIZE,
+};
 use lil_code_protocol::{
     Ack, OpenTerminal, ReadTerminal, ResizeTerminal, Terminal, TerminalInput, TerminalOutput,
 };
@@ -140,12 +143,9 @@ fn request_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-impl Client {
-    pub(crate) async fn terminal(
-        &self,
-        command: TerminalCommand,
-        prefix: &'static str,
-    ) -> Result<()> {
+impl TerminalCommand {
+    pub(crate) async fn execute(self, client: Client, prefix: &'static str) -> Result<()> {
+        let session = Session(client.with_limits(TIMEOUT, MAX_RESPONSE));
         // Install cancellation handlers before changing local termios. The raw
         // Ctrl-C and Ctrl-Z bytes still reach the host PTY as normal input.
         let mut terminate = signal(SignalKind::terminate())?;
@@ -155,7 +155,7 @@ impl Client {
         let mut suspend = signal(SignalKind::from_raw(libc::SIGTSTP))?;
         let mut tty = Tty::enter()?;
         let result = tokio::select! {
-            r = self.interact(&tty, command,prefix) => r,
+            result = session.interact(&tty, self, prefix) => result,
             _ = terminate.recv() => Ok(()),
             _ = interrupt.recv() => Ok(()),
             _ = hangup.recv() => Ok(()),
@@ -166,38 +166,27 @@ impl Client {
             .context("Could not restore local terminal settings")?;
         result
     }
+}
+struct Session(Client);
 
-    // Use the existing authenticated loopback transport with a stricter size
-    // and time budget. Never render HTTP bodies or credentials on errors.
-    async fn terminal_call<T: DeserializeOwned>(
+impl Session {
+    // HTTP error bodies must never be rendered on a raw terminal.
+    async fn call<I: Serialize, O: DeserializeOwned>(
         &self,
-        method: &'static str,
-        params: &impl Serialize,
-    ) -> Result<T> {
-        let mut response = self
-            .http
-            .post(format!("http://{}/v1/terminal.{method}", self.address))
-            .bearer_auth(&*self.token)
-            .timeout(TIMEOUT)
-            .json(params)
-            .send()
+        method: Method<I, O>,
+        params: &I,
+    ) -> Result<O> {
+        let name = method.name();
+        self.0
+            .request(method, params)
             .await
-            .context("Could not reach the terminal server")?;
-        let status = response.status();
-        ensure!(
-            status.is_success(),
-            "terminal.{method} failed (HTTP {})",
-            status.as_u16()
-        );
-        let mut body = Zeroizing::new(Vec::new());
-        while let Some(part) = response.chunk().await? {
-            ensure!(
-                part.len() <= MAX_RESPONSE - body.len(),
-                "Terminal response exceeds limit"
-            );
-            body.extend_from_slice(&part);
-        }
-        serde_json::from_slice(&body).map_err(|_| anyhow::anyhow!("Invalid terminal response"))
+            .map_err(|error| match error {
+                lil_code_client::Error::Rejected { status, .. }
+                | lil_code_client::Error::InvalidResponse(status) => {
+                    anyhow::anyhow!("{name} failed (HTTP {status})")
+                }
+                _ => anyhow::anyhow!("Could not complete {name}"),
+            })
     }
 
     async fn interact(
@@ -222,8 +211,8 @@ impl Client {
                     "Project and thread identifiers must fit in 128 bytes"
                 );
                 let opened: Terminal = self
-                    .terminal_call(
-                        "open",
+                    .call(
+                        TERMINAL_OPEN,
                         &OpenTerminal {
                             request_id: request_id(),
                             project_id,
@@ -238,23 +227,15 @@ impl Client {
         };
         // The identifier appears in a terminal status line and a copyable
         // command. Do not render arbitrary text from a peer as a shell word.
-        ensure!(
-            id.len() <= 128
-                && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-                && id != *self.token,
-            "Invalid terminal identifier"
-        );
+        ensure!(self.0.is_displayable_id(&id), "Invalid terminal identifier");
 
         let mut input = Zeroizing::new([0u8; 4096]);
         let mut previous_size = None;
         let mut idle_ms = 10;
         loop {
             let frame: TerminalOutput = self
-                .terminal_call(
-                    "read",
+                .call(
+                    TERMINAL_READ,
                     &ReadTerminal {
                         terminal_id: id.clone(),
                         cursor,
@@ -308,8 +289,8 @@ impl Client {
             let (columns, rows) = tty.size()?;
             if previous_size != Some((columns, rows)) {
                 let ack: Ack = self
-                    .terminal_call(
-                        "resize",
+                    .call(
+                        TERMINAL_RESIZE,
                         &ResizeTerminal {
                             request_id: request_id(),
                             terminal_id: id.clone(),
@@ -334,17 +315,21 @@ impl Client {
                     let n = count?;
                     let end = input[..n].iter().position(|b| *b == DETACH).unwrap_or(n);
                     if end != 0 {
-                        let mut p = TerminalInput {
-                            request_id: request_id(), terminal_id: id.clone(),
+                        let mut request = TerminalInput {
+                            request_id: request_id(),
+                            terminal_id: id.clone(),
                             data_base64: STANDARD.encode(&input[..end]),
                         };
                         input.zeroize();
-                        let result: Result<Ack> = self.terminal_call("input", &p).await;
-                        p.data_base64.zeroize();
+                        let result: Result<Ack> = self.call(TERMINAL_INPUT, &request).await;
+                        request.data_base64.zeroize();
                         ensure!(result?.ok, "Terminal input rejected");
                     }
                     if n == 0 || end < n {
-                        tty.output(format!("\r\nDetached. Resume with {prefix} terminal attach {id} --cursor {cursor}\r\n").as_bytes()).await?;
+                        let message = format!(
+                            "\r\nDetached. Resume with {prefix} terminal attach {id} --cursor {cursor}\r\n"
+                        );
+                        tty.output(message.as_bytes()).await?;
                         return Ok(());
                     }
                     idle_ms = 10;

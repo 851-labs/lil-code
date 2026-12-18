@@ -83,7 +83,6 @@ base64.workspace = true
 clap.workspace = true
 libc.workspace = true
 qrcode.workspace = true
-reqwest.workspace = true
 rpassword.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "termios"] }
 serde.workspace = true
@@ -98,6 +97,7 @@ zeroize.workspace = true
 [dev-dependencies]
 futures-util.workspace = true
 png.workspace = true
+reqwest.workspace = true
 rqrr.workspace = true
 rusqlite.workspace = true
 tokio-util = { workspace = true, features = ["io"] }

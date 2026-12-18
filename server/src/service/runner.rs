@@ -4,8 +4,9 @@ use super::{
     Config, Service,
     files::{Paths, check_dir, publish, read_private, uid},
 };
-use crate::Client;
 use anyhow::{Context, Result, ensure};
+use lil_code_client::Client;
+use lil_code_protocol::{Empty, methods::SERVER_HELLO};
 use serde::{Deserialize, Serialize};
 use std::{env, fs, time::Duration};
 use subtle::ConstantTimeEq;
@@ -36,7 +37,7 @@ pub struct Ready {
 
 impl Ready {
     pub fn client(self) -> Result<Client> {
-        Client::local(&self.url, Zeroizing::new(self.token))
+        Ok(Client::new(&self.url, self.token)?)
     }
 }
 
@@ -62,13 +63,13 @@ impl Paths {
 
     pub async fn healthy(&self, pid: Option<u32>) -> Result<Ready> {
         let ready = self.ready(pid)?;
-        let client = Client::local(&ready.url, Zeroizing::new(ready.token.clone()))?;
+        let client = Client::new(&ready.url, ready.token.clone())?;
         let hello = timeout(
             Duration::from_secs(3),
-            client.call("server.hello", &serde_json::json!({})),
+            client.request(SERVER_HELLO, &Empty {}),
         )
         .await??;
-        ensure!(hello["version"] == 1, "Incompatible server API");
+        ensure!(hello.version == 1, "Incompatible server API");
         Ok(ready)
     }
 

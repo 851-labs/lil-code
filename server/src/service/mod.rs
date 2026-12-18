@@ -8,10 +8,11 @@ mod systemd;
 mod tests;
 mod update;
 
-use crate::{Api, Pair};
+use crate::{api::Api, pair::Pair, terminal::TerminalCommand};
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 use files::{Paths, UNIT_TEXT, publish, regular, uid};
+use lil_code_client::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -94,7 +95,7 @@ pub(super) enum Action {
     /// Interact with a host shell. Press Ctrl-] to detach.
     Terminal {
         #[command(subcommand)]
-        command: crate::terminal_cli::TerminalCommand,
+        command: TerminalCommand,
     },
     /// Pair a device using the service's private session
     Pair {
@@ -149,7 +150,7 @@ impl Service {
         }))
     }
 
-    async fn client(&self) -> Result<crate::Client> {
+    async fn client(&self) -> Result<Client> {
         let state = self.state().await?;
         ensure!(
             state.state == "active",
@@ -326,15 +327,13 @@ pub(super) async fn execute(action: Action) -> Result<()> {
                 println!("{line}")
             }
         }
-        Action::Api { command } => service.client().await?.api(command).await?,
+        Action::Api { command } => command.execute(service.client().await?).await?,
         Action::Terminal { command } => {
-            service
-                .client()
-                .await?
-                .terminal(command, "lil-code service")
+            command
+                .execute(service.client().await?, "lil-code service")
                 .await?
         }
-        Action::Pair { command } => service.client().await?.pair(command).await?,
+        Action::Pair { command } => command.execute(service.client().await?).await?,
         action => {
             let _lock = service.paths.prepare(false)?;
             match action {
