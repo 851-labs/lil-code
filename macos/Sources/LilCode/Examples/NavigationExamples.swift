@@ -69,7 +69,7 @@ extension ComponentStory {
         variants: ["All commands", "Filtered", "No results"]
     ) { variant in
         let root = ExampleGroup()
-        let open = Tool("command", "Open command palette", tip: "Open command palette  ⌘K")
+        let open = Tool("command", "Open command palette", tip: Shortcut.palette.help("Open command palette"))
         let palette = CommandPalette()
         root.add(open, palette)
         root.arrange = { size in

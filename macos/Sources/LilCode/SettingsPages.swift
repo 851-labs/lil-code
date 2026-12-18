@@ -90,37 +90,7 @@ final class SettingsShortcuts: Surface {
         sections.reduce(16) { $0 + 55 + $1.1.groupHeight }
     }
     init() {
-        let groups: [(String, [(String, String)])] = [
-            (
-                "Threads",
-                [
-                    ("New thread", "⌘N"),
-                    ("Previous thread", "⌘["),
-                    ("Next thread", "⌘]"),
-                    ("Send message", "↩"),
-                    ("Insert a new line", "⇧↩"),
-                    ("Stop", "⌃⌘."),
-                ]
-            ),
-            (
-                "Window",
-                [
-                    ("Command palette", "⌘K"),
-                    ("Toggle sidebar", "⌃⌘S"),
-                    ("Toggle inspector", "⇧⌘D"),
-                    ("Settings", "⌘.   or   ⌘,"),
-                ]
-            ),
-            (
-                "In Settings",
-                [
-                    ("General, Accounts, Shortcuts", "⌘1   ⌘2   ⌘3"),
-                    ("Back and forward", "⌘[   ⌘]"),
-                    ("Next section", "⌃Tab"),
-                    ("Close Settings", "⌘W"),
-                ]
-            ),
-        ]
+        let groups = Shortcut.groups
         sections = groups.map { name, items in
             let group = SettingsGroup(items.map(\.0), values: items.map(\.1))
             return (label(name, 13, .labelColor, .semibold), group)

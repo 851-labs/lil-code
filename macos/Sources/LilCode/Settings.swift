@@ -68,8 +68,7 @@ final class SettingsContent: Surface {
     private let background = Surface(.windowBackgroundColor)
     private let edge = NSBox()
     private let heading = label("", 15, .labelColor, .semibold)
-    private let navigation = NSSegmentedControl()
-    fileprivate let navigationContainer: NSView
+    fileprivate let navigationContainer = HistoryButtons("Settings history")
     let sidebar = NavigationList<SettingsSection>("Settings sections")
     private let preferences: WindowPreferences
     private let general: SettingsGeneral
@@ -77,8 +76,7 @@ final class SettingsContent: Surface {
     private let shortcuts = SettingsShortcuts()
     private let document = Surface()
     private lazy var scroll = scrollView(document)
-    private var history: [SettingsSection] = [.general]
-    private var position = 0
+    private var history = NavigationHistory(SettingsSection.general)
     private(set) var section: SettingsSection = .general
     override var mouseDownCanMoveWindow: Bool { true }
 
@@ -86,30 +84,9 @@ final class SettingsContent: Surface {
         self.preferences = preferences
         general = SettingsGeneral(model: model, preferences: preferences)
         accounts = AccountsView(model: model)
-        if #available(macOS 26, *) {
-            let glass = NSGlassEffectView()
-            glass.cornerRadius = 18
-            glass.contentView = navigation
-            navigation.cell?.isBordered = false
-            navigationContainer = glass
-        } else {
-            navigationContainer = navigation
-        }
         super.init()
         edge.boxType = .separator
-        navigation.segmentCount = 2
-        navigation.trackingMode = .momentary
-        navigation.controlSize = .large
-        navigation.segmentDistribution = .fillEqually
-        navigation.setAccessibilityLabel("Settings history")
-        navigation.setImage(
-            NSImage(systemSymbolName: "chevron.backward", accessibilityDescription: "Back"), forSegment: 0)
-        navigation.setImage(
-            NSImage(systemSymbolName: "chevron.forward", accessibilityDescription: "Forward"), forSegment: 1)
-        navigation.setToolTip("Back  ⌘[", forSegment: 0)
-        navigation.setToolTip("Forward  ⌘]", forSegment: 1)
-        navigation.target = self
-        navigation.action = #selector(navigateHistory(_:))
+        navigationContainer.navigate = { [weak self] in self?.navigate($0) }
 
         sidebar.hasVerticalScroller = false
         sidebar.onSelect = { [weak self] section, _ in self?.select(section) }
@@ -135,35 +112,26 @@ final class SettingsContent: Surface {
         sidebar.apply(items, selected: section)
     }
 
-    @objc private func navigateHistory(_ sender: NSSegmentedControl) {
-        guard sender.selectedSegment >= 0 else { return }
-        navigate(sender.selectedSegment == 0 ? -1 : 1)
-    }
-
     func select(_ destination: SettingsSection) {
         guard destination != section else {
             if section == .accounts { accounts.refresh(opening: true) }
             refresh()
             return
         }
-        history.removeSubrange((position + 1)..<history.endIndex)
-        history.append(destination)
-        position += 1
+        history.visit(destination)
         displaySection()
     }
 
     func navigate(_ delta: Int) {
-        guard history.indices.contains(position + delta) else { return }
-        position += delta
+        guard history.move(delta) != nil else { return }
         displaySection()
     }
 
     private func displaySection() {
-        section = history[position]
+        section = history.current
         heading.stringValue = section.rawValue
         refreshSidebar()
-        navigation.setEnabled(position > 0, forSegment: 0)
-        navigation.setEnabled(position < history.count - 1, forSegment: 1)
+        history.update(navigationContainer)
         general.isHidden = section != .general
         accounts.isHidden = section != .accounts
         shortcuts.isHidden = section != .shortcuts
@@ -183,27 +151,26 @@ final class SettingsContent: Surface {
         if section == .accounts { accounts.refresh(opening: false) }
     }
 
+    private static let shortcutKeys = Shortcut.commands(in: .settings).flatMap { action in
+        action.definition.keys.map { (key: $0, action: action) }
+    }
+
     fileprivate func handleShortcut(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        guard let index = SettingsSection.allCases.firstIndex(of: section) else { return false }
-        if flags == .command {
-            switch event.charactersIgnoringModifiers {
-            case "[": navigate(-1)
-            case "]": navigate(1)
-            case "1": select(.general)
-            case "2": select(.accounts)
-            case "3": select(.shortcuts)
-            default: return false
-            }
-            return true
-        }
-        if event.keyCode == 48, flags == .control || flags == [.control, .shift] {
+        guard let action = Self.shortcutKeys.first(where: { $0.key.matches(event) })?.action else { return false }
+        switch action {
+        case .back: navigate(-1)
+        case .forward: navigate(1)
+        case .general: select(.general)
+        case .accounts: select(.accounts)
+        case .shortcuts: select(.shortcuts)
+        case .nextSection, .previousSection:
             let sections = SettingsSection.allCases
-            let delta = flags.contains(.shift) ? -1 : 1
+            guard let index = sections.firstIndex(of: section) else { return false }
+            let delta = action == .previousSection ? -1 : 1
             select(sections[(index + delta + sections.count) % sections.count])
-            return true
+        default: return false
         }
-        return false
+        return true
     }
 
     override func layout() {

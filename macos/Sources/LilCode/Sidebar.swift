@@ -3,7 +3,7 @@ import LilCodeUI
 
 final class Sidebar: MaterialPane {
     static let defaultWidth: CGFloat = 254
-    let toggle = GlassButton("sidebar.left", "Toggle sidebar  ⌃⌘S")
+    let toggle = GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     let model: ConversationModel
     let list = NavigationList<SidebarRow.Item>("Projects and threads")
     private var organizing = false
@@ -56,11 +56,10 @@ final class Sidebar: MaterialPane {
     }
     required init?(coder: NSCoder) { nil }
 
+    private(set) var visibleThreads: [UUID] = []
+
     func advance(_ delta: Int) {
-        let ids = rows.compactMap { row -> UUID? in
-            if case .thread(let id) = row.item { return id }
-            return nil
-        }
+        let ids = visibleThreads
         guard !ids.isEmpty else { return }
         let current = ids.firstIndex { $0 == model.selected } ?? (delta > 0 ? -1 : 0)
         model.perform(.select(ids[(current + delta + ids.count) % ids.count]))
@@ -82,6 +81,10 @@ final class Sidebar: MaterialPane {
         let selected = selection.map(SidebarRow.Item.thread) ?? .newThread
         let reveal = id.map(SidebarRow.Item.thread) ?? (switched ? selected : nil)
         rows = next
+        visibleThreads = rows.compactMap { row in
+            if case .thread(let id) = row.item { return id }
+            return nil
+        }
         var parent: SidebarGroup?
         let items = rows.map { row in
             let item = row.navigationItem(parent: parent)

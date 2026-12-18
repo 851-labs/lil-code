@@ -61,37 +61,22 @@ final class PlaygroundApp: NSObject, NSApplicationDelegate {
             withTitle: "About Lil Code Playground",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(
-            withTitle: "Hide Lil Code Playground", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(
-            withTitle: "Quit Lil Code Playground", action: #selector(NSApplication.terminate(_:)),
-            keyEquivalent: "q")
-        let edit = menu("Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
-        edit.addItem(.separator())
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        app.bind(.hide, #selector(NSApplication.hide(_:)), title: "Hide Lil Code Playground")
+        app.bind(.quit, #selector(NSApplication.terminate(_:)), title: "Quit Lil Code Playground")
+        menu("Edit").bindEditing()
         let view = menu("View")
-        func entry(_ title: String, _ action: Selector, _ key: String) {
-            view.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
-        }
-        entry("Find Component…", #selector(search), "f")
-        entry("Command Palette", #selector(palette), "k")
-        entry("Previous Component", #selector(previous), "[")
-        entry("Next Component", #selector(next), "]")
+        view.bind(.find, #selector(search), target: self)
+        view.bind(.palette, #selector(palette), target: self)
+        view.bind(.previousExample, #selector(previous), target: self)
+        view.bind(.nextExample, #selector(next), target: self)
         view.addItem(.separator())
-        entry("Reset Example", #selector(reset), "r")
-        entry("Fit Preview", #selector(fit), "0")
-        entry("Toggle Grid", #selector(grid), "g")
-        entry("Toggle Sidebar", #selector(sidebar), "s")
-        view.items.last?.keyEquivalentModifierMask = [.command, .control]
+        view.bind(.resetExample, #selector(reset), target: self)
+        view.bind(.fit, #selector(fit), target: self)
+        view.bind(.grid, #selector(grid), target: self)
+        view.bind(.sidebar, #selector(sidebar), target: self)
         let windows = menu("Window")
-        windows.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        windows.addItem(
-            withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.bind(.close, #selector(NSWindow.performClose(_:)))
+        windows.bind(.minimize, #selector(NSWindow.performMiniaturize(_:)))
         windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windows
         NSApp.mainMenu = bar

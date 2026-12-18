@@ -8,17 +8,22 @@ extension ComponentStory {
         variants: ["Enabled", "Disabled"]
     ) { variant in
         let root = ExampleGroup()
-        let sample = ComponentExample(root, widths: 180...470) { _, _ in 52 }
+        let sample = ComponentExample(root, widths: 190...470) { _, _ in 52 }
         let buttons = [
-            GlassButton("sidebar.left", "Toggle sidebar  ⌃⌘S"),
-            GlassButton("sidebar.right", "Toggle inspector  ⇧⌘D"),
+            GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar")),
+            GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector")),
         ]
+        let history = HistoryButtons("Thread history")
+        history.update(back: variant == 0, forward: variant == 0)
+        history.navigate = { [weak sample] step in sample?.didChange(step < 0 ? "Back" : "Forward") }
+        root.addSubview(history)
         for button in buttons {
             button.isEnabled = variant == 0
             button.invoke = { [weak sample, weak button] in sample?.didChange(button?.toolTip ?? "") }
             root.addSubview(button)
         }
         root.arrange = { size in
+            history.place(56, 8, 74, 36)
             for (i, button) in buttons.enumerated() {
                 button.place(i == 0 ? 12 : size.width - 48, 8, 36, 36)
             }

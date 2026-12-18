@@ -11,12 +11,12 @@ final class Gallery: Surface {
     private let separator = Chrome.separator()
     private let topRule = Chrome.separator()
     private let lowerRule = Chrome.separator()
-    let toggle = GlassButton("sidebar.left", "Toggle sidebar  ⌃⌘S")
+    let toggle = GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     private let group = Chrome.label("", 13, color: .secondaryLabelColor, weight: .medium)
     private let arrow = NSImageView()
     private let name = Chrome.label("", 14, weight: .semibold)
-    let dots = GlassButton("circle.grid.3x3.fill", "Toggle the canvas grid  ⌘G")
-    let reset = GlassButton("arrow.counterclockwise", "Reset example  ⌘R")
+    let dots = GlassButton("circle.grid.3x3.fill", Shortcut.grid.help("Toggle the canvas grid"))
+    let reset = GlassButton("arrow.counterclockwise", Shortcut.resetExample.help("Reset example"))
     private let exampleTitle = Chrome.label("Variant", 12, color: .secondaryLabelColor, weight: .medium)
     let variants = NSSegmentedControl()
     private let widthTitle = Chrome.label("Width", 12, color: .secondaryLabelColor, weight: .medium)
@@ -66,7 +66,7 @@ final class Gallery: Surface {
         fit.setButtonType(.pushOnPushOff)
         fit.target = self
         fit.action = #selector(fitPreview)
-        fit.toolTip = "Fit preview to available width  ⌘0"
+        fit.toolTip = Shortcut.fit.help("Fit preview to available width")
         fit.setAccessibilityLabel("Fit preview to available width")
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
         splitter.drag = { [weak self] requested in

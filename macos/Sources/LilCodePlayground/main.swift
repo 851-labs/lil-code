@@ -11,7 +11,7 @@ if args.contains("--help") || args.contains("-h") {
                lil-code-playground --review [component …]
 
         Open an example by ID, or run without an argument to start with Transcript.
-        Use ⌘F to find examples, ⌘R to reset the example, and ⌘0 to fit the preview.
+        Use \(Shortcut.find.hint) to find examples, \(Shortcut.resetExample.hint) to reset the example, and \(Shortcut.fit.hint) to fit the preview.
         --list shows the available IDs and variants.
         --review renders the requested components offscreen in .build/playground-review/.
         """

@@ -18,7 +18,7 @@ final class Navigator: Surface, NSSearchFieldDelegate {
         search.sendsSearchStringImmediately = true
         search.placeholderString = "Search components"
         search.delegate = self
-        search.toolTip = "Find a component  ⌘F"
+        search.toolTip = Shortcut.find.help("Find a component")
         list.onSelect = { [weak self] id, _ in
             guard let self, id != current, let story = Catalog.path(id, nodes: sections).last?.story else {
                 return

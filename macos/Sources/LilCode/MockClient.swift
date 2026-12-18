@@ -56,7 +56,7 @@ struct MockClient: ConversationClient {
                             summary: "Read SidebarTests.swift", detail: "Found 6 tests for keyboard navigation.")),
                     Entry(
                         .reply(
-                            "The existing tests cover switching between threads. I’ll add a case that presses ⌘N and checks that the previous draft survives."
+                            "The existing tests cover switching between threads. I’ll add a case that presses \(Shortcut.newThread.hint) and checks that the previous draft survives."
                         )),
                 ], phase: .waiting(Self.review), changes: [Self.existing]),
             sample(

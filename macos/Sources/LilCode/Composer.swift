@@ -168,7 +168,9 @@ final class Composer: Surface, NSTextViewDelegate {
         let symbol = running ? stopIcon : sendIcon
         if submit.image !== symbol { submit.image = symbol }
         submit.toolTip =
-            running ? "Stop  ⌃⌘." : (phase.canSend ? "Send  ↩" : "Respond to the pending request first")
+            running
+            ? Shortcut.stop.help("Stop")
+            : (phase.canSend ? "Send  " + Shortcut.send.description : "Respond to the pending request first")
         submit.setAccessibilityLabel(running ? "Stop" : "Send")
     }
 
@@ -206,7 +208,7 @@ final class Composer: Surface, NSTextViewDelegate {
         guard !textView.hasMarkedText(), commandSelector == #selector(NSResponder.insertNewline(_:)) else {
             return false
         }
-        if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+        if NSApp.currentEvent?.modifierFlags.contains(Shortcut.newline.definition.keys[0].modifiers) == true {
             textView.insertNewlineIgnoringFieldEditor(nil)
         } else {
             send()

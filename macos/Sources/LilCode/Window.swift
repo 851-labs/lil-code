@@ -7,6 +7,8 @@ final class Content: Surface {
     let sidebar: Sidebar
     let preferences: WindowPreferences
     let motion = PanelMotion()
+    let historyButtons = HistoryButtons("Thread history")
+    private(set) var history: NavigationHistory<Composer.DraftKey>
     private let center = Surface(.windowBackgroundColor)
     var openSettings: (SettingsSection) -> Void = { _ in }
     var onModelChange: () -> Void = {}
@@ -31,6 +33,7 @@ final class Content: Surface {
 
     init(model: ConversationModel, preferences: WindowPreferences = WindowPreferences()) {
         self.model = model
+        history = NavigationHistory(Composer.DraftKey(project: model.project, thread: model.selected))
         sidebar = Sidebar(model: model)
         self.preferences = preferences
         composer = Composer(model: model)
@@ -39,7 +42,8 @@ final class Content: Surface {
         heading.alignment = .center
         add(
             center, sidebar, header, rule, transcript, heading, context, composer,
-            changes, divider, inspectorDivider, sidebar.toggle, changes.close, palette)
+            changes, divider, inspectorDivider, sidebar.toggle, historyButtons, changes.close, palette)
+        historyButtons.navigate = { [weak self] in self?.navigate($0) }
         motion.changed = { [weak self] in self?.needsLayout = true }
         changes.close.invoke = { [weak self] in self?.toggleChanges() }
         composer.openAccounts = { [weak self] in self?.openSettings(.accounts) }
@@ -102,6 +106,8 @@ final class Content: Surface {
         let switched = key != previous
         let wasFresh = previous?.thread == nil
         previous = key
+        if switched { history.visit(key) }
+        history.update(historyButtons)
         header.stringValue = thread?.title ?? "New Thread"
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
         window?.title = "\(header.stringValue) — Lil Code"
@@ -144,6 +150,16 @@ final class Content: Surface {
             }
             window?.makeFirstResponder(composer.editor)
         }
+    }
+
+    func navigate(_ delta: Int) {
+        guard let destination = history.move(delta) else { return }
+        if let id = destination.thread {
+            model.perform(.select(id))
+        } else {
+            model.perform(.new(destination.project))
+        }
+        focusComposer()
     }
 
     private func focusComposer() {
@@ -223,9 +239,10 @@ final class Content: Surface {
         divider.place(left - 4, 0, 8, h)
         // The buttons belong to the window. Only the panes slide underneath them.
         sidebar.toggle.place(90, 8, 36, 36)
+        historyButtons.place(sidebar.toggle.frame.maxX + 8, 8, 74, 36)
         changes.close.place(w - 48, 8, 36, 36)
         let fresh = model.selected == nil
-        let offset = max(left + 14, sidebar.toggle.frame.maxX + 12)
+        let offset = max(left + 14, historyButtons.frame.maxX + 12)
         let end = min(w - right - 14, changes.close.frame.minX - 12)
         header.place(offset, 16, end - offset, 22)
         rule.place(left, 51, main, 1)
@@ -255,7 +272,7 @@ final class Content: Surface {
     window.minSize = CGSize(width: 760, height: 540)
     window.contentView = content
     window.toolbarControls = [
-        content.sidebar.toggle, content.changes.close,
+        content.sidebar.toggle, content.historyButtons, content.changes.close,
         content.divider, content.inspectorDivider, content.palette,
     ]
     window.initialFirstResponder = content.composer.editor

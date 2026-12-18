@@ -37,7 +37,7 @@ struct InteractionTests {
         let existing = try #require(app.settings.window)
         try key(",", 43)
         #expect(app.settings.window === existing)
-        try key("]", 30)
+        try key("}", 30, extra: .shift)
         #expect(model.selected == model.threads.first?.id)
         try key("d", 2, extra: .shift)
         #expect(!app.root.changes.isHidden)

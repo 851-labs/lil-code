@@ -58,7 +58,7 @@ extension ComponentStory {
         let root = ExampleGroup()
         let buttons = [Tool("square.and.pencil"), Tool("sidebar.left"), Tool("command"), Tool("sidebar.right")]
         let labels = ["New thread", "Toggle sidebar", "Command palette", "Toggle inspector"]
-        let shortcuts = ["⌘N", "⌃⌘S", "⌘K", "⇧⌘D"]
+        let shortcuts: [Shortcut] = [.newThread, .sidebar, .palette, .inspector]
         let descriptions = [
             "Start a new conversation in the current project",
             "Show or hide projects and pinned conversations",
@@ -67,7 +67,7 @@ extension ComponentStory {
         ]
         let result = ComponentExample(root, widths: 206...226) { _, _ in 56 }
         for (i, button) in buttons.enumerated() {
-            button.toolTip = [labels[i], labels[i] + "  " + shortcuts[i], descriptions[i]][variant]
+            button.toolTip = [labels[i], shortcuts[i].help(labels[i]), descriptions[i]][variant]
             button.setAccessibilityLabel(labels[i])
             button.iconSize = 16
             button.invoke = { [weak result, weak button] in result?.didChange(button?.toolTip ?? "") }

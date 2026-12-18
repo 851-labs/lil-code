@@ -13,13 +13,19 @@ extension Content {
 
     func paletteActions() -> [PaletteAction] {
         var items: [PaletteAction] = [
-            PaletteAction("New thread", icon: "square.and.pencil", hint: "⌘N", keywords: "create conversation") {
+            PaletteAction(
+                "New thread", icon: "square.and.pencil", hint: Shortcut.newThread.hint,
+                keywords: "create conversation"
+            ) {
                 [weak self] in
                 guard let self else { return }
                 model.perform(.new(model.project))
                 window?.makeFirstResponder(composer.editor)
             },
-            PaletteAction("Settings…", icon: "gearshape", hint: "⌘.", keywords: "preferences general shortcuts") {
+            PaletteAction(
+                "Settings…", icon: "gearshape", hint: Shortcut.settings.hint,
+                keywords: "preferences general shortcuts"
+            ) {
                 [weak self] in
                 self?.openSettings(.general)
             },
@@ -28,7 +34,8 @@ extension Content {
                 self?.openSettings(.accounts)
             },
             PaletteAction(
-                motion.target.x == 0 ? "Show sidebar" : "Hide sidebar", icon: "sidebar.left", hint: "⌃⌘S"
+                motion.target.x == 0 ? "Show sidebar" : "Hide sidebar", icon: "sidebar.left",
+                hint: Shortcut.sidebar.hint
             ) {
                 [weak self] in
                 self?.toggleSidebar()
@@ -36,7 +43,8 @@ extension Content {
         ]
         items.insert(
             PaletteAction(
-                reviewing ? "Hide inspector" : "Show inspector", icon: "sidebar.right", hint: "⇧⌘D",
+                reviewing ? "Hide inspector" : "Show inspector", icon: "sidebar.right",
+                hint: Shortcut.inspector.hint,
                 keywords: "review changes diff files patch"
             ) { [weak self] in
                 self?.toggleChanges()
@@ -49,7 +57,8 @@ extension Content {
                 })
             if case .waiting = thread.phase {
                 items.insert(
-                    PaletteAction("Review approval", icon: "checkmark.shield", hint: "⇧⌘R") { [weak self] in
+                    PaletteAction("Review approval", icon: "checkmark.shield", hint: Shortcut.review.hint) {
+                        [weak self] in
                         self?.transcript.focusReview()
                     }, at: 1)
             }
@@ -61,7 +70,8 @@ extension Content {
             }
             if !thread.phase.canSend {
                 items.insert(
-                    PaletteAction("Stop current turn", icon: "stop.circle", hint: "⌃⌘.") { [weak model] in
+                    PaletteAction("Stop current turn", icon: "stop.circle", hint: Shortcut.stop.hint) {
+                        [weak model] in
                         if model?.selected == id { model?.perform(.stop) }
                     }, at: 1)
             }
@@ -80,9 +90,34 @@ extension Content {
                     model?.perform(.access(access))
                 })
         }
-        for project in model.projects {
+        if history.canGoBack {
             items.append(
-                PaletteAction("New thread in \(project)", icon: "folder", hint: "Project") { [weak self] in
+                PaletteAction(
+                    "Back", icon: "chevron.backward", hint: Shortcut.back.hint, keywords: "history previous"
+                ) { [weak self] in self?.navigate(-1) })
+        }
+        if history.canGoForward {
+            items.append(
+                PaletteAction(
+                    "Forward", icon: "chevron.forward", hint: Shortcut.forward.hint, keywords: "history next"
+                ) { [weak self] in self?.navigate(1) })
+        }
+        if !sidebar.visibleThreads.isEmpty {
+            items.append(
+                PaletteAction(
+                    "Previous sidebar item", icon: "arrow.up", hint: Shortcut.previousItem.hint, keywords: "thread"
+                ) { [weak self] in self?.sidebar.advance(-1) })
+            items.append(
+                PaletteAction(
+                    "Next sidebar item", icon: "arrow.down", hint: Shortcut.nextItem.hint, keywords: "thread"
+                ) { [weak self] in self?.sidebar.advance(1) })
+        }
+        let keys = Shortcut.newInProject.definition.keys
+        for (index, project) in model.projects.enumerated() {
+            let hint = keys.indices.contains(index) ? keys[index].display : "Project"
+            items.append(
+                PaletteAction("New thread in \(project)", icon: "folder", hint: hint, keywords: "project") {
+                    [weak self] in
                     self?.model.perform(.new(project))
                 })
         }

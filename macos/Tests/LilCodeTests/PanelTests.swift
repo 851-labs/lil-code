@@ -9,6 +9,13 @@ struct PanelTests {
     private func verifyButtons(_ root: Content) throws {
         let frame = try #require(root.superview)
         #expect(root.sidebar.toggle.frame.minX == 90)
+        #expect(root.historyButtons.frame == CGRect(x: 134, y: 8, width: 74, height: 36))
+        let history = root.historyButtons.control
+        for x in [history.bounds.width / 4, 3 * history.bounds.width / 4] {
+            let point = history.convert(CGPoint(x: x, y: history.bounds.midY), to: frame.superview)
+            let hit = try #require(frame.hitTest(point))
+            #expect(hit === history || hit.isDescendant(of: history))
+        }
         #expect(root.changes.close.frame.maxX == root.bounds.maxX - 12)
         #expect(root.subviews.compactMap { $0 as? GlassButton }.count == 2)
         for button in [root.sidebar.toggle, root.changes.close] {

@@ -8,7 +8,7 @@ final class ChangesView: MaterialPane {
     }
     private let separator = NSBox()
     private let title = label("Changes", 14, .labelColor, .semibold)
-    let close = GlassButton("sidebar.right", "Toggle inspector  ⇧⌘D")
+    let close = GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector"))
     private let empty = label("No changes to review", 14, .secondaryLabelColor)
     let list = NavigationList<Row>("Changed files")
     private let filename = label("", 13, .labelColor, .medium)
