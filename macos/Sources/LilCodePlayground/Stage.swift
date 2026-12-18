@@ -1,7 +1,8 @@
 import AppKit
 import LilCode
+import LilCodeUI
 
-private final class GridSurface: Panel {
+private final class GridSurface: Surface {
     var grid = true { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -39,10 +40,10 @@ private final class Grip: NSImageView {
     }
 }
 
-final class Stage: Panel {
+final class Stage: Surface {
     private let scroll = NSScrollView()
     private let canvas = GridSurface()
-    private let bezel = Panel()
+    private let bezel = Surface()
     private let left = Grip()
     private let right = Grip()
     private var inset: CGFloat = 0
@@ -58,7 +59,7 @@ final class Stage: Panel {
     }
     var fits: Bool { preferredWidth == nil }
 
-    override init() {
+    init() {
         super.init()
         scroll.automaticallyAdjustsContentInsets = false
         scroll.backgroundColor = .underPageBackgroundColor
@@ -67,7 +68,7 @@ final class Stage: Panel {
         scroll.autohidesScrollers = true
         scroll.documentView = canvas
         addSubview(scroll)
-        canvas.mount(bezel, left, right)
+        canvas.add(bezel, left, right)
         bezel.clipsToBounds = true
         let background = Chrome.windowBackground()
         background.autoresizingMask = [.width, .height]
@@ -134,11 +135,11 @@ final class Stage: Panel {
         let docHeight = max(viewport.height, frameHeight + 50)
         let x = (docWidth - frameWidth) / 2
         let y = (docHeight - frameHeight) / 2
-        canvas.at(0, 0, docWidth, docHeight)
-        bezel.at(x, y, frameWidth, frameHeight)
-        sample.view.at(inset, inset, width, height)
-        left.at(bezel.frame.minX - 27, y + frameHeight / 2 - 33, 18, 66)
-        right.at(bezel.frame.maxX + 9, y + frameHeight / 2 - 33, 18, 66)
+        canvas.place(0, 0, docWidth, docHeight)
+        bezel.place(x, y, frameWidth, frameHeight)
+        sample.view.place(inset, inset, width, height)
+        left.place(bezel.frame.minX - 27, y + frameHeight / 2 - 33, 18, 66)
+        right.place(bezel.frame.maxX + 9, y + frameHeight / 2 - 33, 18, 66)
         left.isHidden = x < 28 || maximum == minimum
         right.isHidden = left.isHidden
         contentWidth = width

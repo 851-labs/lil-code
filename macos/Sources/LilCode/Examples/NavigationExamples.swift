@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 extension ComponentStory {
     package static let sidebar = ComponentStory(

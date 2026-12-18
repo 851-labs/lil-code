@@ -19,6 +19,8 @@ let appLinkerSettings: [LinkerSetting] = {
     ]
 }()
 
+let ui = Target.Dependency.product(name: "LilCodeUI", package: "LilCodeUI")
+
 let package = Package(
     name: "lil-code",
     platforms: [.macOS(minimumMacOS)],
@@ -26,11 +28,13 @@ let package = Package(
         .executable(name: "lil-code", targets: ["LilCodeApp"]),
         .executable(name: "lil-code-playground", targets: ["LilCodePlayground"]),
     ],
+    dependencies: [.package(path: "Packages/LilCodeUI")],
     targets: [
-        .target(name: "LilCode"),
+        .target(name: "LilCode", dependencies: [ui]),
         .executableTarget(name: "LilCodeApp", dependencies: ["LilCode"], linkerSettings: appLinkerSettings),
-        .executableTarget(name: "LilCodePlayground", dependencies: ["LilCode"], linkerSettings: appLinkerSettings),
-        .testTarget(name: "LilCodeTests", dependencies: ["LilCode"]),
-        .testTarget(name: "LilCodePlaygroundTests", dependencies: ["LilCodePlayground", "LilCode"]),
+        .executableTarget(
+            name: "LilCodePlayground", dependencies: ["LilCode", ui], linkerSettings: appLinkerSettings),
+        .testTarget(name: "LilCodeTests", dependencies: ["LilCode", ui]),
+        .testTarget(name: "LilCodePlaygroundTests", dependencies: ["LilCodePlayground", "LilCode", ui]),
     ]
 )

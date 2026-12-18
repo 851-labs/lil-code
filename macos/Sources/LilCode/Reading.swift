@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 /// TextKit handles mouse selection, keyboard copy and VoiceOver for the transcript.
 final class Reading: NSTextView {

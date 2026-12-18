@@ -2,6 +2,7 @@ import AppKit
 import Testing
 
 @testable import LilCode
+@testable import LilCodeUI
 
 @MainActor
 struct PanelTests {

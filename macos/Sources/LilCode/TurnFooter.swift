@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 /// A transient action belongs to the live phase, separate from the immutable transcript.
 final class TurnFooter: Surface {

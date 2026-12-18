@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 /// The menu keeps the complete item names, even when a narrow composer needs a shorter title.
 extension NSPopUpButton {

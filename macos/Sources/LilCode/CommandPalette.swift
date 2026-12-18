@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 struct PaletteAction {
     let title: String

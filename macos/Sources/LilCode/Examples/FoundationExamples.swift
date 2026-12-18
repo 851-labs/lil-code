@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 extension ComponentStory {
     package static let colors = ComponentStory(
@@ -79,7 +80,7 @@ extension ComponentStory {
             let surface = NSVisualEffectView()
             surface.material = material
             surface.blendingMode = index == 0 ? .behindWindow : .withinWindow
-            let text = label(name, 13, Ink.label, .medium)
+            let text = label(name, 13, .labelColor, .medium)
             text.alignment = .center
             surface.addSubview(text)
             root.addSubview(surface)

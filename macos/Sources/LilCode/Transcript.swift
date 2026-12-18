@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 final class Transcript: Surface {
     let canvas = Surface()

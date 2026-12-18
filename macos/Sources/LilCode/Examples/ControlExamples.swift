@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 extension ComponentStory {
     package static let buttons = ComponentStory(
@@ -106,11 +107,11 @@ extension ComponentStory {
         "divider", "Split divider", "rectangle.split.2x1",
         "Drag the divider or double-click to restore the default width."
     ) { _ in
-        let root = ExampleGroup(Ink.base)
+        let root = ExampleGroup(.windowBackgroundColor)
         let left = PanelBackdrop()
         let divider = PanelDivider(.leading)
-        let a = label("", 12, Ink.soft)
-        let b = label("", 12, Ink.soft)
+        let a = label("", 12, .secondaryLabelColor)
+        let b = label("", 12, .secondaryLabelColor)
         a.alignment = .center
         b.alignment = .center
         var split = Sidebar.defaultWidth

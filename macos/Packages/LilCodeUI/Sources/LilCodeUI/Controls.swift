@@ -1,24 +1,7 @@
 import AppKit
 
-/// AppKit resolves these semantic colors for the window's current appearance,
-/// accent, contrast and accessibility settings.
-enum Ink {
-    static let base = NSColor.windowBackgroundColor
-    static let side = NSColor.underPageBackgroundColor
-    static let raised = NSColor.controlBackgroundColor
-    static let label = NSColor.labelColor
-    static let body = NSColor.textColor
-    static let soft = NSColor.secondaryLabelColor
-    static let muted = NSColor.secondaryLabelColor
-    static let line = NSColor.separatorColor
-    static let selected = NSColor.selectedContentBackgroundColor
-    static let accent = NSColor.controlAccentColor
-    static let amber = NSColor.systemOrange
-    static let mint = NSColor.systemGreen
-}
-
-@MainActor func label(
-    _ text: String, _ size: CGFloat = 13, _ color: NSColor = Ink.label,
+@MainActor public func label(
+    _ text: String, _ size: CGFloat = 13, _ color: NSColor = .labelColor,
     _ weight: NSFont.Weight = .regular
 ) -> NSTextField {
     let field = NSTextField(labelWithString: text)
@@ -29,12 +12,12 @@ enum Ink {
 }
 
 extension NSView {
-    func add(_ views: NSView...) { for view in views { addSubview(view) } }
-    func place(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+    public func add(_ views: NSView...) { for view in views { addSubview(view) } }
+    public func place(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
         let rect = CGRect(x: x.rounded(), y: y.rounded(), width: max(0, w.rounded()), height: max(0, h.rounded()))
         if rect != frame { frame = rect }
     }
-    func fadeIn() {
+    public func fadeIn() {
         guard window?.isVisible == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0.3
@@ -44,24 +27,24 @@ extension NSView {
     }
 }
 
-class Surface: NSView {
-    override var isFlipped: Bool { true }
-    var fill: NSColor { didSet { needsDisplay = true } }
+open class Surface: NSView {
+    public override var isFlipped: Bool { true }
+    public var fill: NSColor { didSet { needsDisplay = true } }
 
-    init(_ fill: NSColor = .clear) {
+    public init(_ fill: NSColor = .clear) {
         self.fill = fill
         super.init(frame: .zero)
         wantsLayer = true
     }
-    required init?(coder: NSCoder) { nil }
-    override func draw(_ dirtyRect: NSRect) {
+    public required init?(coder: NSCoder) { nil }
+    open override func draw(_ dirtyRect: NSRect) {
         guard fill != .clear else { return }
         fill.setFill()
         bounds.intersection(dirtyRect).fill()
     }
 }
 
-@MainActor func scrollView(_ document: NSView) -> NSScrollView {
+@MainActor public func scrollView(_ document: NSView) -> NSScrollView {
     let scroll = NSScrollView()
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
@@ -74,15 +57,15 @@ class Surface: NSView {
 
 /// Closure-based target/action convenience. AppKit owns drawing, interaction,
 /// keyboard focus, accessibility and control metrics.
-final class Tool: NSButton {
-    var invoke: () -> Void = {}
-    var icon: String { didSet { if oldValue != icon { updateImage() } } }
-    var iconSize: CGFloat = 13 {
+public final class Tool: NSButton {
+    public var invoke: () -> Void = {}
+    public var icon: String { didSet { if oldValue != icon { updateImage() } } }
+    public var iconSize: CGFloat = 13 {
         didSet { symbolConfiguration = .init(pointSize: iconSize, weight: .regular) }
     }
-    var fitted: CGFloat { ceil(fittingSize.width) }
+    public var fitted: CGFloat { ceil(fittingSize.width) }
 
-    init(_ icon: String = "", _ text: String = "", tip: String? = nil) {
+    public init(_ icon: String = "", _ text: String = "", tip: String? = nil) {
         self.icon = icon
         super.init(frame: .zero)
         title = text
@@ -92,7 +75,7 @@ final class Tool: NSButton {
         updateImage()
         setAccessibilityLabel(tip ?? text)
     }
-    required init?(coder: NSCoder) { nil }
+    public required init?(coder: NSCoder) { nil }
 
     @objc private func pressed() { invoke() }
 
@@ -101,7 +84,7 @@ final class Tool: NSButton {
         imagePosition = image == nil ? .noImage : title.isEmpty ? .imageOnly : .imageLeading
     }
 
-    func caption(_ name: String, accessibility: String? = nil) {
+    public func caption(_ name: String, accessibility: String? = nil) {
         if toolTip == title || toolTip == nil { toolTip = accessibility ?? name }
         if title != name {
             title = name
@@ -110,7 +93,7 @@ final class Tool: NSButton {
         setAccessibilityLabel(accessibility ?? name)
     }
 
-    func choose(_ values: [String], current: String, select: @escaping (String) -> Void) {
+    public func choose(_ values: [String], current: String, select: @escaping (String) -> Void) {
         let menu = NSMenu()
         for value in values {
             let item = NSMenuItem(title: value, action: #selector(pick(_:)), keyEquivalent: "")

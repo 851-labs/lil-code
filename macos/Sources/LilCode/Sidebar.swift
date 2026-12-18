@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 private final class SidebarList: NSTableView {
     var menuAtRow: (Int) -> NSMenu? = { _ in nil }

@@ -1,5 +1,6 @@
 import AppKit
 import LilCode
+import LilCodeUI
 
 private final class ItemLabel: NSTableCellView {
     init(_ item: CatalogItem) {
@@ -25,15 +26,15 @@ private final class ItemLabel: NSTableCellView {
     override func layout() {
         super.layout()
         let size = min(20, bounds.height)
-        imageView?.at(0, (bounds.height - size) / 2, size, size)
+        imageView?.place(0, (bounds.height - size) / 2, size, size)
         let inset: CGFloat = imageView == nil ? 0 : size + 5
         guard let textField else { return }
         let height = textField.fittingSize.height
-        textField.at(inset, (bounds.height - height) / 2, bounds.width - inset, height)
+        textField.place(inset, (bounds.height - height) / 2, bounds.width - inset, height)
     }
 }
 
-final class Navigator: Panel, NSOutlineViewDelegate, NSOutlineViewDataSource, NSSearchFieldDelegate {
+final class Navigator: Surface, NSOutlineViewDelegate, NSOutlineViewDataSource, NSSearchFieldDelegate {
     let outline = NSOutlineView()
     let search = NSSearchField()
     private let scroll = NSScrollView()
@@ -45,7 +46,7 @@ final class Navigator: Panel, NSOutlineViewDelegate, NSOutlineViewDataSource, NS
     private(set) var current = ""
     var onChoose: (ComponentStory) -> Void = { _ in }
 
-    override init() {
+    init() {
         super.init()
         search.setAccessibilityLabel("Search components")
         search.sendsSearchStringImmediately = true
@@ -72,7 +73,7 @@ final class Navigator: Panel, NSOutlineViewDelegate, NSOutlineViewDataSource, NS
         scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = outline
         empty.alignment = .center
-        mount(scroll, empty, search)
+        add(scroll, empty, search)
         filter("")
     }
     required init?(coder: NSCoder) { nil }
@@ -81,11 +82,11 @@ final class Navigator: Panel, NSOutlineViewDelegate, NSOutlineViewDataSource, NS
         super.layout()
         let w = bounds.width
         let fieldHeight = search.fittingSize.height
-        search.at(12, 5, w - 24, fieldHeight)
+        search.place(12, 5, w - 24, fieldHeight)
         let top = fieldHeight + 12
-        scroll.at(0, top, w, bounds.height - top)
+        scroll.place(0, top, w, bounds.height - top)
         outline.sizeLastColumnToFit()
-        empty.at(10, 69, w - 20, 24)
+        empty.place(10, 69, w - 20, 24)
     }
 
     func focusSearch() {

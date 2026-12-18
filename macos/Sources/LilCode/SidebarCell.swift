@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 /// The disclosure spans a project row. Keep its context menu reachable
 /// from the title, the chevron and the action buttons alike.

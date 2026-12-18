@@ -2,34 +2,34 @@ import AppKit
 
 /// The backdrop is a sibling of the controls so the material can sample the desktop
 /// while labels keep their normal foreground colors.
-package final class PanelBackdrop: NSVisualEffectView {
-    package init() {
+public final class PanelBackdrop: NSVisualEffectView {
+    public init() {
         super.init(frame: .zero)
         material = .sidebar
         blendingMode = .behindWindow
         state = .followsWindowActiveState
     }
 
-    package required init?(coder: NSCoder) { nil }
+    public required init?(coder: NSCoder) { nil }
 }
 
-class MaterialPane: Surface {
+open class MaterialPane: Surface {
     private let backdrop = PanelBackdrop()
-    init() {
+    public init() {
         super.init(.clear)
         clipsToBounds = true
         addSubview(backdrop)
     }
-    required init?(coder: NSCoder) { nil }
-    override func layout() {
+    public required init?(coder: NSCoder) { nil }
+    open override func layout() {
         super.layout()
         backdrop.frame = bounds
     }
 }
 
-package final class GlassButton: NSButton {
-    package var invoke: () -> Void = {}
-    package init(_ symbol: String, _ help: String) {
+public final class GlassButton: NSButton {
+    public var invoke: () -> Void = {}
+    public init(_ symbol: String, _ help: String) {
         super.init(frame: NSRect(x: 0, y: 0, width: 36, height: 36))
         title = ""
         toolTip = help
@@ -47,7 +47,7 @@ package final class GlassButton: NSButton {
         target = self
         action = #selector(pressed)
     }
-    package required init?(coder: NSCoder) { nil }
+    public required init?(coder: NSCoder) { nil }
     @objc private func pressed() { invoke() }
 }
 
@@ -71,15 +71,15 @@ private struct PanelSlide {
     }
 }
 
-@MainActor package final class PanelMotion: NSObject {
+@MainActor public final class PanelMotion: NSObject {
     private var link: CADisplayLink?
     private var slide: PanelSlide?
-    package private(set) var target = CGPoint.zero
-    package private(set) var value = CGPoint.zero
-    package var changed: () -> Void = {}
-    package override init() { super.init() }
+    public private(set) var target = CGPoint.zero
+    public private(set) var value = CGPoint.zero
+    public var changed: () -> Void = {}
+    public override init() { super.init() }
 
-    package func move(to destination: CGPoint, in view: NSView, animated: Bool) {
+    public func move(to destination: CGPoint, in view: NSView, animated: Bool) {
         let animate =
             animated && view.window?.isVisible == true && !view.inLiveResize
             && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -122,7 +122,7 @@ private struct PanelSlide {
         }
     }
 
-    package func finish() {
+    public func finish() {
         link?.invalidate()
         link = nil
         slide = nil

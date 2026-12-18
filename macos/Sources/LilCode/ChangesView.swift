@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
     private enum Row {

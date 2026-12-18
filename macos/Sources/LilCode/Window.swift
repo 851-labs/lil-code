@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 final class Content: Surface {
     let palette = CommandPalette()
@@ -6,7 +7,7 @@ final class Content: Surface {
     let sidebar: Sidebar
     let preferences: WindowPreferences
     let motion = PanelMotion()
-    private let center = Surface(Ink.base)
+    private let center = Surface(.windowBackgroundColor)
     var openSettings: (SettingsSection) -> Void = { _ in }
     var onModelChange: () -> Void = {}
     private var previousWidth: CGFloat = 0
@@ -16,16 +17,16 @@ final class Content: Surface {
     let changes = ChangesView()
     private var prefersSidebar = true
     private(set) var reviewing = false
-    private let header = label("", 14, Ink.label, .semibold)
-    private let heading = label("What should we work on?", 29, Ink.label, .semibold)
+    private let header = label("", 14, .labelColor, .semibold)
+    private let heading = label("What should we work on?", 29, .labelColor, .semibold)
     let divider = PanelDivider(.leading)
     let inspectorDivider = PanelDivider(.trailing)
     private var inspectorWidth: CGFloat?
     private var openInspectorWidth: CGFloat = 300
     private var sidebarWidth = Sidebar.defaultWidth
     private var openSidebarWidth = Sidebar.defaultWidth
-    private let rule = Surface(Ink.line)
-    private let simulation = label("Simulation", 12, Ink.muted, .medium)
+    private let rule = Surface(.separatorColor)
+    private let simulation = label("Simulation", 12, .secondaryLabelColor, .medium)
     private var previous: Composer.DraftKey?
     private var pendingOutput: Task<Void, Never>?
 
@@ -104,7 +105,7 @@ final class Content: Surface {
         let wasFresh = previous?.thread == nil
         previous = key
         header.stringValue = thread?.title ?? "New Thread"
-        header.textColor = thread == nil ? Ink.soft : Ink.label
+        header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
         window?.title = "\(header.stringValue) — Lil Code"
         heading.isHidden = thread != nil
         rule.isHidden = thread == nil

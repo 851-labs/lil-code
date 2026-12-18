@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 enum SettingsSection: String, CaseIterable {
     case general = "General"

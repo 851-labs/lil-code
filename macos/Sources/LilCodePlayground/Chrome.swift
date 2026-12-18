@@ -31,22 +31,3 @@ enum Chrome {
         return view
     }
 }
-
-extension NSView {
-    func mount(_ children: NSView...) { children.forEach(addSubview) }
-
-    func at(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
-        let rect = NSRect(
-            x: x.rounded(), y: y.rounded(), width: max(0, width.rounded()), height: max(0, height.rounded()))
-        if frame != rect { frame = rect }
-    }
-}
-
-class Panel: NSView {
-    override var isFlipped: Bool { true }
-    init() {
-        super.init(frame: .zero)
-        wantsLayer = true
-    }
-    required init?(coder: NSCoder) { nil }
-}

@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 // This switch deliberately has no default. A new transcript block needs a
 // dedicated example, even when no sample conversation happens to contain one.

@@ -1,10 +1,11 @@
 import AppKit
 import LilCode
+import LilCodeUI
 
-final class Gallery: Panel {
+final class Gallery: Surface {
     let navigator = Navigator()
     let stage = Stage()
-    private let side = Panel()
+    private let side = Surface()
     private let material = PanelBackdrop()
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
@@ -34,12 +35,12 @@ final class Gallery: Panel {
     var toolbarControls: [NSView] { [toggle, dots, reset, splitter] }
     private var availableSidebar: CGFloat { min(344, max(210, bounds.width - 542)) }
 
-    override init() {
+    init() {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        side.mount(material, navigator)
-        mount(
+        side.add(material, navigator)
+        add(
             main, side, separator, topRule, lowerRule, toggle, group, arrow, name, dots, reset,
             stage, exampleTitle, variants, widthTitle, width, measurement, fit, infoSymbol, info, splitter)
         measurement.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
@@ -190,43 +191,43 @@ final class Gallery: Panel {
         let origin = max(138, left + 14)
         let top: CGFloat = 53
         let footer = h - 87
-        main.at(left, 0, widthAvailable, h)
+        main.place(left, 0, widthAvailable, h)
         side.isHidden = left == 0 && sidebarHidden
-        side.at(left - fullWidth, 0, fullWidth, h)
+        side.place(left - fullWidth, 0, fullWidth, h)
         material.frame = side.bounds
-        navigator.at(0, top, fullWidth, h - top)
+        navigator.place(0, top, fullWidth, h - top)
         separator.isHidden = left == 0
-        separator.at(left - 1, 0, 1, h)
+        separator.place(left - 1, 0, 1, h)
         splitter.isHidden = left == 0
-        splitter.at(left - 4, 0, 8, h)
-        toggle.at(90, 8, 36, 36)
+        splitter.place(left - 4, 0, 8, h)
+        toggle.place(90, 8, 36, 36)
         let parentWidth =
             ceil((group.stringValue as NSString).size(withAttributes: [.font: group.font!]).width) + 9
-        group.at(origin, 17, parentWidth, 20)
-        arrow.at(group.frame.maxX + 4, 18, 12, 17)
-        name.at(arrow.frame.maxX + 7, 16, max(0, w - arrow.frame.maxX - 117), 21)
-        reset.at(w - 49, 8, 36, 36)
-        dots.at(w - 91, 8, 36, 36)
-        topRule.at(left, top - 1, widthAvailable, 1)
-        lowerRule.at(left, footer, widthAvailable, 1)
-        stage.at(left, top, widthAvailable, footer - top)
+        group.place(origin, 17, parentWidth, 20)
+        arrow.place(group.frame.maxX + 4, 18, 12, 17)
+        name.place(arrow.frame.maxX + 7, 16, max(0, w - arrow.frame.maxX - 117), 21)
+        reset.place(w - 49, 8, 36, 36)
+        dots.place(w - 91, 8, 36, 36)
+        topRule.place(left, top - 1, widthAvailable, 1)
+        lowerRule.place(left, footer, widthAvailable, 1)
+        stage.place(left, top, widthAvailable, footer - top)
         let y = footer + 13
         let compact = widthAvailable < 730
         widthTitle.isHidden = compact
         exampleTitle.isHidden = compact || variants.isHidden
-        fit.at(w - 51, y + (27 - fit.fittingSize.height) / 2, 34, fit.fittingSize.height)
-        measurement.at(w - 116, y + 4, 58, 18)
+        fit.place(w - 51, y + (27 - fit.fittingSize.height) / 2, 34, fit.fittingSize.height)
+        measurement.place(w - 116, y + 4, 58, 18)
         let desired = ceil(variants.fittingSize.width)
         let sliderWidth = min(156, max(60, widthAvailable - desired - (compact ? 163 : 274)))
-        width.at(w - 126 - sliderWidth, y + 4, sliderWidth, 19)
-        widthTitle.at(width.frame.minX - 50, y + 4, 44, 18)
-        exampleTitle.at(left + 21, y + 4, 51, 18)
+        width.place(w - 126 - sliderWidth, y + 4, sliderWidth, 19)
+        widthTitle.place(width.frame.minX - 50, y + 4, 44, 18)
+        exampleTitle.place(left + 21, y + 4, 51, 18)
         let start = left + (compact ? 20 : 79)
         let stop = width.frame.minX - (compact ? 12 : 68)
         let variantHeight = variants.fittingSize.height
-        variants.at(start, y + (27 - variantHeight) / 2, min(desired + 3, stop - start), variantHeight)
-        infoSymbol.at(left + 22, footer + 53, 15, 16)
-        info.at(left + 43, footer + 52, widthAvailable - 62, 18)
+        variants.place(start, y + (27 - variantHeight) / 2, min(desired + 3, stop - start), variantHeight)
+        infoSymbol.place(left + 22, footer + 53, 15, 16)
+        info.place(left + 43, footer + 52, widthAvailable - 62, 18)
     }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 final class SettingsGeneral: Surface {
     private let preferences: WindowPreferences

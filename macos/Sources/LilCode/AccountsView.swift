@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 final class AccountsView: Surface {
     private let model: ConversationModel
