@@ -394,6 +394,77 @@ async fn revalidate_original_account_grant_and_checkout_before_dispatch() {
 }
 
 #[tokio::test]
+async fn owner_edits_cannot_attach_files_the_queued_author_cannot_use() {
+    let root = tempfile::tempdir().unwrap();
+    let s = Server::boot(root.path()).await;
+    let project = s.project(&root.path().join("project")).await;
+    let client = s
+        .ok(
+            "client.issue",
+            json!({"projectId":project,"scopes":["run"]}),
+        )
+        .await;
+    let runner = client["token"].as_str().unwrap();
+    let t = s
+        .ok(
+            "thread.start",
+            json!({"projectId":project,"agent":"fake","prompt":"ask"}),
+        )
+        .await;
+    let waiting = s
+        .wait("thread.read", &t, |v| v["thread"]["status"] == "waiting")
+        .await;
+    let queued = s
+        .call(runner, "queue.add", message(&t, "original"), None)
+        .await;
+    let before = s.queue(&t).await;
+    let upload = |name: &str| {
+        json!({
+            "projectId": project, "name": name, "mediaType": "text/plain", "dataBase64": "dGVzdA=="
+        })
+    };
+    let owner_file = s.ok("attachment.upload", upload("owner.txt")).await;
+    let mut edit = json!({
+        "threadId":t["threadId"],"queueId":queued["queueId"],"requestId":"edit-files",
+        "prompt":"updated", "attachmentIds":[owner_file["attachmentId"]]
+    });
+    s.fails("queue.update", edit.clone(), "forbidden").await;
+    assert_eq!(s.queue(&t).await, before);
+
+    // A rejected edit reserves no receipt. The owner can select a file the
+    // original author uploaded, and a replay after dispatch is harmless.
+    let allowed = s
+        .call(runner, "attachment.upload", upload("runner.txt"), None)
+        .await;
+    edit["attachmentIds"] = json!([allowed["attachmentId"]]);
+    let ack = s.ok("queue.update", edit.clone()).await;
+    s.ok(
+        "approval.respond",
+        json!({
+            "threadId":t["threadId"],"turnId":t["turnId"],
+            "approvalId":waiting["pending"][0]["approvalId"],"decision":"deny"
+        }),
+    )
+    .await;
+    let done = s
+        .wait("thread.read", &t, |v| {
+            v["turns"][1]["status"] == "completed"
+        })
+        .await;
+    assert_eq!(users(&done), ["ask", "updated"]);
+    assert!(
+        done["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["turnId"] == queued["queueId"]
+                && item["attachments"] == json!([allowed]))
+    );
+    assert_eq!(s.ok("queue.update", edit).await, ack);
+    assert_eq!(s.queue(&t).await["items"], json!([]));
+}
+
+#[tokio::test]
 async fn waiting_for_approval_allows_queueing_and_failure_stops_dispatch() {
     let root = tempfile::tempdir().unwrap();
     let s = Server::boot(root.path()).await;
