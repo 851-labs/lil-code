@@ -70,9 +70,9 @@ fn main() {
             assert!(line.contains(r#""includeHidden":false"#));
             assert!(line.contains(r#""modelProvider":"openai""#));
             if line.contains(r#""cursor":"second""#) {
-                r#"{"data":[{"model":"o3","isDefault":false},{"model":"gpt-ignored","hidden":true}]}"#
+                r#"{"data":[{"model":"o3","isDefault":false,"hidden":false,"inputModalities":["text"]},{"model":"gpt-ignored","hidden":true,"inputModalities":["text"]},{"model":"gpt-image-only","hidden":false,"inputModalities":["image"]},{"id":"gpt-id-only","hidden":false,"inputModalities":["text"]}]}"#
             } else {
-                r#"{"data":[{"model":"gpt-5","id":"forbidden-marker","displayName":"forbidden-marker","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high","description":"forbidden-marker"},{"reasoningEffort":"forbidden-marker"}],"defaultReasoningEffort":"high"},{"model":"forbidden-marker@example.com"}],"nextCursor":"second"}"#
+                r#"{"data":[{"model":"gpt-5","hidden":false,"inputModalities":["image","text","unknown"],"id":"forbidden-marker","displayName":"forbidden-marker","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high","description":"forbidden-marker"},{"reasoningEffort":"forbidden-marker"}],"defaultReasoningEffort":"high"},{"model":"forbidden-marker@example.com"}],"nextCursor":"second"}"#
             }
         } else if method("account/rateLimits/read") {
             assert!(!line.contains("params"));
@@ -315,8 +315,8 @@ async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
             assert_eq!(
                 inspected["models"],
                 json!([
-                    {"id":"gpt-5","default":true,"reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"},
-                    {"id":"o3","default":false,"reasoningEfforts":[]}
+                    {"id":"gpt-5","inputModalities":["text","image"],"default":true,"reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"},
+                    {"id":"o3","inputModalities":["text"],"default":false,"reasoningEfforts":[]}
                 ])
             );
             assert_eq!(

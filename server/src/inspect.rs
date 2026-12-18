@@ -462,9 +462,8 @@ async fn codex_login(path: &Path, out: &mut AgentInspection) -> anyhow::Result<b
 }
 
 fn codex_model(entry: &Value) -> Option<AgentModel> {
-    let id = entry.get("model").or_else(|| entry.get("id"))?.as_str()?;
-    if !matches!(entry.get("hidden"), None | Some(Value::Bool(false)))
-        || id.len() > 96
+    let id = native_codex::text_model(entry)?;
+    if id.len() > 96
         || !(id.starts_with("gpt-")
             || id.starts_with("codex-")
             || id.starts_with('o') && id.as_bytes().get(1).is_some_and(u8::is_ascii_digit))
@@ -563,15 +562,20 @@ mod tests {
         assert_eq!(parse_version(b"v1.2.3").as_deref(), Some("1.2.3"));
         assert!(parse_version(b"error: synthetic@example.invalid").is_none());
         for model in [
-            json!({"model":"gpt-5","hidden":"false"}),
-            json!({"id":"gpt-5@example.invalid"}),
-            json!({"model":"gpt-user/path"}),
-            json!({"model":"sk-synthetic"}),
+            json!({"model":"gpt-5","hidden":"false","inputModalities":["text"]}),
+            json!({"model":"gpt-5","inputModalities":["text"]}),
+            json!({"model":"gpt-5","hidden":false,"inputModalities":["image"]}),
+            json!({"model":"gpt-5","hidden":false}),
+            json!({"id":"gpt-5","hidden":false,"inputModalities":["text"]}),
+            json!({"model":"gpt-5@example.invalid","hidden":false,"inputModalities":["text"]}),
+            json!({"model":"gpt-user/path","hidden":false,"inputModalities":["text"]}),
+            json!({"model":"sk-synthetic","hidden":false,"inputModalities":["text"]}),
         ] {
             assert!(codex_model(&model).is_none());
         }
         let model = codex_model(&json!({
-            "id":"gpt-5.2-codex", "defaultReasoningEffort":"max",
+            "model":"gpt-5.2-codex", "hidden":false, "inputModalities":["text"],
+            "defaultReasoningEffort":"max",
             "supportedReasoningEfforts":[{"reasoningEffort":"high"},{"reasoningEffort":"high"}]
         }))
         .unwrap();

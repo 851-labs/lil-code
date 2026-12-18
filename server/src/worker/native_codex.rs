@@ -383,6 +383,22 @@ fn linux_policy(
     Ok(())
 }
 
+/// Discovery and launch must agree on whether a visible model accepts text.
+pub(crate) fn text_model(model: &Value) -> Option<&str> {
+    let name = model["model"].as_str()?;
+    if name.is_empty()
+        || name.len() > 256
+        || model["hidden"] != false
+        || !model["inputModalities"]
+            .as_array()?
+            .iter()
+            .any(|s| s == "text")
+    {
+        return None;
+    }
+    Some(name)
+}
+
 // Do not persist account/read metadata. The effective identity remains the
 // device owner's currently signed-in Codex account, not a bearer credential.
 pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> Result<String> {
@@ -407,13 +423,7 @@ pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> 
         }
         let page = rpc(io, n, "model/list", params, None).await?;
         for model in page["data"].as_array().context("model_unavailable")? {
-            if let Some(name) = model["model"]
-                .as_str()
-                .filter(|s| !s.is_empty() && s.len() <= 256)
-                && model["hidden"] == false
-                && model["inputModalities"]
-                    .as_array()
-                    .is_some_and(|m| m.iter().any(|s| s == "text"))
+            if let Some(name) = text_model(model)
                 && (task.image_urls.is_empty()
                     || model["inputModalities"]
                         .as_array()
