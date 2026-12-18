@@ -250,8 +250,6 @@ final class Content: Surface {
     window.titlebarSeparatorStyle = .none
     window.isMovableByWindowBackground = true
     window.isReleasedWhenClosed = false
-    window.isOpaque = false
-    window.backgroundColor = .clear
     window.minSize = CGSize(width: 760, height: 540)
     window.contentView = content
     window.toolbarControls = [

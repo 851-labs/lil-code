@@ -15,8 +15,6 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
     window.titlebarAppearsTransparent = true
     window.titlebarSeparatorStyle = .none
     window.isMovableByWindowBackground = true
-    window.isOpaque = false
-    window.backgroundColor = .clear
     let gallery = Gallery()
     window.contentView = gallery
     window.toolbarControls = gallery.toolbarControls

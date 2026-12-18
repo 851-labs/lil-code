@@ -27,8 +27,8 @@ final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegat
     }
     var displayedPatch: String { diff.string }
 
-    override init() {
-        super.init()
+    init() {
+        super.init(.inspector)
         for divider in [separator, rule] { divider.boxType = .separator }
         empty.alignment = .center
         filename.lineBreakMode = .byTruncatingMiddle
@@ -44,7 +44,7 @@ final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegat
         table.setAccessibilityLabel("Changed files")
         table.delegate = self
         table.dataSource = self
-        add(separator, title, close, empty, scroll, filename, rule, patch)
+        content.add(separator, title, close, empty, scroll, filename, rule, patch)
         rebuild()
     }
     required init?(coder: NSCoder) { nil }
@@ -164,7 +164,7 @@ final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegat
         let w = bounds.width
         let h = bounds.height
         positionHeader(visibleWidth: min(w, (superview?.bounds.maxX ?? frame.maxX) - frame.minX))
-        if close.superview === self { close.place(w - 48, 8, 36, 36) }
+        if close.superview === content { close.place(w - 48, 8, 36, 36) }
         separator.place(0, 51, w, 1)
         empty.place(12, h / 2 - 12, w - 24, 24)
         guard !rows.isEmpty else { return }

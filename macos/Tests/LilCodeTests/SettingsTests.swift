@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 import Testing
 
 @testable import LilCode
@@ -44,10 +45,10 @@ struct SettingsTests {
         let content = app.settings.content
         let window = try #require(app.settings.window)
         #expect(!window.isVisible && !app.window.isVisible)
-        #expect(!window.isOpaque && window.backgroundColor == .clear)
+        #expect(window.isOpaque && window.backgroundColor == .windowBackgroundColor)
         #expect(content.bounds.size == CGSize(width: 900, height: 612))
-        let sidebar = try #require(views(NSVisualEffectView.self, in: content).first { $0.material == .sidebar })
-        #expect(sidebar.frame.width == 188 && sidebar.blendingMode == .behindWindow)
+        let sidebar = try #require(views(MaterialPane.self, in: content).first)
+        #expect(sidebar.frame.width == 188 && sidebar.content.bounds == sidebar.bounds)
         let general = try #require(views(SettingsGeneral.self, in: content).first)
         let thread = app.model.threads[0]
         #expect(app.root.sidebar.timestamp(for: thread) == "8m")

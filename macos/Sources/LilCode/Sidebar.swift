@@ -52,7 +52,7 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
             guard let self else { return nil }
             return contextMenu(for: rows.indices.contains(index) ? rows[index].item : nil)
         }
-        add(toggle, scroll)
+        content.add(toggle, scroll)
         update()
     }
     required init?(coder: NSCoder) { nil }
@@ -190,7 +190,7 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
 
     override func layout() {
         super.layout()
-        if toggle.superview === self { toggle.place(12, 8, 36, 36) }
+        if toggle.superview === content { toggle.place(12, 8, 36, 36) }
         let initialLayout = scroll.contentSize.height == 0
         scroll.place(0, 60, bounds.width, bounds.height - 60)
         list.sizeLastColumnToFit()

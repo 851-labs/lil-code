@@ -1,29 +1,35 @@
 import AppKit
 
-/// The backdrop is a sibling of the controls so the material can sample the desktop
-/// while labels keep their normal foreground colors.
-public final class PanelBackdrop: NSVisualEffectView {
-    public init() {
-        super.init(frame: .zero)
-        material = .sidebar
-        blendingMode = .behindWindow
-        state = .followsWindowActiveState
-    }
-
-    public required init?(coder: NSCoder) { nil }
-}
-
+/// AppKit gives split items a different material from standalone glass.
+/// Each pane hosts one system item. The enclosing window owns its position
+/// and divider, so either edge can be retargeted during an animation.
 open class MaterialPane: Surface {
-    private let backdrop = PanelBackdrop()
-    public init() {
-        super.init(.clear)
+    public enum Role { case sidebar, inspector }
+    public let content = Surface()
+    private let split = NSSplitViewController()
+
+    public init(_ role: Role = .sidebar) {
+        super.init()
         clipsToBounds = true
-        addSubview(backdrop)
+        let controller = NSViewController()
+        controller.view = content
+        let item =
+            switch role {
+            case .sidebar: NSSplitViewItem(sidebarWithViewController: controller)
+            case .inspector: NSSplitViewItem(inspectorWithViewController: controller)
+            }
+        item.canCollapse = false
+        item.minimumThickness = NSSplitViewItem.unspecifiedDimension
+        item.maximumThickness = NSSplitViewItem.unspecifiedDimension
+        split.splitView.isVertical = true
+        split.addSplitViewItem(item)
+        addSubview(split.view)
     }
     public required init?(coder: NSCoder) { nil }
+
     open override func layout() {
         super.layout()
-        backdrop.frame = bounds
+        if split.view.frame != bounds { split.view.frame = bounds }
     }
 }
 

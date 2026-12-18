@@ -22,6 +22,26 @@ struct ControlTests {
         }
     }
 
+    @Test func systemSplitItemsFillTheRequestedWidth() {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 820, height: 500),
+            styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for role in [MaterialPane.Role.sidebar, .inspector] {
+            let pane = MaterialPane(role)
+            window.contentView?.addSubview(pane)
+            for width: CGFloat in [188, 254, 480, 290] {
+                pane.place(0, 0, width, 500)
+                window.layoutIfNeeded()
+                #expect(pane.content.bounds.size == pane.bounds.size)
+                #expect(pane.content.isDescendant(of: pane))
+            }
+            pane.removeFromSuperview()
+        }
+    }
+
     @Test func reversingPanelsStartsFromTheLastDisplayedFrame() {
         let motion = PanelMotion()
         let open = CGPoint(x: 254, y: 310)

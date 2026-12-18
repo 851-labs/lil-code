@@ -5,8 +5,7 @@ import LilCodeUI
 final class Gallery: Surface {
     let navigator = Navigator()
     let stage = Stage()
-    private let side = Surface()
-    private let material = PanelBackdrop()
+    private let side = MaterialPane()
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
     private let separator = Chrome.separator()
@@ -39,7 +38,7 @@ final class Gallery: Surface {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        side.add(material, navigator)
+        side.content.addSubview(navigator)
         add(
             main, side, separator, topRule, lowerRule, toggle, group, arrow, name, dots, reset,
             stage, exampleTitle, variants, widthTitle, width, measurement, fit, infoSymbol, info, splitter)
@@ -194,7 +193,6 @@ final class Gallery: Surface {
         main.place(left, 0, widthAvailable, h)
         side.isHidden = left == 0 && sidebarHidden
         side.place(left - fullWidth, 0, fullWidth, h)
-        material.frame = side.bounds
         navigator.place(0, top, fullWidth, h - top)
         separator.isHidden = left == 0
         separator.place(left - 1, 0, 1, h)

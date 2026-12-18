@@ -33,7 +33,7 @@ struct PanelTests {
         let root = Content(model: model)
         let window = makeWindow(content: root, size: CGSize(width: 1200, height: 810))
         defer { window.close() }
-        #expect(!window.isVisible && !window.isOpaque && window.backgroundColor == .clear)
+        #expect(!window.isVisible && window.isOpaque && window.backgroundColor == .windowBackgroundColor)
         try verifyButtons(root)
         root.changes.close.invoke()
         #expect(root.reviewing && root.changes.displayedPatch.isEmpty)
@@ -42,13 +42,12 @@ struct PanelTests {
         model.perform(.select(model.threads[0].id))
         root.layoutSubtreeIfNeeded()
         for pane in [root.sidebar as MaterialPane, root.changes] {
-            let material = try #require(pane.subviews.compactMap { $0 as? PanelBackdrop }.first)
-            #expect(material.blendingMode == .behindWindow)
-            #expect(material.material == .sidebar)
+            #expect(pane.content.isDescendant(of: pane))
+            #expect(pane.content.bounds == pane.bounds)
             #expect(pane.fill == .clear)
         }
         let list = try #require(
-            root.sidebar.subviews.compactMap { $0 as? NSScrollView }.first?.documentView as? NSTableView)
+            root.sidebar.content.subviews.compactMap { $0 as? NSScrollView }.first?.documentView as? NSTableView)
         #expect(list.style == .plain && list.selectionHighlightStyle == .none)
         func row(_ name: String) -> Int? {
             (0..<list.numberOfRows).first {

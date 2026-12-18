@@ -108,14 +108,15 @@ extension ComponentStory {
         "Drag the divider or double-click to restore the default width."
     ) { _ in
         let root = ExampleGroup(.windowBackgroundColor)
-        let left = PanelBackdrop()
+        let left = MaterialPane()
         let divider = PanelDivider(.leading)
         let a = label("", 12, .secondaryLabelColor)
         let b = label("", 12, .secondaryLabelColor)
         a.alignment = .center
         b.alignment = .center
         var split = Sidebar.defaultWidth
-        root.add(left, a, b, divider)
+        left.content.addSubview(a)
+        root.add(left, b, divider)
         let result = ComponentExample(root, widths: 360...820) { _, _ in 232 }
         root.arrange = { size in
             let w = min(split, size.width - 84)

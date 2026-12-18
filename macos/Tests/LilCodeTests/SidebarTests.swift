@@ -125,7 +125,7 @@ struct SidebarTests {
         let frame = try #require(root.superview)
         let side = root.sidebar
         let list = try #require(
-            side.subviews.compactMap { $0 as? NSScrollView }.first?.documentView as? NSTableView)
+            side.content.subviews.compactMap { $0 as? NSScrollView }.first?.documentView as? NSTableView)
         func button(_ item: SidebarRow.Item, inset: CGFloat) throws -> NSButton {
             root.layoutSubtreeIfNeeded()
             let row = try #require(side.rows.firstIndex { $0.item == item })

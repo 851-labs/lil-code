@@ -55,8 +55,6 @@ private final class SettingsWindow: AppWindow {
     window.isMovableByWindowBackground = true
     window.tabbingMode = .disallowed
     window.minSize = NSSize(width: 700, height: 484)
-    window.isOpaque = false
-    window.backgroundColor = .clear
     window.contentView = content
     window.toolbarControls = [content.navigationContainer]
     window.initialFirstResponder = content.sidebar
@@ -66,7 +64,7 @@ private final class SettingsWindow: AppWindow {
 }
 
 final class SettingsContent: Surface, NSTableViewDataSource, NSTableViewDelegate {
-    private let material = PanelBackdrop()
+    private let material = MaterialPane()
     private let background = Surface(.windowBackgroundColor)
     private let edge = NSBox()
     private let heading = label("", 15, .labelColor, .semibold)
@@ -127,7 +125,8 @@ final class SettingsContent: Surface, NSTableViewDataSource, NSTableViewDelegate
         sidebar.dataSource = self
         sidebar.delegate = self
         sections.hasVerticalScroller = false
-        add(material, sections, background, edge, heading, navigationContainer, scroll)
+        material.content.addSubview(sections)
+        add(material, background, edge, heading, navigationContainer, scroll)
         document.add(general, accounts, shortcuts)
         general.manage = { [weak self] in self?.select(.accounts) }
         sidebar.reloadData()
