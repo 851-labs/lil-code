@@ -1,0 +1,123 @@
+import AppKit
+import Testing
+
+@testable import LilCodeUI
+
+@MainActor
+struct NavigationListTests {
+    typealias Item = NavigationItem<Int>
+    typealias List = NavigationList<Int>
+
+    private func scene() -> (NSWindow, List) {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 254, height: 330),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let pane = MaterialPane()
+        window.contentView = pane
+        let list = List("Entries")
+        pane.content.addSubview(list)
+        list.frame = pane.bounds
+        window.layoutIfNeeded()
+        return (window, list)
+    }
+
+    @Test func liveRowsReverseInPlaceAndReduceMotionFinishesImmediately() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        var group = Item(0, "Projects", role: .heading, height: 32)
+        group.expanded = true
+        let open = [group, Item(1, "Folder", symbol: "folder"), Item(2, "Next")]
+        group.expanded = false
+        let closed = [group, open[2]]
+        list.apply(open, selected: 1)
+        let first = try #require(list.row(for: 1))
+        let next = try #require(list.row(for: 2))
+        #expect(next.frame.minY == 59)
+        list.update(closed, selected: nil, reveal: nil, at: 0)
+        list.advance(to: 0.045, reduceMotion: false)
+        let middle = next.frame
+        let opacity = first.alphaValue
+        #expect(first.superview === list.documentView)
+        #expect(first.hitTest(first.frame.origin) == nil)
+        #expect(middle.minY > 32 && middle.minY < 59)
+        #expect(opacity > 0 && opacity < 1)
+        list.update(open, selected: 1, reveal: nil, at: 0.045)
+        #expect(list.row(for: 1) === first && first.alphaValue == opacity)
+        #expect(next.frame == middle)
+        list.advance(to: 0.06, reduceMotion: true)
+        #expect(next.frame.minY == 59 && first.alphaValue == 1)
+        list.update(closed, selected: nil, reveal: nil, at: 1)
+        list.animationsEnabled = false
+        #expect(next.frame.minY == 32 && first.superview == nil)
+        #expect(!window.isVisible)
+    }
+
+    @Test func largeListRevealsItemsAndAnchorsScrolledContent() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        let items = (0..<500).map { Item($0, "Row \($0)") }
+        list.apply(items, selected: 499, reveal: 499)
+        #expect(list.documentView!.subviews.count < 24)
+        #expect(list.row(for: 0) == nil)
+        let tail = try #require(list.row(for: 499))
+        #expect(list.documentVisibleRect.contains(tail.frame))
+        list.reveal(100)
+        let row = try #require(list.row(for: 100))
+        let baseline = row.convert(row.bounds, to: list).minY
+        list.update(Array(items.dropFirst(80)), selected: 499, reveal: nil, at: 0)
+        for t in stride(from: 0.0, to: 0.25, by: 1.0 / 120) {
+            list.advance(to: t, reduceMotion: false)
+            #expect(list.row(for: 100) === row)
+            #expect(abs(row.convert(row.bounds, to: list).minY - baseline) <= 1)
+        }
+        #expect(list.documentView!.subviews.count < 24)
+        list.apply([], selected: nil)
+        #expect(list.documentView?.subviews.isEmpty == true)
+        #expect(list.documentVisibleRect.minY == 0)
+    }
+
+    @Test func disclosureSelectionAndCustomActionsAreIndependent() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        var item = Item(0, "Thread", symbol: "folder")
+        item.expanded = true
+        item.indentation = 14
+        item.actions = [NavigationAction("pin", "Pin")]
+        var child = Item(1, "Here")
+        child.parent = item.id
+        var disclosures = [Int]()
+        var actions = [Int]()
+        var selected = [Int]()
+        list.onDisclosure = { disclosures.append($0) }
+        list.onAction = { id, _ in actions.append(id) }
+        list.onSelect = { id, _ in selected.append(id) }
+        list.apply([item, child], selected: 0)
+        let row = try #require(list.row(for: 0))
+        row.setHovered(true)
+        row.layoutSubtreeIfNeeded()
+        func click(_ x: CGFloat) throws {
+            let button = try #require(row.hitTest(CGPoint(x: x, y: 13)) as? NSButton)
+            button.performClick(nil)
+        }
+        try click(21)
+        try click(112)
+        try click(224)
+        #expect(disclosures == [0] && selected == [0] && actions == [0])
+        #expect(row.accessibilityLabel() == item.title)
+        #expect(row.accessibilityCustomActions()?.count == 2)
+        #expect(row.accessibilityPerformPress() && selected == [0, 0])
+        #expect(list.accessibilityRole() == .list)
+        #expect(list.row(for: child.id)?.toolTip == nil)
+        let arrow = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil, characters: "\u{f701}", charactersIgnoringModifiers: "\u{f701}",
+                isARepeat: false, keyCode: 125))
+        list.keyDown(with: arrow)
+        #expect(selected.last == 1 && list.selectedID == 1)
+        #expect(window.firstResponder === list)
+    }
+}

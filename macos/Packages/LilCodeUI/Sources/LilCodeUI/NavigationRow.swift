@@ -1,0 +1,280 @@
+import AppKit
+
+private final class RowButton: NSButton {
+    var invoke: () -> Void = {}
+
+    init(transparent: Bool = false) {
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        isTransparent = transparent
+        refusesFirstResponder = true
+        imagePosition = .imageOnly
+        contentTintColor = .secondaryLabelColor
+        target = self
+        action = #selector(press)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { nil }
+    @objc private func press() { invoke() }
+    override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
+}
+
+/// Live controls move with the row. The main button covers the title and
+/// leaves independent hit areas for a branch disclosure and hover actions.
+public final class NavigationRow<ID: Hashable>: Surface {
+    typealias Metrics = NavigationLayout<ID>.Metrics
+
+    private let highlight = Surface()
+    public let icon = NSImageView()
+    private let name = label("")
+    private let subtitle = label("", NSFont.smallSystemFontSize, .secondaryLabelColor)
+    private let detail = label("", NSFont.smallSystemFontSize, .secondaryLabelColor)
+    private let trailing = NSImageView()
+    private let chevron = NSImageView()
+    private let primary = RowButton(transparent: true)
+    private let disclosure = RowButton(transparent: true)
+    private var buttons = [RowButton]()
+    private var tracking: NSTrackingArea?
+    private var item: NavigationItem<ID>
+    private var metrics: Metrics
+    private var selected = false
+    private var hovered = false
+    private var retiring = false
+    private var animate = false
+    var invoke: () -> Void = {}
+    var expand: () -> Void = {}
+    var action: (Int) -> Void = { _ in }
+    var contextMenu: () -> NSMenu? = { nil }
+
+    init(_ item: NavigationItem<ID>) {
+        self.item = item
+        metrics = Metrics(item)
+        super.init()
+        clipsToBounds = true
+        highlight.layer?.cornerCurve = .continuous
+        highlight.layer?.cornerRadius = 8
+        detail.alignment = .right
+        for text in [name, subtitle, detail] {
+            text.maximumNumberOfLines = 1
+            text.wantsLayer = true
+            text.setAccessibilityElement(false)
+        }
+        for image in [icon, trailing, chevron] {
+            image.setAccessibilityElement(false)
+            image.contentTintColor = .secondaryLabelColor
+            image.wantsLayer = true
+        }
+        chevron.image = symbol("chevron.right", size: 10)
+        primary.invoke = { [weak self] in self?.invoke() }
+        disclosure.invoke = { [weak self] in self?.expand() }
+        add(highlight, icon, name, subtitle, detail, trailing, chevron, primary, disclosure)
+        setAccessibilityElement(true)
+        configure(item)
+    }
+    public required init?(coder: NSCoder) { nil }
+
+    private func symbol(_ name: String, size: CGFloat) -> NSImage? {
+        guard !name.isEmpty else { return nil }
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: size, weight: .regular))
+    }
+
+    private var branch: Bool { item.role == .item && item.expanded != nil }
+    private var heading: Bool { item.role == .heading }
+
+    private func configure(_ value: NavigationItem<ID>) {
+        let previous = item
+        item = value
+        name.font = .systemFont(
+            ofSize: heading ? NSFont.smallSystemFontSize : NSFont.systemFontSize,
+            weight: heading ? .semibold : .regular)
+        name.textColor = heading || value.secondary ? .secondaryLabelColor : .labelColor
+        name.lineBreakMode = value.truncatesMiddle ? .byTruncatingMiddle : .byTruncatingTail
+        if previous.title != value.title { fadeChange(name) }
+        name.stringValue = value.title
+        if !value.subtitle.isEmpty {
+            if !previous.subtitle.isEmpty && previous.subtitle != value.subtitle { fadeChange(subtitle) }
+            subtitle.stringValue = value.subtitle
+        }
+        if previous.detail != value.detail { fadeChange(detail) }
+        detail.stringValue = value.detail
+        if previous.symbol != value.symbol || previous.symbolColor != value.symbolColor { fadeChange(icon) }
+        icon.image = symbol(value.symbol, size: value.symbolSize)
+        icon.contentTintColor = value.symbolColor
+        if previous.trailingSymbol != value.trailingSymbol { fadeChange(trailing) }
+        trailing.image = symbol(value.trailingSymbol, size: 12)
+        trailing.toolTip = value.trailingHelp
+        toolTip = value.toolTip
+        primary.isHidden = heading && value.expanded == nil
+        primary.toolTip = value.toolTip
+        disclosure.isHidden = !branch
+        let disclosureHelp = (value.expanded == true ? "Collapse " : "Expand ") + value.title
+        disclosure.toolTip = branch ? disclosureHelp : nil
+        let description = value.accessibilityLabel ?? value.title
+        setAccessibilityRole(primary.isHidden ? .staticText : .row)
+        setAccessibilityLabel(description)
+        primary.setAccessibilityLabel(description)
+        disclosure.setAccessibilityLabel(disclosureHelp)
+        if let expanded = value.expanded { setAccessibilityExpanded(expanded) }
+        var actions = [NSAccessibilityCustomAction]()
+        if branch {
+            actions.append(
+                NSAccessibilityCustomAction(name: disclosureHelp) { [weak self] in
+                    self?.expand()
+                    return true
+                })
+        }
+        while buttons.count < value.actions.count {
+            let button = RowButton()
+            let index = buttons.count
+            button.invoke = { [weak self] in self?.action(index) }
+            buttons.append(button)
+            addSubview(button)
+        }
+        for (index, button) in buttons.enumerated() {
+            guard value.actions.indices.contains(index) else {
+                button.toolTip = nil
+                button.image = nil
+                continue
+            }
+            let entry = value.actions[index]
+            button.image = symbol(entry.symbol, size: 12)
+            button.toolTip = entry.label
+            button.setAccessibilityLabel(entry.label)
+            actions.append(
+                NSAccessibilityCustomAction(name: entry.label) { [weak self] in
+                    self?.action(index)
+                    return true
+                })
+        }
+        setAccessibilityCustomActions(actions)
+        updateControls()
+    }
+
+    private func fadeChange(_ view: NSView) {
+        guard animate else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.14
+        view.layer?.add(fade, forKey: "content")
+    }
+
+    func display(_ slot: NavigationLayout<ID>.Slot, selected: Bool, animated: Bool) {
+        animate = animated
+        if slot.item != item { configure(slot.item) }
+        if metrics != slot.current {
+            metrics = slot.current
+            needsLayout = true
+        }
+        if retiring != slot.retiring {
+            retiring = slot.retiring
+            setAccessibilityElement(!retiring)
+            if retiring { setHovered(false) }
+        }
+        if self.selected != selected {
+            self.selected = selected
+            setAccessibilitySelected(selected)
+            updateHighlight()
+        }
+        if alphaValue != metrics.opacity { alphaValue = metrics.opacity }
+    }
+
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        retiring ? nil : super.hitTest(point)
+    }
+    public override func menu(for event: NSEvent) -> NSMenu? { contextMenu() }
+    public override func accessibilityPerformPress() -> Bool {
+        guard !retiring, !primary.isHidden else { return false }
+        invoke()
+        return true
+    }
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if tracking == nil {
+            let area = NSTrackingArea(
+                rect: .zero, options: [.activeInKeyWindow, .mouseEnteredAndExited, .inVisibleRect],
+                owner: self, userInfo: nil)
+            addTrackingArea(area)
+            tracking = area
+        }
+        guard let window, window.isKeyWindow else {
+            setHovered(false)
+            return
+        }
+        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        setHovered(visibleRect.contains(point))
+    }
+
+    public override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    public override func mouseExited(with event: NSEvent) { setHovered(false) }
+    func setHovered(_ flag: Bool) {
+        let value = flag && !retiring && !primary.isHidden
+        guard value != hovered else { return }
+        hovered = value
+        updateControls()
+        updateHighlight()
+    }
+
+    private func updateHighlight() {
+        let fill: NSColor = selected ? .systemFill : hovered && !heading ? .tertiarySystemFill : .clear
+        if highlight.fill != fill {
+            fadeChange(highlight)
+            highlight.fill = fill
+        }
+    }
+
+    private func updateControls() {
+        let showDisclosure = branch || (hovered && item.expanded != nil)
+        chevron.isHidden = !showDisclosure
+        icon.isHidden = item.symbol.isEmpty || (showDisclosure && !branch)
+        for (index, button) in buttons.enumerated() {
+            button.isHidden = !hovered || !item.actions.indices.contains(index)
+        }
+        trailing.isHidden = item.trailingSymbol.isEmpty || (hovered && !item.actions.isEmpty)
+        needsLayout = true
+    }
+
+    public override func layout() {
+        super.layout()
+        let w = bounds.width
+        let h = bounds.height
+        let y = heading ? h - 12 : h / 2
+        let x = 20 + metrics.indent
+        highlight.place(10, 0, w - 20, h - 1)
+        primary.place(10, 0, w - 20, h)
+        icon.place(x, y - 9, 18, 18)
+        var end = w - 20
+        if !chevron.isHidden {
+            let origin = heading ? end - 16 : branch ? x - 17 : x + 1
+            chevron.frameCenterRotation = 0
+            chevron.place(origin, y - 8, 16, 16)
+            chevron.frameCenterRotation = -90 * metrics.disclosure
+            if heading { end -= 22 }
+            if branch { disclosure.place(origin - 2, 0, 20, h) }
+        }
+        for control in buttons.reversed() where !control.isHidden {
+            control.place(end - 20, y - 11, 22, 22)
+            end -= 24
+        }
+        if !trailing.isHidden {
+            trailing.place(end - 16, y - 8, 16, 16)
+            end -= 23
+        }
+        let start = heading ? 22 : x + (item.symbol.isEmpty ? 0 : 25)
+        let width = ceil(detail.fittingSize.width)
+        let room = end - start - width - 7
+        detail.isHidden =
+            item.detail.isEmpty || (hovered && !item.actions.isEmpty)
+            || (!trailing.isHidden && name.intrinsicContentSize.width > room)
+        if !detail.isHidden {
+            detail.place(end - width, y - 8, width, 16)
+            end -= width + 7
+        }
+        let titleHeight = name.fittingSize.height
+        name.place(start, y - titleHeight / 2 - metrics.subtitle * 8, end - start, titleHeight)
+        subtitle.alphaValue = metrics.subtitle
+        subtitle.place(start, y + 1, end - start, 15)
+    }
+}

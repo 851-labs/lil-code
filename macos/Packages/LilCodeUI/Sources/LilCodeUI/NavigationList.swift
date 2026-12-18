@@ -1,0 +1,307 @@
+import AppKit
+
+private final class ListDocument: Surface {
+    var backgroundMenu: () -> NSMenu? = { nil }
+    override func menu(for event: NSEvent) -> NSMenu? { backgroundMenu() }
+}
+
+/// A compact list for flat results and hierarchical navigation. The owner
+/// supplies visible items in display order and keeps expansion state.
+public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
+    public typealias Item = NavigationItem<ID>
+    public enum Input { case pointer, keyboard }
+    public var onSelect: (ID, Input) -> Void = { _, _ in }
+    public var onDisclosure: (ID) -> Void = { _ in }
+    public var onAction: (ID, Int) -> Void = { _, _ in }
+    public var menuForItem: (ID?) -> NSMenu? = { _ in nil }
+    public var allowsKeyboardFocus = true
+    public var animationsEnabled = true {
+        didSet { if !animationsEnabled { finish() } }
+    }
+    public private(set) var items: [Item] = []
+    public private(set) var selectedID: ID?
+    public override var acceptsFirstResponder: Bool { allowsKeyboardFocus }
+
+    // NSScrollView normally redirects focus to the document. This scroll
+    // view handles navigation, while its document only positions rows.
+    public override func becomeFirstResponder() -> Bool { allowsKeyboardFocus }
+
+    public override func resignFirstResponder() -> Bool {
+        if focusGroup != nil {
+            focusGroup = nil
+            displayRows(progress: nil, animated: false)
+        }
+        return true
+    }
+
+    private let document = ListDocument()
+    private var positions = NavigationLayout<ID>()
+    private var mounted: [Int: NavigationRow<ID>] = [:]
+    private let clock = FrameClock()
+    private var start: CFTimeInterval?
+    private var scrollMotion: (from: CGFloat, to: CGFloat)?
+    private var pendingReveal: ID?
+    private var drawing = false
+    private var focusGroup: ID?
+    private var prefix = ""
+    private var lastKey: TimeInterval = 0
+
+    public init(_ name: String) {
+        super.init(frame: .zero)
+        drawsBackground = false
+        hasVerticalScroller = true
+        autohidesScrollers = true
+        scrollerStyle = .overlay
+        automaticallyAdjustsContentInsets = false
+        documentView = document
+        document.backgroundMenu = { [weak self] in self?.menuForItem(nil) }
+        setAccessibilityLabel(name)
+        setAccessibilityRole(.list)
+        setAccessibilityElement(true)
+    }
+    public required init?(coder: NSCoder) { nil }
+
+    public func apply(_ entries: [Item], selected: ID?, reveal: ID? = nil, animated: Bool = true) {
+        let shouldAnimate =
+            animated && animationsEnabled && !items.isEmpty && !entries.isEmpty
+            && contentSize.height > 0 && FrameClock.canAnimate(self)
+        update(entries, selected: selected, reveal: reveal, at: shouldAnimate ? CACurrentMediaTime() : nil)
+        if start != nil { clock.start(in: self, receiver: self) }
+    }
+
+    // Separating the timeline from the display link also lets tests exercise
+    // actual AppKit rows under a deterministic clock in a hidden window.
+    func update(_ entries: [Item], selected: ID?, reveal: ID?, at time: CFTimeInterval?) {
+        let changed = items != entries
+        let animated = time != nil
+        if selectedID != selected { focusGroup = nil }
+        if changed {
+            let anchor = positions.slots[positions.visible(documentVisibleRect)].first { !$0.retiring }
+            items = entries
+            positions.set(entries, animated: animated)
+            start = animated && positions.slots.contains(where: { $0.current != $0.target }) ? time : nil
+            if start == nil { clock.stop() }
+            scrollMotion = nil
+            if start != nil, contentView.bounds.minY > 0, let anchor,
+                let next = positions.index[anchor.item.id], positions.slots[next].key == anchor.key
+            {
+                let delta = targetOrigin(next) - anchor.origin
+                if delta != 0 {
+                    scrollMotion = (contentView.bounds.minY, contentView.bounds.minY + delta)
+                }
+            }
+        }
+        selectedID = selected.flatMap { positions.index[$0] == nil ? nil : $0 }
+        if let focusGroup, positions.index[focusGroup] == nil { self.focusGroup = nil }
+        if !animated && start != nil { finish() }
+        if let reveal { requestReveal(reveal) }
+        displayRows(progress: start == nil ? 1 : nil, animated: animated)
+    }
+
+    private func targetOrigin(_ index: Int) -> CGFloat {
+        positions.slots[..<index].reduce(0) { $0 + $1.target.height }
+    }
+
+    public func row(for id: ID) -> NavigationRow<ID>? {
+        guard let index = positions.index[id] else { return nil }
+        return mounted[positions.slots[index].key]
+    }
+
+    public func rect(for id: ID) -> CGRect? {
+        guard let index = positions.index[id] else { return nil }
+        return frame(for: positions.slots[index])
+    }
+
+    public func reveal(_ id: ID) {
+        requestReveal(id)
+        displayRows(progress: start == nil ? 1 : nil, animated: false)
+    }
+
+    private func requestReveal(_ id: ID) {
+        guard let index = positions.index[id] else { return }
+        guard contentSize.height > 0 else {
+            pendingReveal = id
+            return
+        }
+        pendingReveal = nil
+        let top = targetOrigin(index)
+        let bottom = top + positions.slots[index].target.height
+        let from = contentView.bounds.minY
+        let viewport = contentSize.height
+        let desired = scrollMotion?.to ?? from
+        let to = min(top, max(desired, bottom - viewport))
+        scrollMotion = to == from ? nil : (from, to)
+    }
+
+    private func frame(for slot: NavigationLayout<ID>.Slot) -> CGRect {
+        let scale = window?.backingScaleFactor ?? 1
+        let y = (slot.origin * scale).rounded() / scale
+        let end = (slot.bottom * scale).rounded() / scale
+        return CGRect(x: 0, y: y, width: contentSize.width, height: end - y)
+    }
+
+    func advance(to time: CFTimeInterval, reduceMotion: Bool) {
+        guard let start else { return }
+        let progress = FrameClock.easeOut((time - start) / 0.215)
+        if progress >= 1 || reduceMotion || inLiveResize {
+            finish()
+            return
+        }
+        positions.advance(progress)
+        displayRows(progress: progress, animated: true)
+    }
+
+    public func finish() {
+        clock.stop()
+        guard start != nil else { return }
+        start = nil
+        positions.advance(1)
+        displayRows(progress: 1, animated: false)
+    }
+
+    public override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { finish() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    public override func layout() {
+        super.layout()
+        if inLiveResize { finish() }
+        if let pendingReveal { requestReveal(pendingReveal) }
+        displayRows(progress: start == nil ? 1 : nil, animated: false)
+    }
+
+    public override func reflectScrolledClipView(_ clip: NSClipView) {
+        super.reflectScrolledClipView(clip)
+        guard !drawing, clip === contentView else { return }
+        displayRows(progress: nil, animated: false)
+    }
+
+    public override func scrollWheel(with event: NSEvent) {
+        scrollMotion = nil
+        super.scrollWheel(with: event)
+    }
+
+    private func displayRows(progress: CGFloat?, animated: Bool) {
+        guard !drawing, contentSize.width > 0, contentSize.height > 0 else { return }
+        drawing = true
+        defer { drawing = false }
+        let size = CGSize(width: contentSize.width, height: max(contentSize.height, ceil(positions.height)))
+        if document.frame.size != size { document.setFrameSize(size) }
+        if let progress, let scrollMotion {
+            let y = scrollMotion.from + (scrollMotion.to - scrollMotion.from) * progress
+            contentView.scroll(to: CGPoint(x: 0, y: max(0, min(y, size.height - contentSize.height))))
+            if progress >= 1 { self.scrollMotion = nil }
+        }
+        let range = positions.visible(documentVisibleRect.insetBy(dx: 0, dy: -60))
+        var unused = Set(mounted.keys)
+        let active = focusGroup ?? selectedID
+        for index in range {
+            let slot = positions.slots[index]
+            let key = slot.key
+            let row: NavigationRow<ID>
+            if let existing = mounted[key] {
+                row = existing
+            } else {
+                row = makeRow(slot.item)
+                mounted[key] = row
+                document.addSubview(row)
+            }
+            unused.remove(key)
+            let rect = frame(for: slot)
+            if row.frame != rect { row.frame = rect }
+            row.display(slot, selected: slot.item.id == active, animated: animated)
+        }
+        for key in unused { mounted.removeValue(forKey: key)?.removeFromSuperview() }
+    }
+
+    private func makeRow(_ item: Item) -> NavigationRow<ID> {
+        let row = NavigationRow(item)
+        let id = item.id
+        row.invoke = { [weak self] in self?.activate(id) }
+        row.expand = { [weak self] in self?.disclose(id) }
+        row.action = { [weak self] index in self?.onAction(id, index) }
+        row.contextMenu = { [weak self] in self?.menuForItem(id) }
+        return row
+    }
+
+    public func activate(_ id: ID, via input: Input = .pointer) {
+        guard let index = positions.index[id] else { return }
+        if positions.slots[index].item.role != .item {
+            disclose(id)
+            return
+        }
+        if allowsKeyboardFocus && window?.firstResponder !== self { window?.makeFirstResponder(self) }
+        focusGroup = nil
+        selectedID = id
+        if input == .keyboard { requestReveal(id) }
+        displayRows(progress: start == nil ? 1 : nil, animated: animationsEnabled && FrameClock.canAnimate(self))
+        onSelect(id, input)
+        NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
+    }
+
+    public func disclose(_ id: ID) {
+        guard let index = positions.index[id], positions.slots[index].item.expanded != nil else { return }
+        onDisclosure(id)
+    }
+
+    public override func keyDown(with event: NSEvent) {
+        guard allowsKeyboardFocus, event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        else {
+            super.keyDown(with: event)
+            return
+        }
+        let current = items.firstIndex { $0.id == (focusGroup ?? selectedID) }
+        switch event.keyCode {
+        case 125, 126, 115, 119, 116, 121:
+            let forward = [125, 115, 121].contains(event.keyCode)
+            let step = forward ? 1 : -1
+            var index = (current ?? (forward ? -1 : items.count)) + step
+            if event.keyCode == 115 { index = 0 }
+            if event.keyCode == 119 { index = items.count - 1 }
+            let page = event.keyCode == 116 || event.keyCode == 121
+            var distance: CGFloat = 0
+            var candidate: ID?
+            while items.indices.contains(index) {
+                let item = items[index]
+                distance += item.height
+                if item.role == .item {
+                    candidate = item.id
+                    if !page || distance >= contentSize.height { break }
+                }
+                index += step
+            }
+            if let candidate { activate(candidate, via: .keyboard) }
+        case 123, 124:
+            guard let current else { return }
+            let item = items[current]
+            let right = event.keyCode == 124
+            if item.expanded == !right {
+                disclose(item.id)
+            } else if !right, let parent = item.parent, positions.index[parent] != nil {
+                focusGroup = parent
+                reveal(parent)
+            } else if right, let child = items.first(where: { $0.parent == item.id }) {
+                if child.role == .item {
+                    activate(child.id, via: .keyboard)
+                } else {
+                    focusGroup = child.id
+                    reveal(child.id)
+                }
+            }
+        case 36, 49, 76:
+            if let current { activate(items[current].id, via: .keyboard) }
+        default:
+            guard let text = event.characters, text.first?.isLetter == true || text.first?.isNumber == true
+            else {
+                super.keyDown(with: event)
+                return
+            }
+            prefix = (event.timestamp - lastKey > 0.7 ? "" : prefix) + text.lowercased()
+            lastKey = event.timestamp
+            if let hit = items.first(where: { $0.role == .item && $0.title.lowercased().hasPrefix(prefix) }) {
+                activate(hit.id, via: .keyboard)
+            }
+        }
+    }
+}
