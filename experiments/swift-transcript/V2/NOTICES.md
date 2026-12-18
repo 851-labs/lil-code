@@ -25,5 +25,10 @@ payload. It reads individual data files. No npm scripts or JavaScript run.
   including in nested fences. No Rune code generator, source archive,
   Rust toolchain or crate is needed to build the standalone candidate.
 
+The optional [WasmKit probe](Bench/Kit/README.md) fetches WasmKit 0.5.1
+into scratch only. Its [MIT license](https://github.com/swiftwasm/WasmKit/blob/b6272c1b4ce19c32adefa6ea2a487665d7d1d000/LICENSE),
+copyright 2020 Akio Yasui, remains with those sources. No WasmKit code or
+compiled binary is distributed in this repository.
+
 Keep these notices and the three license texts with redistributed code
 and binaries.
