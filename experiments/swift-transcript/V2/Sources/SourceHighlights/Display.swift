@@ -30,13 +30,45 @@ struct Events {
     }
 }
 
+// A typed run may split on every transition out of CR or LF. Count
+// these in blocks, carrying the last lane over to the next block. One
+// long run of blank lines can add at most one span.
+func lineTransitions(_ source: UnsafeBufferPointer<UInt8>) -> Int {
+    typealias Bytes = SIMD16<UInt8>
+    var start = 0, total = 0
+    var previous: Int32 = 0
+    while start + 16 <= source.count {
+        let x = UnsafeRawPointer(source.baseAddress!).loadUnaligned(fromByteOffset: start, as: Bytes.self)
+        let mask = bitmask(laneBytes(x .== Bytes(repeating: 10)) | laneBytes(x .== Bytes(repeating: 13)))
+        let starts = (mask << 1 | previous) & ~mask & 0xffff
+        total += starts.nonzeroBitCount
+        previous = mask >> 15
+        start += 16
+    }
+    for i in start..<source.count {
+        let b = source[i]
+        let line: Int32 = b == 10 || b == 13 ? 1 : 0
+        total += Int(previous & ~line)
+        previous = line
+    }
+    return total
+}
+
 extension LexingState {
     // Specialize once for compact spans and once for stored names. Every
     // consumed scalar gives one unit, or two for a supplementary scalar.
     // Round split-scalar ends forward as in Pierre's cumulative lead count.
     func convert<T>(_ bytes: UnsafeBufferPointer<UInt8>, into output: inout [T],
                     make: (Int, Int, Int) -> T) {
-        output.reserveCapacity(output.count + count)
+        guard count > 0, count > 1 || runs[0] >> 24 != 0 else { return }
+        // Reserve room for line splits before appending. Otherwise just
+        // one extra span can force a second copy of a large named array.
+        // When joining many fences, grow geometrically between reserves.
+        let added = count + (bytes.count >= 128 ? lineTransitions(bytes) : 0)
+        let needed = output.count + added
+        if needed > output.capacity {
+            output.reserveCapacity(max(needed, output.capacity + output.capacity / 2))
+        }
         var events = Events(source: bytes)
         var next = events.next()
         var byte = 0, removed = 0, previousKind = 0, previousStart = 0

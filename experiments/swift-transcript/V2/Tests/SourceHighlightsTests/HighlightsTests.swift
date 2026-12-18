@@ -168,3 +168,27 @@ import Testing
     let combining = CodeRegions.Region(range: NSRange(location: 1, length: 1), language: "text")
     #expect(try CodeRegions("e\u{301}", regions: [combining])[0] == "\u{301}")
 }
+
+@Test func countLineTransitionsAtBlockEdges() {
+    for padding in 0..<32 {
+        for gap in [1, 2, 3, 15, 16, 17, 49] {
+            var source = String(repeating: "a", count: padding)
+            for i in 0..<33 {
+                source += String(repeating: i % 2 == 0 ? "\r" : "\n", count: gap)
+                source += i % 3 == 0 ? "🌟" : "a"
+            }
+            source += "\r\n\n\r"
+            #expect(source.withUTF8 { lineTransitions($0) } == 33)
+        }
+    }
+}
+
+@Test func denseAndSparseLines() throws {
+    let engine = SourceHighlighter()
+    let code = String(repeating: "/* a\r\nb\rc\n */\n", count: 2048)
+    let spans = try engine.highlight(code, language: "swift")
+    #expect(spans.count == 8192)
+    #expect(spans.allSatisfy { $0.name == "comment" })
+    let blank = String(repeating: "\r\n", count: 100_000)
+    #expect(try engine.highlight(blank, language: "swift").isEmpty)
+}
