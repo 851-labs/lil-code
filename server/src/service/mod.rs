@@ -1,10 +1,12 @@
 //! Linux user service. All lifecycle changes serialize on the managed
 //! directory. Nothing in this module is used by a foreground server.
+mod diagnostics;
 mod files;
 mod runner;
 mod systemd;
 #[cfg(test)]
 mod tests;
+mod update;
 
 use crate::{Api, Pair};
 use anyhow::{Context, Result, bail, ensure};
@@ -59,6 +61,18 @@ pub(super) enum Action {
     },
     /// Enablement, process and authenticated API health
     Status,
+    /// Report health, version, private configuration and Linux sandbox availability
+    #[command(alias = "diagnose")]
+    Diagnostics,
+    /// Install a local binary verified against an independently trusted SHA-256
+    Upgrade {
+        #[arg(long)]
+        artifact: PathBuf,
+        #[arg(long)]
+        sha256: String,
+    },
+    /// Reinstall the retained executable and start it
+    Rollback,
     /// Show recent service lifecycle messages only
     Logs {
         #[arg(long, default_value_t=50, value_parser=clap::value_parser!(u16).range(1..=500))]
@@ -86,6 +100,8 @@ pub(super) enum Action {
     Run,
     #[command(hide = true)]
     Probe,
+    #[command(hide = true)]
+    Compatibility,
 }
 
 fn passphrase(from_pipe: bool) -> Result<Zeroizing<String>> {
@@ -244,6 +260,7 @@ impl Service {
     async fn uninstall(&self) -> Result<()> {
         self.stop().await?;
         self.manage("disable").await?;
+        self.forget_prior()?;
         let p = &self.paths;
         for path in [
             p.binary(),
@@ -258,6 +275,10 @@ impl Service {
 }
 
 pub(super) async fn execute(action: Action) -> Result<()> {
+    if matches!(action, Action::Compatibility) {
+        println!("{}", update::COMPATIBILITY);
+        return Ok(());
+    }
     ensure!(
         cfg!(target_os = "linux"),
         "Service management requires Linux and systemd 256+"
@@ -284,6 +305,13 @@ pub(super) async fn execute(action: Action) -> Result<()> {
             println!("{}", service.status().await?);
         }
         Action::Status => println!("{}", service.status().await?),
+        Action::Diagnostics => {
+            let bwrap = ["/usr/bin/bwrap", "/bin/bwrap"]
+                .into_iter()
+                .map(Path::new)
+                .find(|p| p.is_file());
+            println!("{}", service.diagnostics(bwrap).await)
+        }
         Action::Logs { lines } => {
             let entries = service.logs(lines).await?;
             if entries.is_empty() {
@@ -305,6 +333,14 @@ pub(super) async fn execute(action: Action) -> Result<()> {
                     service.start().await?;
                 }
                 Action::Uninstall => service.uninstall().await?,
+                Action::Upgrade { artifact, sha256 } => {
+                    service.replace(Some((&artifact, &sha256))).await?;
+                    println!("{}", service.status().await?);
+                }
+                Action::Rollback => {
+                    service.replace(None).await?;
+                    println!("{}", service.status().await?);
+                }
                 _ => bail!("Unknown service action"),
             }
         }

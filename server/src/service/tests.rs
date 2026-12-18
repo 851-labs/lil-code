@@ -44,7 +44,16 @@ fn setup() -> (TempDir, Service) {
                 else
                     echo ActiveState=inactive; echo MainPID=0
                 fi ;;
-              start) test ! -e "$HOME/fail" ;;
+              start)
+                test ! -e "$HOME/fail"
+                if test -e "$HOME/relaunch"; then
+                    if grep -q FAILED-BOOT "$HOME/.local/lib/lil-code/lil-code"; then exit 1; fi
+                    touch "$HOME/start"
+                    n=0
+                    while ! test -e "$XDG_RUNTIME_DIR/lil-code/ready.json"; do
+                        n=$((n+1)); test "$n" -lt 300; sleep 0.03
+                    done
+                fi ;;
               daemon-reload|enable|disable|stop|reset-failed) ;;
               *) exit 4 ;;
             esac"#,
@@ -127,6 +136,12 @@ async fn service_install_authenticated_status_and_uninstall_preserve_profile() {
         .unwrap();
     assert_eq!(s.status().await.unwrap()["healthy"], true);
     assert!(!s.status().await.unwrap().to_string().contains("token"));
+    let probe = helper(&p.home, "sandbox", r#"test "$1" = --die-with-parent"#);
+    let diagnostics = s.diagnostics(Some(&probe)).await;
+    assert_eq!(diagnostics["sandboxAvailable"], true);
+    assert_eq!(diagnostics["suggestions"], json!([]));
+    assert!(!diagnostics.to_string().contains(p.home.to_str().unwrap()));
+    assert_eq!(s.diagnostics(None).await["sandboxAvailable"], false);
     assert!(p.healthy(Some(0)).await.is_err());
     assert!(
         s.client()
@@ -209,4 +224,136 @@ fn service_rejects_exposed_or_redirected_private_files() {
     symlink(s.paths.home.join("runtime"), s.paths.home.join(".local")).unwrap();
     assert!(s.paths.prepare(true).is_err());
     assert!(!s.paths.home.join("runtime/lib").exists());
+}
+
+async fn relaunch(service: &Service) -> tokio::task::JoinHandle<Result<()>> {
+    let marker = service.paths.home.join("start");
+    timeout(Duration::from_secs(10), async {
+        while !marker.exists() {
+            sleep(Duration::from_millis(35)).await;
+        }
+        fs::remove_file(marker).unwrap();
+    })
+    .await
+    .unwrap();
+    running(service).await
+}
+
+fn checksum(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(fs::read(path).unwrap())
+        .iter()
+        .fold(String::new(), |mut result, byte| {
+            write!(&mut result, "{byte:02x}").unwrap();
+            result
+        })
+}
+
+#[tokio::test]
+async fn trusted_service_swap_rollback_and_failed_start_restore() {
+    let (_tmp, s) = setup();
+    let p = &s.paths;
+    let original = helper(&p.home, "original", "exit 1");
+    let newer = helper(
+        &p.home,
+        "newer",
+        &format!("echo '{}'", update::COMPATIBILITY),
+    );
+    let broken = helper(
+        &p.home,
+        "broken",
+        &format!("echo '{}'\n# FAILED-BOOT", update::COMPATIBILITY),
+    );
+    let handle = running(&s).await;
+    s.install(config(&s), Zeroizing::new(SAMPLE.into()), &original)
+        .await
+        .unwrap();
+    let _lock = p.prepare(false).unwrap();
+    let original_id = s
+        .client()
+        .await
+        .unwrap()
+        .call("server.hello", &json!({}))
+        .await
+        .unwrap()["deviceId"]
+        .clone();
+    let bad_hash = "0".repeat(64);
+    assert!(
+        s.replace(Some((&newer, &bad_hash)))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("mismatch")
+    );
+    assert!(
+        s.replace(Some((&original, &checksum(&original))))
+            .await
+            .is_err()
+    );
+    // Simulate the owner's authenticated busy response while exercising
+    // the complete staging and readiness checks against its real API.
+    let digest = checksum(&newer);
+    let socket = p.runtime.join("stop.sock");
+    let saved = p.runtime.join("saved.sock");
+    fs::rename(&socket, &saved).unwrap();
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let busy = async {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut peer, _) = listener.accept().await.unwrap();
+        let mut message = [0u8; 43];
+        peer.read_exact(&mut message).await.unwrap();
+        peer.write_u8(0).await.unwrap();
+    };
+    let (declined, ()) = timeout(Duration::from_secs(10), async {
+        tokio::join!(s.replace(Some((&newer, &digest))), busy)
+    })
+    .await
+    .unwrap();
+    assert!(declined.unwrap_err().to_string().contains("Active work"));
+    fs::rename(&saved, &socket).unwrap();
+    assert!(!p.root.join("previous").exists());
+    assert_eq!(checksum(&p.binary()), checksum(&original));
+    assert_eq!(s.status().await.unwrap()["healthy"], true);
+    fs::write(p.home.join("relaunch"), "").unwrap();
+    let (result, upgraded) = tokio::join!(s.replace(Some((&newer, &digest))), relaunch(&s));
+    result.unwrap();
+    handle.await.unwrap().unwrap();
+    assert_eq!(checksum(&p.binary()), digest);
+    let (result, rolled_back) = tokio::join!(s.replace(None), relaunch(&s));
+    result.unwrap();
+    upgraded.await.unwrap().unwrap();
+    assert_eq!(checksum(&p.binary()), checksum(&original));
+    let bad_boot = checksum(&broken);
+    let (result, restored) = tokio::join!(s.replace(Some((&broken, &bad_boot))), relaunch(&s));
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("restored and healthy")
+    );
+    rolled_back.await.unwrap().unwrap();
+    assert_eq!(checksum(&p.binary()), checksum(&original));
+    assert_eq!(
+        s.client()
+            .await
+            .unwrap()
+            .call("server.hello", &json!({}))
+            .await
+            .unwrap()["deviceId"],
+        original_id
+    );
+    fs::write(p.root.join("previous"), "unexpected edit").unwrap();
+    assert!(
+        s.replace(None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("mismatch")
+    );
+    assert_eq!(s.status().await.unwrap()["healthy"], true);
+    s.uninstall().await.unwrap();
+    restored.await.unwrap().unwrap();
+    assert!(!p.root.join("previous").exists());
+    assert!(!p.root.join("previous.sha256").exists());
 }

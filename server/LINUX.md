@@ -38,6 +38,37 @@ Stop, restart and uninstall refuse while a local turn, approval, terminal, pairi
 
 If startup fails, check the Linux login session, permissions, profile passphrase, existing profile lock and peer port. Use `systemctl --user status lil-code.service` privately for systemd errors. Avoid sharing raw journal output.
 
-## Verify on a disposable system
+## Diagnose a host
 
-With an ordinary, fresh test account in a disposable Linux VM, run `python3 -I -B linux/verify.py --disposable-vm target/release/lil-code` from this directory. This installs a real user unit, opens a local shell, starts a fake turn, tests busy-state refusal and restart, and uninstalls the unit. Use Python 3.11 or later. The check refuses an existing installation.
+```sh
+lil-code service diagnostics
+```
+
+Diagnostics reports CLI and service versions, authenticated API health, whether the unit matches this build, whether a private encrypted credential file exists, and suggested checks. A short Bubblewrap probe runs `/usr/bin/true` in isolated namespaces. It does not launch a provider or verify every provider-specific sandbox requirement. A missing sandbox can leave the API usable while preventing provider execution. The report omits log lines, paths, profile contents, tokens and device IDs.
+
+## Upgrade or roll back
+
+Obtain a local release binary and its SHA-256 digest through an independently trusted source. The digest authorizes running that binary as your user. Computing the expected digest from an untrusted download alone provides no authenticity.
+
+```sh
+lil-code service upgrade --artifact "$LOCAL_BINARY" --sha256 "$TRUSTED_SHA256"
+lil-code service status
+lil-code service rollback
+```
+
+Upgrade requires a healthy service. The installer hashes a private copy and checks the binary's service, profile and API compatibility before stopping the old process. Stop refuses while work is active. The installer retains one previous executable and SHA-256 digest, replaces the active executable atomically and checks authenticated startup. If the candidate fails to start, it attempts to restore and start the retained copy, then reports failure even when recovery succeeded. Use `rollback` to switch back explicitly. Retained image integrity depends on the security of the local user account.
+
+The executable changes independently from the profile, unit and encrypted credential. Use compatible releases only. Rollback does not undo database changes. Back up your profile before upgrading. There is no automatic download, background updater or remote update channel.
+
+## Check a disposable Linux VM
+
+The Rust tests use temporary profiles, a real loopback server and simulated service-manager commands. The opt-in smoke test additionally installs a real user unit in a **fresh disposable Linux VM**. Use an ordinary user with systemd 256+, a functioning user manager, Python 3.11+ and no existing Lil Code service or installation files.
+
+```sh
+cargo test --locked -j 2 --bin lil-code service::
+cargo test --locked -j 2 --lib maintenance::
+cargo build --locked -j 2
+python3 -I -B linux/verify.py --disposable-vm target/debug/lil-code
+```
+
+The smoke test generates a temporary passphrase in memory. It exercises user credentials, startup, authenticated health, token rotation, a verified local update, rollback, rejection of a bad digest and recovery after a failed launch. It uninstalls the test service and verifies that the encrypted profile survives before deleting the temporary test data. No provider or paired host is required.

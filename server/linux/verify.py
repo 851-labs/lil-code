@@ -1,16 +1,23 @@
 """Opt-in real systemd check for a disposable Linux VM and fresh user only."""
 import argparse
+import hashlib
 import http.client
 import json
 import os
 from pathlib import Path
 import secrets
+import shlex
 import stat
 import subprocess
 import sys
 import tempfile
 import time
 from urllib.parse import urlsplit
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def main():
@@ -66,6 +73,9 @@ def main():
         cli("install", "--profile", profile, "--passphrase-stdin", stdin=password + b"\n")
         try:
             identity = healthy()
+            diagnostics = json.loads(cli("diagnostics"))
+            assert diagnostics["unitMatches"] and diagnostics["encryptedCredentialPresent"]
+            assert isinstance(diagnostics["sandboxAvailable"], bool)
             for document in (unit, root / "profile.cred", root / "service.json"):
                 assert password not in document.read_bytes()
             cli("logs")
@@ -100,6 +110,28 @@ def main():
             assert history["thread"]["status"] == "cancelled"
             cli("restart")
             assert api("thread.read", threadId=receipt["threadId"]) == history
+            assert healthy() == identity
+            cli("upgrade", "--artifact", binary, "--sha256", "0" * 64, fail=True)
+            assert json.loads(cli("status"))["healthy"]
+
+            # This local wrapper runs the same test build with a distinct digest.
+            image = scratch / "new"
+            image.write_text("#!/bin/sh\nexec " + shlex.quote(str(binary)) + ' "$@"\n')
+            cli("upgrade", "--artifact", image, "--sha256", digest(image))
+            assert digest(root / "lil-code") == digest(image)
+            assert healthy() == identity
+            cli("rollback")
+            assert digest(root / "lil-code") == digest(binary)
+            assert healthy() == identity
+
+            # A compatible executable which intentionally fails during startup.
+            broken = scratch / "broken"
+            broken.write_text("#!/bin/sh\n"
+                              'test "$*" = "service compatibility" || exit 1\n'
+                              'echo "lil-code service/1 profile/1 api/1"\n')
+            response = cli("upgrade", "--artifact", broken, "--sha256", digest(broken), fail=True)
+            assert b"restored and healthy" in response
+            assert digest(root / "lil-code") == digest(binary)
             assert healthy() == identity
             cli("stop")
             assert not (runtime / "ready.json").exists()
