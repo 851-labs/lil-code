@@ -13,7 +13,15 @@ mod service;
 mod terminal_cli;
 
 #[derive(Parser)]
-#[command(version, about = "Local Lil Code server and public API client")]
+#[command(
+    version,
+    about = "Local Lil Code server and public API client",
+    after_help = "A local Codex or Claude sign-in supports chat and attachments in an empty folder.
+To let a model read files, edit your project or run tests, use Codex or OpenCode
+with an API key. File, Git and terminal commands use Lil Code permissions.
+
+https://code.lil.tech/accounts"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -36,13 +44,13 @@ enum Command {
         /// Include the process-scoped owner token in the startup response
         #[arg(long)]
         print_token: bool,
-        /// Trusted native Claude Code executable for local sign-in on macOS
+        /// Trusted Claude Code on macOS for chat with your local sign-in
         #[arg(long)]
         claude: Option<PathBuf>,
-        /// Explicit trusted Codex executable. Disabled when omitted
+        /// Trusted Codex executable. Use a local sign-in for chat or an API key for project access
         #[arg(long)]
         codex: Option<PathBuf>,
-        /// Explicit trusted OpenCode executable. Disabled when omitted
+        /// Trusted OpenCode executable for an account with an OpenAI API key
         #[arg(long)]
         opencode: Option<PathBuf>,
         /// Trusted GitHub CLI for pull requests. Also needs --provider-network.
@@ -112,7 +120,7 @@ enum Api {
     /// Invoke a method with JSON or read the JSON from private stdin with '-'
     Call {
         method: String,
-        /// JSON object. Use '-' for credentials, pairing codes or terminal input.
+        /// JSON object. Credentials, pairing codes and terminal input require '-' and private stdin.
         #[arg(default_value = "{}")]
         params: String,
     },
