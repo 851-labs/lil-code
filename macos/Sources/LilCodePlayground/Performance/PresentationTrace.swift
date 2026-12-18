@@ -19,6 +19,7 @@ struct DrawableRecord: Codable, Sendable {
     let liveLineHeight: Double?
     let visibleContent: [String]
     let occluded: Bool
+    var preparedHeight: Double?
     var scheduled: Double?
     var sampled: Double?
     var surfaceWidthPixels: Int?
@@ -45,9 +46,12 @@ final class PresentationTrace: @unchecked Sendable {
 
     init(capacity: Int) { records.reserveCapacity(capacity) }
 
-    func begin(_ value: PreparedTranscript, top: CGFloat, callback: Double, target: Double, visible: Bool) -> Int {
+    func begin(
+        _ value: PreparedTranscript, top: CGFloat, viewport: CGSize, callback: Double, target: Double,
+        visible: Bool
+    ) -> Int {
         let frame = value.frame
-        let view = CGRect(origin: CGPoint(x: 0, y: top), size: frame.viewport)
+        let view = CGRect(origin: CGPoint(x: 0, y: top), size: viewport)
         let kinds = Set(frame.blocks.lazy.filter { $0.rect.intersects(view) }.map { $0.kind.rawValue }).sorted()
         return lock.withLock {
             let index = records.count
@@ -55,11 +59,11 @@ final class PresentationTrace: @unchecked Sendable {
                 DrawableRecord(
                     sequence: index, revision: value.revision, received: value.receipt?.received,
                     rendered: value.record.finished, callback: callback, target: target,
-                    viewportWidth: frame.viewport.width,
-                    viewportHeight: frame.viewport.height, scrollY: top, stripY: top - frame.origin,
+                    viewportWidth: viewport.width,
+                    viewportHeight: viewport.height, scrollY: top, stripY: top - frame.origin,
                     liveLineY: frame.liveInk.map { Double($0.minY - top) },
                     liveLineHeight: frame.liveInk.map { Double($0.height) },
-                    visibleContent: kinds, occluded: !visible))
+                    visibleContent: kinds, occluded: !visible, preparedHeight: frame.viewport.height))
             return index
         }
     }
@@ -94,12 +98,15 @@ struct ScrollMotion {
     private var previousTime = 0.0
     private var previousTop: CGFloat?
 
-    mutating func position(frame: TranscriptFrame, manual: CGFloat, target: Double) -> CGFloat {
+    mutating func position(frame: TranscriptFrame, manual: CGFloat, target: Double, clipHeight: CGFloat? = nil)
+        -> CGFloat
+    {
         guard let epoch, frame.following, let ink = frame.liveInk else {
             previousTop = nil
             return manual
         }
-        let floorY = max(frame.origin, ink.maxY + 5 - frame.viewport.height)
+        let height = min(clipHeight ?? frame.viewport.height, frame.viewport.height)
+        let floorY = max(frame.origin, ink.maxY + 5 - height)
         let room = max(0, frame.top - floorY)
         let travel = min(174, room * 0.79)
         let phase = max(0, target - epoch) * 10.5

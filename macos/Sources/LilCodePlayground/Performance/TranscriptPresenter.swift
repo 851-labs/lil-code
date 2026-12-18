@@ -244,11 +244,12 @@ private final class TranscriptGPU: @unchecked Sendable {
         else { return }
         dirty = false
         let target = pulse.target
-        let position = motion.position(frame: value.frame, manual: manual, target: target)
+        let position = motion.position(
+            frame: value.frame, manual: manual, target: target, clipHeight: canvas.bounds.height)
         canvas.didPresent(at: position)
         let index =
             trace?.begin(
-                value, top: position, callback: pulse.entry, target: target,
+                value, top: position, viewport: canvas.bounds.size, callback: pulse.entry, target: target,
                 visible: window.occlusionState.contains(.visible)) ?? 0
         dirty = !gpu.send(
             Submission(

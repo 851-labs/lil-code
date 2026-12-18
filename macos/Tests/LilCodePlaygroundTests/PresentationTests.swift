@@ -135,4 +135,22 @@ private func sample(_ id: Int, _ time: Double?, y: Double, live: Double? = 25, v
     #expect(observation.surfaceHeightPixels == 840)
     #expect(abs((observation.longestGapWithin50MS ?? 0) - 10) < 0.001)
     #expect(abs((observation.mainBusyMS ?? 0) - 3) < 0.001)
+    #expect(abs((observation.gapIntoResizeMS ?? 0) - 10) < 0.001)
+}
+
+@Test func resizeAccountsForAGapThatEndsOutsideTheWindow() {
+    var before = sample(0, 5.029, y: 12)
+    before.preparedHeight = 416
+    before.sampled = 5.006
+    var after = sample(1, 5.062, y: 16)
+    after.preparedHeight = 400
+    after.sampled = 5.039
+    var observation = ViewportResize(
+        start: 5.001, editorPlaced: 5.0011, canvasPlaced: 5.0012, configured: 5.0013, before: 416,
+        after: 400, editorHeight: 140, editorUTF16: 216)
+    observation.measure(mainWork: [], edits: [], frames: [before, after, sample(2, 5.2, y: 20)])
+    #expect(observation.firstClippedPresentation == before.presented)
+    #expect(observation.onscreen == after.presented)
+    #expect(abs((observation.longestGapWithin50MS ?? 0) - 33) < 0.001)
+    #expect(abs((observation.gapIntoResizeMS ?? 0) - 33) < 0.001)
 }

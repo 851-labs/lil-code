@@ -150,7 +150,7 @@ struct Latency: Codable, Sendable {
 }
 
 struct BenchmarkReport: Encodable {
-    let version = 2
+    let version = 3
     let method =
         "Seconds use the Core Animation host clock. Drawable presentedTime is the real full transcript. An editor insertion is an AppKit edit call. Its next transcript presentation is a proxy for timing only, not proof that the separate editor layer was presented."
     let options: BenchmarkOptions
@@ -312,7 +312,10 @@ struct BenchmarkReport: Encodable {
         check(cadence.visibleRevisionChanges >= options.duration * 8, "insufficient new line pixels")
         check(!latency.undrawnRevisions.contains(options.ticks), "the last update did not reach the display")
         check(latency.completedEdits == options.duration * BenchmarkInput.rate, "measured input incomplete")
-        check(resizes.allSatisfy { $0.onscreen != nil }, "a viewport change did not reach the screen")
+        check(options.smoke || !resizes.isEmpty, "typing did not resize the transcript")
+        check(
+            resizes.allSatisfy { $0.onscreen != nil && $0.gapIntoResizeMS != nil },
+            "a viewport change did not reach the screen")
         check(latency.peakFootprintBytes > 0, "no memory samples")
     }
 }
