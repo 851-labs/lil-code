@@ -2,28 +2,13 @@
 //! A replicated project or thread never carries a usable host path.
 use crate::{Error, Result, api::Call, db::Db, sandbox, threads::busy};
 use lil_code_protocol::{Binding, Location, Project, Thread};
-use std::{
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
-type Identity = (u64, u64);
+pub(crate) use lil_code_projects::identity;
+use lil_code_projects::{Checkout, Error as ProjectError, Identity};
 
 pub(crate) fn absent() -> Error {
-    Error::conflict(
-        "checkout_unavailable",
-        "Restore or bind the project directory first",
-    )
-}
-
-// Path strings do not identify directories on case-insensitive volumes.
-// Keep the actual directory identity device-local and recheck it before use.
-pub(crate) fn identity(path: &Path) -> Result<Identity> {
-    let meta = path.symlink_metadata().map_err(|_| absent())?;
-    if !meta.is_dir() {
-        return Err(absent());
-    }
-    Ok((meta.dev(), meta.ino()))
+    ProjectError::CheckoutUnavailable.into()
 }
 
 pub(crate) fn directory(raw: &str) -> Result<PathBuf> {
@@ -164,4 +149,31 @@ pub(crate) fn resolve(
         }
     }
     Ok(path)
+}
+
+/// Resolve authority first, then bind the filesystem handle to the inode
+/// recorded by the owner when the project or worktree was registered.
+pub(crate) fn trusted(
+    call: &Call<'_>,
+    project: &str,
+    thread: Option<&str>,
+    write: bool,
+) -> Result<Checkout> {
+    let path = resolve(call, project, thread, write)?;
+    bound(call.db, path, project, thread)
+}
+
+/// A worker already admitted under the profile lock uses the same binding.
+pub(crate) fn bound(
+    db: &Db,
+    path: PathBuf,
+    project: &str,
+    thread: Option<&str>,
+) -> Result<Checkout> {
+    let expected = match thread {
+        Some(id) => db.local("checkoutIdentity", id)?,
+        None => db.local("bindingIdentity", project)?,
+    }
+    .ok_or(ProjectError::FileUnavailable)?;
+    Ok(Checkout::open(path, expected)?)
 }

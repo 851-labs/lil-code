@@ -187,6 +187,13 @@ async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
             "requestId":"stop","threadId":id,"turnId":start["turnId"]
         }),
     );
+    // A second setup waiting for the profile lock must now skip Git,
+    // even if it has not yet observed its cancellation token.
+    assert!(
+        sink.worktree_source(temp.path().join("project"))
+            .unwrap()
+            .is_none()
+    );
     let sha = "a".repeat(40);
     let mut stale = sink.clone();
     stale.thread.turn_id = uid();

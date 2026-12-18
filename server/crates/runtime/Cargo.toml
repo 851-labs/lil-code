@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+lil-code-projects.workspace = true
 lil-code-protocol.workspace = true
 lil-code-sandbox.workspace = true
 lil-code-terminal.workspace = true

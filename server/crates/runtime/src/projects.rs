@@ -3,7 +3,6 @@
 
 pub(crate) mod checkout;
 pub(crate) mod files;
-pub(crate) mod git;
 pub(crate) mod protection;
 pub(crate) mod pulls;
 pub(crate) mod restore;
@@ -19,6 +18,19 @@ use lil_code_protocol::{
     Bind, Binding, Empty, Project, ProjectId, ProjectUpdate, ProjectView, Projects, Register,
 };
 use std::path::Path;
+
+impl From<lil_code_projects::Error> for Error {
+    fn from(error: lil_code_projects::Error) -> Self {
+        use lil_code_projects::Error as ProjectError;
+        match error {
+            ProjectError::Invalid(message) => Self::invalid(message),
+            ProjectError::Missing => Self::missing(),
+            ProjectError::Forbidden => Self::forbidden(),
+            ProjectError::Internal => Self::internal(),
+            conflict => Self::conflict(conflict.code(), conflict.message()),
+        }
+    }
+}
 
 impl Call<'_> {
     pub(crate) fn register(&mut self, p: Register) -> Result<ProjectId> {

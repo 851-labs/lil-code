@@ -1,39 +1,27 @@
 //! List and remove idle worktrees owned by this device. Revalidate the
 //! shared checkout, Git metadata and files for every removal request.
-mod admin;
-mod contents;
-
-use super::{Identity, digest, stale};
 use crate::{
     Change,
     api::Call,
     error::{Error, Result},
-    projects::{
-        checkout::{self, identity},
-        git::{checked, git, repository},
-    },
+    projects::checkout,
     threads::busy,
 };
+use lil_code_projects::{Checkout, Cleanup, CleanupScope, Error as ProjectError};
 use lil_code_protocol::{
     Ack, Location, ManagedList, ManagedQuery, ManagedTree, RemoveTree, Thread,
 };
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
 
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 
-struct Cleanup {
-    expected_state: String,
-    admin: Identity,
-    folder: PathBuf,
-}
-
 impl Call<'_> {
     pub(crate) fn managed_trees(&self, query: ManagedQuery) -> Result<ManagedList> {
-        let root = checkout::resolve(self, &query.project_id, None, false)?;
+        let root = checkout::trusted(self, &query.project_id, None, false)?;
         let mut worktrees = vec![];
         let deadline = Instant::now() + CLEANUP_TIMEOUT;
         for thread in self.db.list::<Thread>("thread")? {
@@ -58,7 +46,7 @@ impl Call<'_> {
             let affected_thread_ids = self.affected(&thread)?;
             let (state, expected_state) =
                 match self.cleanup_plan(&root, &thread, &affected_thread_ids, deadline) {
-                    Ok(plan) => ("clean", Some(plan.expected_state)),
+                    Ok(plan) => ("clean", Some(plan.expected_state().to_owned())),
                     Err(e) if e.code == "busy" => ("busy", None),
                     Err(e) if e.code == "worktree_changed" => ("changed", None),
                     Err(_) => ("unavailable", None),
@@ -75,7 +63,7 @@ impl Call<'_> {
     }
 
     pub(crate) fn remove_tree(&mut self, request: RemoveTree) -> Result<Ack> {
-        let root = checkout::resolve(self, &request.project_id, None, false)?;
+        let root = checkout::trusted(self, &request.project_id, None, false)?;
         let thread: Thread = self.db.get("thread", &request.thread_id)?;
         if thread.project_id != request.project_id || thread.owner_id != self.db.id() {
             return Err(Error::forbidden());
@@ -83,28 +71,12 @@ impl Call<'_> {
         let deadline = Instant::now() + CLEANUP_TIMEOUT;
         let users = self.affected(&thread)?;
         let plan = self.cleanup_plan(&root, &thread, &users, deadline)?;
-        if plan.expected_state != request.expected_state {
-            return Err(stale());
-        }
-
-        // Reserve the Git index and HEAD through deletion. A commit or
-        // checkout made while hashing the tree invalidates the preview.
-        let base = thread.base_commit.as_deref().ok_or_else(unavailable)?;
-        let _locks = admin::reserve(&root, &plan.folder, base, plan.admin)?;
-        if plan.folder
-            != checkout::resolve(self, &thread.project_id, Some(&thread.thread_id), true)?
-            || !clean(&plan.folder, deadline)?
-        {
-            return Err(changed());
-        }
-        // Git also runs its own last check for local changes. In particular
-        // do not force through a lock, a submodule or a failed check.
-        checked(
-            git(&root)
-                .args(["worktree", "remove", "--"])
-                .arg(&plan.folder),
-            deadline,
-        )?;
+        // Recheck authority and overlapping writers while Git's HEAD and
+        // index are reserved against a concurrent checkout or commit.
+        let reserved = plan.reserve(&request.expected_state)?;
+        let authorized =
+            checkout::trusted(self, &thread.project_id, Some(&thread.thread_id), true)?;
+        reserved.remove(&authorized)?;
         for id in users {
             self.db.forget_checkout(&id)?;
         }
@@ -147,7 +119,7 @@ impl Call<'_> {
 
     fn cleanup_plan(
         &self,
-        root: &Path,
+        root: &Checkout,
         thread: &Thread,
         users: &[String],
         deadline: Instant,
@@ -160,82 +132,21 @@ impl Call<'_> {
             return Err(unavailable());
         }
         let base = thread.base_commit.as_deref().ok_or_else(unavailable)?;
-        if !matches!(base.len(), 40 | 64) || !base.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(unavailable());
-        }
         let folder = checkout::resolve(self, &thread.project_id, Some(&thread.thread_id), true)?;
-        if folder != self.managed_path(thread)
-            || folder.canonicalize().ok().as_ref() != Some(&folder)
-        {
+        if folder != self.managed_path(thread) {
             return Err(unavailable());
         }
-        let admin = admin::verify(root, &folder, base)?;
-        if !repository(root, deadline)? || !repository(&folder, deadline)? {
-            return Err(unavailable());
-        }
-        if !base_reachable(root, base, deadline)? || !clean(&folder, deadline)? {
-            return Err(changed());
-        }
-        let index = contents::verify(&folder, deadline)?;
-        let state = (
-            &thread.thread_id,
-            &thread.turn_id,
-            turns,
-            base,
-            identity(&folder)?,
-            admin,
-            index,
-        );
-        Ok(Cleanup {
-            expected_state: digest(serde_json::to_vec(&state)?),
-            admin,
-            folder,
-        })
+        let checkout =
+            checkout::bound(self.db, folder, &thread.project_id, Some(&thread.thread_id))?;
+        let scope = CleanupScope {
+            owner: &thread.thread_id,
+            revision: &thread.turn_id,
+            users: &turns,
+        };
+        Ok(checkout.cleanup(root, base, scope, deadline)?)
     }
 }
 
-// The initial commit must remain reachable outside this worktree.
-fn base_reachable(root: &Path, base: &str, deadline: Instant) -> Result<bool> {
-    Ok(checked(
-        git(root).args([
-            "rev-list",
-            "--max-count=1",
-            base,
-            "--not",
-            "--branches",
-            "--tags",
-            "--remotes",
-        ]),
-        deadline,
-    )?
-    .is_empty())
-}
-
-fn clean(folder: &Path, deadline: Instant) -> Result<bool> {
-    Ok(checked(
-        git(folder).args([
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--ignored",
-            "--untracked-files=all",
-            "--ignore-submodules=none",
-        ]),
-        deadline,
-    )?
-    .is_empty())
-}
-
 fn unavailable() -> Error {
-    Error::conflict(
-        "worktree_unavailable",
-        "Cannot verify this managed worktree",
-    )
-}
-
-fn changed() -> Error {
-    Error::conflict(
-        "worktree_changed",
-        "Keep this worktree until its files, commits and Git state have been reviewed",
-    )
+    ProjectError::WorktreeUnavailable.into()
 }

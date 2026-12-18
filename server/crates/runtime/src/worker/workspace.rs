@@ -5,11 +5,9 @@ use super::{Job, Sink, Worktree, redaction::protect_patch};
 use crate::{
     db::Db,
     error::{Error, Result},
-    projects::{
-        git, protection,
-        restore::{Checkpoint, Snapshot},
-    },
+    projects::{checkout, protection},
 };
+use lil_code_projects::{Baseline, Checkpoint};
 use lil_code_protocol::{Access, Location, Patch, Thread};
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
@@ -21,10 +19,7 @@ pub(super) enum Preparation {
 
 pub(super) enum Workspace {
     Native,
-    Checkout {
-        baseline: git::Baseline,
-        snapshot: Option<Snapshot>,
-    },
+    Checkout(Baseline),
 }
 
 pub(super) async fn prepare(
@@ -57,17 +52,17 @@ pub(super) async fn prepare(
 
     let folder = job.folder.clone();
     let edit = job.thread.access == Access::Edit;
+    let sink = sink.clone();
     spawn_blocking(move || {
-        let baseline = git::baseline(&folder)?;
-        let snapshot = if edit {
-            Snapshot::capture(&folder).ok()
-        } else {
-            None
-        };
-        Ok(Preparation::Ready(Workspace::Checkout {
-            baseline,
-            snapshot,
-        }))
+        let checkout = checkout::bound(
+            &*sink.app.lock()?,
+            folder,
+            &sink.thread.project_id,
+            Some(&sink.thread.thread_id),
+        )?;
+        Ok(Preparation::Ready(Workspace::Checkout(
+            checkout.baseline(edit)?,
+        )))
     })
     .await
     .map_err(|_| Error::internal())?
@@ -88,7 +83,13 @@ async fn create_worktree(
         if cancel.is_cancelled() {
             return Ok(());
         }
-        let sha = git::prepare(&root, &sink.folder, &base)?;
+        let Some(checkout) = sink.worktree_source(root)? else {
+            return Ok(());
+        };
+        if cancel.is_cancelled() {
+            return Ok(());
+        }
+        let sha = checkout.prepare_worktree(&sink.folder, &base)?;
         sink.worktree_ready(sha)
     })
     .await
@@ -98,22 +99,16 @@ async fn create_worktree(
 impl Workspace {
     pub(super) async fn review(self, sink: &Sink, key: &str) -> Review {
         let mut review = Review::unavailable(&sink.thread);
-        let Self::Checkout { baseline, snapshot } = self else {
+        let Self::Checkout(baseline) = self else {
             return review;
         };
 
-        let folder = sink.folder.clone();
-        let result = spawn_blocking(move || {
-            let changes = git::changes(&folder, &baseline).ok()??;
-            let checkpoint = snapshot.and_then(|s| s.finish(&folder, &changes.files).ok());
-            Some((changes, checkpoint))
-        })
-        .await;
+        let result = spawn_blocking(move || baseline.finish()).await;
 
         // A missing checkpoint does not invalidate the diff. Neither a failed
         // diff nor a failed checkpoint changes the provider's outcome.
-        if let Ok(Some((changes, checkpoint))) = result {
-            review.checkpoint = checkpoint;
+        if let Ok(Ok(Some(changes))) = result {
+            review.checkpoint = changes.checkpoint;
             review.patch.omitted = changes.omitted;
             review.patch.files = changes.files;
             review.patch.preexisting = changes.preexisting;
@@ -154,7 +149,8 @@ impl Review {
         if self.patch.available
             && let Some(checkpoint) = &self.checkpoint
         {
-            checkpoint.save(db, turn_id)?;
+            db.remember("restore", turn_id, checkpoint)?;
+            db.prune_checkpoints(128)?;
         }
         Ok(())
     }

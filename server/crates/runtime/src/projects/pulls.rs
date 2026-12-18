@@ -32,14 +32,11 @@ fn unavailable() -> Error {
 }
 
 fn stale() -> Error {
-    Error::conflict(
-        "stale_head",
-        "Refresh and review the local and published branch commits",
-    )
+    lil_code_projects::Error::StaleHead.into()
 }
 
 fn wrong_repo() -> Error {
-    Error::conflict("repository_mismatch", "Expected one matching GitHub origin")
+    lil_code_projects::Error::RepositoryMismatch.into()
 }
 
 pub(crate) fn uncertain() -> Error {

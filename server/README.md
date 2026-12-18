@@ -8,6 +8,7 @@ The workspace builds one executable, `lil-code`. The CLI, Mac app and third-part
 | --- | --- |
 | [cli](crates/cli/) | Commands, foreground server, terminal attachment and the [Linux service](crates/cli/src/service/) |
 | [client](crates/client/) | Typed requests and server-sent events over loopback HTTP |
+| [projects](crates/projects/) | File access, protected paths, Git, patches and worktrees |
 | [protocol](crates/protocol/) | Wire types, method signatures, permissions and discovery |
 | [runtime](crates/runtime/) | Authenticated commands, permissions, turn ownership, scheduling and change notifications |
 | [sandbox](crates/sandbox/) | Process and filesystem isolation on macOS and Linux |

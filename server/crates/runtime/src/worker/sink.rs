@@ -6,7 +6,7 @@ use crate::{
     App, Change,
     db::Db,
     error::Result,
-    projects::checkout::{absent, identity},
+    projects::checkout::{absent, bound, identity},
     threads::{queue, set_status, stale},
 };
 use lil_code_protocol::{Location, Status, Thread, Turn};
@@ -57,6 +57,20 @@ impl Sink {
         tx.commit()?;
         self.app.notify(Change::Project(thread.project_id));
         Ok(())
+    }
+
+    // Resolve the binding and the live turn together. Cancellation can
+    // commit while a worker is waiting for the profile lock.
+    pub(super) fn worktree_source(
+        &self,
+        root: PathBuf,
+    ) -> Result<Option<lil_code_projects::Checkout>> {
+        let db = self.app.lock()?;
+        let (thread, _) = self.current(&db)?;
+        if thread.status == Status::Stopping {
+            return Ok(None);
+        }
+        Ok(Some(bound(&db, root, &thread.project_id, None)?))
     }
 
     // Worktree creation can finish while the turn is stopping. Record that

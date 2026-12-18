@@ -1764,6 +1764,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "lil-code-projects"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "libc",
+ "lil-code-protocol",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "lil-code-protocol"
 version = "0.1.0"
 dependencies = [
@@ -1782,6 +1797,7 @@ dependencies = [
  "futures-util",
  "iroh",
  "libc",
+ "lil-code-projects",
  "lil-code-protocol",
  "lil-code-sandbox",
  "lil-code-terminal",

@@ -1,6 +1,6 @@
 //! Drive Undo through the real dispatcher and a disposable Git repository.
 //! The only injected failures are SQLite triggers on this profile.
-use crate::{App, Change, Providers, open, projects::git::git};
+use crate::{App, Change, Providers, open};
 use serde_json::{Value, json};
 use std::{fs, sync::Arc, time::Duration};
 
@@ -28,7 +28,15 @@ async fn receipt_failures_before_and_after_an_undo_never_repeat_the_write() {
     let root = tmp.path().join("project");
     fs::create_dir(&root).unwrap();
     assert!(
-        git(&root)
+        std::process::Command::new("/usr/bin/git")
+            .current_dir(&root)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_ALLOW_PROTOCOL", "")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(["-c", "core.hooksPath=/dev/null"])
             .args(["init", "-q", "--template=", "--initial-branch=main"])
             .status()
             .unwrap()

@@ -2,6 +2,7 @@
 members = [
     "crates/cli",
     "crates/client",
+    "crates/projects",
     "crates/protocol",
     "crates/runtime",
     "crates/sandbox",
@@ -35,6 +36,7 @@ unimplemented = "deny"
 
 [workspace.dependencies]
 lil-code-client = { path = "crates/client" }
+lil-code-projects = { path = "crates/projects" }
 lil-code-protocol = { path = "crates/protocol" }
 lil-code-runtime = { path = "crates/runtime" }
 lil-code-sandbox = { path = "crates/sandbox" }

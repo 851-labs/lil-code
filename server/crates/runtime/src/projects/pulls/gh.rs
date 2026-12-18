@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use super::{response, unavailable};
-use crate::{App, Error, Result, db::Db, projects::git, sandbox};
+use crate::{App, Error, Result, db::Db, sandbox};
 
 const LIMIT: usize = 2 * 1024 * 1024;
 
@@ -135,12 +135,9 @@ fn graphql(program: &Path, query: &str, variables: Value, deadline: Instant) -> 
     let input = Zeroizing::new(serde_json::to_vec(
         &json!({"query":query,"variables":variables}),
     )?);
-    let out =
-        git::run_with_input(&mut cmd, LIMIT, deadline, Some(&input)).map_err(|_| unavailable())?;
-    if out.truncated || !out.status.success() {
-        return Err(unavailable());
-    }
-    let mut value: Value = serde_json::from_slice(&out.bytes).map_err(|_| unavailable())?;
+    let output = lil_code_projects::run_helper(&mut cmd, &input, LIMIT, deadline)
+        .map_err(|_| unavailable())?;
+    let mut value: Value = serde_json::from_slice(&output).map_err(|_| unavailable())?;
     if value
         .get("errors")
         .is_some_and(|e| !e.as_array().is_some_and(Vec::is_empty))

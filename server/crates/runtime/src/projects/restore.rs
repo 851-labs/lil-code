@@ -1,11 +1,8 @@
 //! Owner-local worktree cleanup and undo. Never infer ownership from a path
 //! sent by a client. Never run a reset, a forced removal or a global prune.
-mod checkpoint;
 #[cfg(test)]
 mod tests;
 mod worktree;
-
-pub(crate) use checkpoint::{Checkpoint, Snapshot};
 
 use crate::{
     App, Change,
@@ -15,23 +12,21 @@ use crate::{
     projects::checkout,
     threads::busy,
 };
-use checkpoint::Plan;
+use lil_code_projects::{Checkpoint, Error as ProjectError, RestorePlan};
 use lil_code_protocol::{
     Access, Ack, Grant, PreviewRestore, RestoreFile, RestorePreview, Review, Thread,
 };
 use std::sync::{Arc, MutexGuard};
 
-type Identity = (u64, u64);
-
 impl Call<'_> {
     pub(crate) fn preview_restore(&self, p: PreviewRestore) -> Result<RestorePreview> {
-        self.restore_plan(p).map(|plan| plan.preview)
+        self.restore_plan(p).map(RestorePlan::into_preview)
     }
 
     // Preview and execution always repeat the same ownership checks and
     // reconstruct the selected file from the saved review on this device.
-    fn restore_plan(&self, request: PreviewRestore) -> Result<Plan> {
-        let root = checkout::resolve(self, &request.project_id, Some(&request.thread_id), true)?;
+    fn restore_plan(&self, request: PreviewRestore) -> Result<RestorePlan> {
+        let root = checkout::trusted(self, &request.project_id, Some(&request.thread_id), true)?;
         let thread: Thread = self.db.get("thread", &request.thread_id)?;
         if thread.status.active() {
             return Err(busy());
@@ -58,7 +53,7 @@ impl Call<'_> {
             .db
             .local::<Checkpoint>("restore", &request.turn_id)?
             .ok_or_else(unsupported)?;
-        saved.plan(root, &request, &thread.turn_id, change)
+        Ok(saved.plan(root, &request, &thread.turn_id, change)?)
     }
 }
 
@@ -78,12 +73,10 @@ pub(crate) fn restore_file(
         turn_id: p.turn_id,
         path: p.path,
     })?;
-    if plan.preview.expected_state != p.expected_state {
-        return Err(stale());
-    }
+    plan.check(&p.expected_state)?;
 
     key.insert(&db, &serde_json::Value::Null)?;
-    let result = match plan.apply() {
+    let result = match plan.apply(&p.expected_state) {
         Ok(()) => {
             let ack = Ack { ok: true };
             key.complete(&db, &ack)
@@ -91,11 +84,11 @@ pub(crate) fn restore_file(
                 .map_err(|_| uncertain())
         }
         // A rejected plan or a verified rollback did not apply the change.
-        Err(err) if matches!(err.code, "stale_state" | "restore_unavailable") => {
+        Err(err @ (ProjectError::StaleState | ProjectError::RestoreUnavailable)) => {
             key.release_pending(&db).map_err(|_| uncertain())?;
-            return Err(err);
+            return Err(err.into());
         }
-        Err(err) if err.code == "restore_conflict" => Err(err),
+        Err(err @ ProjectError::RestoreConflict) => Err(err.into()),
         Err(_) => Err(uncertain()),
     };
     // Refresh after a possibly visible write, even if confirmation failed.
@@ -110,30 +103,6 @@ pub(crate) fn uncertain() -> Error {
     )
 }
 
-fn stale() -> Error {
-    Error::conflict("stale_state", "Checkout changed. Get a new preview")
-}
-
 fn unsupported() -> Error {
-    Error::conflict(
-        "restore_unavailable",
-        "No verified complete text checkpoint for this file",
-    )
-}
-
-fn digest(value: impl AsRef<[u8]>) -> String {
-    blake3::hash(value.as_ref()).to_hex().to_string()
-}
-
-// A content hash cannot recover resource forks, custom ACLs or other
-// extended attributes. macOS generates provenance on new files itself.
-fn plain_metadata(f: &std::fs::File) -> bool {
-    let mut names = [0u8; 256];
-    match rustix::fs::flistxattr(f, &mut names[..]) {
-        Ok(n) => names[..n].split(|&b| b == 0).all(|key| {
-            key.is_empty() || (cfg!(target_os = "macos") && key == b"com.apple.provenance")
-        }),
-        Err(rustix::io::Errno::NOTSUP) => true,
-        Err(_) => false,
-    }
+    ProjectError::RestoreUnavailable.into()
 }
