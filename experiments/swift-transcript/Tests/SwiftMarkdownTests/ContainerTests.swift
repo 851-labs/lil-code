@@ -43,3 +43,35 @@ import Testing
     #expect(inside.text == "code\n`\nnext")
     #expect(inside.blocks.map(\.quoteDepth) == [1])
 }
+
+@Test func taskTextDoesNotRestartBlockRecognition() {
+    for text in ["## Heading", "- item", "- [x] task", "> quote", "---", "~~~swift", "```js", ""] {
+        let doc = MarkdownParser.parse("- [ ] " + text + "\nnext")
+        #expect(doc.text == text + " next")
+        #expect(doc.blocks.map(\.kind) == [.paragraph])
+        #expect(doc.blocks.first?.taskChecked == false)
+    }
+    let empty = MarkdownParser.parse("1) [X]\n   ===")
+    #expect(empty.blocks.map(\.kind) == [.heading(level: 1)])
+    #expect(empty.blocks.first?.taskChecked == true)
+    let lazy = MarkdownParser.parse("> - [ ] **label**\n   ===")
+    #expect(lazy.text == "label ===")
+    #expect(lazy.inlines.map(\.kind) == [.strong])
+}
+
+@Test func nestedContainersRespectOuterBoundaries() {
+    let fenced = MarkdownParser.parse("> - ~~~swift\n~~~")
+    #expect(fenced.blocks.map(\.kind) == [.code(language: "swift", info: "swift")])
+    #expect(fenced.blocks.first?.quoteDepth == 1)
+    #expect(fenced.blocks.first?.listDepth == 1)
+    let indented = MarkdownParser.parse("- >     let n = 1\nnext")
+    #expect(indented.blocks.map(\.listDepth) == [1, 0])
+    #expect(indented.blocks.map(\.quoteDepth) == [1, 0])
+}
+
+@Test func angleAutolinksRemainInExplicitLabels() {
+    let doc = MarkdownParser.parse("[<https://site.org>][ref]\n\n[ref]: /page")
+    #expect(doc.text == "https://site.org")
+    #expect(doc.inlines.map(\.kind) == [.link(destination: "/page"), .link(destination: "https://site.org")])
+    #expect(doc.inlines.map(\.range) == Array(repeating: NSRange(location: 0, length: 16), count: 2))
+}

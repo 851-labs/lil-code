@@ -35,3 +35,12 @@ Both specifications are published under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 The extracted inputs retain that license. No specification examples or expected
 HTML are included here.
+
+## Additional original tests
+
+`structured.py` forms 414 label combinations, 3,024 list and quote combinations
+and 400 code fences. `noise.py` uses two fixed Python random seeds to mix
+delimiters, malformed links, whitespace, emoji and NULs. Sections are reported
+separately. The structured cases and seed 100 helped refine the parser. Seed
+851 was left out of tuning. These tests measure behavior on constructed inputs.
+The agreement rate does not estimate how often errors occur in conversations.

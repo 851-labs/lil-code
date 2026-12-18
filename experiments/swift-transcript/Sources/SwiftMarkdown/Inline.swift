@@ -111,7 +111,6 @@ private struct InlineScanner {
                     let match = autoLink(bytes, at: start, inLabel: !brackets.isEmpty)
                 {
                     i = match.end + (c == 60 ? 1 : 0)
-                    if c == 60 { lastLink = marks.count }
                     marks.append(
                         Mark(start: start, end: i, action: .auto(match.destination, match.start..<match.end)))
                     continue

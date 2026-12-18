@@ -271,9 +271,24 @@ private struct ContainerFence {
       guard trimmed.first == marker else { return }
       let rest = trimmed.drop(while: { $0 == marker })
       if trimmed.count - rest.count >= length && rest.left.isEmpty { self.marker = nil }
-    } else if let (c, n, _) = trimmed.fence {
-      marker = c
-      length = n
+    } else {
+      var inner = trimmed
+      for _ in 0...64 {
+        if let (c, n, _) = inner.fence {
+          marker = c
+          length = n
+          return
+        }
+        if let quote = inner.quoted {
+          inner = quote
+        } else if let item = inner.item {
+          inner = item.content
+        } else {
+          return
+        }
+        if inner.indent >= 4 { return }
+        inner = inner.left
+      }
     }
   }
 
@@ -368,7 +383,7 @@ private struct Blocks {
         i += 1
         continue
       }
-      let value = line.left
+      var value = line.left
       if value.isEmpty {
         i += 1
         continue
@@ -431,6 +446,7 @@ private struct Blocks {
         var lazyRows: Set<Int> = []
         while i < lines.count {
           if let quoted = lines[i].quoted(from: context.column) {
+            if lazyLines.contains(i) { lazyRows.insert(body.count) }
             fence.observe(quoted)
             body.append(quoted)
           } else if fence.marker != nil {
@@ -493,9 +509,12 @@ private struct Blocks {
             if i < lines.count && lines[i].isEmpty { i += 1 }
             continue
           }
-          var body = [content]
+          // MD4C identifies task syntax only after classifying the line
+          // as paragraph text. Keep the marker for block recognition and
+          // lazy continuation, then remove it before inline processing.
+          var body = [m.content]
           var fence = ContainerFence()
-          fence.observe(content)
+          fence.observe(m.content)
           var lazyRows: Set<Int> = []
           i += 1
           while i < lines.count {
@@ -504,6 +523,7 @@ private struct Blocks {
               if body.count == 1 && body[0].left.isEmpty { break }
               body.append(next.indent >= m.width ? next.strip(m.width) : next)
             } else if next.indent >= m.width {
+              if lazyLines.contains(i) { lazyRows.insert(body.count) }
               let part = next.strip(m.width)
               fence.observe(part)
               body.append(part)
@@ -523,6 +543,7 @@ private struct Blocks {
           if before == pending.count { emit(.paragraph, [], &inner) }
         }
       } else {
+        if i == 0 && context.checked != nil { value = value.dropFirst(3).left }
         if i + 1 == lines.count || lines[i + 1].isEmpty {
           let single = value.right
           if single.first != 91 {
@@ -586,7 +607,7 @@ private struct Blocks {
           if refs[ref.key] == nil { refs[ref.key] = ref.destination }
           paragraph = paragraph[ref.end...].dropFirst()
         }
-        if !paragraph.isEmpty {
+        if !paragraph.isEmpty || (value.isEmpty && level != nil && context.checked != nil) {
           emit(level.map { .heading(level: $0) } ?? .paragraph, paragraph, &context)
         } else if level != nil {
           i -= 1
@@ -606,6 +627,7 @@ private struct Blocks {
       if let item = p.item {
         p = item.content
       } else if let quote = p.quoted {
+        if quote.indent >= 4 { return false }
         p = quote.left
       } else {
         return p.indent < 4
