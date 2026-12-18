@@ -18,6 +18,7 @@ public final class TranscriptRenderer {
         let row: Row
         var tokens = [RuneToken]()
         var pages = [Int: Page]()
+        var raster: TextRaster?
 
         init(_ row: Row) { self.row = row }
     }
@@ -252,9 +253,28 @@ public final class TranscriptRenderer {
         for entry in entries {
             guard let mount = mounts[entry.row.node.id] else { continue }
             let start = paint.lines.count
-            paint.draw(
-                entry, mount: mount, expanded: layout.expanded.contains(entry.row.node.id),
-                image: images[entry.row.node.id], renderers: renderers)
+            let offset = TextRaster.offset(for: entry, strip: strip, scale: scale, stride: stride)
+            if cachesEnabled, selection == nil, let backing, let offset,
+                mount.row.text != nil, mount.row.fragments?.ranges.count == mount.pages.count
+            {
+                if mount.raster?.reuse(
+                    at: entry, destination: backing, offset: offset, stride: stride, scale: scale, paint: &paint
+                ) == true {
+                    stats.reusedTextBlocks += 1
+                } else {
+                    paint.draw(entry, mount: mount, expanded: false, image: nil, renderers: renderers)
+                }
+                if let hit = paint.blocks.last {
+                    mount.raster = TextRaster(
+                        storage: backing, offset: offset, stride: stride,
+                        scale: scale, hit: hit, lines: paint.lines[start...])
+                }
+            } else {
+                mount.raster = nil
+                paint.draw(
+                    entry, mount: mount, expanded: layout.expanded.contains(entry.row.node.id),
+                    image: images[entry.row.node.id], renderers: renderers)
+            }
             if entry.y >= layout.replyStart, entry.y < layout.replyEnd, paint.lines.count > start,
                 let last = paint.lines[start...].last(where: { $0.rect.width > 0 && $0.range.length > 0 })
             {

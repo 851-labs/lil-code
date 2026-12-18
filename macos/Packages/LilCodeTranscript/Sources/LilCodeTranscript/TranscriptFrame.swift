@@ -8,6 +8,7 @@ public struct ViewportMetrics: Sendable, Codable {
     public internal(set) var retainedLines = 0
     public internal(set) var shapedLines = 0
     public internal(set) var drawnLines = 0
+    public internal(set) var reusedTextBlocks = 0
     public internal(set) var coloredSpans = 0
     public internal(set) var syntaxScans = 0
     public internal(set) var syntaxFailures = 0
