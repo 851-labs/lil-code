@@ -46,7 +46,8 @@ private final class SettingsWindow: AppWindow {
         contentRect: NSRect(x: 0, y: 0, width: 900, height: 612),
         styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = "Settings"
-    window.configureToolbar("LilCode.Settings")
+    window.configureToolbar(
+        "LilCode.Settings", navigation: (content.navigationContainer, .fixed(SettingsContent.sidebarWidth)))
     window.isReleasedWhenClosed = false
     window.tabbingMode = .disallowed
     window.minSize = NSSize(width: 700, height: 484)
@@ -54,11 +55,14 @@ private final class SettingsWindow: AppWindow {
     window.toolbarControls = [content.navigationContainer]
     window.initialFirstResponder = content.sidebar
     window.autorecalculatesKeyViewLoop = true
+    window.layoutIfNeeded()
+    content.needsLayout = true
     content.layoutSubtreeIfNeeded()
     return window
 }
 
 final class SettingsContent: Surface {
+    fileprivate static let sidebarWidth: CGFloat = 188
     private let material = MaterialPane()
     private let background = Surface(.windowBackgroundColor)
     private let edge = WindowSeparator(.vertical)
@@ -171,14 +175,19 @@ final class SettingsContent: Surface {
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        let left: CGFloat = 188
+        let left = Self.sidebarWidth
         material.place(0, 0, left, h)
         let bar = ToolbarLayout(in: window)
         edge.place(left - 1, 0, 1, h)
         background.place(left, 0, w - left, h)
         sidebar.place(0, bar.height + 6, left, h - bar.height - 6)
-        bar.position(navigationContainer, x: left + 8, width: 74)
-        heading.place(navigationContainer.frame.maxX + 10, bar.midY - 10, w - left - 120, 24)
+        if navigationContainer.superview === self {
+            bar.position(navigationContainer, x: left + 8, width: 74)
+        }
+        let titleX = navigationContainer.convert(navigationContainer.bounds, to: self).maxX + 10
+        let titleHeight = heading.fittingSize.height
+        heading.frame = NSRect(
+            x: titleX, y: bar.midY - titleHeight / 2, width: max(0, w - titleX - 20), height: titleHeight)
         scroll.place(left, bar.height, w - left, h - bar.height)
         let size = scroll.contentSize
         let pageHeight: CGFloat

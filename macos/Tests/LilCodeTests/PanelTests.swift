@@ -8,16 +8,26 @@ import Testing
 struct PanelTests {
     private func verifyButtons(_ root: Content) throws {
         let frame = try #require(root.superview)
-        #expect(root.sidebar.toggle.frame.minX == 90)
-        #expect(root.historyButtons.frame == CGRect(x: 134, y: 8, width: 74, height: 36))
-        let history = root.historyButtons.control
-        for x in [history.bounds.width / 4, 3 * history.bounds.width / 4] {
+        let toggle = root.sidebar.toggle
+        let history = root.historyButtons
+        let position = toggle.convert(toggle.bounds, to: root)
+        let group = history.convert(history.bounds, to: root)
+        #expect(root.window?.toolbar?.items.first?.view === toggle)
+        #expect(root.window?.toolbar?.items.last?.view === history)
+        #expect(history.cell?.isBordered == true)
+        #expect(history.trackingMode == .momentary && history.segmentDistribution == .fillEqually)
+        if #available(macOS 26, *) {
+            #expect(history.controlSize == .extraLarge)
+            #expect(position.minX == 96)
+            #expect(group == CGRect(x: position.maxX + 8, y: 8, width: 74, height: 36))
+        }
+        for x in [0.5, history.bounds.width / 4, 3 * history.bounds.width / 4, history.bounds.maxX - 0.5] {
             let point = history.convert(CGPoint(x: x, y: history.bounds.midY), to: frame.superview)
             let hit = try #require(frame.hitTest(point))
             #expect(hit === history || hit.isDescendant(of: history))
         }
         #expect(root.changes.close.frame.maxX == root.bounds.maxX - 12)
-        #expect(root.subviews.compactMap { $0 as? GlassButton }.count == 2)
+        #expect(group.midY == position.midY)
         for button in [root.sidebar.toggle, root.changes.close] {
             #expect(button.frame.size == CGSize(width: 36, height: 36))
             #expect(button.image != nil && !button.isHiddenOrHasHiddenAncestor)
@@ -55,7 +65,9 @@ struct PanelTests {
             #expect(bar.maxX == inspector.minX && bar.minY == inspector.minY)
             #expect(bar.minY == inset && root.transcript.frame.minY == inset)
             #expect(root.rule.endsAtSplitter && root.inspectorDivider.frame.midX == bar.maxX)
-            #expect(root.changes.close.frame.midY == root.historyButtons.frame.midY)
+            #expect(
+                root.changes.close.frame.midY
+                    == root.historyButtons.convert(root.historyButtons.bounds, to: root).midY)
             #expect(root.changes.close.frame.midY == inset / 2)
         }
         root.toggleChanges()

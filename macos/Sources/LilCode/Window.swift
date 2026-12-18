@@ -239,11 +239,13 @@ final class Content: Surface {
         divider.place(left - 4, 0, 8, h)
         // The buttons belong to the window. Only the panes slide underneath them.
         let bar = ToolbarLayout(in: window)
-        bar.position(sidebar.toggle, x: 90)
-        bar.position(historyButtons, x: sidebar.toggle.frame.maxX + 8, width: 74)
+        if historyButtons.superview === self {
+            bar.position(sidebar.toggle, x: 96)
+            bar.position(historyButtons, x: sidebar.toggle.frame.maxX + 8, width: 74)
+        }
         bar.position(changes.close, x: w - 48)
         let fresh = model.selected == nil
-        let offset = max(left + 14, historyButtons.frame.maxX + 12)
+        let offset = max(left + 14, historyButtons.convert(historyButtons.bounds, to: self).maxX + 12)
         let end = min(w - right - 14, changes.close.frame.minX - 12)
         header.place(offset, bar.midY - 10, end - offset, 22)
         rule.endsAtSplitter = right > 0
@@ -268,7 +270,7 @@ final class Content: Surface {
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
         backing: .buffered, defer: false)
     window.title = "Lil Code"
-    window.configureToolbar("LilCode")
+    window.configureToolbar("LilCode", navigation: (content.historyButtons, .toggle(content.sidebar.toggle)))
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 760, height: 540)
     window.contentView = content
@@ -277,6 +279,7 @@ final class Content: Surface {
         content.divider, content.inspectorDivider, content.palette,
     ]
     window.initialFirstResponder = content.composer.editor
+    window.layoutIfNeeded()
     content.needsLayout = true
     content.layoutSubtreeIfNeeded()
     return window

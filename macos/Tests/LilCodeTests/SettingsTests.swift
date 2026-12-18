@@ -90,12 +90,21 @@ struct SettingsTests {
         content.layoutSubtreeIfNeeded()
         let sidebar = content.sidebar
         let history = try #require(
-            views(NSSegmentedControl.self, in: content).first { $0.trackingMode == .momentary })
+            window.toolbar?.items.compactMap { $0.view as? NSSegmentedControl }.first {
+                $0.trackingMode == .momentary
+            })
         #expect(sidebar.items.map(\.id) == SettingsSection.allCases)
         #expect(sidebar.selectedID == .general)
         #expect(window.initialFirstResponder === sidebar)
         #expect(window.makeFirstResponder(sidebar))
         #expect(history.segmentCount == 2)
+        let position = history.convert(history.bounds, to: content)
+        if #available(macOS 26, *) {
+            #expect(position.minX == sidebar.frame.width + 8)
+        }
+        #expect(position.midY == ToolbarLayout(in: window).midY)
+        let heading = try #require(content.subviews.compactMap { $0 as? NSTextField }.first)
+        #expect(heading.frame.minX == position.maxX + 10 && heading.frame.midY == position.midY)
         #expect(history.toolTip(forSegment: 0) == "Back  ⌘[")
         #expect(history.toolTip(forSegment: 1) == "Forward  ⌘]")
         #expect(!history.isEnabled(forSegment: 0) && !history.isEnabled(forSegment: 1))
@@ -109,7 +118,7 @@ struct SettingsTests {
         try press("[", code: 33)
         #expect(content.section == .accounts && sidebar.selectedID == .accounts)
         #expect(history.isEnabled(forSegment: 0) && history.isEnabled(forSegment: 1))
-        for x in [history.bounds.width / 4, 3 * history.bounds.width / 4] {
+        for x in [1, history.bounds.width / 4, 3 * history.bounds.width / 4, history.bounds.maxX - 1] {
             let frame = try #require(content.superview)
             let p = history.convert(CGPoint(x: x, y: history.bounds.midY), to: frame.superview)
             let hit = try #require(frame.hitTest(p))

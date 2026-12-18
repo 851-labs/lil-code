@@ -6,10 +6,22 @@ import LilCodeUI
 package class AppWindow: NSWindow {
     package var toolbarControls: [NSView] = []
 
-    package func configureToolbar(_ identifier: NSToolbar.Identifier) {
+    package enum ToolbarLeadingItem {
+        case toggle(GlassButton)
+        case fixed(CGFloat)
+    }
+
+    package func configureToolbar(
+        _ identifier: NSToolbar.Identifier, navigation: (HistoryButtons, ToolbarLeadingItem)? = nil
+    ) {
         titleVisibility = .hidden
         toolbarStyle = .unified
-        let bar = NSToolbar(identifier: identifier)
+        let bar: NSToolbar
+        if let (history, sidebar) = navigation {
+            bar = NavigationToolbar(identifier, history: history, sidebar: sidebar)
+        } else {
+            bar = NSToolbar(identifier: identifier)
+        }
         bar.displayMode = .iconOnly
         toolbar = bar
         titlebarAppearsTransparent = true
@@ -66,5 +78,56 @@ package class AppWindow: NSWindow {
         case .minimize where styleMask.contains(.miniaturizable): performMiniaturize(nil)
         default: break
         }
+    }
+}
+
+/// Place the navigation controls in AppKit's toolbar context. The rest of
+/// the title bar stays transparent for the moving pane headers underneath.
+private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
+    private let leading: [NSToolbarItem]
+
+    init(_ id: Identifier, history: HistoryButtons, sidebar: AppWindow.ToolbarLeadingItem) {
+        let first: NSToolbarItem
+        switch sidebar {
+        case .toggle(let button):
+            first = Self.item("Sidebar", button)
+        case .fixed(let width):
+            // The unified toolbar begins 96 points from the leading edge.
+            // Reserve the remainder of the Settings sidebar plus its 8pt inset.
+            let spacer = NSView(frame: NSRect(x: 0, y: 0, width: width + 8 - 96, height: 36))
+            spacer.setAccessibilityElement(false)
+            first = Self.item("SidebarSpace", spacer)
+            first.isBordered = false
+        }
+        leading = [first, Self.item("History", history)]
+        super.init(identifier: id)
+        delegate = self
+    }
+
+    private static func item(_ id: String, _ view: NSView) -> NSToolbarItem {
+        view.removeFromSuperview()
+        view.widthAnchor.constraint(equalToConstant: view.frame.width).isActive = true
+        view.heightAnchor.constraint(equalToConstant: view.frame.height).isActive = true
+        let item = NSToolbarItem(itemIdentifier: .init(id))
+        item.isNavigational = true
+        item.autovalidates = false
+        item.label = view.accessibilityLabel() ?? ""
+        item.view = view
+        return item
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        leading.map(\.itemIdentifier)
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        leading.first { $0.itemIdentifier == id }
     }
 }
