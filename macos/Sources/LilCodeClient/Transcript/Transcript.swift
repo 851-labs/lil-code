@@ -95,7 +95,7 @@ final class Transcript: Surface {
         switch block {
         case .prompt: 46
         case .reply: 70
-        case .activity: 26
+        case .activity, .work: 26
         case .status: 22
         case .code: 240
         }

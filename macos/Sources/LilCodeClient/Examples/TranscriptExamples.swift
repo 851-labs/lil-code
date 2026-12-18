@@ -10,6 +10,7 @@ extension Block {
         case .reply: "reply"
         case .code: "code"
         case .activity: "activity"
+        case .work: "transcript"
         case .status: "status"
         }
     }

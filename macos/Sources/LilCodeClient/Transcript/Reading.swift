@@ -290,6 +290,12 @@ final class BlockRow: Surface {
             summary.isHidden = false
             body.isHidden = !expanded
             content = Typeset.text(detail, mono: true, color: .secondaryLabelColor)
+        case .work(let work):
+            switch work {
+            case .progress(let text): content = Typeset.text(text)
+            case .call(let call): content = Typeset.text(call.label, color: .secondaryLabelColor)
+            case .compaction(let phase): content = Typeset.text(phase.label ?? "", color: .secondaryLabelColor)
+            }
         case .status(let text):
             content = Typeset.text(text, color: .secondaryLabelColor)
         }

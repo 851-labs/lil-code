@@ -30,12 +30,18 @@ enum Block: Equatable {
     case code(file: String, source: String)
     case activity(summary: String, detail: String)
     case status(String)
+    case work(CodexWork)
 }
 
 struct Entry: Identifiable {
-    let id = UUID()
+    let id: UUID
     var block: Block
-    init(_ block: Block) { self.block = block }
+    var turn: TurnRecord?
+    init(_ block: Block, id: UUID = UUID(), turn: TurnRecord? = nil) {
+        self.id = id
+        self.block = block
+        self.turn = turn
+    }
 }
 
 enum Phase: Equatable {
@@ -78,6 +84,7 @@ struct Turn {
 
 enum Event {
     case append(Block)
+    case work(UUID, CodexWork)
     case delta(String)
     case request(Approval)
     case change(FileChange)
@@ -207,13 +214,16 @@ enum Command {
             guard selected == id, available, let i = index(id), case .failed = threads[i].phase,
                 let input = threads[i].submitted
             else { return }
-            threads[i].entries.append(Entry(.status("Retrying")))
+            threads[i].entries.append(
+                Entry(.status("Retrying"), turn: TurnRecord(outcome: .running, started: Date())))
             start(i, Turn(threadID: id, project: project, input: input, decision: nil))
         case .stop:
             guard let selected, let i = index(selected), !threads[i].phase.canSend else { return }
             tasks.removeValue(forKey: selected)?.task.cancel()
             threads[i].phase = .idle
-            threads[i].entries.append(Entry(.status("Stopped")))
+            let notice = Entry(.status("Stopped"))
+            threads[i].finishTurn(.stopped(notice: notice.id))
+            threads[i].entries.append(notice)
         case .respond(let id, let approval, let allow):
             guard !allow || available, selected == id, let i = index(id), threads[i].phase == .waiting(approval)
             else { return }
@@ -232,6 +242,9 @@ enum Command {
         let id = threads[i].id
         threads[i].archived = false
         let token = UUID()
+        if let start = threads[i].turnStart, threads[i].entries[start].turn == nil {
+            threads[i].entries[start].turn = TurnRecord(outcome: .running, started: Date())
+        }
         threads[i].phase = .streaming
         let stream = client.run(turn)
         let task = Task { [weak self] in
@@ -239,6 +252,7 @@ enum Command {
                 guard let self, self.tasks[id]?.token == token, let i = self.index(id) else { return }
                 switch event {
                 case .append(let block): threads[i].entries.append(Entry(block))
+                case .work(let item, let work): threads[i].receive(work, id: item)
                 case .delta(let text):
                     if case .reply(let old) = threads[i].entries.last?.block {
                         let last = threads[i].entries.count - 1
@@ -252,6 +266,7 @@ enum Command {
                     changed()
                     continue
                 case .failed(let reason):
+                    threads[i].finishTurn(.failed)
                     threads[i].phase = .failed(reason)
                     tasks[id] = nil
                     changed()
@@ -266,6 +281,7 @@ enum Command {
             }
             guard let self, self.tasks[id]?.token == token, let i = self.index(id) else { return }
             self.tasks[id] = nil
+            self.threads[i].finishTurn(.completed)
             self.threads[i].phase = .idle
             self.threads[i].unread = self.selected != id
             self.changed()
