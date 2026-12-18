@@ -1,22 +1,20 @@
 //! End-to-end scripted provider tests. The only executables passed to the
 //! server are the two checked-in protocol peers. No model traffic is enabled.
-use std::{fs, path::Path, process::Stdio, time::Duration};
+mod support;
+use support::Server;
+
+use std::{fs, path::Path, time::Duration};
 
 use futures_util::TryStreamExt;
-use reqwest::{Client, StatusCode, redirect::Policy};
+use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tempfile::tempdir;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::timeout,
-};
+use tokio::{io::AsyncBufReadExt, process::Command, time::timeout};
 use tokio_util::io::StreamReader;
 
 const LIMIT: Duration = Duration::from_secs(15);
 const SAMPLE: &str = "local-synthetic-test-key";
 const INVALID: &str = "local-invalid-test-key";
-const BIN: &str = env!("CARGO_BIN_EXE_lil-code");
 
 fn prerequisites() -> bool {
     let sandbox = if cfg!(target_os = "macos") {
@@ -36,13 +34,6 @@ fn prerequisites() -> bool {
     sandbox && node
 }
 
-struct Server {
-    child: Child,
-    client: Client,
-    base: String,
-    token: String,
-}
-
 impl Server {
     async fn boot(profile: &Path) -> Self {
         Self::isolated(profile, false).await
@@ -50,55 +41,19 @@ impl Server {
 
     async fn isolated(profile: &Path, network: bool) -> Self {
         let scripted = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let mut child = Command::new(BIN)
-            .env_clear()
-            .env("HOME", profile.parent().unwrap())
-            .args(["serve", "--profile"])
-            .arg(profile)
-            .args(["--port", "0", "--passphrase-stdin", "--print-token"])
+        let mut cmd = Self::command(profile);
+        cmd.env("HOME", profile.parent().unwrap())
+            .args(["--port", "0"])
             .arg("--codex")
             .arg(scripted.join("codex.mjs"))
             .args(network.then_some("--provider-network"))
             .arg("--opencode")
-            .arg(scripted.join("opencode.mjs"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"synthetic private profile passphrase\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        timeout(
-            LIMIT,
-            BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let startup: Value = serde_json::from_str(&line).unwrap();
-        let base = startup["url"].as_str().unwrap().to_owned();
-        assert!(base.starts_with("http://127.0.0.1:"));
-        Self {
-            child,
-            base,
-            token: startup["token"].as_str().unwrap().into(),
-            client: Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .timeout(LIMIT)
-                .build()
-                .unwrap(),
-        }
+            .arg(scripted.join("opencode.mjs"));
+        Self::spawn(cmd, "synthetic private profile passphrase", LIMIT).await
     }
 
     async fn request(&self, method: &str, body: Value, expected: StatusCode) -> Value {
-        self.request_as(&self.token, method, body, expected).await
+        self.request_as(&self.owner, method, body, expected).await
     }
     async fn request_as(
         &self,
@@ -122,14 +77,7 @@ impl Server {
         ) {
             body["requestId"] = json!(uuid::Uuid::new_v4().to_string());
         }
-        let res = self
-            .client
-            .post(format!("{}/v1/{method}", self.base))
-            .bearer_auth(token)
-            .json(&body)
-            .send()
-            .await
-            .unwrap();
+        let res = self.send(token, method, &body).await;
         let status = res.status();
         let raw = res.text().await.unwrap();
         for forbidden in [
@@ -166,9 +114,9 @@ impl Server {
             // Reconnect like a real client. No polling or assumptions about
             // how HTTP chunks divide the server's SSE frames.
             let stream = self
-                .client
+                .http
                 .get(format!("{}/v1/events", self.base))
-                .bearer_auth(&self.token)
+                .bearer_auth(&self.owner)
                 .send()
                 .await
                 .unwrap()

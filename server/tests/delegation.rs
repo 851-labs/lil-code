@@ -1,101 +1,29 @@
 //! End-to-end child delegation on disposable profiles. The only provider
 //! executable used below is the repository's network-disabled scripted peer.
-use reqwest::{Client, StatusCode, redirect::Policy};
+#[path = "support/json.rs"]
+mod json_api;
+mod support;
+use support::Server;
+
+use reqwest::StatusCode;
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Stdio, time::Duration};
+use std::{fs, path::Path, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
+    process::Command,
     time::{sleep, timeout},
 };
 
 const BIN: &str = env!("CARGO_BIN_EXE_lil-code");
 const LIMIT: Duration = Duration::from_secs(15);
 
-struct Server {
-    child: Child,
-    client: Client,
-    url: String,
-    token: String,
-}
-
 impl Server {
     async fn boot(profile: &Path, scripted: bool) -> Self {
-        let mut cmd = Command::new(BIN);
-        cmd.env_clear()
-            .args(["serve", "--profile"])
-            .arg(profile)
-            .args(["--passphrase-stdin", "--print-token"]);
+        let mut cmd = Self::command(profile);
         if scripted {
             cmd.arg("--codex")
                 .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.mjs"));
         }
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"disposable delegation profile\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        timeout(
-            LIMIT,
-            BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let start: Value = serde_json::from_str(&line).unwrap();
-        let url = start["url"].as_str().unwrap().to_owned();
-        assert!(url.starts_with("http://127.0.0.1:"));
-        Self {
-            child,
-            client: Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .timeout(LIMIT)
-                .build()
-                .unwrap(),
-            url,
-            token: start["token"].as_str().unwrap().to_owned(),
-        }
-    }
-
-    async fn post(&self, token: &str, method: &str, input: Value) -> (StatusCode, Value) {
-        let res = self
-            .client
-            .post(format!("{}/v1/{method}", self.url))
-            .bearer_auth(token)
-            .json(&input)
-            .send()
-            .await
-            .unwrap();
-        let status = res.status();
-        (status, res.json().await.unwrap())
-    }
-    async fn as_client(&self, token: &str, method: &str, input: Value) -> Value {
-        let (status, body) = self.post(token, method, input).await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "{method} {:?}",
-            body["error"]["code"]
-        );
-        body
-    }
-    async fn ok(&self, method: &str, input: Value) -> Value {
-        self.as_client(&self.token, method, input).await
-    }
-    async fn denied(&self, token: &str, method: &str, input: Value, error: &str) {
-        let (status, body) = self.post(token, method, input).await;
-        assert!(status.is_client_error(), "{method} {status}");
-        assert_eq!(body["error"]["code"], error, "{method}");
+        Self::spawn(cmd, "disposable delegation profile", LIMIT).await
     }
 
     async fn project(&self, root: &Path, name: &str) -> Value {
@@ -121,9 +49,9 @@ impl Server {
             loop {
                 let (code, body) = self
                     .post(
-                        &self.token,
+                        &self.owner,
                         "thread.read",
-                        json!({"threadId":receipt["threadId"]}),
+                        &json!({"threadId":receipt["threadId"]}),
                     )
                     .await;
                 assert!(matches!(code, StatusCode::OK | StatusCode::NOT_FOUND));
@@ -205,29 +133,25 @@ async fn four_children_are_bound_to_one_parent_and_cancel_together() {
     );
     s.snapshot(&crash, "failed").await;
     s.snapshot(&large_child, "completed").await;
-    s.denied(
-        &s.token,
+    s.reject(
         "subagent.start",
         launch(&parent, "fifth", "extra"),
         "delegation_limit",
     )
     .await;
-    s.denied(
-        &s.token,
+    s.reject(
         "subagent.start",
         launch(&parent, "first", "different"),
         "request_conflict",
     )
     .await;
-    s.denied(
-        &s.token,
+    s.reject(
         "subagent.start",
         launch(&one, "nested", "wait"),
         "delegation_depth",
     )
     .await;
-    s.denied(
-        &s.token,
+    s.reject(
         "turn.start",
         json!({"requestId":"next","threadId":crash["threadId"],
         "prompt":"again"}),
@@ -237,9 +161,9 @@ async fn four_children_are_bound_to_one_parent_and_cancel_together() {
     let child = s.snapshot(&crash, "failed").await;
     assert_eq!(child["thread"]["parent"], target(&parent));
     for method in ["thread.fork", "turn.retry", "thread.rewind"] {
-        s.denied(&s.token,method,json!({"requestId":format!("deny-{method}"),"threadId":crash["threadId"],"turnId":crash["turnId"]}),"single_turn").await;
+        s.reject(method,json!({"requestId":format!("deny-{method}"),"threadId":crash["threadId"],"turnId":crash["turnId"]}),"single_turn").await;
     }
-    s.denied(&s.token,"queue.add",json!({"requestId":"queued-child","threadId":one["threadId"],"turnId":one["turnId"],"prompt":"again"}),"single_turn").await;
+    s.reject("queue.add",json!({"requestId":"queued-child","threadId":one["threadId"],"turnId":one["turnId"],"prompt":"again"}),"single_turn").await;
     let mut timed = target(&parent);
     timed["timeoutMs"] = json!(15);
     let current = s.ok("subagent.wait", timed).await;
@@ -252,8 +176,7 @@ async fn four_children_are_bound_to_one_parent_and_cancel_together() {
     assert_eq!(outcome(&current, &large_child)["truncated"], true);
     let mut bad = cancel(&parent, &one, "mix");
     bad["turnId"] = two["turnId"].clone();
-    s.denied(&s.token, "subagent.cancel", bad, "not_found")
-        .await;
+    s.reject("subagent.cancel", bad, "not_found").await;
 
     let (finished, ()) = tokio::join!(s.ok("subagent.wait", target(&parent)), async {
         sleep(Duration::from_millis(60)).await;
@@ -266,8 +189,7 @@ async fn four_children_are_bound_to_one_parent_and_cancel_together() {
     assert_eq!(outcome(&finished, &crash)["status"], "failed");
     assert_eq!(outcome(&finished, &large_child)["status"], "completed");
     assert_eq!(s.snapshot(&two, "cancelled").await["pending"], json!([]));
-    s.denied(
-        &s.token,
+    s.reject(
         "approval.respond",
         json!({"requestId":"late","threadId":two["threadId"],
         "turnId":two["turnId"],"approvalId":waiting["pending"][0]["approvalId"],
@@ -276,8 +198,7 @@ async fn four_children_are_bound_to_one_parent_and_cancel_together() {
     )
     .await;
     s.snapshot(&parent, "cancelled").await;
-    s.denied(
-        &s.token,
+    s.reject(
         "subagent.start",
         launch(&parent, "stale", "wait"),
         "stale_turn",
@@ -322,23 +243,23 @@ async fn scoped_clients_can_read_outcomes_and_stop_exactly_one_child() {
         let d = s.ok("api.describe", json!({"method":name})).await;
         assert_eq!(d["method"]["grant"], grant);
     }
-    s.denied(
+    s.reject_as(
         read,
         "subagent.start",
         launch(&parent, "denied", "wait"),
         "forbidden",
     )
     .await;
-    s.denied(
+    s.reject_as(
         run,
         "subagent.start",
         launch(&unrelated, "denied", "wait"),
         "forbidden",
     )
     .await;
-    s.denied(read, "subagent.list", target(&unrelated), "forbidden")
+    s.reject_as(read, "subagent.list", target(&unrelated), "forbidden")
         .await;
-    s.denied(run, "subagent.list", target(&parent), "forbidden")
+    s.reject_as(run, "subagent.list", target(&parent), "forbidden")
         .await;
     for (key, value) in [
         ("projectId", elsewhere),
@@ -349,43 +270,43 @@ async fn scoped_clients_can_read_outcomes_and_stop_exactly_one_child() {
     ] {
         let mut input = launch(&parent, "invalid", "wait");
         input[key] = value;
-        s.denied(run, "subagent.start", input, "invalid_params")
+        s.reject_as(run, "subagent.start", input, "invalid_params")
             .await;
     }
     let mut mismatched = launch(&parent, "agent", "wait");
     mismatched["agent"] = json!("codex");
-    s.denied(run, "subagent.start", mismatched, "forbidden")
+    s.reject_as(run, "subagent.start", mismatched, "forbidden")
         .await;
     for ms in [0, 30001] {
         let mut input = target(&parent);
         input["timeoutMs"] = json!(ms);
-        s.denied(read, "subagent.wait", input, "invalid_params")
+        s.reject_as(read, "subagent.wait", input, "invalid_params")
             .await;
     }
     let first = s
-        .as_client(run, "subagent.start", launch(&parent, "job", "wait"))
+        .ok_as(run, "subagent.start", launch(&parent, "job", "wait"))
         .await;
     let second = s
-        .as_client(run, "subagent.start", launch(&parent, "next", "wait"))
+        .ok_as(run, "subagent.start", launch(&parent, "next", "wait"))
         .await;
     let other = s
-        .as_client(run, "subagent.start", launch(&sibling, "unrelated", "wait"))
+        .ok_as(run, "subagent.start", launch(&sibling, "unrelated", "wait"))
         .await;
-    s.denied(
+    s.reject_as(
         read,
         "subagent.cancel",
         cancel(&parent, &first, "denied"),
         "forbidden",
     )
     .await;
-    s.denied(
+    s.reject_as(
         run,
         "subagent.cancel",
         cancel(&sibling, &first, "wrong"),
         "not_found",
     )
     .await;
-    s.denied(
+    s.reject_as(
         run,
         "subagent.cancel",
         cancel(&parent, &other, "wrong"),
@@ -393,12 +314,13 @@ async fn scoped_clients_can_read_outcomes_and_stop_exactly_one_child() {
     )
     .await;
     let stop = cancel(&parent, &first, "stop-child");
-    let ack = s.as_client(run, "subagent.cancel", stop.clone()).await;
-    assert_eq!(s.as_client(run, "subagent.cancel", stop).await, ack);
+    let ack = s.ok_as(run, "subagent.cancel", stop.clone()).await;
+    assert_eq!(s.ok_as(run, "subagent.cancel", stop).await, ack);
     s.snapshot(&first, "cancelled").await;
     s.snapshot(&second, "running").await;
     s.snapshot(&parent, "running").await;
-    let (response, _) = tokio::join!(s.post(read, "subagent.wait", target(&parent)), async {
+    let waiting = target(&parent);
+    let (response, _) = tokio::join!(s.post(read, "subagent.wait", &waiting), async {
         sleep(Duration::from_millis(70)).await;
         s.ok(
             "client.revoke",
@@ -437,8 +359,8 @@ async fn restart_retains_results_and_interrupts_pending_work_without_relaunch() 
     // The CLI, a granted agent client and a native app read the same shape.
     let cli = Command::new(BIN)
         .env_clear()
-        .env("LIL_CODE_TOKEN", &s.token)
-        .env("LIL_CODE_URL", &s.url)
+        .env("LIL_CODE_TOKEN", &s.owner)
+        .env("LIL_CODE_URL", &s.base)
         .args(["api", "call", "subagent.wait", &target(&parent).to_string()])
         .output()
         .await
@@ -458,8 +380,7 @@ async fn restart_retains_results_and_interrupts_pending_work_without_relaunch() 
             json!({"requestId":"again","threadId":parent["threadId"],"prompt":"wait"}),
         )
         .await;
-    s.denied(
-        &s.token,
+    s.reject(
         "subagent.start",
         launch(&parent, "old-turn", "wait"),
         "stale_turn",
@@ -468,8 +389,7 @@ async fn restart_retains_results_and_interrupts_pending_work_without_relaunch() 
     let child = s
         .ok("subagent.start", launch(&next, "new-turn", "wait"))
         .await;
-    s.denied(
-        &s.token,
+    s.reject(
         "subagent.cancel",
         cancel(&parent, &child, "wrong-turn"),
         "not_found",
@@ -489,16 +409,10 @@ async fn restart_retains_results_and_interrupts_pending_work_without_relaunch() 
         .await;
     replica.snapshot(&c, "completed").await;
     replica
-        .denied(
-            &replica.token,
-            "subagent.list",
-            target(&parent),
-            "wrong_owner",
-        )
+        .reject("subagent.list", target(&parent), "wrong_owner")
         .await;
     replica
-        .denied(
-            &replica.token,
+        .reject(
             "subagent.start",
             launch(&next, "remote", "wait"),
             "wrong_owner",
@@ -548,7 +462,7 @@ async fn named_provider_delegation_checks_the_callers_account_and_starts_fresh()
             "scopes":["run"],"projectId":project,"accountId":id}),
             )
             .await;
-        s.denied(
+        s.reject_as(
             grant["token"].as_str().unwrap(),
             "subagent.start",
             request.clone(),
@@ -568,8 +482,8 @@ async fn named_provider_delegation_checks_the_callers_account_and_starts_fresh()
         )
         .await;
     let token = grant["token"].as_str().unwrap();
-    let child = s.as_client(token, "subagent.start", request.clone()).await;
-    let report = s.as_client(token, "subagent.wait", target(&parent)).await;
+    let child = s.ok_as(token, "subagent.start", request.clone()).await;
+    let report = s.ok_as(token, "subagent.wait", target(&parent)).await;
     assert_eq!(outcome(&report, &child)["result"], "fresh");
     let snapshot = s.snapshot(&child, "completed").await;
     assert_eq!(snapshot["thread"]["accountId"], account["accountId"]);
@@ -581,7 +495,7 @@ async fn named_provider_delegation_checks_the_callers_account_and_starts_fresh()
     )
     .await;
     request["requestId"] = json!("removed");
-    s.denied(token, "subagent.start", request, "not_found")
+    s.reject_as(token, "subagent.start", request, "not_found")
         .await;
     s.stop(&parent).await;
     s.snapshot(&parent, "cancelled").await;

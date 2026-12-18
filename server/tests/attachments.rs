@@ -1,71 +1,26 @@
 //! Complete local clients using isolated profiles and synthetic fixtures only.
+mod support;
+use support::Server;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
-use reqwest::{Client, StatusCode};
+use reqwest::StatusCode;
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Stdio, time::Duration};
+use std::{fs, path::Path, time::Duration};
 use tempfile::tempdir;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::{sleep, timeout},
-};
+use tokio::time::{sleep, timeout};
 
 const LIMIT: Duration = Duration::from_secs(20);
 const MARKER: &str = "synthetic-attachment-test-key";
 
-struct Server {
-    child: Child,
-    owner: String,
-    base: String,
-    http: Client,
-}
-
 impl Server {
     async fn start(root: &Path, name: &str) -> Self {
         let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
-            .env_clear()
-            .args(["serve", "--profile"])
-            .arg(root.join(name))
-            .args(["--passphrase-stdin", "--print-token", "--codex"])
+        let mut cmd = Self::command(&root.join(name));
+        cmd.arg("--codex")
             .arg(scripts.join("codex.mjs"))
             .arg("--opencode")
-            .arg(scripts.join("opencode.mjs"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"temporary synthetic passphrase\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        timeout(
-            LIMIT,
-            BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let startup: Value = serde_json::from_str(&line).unwrap();
-        let base = startup["url"].as_str().unwrap().to_owned();
-        assert!(base.starts_with("http://127.0.0.1:"));
-        let http = Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(LIMIT)
-            .build()
-            .unwrap();
-        Self {
-            child,
-            owner: startup["token"].as_str().unwrap().into(),
-            base,
-            http,
-        }
+            .arg(scripts.join("opencode.mjs"));
+        Self::spawn(cmd, "temporary synthetic passphrase", LIMIT).await
     }
 
     async fn stop(mut self) {
@@ -73,14 +28,7 @@ impl Server {
     }
 
     async fn request(&self, token: &str, method: &str, params: &Value) -> (StatusCode, Value) {
-        let response = self
-            .http
-            .post(format!("{}/v1/{method}", self.base))
-            .bearer_auth(token)
-            .json(params)
-            .send()
-            .await
-            .unwrap();
+        let response = self.send(token, method, params).await;
         let status = response.status();
         let value: Value = response.json().await.unwrap();
         assert!(

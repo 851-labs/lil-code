@@ -1,5 +1,8 @@
 //! Exercise the public wire contract. Only the fake agent sees these temporary
 //! projects. Git gets a synthetic history, no inherited config and no remotes.
+mod support;
+use support::Server;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -7,12 +10,12 @@ use std::{
     time::Duration,
 };
 
-use reqwest::{Client, StatusCode, Url, redirect::Policy};
+use reqwest::StatusCode;
 use serde_json::{Value, json};
 use tempfile::tempdir;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
+    io::AsyncWriteExt,
+    process::Command,
     time::{sleep, timeout},
 };
 
@@ -75,57 +78,11 @@ async fn repository(root: &Path) -> String {
     git(root, &["rev-parse", "HEAD"], "").await
 }
 
-struct Server {
-    child: Child,
-    client: Client,
-    base: String,
-    token: String,
-}
-
 impl Server {
     async fn launch(scratch: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
-            .env_clear()
-            .args(["serve", "--profile"])
-            .arg(scratch.join("profile"))
-            .args(["--port", "0", "--passphrase-stdin", "--print-token"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"isolated checkout test profile\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        let mut reader = BufReader::new(child.stdout.take().unwrap());
-        timeout(LIMIT, reader.read_line(&mut line))
-            .await
-            .unwrap()
-            .unwrap();
-        let ready: Value = serde_json::from_str(&line).expect("startup response");
-        let base = ready["url"]
-            .as_str()
-            .unwrap()
-            .trim_end_matches('/')
-            .to_owned();
-        assert_eq!(Url::parse(&base).unwrap().host_str(), Some("127.0.0.1"));
-        let client = Client::builder()
-            .no_proxy()
-            .redirect(Policy::none())
-            .timeout(LIMIT)
-            .build()
-            .unwrap();
-        Self {
-            child,
-            client,
-            base,
-            token: ready["token"].as_str().unwrap().into(),
-        }
+        let mut cmd = Self::command(&scratch.join("profile"));
+        cmd.args(["--port", "0"]);
+        Self::spawn(cmd, "isolated checkout test profile", LIMIT).await
     }
 
     async fn shutdown(mut self) {
@@ -136,14 +93,7 @@ impl Server {
         if !matches!(method, "thread.read" | "changes.diff") {
             params["requestId"] = json!(uuid::Uuid::new_v4().to_string());
         }
-        let response = self
-            .client
-            .post(format!("{}/v1/{method}", self.base))
-            .bearer_auth(&self.token)
-            .json(&params)
-            .send()
-            .await
-            .unwrap();
+        let response = self.send(&self.owner, method, &params).await;
         let status = response.status();
         let body: Value = response.json().await.unwrap();
         assert_eq!(status, expected, "{method}: {body}");

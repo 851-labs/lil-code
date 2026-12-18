@@ -1,6 +1,8 @@
 //! Owner-only API with an isolated gh peer. No credential store, real gh
 //! executable, network remote, user configuration or shell command is used.
-use reqwest::{Client, redirect::Policy};
+mod support;
+use support::Server;
+
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -11,11 +13,7 @@ use std::{
     time::Duration,
 };
 use tempfile::{TempDir, tempdir};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::{sleep, timeout},
-};
+use tokio::time::{sleep, timeout};
 
 const LIMIT: Duration = Duration::from_secs(25);
 
@@ -201,9 +199,8 @@ impl Sample {
         fs::write(self.root.join("release"), "").unwrap()
     }
     async fn start(&self, network: bool) -> Server {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lil-code"));
+        let mut cmd = Server::command(&self.root.join("profile"));
         cmd.current_dir(&self.root)
-            .env_clear()
             .env("HOME", &self.root)
             .env("LIL_CODE_TOKEN", "do-not-forward")
             .env("GH_TOKEN", "do-not-forward")
@@ -211,45 +208,12 @@ impl Sample {
             .env("GH_HOST", "sample.invalid")
             .env("GH_DEBUG", "api")
             .env("GH_REPO", "different/repo")
-            .args(["serve", "--profile"])
-            .arg(self.root.join("profile"))
-            .args(["--passphrase-stdin", "--print-token", "--gh"])
-            .arg(self.root.join("gh-sample"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true);
+            .arg("--gh")
+            .arg(self.root.join("gh-sample"));
         if network {
             cmd.arg("--provider-network");
         }
-        let mut child = cmd.spawn().unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"pull tests isolated profile\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        let mut out = BufReader::new(child.stdout.take().unwrap());
-        timeout(LIMIT, out.read_line(&mut line))
-            .await
-            .unwrap()
-            .unwrap();
-        let ready: Value = serde_json::from_str(&line).unwrap();
-        let url = ready["url"].as_str().unwrap().to_owned();
-        assert!(url.starts_with("http://127.0.0.1:"));
-        let client = Client::builder()
-            .timeout(LIMIT)
-            .no_proxy()
-            .redirect(Policy::none())
-            .build()
-            .unwrap();
-        let s = Server {
-            child,
-            client,
-            url,
-            token: ready["token"].as_str().unwrap().to_owned(),
-        };
+        let s = Server::spawn(cmd, "pull tests isolated profile", LIMIT).await;
         s.ok(
             "project.register",
             json!({"requestId":"register","path":self.repo,"trusted":true}),
@@ -266,23 +230,9 @@ impl Sample {
     }
 }
 
-struct Server {
-    child: Child,
-    client: Client,
-    url: String,
-    token: String,
-}
-
 impl Server {
     async fn post(&self, token: &str, method: &str, body: Value, status: u16) -> Value {
-        let reply = self
-            .client
-            .post(format!("{}/v1/{method}", self.url))
-            .bearer_auth(token)
-            .json(&body)
-            .send()
-            .await
-            .unwrap();
+        let reply = self.send(token, method, &body).await;
         let code = reply.status().as_u16();
         let raw = reply.text().await.unwrap();
         assert!(!raw.contains("private-probe-diagnostic"));
@@ -290,10 +240,10 @@ impl Server {
         serde_json::from_str(&raw).unwrap()
     }
     async fn ok(&self, method: &str, body: Value) -> Value {
-        self.post(&self.token, method, body, 200).await
+        self.post(&self.owner, method, body, 200).await
     }
     async fn failure(&self, method: &str, body: Value, status: u16, code: &str) {
-        let v = self.post(&self.token, method, body, status).await;
+        let v = self.post(&self.owner, method, body, status).await;
         assert_eq!(v["error"]["code"], code);
     }
     async fn project(&self) -> Value {

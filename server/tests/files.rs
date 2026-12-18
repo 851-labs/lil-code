@@ -1,82 +1,29 @@
 //! Exercise the public API against disposable profiles and synthetic files only.
-use reqwest::{Client, StatusCode, Url, redirect::Policy};
+mod support;
+use support::Server;
+
+use reqwest::StatusCode;
 use serde_json::{Value, json};
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
     path::Path,
-    process::Stdio,
     time::Duration,
 };
 use tempfile::tempdir;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::timeout,
-};
+use tokio::process::Command;
 
 const WAIT: Duration = Duration::from_secs(15);
 
-struct Server {
-    process: Child,
-    client: Client,
-    url: String,
-    owner: String,
-}
-
 impl Server {
     async fn start(root: &Path) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_lil-code"))
-            .env_clear()
-            .args(["serve", "--profile"])
-            .arg(root.join("profile"))
-            .args(["--port", "0", "--passphrase-stdin", "--print-token"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        process
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"synthetic files test passphrase\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        let output = process.stdout.take().unwrap();
-        timeout(WAIT, BufReader::new(output).read_line(&mut line))
-            .await
-            .unwrap()
-            .unwrap();
-        let ready: Value = serde_json::from_str(&line).unwrap();
-        let url = ready["url"]
-            .as_str()
-            .unwrap()
-            .trim_end_matches('/')
-            .to_owned();
-        assert_eq!(Url::parse(&url).unwrap().host_str(), Some("127.0.0.1"));
-        Self {
-            process,
-            url,
-            owner: ready["token"].as_str().unwrap().into(),
-            client: Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .timeout(WAIT)
-                .build()
-                .unwrap(),
-        }
+        let mut cmd = Self::command(&root.join("profile"));
+        cmd.args(["--port", "0"]);
+        Self::spawn(cmd, "synthetic files test passphrase", WAIT).await
     }
+
     async fn call(&self, token: &str, method: &str, p: Value, want: StatusCode) -> Value {
-        let response = self
-            .client
-            .post(format!("{}/v1/{method}", self.url))
-            .bearer_auth(token)
-            .json(&p)
-            .send()
-            .await
-            .unwrap();
+        let response = self.send(token, method, &p).await;
         let status = response.status();
         let data: Value = response.json().await.unwrap();
         assert_eq!(status, want, "{method} {:?}", data["error"]);
@@ -144,7 +91,7 @@ async fn stale_and_duplicate_saves_and_restart_safe_external_change_polling() {
     assert_eq!(state["changed"], true);
     assert_eq!(state["version"], receipt["version"]);
     assert_ne!(state["version"], first["version"]);
-    server.process.kill().await.unwrap();
+    server.child.kill().await.unwrap();
 
     // Change bytes without changing length while the server is stopped.
     fs::write(&file, "newest").unwrap();

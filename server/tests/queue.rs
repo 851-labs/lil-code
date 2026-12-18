@@ -1,76 +1,25 @@
 //! Queue and steering through the public API. Each test has its own encrypted
 //! profile. Only the scripted stdio peers may run and network stays disabled.
-use reqwest::{Client, redirect::Policy};
+mod support;
+use support::Server;
+
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Stdio, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::{sleep, timeout},
-};
+use std::{fs, path::Path, time::Duration};
+use tokio::time::{sleep, timeout};
 
 const LIMIT: Duration = Duration::from_secs(15);
 const SAMPLE: &str = "local-synthetic-test-key";
 
-struct Server {
-    process: Child,
-    client: Client,
-    base: String,
-    owner: String,
-}
-
 impl Server {
     async fn boot(root: &Path) -> Self {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let mut process = Command::new(env!("CARGO_BIN_EXE_lil-code"))
-            .env_clear()
-            .args([
-                "serve",
-                "--port",
-                "0",
-                "--passphrase-stdin",
-                "--print-token",
-                "--profile",
-            ])
-            .arg(root.join("profile"))
+        let mut cmd = Self::command(&root.join("profile"));
+        cmd.args(["--port", "0"])
             .arg("--codex")
             .arg(fixtures.join("codex.mjs"))
             .arg("--opencode")
-            .arg(fixtures.join("opencode.mjs"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        process
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"private demo queue profile\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        timeout(
-            LIMIT,
-            BufReader::new(process.stdout.take().unwrap()).read_line(&mut line),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let ready: Value = serde_json::from_str(&line).unwrap();
-        let base = ready["url"].as_str().unwrap().to_owned();
-        assert!(base.starts_with("http://127.0.0.1:"));
-        Self {
-            process,
-            base,
-            owner: ready["token"].as_str().unwrap().to_owned(),
-            client: Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .timeout(LIMIT)
-                .build()
-                .unwrap(),
-        }
+            .arg(fixtures.join("opencode.mjs"));
+        Self::spawn(cmd, "private demo queue profile", LIMIT).await
     }
 
     async fn call(
@@ -83,14 +32,7 @@ impl Server {
         if !matches!(method, "queue.list" | "thread.read") && params.get("requestId").is_none() {
             params["requestId"] = json!(uuid::Uuid::new_v4().to_string());
         }
-        let reply = self
-            .client
-            .post(format!("{}/v1/{method}", self.base))
-            .bearer_auth(token)
-            .json(&params)
-            .send()
-            .await
-            .unwrap();
+        let reply = self.send(token, method, &params).await;
         let status = reply.status();
         let raw = reply.text().await.unwrap();
         for marker in [
@@ -284,7 +226,7 @@ async fn cancellation_and_process_loss_preserve_pending_work_without_replay() {
             .is_some_and(|i| i["turnId"] == head["queueId"] && i["text"] == "waiting")
     })
     .await;
-    s.process.kill().await.unwrap();
+    s.child.kill().await.unwrap();
     for sidecar in ["state.sqlite", "state.sqlite-wal"] {
         if let Ok(raw) = fs::read(root.path().join("profile").join(sidecar)) {
             assert!(!String::from_utf8_lossy(&raw).contains("remaining private prompt"));
@@ -598,7 +540,7 @@ async fn unacknowledged_native_input_cannot_cross_a_restart_or_displace_the_queu
     s.wait("queue.list", &t, |v| v["steering"]["status"] == "sending")
         .await;
     s.fails("turn.steer", message(&t, "overtake"), "busy").await;
-    s.process.kill().await.unwrap();
+    s.child.kill().await.unwrap();
     let s = Server::boot(root.path()).await;
     assert_eq!(s.ok("turn.steer", request).await, receipt);
     let view = s.queue(&t).await;

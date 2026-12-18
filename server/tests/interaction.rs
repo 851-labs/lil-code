@@ -1,83 +1,32 @@
 //! Disposable profiles, loopback-only peers and checked-in protocol fixtures.
-use std::{fs, path::Path, process::Stdio, time::Duration};
+mod support;
+use support::Server;
+
+use std::{fs, path::Path, time::Duration};
 
 use futures_util::TryStreamExt;
-use reqwest::{Client, StatusCode};
+use reqwest::StatusCode;
 use serde_json::{Value, json};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::timeout,
-};
+use tokio::{io::AsyncBufReadExt, time::timeout};
 use tokio_util::io::StreamReader;
 
 const LIMIT: Duration = Duration::from_secs(15);
 const SAMPLE: &str = "local-synthetic-test-key";
 
-struct Server {
-    child: Child,
-    client: Client,
-    url: String,
-    owner: String,
-}
-
 impl Server {
     async fn start(profile: &Path) -> Self {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
-            .env_clear()
-            .args(["serve", "--profile"])
-            .arg(profile)
-            .args(["--port", "0", "--passphrase-stdin", "--print-token"])
+        let mut cmd = Self::command(profile);
+        cmd.args(["--port", "0"])
             .arg("--codex")
             .arg(fixtures.join("codex.mjs"))
             .arg("--opencode")
-            .arg(fixtures.join("opencode.mjs"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"disposable activity tests\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        timeout(
-            LIMIT,
-            BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let ready: Value = serde_json::from_str(&line).unwrap();
-        let url = ready["url"].as_str().unwrap().to_owned();
-        assert!(url.starts_with("http://127.0.0.1:"));
-        Self {
-            child,
-            url,
-            owner: ready["token"].as_str().unwrap().into(),
-            client: Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(LIMIT)
-                .build()
-                .unwrap(),
-        }
+            .arg(fixtures.join("opencode.mjs"));
+        Self::spawn(cmd, "disposable activity tests", LIMIT).await
     }
 
     async fn call(&self, token: &str, method: &str, params: &Value) -> (StatusCode, Value) {
-        let response = self
-            .client
-            .post(format!("{}/v1/{method}", self.url))
-            .bearer_auth(token)
-            .json(params)
-            .send()
-            .await
-            .unwrap();
+        let response = self.send(token, method, params).await;
         let status = response.status();
         let raw = response.text().await.unwrap();
         for forbidden in [
@@ -124,8 +73,8 @@ impl Server {
     async fn wait(&self, turn: &Value, desired: &str) -> (Value, Value) {
         timeout(LIMIT, async {
             let stream = self
-                .client
-                .get(format!("{}/v1/events", self.url))
+                .http
+                .get(format!("{}/v1/events", self.base))
                 .bearer_auth(&self.owner)
                 .send()
                 .await

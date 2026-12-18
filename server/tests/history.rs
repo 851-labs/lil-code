@@ -1,107 +1,33 @@
 //! Public HTTP conformance on isolated loopback profiles. The only optional
 //! provider is the checked-in scripted peer with network access disabled.
-use reqwest::{Client, StatusCode, redirect::Policy};
+#[path = "support/json.rs"]
+mod json_api;
+mod support;
+use support::Server;
+
+use reqwest::StatusCode;
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Stdio, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::{sleep, timeout},
-};
+use std::{fs, path::Path, time::Duration};
+use tokio::time::{sleep, timeout};
 
 const METHODS: [&str; 3] = ["turn.retry", "thread.fork", "thread.rewind"];
 const LIMIT: Duration = Duration::from_secs(20);
 
-struct Server {
-    child: Child,
-    client: Client,
-    base: String,
-    token: String,
-}
-
 impl Server {
     async fn start(profile: &Path, scripted: bool) -> Self {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lil-code"));
-        cmd.env_clear()
-            .args(["serve", "--profile"])
-            .arg(profile)
-            .args(["--passphrase-stdin", "--print-token"]);
+        let mut cmd = Self::command(profile);
         if scripted {
             cmd.arg("--codex")
                 .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.mjs"));
         }
-        let mut child = cmd
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"disposable history test profile\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        timeout(
-            LIMIT,
-            BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let startup: Value = serde_json::from_str(&line).unwrap();
-        let base = startup["url"].as_str().unwrap().to_owned();
-        assert!(base.starts_with("http://127.0.0.1:"));
-        Self {
-            child,
-            client: Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .timeout(LIMIT)
-                .build()
-                .unwrap(),
-            base,
-            token: startup["token"].as_str().unwrap().to_owned(),
-        }
-    }
-
-    async fn call(&self, token: &str, method: &str, input: &Value) -> (StatusCode, Value) {
-        let response = self
-            .client
-            .post(format!("{}/v1/{method}", self.base))
-            .bearer_auth(token)
-            .json(input)
-            .send()
-            .await
-            .unwrap();
-        let status = response.status();
-        (status, response.json().await.unwrap())
-    }
-
-    async fn ok(&self, method: &str, input: Value) -> Value {
-        let (status, body) = self.call(&self.token, method, &input).await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "{method} {:?}",
-            body["error"]["code"]
-        );
-        body
-    }
-
-    async fn denied(&self, token: &str, method: &str, input: Value, code: &str) {
-        let (status, body) = self.call(token, method, &input).await;
-        assert!(status.is_client_error(), "{method} {status}");
-        assert_eq!(body["error"]["code"], code, "{method}");
+        Self::spawn(cmd, "disposable history test profile", LIMIT).await
     }
 
     async fn until(&self, thread: &Value, ready: impl Fn(&Value) -> bool) -> Value {
         let query = json!({"threadId":thread["threadId"],"limit":100});
         timeout(LIMIT, async {
             loop {
-                let (status, body) = self.call(&self.token, "thread.read", &query).await;
+                let (status, body) = self.post(&self.owner, "thread.read", &query).await;
                 assert!(matches!(status, StatusCode::OK | StatusCode::NOT_FOUND));
                 if status == StatusCode::OK && ready(&body) {
                     return body;
@@ -167,8 +93,7 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
     let pending = s.status(&first, "waiting").await;
     let approval = &pending["pending"][0]["approvalId"];
     for method in METHODS {
-        s.denied(&s.token, method, point(&first, method), "busy")
-            .await;
+        s.reject(method, point(&first, method), "busy").await;
     }
     s.ok(
         "approval.respond",
@@ -212,8 +137,7 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
         .await;
     assert_eq!(review["turnId"], fork["turnId"]);
     assert_eq!(review["threadId"], fork["threadId"]);
-    s.denied(
-        &s.token,
+    s.reject(
         "changes.diff",
         json!({"threadId":fork["threadId"],"turnId":second["turnId"]}),
         "not_found",
@@ -231,16 +155,11 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
     assert_eq!(contents(&retried), contents(&two));
     assert_eq!(retried["turns"][1]["turnId"], retry["turnId"]);
     assert_eq!(retried["turns"][1]["number"], 2);
-    s.denied(
-        &s.token,
-        "turn.retry",
-        point(&last, "retry"),
-        "request_conflict",
-    )
-    .await;
+    s.reject("turn.retry", point(&last, "retry"), "request_conflict")
+        .await;
     let mut rewind = point(&first, "rewind");
     rewind["expectedHeadTurnId"] = first["turnId"].clone();
-    s.denied(&s.token, "thread.rewind", rewind.clone(), "stale_turn")
+    s.reject("thread.rewind", rewind.clone(), "stale_turn")
         .await;
     rewind["expectedHeadTurnId"] = last["turnId"].clone();
     let rewound = s.ok("thread.rewind", rewind.clone()).await;
@@ -290,7 +209,7 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
         .await;
     for method in METHODS {
         replica
-            .denied(&replica.token, method, point(&fork, method), "wrong_owner")
+            .reject(method, point(&fork, method), "wrong_owner")
             .await;
     }
 
@@ -308,16 +227,14 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
     let waiting = s.status(&ask, "waiting").await;
     assert_eq!(contents(&waiting), vec![("user", "ask")]);
     assert_ne!(waiting["pending"][0]["approvalId"], *approval);
-    s.denied(
-        &s.token,
+    s.reject(
         "approval.respond",
         json!({"requestId":"old-approval","threadId":ask["threadId"],
         "turnId":ask["turnId"],"approvalId":approval,"decision":"allowOnce"}),
         "stale_approval",
     )
     .await;
-    s.denied(
-        &s.token,
+    s.reject(
         "turn.cancel",
         json!({"requestId":"wrong","threadId":ask["threadId"],
         "turnId":first["turnId"]}),
@@ -368,15 +285,15 @@ async fn project_turn_binding_and_writer_checks_apply_to_branches() {
         assert_eq!(description["method"]["grant"], "run");
         assert_eq!(description["method"]["mutation"], true);
         assert!(description["inputSchema"]["properties"]["expectedHeadTurnId"].is_object());
-        s.denied(reader, method, point(&source, method), "forbidden")
+        s.reject_as(reader, method, point(&source, method), "forbidden")
             .await;
-        s.denied(runner, method, point(&other, method), "forbidden")
+        s.reject_as(runner, method, point(&other, method), "forbidden")
             .await;
         let mut mixed = point(&source, method);
         mixed["turnId"] = other["turnId"].clone();
-        s.denied(runner, method, mixed, "not_found").await;
+        s.reject_as(runner, method, mixed, "not_found").await;
     }
-    let (status, fork) = s.call(runner, "thread.fork", &point(&source, "fork")).await;
+    let (status, fork) = s.post(runner, "thread.fork", &point(&source, "fork")).await;
     assert_eq!(status, StatusCode::OK);
     let active = s.next(&fork, "wait").await;
     s.until(&active, |v| {
@@ -387,7 +304,7 @@ async fn project_turn_binding_and_writer_checks_apply_to_branches() {
             .any(|i| i["text"] == "waiting")
     })
     .await;
-    s.denied(runner, "turn.retry", point(&source, "retry"), "busy")
+    s.reject_as(runner, "turn.retry", point(&source, "retry"), "busy")
         .await;
     s.ok("turn.cancel", point(&active, "stop")).await;
     s.status(&active, "cancelled").await;
@@ -396,19 +313,19 @@ async fn project_turn_binding_and_writer_checks_apply_to_branches() {
         "path":tmp.path().join(path),"trusted":trusted})
     };
     s.ok("project.bind", bind("untrust", "a", false)).await;
-    s.denied(runner, "turn.retry", point(&source, "retry"), "untrusted")
+    s.reject_as(runner, "turn.retry", point(&source, "retry"), "untrusted")
         .await;
     fs::create_dir(tmp.path().join("replacement")).unwrap();
     s.ok("project.bind", bind("move", "replacement", true))
         .await;
-    s.denied(
+    s.reject_as(
         runner,
         "turn.retry",
         point(&source, "retry"),
         "checkout_unavailable",
     )
     .await;
-    s.denied(
+    s.reject_as(
         runner,
         "turn.start",
         json!({"requestId":"bad","threadId":fork["threadId"],
@@ -417,7 +334,7 @@ async fn project_turn_binding_and_writer_checks_apply_to_branches() {
     )
     .await;
     s.ok("project.bind", bind("restore", "a", true)).await;
-    let (status, retry) = s.call(runner, "turn.retry", &point(&source, "retry")).await;
+    let (status, retry) = s.post(runner, "turn.retry", &point(&source, "retry")).await;
     assert_eq!(status, StatusCode::OK);
     s.status(&retry, "completed").await;
     // Failures leave neither an orphaned branch nor a receipt.
@@ -512,7 +429,7 @@ async fn a_branch_starts_fresh_then_resumes_only_its_own_provider_session() {
         )
         .await;
     let limited = limited["token"].as_str().unwrap();
-    s.denied(limited, "turn.retry", point(&head, "denied"), "forbidden")
+    s.reject_as(limited, "turn.retry", point(&head, "denied"), "forbidden")
         .await;
     let authorized = s
         .ok(
@@ -523,12 +440,12 @@ async fn a_branch_starts_fresh_then_resumes_only_its_own_provider_session() {
         .await;
     let authorized = authorized["token"].as_str().unwrap();
     for method in METHODS {
-        let (status, branch) = s.call(authorized, method, &point(&head, method)).await;
+        let (status, branch) = s.post(authorized, method, &point(&head, method)).await;
         assert_eq!(status, StatusCode::OK);
         let live = if method == "turn.retry" {
             branch.clone()
         } else {
-            s.denied(
+            s.reject_as(
                 limited,
                 "turn.start",
                 json!({"requestId":method,"threadId":branch["threadId"],
@@ -549,7 +466,7 @@ async fn a_branch_starts_fresh_then_resumes_only_its_own_provider_session() {
         json!({"requestId":"remove","accountId":account["accountId"]}),
     )
     .await;
-    s.denied(
+    s.reject_as(
         authorized,
         "turn.retry",
         point(&head, "removed"),

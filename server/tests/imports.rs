@@ -1,98 +1,28 @@
 //! Synthetic native files, isolated HOME, disposable profiles and loopback only.
-use reqwest::{Client, StatusCode, redirect::Policy};
+#[path = "support/json.rs"]
+mod json_api;
+mod support;
+use support::Server;
+
+use reqwest::StatusCode;
 use serde_json::{Value, json};
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
-    process::Stdio,
     time::Duration,
 };
 use tempfile::{TempDir, tempdir};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::{sleep, timeout},
-};
+use tokio::time::{sleep, timeout};
 
 const ID: &str = "00000000-1111-4222-8333-444444444444";
 const LIMIT: Duration = Duration::from_secs(25);
 
-struct Server {
-    child: Child,
-    http: Client,
-    url: String,
-    token: String,
-}
-
 impl Server {
     async fn start(root: &Path, name: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
-            .env_clear()
-            .env("HOME", root)
-            .args(["serve", "--profile"])
-            .arg(root.join(name))
-            .args(["--passphrase-stdin", "--print-token"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"synthetic import fixture\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        timeout(
-            LIMIT,
-            BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let start: Value = serde_json::from_str(&line).unwrap();
-        let url = start["url"].as_str().unwrap().to_owned();
-        assert!(url.starts_with("http://127.0.0.1:"));
-        Self {
-            child,
-            http: Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .timeout(LIMIT)
-                .build()
-                .unwrap(),
-            url,
-            token: start["token"].as_str().unwrap().to_owned(),
-        }
-    }
-    async fn post(&self, token: &str, method: &str, args: &Value) -> (StatusCode, Value) {
-        let res = self
-            .http
-            .post(format!("{}/v1/{method}", self.url))
-            .bearer_auth(token)
-            .json(args)
-            .send()
-            .await
-            .unwrap();
-        (res.status(), res.json().await.unwrap())
-    }
-    async fn ok(&self, method: &str, args: Value) -> Value {
-        let (s, v) = self.post(&self.token, method, &args).await;
-        assert_eq!(
-            s,
-            StatusCode::OK,
-            "{method} failed with {:?}",
-            v["error"]["code"]
-        );
-        v
-    }
-    async fn fails(&self, method: &str, args: Value, code: &str) {
-        let (s, v) = self.post(&self.token, method, &args).await;
-        assert!(s.is_client_error(), "{method} unexpectedly returned {s}");
-        assert_eq!(v["error"]["code"], code);
+        let mut cmd = Self::command(&root.join(name));
+        cmd.env("HOME", root);
+        Self::spawn(cmd, "synthetic import fixture", LIMIT).await
     }
 }
 
@@ -210,11 +140,11 @@ async fn confirm_exact_reviewed_history_once_and_sync_without_native_handles() {
     let request = confirm(demo.args(), &preview, "accept");
     let mut refused = request.clone();
     refused["confirmShared"] = json!(false);
-    s.fails("session.import", refused, "invalid_params").await;
+    s.reject("session.import", refused, "invalid_params").await;
     let mut changed = rows.clone();
     changed.push(legacy("agent_message", "This was not reviewed."));
     demo.write(&changed);
-    s.fails("session.import", request.clone(), "stale_preview")
+    s.reject("session.import", request.clone(), "stale_preview")
         .await;
     assert_eq!(s.ok("thread.list", json!({})).await["threads"], json!([]));
     demo.write(&rows);
@@ -232,7 +162,7 @@ async fn confirm_exact_reviewed_history_once_and_sync_without_native_handles() {
     assert_eq!(dup["existing"], true);
     demo.write(&changed);
     let revised = s.ok("session.preview", demo.args()).await;
-    s.fails(
+    s.reject(
         "session.import",
         confirm(demo.args(), &revised, "revised"),
         "session_changed",
@@ -253,9 +183,9 @@ async fn confirm_exact_reviewed_history_once_and_sync_without_native_handles() {
         .collect();
     assert_eq!(json!(items), visible);
     let start = json!({"threadId":a["threadId"],"requestId":"go","prompt":"never run"});
-    s.fails("turn.start", start.clone(), "history_only").await;
+    s.reject("turn.start", start.clone(), "history_only").await;
     for command in ["thread.fork", "thread.rewind", "turn.retry"] {
-        s.fails(command,json!({"requestId":command,"threadId":a["threadId"],"turnId":snapshot["thread"]["turnId"]}),"history_only").await;
+        s.reject(command,json!({"requestId":command,"threadId":a["threadId"],"turnId":snapshot["thread"]["turnId"]}),"history_only").await;
     }
     let other = Server::start(&demo.home, "other").await;
     let code = s.ok("device.invite", json!({"requestId":"invite"})).await["code"].clone();
@@ -264,7 +194,7 @@ async fn confirm_exact_reviewed_history_once_and_sync_without_native_handles() {
         .await;
     let remote = timeout(LIMIT, async {
         loop {
-            let (status, remote) = other.post(&other.token, "thread.read", &query).await;
+            let (status, remote) = other.post(&other.owner, "thread.read", &query).await;
             if status == StatusCode::OK {
                 break remote;
             }
@@ -276,7 +206,7 @@ async fn confirm_exact_reviewed_history_once_and_sync_without_native_handles() {
     .unwrap();
     assert_eq!(remote["items"], snapshot["items"]);
     assert_eq!(remote["thread"], snapshot["thread"]);
-    other.fails("turn.start", start, "history_only").await;
+    other.reject("turn.start", start, "history_only").await;
     fs::remove_file(demo.file()).unwrap();
     demo.server.child.kill().await.unwrap();
     let reopened = Server::start(&demo.home, "first").await;
@@ -377,13 +307,13 @@ async fn claude_import_follows_main_chain_without_sidechains_tools_or_summaries(
     rows[5]["parentUuid"] = json!(id(6));
     write(&path, &rows);
     d.server
-        .fails("session.preview", args.clone(), "invalid_params")
+        .reject("session.preview", args.clone(), "invalid_params")
         .await;
     rows[5]["parentUuid"] = json!(id(5));
     rows[5]["sessionId"] = json!(id(42));
     write(&path, &rows);
     d.server
-        .fails("session.preview", args, "invalid_params")
+        .reject("session.preview", args, "invalid_params")
         .await;
 }
 
@@ -410,7 +340,7 @@ async fn only_the_owner_can_choose_a_file_in_the_matching_trusted_project() {
     let mut meta = d.metadata();
     meta["payload"]["cwd"] = json!(d.home);
     d.write(&[meta, legacy("user_message", "No")]);
-    s.fails("session.preview", d.args(), "project_mismatch")
+    s.reject("session.preview", d.args(), "project_mismatch")
         .await;
     d.write(&d.standard());
     s.ok(
@@ -418,8 +348,8 @@ async fn only_the_owner_can_choose_a_file_in_the_matching_trusted_project() {
         json!({"requestId":"untrust","path":d.project,"projectId":d.id,"trusted":false}),
     )
     .await;
-    s.fails("session.preview", d.args(), "untrusted").await;
-    s.fails("session.import", import, "untrusted").await;
+    s.reject("session.preview", d.args(), "untrusted").await;
+    s.reject("session.import", import, "untrusted").await;
     assert_eq!(s.ok("thread.list", json!({})).await["threads"], json!([]));
 }
 
@@ -445,11 +375,12 @@ async fn path_boundaries_malformed_rows_and_known_secrets_fail_closed() {
     ] {
         let mut args = d.args();
         args["path"] = json!(path);
-        s.fails("session.preview", args, "invalid_params").await;
+        s.reject("session.preview", args, "invalid_params").await;
     }
     fs::remove_file(root.join("alias.jsonl")).unwrap();
     fs::set_permissions(d.file(), fs::Permissions::from_mode(0o660)).unwrap();
-    s.fails("session.preview", d.args(), "invalid_params").await;
+    s.reject("session.preview", d.args(), "invalid_params")
+        .await;
     fs::set_permissions(d.file(), fs::Permissions::from_mode(0o600)).unwrap();
     s.ok("session.preview", d.args()).await;
     for rows in [
@@ -475,15 +406,18 @@ async fn path_boundaries_malformed_rows_and_known_secrets_fail_closed() {
         ],
     ] {
         d.write(&rows);
-        s.fails("session.preview", d.args(), "invalid_params").await;
+        s.reject("session.preview", d.args(), "invalid_params")
+            .await;
     }
     fs::write(d.file(), b"{invalid json").unwrap();
-    s.fails("session.preview", d.args(), "invalid_params").await;
+    s.reject("session.preview", d.args(), "invalid_params")
+        .await;
     fs::File::create(d.file())
         .unwrap()
         .set_len(16 * 1024 * 1024 + 1)
         .unwrap();
-    s.fails("session.preview", d.args(), "invalid_params").await;
+    s.reject("session.preview", d.args(), "invalid_params")
+        .await;
     d.write(&[
         d.metadata(),
         legacy("user_message", "never-a-"),
@@ -491,8 +425,9 @@ async fn path_boundaries_malformed_rows_and_known_secrets_fail_closed() {
     ]);
     let preview = s.ok("session.preview", d.args()).await;
     s.ok("account.save",json!({"requestId":"profile","name":"Example","agent":"codex","credential":"never-a-real-credential"})).await;
-    s.fails("session.preview", d.args(), "invalid_params").await;
-    s.fails(
+    s.reject("session.preview", d.args(), "invalid_params")
+        .await;
+    s.reject(
         "session.import",
         confirm(d.args(), &preview, "blocked"),
         "invalid_params",
@@ -523,7 +458,7 @@ async fn full_history_precedes_thread_visibility_across_replication_pages() {
     let query = json!({"threadId":receipt["threadId"],"limit":100});
     let recent = timeout(LIMIT, async {
         loop {
-            let (status, body) = peer.post(&peer.token, "thread.read", &query).await;
+            let (status, body) = peer.post(&peer.owner, "thread.read", &query).await;
             if status.is_success() {
                 break body;
             }

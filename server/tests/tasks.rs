@@ -1,91 +1,27 @@
 //! Synthetic schedules, fresh encrypted profiles and the deterministic fake
 //! agent. No OS schedulers, provider processes or external event sources.
-use reqwest::{Client, StatusCode, Url, redirect::Policy};
+#[path = "support/json.rs"]
+mod json_api;
+mod support;
+use support::Server;
+
+use reqwest::StatusCode;
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Stdio, time::Duration};
+use std::{fs, path::Path, time::Duration};
 use tempfile::tempdir;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::{Child, Command},
-    time::{sleep, timeout},
-};
+use tokio::time::{sleep, timeout};
 
 const LIMIT: Duration = Duration::from_secs(20);
-struct Server {
-    child: Child,
-    client: Client,
-    base: String,
-    owner: String,
-}
+
 impl Server {
     async fn open(path: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
-            .env_clear()
-            .args(["serve", "--profile"])
-            .arg(path)
-            .args(["--passphrase-stdin", "--print-token"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(b"synthetic task profile\n")
-            .await
-            .unwrap();
-        let mut line = String::new();
-        timeout(
-            LIMIT,
-            BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let ready: Value = serde_json::from_str(&line).unwrap();
-        let base = ready["url"].as_str().unwrap().to_owned();
-        assert_eq!(Url::parse(&base).unwrap().host_str(), Some("127.0.0.1"));
-        Self {
-            child,
-            client: Client::builder()
-                .no_proxy()
-                .redirect(Policy::none())
-                .timeout(LIMIT)
-                .build()
-                .unwrap(),
-            base,
-            owner: ready["token"].as_str().unwrap().to_owned(),
-        }
+        Self::spawn(Self::command(path), "synthetic task profile", LIMIT).await
     }
+
     async fn stop(mut self) {
         timeout(LIMIT, self.child.kill()).await.unwrap().unwrap();
     }
-    async fn call(&self, token: &str, method: &str, params: Value) -> (StatusCode, Value) {
-        let reply = self
-            .client
-            .post(format!("{}/v1/{method}", self.base))
-            .bearer_auth(token)
-            .json(&params)
-            .send()
-            .await
-            .unwrap();
-        (reply.status(), reply.json().await.unwrap())
-    }
-    async fn ok(&self, method: &str, params: Value) -> Value {
-        let (status, body) = self.call(&self.owner, method, params).await;
-        assert_eq!(status, StatusCode::OK, "{method} failed: {}", body["error"]);
-        body
-    }
-    async fn reject(&self, method: &str, params: Value, code: &str) {
-        let (status, body) = self.call(&self.owner, method, params).await;
-        assert!(
-            status.is_client_error(),
-            "{method} unexpectedly returned {status}"
-        );
-        assert_eq!(body["error"]["code"], code, "{method}");
-    }
+
     async fn configure(&self, id: &str, enabled: bool) {
         self.ok("task.configure", json!({"requestId":id,"enabled":enabled}))
             .await;
@@ -157,13 +93,9 @@ async fn named_events_require_opt_in_deduplicate_and_remain_cancellable_after_de
         assert_eq!(method["grant"], "admin");
         let args = s.ok("api.describe", json!({"method":name})).await;
         assert_eq!(
-            s.call(
-                token["token"].as_str().unwrap(),
-                name,
-                args["example"].clone()
-            )
-            .await
-            .0,
+            s.post(token["token"].as_str().unwrap(), name, &args["example"])
+                .await
+                .0,
             StatusCode::FORBIDDEN
         );
     }
