@@ -193,6 +193,19 @@ async fn named_events_require_opt_in_deduplicate_and_remain_cancellable_after_de
 
     let s = Server::open(&profile).await;
     let interrupted = s.latest(&task, "interrupted").await;
+    s.configure("temporarily-off", false).await;
+    assert_eq!(
+        s.ok("task.trigger", event(&task, "job-1", "disabled-retry"))
+            .await,
+        a
+    );
+    s.reject(
+        "task.trigger",
+        event(&task, "job-2", "disabled-start"),
+        "tasks_disabled",
+    )
+    .await;
+    s.configure("re-enable", true).await;
     assert_eq!(interrupted["error"], "worker_lost");
     assert_eq!(
         s.ok("task.trigger", event(&task, "job-1", "redelivery"))

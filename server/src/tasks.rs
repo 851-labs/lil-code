@@ -342,7 +342,6 @@ impl Call<'_> {
         Ok(Ack { ok: true })
     }
     pub(crate) fn trigger_task(&mut self, p: TriggerTask) -> Result<TaskReceipt> {
-        require_enabled(self.db)?;
         let mut task = Stored::get(self.db, &p.task_id)?;
         if !matches!(&task.info.trigger,TaskTrigger::Event{event_type} if *event_type==p.event_type)
         {
@@ -358,6 +357,8 @@ impl Call<'_> {
         if let Some(receipt) = self.db.local(&key, &p.event_id)? {
             return Ok(receipt);
         }
+        // Disabling dispatch blocks new work, not acknowledgement of a committed run.
+        require_enabled(self.db)?;
         let (receipt, effect) = task.launch(self.app, self.db)?;
         task.record(self.db, now(), None, Some(p.event_id.clone()), Ok(&receipt))?;
         let result = TaskReceipt {

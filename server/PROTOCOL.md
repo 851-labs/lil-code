@@ -293,7 +293,7 @@ Only the owner can use the `task.*` methods. Dispatch starts disabled. Check `ta
 
 A schedule uses Unix milliseconds, for example `{"kind":"schedule","dueAt":2000000000000,"repeat":{"intervalSeconds":3600,"maxRuns":3}}`. Omit `repeat` to run once. Intervals range from 60 seconds to one year with 2–1,000 attempts. The latest missed slot runs once on resume. Blocked attempts count toward the cap.
 
-An event uses a literal name such as `{"kind":"event","eventType":"build.done"}`. Call `task.trigger` with `taskId`, `eventType`, a stable `eventId` and a `requestId`. Retrying an accepted event with the same event ID returns the original run. A rejected launch can be retried. This is an explicit owner API call with no webhook listener or payload interpolation.
+An event uses a literal name such as `{"kind":"event","eventType":"build.done"}`. Call `task.trigger` with `taskId`, `eventType`, a stable `eventId` and a `requestId`. While the definition exists, retrying an accepted event with the same event ID returns the original run, even when paused or disabled. A rejected launch can be retried. This is an explicit owner API call with no webhook listener or payload interpolation.
 
 ## Client grants
 
