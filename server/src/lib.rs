@@ -20,6 +20,7 @@ mod terminal;
 mod threads;
 mod vcs;
 mod worker;
+pub use api::{ApiReference, api_reference};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use db::Db;
 use error::{Error, Result};

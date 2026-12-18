@@ -211,10 +211,23 @@ async fn cli_and_http_agree_across_a_crash_and_retries() {
             .ok("api.describe", json!({"method":"turn.start"}))
             .await
     );
-    for entry in list["methods"].as_array().unwrap() {
+    let export = std::process::Command::new(env!("CARGO_BIN_EXE_lil-code"))
+        .env_clear()
+        .args(["api", "export"])
+        .output()
+        .unwrap();
+    assert!(export.status.success());
+    let reference: Value = serde_json::from_slice(&export.stdout).unwrap();
+    assert_eq!(reference["version"], hello["version"]);
+    assert_eq!(reference["methods"], list["methods"]);
+    let methods = list["methods"].as_array().unwrap();
+    let descriptions = reference["descriptions"].as_array().unwrap();
+    assert_eq!(methods.len(), descriptions.len());
+    for (entry, description) in methods.iter().zip(descriptions) {
         let info = server
             .ok("api.describe", json!({"method":entry["name"]}))
             .await;
+        assert_eq!(&info, description);
         assert_eq!(info["method"], *entry);
         assert_eq!(info["inputSchema"]["type"], "object");
         assert_eq!(info["resultSchema"]["type"], "object");

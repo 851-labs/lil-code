@@ -68,10 +68,10 @@ enum Command {
         #[command(subcommand)]
         command: Pair,
     },
-    /// Connect using LIL_CODE_URL and LIL_CODE_TOKEN
+    /// Inspect the local API or connect using LIL_CODE_URL and LIL_CODE_TOKEN
     Api {
         #[command(subcommand)]
-        command: Api,
+        command: ApiCommand,
     },
 }
 #[derive(Subcommand)]
@@ -88,6 +88,14 @@ enum Pair {
         #[arg(long)]
         code_stdin: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum ApiCommand {
+    /// Write the complete JSON reference without a server or credentials
+    Export,
+    #[command(flatten)]
+    Online(Api),
 }
 
 #[derive(Subcommand)]
@@ -184,7 +192,14 @@ async fn main() -> Result<()> {
                 .await?;
         }
         Command::Terminal { command } => Client::connect()?.terminal(command, "lil-code").await?,
-        Command::Api { command } => Client::connect()?.api(command).await?,
+        Command::Api { command } => match command {
+            ApiCommand::Export => {
+                let mut out = io::stdout().lock();
+                serde_json::to_writer_pretty(&mut out, &lil_code::api_reference())?;
+                writeln!(out)?;
+            }
+            ApiCommand::Online(cmd) => Client::connect()?.api(cmd).await?,
+        },
         Command::Pair { command } => Client::connect()?.pair(command).await?,
     }
     Ok(())

@@ -15,6 +15,44 @@ use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
 
 pub const MAX_BODY: usize = 1024 * 1024;
+const VERSION: u8 = 1;
+
+/// Offline reference for the methods compiled into this server binary.
+/// The entries in both arrays share the order returned by `api.list`.
+#[derive(Serialize)]
+pub struct ApiReference {
+    pub version: u8,
+    pub methods: Vec<Info>,
+    pub descriptions: Vec<Description>,
+}
+
+/// Export the same types and examples used by the HTTP handlers, without
+/// unlocking a profile, opening a listener or contacting a provider.
+pub fn api_reference() -> ApiReference {
+    ApiReference {
+        version: VERSION,
+        methods: catalog().methods,
+        descriptions: METHODS.iter().map(Method::describe).collect(),
+    }
+}
+
+fn catalog() -> Catalog {
+    Catalog {
+        methods: METHODS.iter().map(|method| method.info.clone()).collect(),
+    }
+}
+
+impl Method {
+    fn describe(&self) -> Description {
+        let (input_schema, result_schema) = (self.schemas)();
+        Description {
+            method: self.info.clone(),
+            input_schema,
+            result_schema,
+            example: self.example.clone(),
+        }
+    }
+}
 
 pub struct Call<'a> {
     pub app: &'a Arc<App>,
@@ -411,26 +449,17 @@ impl Call<'_> {
             capabilities.push("remoteCommands".into())
         }
         Ok(Hello {
-            version: 1,
+            version: VERSION,
             device_id: self.db.id(),
             max_request_bytes: MAX_BODY,
             capabilities,
         })
     }
     fn catalog(&self, _: Empty) -> Result<Catalog> {
-        Ok(Catalog {
-            methods: METHODS.iter().map(|m| m.info.clone()).collect(),
-        })
+        Ok(catalog())
     }
     fn describe(&self, p: Describe) -> Result<Description> {
-        let m = method_by_name(&p.method)?;
-        let (input_schema, result_schema) = (m.schemas)();
-        Ok(Description {
-            method: m.info.clone(),
-            input_schema,
-            result_schema,
-            example: m.example.clone(),
-        })
+        Ok(method_by_name(&p.method)?.describe())
     }
     fn issue(&mut self, p: Issue) -> Result<Issued> {
         if p.scopes.is_empty() {
