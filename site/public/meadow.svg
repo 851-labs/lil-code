@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 320 72" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#bbe5e2"/><stop offset=".68" stop-color="#fff7d9"/>
+    </linearGradient>
+    <path id="cloud" d="M0 7h5V5h4V3h3V1h9v2h3v2h6v2h5v1H0z"/>
+    <path id="bird" d="M0 0h2v1h1v1h1V1h1V0h2v1H6v1H5v1H2V2H1V1H0z"/>
+    <path id="fir" d="M0 0h1v3h1v3h1v2h1v2H2v1h1v2h2v2h1v1H3v2h2v2h2v2h1v1H1v4h-2v-4h-6v-1h1v-2h2v-2h2v-2h-3v-1h1v-2h2v-2h1v-1h-2V8h1V6h1V3h1z"/>
+    <g id="pines">
+      <use xlink:href="#fir" x="0" y="7" transform="scale(.8)"/>
+      <use xlink:href="#fir" x="8" y="2"/>
+      <use xlink:href="#fir" x="22" y="13" transform="scale(.7)"/>
+      <use xlink:href="#fir" x="22"/>
+      <use xlink:href="#fir" x="40" y="9" transform="scale(.72)"/>
+    </g>
+    <g id="flower">
+      <path fill="#397958" d="M1 1h1v5H1V4H0V3h1z"/>
+      <path fill="white" d="M0 0h1v-1h1v1h1v1H2v1H1V1H0z"/><path fill="#ffbc39" d="M1 0h1v1H1z"/>
+    </g>
+    <path id="grass" d="M0 0h1v2h2v-3h1v2h1V0h1v2H5v1H1V2H0z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h320v72H0z"/>
+  <path fill="#fff5bd" d="M67 10h8v1h3v2h2v3h2v10h-2v2h-2v2h-3v1h-8v-1h-3v-2h-2v-2h-2V16h2v-3h2v-2h3z"/>
+  <g fill="#fffef1">
+    <use xlink:href="#cloud" x="13" y="5"/><use xlink:href="#cloud" x="-10" y="8"/>
+    <use xlink:href="#cloud" x="49" y="19" transform="scale(.86)"/>
+    <use xlink:href="#cloud" x="127" y="14"/><use xlink:href="#cloud" x="153" y="16"/>
+    <use xlink:href="#cloud" x="281" y="4"/><use xlink:href="#cloud" x="264" y="7"/>
+    <path d="M38 15h13v1H38zM81 23h18v1H81zM291 16h9v1h-9zM205 8h12v1h-12zM144 25h23v1h-23z"/>
+  </g>
+  <g fill="#365f58">
+    <use xlink:href="#bird" x="102" y="11"/><use xlink:href="#bird" x="113" y="7"/>
+    <use xlink:href="#bird" x="124" y="13" transform="scale(.9)"/>
+  </g>
+  <!-- The far ridge and the sunlit valley -->
+  <path fill="#a0cac0" d="M0 18h10v3h9v3h7v2h6v2h7v3h7v2h8v2h9v3h9v-2h8v-2h8v-3h6v-2h5v-2h5v-2h5v-2h7v2h4v2h6v3h6v2h6v3h8v2h9v2h20v-4h13v-4h9v-3h8v-4h14v2h9v3h5v2h14v4h15v-6h12v-4h12v-3h7v-3h9v-3h6v-2h12v45H0z"/>
+  <path fill="#83b7a7" d="M0 36h60v4h18v-2h19v-2h15v-2h14v-2h13v-3h8v-2h6v-3h5v-3h4v-3h5v-2h8v2h4v3h4v2h4v3h4v2h6v2h5v3h9v3h23v15H0z"/>
+  <path fill="#d4e4c7" d="M147 27h6v-3h5v-3h4v-3h5v-2h8v2h4v3h4v2h4v3h-6v-2h-5v-2h-4v2h-3v-3h-4v2h-4v2h-5v2z"/>
+  <path fill="#609d8c" d="M0 24h13v3h9v2h5v3h10v3h11v2h4v2h9v2h11v2h50v-2h11v-2h9v-2h16v-3h18v2h9v2h14v-4h19v-3h13v3h26v-2h12v-2h8v-3h11v-4h17v-5h15v42H0z"/>
+  <path fill="#b1d9c3" d="M0 45h210v18H0z"/>
+  <path fill="#fff6d3" d="M46 46h45v1H46zM69 49h39v1H69zM50 51h32v1H50zM122 48h23v1h-23zM81 53h15v1H81z"/>
+  <g fill="#408876">
+    <use xlink:href="#pines" transform="translate(2 23)"/><use xlink:href="#pines" transform="translate(30 33) scale(.65)"/>
+    <use xlink:href="#pines" transform="translate(135 37) scale(.48)"/><use xlink:href="#pines" transform="translate(150 31) scale(.68)"/>
+    <use xlink:href="#pines" transform="translate(172 30) scale(.7)"/><use xlink:href="#pines" transform="translate(200 23)"/>
+    <use xlink:href="#pines" transform="translate(277 25)"/>
+    <path d="M0 44h45v2h6v2h7v1h5v1H0zM113 49h12v-2h25v-2h13v-2h157v10H113z"/>
+  </g>
+  <g fill="#206557">
+    <use xlink:href="#pines" transform="translate(-7 9) scale(1.9)"/><use xlink:href="#fir" x="28" y="31"/>
+    <use xlink:href="#pines" transform="translate(162 35) scale(.85)"/><use xlink:href="#fir" x="208" y="27"/>
+    <use xlink:href="#pines" transform="translate(280 21) scale(1.23)"/><use xlink:href="#fir" transform="translate(308 4) scale(2.2)"/>
+    <path d="M0 46h21v3h12v2h11v2h10v2h18v2h39v-3h26v-2h23v-3h160v18H0z"/>
+  </g>
+  <path fill="#77b76d" d="M0 51h25v2h20v3h23v2h49v-2h24v-2h28v-2h18v-2h23v-2h21v2h54v-2h35v24H0z"/>
+  <path fill="#b4d878" d="M0 55h21v2h8v2h16v2h24v1h42v-2h19v-2h26v-2h28v-2h17v-2h14v-1h32v2h24v-1h27v2h22v18H0z"/>
+  <path fill="#94c362" d="M0 63h36v2h17v2h31v2h46v-3h22v-2h27v-3h34v-3h62v-2h45v16H0z"/>
+  <path fill="#6da858" d="M0 59h13v3h12v2h9v3h12v2h14v3H0zM163 72v-3h25v-2h28v-2h22v2h28v-3h23v-3h19v-2h12v13z"/>
+  <path fill="#77a456" d="M209 58h12v-2h45v1h9v2h-6v2h-55v-1h-5z"/>
+  <!-- Lil Code cat and terminal -->
+  <path fill="#192222" d="M223 57v-3h-6v-2h-4v-3h-3v-5h-2v-5h-2v-2h-3v-4h2v-1h5v2h3v3h2v6h2v3h3v2h4v-6h2v-4h-2V25h2V14h4v2h3v2h3v2h11v-2h3v-2h3v-2h3v11h2v12h-2v3h-4v17z"/>
+  <path fill="#364343" d="M228 18h2v2h2v2h-4zm26 0v4h-4v-2h2v-2zM226 44h2v-2h3v2h-2v6h-2v4h-2z"/>
+  <path fill="#fffbe6" d="M233 28h3v5h-3zm15 0h3v5h-3z"/>
+  <path fill="#2c4745" d="M230 55h9V38h2v-2h32v2h1v4h-1v6h-1v6h-1v4h-41z"/>
+  <path fill="#edf1db" d="M241 38h31v4h-1v6h-1v6h-29z"/>
+  <path fill="#b9d0c3" d="M241 38h2v16h-2zM231 55h38v1h-38z"/>
+  <path fill="#354b48" d="M251 42h2v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-2v-2h1v-1h1v-2h-1v-1h-1zm6 6h6v2h-6z"/>
+  <g fill="#407d4e">
+    <use xlink:href="#grass" x="6" y="57"/><use xlink:href="#grass" x="23" y="62"/>
+    <use xlink:href="#grass" x="42" y="64"/><use xlink:href="#grass" x="93" y="66"/>
+    <use xlink:href="#grass" x="128" y="61"/><use xlink:href="#grass" x="172" y="63"/>
+    <use xlink:href="#grass" x="193" y="53"/><use xlink:href="#grass" x="277" y="60"/>
+    <use xlink:href="#grass" x="290" y="55"/><use xlink:href="#grass" x="309" y="60"/>
+    <path d="M3 72v-4h5v-3h6v2h4v3h6v2zM287 72v-3h7v-2h9v-3h8v-2h9v10z"/>
+  </g>
+  <g fill="#fdf183">
+    <path d="M18 56h2v2h-2zM35 61h2v2h-2zM49 64h2v2h-2zM62 63h2v1h-2zM85 67h2v1h-2zM117 63h2v2h-2zM155 61h2v2h-2zM163 65h2v2h-2zM187 58h2v2h-2zM193 60h2v1h-2zM227 64h2v2h-2zM266 66h2v2h-2zM290 61h2v2h-2zM313 53h2v2h-2z"/>
+  </g>
+  <use xlink:href="#flower" x="11" y="61"/><use xlink:href="#flower" x="31" y="60"/>
+  <use xlink:href="#flower" x="53" y="66"/><use xlink:href="#flower" x="109" y="64"/>
+  <use xlink:href="#flower" x="146" y="61"/><use xlink:href="#flower" x="182" y="64"/>
+  <use xlink:href="#flower" x="203" y="56"/><use xlink:href="#flower" x="282" y="57"/>
+  <use xlink:href="#flower" x="299" y="53"/><use xlink:href="#flower" x="305" y="62"/>
+</svg>

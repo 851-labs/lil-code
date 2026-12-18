@@ -1,0 +1,163 @@
+// One typed source for the guides and downloads. Replace draft requests with
+// generated method examples here as the public contract stabilizes.
+export type Example = {
+  language: 'Shell' | 'HTTP' | 'SSE' | 'Python'
+  code: string
+  testAgent?: boolean
+}
+
+const readClient = `from getpass import getpass
+from http.client import HTTPConnection
+import json
+import sys
+
+port = int(input("Local server port: "))
+token = getpass("Read token: ")
+headers = {
+    "Authorization": "Bearer " + token,
+    "Content-Type": "application/json",
+}
+
+def call(method, params):
+    conn = HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request(
+            "POST", "/v1/" + method,
+            json.dumps(params), headers
+        )
+        with conn.getresponse() as reply:
+            if reply.status != 200:
+                raise SystemExit(
+                    f"{method}: HTTP {reply.status}"
+                )
+            return json.load(reply)
+    finally:
+        conn.close()
+
+catalog = call("api.list", {})
+methods = {entry["name"] for entry in catalog["methods"]}
+if "project.list" not in methods:
+    raise SystemExit("Project listing unavailable")
+
+def refresh():
+    projects = call("project.list", {})["projects"]
+    print([project["name"] for project in projects])
+    if len(sys.argv) > 1 and "thread.read" in methods:
+        params = {"threadId": sys.argv[1]}
+        thread = call("thread.read", params)
+        print(json.dumps(thread, indent=2))`
+
+const watchClient = `stream = HTTPConnection("127.0.0.1", port, timeout=60)
+stream.request("GET", "/v1/events", headers=headers)
+with stream.getresponse() as events:
+    if events.status != 200:
+        raise SystemExit(f"Events: HTTP {events.status}")
+    event = b""
+    for line in events:
+        if line.startswith(b"event:"):
+            event = line[6:].strip()
+        elif not line.strip():
+            if event in (b"ready", b"changed"):
+                refresh()
+            event = b""
+print("Disconnected. Run again to refresh.")`
+
+export const clientSource = readClient + '\n\n' + watchClient + '\n'
+
+// Keep the command and JSON together. Long arguments use shell-safe multiline
+// quoting so copying a wrapped example preserves the exact request.
+function call(method: string, params: Record<string, unknown> = {}) {
+  const command = 'lil-code api call ' + method
+  const compact = JSON.stringify(params)
+  const json = command.length + compact.length <= 36 ? compact : JSON.stringify(params, null, 2)
+  return command + " '" + json.replaceAll("'", "'\\''") + "'"
+}
+
+export const examples = {
+  serve: {
+    language: 'Shell',
+    code: 'lil-code serve --profile "$(mktemp -d)"',
+  },
+  inspect: {
+    language: 'Shell',
+    code: `{
+  printf 'Local URL: '
+  read -r LIL_CODE_URL
+  printf 'Session token: '
+  read -rs LIL_CODE_TOKEN
+  printf '\\n'
+  export LIL_CODE_URL LIL_CODE_TOKEN
+  lil-code api call server.hello '{}'
+  lil-code api describe project.list
+}`,
+  },
+  discover: { language: 'Shell', code: 'lil-code api list' },
+  describeTurn: { language: 'Shell', code: 'lil-code api describe turn.start' },
+  register: {
+    language: 'Shell',
+    code: [
+      call('project.register', { requestId: 'new-project', path: '/tmp/demo', trusted: true }),
+      call('project.list'),
+    ].join('\n'),
+  },
+  start: {
+    language: 'Shell',
+    testAgent: true,
+    code: call('thread.start', {
+      requestId: 'start-1',
+      projectId: 'p1',
+      location: { kind: 'local' },
+      agent: 'fake',
+      access: 'edit',
+      prompt: 'ask',
+    }),
+  },
+  read: {
+    language: 'Shell',
+    testAgent: true,
+    code: call('thread.read', { threadId: 't1' }),
+  },
+  approve: {
+    language: 'Shell',
+    testAgent: true,
+    code: call('approval.respond', {
+      requestId: 'answer-1',
+      threadId: 't1',
+      turnId: 'u1',
+      approvalId: 'a1',
+      decision: 'allowOnce',
+    }),
+  },
+  followUp: {
+    language: 'Shell',
+    testAgent: true,
+    code: [
+      call('changes.diff', { threadId: 't1' }),
+      call('turn.start', { threadId: 't1', requestId: 'follow-1', prompt: 'hello' }),
+    ].join('\n'),
+  },
+  describe: {
+    language: 'HTTP',
+    code: `POST /v1/api.describe HTTP/1.1
+Host: 127.0.0.1:<port>
+Authorization: Bearer <token>
+Content-Type: application/json
+Content-Length: 25
+
+{"method":"project.list"}`,
+  },
+  events: {
+    language: 'SSE',
+    code: 'event: ready\ndata: {}\n\nevent: changed\ndata: {"projectId":"p1"}\n\n',
+  },
+  issue: {
+    language: 'Shell',
+    code: call('client.issue', { requestId: 'reader-1', scopes: ['read'] }),
+  },
+  revoke: {
+    language: 'Shell',
+    code: call('client.revoke', { requestId: 'revoke-1', clientId: 'c1' }),
+  },
+  readClient: { language: 'Python', code: readClient + '\n\nrefresh()' },
+  watchClient: { language: 'Python', code: watchClient },
+} satisfies Record<string, Example>
