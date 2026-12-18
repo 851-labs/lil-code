@@ -160,6 +160,17 @@ Use the returned IDs for each command and wait for completion before the follow-
 
 A full member can start work and spend a shared account's budget on a trusted peer. Each side checks the signed roster and the caller's device identity. The sender reserves the request ID and the owner commits a receipt per sending device. If the owner is unreachable, the command is never queued for later delivery. A lost reply can still mean the owner ran it. Retry on the same controller with identical parameters and ID. Wait for the roster to converge after `stale_group`.
 
+### Respond on another device
+
+When a replicated thread is waiting, its local snapshot still has no pending decision. Ask the live owner. This request discloses the working directory and exact action to the controlling full member. Do not cache an action as permission.
+
+```sh
+lil-code api call remote.approval.list '{"ownerId":"device-b","threadId":"t1"}'
+lil-code api call remote.approval.respond '{"ownerId":"device-b","requestId":"r-answer","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"deny"}'
+```
+
+The list returns `ownerId` and `pending`. Display the full action, target device and expiry before offering `allowOnce`. On cancellation, expiry, a changed roster, or a stale decision, obtain a new list. A disconnect leaves the decision with the owner. The owner checks the IDs in the same transaction that consumes a one-time decision.
+
 ## Errors and limits
 
 Application failures use `{"error":{"code":"forbidden","message":"This client cannot perform that operation"}}`. Branch on `code`. Keep transport failures distinct from rejected commands.

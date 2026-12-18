@@ -107,6 +107,8 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("remote.thread.start","admin",true,"Start on a paired device using its local project binding",[Thread],Remote<StartThread> =>Receipt,{"ownerId":"device-b","requestId":"r-start","projectId":"p1","agent":"fake","prompt":"ask"}),
         method!("remote.turn.start","admin",true,"Send a follow-up to the live thread owner",[Turn],Remote<StartTurn> =>Receipt,{"ownerId":"device-b","requestId":"r-follow","threadId":"t1","prompt":"hello"}),
         method!("remote.turn.cancel","admin",true,"Stop the named turn on its owner",[Cancel],Remote<Cancel> =>Ack,{"ownerId":"device-b","requestId":"r-stop","threadId":"t1","turnId":"u1"}),
+        method!("remote.approval.list","admin",false,"Read pending actions directly from the live thread owner",[List],Remote<ListApprovals> =>LiveApprovals,{"ownerId":"device-b","threadId":"t1"}),
+        method!("remote.approval.respond","admin",true,"Answer one live approval on its owner",[Respond],Remote<Respond> =>Ack,{"ownerId":"device-b","requestId":"r-answer","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"deny"}),
         method!("changes.diff","read",false,"Read a saved patch after a turn",review,Review=>Patch,{"threadId":"t1"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]

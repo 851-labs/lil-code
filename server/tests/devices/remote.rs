@@ -1,6 +1,12 @@
 //! Exercise owner routing over two real HTTP processes and the paired QUIC link.
 use super::*;
 
+const START: &str = "remote.thread.start";
+const FOLLOW: &str = "remote.turn.start";
+const STOP: &str = "remote.turn.cancel";
+const LIST: &str = "remote.approval.list";
+const ANSWER: &str = "remote.approval.respond";
+
 async fn rejected(client: &Device, method: &str, input: &Value, status: StatusCode, code: &str) {
     let (actual, body) = client.request(&client.token, method, input).await;
     assert_eq!(actual, status, "{method}: {body}");
@@ -29,21 +35,17 @@ async fn pair(root: &Path) -> (Device, Device, Value) {
 async fn live_commands_deduplicate_under_device_identity_and_expire_on_cancel() {
     let temp = tempdir().unwrap();
     let (a, b, project) = pair(temp.path()).await;
-    let methods = [
-        "remote.thread.start",
-        "remote.turn.start",
-        "remote.turn.cancel",
-    ];
     let token = b
         .ok(
             "client.issue",
             json!({"requestId":"issue","scopes":["approve","run","read"]}),
         )
         .await;
-    for method in methods {
+    for method in [START, FOLLOW, STOP, LIST, ANSWER] {
         let description = b.ok("api.describe", json!({"method":method})).await;
         assert_eq!(description["method"]["grant"], "admin");
         assert!(description["inputSchema"]["properties"]["ownerId"].is_object());
+        assert_eq!(description["inputSchema"]["additionalProperties"], false);
         let (status, _) = b
             .request(
                 token["token"].as_str().unwrap(),
@@ -55,21 +57,18 @@ async fn live_commands_deduplicate_under_device_identity_and_expire_on_cancel() 
     }
     // "register" is already used by the local owner on A. It is a distinct
     // idempotency key for B. The controller needs no local project binding.
-    let start = json!({"ownerId":a.id,"requestId":"register","projectId":project,"agent":"fake","prompt":"hello"});
+    let start = json!({"ownerId":a.id,"requestId":"register","projectId":project,"agent":"fake","prompt":"ask"});
     let mut forged = start.clone();
     forged["grant"] = json!("admin");
     rejected(
         &b,
-        methods[0],
+        START,
         &forged,
         StatusCode::BAD_REQUEST,
         "invalid_params",
     )
     .await;
-    let (first, retry) = tokio::join!(
-        b.ok(methods[0], start.clone()),
-        b.ok(methods[0], start.clone())
-    );
+    let (first, retry) = tokio::join!(b.ok(START, start.clone()), b.ok(START, start.clone()));
     assert_eq!(first, retry);
     assert_eq!(
         a.ok("thread.list", json!({})).await["threads"]
@@ -82,7 +81,7 @@ async fn live_commands_deduplicate_under_device_identity_and_expire_on_cancel() 
     changed["prompt"] = json!("changed");
     rejected(
         &b,
-        methods[0],
+        START,
         &changed,
         StatusCode::CONFLICT,
         "request_conflict",
@@ -98,35 +97,91 @@ async fn live_commands_deduplicate_under_device_identity_and_expire_on_cancel() 
     .await;
     let id = &first["threadId"];
     let read = json!({"threadId":id});
-    let completed = a
+    let list = json!({"ownerId":a.id,"threadId":id});
+    let live = b
+        .until(LIST, list.clone(), |v| v["pending"][0].is_object())
+        .await;
+    let host = a.ok("thread.read", read.clone()).await;
+    assert_eq!(host["thread"]["ownerId"], a.id);
+    assert_eq!(live["ownerId"], a.id);
+    assert_eq!(live["pending"], host["pending"]);
+    assert_eq!(live["pending"][0]["scope"], "once");
+    assert_eq!(live["pending"][0]["action"]["kind"], "demo");
+    let replica = b
+        .until("thread.read", read.clone(), |v| {
+            v["thread"]["status"] == "waiting"
+        })
+        .await;
+    assert_eq!(replica["pending"], json!([]));
+    assert!(replica["thread"]["path"].is_null());
+    // Even a paired device cannot route through a replica or back to itself.
+    rejected(
+        &a,
+        LIST,
+        &json!({"ownerId":b.id,"threadId":id}),
+        StatusCode::CONFLICT,
+        "wrong_owner",
+    )
+    .await;
+    rejected(&a, LIST, &list, StatusCode::BAD_REQUEST, "invalid_params").await;
+    let answer = json!({"ownerId":a.id,"threadId":id,"turnId":first["turnId"],"requestId":"approve",
+                        "approvalId":live["pending"][0]["approvalId"],"decision":"allowOnce"});
+    let mut wrong = answer.clone();
+    wrong["approvalId"] = json!("another-action");
+    wrong["requestId"] = json!("wrong");
+    rejected(&b, ANSWER, &wrong, StatusCode::CONFLICT, "stale_approval").await;
+    assert_eq!(b.ok(ANSWER, answer.clone()).await["ok"], true);
+    let done = a
         .until("thread.read", read.clone(), |v| {
             v["thread"]["status"] == "completed"
         })
         .await;
-    assert_eq!(completed["thread"]["ownerId"], a.id);
-    let next = json!({"ownerId":a.id,"requestId":"follow","threadId":id,"prompt":"wait"});
-    let second = b.ok(methods[1], next.clone()).await;
-    assert_eq!(second, b.ok(methods[1], next.clone()).await);
+    assert!(
+        done["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["role"] == "tool" && i["text"] == "approved")
+    );
+    assert_eq!(b.ok(ANSWER, answer.clone()).await["ok"], true);
+    assert_eq!(b.ok(LIST, list.clone()).await["pending"], json!([]));
+    let mut stale = answer.clone();
+    stale["requestId"] = json!("stale");
+    rejected(&b, ANSWER, &stale, StatusCode::CONFLICT, "stale_approval").await;
+    let next = json!({"ownerId":a.id,"requestId":"follow","threadId":id,"prompt":"ask"});
+    let second = b.ok(FOLLOW, next.clone()).await;
+    assert_eq!(second, b.ok(FOLLOW, next.clone()).await);
+    let live = b
+        .until(LIST, list.clone(), |v| {
+            v["pending"][0]["turnId"] == second["turnId"]
+        })
+        .await;
     let mut stop =
         json!({"ownerId":a.id,"requestId":"stop-old","threadId":id,"turnId":first["turnId"]});
-    rejected(&b, methods[2], &stop, StatusCode::CONFLICT, "stale_turn").await;
+    rejected(&b, STOP, &stop, StatusCode::CONFLICT, "stale_turn").await;
     stop["turnId"] = second["turnId"].clone();
     stop["requestId"] = json!("stop");
-    assert_eq!(b.ok(methods[2], stop.clone()).await["ok"], true);
-    assert_eq!(b.ok(methods[2], stop).await["ok"], true);
+    assert_eq!(b.ok(STOP, stop.clone()).await["ok"], true);
+    assert_eq!(b.ok(STOP, stop).await["ok"], true);
+    stale["requestId"] = json!("late");
+    stale["turnId"] = second["turnId"].clone();
+    stale["approvalId"] = live["pending"][0]["approvalId"].clone();
+    rejected(&b, ANSWER, &stale, StatusCode::CONFLICT, "stale_approval").await;
     let cancelled = a
         .until("thread.read", read.clone(), |v| {
             v["thread"]["status"] == "cancelled"
         })
         .await;
     assert_eq!(cancelled["turns"].as_array().unwrap().len(), 2);
+    assert_eq!(b.ok(LIST, list).await["pending"], json!([]));
     // Both processes lose their in-memory state and owner bearer tokens.
     b.stop().await;
     a.stop().await;
     let a = Device::start(temp.path(), "host").await;
     let b = Device::start(temp.path(), "controller").await;
-    assert_eq!(b.ok(methods[0], start.clone()).await, first);
-    assert_eq!(b.ok(methods[1], next).await, second);
+    assert_eq!(b.ok(START, start.clone()).await, first);
+    assert_eq!(b.ok(FOLLOW, next).await, second);
+    assert_eq!(b.ok(ANSWER, answer).await["ok"], true);
     assert_eq!(
         a.ok("thread.read", read).await["turns"]
             .as_array()
@@ -141,7 +196,86 @@ async fn live_commands_deduplicate_under_device_identity_and_expire_on_cancel() 
     .await;
     // A removed device still has its old local roster and retry fingerprints.
     // The active execution owner must reject even an identical known command.
-    rejected(&b, methods[0], &start, StatusCode::FORBIDDEN, "forbidden").await;
+    rejected(&b, START, &start, StatusCode::FORBIDDEN, "forbidden").await;
+    rejected(
+        &a,
+        LIST,
+        &json!({"ownerId":b.id,"threadId":id}),
+        StatusCode::FORBIDDEN,
+        "forbidden",
+    )
+    .await;
+    b.stop().await;
+    a.stop().await;
+}
+
+#[tokio::test]
+async fn unavailable_owner_never_returns_cached_actions_or_queues_work() {
+    let temp = tempdir().unwrap();
+    let (a, b, project) = pair(temp.path()).await;
+    let start = json!({"ownerId":a.id,"requestId":"approve-me","projectId":project,"agent":"fake","prompt":"ask"});
+    let first = b.ok(START, start.clone()).await;
+    let list = json!({"ownerId":a.id,"threadId":first["threadId"]});
+    let pending = b
+        .until(LIST, list.clone(), |v| v["pending"][0].is_object())
+        .await;
+    let answer = json!({"ownerId":a.id,"threadId":first["threadId"],"turnId":first["turnId"],
+        "requestId":"late","approvalId":pending["pending"][0]["approvalId"],"decision":"allowOnce"});
+    let mut new_thread = start.clone();
+    new_thread["requestId"] = json!("offline");
+    a.stop().await;
+    let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+    let local = async {
+        sleep(Duration::from_millis(150)).await;
+        timeout(Duration::from_secs(2), b.ok("server.hello", json!({})))
+            .await
+            .expect("an outbound dial blocked local database access");
+    };
+    tokio::join!(
+        rejected(&b, LIST, &list, unavailable, "owner_unavailable"),
+        rejected(&b, ANSWER, &answer, unavailable, "owner_unavailable"),
+        rejected(&b, START, &new_thread, unavailable, "owner_unavailable"),
+        rejected(&b, START, &start, unavailable, "owner_unavailable"),
+        local
+    );
+    let a = Device::start(temp.path(), "host").await;
+    let state = a
+        .ok("thread.read", json!({"threadId":first["threadId"]}))
+        .await;
+    assert_eq!(state["thread"]["status"], "interrupted");
+    assert_eq!(b.ok(LIST, list.clone()).await["pending"], json!([]));
+    rejected(&b, ANSWER, &answer, StatusCode::CONFLICT, "stale_approval").await;
+    // Let a regular replication cycle complete. Previously unavailable starts
+    // must never be applied as a side effect of reconnecting.
+    b.until("thread.read", json!({"threadId":first["threadId"]}), |v| {
+        v["thread"]["status"] == "interrupted"
+    })
+    .await;
+    assert_eq!(
+        a.ok("thread.list", json!({})).await["threads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let next = b.ok(START, new_thread).await;
+    let list = json!({"ownerId":a.id,"threadId":next["threadId"]});
+    let pending = b
+        .until(LIST, list.clone(), |v| v["pending"][0].is_object())
+        .await;
+    a.ok(
+        "device.revoke",
+        json!({"requestId":"remove","deviceId":b.id}),
+    )
+    .await;
+    let answer = json!({"ownerId":a.id,"threadId":next["threadId"],"turnId":next["turnId"],
+        "requestId":"revoked","approvalId":pending["pending"][0]["approvalId"],"decision":"allowOnce"});
+    rejected(&b, LIST, &list, StatusCode::FORBIDDEN, "forbidden").await;
+    rejected(&b, ANSWER, &answer, StatusCode::FORBIDDEN, "forbidden").await;
+    let unchanged = a
+        .ok("thread.read", json!({"threadId":next["threadId"]}))
+        .await;
+    assert_eq!(unchanged["pending"], pending["pending"]);
     b.stop().await;
     a.stop().await;
 }
@@ -157,7 +291,7 @@ async fn only_the_execution_owner_can_grant_checkout_trust() {
     let mut start = json!({"ownerId":b.id,"requestId":"unbound","projectId":project,"agent":"fake","prompt":"hello"});
     rejected(
         &a,
-        "remote.thread.start",
+        START,
         &start,
         StatusCode::CONFLICT,
         "checkout_unavailable",
@@ -168,14 +302,7 @@ async fn only_the_execution_owner_can_grant_checkout_trust() {
     let mut bind = json!({"requestId":"bind","projectId":project,"path":path,"trusted":false});
     b.ok("project.bind", bind.clone()).await;
     start["requestId"] = json!("untrusted");
-    rejected(
-        &a,
-        "remote.thread.start",
-        &start,
-        StatusCode::CONFLICT,
-        "untrusted",
-    )
-    .await;
+    rejected(&a, START, &start, StatusCode::CONFLICT, "untrusted").await;
     // No project binding, privilege flag or arbitrary method can be smuggled.
     for field in [
         "path", "trusted", "method", "sender", "address", "grant", "clientId",
@@ -185,7 +312,7 @@ async fn only_the_execution_owner_can_grant_checkout_trust() {
         malicious[field] = json!("project.bind");
         rejected(
             &a,
-            "remote.thread.start",
+            START,
             &malicious,
             StatusCode::BAD_REQUEST,
             "invalid_params",
@@ -204,7 +331,7 @@ async fn only_the_execution_owner_can_grant_checkout_trust() {
     bind["requestId"] = json!("trust");
     b.ok("project.bind", bind).await;
     start["requestId"] = json!("now-trusted");
-    let receipt = a.ok("remote.thread.start", start).await;
+    let receipt = a.ok(START, start).await;
     let done = b
         .until(
             "thread.read",
@@ -219,4 +346,44 @@ async fn only_the_execution_owner_can_grant_checkout_trust() {
     );
     a.stop().await;
     b.stop().await;
+}
+
+#[tokio::test]
+async fn remote_denial_does_not_grant_other_operations() {
+    let temp = tempdir().unwrap();
+    let (a, b, project) = pair(temp.path()).await;
+    let start = json!({"ownerId":a.id,"requestId":"question","projectId":project,"agent":"fake","prompt":"ask"});
+    let ids = b.ok(START, start).await;
+    let thread = &ids["threadId"];
+    let live = b
+        .until(LIST, json!({"ownerId":a.id,"threadId":thread}), |v| {
+            v["pending"][0].is_object()
+        })
+        .await;
+    let mut decision = json!({"ownerId":a.id,"requestId":"deny","threadId":thread,"turnId":ids["turnId"],"approvalId":live["pending"][0]["approvalId"],"decision":"deny"});
+    assert_eq!(b.ok(ANSWER, decision.clone()).await["ok"], true);
+    decision["decision"] = json!("allowOnce");
+    rejected(
+        &b,
+        ANSWER,
+        &decision,
+        StatusCode::CONFLICT,
+        "request_conflict",
+    )
+    .await;
+    let done = a
+        .until("thread.read", json!({"threadId":thread}), |v| {
+            v["thread"]["status"] == "completed"
+        })
+        .await;
+    let tools: Vec<_> = done["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["role"] == "tool")
+        .map(|i| i["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(tools, ["denied"]);
+    b.stop().await;
+    a.stop().await;
 }
