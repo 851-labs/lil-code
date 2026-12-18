@@ -7,8 +7,10 @@ public enum MarkdownParser {
     let size = source.utf8.count
     if size > 0 && size <= 16 * 1024 * 1024 {
       var parser = Blocks()
-      var lines: [Line] = []
       let bytes = Array(source.utf8)
+      if size >= 64, let prose = simpleParagraphs(bytes) { return prose }
+      var lines: [Line] = []
+      lines.reserveCapacity(min(8192, size / 36))
       var canonical = true
       var start = 0
       while start < size {
@@ -20,10 +22,82 @@ public enum MarkdownParser {
         if start < size && bytes[end] == 13 && bytes[start] == 10 { start += 1 }
         if lines.count > 1_048_576 { return plain(source) }
       }
+      parser.pending.reserveCapacity(min(8192, lines.count / 2))
       parser.read(lines, at: Context(), original: canonical ? bytes[...] : nil)
       if let document = parser.render(size) { return document }
     }
     return plain(source)
+  }
+
+  // Fast path for ordinary ASCII prose. Any potential Markdown syntax or
+  // indentation sends the entire input through normal block processing.
+  private static let special: [Bool] = {
+    var table = Array(repeating: false, count: 256)
+    for i in 0..<32 where i != 10 { table[i] = true }
+    for i in 127..<256 { table[i] = true }
+    for c in "*_~`[<\\@&".utf8 { table[Int(c)] = true }
+    return table
+  }()
+
+  private static func simpleParagraphs(_ bytes: [UInt8]) -> MarkdownDocument? {
+    guard let first = bytes.first, (65...90).contains(first) || (97...122).contains(first) else {
+      return nil
+    }
+    let flags = special
+    var blocks: [MarkdownBlock] = []
+    var text = bytes
+    var start = 0
+    var end = 0
+    var i = 0
+    var lines = 0
+    while i < bytes.count {
+      let c = bytes[i]
+      if flags[Int(c)] { return nil }
+      if c == 10 {
+        if bytes[i - 1] == 32 { return nil }
+        lines += 1
+        if lines >= 524_288 { return nil }
+        if i + 1 < bytes.count && bytes[i + 1] != 10 {
+          let next = bytes[i + 1]
+          guard (65...90).contains(next) || (97...122).contains(next) else { return nil }
+          if end > start {
+            text[end] = 32
+            end += 1
+          }
+        } else if end > start {
+          blocks.append(
+            MarkdownBlock(
+              kind: .paragraph, range: NSRange(location: start, length: end - start),
+              quoteDepth: 0, listDepth: 0, listMarker: nil, taskChecked: nil))
+          if blocks.count >= 262_144 { return nil }
+          text[end] = 10
+          end += 1
+          start = end
+        }
+      } else {
+        if i + 2 < bytes.count
+          && ((c == 104 && bytes[i + 1] == 116 && bytes[i + 2] == 116)
+            || (c == 102 && bytes[i + 1] == 116 && bytes[i + 2] == 112)
+            || (c == 119 && bytes[i + 1] == 119 && bytes[i + 2] == 119))
+        {
+          return nil
+        }
+        text[end] = c
+        end += 1
+      }
+      i += 1
+    }
+    guard bytes.last != 32 else { return nil }
+    if end > start {
+      blocks.append(
+        MarkdownBlock(
+          kind: .paragraph, range: NSRange(location: start, length: end - start),
+          quoteDepth: 0, listDepth: 0, listMarker: nil, taskChecked: nil))
+    } else if end > 0 {
+      end -= 1
+    }
+    return MarkdownDocument(
+      text: String(decoding: text[..<end], as: UTF8.self), blocks: blocks, inlines: [])
   }
 
   private static func plain(_ source: String) -> MarkdownDocument {
@@ -35,23 +109,36 @@ public enum MarkdownParser {
 }
 
 struct Output {
-  var text = ""
+  var workspace = InlineWorkspace()
+  var text: [UInt8] = []
   var offset = 0
   var inlines: [MarkdownInline] = []
   var nodesRemaining = 262_144
   var linkBytesRemaining = 16 * 1024 * 1024
 
   mutating func append(_ bytes: ArraySlice<UInt8>) {
-    if !bytes.isEmpty { append(String(decoding: bytes, as: UTF8.self)) }
+    guard !bytes.isEmpty else { return }
+    text.append(contentsOf: bytes)
+    // Each scalar lead counts once, or twice for a four-byte UTF-8 sequence.
+    // All source slices begin and end at scalar boundaries.
+    var count = bytes.count
+    for byte in bytes where byte >= 128 {
+      if byte < 192 { count -= 1 } else if byte >= 240 { count += 1 }
+    }
+    offset += count
   }
   mutating func append(_ value: String) {
-    text.append(value)
+    text.append(contentsOf: value.utf8)
     offset += value.utf16.count
   }
 }
 
 private func blank(_ c: UInt8) -> Bool { c == 32 || c == 9 }
 extension ArraySlice where Element == UInt8 {
+  fileprivate var simple: Bool {
+    guard let c = first else { return false }
+    return (65...90).contains(c) || (97...122).contains(c)
+  }
   fileprivate var left: Self { drop(while: blank) }
   fileprivate var right: Self {
     var end = endIndex
@@ -183,10 +270,15 @@ private struct Blocks {
     guard budget >= 0 else { return nil }
     var output = Output(nodesRemaining: budget)
     output.text.reserveCapacity(size)
+    output.inlines.reserveCapacity(pending.count)
     var blocks: [MarkdownBlock] = []
+    var parts: [Line] = []
     blocks.reserveCapacity(pending.count)
     for leaf in pending {
-      if !blocks.isEmpty { output.append("\n") }
+      if !blocks.isEmpty {
+        output.text.append(10)
+        output.offset += 1
+      }
       let start = output.offset
       var kind = leaf.kind
       switch kind {
@@ -198,11 +290,14 @@ private struct Blocks {
           output.append(leaf.bytes)
         }
       case .tableRow(let header, _):
-        let parts = tableCells(leaf.bytes, columns: leaf.columns.count)
+        tableCells(leaf.bytes, columns: leaf.columns.count, into: &parts)
         var cells: [MarkdownCell] = []
         cells.reserveCapacity(parts.count)
         for (index, part) in parts.enumerated() {
-          if index > 0 { output.append("\t") }
+          if index > 0 {
+            output.text.append(9)
+            output.offset += 1
+          }
           let pos = output.offset
           output.inline(part, refs: refs)
           cells.append(
@@ -220,7 +315,8 @@ private struct Blocks {
           kind: kind, range: NSRange(location: start, length: output.offset - start),
           quoteDepth: c.quote, listDepth: c.list, listMarker: c.marker, taskChecked: c.checked))
     }
-    return MarkdownDocument(text: output.text, blocks: blocks, inlines: output.inlines)
+    return MarkdownDocument(
+      text: String(decoding: output.text, as: UTF8.self), blocks: blocks, inlines: output.inlines)
   }
 
   mutating func read(
@@ -234,6 +330,10 @@ private struct Blocks {
     var i = 0
     while i < lines.count && budget >= 0 {
       let line = lines[i]
+      if line.isEmpty {
+        i += 1
+        continue
+      }
       let value = line.left
       if value.isEmpty {
         i += 1
@@ -255,7 +355,7 @@ private struct Blocks {
         let start = i
         while i < lines.count {
           let part = lines[i]
-          if part.indent < 4, part.left.first == c {
+          if part.first == c || (part.first == 32 && part.indent < 4 && part.left.first == c) {
             let tail = part.left.drop(while: { $0 == c })
             if part.left.count - tail.count >= length && tail.left.isEmpty { break }
           }
@@ -277,6 +377,21 @@ private struct Blocks {
         emit(.thematicBreak, [], &context)
         i += 1
       } else if value.first == 62 {
+        if i + 1 == lines.count || lines[i + 1].isEmpty,
+          let quoted = line.quoted, quoted.simple
+        {
+          var inner = context
+          inner.quote += 1
+          if inner.quote + inner.list > 64 {
+            budget = -1
+            return
+          }
+          emit(.paragraph, quoted.right, &inner)
+          context.marker = nil
+          context.checked = nil
+          i += 1
+          continue
+        }
         var body: [Line] = []
         var lazyRows: Set<Int> = []
         while i < lines.count {
@@ -322,6 +437,21 @@ private struct Blocks {
               content = content.dropFirst(3).left
             }
           }
+          if content.simple,
+            i + 1 == lines.count || (lines[i + 1].indent < m.width && lines[i + 1].item != nil)
+              || (lines[i + 1].isEmpty
+                && (i + 2 == lines.count
+                  || lines[i + 2].indent < m.width && !lines[i + 2].left.isEmpty))
+          {
+            if inner.quote + inner.list > 64 {
+              budget = -1
+              return
+            }
+            emit(.paragraph, content.right, &inner)
+            i += 1
+            if i < lines.count && lines[i].isEmpty { i += 1 }
+            continue
+          }
           var body = [content]
           var lazyRows: Set<Int> = []
           i += 1
@@ -345,6 +475,14 @@ private struct Blocks {
           if before == pending.count { emit(.paragraph, [], &inner) }
         }
       } else {
+        if i + 1 == lines.count || lines[i + 1].isEmpty {
+          let single = value.right
+          if single.first != 91 {
+            emit(.paragraph, single, &context)
+            i += 1
+            continue
+          }
+        }
         var parts = [value]
         var level: Int?
         i += 1

@@ -64,6 +64,12 @@ private func afterTicks(_ row: ArraySlice<UInt8>, start: Int, failed: inout UInt
 
 func tableCells(_ row: ArraySlice<UInt8>, columns: Int) -> [ArraySlice<UInt8>] {
   var result = [ArraySlice<UInt8>]()
+  tableCells(row, columns: columns, into: &result)
+  return result
+}
+
+func tableCells(_ row: ArraySlice<UInt8>, columns: Int, into result: inout [ArraySlice<UInt8>]) {
+  result.removeAll(keepingCapacity: true)
   result.reserveCapacity(columns)
   var start = row.startIndex
   let end = row.endIndex
@@ -103,7 +109,6 @@ func tableCells(_ row: ArraySlice<UInt8>, columns: Int) -> [ArraySlice<UInt8>] {
     result.append(trimCell(row[start..<end]))
   }
   while result.count < columns { result.append(row[end...]) }
-  return result
 }
 
 private func trimCell(_ bytes: ArraySlice<UInt8>) -> ArraySlice<UInt8> {

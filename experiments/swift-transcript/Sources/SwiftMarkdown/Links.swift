@@ -137,7 +137,10 @@ private func titleEnd(_ b: Bytes, _ start: Int) -> Int? {
 }
 
 private func key(_ b: Bytes) -> String {
-  String(decoding: b, as: UTF8.self).split(whereSeparator: \.isWhitespace)
+  if b.allSatisfy({ $0 >= 97 && $0 <= 122 || $0 >= 48 && $0 <= 57 || $0 == 45 || $0 == 95 }) {
+    return String(decoding: b, as: UTF8.self)
+  }
+  return String(decoding: b, as: UTF8.self).split(whereSeparator: \.isWhitespace)
     .joined(separator: " ").folding(options: .caseInsensitive, locale: nil)
 }
 

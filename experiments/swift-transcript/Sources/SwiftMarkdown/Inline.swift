@@ -55,10 +55,19 @@ private func level(_ bytes: Bytes, _ i: Int) -> Int {
     }
 }
 
+struct InlineWorkspace {
+    fileprivate var marks: [Mark] = []
+    fileprivate var pairs: [Pair] = []
+    fileprivate var stack: [Int] = []
+    fileprivate var links: [Bool] = []
+    fileprivate var brackets: [(mark: Int, image: Bool)] = []
+}
+
 private struct InlineScanner {
     let bytes: Bytes
     var marks: [Mark] = []
     var pairs: [Pair] = []
+    var brackets: [(mark: Int, image: Bool)] = []
     private var ticks: [Int: Int] = [:]
     private var exhausted = false
     private var hasDelimiters = false
@@ -86,7 +95,7 @@ private struct InlineScanner {
 
     mutating func scan(_ refs: [String: String]) -> Bool {
         let email = bytes.contains(64)
-        var brackets: [(mark: Int, image: Bool)] = []
+
         var lastLink = -1
         var i = bytes.startIndex
         let end = bytes.endIndex
@@ -246,7 +255,14 @@ extension Output {
     }
 
     mutating func inline(_ input: ArraySlice<UInt8>, refs: [String: String]) {
+        if plain(input) {
+            append(input)
+            return
+        }
         var scanner = InlineScanner(input)
+        swap(&scanner.marks, &workspace.marks)
+        swap(&scanner.pairs, &workspace.pairs)
+        swap(&scanner.brackets, &workspace.brackets)
         guard scanner.scan(refs) else {
             nodesRemaining = -1
             return
@@ -259,6 +275,8 @@ extension Output {
         var cursor = input.startIndex
         var stack: [Int] = []
         var links: [Bool] = []
+        swap(&stack, &workspace.stack)
+        swap(&links, &workspace.links)
         for mark in scanner.marks {
             if nodesRemaining < 0 || linkBytesRemaining < 0 { return }
             if case .literal = mark.action { continue }
@@ -313,5 +331,28 @@ extension Output {
             }
         }
         append(input[cursor...])
+        scanner.marks.removeAll(keepingCapacity: true)
+        scanner.pairs.removeAll(keepingCapacity: true)
+        scanner.brackets.removeAll(keepingCapacity: true)
+        swap(&scanner.marks, &workspace.marks)
+        swap(&scanner.pairs, &workspace.pairs)
+        swap(&scanner.brackets, &workspace.brackets)
+        swap(&stack, &workspace.stack)
+        swap(&links, &workspace.links)
     }
+}
+
+private func plain(_ input: Bytes) -> Bool {
+    var i = input.startIndex
+    while i < input.endIndex {
+        let b = input[i]
+        i += 1
+        switch b {
+        case 0, 10, 38, 42, 60, 64, 91, 92, 95, 96, 126: return false
+        case 104, 102: if i < input.endIndex && input[i] == 116 { return false }
+        case 119: if i < input.endIndex && input[i] == 119 { return false }
+        default: break
+        }
+    }
+    return true
 }
