@@ -223,6 +223,12 @@ pub struct Turn {
     pub turn_id: String,
     pub number: u64,
     pub status: Status,
+    /// Safe failure code. For reauth_required, reconnect the account. For
+    /// rate_limited, wait before retrying. For usage_limit, check the account
+    /// limit and reset time. For model_unavailable, choose a supported model
+    /// in a new thread. For timeout, resume_unavailable or an interrupted
+    /// turn, inspect the saved messages and changes before using turn.retry.
+    /// An interrupted turn can have a partial reply and no error code.
     pub error: Option<String>,
 }
 

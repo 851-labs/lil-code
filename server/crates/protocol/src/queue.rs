@@ -83,7 +83,9 @@ pub struct QueueRemove {
 pub struct QueueResume {
     pub request_id: String,
     pub thread_id: String,
-    /// Most recent terminal turn. Resume never replays this turn.
+    /// Most recent terminal turn. Resume starts the queued prompt only.
+    /// If the first sign-in failed before a session opened, reconnect the
+    /// account first. Resuming then opens a session for the queued prompt.
     pub turn_id: String,
     /// The currently displayed queue head.
     pub queue_id: String,

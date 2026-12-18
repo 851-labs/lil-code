@@ -12,8 +12,9 @@ pub struct RetryTurn {
     pub request_id: String,
     /// An idle thread on its execution owner.
     pub thread_id: String,
-    /// The selected turn must belong to that thread. Fork and rewind
-    /// include it. Retry instead submits its original user prompt.
+    /// Explicitly run this turn's original prompt in a new thread. Check
+    /// for existing file changes first. If a command reply was lost, repeat
+    /// that command with its original requestId to recover its receipt.
     pub turn_id: String,
     /// Reject a stale selection if the source has since advanced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
