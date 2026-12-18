@@ -1,0 +1,411 @@
+//! End-to-end scripted provider tests. The only executables passed to the
+//! server are the two checked-in protocol peers. No model traffic is enabled.
+use std::{fs, path::Path, process::Stdio, time::Duration};
+
+use futures_util::TryStreamExt;
+use reqwest::{Client, StatusCode, redirect::Policy};
+use serde_json::{Value, json};
+use tempfile::tempdir;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::{Child, Command},
+    time::timeout,
+};
+use tokio_util::io::StreamReader;
+
+const LIMIT: Duration = Duration::from_secs(15);
+const SAMPLE: &str = "local-synthetic-test-key";
+const INVALID: &str = "local-invalid-test-key";
+const BIN: &str = env!("CARGO_BIN_EXE_lil-code");
+
+fn prerequisites() -> bool {
+    let sandbox = if cfg!(target_os = "macos") {
+        Path::new("/usr/bin/sandbox-exec").is_file()
+    } else {
+        cfg!(target_os = "linux")
+            && ["/usr/bin/bwrap", "/bin/bwrap"]
+                .iter()
+                .any(|p| Path::new(p).is_file())
+    };
+    let node = ["/usr/bin/node", "/bin/node", "/opt/homebrew/bin/node"]
+        .iter()
+        .any(|p| Path::new(p).is_file());
+    if !(sandbox && node) {
+        eprintln!("Skipping scripted provider test. Requires Node and sandbox-exec or Bubblewrap.");
+    }
+    sandbox && node
+}
+
+struct Server {
+    child: Child,
+    client: Client,
+    base: String,
+    token: String,
+}
+
+impl Server {
+    async fn boot(profile: &Path) -> Self {
+        let scripted = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let mut child = Command::new(BIN)
+            .env_clear()
+            .args(["serve", "--profile"])
+            .arg(profile)
+            .args(["--port", "0", "--passphrase-stdin", "--print-token"])
+            .arg("--codex")
+            .arg(scripted.join("codex.mjs"))
+            .arg("--opencode")
+            .arg(scripted.join("opencode.mjs"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"synthetic private profile passphrase\n")
+            .await
+            .unwrap();
+        let mut line = String::new();
+        timeout(
+            LIMIT,
+            BufReader::new(child.stdout.take().unwrap()).read_line(&mut line),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let startup: Value = serde_json::from_str(&line).unwrap();
+        let base = startup["url"].as_str().unwrap().to_owned();
+        assert!(base.starts_with("http://127.0.0.1:"));
+        Self {
+            child,
+            base,
+            token: startup["token"].as_str().unwrap().into(),
+            client: Client::builder()
+                .no_proxy()
+                .redirect(Policy::none())
+                .timeout(LIMIT)
+                .build()
+                .unwrap(),
+        }
+    }
+
+    async fn request(&self, method: &str, mut body: Value, expected: StatusCode) -> Value {
+        if matches!(
+            method,
+            "thread.start"
+                | "turn.start"
+                | "turn.cancel"
+                | "approval.respond"
+                | "account.save"
+                | "account.remove"
+                | "project.register"
+        ) {
+            body["requestId"] = json!(uuid::Uuid::new_v4().to_string());
+        }
+        let res = self
+            .client
+            .post(format!("{}/v1/{method}", self.base))
+            .bearer_auth(&self.token)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        let status = res.status();
+        let raw = res.text().await.unwrap();
+        for forbidden in [
+            SAMPLE,
+            INVALID,
+            "private provider error",
+            "wrong session",
+            "old transcript",
+            "WRONG",
+            "sample-codex-thread",
+            "ses_fixture",
+        ] {
+            assert!(
+                !raw.contains(forbidden),
+                "{method} leaked private or unrelated provider data"
+            );
+        }
+        let out: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(status, expected, "{method} {:?}", out["error"]["code"]);
+        out
+    }
+    async fn ok(&self, method: &str, body: Value) -> Value {
+        self.request(method, body, StatusCode::OK).await
+    }
+    async fn next(&self, thread: &Value, prompt: &str) -> Value {
+        self.ok(
+            "turn.start",
+            json!({"threadId":thread["threadId"],"prompt":prompt}),
+        )
+        .await
+    }
+    async fn until(&self, receipt: &Value, target: &str) -> Value {
+        timeout(LIMIT, async {
+            // Reconnect like a real client. No polling or assumptions about
+            // how HTTP chunks divide the server's SSE frames.
+            let stream = self
+                .client
+                .get(format!("{}/v1/events", self.base))
+                .bearer_auth(&self.token)
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .bytes_stream()
+                .map_err(std::io::Error::other);
+            let mut lines = StreamReader::new(stream).lines();
+            let mut expected_event = "ready";
+            loop {
+                let line = lines.next_line().await.unwrap().expect("SSE ended");
+                let Some(event) = line.strip_prefix("event:") else {
+                    continue;
+                };
+                assert_eq!(event.trim(), expected_event);
+                let data = lines.next_line().await.unwrap().expect("missing SSE data");
+                let hint: Value =
+                    serde_json::from_str(data.strip_prefix("data:").unwrap()).unwrap();
+                let snapshot = self
+                    .ok(
+                        "thread.read",
+                        json!({"threadId":receipt["threadId"],"limit":1}),
+                    )
+                    .await;
+                assert_eq!(snapshot["thread"]["turnId"], receipt["turnId"]);
+                // Provider contents and native session IDs stay off the wire
+                // in SSE hints. Only the scoped read returns transcript data.
+                let project_hint = json!({"projectId": snapshot["thread"]["projectId"]});
+                assert!(hint == json!({}) || (expected_event == "changed" && hint == project_hint));
+                expected_event = "changed";
+                let status = snapshot["thread"]["status"].as_str().unwrap();
+                if status == target && (target != "running" || text(&snapshot) == "waiting") {
+                    return snapshot;
+                }
+                assert!(
+                    matches!(status, "running" | "waiting" | "stopping"),
+                    "expected {target}, got {status}, error {:?}",
+                    snapshot["turns"][0]["error"]
+                );
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {target}"))
+    }
+    async fn reply(&self, thread: &Value, prompt: &str, expected: &str) -> Value {
+        let receipt = self.next(thread, prompt).await;
+        let result = self.until(&receipt, "completed").await;
+        assert_eq!(text(&result), expected, "{prompt}");
+        assert_eq!(result["pending"], json!([]));
+        result
+    }
+}
+
+fn text(snapshot: &Value) -> String {
+    snapshot["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["role"] == "assistant")
+        .map(|item| item["text"].as_str().unwrap())
+        .collect()
+}
+
+async fn exercise(agent: &str) {
+    if !prerequisites() {
+        return;
+    }
+    let root = tempdir().unwrap();
+    let profile = root.path().join("state");
+    let cwd = root.path().join("demo");
+    fs::create_dir(&cwd).unwrap();
+    let cwd = cwd.canonicalize().unwrap();
+    let mut server = Server::boot(&profile).await;
+    let project = server
+        .ok("project.register", json!({"path":cwd,"trusted":true}))
+        .await;
+    let account = server
+        .ok("account.save", json!({"agent":agent,"name":"Scripted"}))
+        .await;
+    let id = &account["accountId"];
+    let codex = agent == "codex";
+    let mut start = json!({
+        "projectId": project["projectId"], "access": "edit",
+        "agent": agent, "accountId": id,
+        "prompt": if codex { "early" } else { "hello" }
+    });
+    if !codex {
+        start["model"] = json!("openai/test")
+    }
+    let error = server
+        .request("thread.start", start.clone(), StatusCode::CONFLICT)
+        .await;
+    assert_eq!(error["error"]["code"], "reauth_required");
+    let mut mismatched = start.clone();
+    mismatched["agent"] = json!(if codex { "opencode" } else { "codex" });
+    mismatched["model"] = json!("openai/test");
+    let error = server
+        .request("thread.start", mismatched, StatusCode::CONFLICT)
+        .await;
+    assert_eq!(error["error"]["code"], "account_mismatch");
+    let account_with =
+        |key: &str| json!({"agent": agent, "name": "Scripted", "accountId": id, "credential": key});
+    if codex {
+        server.ok("account.save", account_with(INVALID)).await;
+        let rejected = server.ok("thread.start", start.clone()).await;
+        let failure = server.until(&rejected, "failed").await;
+        assert_eq!(failure["turns"][0]["error"], "reauth_required");
+        assert!(text(&failure).is_empty());
+    }
+    server.ok("account.save", account_with(SAMPLE)).await;
+    let receipt = server.ok("thread.start", start.clone()).await;
+    let first = server.until(&receipt, "completed").await;
+    assert_eq!(text(&first), if codex { "🚀" } else { "echo: hello" });
+    assert_eq!(first["thread"]["accountId"], *id);
+
+    // A fresh server and a fresh provider process must recover the native
+    // session ID without re-submitting the original prompt.
+    server.child.kill().await.unwrap();
+    server = Server::boot(&profile).await;
+    server.reply(&receipt, "resume-check", "resumed").await;
+    server
+        .reply(&receipt, "split", "before [redacted] after")
+        .await;
+    let tools = server.reply(&receipt, "tools", "done").await;
+    let expected = if codex {
+        "sample tests passed"
+    } else {
+        "test output"
+    };
+    assert!(tools["items"].as_array().unwrap().iter().any(|item| {
+        item["role"] == "tool" && item["text"].as_str().unwrap().contains(expected)
+    }));
+
+    let ask = if codex { "ask" } else { "approve" };
+    let denied = if codex { "decline" } else { "denied" };
+    for (decision, expected) in [
+        ("allowOnce", if codex { "accept" } else { "approved" }),
+        ("deny", denied),
+        ("cancel", ""),
+    ] {
+        let turn = server.next(&receipt, ask).await;
+        let snapshot = server.until(&turn, "waiting").await;
+        let action = &snapshot["pending"][0];
+        assert_eq!(action["threadId"], receipt["threadId"]);
+        assert_eq!(action["turnId"], turn["turnId"]);
+        assert_eq!(action["agent"], agent);
+        assert_eq!(action["scope"], "once");
+        assert_eq!(action["choices"], json!(["allowOnce", "deny"]));
+        assert_eq!(action["action"]["command"], "make test");
+        assert_eq!(action["action"]["cwd"], json!(cwd));
+        let cancelling = decision == "cancel";
+        let answer = json!({
+            "threadId": turn["threadId"], "turnId": turn["turnId"],
+            "approvalId": action["approvalId"],
+            "decision": if cancelling { "allowOnce" } else { decision }
+        });
+        let done = if cancelling {
+            server.ok("turn.cancel", turn.clone()).await;
+            server.until(&turn, "cancelled").await
+        } else {
+            server.ok("approval.respond", answer.clone()).await;
+            server.until(&turn, "completed").await
+        };
+        assert_eq!(done["pending"], json!([]));
+        assert_eq!(text(&done), expected);
+        let stale = server
+            .request("approval.respond", answer, StatusCode::CONFLICT)
+            .await;
+        assert_eq!(stale["error"]["code"], "stale_approval");
+    }
+    if codex {
+        server.reply(&receipt, "suffix", "partial").await;
+        for name in [
+            "ask-session",
+            "ask-broad",
+            "ask-outside",
+            "ask-stale",
+            "ask-root",
+            "ask-network",
+            "ask-unknown",
+            "ask-missing-start",
+            "ask-mismatch",
+            "ask-stdin",
+            "ask-replaced",
+            "ask-file-replaced",
+            "ask-patch-updated",
+        ] {
+            server.reply(&receipt, name, denied).await;
+        }
+        server.reply(&receipt, "ask-resolved", "withdrawn").await;
+        let edit = server.next(&receipt, "ask-file").await;
+        let snapshot = server.until(&edit, "waiting").await;
+        let approval = &snapshot["pending"][0];
+        assert_eq!(approval["action"]["kind"], "fileChange");
+        assert_eq!(approval["action"]["changes"][0]["path"], "README.md");
+        assert_eq!(approval["action"]["changes"][0]["diff"], "+sample\n");
+        server
+            .ok(
+                "approval.respond",
+                json!({
+                    "threadId": edit["threadId"], "turnId": edit["turnId"],
+                    "approvalId": approval["approvalId"], "decision": "allowOnce"
+                }),
+            )
+            .await;
+        assert_eq!(text(&server.until(&edit, "completed").await), "accept");
+    } else {
+        for name in ["permanent", "stale", "withdrawn", "amended", "terminal"] {
+            server.reply(&receipt, name, denied).await;
+        }
+        server.reply(&receipt, "unsupported", "unsupported").await;
+        let failure = server.next(&receipt, "error").await;
+        let snapshot = server.until(&failure, "failed").await;
+        assert_eq!(snapshot["turns"][0]["error"], "reauth_required");
+    }
+
+    // A visible partial answer remains readable even when cancelled.
+    let live = server.next(&receipt, "wait").await;
+    server.until(&live, "running").await;
+    server.ok("turn.cancel", live.clone()).await;
+    let cancelled = server.until(&live, "cancelled").await;
+    assert_eq!(text(&cancelled), "waiting");
+    let interruption = server
+        .next(&receipt, if codex { "interrupted" } else { "cancelled" })
+        .await;
+    server.until(&interruption, "interrupted").await;
+    for prompt in ["crash", if codex { "bad-terminal" } else { "malformed" }] {
+        let failed = server.next(&receipt, prompt).await;
+        let snapshot = server.until(&failed, "failed").await;
+        assert_eq!(snapshot["turns"][0]["error"], "worker_failed");
+    }
+    server.reply(&receipt, "resume-check", "resumed").await;
+
+    start["access"] = json!("read");
+    start["prompt"] = json!(ask);
+    let read_only = server.ok("thread.start", start).await;
+    assert_eq!(text(&server.until(&read_only, "completed").await), denied);
+    server.ok("account.remove", json!({"accountId":id})).await;
+    let rejected = server
+        .request(
+            "turn.start",
+            json!({"threadId":receipt["threadId"],"prompt":"after removal"}),
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    assert_eq!(rejected["error"]["code"], "not_found");
+    server.child.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn codex_scripted_turns() {
+    exercise("codex").await;
+}
+
+#[tokio::test]
+async fn opencode_scripted_turns() {
+    exercise("opencode").await;
+}

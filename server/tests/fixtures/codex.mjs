@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// Scripted Codex v2 peer. No provider, configuration files or network.
+import assert from "node:assert/strict"
+import { createInterface } from "node:readline"
+
+assert.equal(process.argv[2], "app-server")
+assert.ok(process.argv.slice(3).includes('cli_auth_credentials_store="ephemeral"'))
+for (const key of ["OPENAI_API_KEY", "CODEX_API_KEY", "LIL_CODE_TOKEN"]) {
+  assert.equal(process.env[key], undefined)
+}
+
+const write = (frame) => process.stdout.write(JSON.stringify(frame) + "\n")
+const notify = (method, params) => write({method, params})
+let resumed = false, threadId, cwd, sandbox, pending, prompt, authenticated = false
+const turnId = "native-turn"
+const context = () => ({threadId, turnId})
+const finish = (status = "completed") =>
+  notify("turn/completed", {threadId, turn: {id: turnId, status}})
+const delta = text => notify("item/agentMessage/delta", {...context(), itemId:"m", delta:text})
+function reply(text) {
+  notify("item/completed", {...context(), item:{id:"m", type:"agentMessage", text}})
+  finish()
+}
+function request() {
+  const file = ["ask-file", "ask-root", "ask-outside", "ask-file-replaced", "ask-patch-updated"].includes(prompt)
+  const changes = [{path: prompt === "ask-outside" ? "../escape" : "README.md",
+                    kind:{type:"add"}, diff:"+sample\n"}]
+  const item = file ?
+    {id:"a", type:"fileChange", status:"inProgress", changes} :
+    {id:"a", type:"commandExecution", status:"inProgress", cwd, command:"make test"}
+  if (prompt !== "ask-missing-start") notify("item/started", {...context(), item})
+  const params = {...context(), itemId:"a", reason:"Verify this task", startedAtMs:1}
+  let method = file ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval"
+  if (!file) Object.assign(params, {command:item.command, cwd, availableDecisions:["accept","decline"]})
+  if (prompt === "ask-mismatch") params.command = "make changed"
+  if (prompt === "ask-stdin") params.kind = "writeStdin"
+  if (prompt === "ask-root") params.grantRoot = cwd
+  if (prompt === "ask-stale") params.turnId = "old"
+  if (prompt === "ask-session") params.availableDecisions = ["acceptForSession","decline"]
+  if (prompt === "ask-network") params.networkApprovalContext = {host:"example.test",protocol:"https"}
+  if (prompt === "ask-broad") {
+    method = "item/permissions/requestApproval"
+    params.permissions = {network:{enabled:true}}
+  }
+  if (prompt === "ask-unknown") method = "future/approval"
+  pending = prompt === "ask-file" ? 12 : "provider-ask"
+  write({id:pending, method, params})
+  if (prompt === "ask-replaced") {
+    notify("item/started", {...context(),item:{...item,command:"make changed"}})
+  }
+  if (prompt === "ask-file-replaced") {
+    notify("item/started", {...context(),item:{...item,changes:[{...changes[0],path:"other.md"}]}})
+  }
+  if (prompt === "ask-patch-updated") {
+    notify("item/fileChange/patchUpdated",{...context(),itemId:"a",changes:[{...changes[0],diff:"+changed\n"}]})
+  }
+  if (prompt === "ask-resolved") {
+    notify("serverRequest/resolved", {threadId,requestId:pending})
+    pending = undefined
+    reply("withdrawn")
+  }
+}
+
+for await (const line of createInterface({input:process.stdin})) {
+  const {id, method, params, result, error} = JSON.parse(line)
+  const ok = (result={}) => write({id, result})
+  if (method === "initialize") {
+    assert.equal(params.capabilities.experimentalApi,true)
+    ok({userAgent:"test"})
+  } else if (method === "initialized") {
+    assert.equal(id,undefined)
+  } else if (method === "config/read") {
+    cwd = params.cwd
+    ok({config:{cli_auth_credentials_store:"ephemeral"}})
+  } else if (method === "account/login/start") {
+    assert.equal(params.type,"apiKey")
+    assert.ok(params.apiKey.length > 0)
+    if (params.apiKey === "local-invalid-test-key") {
+      write({id,error:{code:-32000,message:"private provider error"}})
+      continue
+    }
+    authenticated = true
+    ok({type:"apiKey"})
+    notify("account/login/completed",{loginId:null, success:true,error:null})
+  } else if (method === "thread/start" || method === "thread/resume") {
+    assert.ok(authenticated)
+    resumed = method === "thread/resume" && params.threadId === "sample-codex-thread"
+    assert.equal(params.approvalPolicy,"on-request")
+    assert.equal(params.approvalsReviewer,"user")
+    assert.equal(params.modelProvider,"openai")
+    assert.equal(params.cwd,cwd)
+    assert.ok(["workspace-write","read-only"].includes(params.sandbox))
+    sandbox = {type:params.sandbox==="workspace-write"?"workspaceWrite":"readOnly",networkAccess:false}
+    if (method === "thread/start") assert.equal(params.allowProviderModelFallback,false)
+    else assert.ok(params.threadId)
+    if (params.threadId === "missing") {
+      write({id,error:{code:-32602,message:"unknown thread"}})
+      continue
+    }
+    threadId = params.threadId === "wrong-resume" ? "wrong" : params.threadId ?? "sample-codex-thread"
+    ok({thread:{id:threadId},modelProvider:"openai",model:params.model??"default",
+        sandbox,cwd,approvalPolicy:params.approvalPolicy,approvalsReviewer:"user"})
+  } else if (method === "turn/start") {
+    assert.equal(params.threadId,threadId)
+    assert.equal(params.cwd,cwd)
+    assert.equal(params.sandboxPolicy.type,sandbox.type)
+    assert.equal(params.sandboxPolicy.networkAccess,false)
+    if (sandbox.type === "workspaceWrite") assert.deepEqual(params.sandboxPolicy.writableRoots,[cwd])
+    assert.equal(params.input[0].type,"text")
+    prompt = params.input[0].text
+    if (prompt === "early") {
+      notify("item/agentMessage/delta", {threadId,turnId:"old",itemId:"m",delta:"WRONG"})
+      notify("turn/completed",{threadId,turn:{id:"old",status:"failed"}})
+      notify("item/agentMessage/delta", {threadId:"wrong",turnId,itemId:"m",delta:"WRONG"})
+      delta("🚀")
+      reply("🚀")
+    }
+    ok({turn:{id:turnId,status:"inProgress",items:[]}})
+    if (prompt === "early") continue
+    if (prompt === "crash") process.exit(2)
+    if (prompt === "wait") delta("waiting")
+    else if (prompt === "resume-check") reply(resumed ? "resumed" : "fresh")
+    else if (prompt === "split") {
+      delta("before local-synthetic-")
+      delta("test-")
+      reply("before local-synthetic-test-key after")
+    }
+    else if (prompt === "suffix") { delta("part"); reply("partial") }
+    else if (prompt === "error") finish("failed")
+    else if (prompt === "interrupted") finish("interrupted")
+    else if (prompt === "bad-terminal") notify("turn/completed",{threadId,turn:{status:"completed"}})
+    else if (prompt === "tools") {
+      const item = {type:"commandExecution",id:"tool",command:"make test",cwd,status:"inProgress"}
+      notify("item/started",{...context(),item})
+      notify("item/completed",{...context(),item:{...item,status:"completed",exitCode:0,aggregatedOutput:"sample tests passed"}})
+      reply("done")
+    } else if (prompt.startsWith("ask")) request()
+    else reply(prompt)
+  } else if (!method && pending !== undefined) {
+    assert.equal(id,pending)
+    if (prompt === "ask-broad") assert.deepEqual(result,{permissions:{},scope:"turn"})
+    else if (prompt === "ask-unknown") assert.equal(error.code,-32601)
+    else if (["ask","ask-file"].includes(prompt)) assert.ok(["accept","decline"].includes(result.decision))
+    else assert.deepEqual(result,{decision:"decline"})
+    notify("serverRequest/resolved",{threadId,requestId:pending})
+    pending = undefined
+    reply(result?.decision ?? "decline")
+  } else assert.fail("Unexpected client message")
+}
