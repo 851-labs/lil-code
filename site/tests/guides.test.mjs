@@ -137,9 +137,17 @@ test('the public catalog excludes request values and detects inconsistent discov
   assert.throws(() => publicMethods({ ...input, version: 2 }))
 })
 
-test('the reader asks only for project-scoped read access', () => {
-  const issued = JSON.parse(examples.issue.code.split("'")[1])
-  assert.equal(issued.projectId, 'p1')
-  assert.deepEqual(issued.scopes, ['read'])
-  assert.ok(!issued.accountId)
+test('the reader, optional reviewer and MCP bridge request separate project grants', () => {
+  const expected = { 'watch.py': ['read'], 'review.py': ['read', 'approve'], 'mcp_stdio.py': ['mcp'] }
+  for (const [file, scopes] of Object.entries(expected)) {
+    const guide = guides.find(g => g.download === file ||
+      g.sections.some(section => section.blocks.some(block => block.download === file)))
+    const section = guide.sections.find(s => s.blocks.some(block => block.download === file)) ?? guide.sections[0]
+    const issue = section.blocks.find(block => block.code?.startsWith('lil-code api call client.issue '))
+    const issued = JSON.parse(issue.code.split("'")[1])
+    assert.equal(issued.projectId, 'p1')
+    assert.deepEqual(issued.scopes, scopes, file)
+    assert.ok(!issued.accountId)
+  }
+  assert.doesNotMatch(clientSource, /approval\.respond|--interactive/)
 })

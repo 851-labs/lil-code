@@ -312,10 +312,24 @@ export const guides: Guide[] = [
         ],
       },
       {
+        id: 'review-an-approval',
+        title: 'Review an approval',
+        blocks: [
+          '**Optional.** Keep using `watch.py` for read-only access. The separate `review.py` example can answer a [pending action](/turns#approve-continue-or-stop) on the computer running the turn.',
+          { download: 'review.py' },
+          'Try it with the [test agent](/cli#start). Start a fresh `ask` thread and leave the simulated action waiting. In the owner terminal, replace `p1` with your project ID and issue a separate token. Save its `clientId` for revocation. This token can answer approvals across the project.',
+          examples.issueReviewer,
+          'Review the script and run it in a private terminal from the download folder. Replace `t1` with your thread ID. Enter the local port and the new token at the prompts.',
+          examples.review,
+          'Check the agent, working folder and full action. Type `deny` to try declining the request, or `allowOnce` only if you approve that exact action. Pressing Enter alone sends no decision. When the turn ends, the script prints its saved diff if available.',
+          'Without `--interactive`, the script requires a read-only project token and never answers a request. It reconnects after a dropped event stream and reads the latest snapshot.',
+        ],
+      },
+      {
         id: 'revoke',
         title: 'Revoke access',
         blocks: [
-          'From the owner terminal, substitute your `clientId` for `c1`. After revocation, another request with that token should return HTTP 401.',
+          'From the owner terminal, substitute your `clientId` for `c1`. Revoke each token you issued, using a fresh `requestId` each time. After revocation, another request with that token should return HTTP 401.',
           examples.revoke,
         ],
       },

@@ -5,7 +5,7 @@ export type Example = {
   testAgent?: boolean
 }
 
-export type PythonFile = 'watch.py' | 'mcp_stdio.py'
+export type PythonFile = 'watch.py' | 'mcp_stdio.py' | 'review.py'
 
 const readClient = `from getpass import getpass
 from http.client import HTTPConnection
@@ -165,6 +165,10 @@ Content-Length: 25
     language: 'Shell',
     code: call('client.issue', { requestId: 'reader-1', projectId: 'p1', scopes: ['read'] }),
   },
+  issueReviewer: shell(call('client.issue', {
+    requestId: 'reviewer-1', projectId: 'p1', scopes: ['read', 'approve'],
+  })),
+  review: shell('python3 -I -S -B ./review.py t1 --interactive'),
   revoke: {
     language: 'Shell',
     code: call('client.revoke', { requestId: 'revoke-1', clientId: 'c1' }),
