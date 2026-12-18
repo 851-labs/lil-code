@@ -8,7 +8,7 @@ mod transcript;
 
 pub(crate) use source::{Draft, select};
 
-use crate::{Change, Error, Result, api::Call, db::Db, now, uid};
+use crate::{Change, Error, Result, commit::Pending, db::Db, now, uid};
 use lil_code_protocol::{
     Access, ImportOrigin, ImportSession, Item, Location, PreviewSession, SessionImported,
     SessionMessage, SessionPreview, SessionSource, Status, Thread, Turn,
@@ -33,38 +33,37 @@ fn project_error() -> Error {
     )
 }
 
-impl Call<'_> {
-    pub(crate) fn preview_session(&mut self, input: PreviewSession) -> Result<SessionPreview> {
-        self.reviewed(&input.project_id)
+impl Draft {
+    pub(crate) fn preview(self, db: &Db, input: PreviewSession) -> Result<SessionPreview> {
+        self.reviewed(db, &input.project_id)
     }
 
-    pub(crate) fn import_session(&mut self, input: ImportSession) -> Result<SessionImported> {
+    pub(crate) fn import(self, db: &Db, input: ImportSession) -> Result<Pending<SessionImported>> {
         let SessionPreview {
             origin, messages, ..
-        } = self.reviewed(&input.project_id)?;
+        } = self.reviewed(db, &input.project_id)?;
         if !input.confirm_shared || origin.preview_digest != input.preview_digest {
             return Err(stale());
         }
-        if let Some(thread_id) = existing_thread(self.db, &input.project_id, &origin)? {
-            return Ok(SessionImported {
+        if let Some(thread_id) = existing_thread(db, &input.project_id, &origin)? {
+            return Ok(Pending::new(SessionImported {
                 thread_id,
                 existing: true,
                 origin,
-            });
+            }));
         }
 
-        let thread = store_thread(self.db, input.project_id, &origin, messages)?;
-        self.changed = Some(Change::Project(thread.project_id));
-        Ok(SessionImported {
+        let thread = store_thread(db, input.project_id, &origin, messages)?;
+        Ok(Pending::new(SessionImported {
             thread_id: thread.thread_id,
             existing: false,
             origin,
         })
+        .notify(Change::Project(thread.project_id)))
     }
 
-    fn reviewed(&mut self, project_id: &str) -> Result<SessionPreview> {
-        let draft = self.session.take().ok_or_else(Error::internal)?;
-        let preview = draft.verify(self.db, project_id)?;
+    fn reviewed(self, db: &Db, project_id: &str) -> Result<SessionPreview> {
+        let preview = self.verify(db, project_id)?;
         // Compare inside SQLCipher, including credentials split across messages.
         // No account credential leaves the database.
         let joined = Zeroizing::new(
@@ -74,7 +73,7 @@ impl Call<'_> {
                 .map(|m| m.text.as_str())
                 .collect::<String>(),
         );
-        if self.db.contains_credential(&joined, None)? {
+        if db.contains_credential(&joined, None)? {
             return Err(Error::invalid(
                 "Remove account credentials before importing this session",
             ));

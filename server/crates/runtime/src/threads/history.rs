@@ -3,7 +3,7 @@
 //! by itself. The source, including any discarded suffix, stays intact.
 use crate::{
     Change,
-    api::Call,
+    commit::Pending,
     db::Db,
     error::{Error, Result},
     now,
@@ -16,8 +16,8 @@ use lil_code_protocol::{
 };
 use std::collections::HashMap;
 
-impl Call<'_> {
-    pub(crate) fn retry_turn(&mut self, p: RetryTurn) -> Result<HistoryReceipt> {
+impl super::Turns<'_> {
+    pub(crate) fn retry_turn(&self, p: RetryTurn) -> Result<Pending<HistoryReceipt>> {
         self.branch(
             BranchKind::Retry,
             p.thread_id,
@@ -26,7 +26,7 @@ impl Call<'_> {
         )
     }
 
-    pub(crate) fn fork_thread(&mut self, p: ForkThread) -> Result<HistoryReceipt> {
+    pub(crate) fn fork_thread(&self, p: ForkThread) -> Result<Pending<HistoryReceipt>> {
         self.branch(
             BranchKind::Fork,
             p.thread_id,
@@ -35,7 +35,7 @@ impl Call<'_> {
         )
     }
 
-    pub(crate) fn rewind_thread(&mut self, p: RewindThread) -> Result<HistoryReceipt> {
+    pub(crate) fn rewind_thread(&self, p: RewindThread) -> Result<Pending<HistoryReceipt>> {
         self.branch(
             BranchKind::Rewind,
             p.thread_id,
@@ -45,14 +45,15 @@ impl Call<'_> {
     }
 
     fn branch(
-        &mut self,
+        &self,
         operation: BranchKind,
         thread_id: String,
         turn_id: String,
         expected_head: Option<String>,
-    ) -> Result<HistoryReceipt> {
-        let source = self.scope().thread(&thread_id)?;
-        if super::delegation::is_child(self.db, &source.thread_id)? {
+    ) -> Result<Pending<HistoryReceipt>> {
+        let db = self.scope.db;
+        let source = self.scope.thread(&thread_id)?;
+        if super::delegation::is_child(db, &source.thread_id)? {
             return Err(super::delegation::single_turn());
         }
         if source.imported.is_some() {
@@ -61,15 +62,15 @@ impl Call<'_> {
                 "Imported sessions are read-only",
             ));
         }
-        require_owner(self.db, &source)?;
-        super::queue::scope(self.db, self.grant, &source)?;
+        require_owner(db, &source)?;
+        super::queue::scope(db, self.scope.grant, &source)?;
         if source.status.active() {
             return Err(busy());
         }
         if operation == BranchKind::Rewind {
             // A paused queue belongs to this exact thread and cannot move
             // with a rewind or silently disappear into the archive.
-            super::queue::ensure_empty(self.db, &source.thread_id)?;
+            super::queue::ensure_empty(db, &source.thread_id)?;
         }
         if expected_head.is_some_and(|head| head != source.turn_id) {
             return Err(Error::conflict(
@@ -77,8 +78,8 @@ impl Call<'_> {
                 "The source thread has advanced",
             ));
         }
-        self.db.get::<Project>("project", &source.project_id)?;
-        let selected: Turn = self.db.get("turn", &turn_id)?;
+        db.get::<Project>("project", &source.project_id)?;
+        let selected: Turn = db.get("turn", &turn_id)?;
         if selected.thread_id != thread_id
             || selected.owner_id != source.owner_id
             || selected.turn_id != turn_id
@@ -108,10 +109,9 @@ impl Call<'_> {
             archived: false,
             ..source.clone()
         };
-        self.db
-            .inherit_checkout(&source.thread_id, &branch.thread_id)?;
-        if retry {
-            let original = original_prompt(self.db, &source, &selected)?;
+        db.inherit_checkout(&source.thread_id, &branch.thread_id)?;
+        let job = if retry {
+            let original = original_prompt(db, &source, &selected)?;
             check_prompt(&original.text)?;
             let ids = original
                 .attachments
@@ -121,26 +121,26 @@ impl Call<'_> {
             // The normal start path checks grants, account, project trust,
             // checkout identity and writer limits. Its worker runs only after
             // the prefix and idempotency receipt commit in this transaction.
-            let turn = self.app.turns(self.db, self.grant).begin(
-                branch.clone(),
-                original.text,
-                ids,
-                selected.number,
-            )?;
-            self.launch(turn);
-        }
-        copy_prefix(self.db, &source, &branch, &origin)?;
+            let turn = self.begin(branch.clone(), original.text, ids, selected.number)?;
+            Some(turn.job)
+        } else {
+            None
+        };
+        copy_prefix(db, &source, &branch, &origin)?;
         if !retry {
-            self.db.put("thread", &branch.thread_id, &branch)?;
+            db.put("thread", &branch.thread_id, &branch)?;
             if operation == BranchKind::Rewind {
-                self.db.put("organization", &source.thread_id, &true)?;
+                db.put("organization", &source.thread_id, &true)?;
             }
-            self.changed = Some(Change::Project(source.project_id));
         }
-        Ok(HistoryReceipt {
+        let result = Pending::new(HistoryReceipt {
             thread_id: branch.thread_id,
             turn_id: branch.turn_id,
             origin,
+        });
+        Ok(match job {
+            Some(job) => result.launch(job),
+            None => result.notify(Change::Project(source.project_id)),
         })
     }
 }

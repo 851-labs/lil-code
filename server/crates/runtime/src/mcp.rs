@@ -4,7 +4,9 @@
 //! No registration, arguments, runtime output or process travels to peers.
 mod stdio;
 
-use crate::{App, Change, Error, Result, api::Call, db::Db, projects::checkout, threads, uid};
+use crate::{
+    App, Change, Error, Result, commit::Pending, db::Db, projects::checkout, threads, uid,
+};
 use lil_code_protocol::{
     Ack, Grant, McpCall, McpCatalog, McpDiscover, McpList, McpRegister, McpResult, McpRevoke,
     McpServer, McpServers, McpTool,
@@ -67,17 +69,21 @@ fn changed() -> Error {
     )
 }
 
-impl Call<'_> {
-    fn save_mcp(&mut self, project: String, entries: Vec<Registration>) -> Result<()> {
+impl checkout::Access<'_> {
+    fn save_mcp<T>(
+        &self,
+        project: String,
+        entries: Vec<Registration>,
+        output: T,
+    ) -> Result<Pending<T>> {
         if entries.len() > 16 || serde_json::to_vec(&entries)?.len() > 512 * 1024 {
             return Err(Error::invalid("Too many local MCP registrations"));
         }
         self.db.remember(KIND, &project, &entries)?;
-        self.changed = Some(Change::Project(project));
-        Ok(())
+        Ok(Pending::new(output).notify(Change::Project(project)))
     }
 
-    pub(crate) fn mcp_register(&mut self, p: McpRegister) -> Result<McpServer> {
+    pub(crate) fn mcp_register(&self, p: McpRegister) -> Result<Pending<McpServer>> {
         let root = checkout::resolve(self, &p.project_id, None, false)?;
         let identity = checkout::identity(&root)?;
         if !valid_symbol(&p.name)
@@ -109,11 +115,10 @@ impl Call<'_> {
             identity,
             digest: p.program_digest,
         });
-        self.save_mcp(p.project_id, entries)?;
-        Ok(server)
+        self.save_mcp(p.project_id, entries, server)
     }
 
-    pub(crate) fn mcp_revoke(&mut self, p: McpRevoke) -> Result<Ack> {
+    pub(crate) fn mcp_revoke(&self, p: McpRevoke) -> Result<Pending<Ack>> {
         // Revocation must work even when the original checkout is gone.
         let mut entries = registrations(self.db, &p.project_id)?;
         let i = entries
@@ -130,8 +135,7 @@ impl Call<'_> {
         } else {
             entries.remove(i);
         }
-        self.save_mcp(p.project_id, entries)?;
-        Ok(Ack { ok: true })
+        self.save_mcp(p.project_id, entries, Ack { ok: true })
     }
 
     pub(crate) fn mcp_list(&self, p: McpList) -> Result<McpServers> {
@@ -188,8 +192,12 @@ impl App {
                 return Err(Error::forbidden());
             }
         }
-        let call = Call::new(self, &db, grant);
-        let root = checkout::resolve(&call, project, None, false)?;
+        let access = checkout::Access {
+            db: &db,
+            grant,
+            terminals: &self.terminals,
+        };
+        let root = checkout::resolve(&access, project, None, false)?;
         let identity = checkout::identity(&root)?;
         let registration = if let Some(p) = request {
             Some(

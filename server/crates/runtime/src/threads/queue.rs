@@ -13,7 +13,7 @@ pub(crate) use steering::{Inbox, resolve};
 
 use crate::{
     accounts,
-    api::{Call, owner_grant},
+    api::owner_grant,
     db::Db,
     error::{Error, Result},
     threads::{check_prompt, require_owner},
@@ -141,9 +141,9 @@ pub(crate) fn ensure_empty(db: &Db, thread_id: &str) -> Result<()> {
     Ok(())
 }
 
-impl Call<'_> {
+impl super::Scope<'_> {
     fn queue_thread(&self, id: &str) -> Result<Thread> {
-        let thread = self.scope().thread(id)?;
+        let thread = self.thread(id)?;
         require_owner(self.db, &thread)?;
         scope(self.db, self.grant, &thread)?;
         Ok(thread)

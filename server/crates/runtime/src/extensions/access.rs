@@ -4,7 +4,7 @@ use super::{
     Approvals, KIND, invalid,
     manifest::{ManifestPath, ROOTS, package_name},
 };
-use crate::{App, Error, Result, api::Call, projects::checkout};
+use crate::{App, Error, Result, projects::checkout};
 use lil_code_protocol::{Extension, ExtensionContent, Extensions, Grant};
 use rustix::fs::{Dir, Mode, OFlags, open, openat};
 use std::{fs::File, io::Read, os::unix::fs::MetadataExt, sync::Arc};
@@ -31,7 +31,12 @@ fn snapshot(app: &Arc<App>, grant: &Grant, project: &str) -> Result<Local> {
             return Err(Error::forbidden());
         }
     }
-    Local::open(&Call::new(app, &db, grant), project)
+    let access = checkout::Access {
+        db: &db,
+        grant,
+        terminals: &app.terminals,
+    };
+    Local::open(&access, project)
 }
 
 // Drop the database lock during file I/O and parsing. Recheck the live client,
@@ -59,9 +64,9 @@ pub(super) struct Local {
 }
 
 impl Local {
-    pub(super) fn open(call: &Call<'_>, project: &str) -> Result<Self> {
-        let root = checkout::resolve(call, project, None, false)?;
-        let identity = call
+    pub(super) fn open(access: &checkout::Access<'_>, project: &str) -> Result<Self> {
+        let root = checkout::resolve(access, project, None, false)?;
+        let identity = access
             .db
             .local::<(u64, u64)>("bindingIdentity", project)?
             .ok_or_else(stale)?;
@@ -80,8 +85,8 @@ impl Local {
         Ok(Self {
             dir,
             identity,
-            approved: call.db.local(KIND, project)?.unwrap_or_default(),
-            owner: call.grant.allows("admin"),
+            approved: access.db.local(KIND, project)?.unwrap_or_default(),
+            owner: access.grant.allows("admin"),
         })
     }
 

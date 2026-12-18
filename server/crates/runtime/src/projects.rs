@@ -10,134 +10,135 @@ mod vcs;
 
 use crate::{
     Change,
-    api::Call,
+    commit::Pending,
+    db::Db,
     error::{Error, Result},
-    uid,
+    terminal, uid,
 };
 use lil_code_protocol::{
-    Bind, Binding, Empty, Project, ProjectId, ProjectUpdate, ProjectView, Projects, Register,
+    Bind, Binding, Empty, Grant, Project, ProjectId, ProjectUpdate, ProjectView, Projects, Register,
 };
 use std::path::Path;
 
-impl Call<'_> {
-    pub(crate) fn register(&mut self, p: Register) -> Result<ProjectId> {
-        let path = self.folder(&p.path)?;
-        let name = p.name.unwrap_or_else(|| {
-            Path::new(&path)
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-        });
-        if name.trim().is_empty() || name.len() > 200 {
-            return Err(Error::invalid("Choose a short nonempty project name"));
-        }
-        for project in self.db.list::<Project>("project")? {
-            if self
-                .db
-                .local::<Binding>("binding", &project.project_id)?
-                .is_some_and(|b| b.path == path)
-            {
-                return Err(Error::conflict(
-                    "already_registered",
-                    "Use project.bind to update a registered folder",
-                ));
-            }
-        }
-        let project_id = uid();
-        self.db.put(
-            "project",
-            &project_id,
-            &Project {
-                project_id: project_id.clone(),
-                name,
-            },
-        )?;
-        self.set_binding(project_id, path, p.trusted)
+pub(crate) fn register(db: &Db, p: Register) -> Result<Pending<ProjectId>> {
+    let path = folder(db.profile(), &p.path)?;
+    let name = p.name.unwrap_or_else(|| {
+        Path::new(&path)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    });
+    if name.trim().is_empty() || name.len() > 200 {
+        return Err(Error::invalid("Choose a short nonempty project name"));
     }
-
-    pub(crate) fn bind(&mut self, p: Bind) -> Result<ProjectId> {
-        self.db.get::<Project>("project", &p.project_id)?;
-        crate::threads::ensure_idle(self.db, &p.project_id)?;
-        self.set_binding(p.project_id, self.folder(&p.path)?, p.trusted)
-    }
-
-    pub(crate) fn rename(&mut self, p: ProjectUpdate) -> Result<ProjectId> {
-        self.db.get::<Project>("project", &p.project_id)?;
-        if p.name.trim().is_empty() || p.name.len() > 200 {
-            return Err(Error::invalid("Invalid project name"));
-        }
-        self.db.put(
-            "project",
-            &p.project_id,
-            &Project {
-                project_id: p.project_id.clone(),
-                name: p.name,
-            },
-        )?;
-        self.changed = Some(Change::Project(p.project_id.clone()));
-        Ok(ProjectId {
-            project_id: p.project_id,
-        })
-    }
-
-    fn folder(&self, path: &str) -> Result<String> {
-        let p = Path::new(path);
-        if !p.is_absolute() {
-            return Err(Error::invalid("An absolute directory path is required"));
-        }
-        let p = p
-            .canonicalize()
-            .map_err(|_| Error::invalid("Cannot open that directory"))?;
-        if !p.is_dir() || crate::sandbox::overlaps(&p, self.db.profile()).unwrap_or(true) {
-            return Err(Error::invalid(
-                "Choose a directory outside the server profile",
+    for project in db.list::<Project>("project")? {
+        if db
+            .local::<Binding>("binding", &project.project_id)?
+            .is_some_and(|b| b.path == path)
+        {
+            return Err(Error::conflict(
+                "already_registered",
+                "Use project.bind to update a registered folder",
             ));
         }
-        p.into_os_string()
-            .into_string()
-            .map_err(|_| Error::invalid("Expected UTF-8 path"))
     }
+    let project_id = uid();
+    db.put(
+        "project",
+        &project_id,
+        &Project {
+            project_id: project_id.clone(),
+            name,
+        },
+    )?;
+    set_binding(db, project_id, path, p.trusted)
+}
 
-    fn set_binding(
-        &mut self,
-        project_id: String,
-        path: String,
-        trusted: bool,
-    ) -> Result<ProjectId> {
-        let identity = checkout::identity(Path::new(&path))?;
-        let previous = self.db.local::<Binding>("binding", &project_id)?;
-        if previous.is_some_and(|b| b.trusted != trusted || b.path != path)
-            || self
-                .db
-                .local::<(u64, u64)>("bindingIdentity", &project_id)?
-                != Some(identity)
-        {
-            crate::terminal::Effect::Rebind(project_id.clone()).defer(self);
-            self.db.revoke_checkout_grants(&project_id)?;
-        }
-        self.db
-            .remember("bindingIdentity", &project_id, &identity)?;
-        self.db
-            .remember("binding", &project_id, &Binding { path, trusted })?;
-        self.changed = Some(Change::Project(project_id.clone()));
-        Ok(ProjectId { project_id })
-    }
+pub(crate) fn bind(db: &Db, p: Bind) -> Result<Pending<ProjectId>> {
+    db.get::<Project>("project", &p.project_id)?;
+    crate::threads::ensure_idle(db, &p.project_id)?;
+    set_binding(db, p.project_id, folder(db.profile(), &p.path)?, p.trusted)
+}
 
-    pub(crate) fn projects(&self, _: Empty) -> Result<Projects> {
-        let mut projects = vec![];
-        for p in self.db.list::<Project>("project")? {
-            if !self.grant.permits(&p.project_id) {
-                continue;
-            }
-            let b = self.db.local::<Binding>("binding", &p.project_id)?;
-            projects.push(ProjectView {
-                project_id: p.project_id,
-                name: p.name,
-                trusted: b.as_ref().is_some_and(|v| v.trusted),
-                path: b.map(|v| v.path),
-            });
-        }
-        Ok(Projects { projects })
+pub(crate) fn rename(db: &Db, p: ProjectUpdate) -> Result<Pending<ProjectId>> {
+    db.get::<Project>("project", &p.project_id)?;
+    if p.name.trim().is_empty() || p.name.len() > 200 {
+        return Err(Error::invalid("Invalid project name"));
     }
+    db.put(
+        "project",
+        &p.project_id,
+        &Project {
+            project_id: p.project_id.clone(),
+            name: p.name,
+        },
+    )?;
+    Ok(changed(p.project_id))
+}
+
+fn changed(project_id: String) -> Pending<ProjectId> {
+    Pending::new(ProjectId {
+        project_id: project_id.clone(),
+    })
+    .notify(Change::Project(project_id))
+}
+
+fn folder(profile: &Path, path: &str) -> Result<String> {
+    let p = Path::new(path);
+    if !p.is_absolute() {
+        return Err(Error::invalid("An absolute directory path is required"));
+    }
+    let p = p
+        .canonicalize()
+        .map_err(|_| Error::invalid("Cannot open that directory"))?;
+    if !p.is_dir() || crate::sandbox::overlaps(&p, profile).unwrap_or(true) {
+        return Err(Error::invalid(
+            "Choose a directory outside the server profile",
+        ));
+    }
+    p.into_os_string()
+        .into_string()
+        .map_err(|_| Error::invalid("Expected UTF-8 path"))
+}
+
+fn set_binding(
+    db: &Db,
+    project_id: String,
+    path: String,
+    trusted: bool,
+) -> Result<Pending<ProjectId>> {
+    let identity = checkout::identity(Path::new(&path))?;
+    let previous = db.local::<Binding>("binding", &project_id)?;
+    let rebind = previous.is_some_and(|b| b.trusted != trusted || b.path != path)
+        || db.local::<(u64, u64)>("bindingIdentity", &project_id)? != Some(identity);
+    if rebind {
+        db.revoke_checkout_grants(&project_id)?;
+    }
+    db.remember("bindingIdentity", &project_id, &identity)?;
+    db.remember("binding", &project_id, &Binding { path, trusted })?;
+    // An unchanged binding still refreshes the project. Only an authority
+    // change invalidates the project's running terminals after commit.
+    if rebind {
+        Ok(changed(project_id.clone()).defer(terminal::Effect::Rebind(project_id)))
+    } else {
+        Ok(changed(project_id))
+    }
+}
+
+pub(crate) fn list(db: &Db, grant: &Grant, _: Empty) -> Result<Projects> {
+    let mut projects = vec![];
+    for p in db.list::<Project>("project")? {
+        if !grant.permits(&p.project_id) {
+            continue;
+        }
+        let b = db.local::<Binding>("binding", &p.project_id)?;
+        projects.push(ProjectView {
+            project_id: p.project_id,
+            name: p.name,
+            trusted: b.as_ref().is_some_and(|v| v.trusted),
+            path: b.map(|v| v.path),
+        });
+    }
+    Ok(Projects { projects })
 }

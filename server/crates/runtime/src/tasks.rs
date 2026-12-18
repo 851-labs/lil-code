@@ -8,15 +8,16 @@ mod storage;
 mod tests;
 
 use crate::{
-    Change,
-    api::{Call, Effect},
+    App, Change,
+    commit::{Effect, Pending},
     db::Db,
     error::{Error, Result},
     now,
+    threads::Scope,
 };
 use lil_code_protocol::{
-    Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, Empty, PauseTask, TaskId,
-    TaskInfo, TaskReceipt, TaskRuns, TaskRunsQuery, Tasks, TriggerTask,
+    Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, PauseTask, TaskId, TaskInfo,
+    TaskReceipt, TaskRuns, TaskRunsQuery, Tasks, TriggerTask,
 };
 use serde::{Deserialize, Serialize};
 
@@ -42,82 +43,78 @@ fn require_enabled(db: &Db) -> Result<()> {
     Ok(())
 }
 
-impl Call<'_> {
-    pub(crate) fn configure_tasks(&mut self, input: ConfigureTasks) -> Result<Ack> {
-        if let Some(generation) = storage::configure(self.db, input.enabled)? {
-            self.effect = Some(Effect::Scheduler(generation));
-        }
-        self.changed = Some(Change::Refresh);
-        Ok(Ack { ok: true })
-    }
+pub(crate) fn configure(db: &Db, input: ConfigureTasks) -> Result<Pending<Ack>> {
+    let result = Pending::new(Ack { ok: true }).notify(Change::Refresh);
+    Ok(match storage::configure(db, input.enabled)? {
+        Some(generation) => result.defer(Effect::Scheduler(generation)),
+        None => result,
+    })
+}
 
-    pub(crate) fn create_task(&mut self, input: CreateTask) -> Result<TaskId> {
-        require_enabled(self.db)?;
-        storage::check_capacity(self.db)?;
-        let task = StoredTask::new(self.db, input)?;
-        task.save(self.db)?;
-        self.changed = Some(Change::Refresh);
-        Ok(TaskId {
-            task_id: task.info.task_id,
-        })
-    }
+pub(crate) fn create(db: &Db, input: CreateTask) -> Result<Pending<TaskId>> {
+    require_enabled(db)?;
+    storage::check_capacity(db)?;
+    let task = StoredTask::new(db, input)?;
+    task.save(db)?;
+    Ok(Pending::new(TaskId {
+        task_id: task.info.task_id,
+    })
+    .notify(Change::Refresh))
+}
 
-    pub(crate) fn list_tasks(&self, _: Empty) -> Result<Tasks> {
-        storage::list(self.db)
-    }
+pub(crate) fn list(db: &Db) -> Result<Tasks> {
+    storage::list(db)
+}
 
-    pub(crate) fn pause_task(&mut self, input: PauseTask) -> Result<Ack> {
-        let mut task = StoredTask::get(self.db, &input.task_id)?;
-        task.info.paused = input.paused;
-        task.save(self.db)?;
-        self.changed = Some(Change::Refresh);
-        Ok(Ack { ok: true })
-    }
+pub(crate) fn pause(db: &Db, input: PauseTask) -> Result<Pending<Ack>> {
+    let mut task = StoredTask::get(db, &input.task_id)?;
+    task.info.paused = input.paused;
+    task.save(db)?;
+    Ok(Pending::new(Ack { ok: true }).notify(Change::Refresh))
+}
 
-    pub(crate) fn delete_task(&mut self, input: DeleteTask) -> Result<Ack> {
-        self.db.delete_task(&input.task_id)?;
-        self.changed = Some(Change::Refresh);
-        Ok(Ack { ok: true })
-    }
+pub(crate) fn delete(db: &Db, input: DeleteTask) -> Result<Pending<Ack>> {
+    db.delete_task(&input.task_id)?;
+    Ok(Pending::new(Ack { ok: true }).notify(Change::Refresh))
+}
 
-    pub(crate) fn trigger_task(&mut self, input: TriggerTask) -> Result<TaskReceipt> {
-        let mut task = StoredTask::get(self.db, &input.task_id)?;
-        task.check_event(&input)?;
-        // Disabling or pausing stops new work. A committed event still has a receipt.
-        if let Some(receipt) = storage::event_receipt(self.db, &input)? {
-            return Ok(receipt);
-        }
-        require_enabled(self.db)?;
-        let turn = task.prepare(self.app, self.db)?;
-        let event = Occurrence::Event(input.event_id.clone());
-        task.record(self.db, now(), event, Ok(&turn.receipt))?;
-        let receipt = self.launch(turn);
-        let result = TaskReceipt {
-            task_id: input.task_id,
-            run_number: task.info.run_count,
-            thread_id: receipt.thread_id,
-            turn_id: receipt.turn_id,
-        };
-        storage::save_event(self.db, &input.event_id, &result)?;
-        Ok(result)
+pub(crate) fn trigger(app: &App, db: &Db, input: TriggerTask) -> Result<Pending<TaskReceipt>> {
+    let mut task = StoredTask::get(db, &input.task_id)?;
+    task.check_event(&input)?;
+    // Disabling or pausing stops new work. A committed event still has a receipt.
+    if let Some(receipt) = storage::event_receipt(db, &input)? {
+        return Ok(Pending::new(receipt));
     }
+    require_enabled(db)?;
+    let turn = task.prepare(app, db)?;
+    let event = Occurrence::Event(input.event_id.clone());
+    task.record(db, now(), event, Ok(&turn.receipt))?;
+    let receipt = turn.receipt;
+    let result = TaskReceipt {
+        task_id: input.task_id,
+        run_number: task.info.run_count,
+        thread_id: receipt.thread_id,
+        turn_id: receipt.turn_id,
+    };
+    storage::save_event(db, &input.event_id, &result)?;
+    Ok(Pending::new(result).launch(turn.job))
+}
 
-    pub(crate) fn cancel_task(&mut self, input: CancelTask) -> Result<Ack> {
-        let run = storage::run(self.db, &input.task_id, input.run_number)?;
-        let (Some(thread_id), Some(turn_id)) = (run.thread_id, run.turn_id) else {
-            return Err(Error::conflict(
-                "stale_turn",
-                "This attempt did not start a turn",
-            ));
-        };
-        self.cancel(Cancel {
-            request_id: input.request_id,
-            thread_id,
-            turn_id,
-        })
-    }
+pub(crate) fn cancel(scope: Scope<'_>, input: CancelTask) -> Result<Pending<Ack>> {
+    let run = storage::run(scope.db, &input.task_id, input.run_number)?;
+    let (Some(thread_id), Some(turn_id)) = (run.thread_id, run.turn_id) else {
+        return Err(Error::conflict(
+            "stale_turn",
+            "This attempt did not start a turn",
+        ));
+    };
+    scope.cancel(Cancel {
+        request_id: input.request_id,
+        thread_id,
+        turn_id,
+    })
+}
 
-    pub(crate) fn task_runs(&self, query: TaskRunsQuery) -> Result<TaskRuns> {
-        storage::runs(self.db, query)
-    }
+pub(crate) fn runs(db: &Db, query: TaskRunsQuery) -> Result<TaskRuns> {
+    storage::runs(db, query)
 }

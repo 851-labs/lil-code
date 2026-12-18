@@ -6,13 +6,13 @@ mod tests;
 
 use lil_code_agents::inspect::{self, LoginCheck};
 use lil_code_protocol::{
-    Agent, AgentInspection, Agents, Empty, Grant, InspectAgent, InspectionStatus as Status,
+    Agent, AgentInspection, Agents, Grant, InspectAgent, InspectionStatus as Status,
 };
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 
 use crate::{
-    App, accounts,
+    App, Providers, accounts,
     db::Db,
     error::{Error, Result},
 };
@@ -93,17 +93,15 @@ fn login_check(db: &Db, agent: &str, id: Option<&str>, network: bool) -> Result<
     })
 }
 
-impl crate::api::Call<'_> {
-    pub(crate) fn agents(&self, _: Empty) -> Result<Agents> {
-        Ok(Agents {
-            agents: ["fake", "codex", "opencode", "claude"]
-                .into_iter()
-                .map(|agent| Agent {
-                    agent: agent.into(),
-                    available: self.app.providers.available(agent),
-                    requires_account: agent != "fake",
-                })
-                .collect(),
-        })
-    }
+pub(crate) fn agents(providers: &Providers) -> Result<Agents> {
+    Ok(Agents {
+        agents: ["fake", "codex", "opencode", "claude"]
+            .into_iter()
+            .map(|agent| Agent {
+                agent: agent.into(),
+                available: providers.available(agent),
+                requires_account: agent != "fake",
+            })
+            .collect(),
+    })
 }

@@ -8,7 +8,7 @@ pub(crate) use history::{History, finish};
 
 use crate::{
     Change, accounts,
-    api::Call,
+    commit::Pending,
     error::{Error, Result},
     threads::{queue, require_owner, set_status},
 };
@@ -29,9 +29,9 @@ fn valid_text(text: &str, max_bytes: usize) -> bool {
     !text.trim().is_empty() && text.len() <= max_bytes && !text.contains('\0')
 }
 
-impl Call<'_> {
+impl super::Scope<'_> {
     pub(crate) fn interactions(&self, query: InteractionQuery) -> Result<InteractionSnapshot> {
-        let thread = self.scope().thread(&query.thread_id)?;
+        let thread = self.thread(&query.thread_id)?;
         let turn_id = query.turn_id.as_ref().unwrap_or(&thread.turn_id);
         let turn: Turn = self.db.get("turn", turn_id)?;
         if turn.thread_id != thread.thread_id
@@ -59,11 +59,11 @@ impl Call<'_> {
         })
     }
 
-    pub(crate) fn dismiss_question(&mut self, input: DismissQuestion) -> Result<Ack> {
+    pub(crate) fn dismiss_question(&self, input: DismissQuestion) -> Result<Pending<Ack>> {
         self.resolve_question(&input.thread_id, &input.turn_id, input.question_id, None)
     }
 
-    pub(crate) fn respond_question(&mut self, input: AnswerQuestion) -> Result<Ack> {
+    pub(crate) fn respond_question(&self, input: AnswerQuestion) -> Result<Pending<Ack>> {
         self.resolve_question(
             &input.thread_id,
             &input.turn_id,
@@ -75,13 +75,13 @@ impl Call<'_> {
     /// Only an explicit dismissal can omit answers. An empty submitted form
     /// still has to pass the same field checks as any other response.
     fn resolve_question(
-        &mut self,
+        &self,
         thread_id: &str,
         turn_id: &str,
         question_id: String,
         mut answers: Option<Vec<QuestionAnswer>>,
-    ) -> Result<Ack> {
-        let mut thread = self.scope().thread(thread_id)?;
+    ) -> Result<Pending<Ack>> {
+        let mut thread = self.thread(thread_id)?;
         require_owner(self.db, &thread)?;
         queue::scope(self.db, self.grant, &thread)?;
         if thread.turn_id != turn_id || thread.status != Status::Waiting {
@@ -122,7 +122,6 @@ impl Call<'_> {
         }
         questions::reply(self.db, turn_id, question_id, answers.unwrap_or_default())?;
         set_status(self.db, &mut thread, &mut turn, Status::Running)?;
-        self.changed = Some(Change::Project(thread.project_id));
-        Ok(Ack { ok: true })
+        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(thread.project_id)))
     }
 }

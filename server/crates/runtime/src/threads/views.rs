@@ -4,12 +4,12 @@
 use super::pending;
 use crate::{
     Change,
-    api::Call,
+    commit::Pending,
     db::Db,
     error::{Error, Result},
 };
 use lil_code_protocol::{
-    Ack, Patch, Review, Snapshot, Thread, ThreadQuery, ThreadUpdate, Threads, ThreadsQuery,
+    Ack, Grant, Patch, Review, Snapshot, Thread, ThreadQuery, ThreadUpdate, Threads, ThreadsQuery,
 };
 
 fn view(db: &Db, mut thread: Thread) -> Result<Thread> {
@@ -32,26 +32,23 @@ fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
 }
 
 impl super::Scope<'_> {
-    pub(crate) fn thread(&self, id: &str) -> Result<Thread> {
+    pub(super) fn thread(&self, id: &str) -> Result<Thread> {
         let thread: Thread = self.db.get("thread", id)?;
         if !self.grant.permits(&thread.project_id) {
             return Err(Error::forbidden());
         }
         Ok(thread)
     }
-}
 
-impl Call<'_> {
-    pub(crate) fn update_thread(&mut self, input: ThreadUpdate) -> Result<Ack> {
-        let thread = self.scope().thread(&input.thread_id)?;
+    pub(crate) fn update_thread(&self, input: ThreadUpdate) -> Result<Pending<Ack>> {
+        let thread = self.thread(&input.thread_id)?;
         if let Some(pinned) = input.pinned {
             self.db.put("pin", &input.thread_id, &pinned)?;
         }
         if let Some(archived) = input.archived {
             self.db.put("organization", &input.thread_id, &archived)?;
         }
-        self.changed = Some(Change::Project(thread.project_id));
-        Ok(Ack { ok: true })
+        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(thread.project_id)))
     }
 
     pub(crate) fn threads(&self, input: ThreadsQuery) -> Result<Threads> {
@@ -74,7 +71,7 @@ impl Call<'_> {
     }
 
     pub(crate) fn snapshot(&self, input: ThreadQuery) -> Result<Snapshot> {
-        let thread = view(self.db, self.scope().thread(&input.thread_id)?)?;
+        let thread = view(self.db, self.thread(&input.thread_id)?)?;
         let limit = input.limit.unwrap_or(20);
         if !(1..=100).contains(&limit) {
             return Err(Error::invalid("Use a page size from 1 to 100 turns"));
@@ -91,20 +88,20 @@ impl Call<'_> {
             before: page.before,
         })
     }
+}
 
-    pub(crate) fn review(&self, input: Review) -> Result<Patch> {
-        let thread = self.scope().thread(&input.thread_id)?;
-        let id = input.turn_id.as_ref().unwrap_or(&thread.turn_id);
-        let patch = self.db.get::<Patch>("patch", id)?;
-        if patch.thread_id != thread.thread_id
-            || patch.owner_id != thread.owner_id
-            || &patch.turn_id != id
-        {
-            return Err(Error::missing());
-        }
-        if !crate::projects::protection::safe_patch(self.db, &patch)? {
-            return Ok(crate::projects::protection::unavailable(&patch));
-        }
-        Ok(patch)
+pub(crate) fn review(db: &Db, grant: &Grant, input: Review) -> Result<Patch> {
+    let thread = super::Scope { db, grant }.thread(&input.thread_id)?;
+    let id = input.turn_id.as_ref().unwrap_or(&thread.turn_id);
+    let patch = db.get::<Patch>("patch", id)?;
+    if patch.thread_id != thread.thread_id
+        || patch.owner_id != thread.owner_id
+        || &patch.turn_id != id
+    {
+        return Err(Error::missing());
     }
+    if !crate::projects::protection::safe_patch(db, &patch)? {
+        return Ok(crate::projects::protection::unavailable(&patch));
+    }
+    Ok(patch)
 }

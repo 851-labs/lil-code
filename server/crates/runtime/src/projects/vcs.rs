@@ -1,12 +1,12 @@
 //! Resolve local read/write authority under the existing server lock. The
 //! projects crate validates Git state and consumes each write review once.
-use crate::{Change, Result, api::Call, projects::checkout};
+use crate::{Change, Result, commit::Pending, projects::checkout};
 use lil_code_projects::GitCheckout;
 use lil_code_protocol::{
     Ack, GitBranchChange, GitBranches, GitCommit, GitCommitted, GitQuery, GitSelection, GitStatus,
 };
 
-impl Call<'_> {
+impl checkout::Access<'_> {
     fn git_checkout(
         &self,
         project: &str,
@@ -33,38 +33,36 @@ impl Call<'_> {
         Ok(checkout.branches()?)
     }
 
-    fn git_write(&mut self, project: &str, thread: Option<&str>) -> Result<GitCheckout> {
-        let checkout = self.git_checkout(project, thread, true)?;
-        self.changed = Some(Change::Project(project.to_owned()));
-        Ok(checkout)
-    }
-
-    pub(crate) fn git_create(&mut self, p: GitBranchChange) -> Result<Ack> {
-        self.git_write(&p.project_id, p.thread_id.as_deref())?
+    pub(crate) fn git_create(&self, p: GitBranchChange) -> Result<Pending<Ack>> {
+        self.git_checkout(&p.project_id, p.thread_id.as_deref(), true)?
             .create_branch(&p)?;
-        Ok(Ack { ok: true })
+        Ok(changed(p.project_id))
     }
 
-    pub(crate) fn git_switch(&mut self, p: GitBranchChange) -> Result<Ack> {
-        self.git_write(&p.project_id, p.thread_id.as_deref())?
+    pub(crate) fn git_switch(&self, p: GitBranchChange) -> Result<Pending<Ack>> {
+        self.git_checkout(&p.project_id, p.thread_id.as_deref(), true)?
             .switch_branch(&p)?;
-        Ok(Ack { ok: true })
+        Ok(changed(p.project_id))
     }
 
-    pub(crate) fn git_stage(&mut self, p: GitSelection) -> Result<Ack> {
-        self.git_write(&p.project_id, p.thread_id.as_deref())?
+    pub(crate) fn git_stage(&self, p: GitSelection) -> Result<Pending<Ack>> {
+        self.git_checkout(&p.project_id, p.thread_id.as_deref(), true)?
             .stage(&p)?;
-        Ok(Ack { ok: true })
+        Ok(changed(p.project_id))
     }
 
-    pub(crate) fn git_unstage(&mut self, p: GitSelection) -> Result<Ack> {
-        self.git_write(&p.project_id, p.thread_id.as_deref())?
+    pub(crate) fn git_unstage(&self, p: GitSelection) -> Result<Pending<Ack>> {
+        self.git_checkout(&p.project_id, p.thread_id.as_deref(), true)?
             .unstage(&p)?;
-        Ok(Ack { ok: true })
+        Ok(changed(p.project_id))
     }
 
-    pub(crate) fn git_commit(&mut self, p: GitCommit) -> Result<GitCommitted> {
-        let write = self.git_write(&p.project_id, p.thread_id.as_deref())?;
-        Ok(write.commit(&p)?)
+    pub(crate) fn git_commit(&self, p: GitCommit) -> Result<Pending<GitCommitted>> {
+        let write = self.git_checkout(&p.project_id, p.thread_id.as_deref(), true)?;
+        Ok(Pending::new(write.commit(&p)?).notify(Change::Project(p.project_id)))
     }
+}
+
+fn changed(project_id: String) -> Pending<Ack> {
+    Pending::new(Ack { ok: true }).notify(Change::Project(project_id))
 }

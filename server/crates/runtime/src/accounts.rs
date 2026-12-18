@@ -10,15 +10,15 @@ mod preferences;
 mod tests;
 
 use lil_code_protocol::{
-    Account, Accounts, Ack, BindAccount, CredentialStatus, Empty, Grant, Preferences,
-    RemoveAccount, SaveAccount, SetPreference,
+    Account, Accounts, Ack, BindAccount, CredentialStatus, Grant, Preferences, RemoveAccount,
+    SaveAccount, SetPreference,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
     Change,
-    api::Call,
+    commit::Pending,
     db::Db,
     error::{Error, Result},
     uid,
@@ -33,7 +33,7 @@ const PREFERENCE: &str = "preference";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(crate) struct Profile {
+struct Profile {
     account_id: String,
     name: String,
     agent: String,
@@ -202,42 +202,36 @@ fn group_read(grant: &Grant) -> Result<()> {
     Ok(())
 }
 
-impl Call<'_> {
-    pub(crate) fn bind_account(&mut self, p: BindAccount) -> Result<Account> {
-        let account = native::bind_login(self.db, p)?;
-        self.changed = Some(Change::Refresh);
-        Ok(account)
-    }
+pub(crate) fn bind_account(db: &Db, input: BindAccount) -> Result<Pending<Account>> {
+    let account = native::bind_login(db, input)?;
+    Ok(Pending::new(account).notify(Change::Refresh))
+}
 
-    pub(crate) fn save_account(&mut self, p: SaveAccount) -> Result<Account> {
-        let account = save(self.db, p)?;
-        self.changed = Some(Change::Refresh);
-        Ok(account)
-    }
+pub(crate) fn save_account(db: &Db, input: SaveAccount) -> Result<Pending<Account>> {
+    let account = save(db, input)?;
+    Ok(Pending::new(account).notify(Change::Refresh))
+}
 
-    pub(crate) fn remove_account(&mut self, p: RemoveAccount) -> Result<Ack> {
-        remove(self.db, &p.account_id)?;
-        self.changed = Some(Change::Refresh);
-        Ok(Ack { ok: true })
-    }
+pub(crate) fn remove_account(db: &Db, input: RemoveAccount) -> Result<Pending<Ack>> {
+    remove(db, &input.account_id)?;
+    Ok(Pending::new(Ack { ok: true }).notify(Change::Refresh))
+}
 
-    pub(crate) fn accounts(&self, _: Empty) -> Result<Accounts> {
-        group_read(self.grant)?;
-        let accounts = profiles(self.db)?
-            .into_iter()
-            .map(|p| account_view(self.db, p))
-            .collect::<Result<_>>()?;
-        Ok(Accounts { accounts })
-    }
+pub(crate) fn list(db: &Db, grant: &Grant) -> Result<Accounts> {
+    group_read(grant)?;
+    let accounts = profiles(db)?
+        .into_iter()
+        .map(|profile| account_view(db, profile))
+        .collect::<Result<_>>()?;
+    Ok(Accounts { accounts })
+}
 
-    pub(crate) fn preferences(&self, _: Empty) -> Result<Preferences> {
-        group_read(self.grant)?;
-        read_preferences(self.db)
-    }
+pub(crate) fn preferences(db: &Db, grant: &Grant) -> Result<Preferences> {
+    group_read(grant)?;
+    read_preferences(db)
+}
 
-    pub(crate) fn set_preference(&mut self, p: SetPreference) -> Result<Preferences> {
-        let prefs = preferences::set(self.db, p)?;
-        self.changed = Some(Change::Refresh);
-        Ok(prefs)
-    }
+pub(crate) fn set_preference(db: &Db, input: SetPreference) -> Result<Pending<Preferences>> {
+    let prefs = preferences::set(db, input)?;
+    Ok(Pending::new(prefs).notify(Change::Refresh))
 }

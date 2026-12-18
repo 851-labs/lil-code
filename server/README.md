@@ -34,7 +34,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
 
 To install the executable locally, run `cargo install --locked --path crates/cli` from `server/`.
 
-To change an API method, start with its [protocol definition](crates/protocol/src/methods.rs) and [runtime registration](crates/runtime/src/api/registry.rs). The [dispatcher](crates/runtime/src/api.rs) checks permissions and retries, commits changes, then [starts work](crates/runtime/src/api/effect.rs). Check the docs against the built binary with `target/debug/lil-code api export | node ../site/scripts/import-api.mjs --check`.
+To change an API method, start with its [protocol definition](crates/protocol/src/methods.rs) and [runtime registration](crates/runtime/src/api/registry.rs). The [dispatcher](crates/runtime/src/api.rs) checks permissions and retries, commits changes, then [starts work](crates/runtime/src/commit.rs). Check the docs against the built binary with `target/debug/lil-code api export | node ../site/scripts/import-api.mjs --check`.
 
 ## Tests
 

@@ -1,11 +1,11 @@
 //! Online and offline discovery share the compiled route metadata.
 
 use super::{
-    Call, MAX_BODY,
+    MAX_BODY,
     registry::{METHODS, Route, method_by_name},
 };
 use crate::error::Result;
-use lil_code_protocol::{Catalog, Describe, Description, Empty, Hello, Info};
+use lil_code_protocol::{Catalog, Describe, Description, Hello, Info};
 use serde::Serialize;
 
 const VERSION: u8 = 1;
@@ -32,42 +32,36 @@ pub fn api_reference() -> ApiReference {
     }
 }
 
-fn catalog() -> Catalog {
+pub(super) fn catalog() -> Catalog {
     Catalog {
         methods: METHODS.iter().map(|method| method.info.clone()).collect(),
     }
 }
 
-impl Call<'_> {
-    pub(super) fn hello(&self, _: Empty) -> Result<Hello> {
-        let mut capabilities = vec![
-            "sse".into(),
-            "newWorktree".into(),
-            "approvals".into(),
-            "terminals".into(),
-            "promptQueue".into(),
-            "turnSteer".into(),
-            "attachments".into(),
-            "interactions".into(),
-            "localTasks".into(),
-        ];
-        if self.app.net.is_some() {
-            capabilities.push("directSync".into());
-            capabilities.push("remoteCommands".into())
-        }
-        Ok(Hello {
-            version: VERSION,
-            device_id: self.db.id(),
-            max_request_bytes: MAX_BODY,
-            capabilities,
-        })
+pub(super) fn hello(device_id: String, direct_sync: bool) -> Hello {
+    let mut capabilities = vec![
+        "sse".into(),
+        "newWorktree".into(),
+        "approvals".into(),
+        "terminals".into(),
+        "promptQueue".into(),
+        "turnSteer".into(),
+        "attachments".into(),
+        "interactions".into(),
+        "localTasks".into(),
+    ];
+    if direct_sync {
+        capabilities.push("directSync".into());
+        capabilities.push("remoteCommands".into());
     }
+    Hello {
+        version: VERSION,
+        device_id,
+        max_request_bytes: MAX_BODY,
+        capabilities,
+    }
+}
 
-    pub(super) fn catalog(&self, _: Empty) -> Result<Catalog> {
-        Ok(catalog())
-    }
-
-    pub(super) fn describe(&self, p: Describe) -> Result<Description> {
-        Ok(method_by_name(&p.method)?.describe())
-    }
+pub(super) fn describe(p: Describe) -> Result<Description> {
+    Ok(method_by_name(&p.method)?.describe())
 }

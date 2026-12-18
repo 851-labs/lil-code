@@ -2,7 +2,7 @@
 //! shared checkout, Git metadata and files for every removal request.
 use crate::{
     Change,
-    api::Call,
+    commit::Pending,
     error::{Error, Result},
     projects::checkout,
     threads::busy,
@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 
-impl Call<'_> {
+impl checkout::Access<'_> {
     pub(crate) fn managed_trees(&self, query: ManagedQuery) -> Result<ManagedList> {
         let root = checkout::trusted(self, &query.project_id, None, false)?;
         let mut worktrees = vec![];
@@ -62,7 +62,7 @@ impl Call<'_> {
         Ok(ManagedList { worktrees })
     }
 
-    pub(crate) fn remove_tree(&mut self, request: RemoveTree) -> Result<Ack> {
+    pub(crate) fn remove_tree(&self, request: RemoveTree) -> Result<Pending<Ack>> {
         let root = checkout::trusted(self, &request.project_id, None, false)?;
         let thread: Thread = self.db.get("thread", &request.thread_id)?;
         if thread.project_id != request.project_id || thread.owner_id != self.db.id() {
@@ -80,8 +80,7 @@ impl Call<'_> {
         for id in users {
             self.db.forget_checkout(&id)?;
         }
-        self.changed = Some(Change::Project(request.project_id));
-        Ok(Ack { ok: true })
+        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(request.project_id)))
     }
 
     fn managed_path(&self, thread: &Thread) -> PathBuf {

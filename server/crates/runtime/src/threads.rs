@@ -13,10 +13,11 @@ mod start;
 mod views;
 
 pub(crate) use start::{PreparedTurn, Turns};
+pub(crate) use views::review;
 
 use crate::{
     Change,
-    api::{Call, Effect},
+    commit::{Effect, Pending},
     db::Db,
     error::{Error, Result},
     now,
@@ -120,15 +121,15 @@ pub(crate) fn ensure_idle(db: &Db, project: &str) -> Result<()> {
     Ok(())
 }
 
-impl Call<'_> {
-    pub(crate) fn cancel(&mut self, input: Cancel) -> Result<Ack> {
-        let thread = self.scope().thread(&input.thread_id)?;
+impl Scope<'_> {
+    pub(crate) fn cancel(&self, input: Cancel) -> Result<Pending<Ack>> {
+        let thread = self.thread(&input.thread_id)?;
         require_owner(self.db, &thread)?;
         if thread.turn_id != input.turn_id || !thread.status.active() {
             return Err(Error::conflict("stale_turn", "Turn has already ended"));
         }
         let mut targets = delegation::active_children(self.db, &thread)?;
-        self.changed = Some(Change::Project(thread.project_id.clone()));
+        let change = Change::Project(thread.project_id.clone());
         targets.push(thread);
         let mut ids = Vec::with_capacity(targets.len());
         for mut target in targets {
@@ -137,12 +138,13 @@ impl Call<'_> {
             self.db.clear_prompts(&target.turn_id)?;
             ids.push(target.turn_id);
         }
-        self.effect = Some(Effect::Cancel(ids));
-        Ok(Ack { ok: true })
+        Ok(Pending::new(Ack { ok: true })
+            .notify(change)
+            .defer(Effect::Cancel(ids)))
     }
 
-    pub(crate) fn answer(&mut self, input: Respond) -> Result<Ack> {
-        let mut thread = self.scope().thread(&input.thread_id)?;
+    pub(crate) fn answer(&self, input: Respond) -> Result<Pending<Ack>> {
+        let mut thread = self.thread(&input.thread_id)?;
         require_owner(self.db, &thread)?;
         pending(self.db, &thread)?
             .filter(|a| a.turn_id == input.turn_id && a.approval_id == input.approval_id)
@@ -158,7 +160,6 @@ impl Call<'_> {
             ),
         )?;
         set_status(self.db, &mut thread, &mut turn, Status::Running)?;
-        self.changed = Some(Change::Project(thread.project_id));
-        Ok(Ack { ok: true })
+        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(thread.project_id)))
     }
 }

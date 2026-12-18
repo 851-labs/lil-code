@@ -2,12 +2,15 @@
 //! Erase request types only after checking the handler signature. This keeps
 //! the dispatcher independent of individual request and response types.
 
-use super::{Call, decode};
+use super::{Local, access, decode, discovery};
 use crate::{
-    App,
+    App, accounts,
+    commit::Pending,
     db::{Db, ReceiptKey},
+    devices,
     devices::remote::Command,
     error::{Error, Result},
+    projects, tasks, terminal, threads,
 };
 use lil_code_protocol::{
     Description, Grant, Info, Remote,
@@ -18,7 +21,8 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::sync::{Arc, LazyLock, MutexGuard};
 
-pub(super) type Local = dyn Fn(&mut Call<'_>, Value) -> Result<Value> + Send + Sync;
+type Read = dyn Fn(Local<'_>, Value) -> Result<Value> + Send + Sync;
+type Write = dyn Fn(Local<'_>, Value) -> Result<Pending<Value>> + Send + Sync;
 type External = dyn Fn(&Arc<App>, &Grant, Value) -> Result<Value> + Send + Sync;
 type ExternalWrite = dyn Fn(&Arc<App>, MutexGuard<'_, Db>, &Grant, Value, &ReceiptKey<'_>) -> Result<Value>
     + Send
@@ -26,8 +30,10 @@ type ExternalWrite = dyn Fn(&Arc<App>, MutexGuard<'_, Db>, &Grant, Value, &Recei
 type Forward = dyn Fn(Value) -> Result<(String, Command)> + Send + Sync;
 
 pub(super) enum Handler {
-    /// Runs under the database guard. Mutations share a transaction with the receipt.
-    Local(Box<Local>),
+    /// Reads hold the database guard but cannot schedule post-commit work.
+    Read(Box<Read>),
+    /// A write and its receipt share one transaction.
+    Write(Box<Write>),
     /// Does slow I/O outside the guard. The handler rechecks its authority.
     External(Box<External>),
     /// Checks preconditions under the original guard, then releases it for I/O.
@@ -73,9 +79,9 @@ impl Route {
     }
 }
 
-fn local<I, O>(
+fn read<I, O>(
     method: Method<I, O>,
-    handle: impl Fn(&mut Call<'_>, I) -> Result<O> + Send + Sync + 'static,
+    handle: impl Fn(Local<'_>, I) -> Result<O> + Send + Sync + 'static,
 ) -> Route
 where
     I: DeserializeOwned + JsonSchema + 'static,
@@ -83,10 +89,27 @@ where
 {
     Route::bind(
         method,
-        Handler::Local(Box::new(move |call, params| {
+        Handler::Read(Box::new(move |local, params| {
             let input = decode(params)?;
-            let result = handle(call, input)?;
+            let result = handle(local, input)?;
             Ok(serde_json::to_value(result)?)
+        })),
+    )
+}
+
+fn write<I, O>(
+    method: Method<I, O>,
+    handle: impl Fn(Local<'_>, I) -> Result<Pending<O>> + Send + Sync + 'static,
+) -> Route
+where
+    I: DeserializeOwned + JsonSchema + 'static,
+    O: Serialize + JsonSchema + 'static,
+{
+    Route::bind(
+        method,
+        Handler::Write(Box::new(move |local, params| {
+            let input = decode(params)?;
+            handle(local, input)?.encode()
         })),
     )
 }
@@ -155,190 +178,260 @@ pub(super) fn method_by_name(name: &str) -> Result<&'static Route> {
 // examples and schemas live in lil_code_protocol::methods.
 pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
     vec![
-        local(methods::SERVER_HELLO, |call, input| call.hello(input)),
-        local(methods::API_LIST, |call, input| call.catalog(input)),
-        local(methods::API_DESCRIBE, |call, input| call.describe(input)),
-        local(methods::CLIENT_ISSUE, |call, input| call.issue(input)),
-        local(methods::CLIENT_REVOKE, |call, input| call.revoke(input)),
-        local(methods::PROJECT_REGISTER, |call, input| {
-            call.register(input)
+        read(methods::SERVER_HELLO, |ctx, _| {
+            Ok(discovery::hello(ctx.db.id(), ctx.app.net.is_some()))
         }),
-        local(methods::PROJECT_BIND, |call, input| call.bind(input)),
-        local(methods::ACCOUNT_SAVE, |call, input| {
-            call.save_account(input)
+        read(methods::API_LIST, |_, _| Ok(discovery::catalog())),
+        read(methods::API_DESCRIBE, |_, input| discovery::describe(input)),
+        write(methods::CLIENT_ISSUE, |ctx, input| {
+            access::issue(&ctx.checkout(), input)
         }),
-        local(methods::ACCOUNT_BIND, |call, input| {
-            call.bind_account(input)
+        write(methods::CLIENT_REVOKE, |ctx, input| {
+            access::revoke(ctx.db, input)
         }),
-        local(methods::ACCOUNT_LIST, |call, input| call.accounts(input)),
-        local(methods::ACCOUNT_REMOVE, |call, input| {
-            call.remove_account(input)
+        write(methods::PROJECT_REGISTER, |ctx, input| {
+            projects::register(ctx.db, input)
         }),
-        local(methods::PREFERENCES_READ, |call, input| {
-            call.preferences(input)
+        write(methods::PROJECT_BIND, |ctx, input| {
+            projects::bind(ctx.db, input)
         }),
-        local(methods::PREFERENCES_SET, |call, input| {
-            call.set_preference(input)
+        write(methods::ACCOUNT_SAVE, |ctx, input| {
+            accounts::save_account(ctx.db, input)
         }),
-        local(methods::DEVICE_INVITE, |call, input| call.invite(input)),
-        external_write(methods::DEVICE_JOIN, crate::devices::join),
-        local(methods::DEVICE_LIST, |call, input| call.devices(input)),
-        local(methods::DEVICE_REVOKE, |call, input| {
-            call.revoke_device(input)
+        write(methods::ACCOUNT_BIND, |ctx, input| {
+            accounts::bind_account(ctx.db, input)
         }),
-        external(
-            methods::AGENT_INSPECT,
-            crate::accounts::inspect::inspect_agent,
-        ),
-        local(methods::AGENT_LIST, |call, input| call.agents(input)),
-        local(methods::PROJECT_UPDATE, |call, input| call.rename(input)),
-        local(methods::ATTACHMENT_UPLOAD, |call, input| {
-            call.upload_attachment(input)
+        read(methods::ACCOUNT_LIST, |ctx, _| {
+            accounts::list(ctx.db, ctx.grant)
         }),
-        local(methods::ATTACHMENT_READ, |call, input| {
-            call.scope().read_attachment(input)
+        write(methods::ACCOUNT_REMOVE, |ctx, input| {
+            accounts::remove_account(ctx.db, input)
         }),
-        local(methods::SESSION_PREVIEW, |call, input| {
-            call.preview_session(input)
+        read(methods::PREFERENCES_READ, |ctx, _| {
+            accounts::preferences(ctx.db, ctx.grant)
         }),
-        local(methods::SESSION_IMPORT, |call, input| {
-            call.import_session(input)
+        write(methods::PREFERENCES_SET, |ctx, input| {
+            accounts::set_preference(ctx.db, input)
         }),
-        local(methods::THREAD_START, |call, input| {
-            let turn = call.app.turns(call.db, call.grant).start_thread(input)?;
-            Ok(call.launch(turn))
+        write(methods::DEVICE_INVITE, |ctx, input| {
+            devices::invite(ctx.app, ctx.db, input).map(Pending::new)
         }),
-        local(methods::THREAD_LIST, |call, input| call.threads(input)),
-        local(methods::THREAD_READ, |call, input| call.snapshot(input)),
-        local(methods::THREAD_UPDATE, |call, input| {
-            call.update_thread(input)
+        external_write(methods::DEVICE_JOIN, devices::join),
+        read(methods::DEVICE_LIST, |ctx, _| devices::list(ctx.db)),
+        write(methods::DEVICE_REVOKE, |ctx, input| {
+            devices::revoke_device(ctx.db, input)
         }),
-        local(methods::TURN_START, |call, input| {
-            let turn = call.app.turns(call.db, call.grant).start_turn(input)?;
-            Ok(call.launch(turn))
+        external(methods::AGENT_INSPECT, accounts::inspect::inspect_agent),
+        read(methods::AGENT_LIST, |ctx, _| {
+            accounts::inspect::agents(&ctx.app.providers)
         }),
-        local(methods::QUEUE_ADD, |call, input| call.queue_add(input)),
-        local(methods::QUEUE_LIST, |call, input| call.queue_list(input)),
-        local(methods::QUEUE_UPDATE, |call, input| {
-            call.queue_update(input)
+        write(methods::PROJECT_UPDATE, |ctx, input| {
+            projects::rename(ctx.db, input)
         }),
-        local(methods::QUEUE_REMOVE, |call, input| {
-            call.queue_remove(input)
+        write(methods::ATTACHMENT_UPLOAD, |ctx, input| {
+            ctx.scope().upload_attachment(input)
         }),
-        local(methods::QUEUE_RESUME, |call, input| {
-            call.queue_resume(input)
+        read(methods::ATTACHMENT_READ, |ctx, input| {
+            ctx.scope().read_attachment(input)
         }),
-        local(methods::TURN_STEER, |call, input| call.steer(input)),
-        local(methods::TURN_RETRY, |call, input| call.retry_turn(input)),
-        local(methods::THREAD_FORK, |call, input| call.fork_thread(input)),
-        local(methods::THREAD_REWIND, |call, input| {
-            call.rewind_thread(input)
+        read(methods::SESSION_PREVIEW, |ctx, input| {
+            ctx.session
+                .ok_or_else(Error::internal)?
+                .preview(ctx.db, input)
         }),
-        local(methods::SUBAGENT_START, |call, input| {
-            call.start_subagent(input)
+        write(methods::SESSION_IMPORT, |ctx, input| {
+            ctx.session
+                .ok_or_else(Error::internal)?
+                .import(ctx.db, input)
         }),
-        local(methods::SUBAGENT_LIST, |call, input| {
-            call.list_subagents(input)
+        write(methods::THREAD_START, |ctx, input| {
+            Ok(ctx.turns().start_thread(input)?.pending())
         }),
-        local(methods::SUBAGENT_WAIT, |call, input| {
-            call.wait_subagents(input)
+        read(methods::THREAD_LIST, |ctx, input| {
+            ctx.scope().threads(input)
         }),
-        local(methods::SUBAGENT_CANCEL, |call, input| {
-            call.cancel_subagent(input)
+        read(methods::THREAD_READ, |ctx, input| {
+            ctx.scope().snapshot(input)
         }),
-        local(methods::TURN_CANCEL, |call, input| call.cancel(input)),
-        local(methods::APPROVAL_RESPOND, |call, input| call.answer(input)),
+        write(methods::THREAD_UPDATE, |ctx, input| {
+            ctx.scope().update_thread(input)
+        }),
+        write(methods::TURN_START, |ctx, input| {
+            Ok(ctx.turns().start_turn(input)?.pending())
+        }),
+        write(methods::QUEUE_ADD, |ctx, input| {
+            ctx.scope().queue_add(input)
+        }),
+        read(methods::QUEUE_LIST, |ctx, input| {
+            ctx.scope().queue_list(input)
+        }),
+        write(methods::QUEUE_UPDATE, |ctx, input| {
+            ctx.scope().queue_update(input)
+        }),
+        write(methods::QUEUE_REMOVE, |ctx, input| {
+            ctx.scope().queue_remove(input)
+        }),
+        write(methods::QUEUE_RESUME, |ctx, input| {
+            ctx.scope().queue_resume(ctx.app, input)
+        }),
+        write(methods::TURN_STEER, |ctx, input| ctx.scope().steer(input)),
+        write(methods::TURN_RETRY, |ctx, input| {
+            ctx.turns().retry_turn(input)
+        }),
+        write(methods::THREAD_FORK, |ctx, input| {
+            ctx.turns().fork_thread(input)
+        }),
+        write(methods::THREAD_REWIND, |ctx, input| {
+            ctx.turns().rewind_thread(input)
+        }),
+        write(methods::SUBAGENT_START, |ctx, input| {
+            ctx.turns().start_subagent(input)
+        }),
+        read(methods::SUBAGENT_LIST, |ctx, input| {
+            ctx.scope().list_subagents(input)
+        }),
+        read(methods::SUBAGENT_WAIT, |ctx, input| {
+            ctx.scope().wait_subagents(input)
+        }),
+        write(methods::SUBAGENT_CANCEL, |ctx, input| {
+            ctx.scope().cancel_subagent(input)
+        }),
+        write(methods::TURN_CANCEL, |ctx, input| ctx.scope().cancel(input)),
+        write(methods::APPROVAL_RESPOND, |ctx, input| {
+            ctx.scope().answer(input)
+        }),
         remote(methods::REMOTE_THREAD_START, Command::Thread),
         remote(methods::REMOTE_TURN_START, Command::Turn),
         remote(methods::REMOTE_TURN_CANCEL, Command::Cancel),
         remote(methods::REMOTE_APPROVAL_LIST, Command::List),
         remote(methods::REMOTE_APPROVAL_RESPOND, Command::Respond),
-        local(methods::INTERACTION_READ, |call, input| {
-            call.interactions(input)
+        read(methods::INTERACTION_READ, |ctx, input| {
+            ctx.scope().interactions(input)
         }),
-        local(methods::QUESTION_DISMISS, |call, input| {
-            call.dismiss_question(input)
+        write(methods::QUESTION_DISMISS, |ctx, input| {
+            ctx.scope().dismiss_question(input)
         }),
-        local(methods::QUESTION_RESPOND, |call, input| {
-            call.respond_question(input)
+        write(methods::QUESTION_RESPOND, |ctx, input| {
+            ctx.scope().respond_question(input)
         }),
-        local(methods::GIT_STATUS, |call, input| call.git_status(input)),
-        local(methods::GIT_BRANCH_LIST, |call, input| {
-            call.git_branches(input)
+        read(methods::GIT_STATUS, |ctx, input| {
+            ctx.checkout().git_status(input)
         }),
-        local(methods::GIT_BRANCH_CREATE, |call, input| {
-            call.git_create(input)
+        read(methods::GIT_BRANCH_LIST, |ctx, input| {
+            ctx.checkout().git_branches(input)
         }),
-        local(methods::GIT_BRANCH_SWITCH, |call, input| {
-            call.git_switch(input)
+        write(methods::GIT_BRANCH_CREATE, |ctx, input| {
+            ctx.checkout().git_create(input)
         }),
-        local(methods::GIT_STAGE, |call, input| call.git_stage(input)),
-        local(methods::GIT_UNSTAGE, |call, input| call.git_unstage(input)),
-        local(methods::GIT_COMMIT, |call, input| call.git_commit(input)),
-        local(methods::CHANGES_DIFF, |call, input| call.review(input)),
-        local(methods::FILE_LIST, |call, input| call.list_files(input)),
-        local(methods::FILE_READ, |call, input| call.read_file(input)),
-        local(methods::FILE_SEARCH, |call, input| call.search_files(input)),
-        external_write(methods::FILE_WRITE, crate::projects::files::write_file),
-        local(methods::FILE_WATCH, |call, input| call.watch_file(input)),
-        local(methods::CHANGES_PREVIEW, |call, input| {
-            call.preview_restore(input)
+        write(methods::GIT_BRANCH_SWITCH, |ctx, input| {
+            ctx.checkout().git_switch(input)
         }),
-        external_write(
-            methods::CHANGES_RESTORE,
-            crate::projects::restore::restore_file,
-        ),
-        local(methods::WORKTREE_LIST, |call, input| {
-            call.managed_trees(input)
+        write(methods::GIT_STAGE, |ctx, input| {
+            ctx.checkout().git_stage(input)
         }),
-        local(methods::WORKTREE_REMOVE, |call, input| {
-            call.remove_tree(input)
+        write(methods::GIT_UNSTAGE, |ctx, input| {
+            ctx.checkout().git_unstage(input)
         }),
-        external(methods::PULL_LIST, crate::projects::pulls::list),
-        external(methods::PULL_READ, crate::projects::pulls::read),
-        external_write(methods::PULL_CREATE, crate::projects::pulls::create),
-        local(methods::TERMINAL_OPEN, crate::terminal::open),
-        local(methods::TERMINAL_LIST, crate::terminal::list),
-        local(methods::TERMINAL_READ, crate::terminal::read),
-        local(methods::TERMINAL_INPUT, crate::terminal::input),
-        local(methods::TERMINAL_RESIZE, crate::terminal::resize),
-        local(methods::TERMINAL_CLOSE, crate::terminal::close),
-        local(methods::CLIENT_CURRENT, |call, input| call.current(input)),
+        write(methods::GIT_COMMIT, |ctx, input| {
+            ctx.checkout().git_commit(input)
+        }),
+        read(methods::CHANGES_DIFF, |ctx, input| {
+            threads::review(ctx.db, ctx.grant, input)
+        }),
+        read(methods::FILE_LIST, |ctx, input| {
+            ctx.checkout().list_files(input)
+        }),
+        read(methods::FILE_READ, |ctx, input| {
+            ctx.checkout().read_file(input)
+        }),
+        read(methods::FILE_SEARCH, |ctx, input| {
+            ctx.checkout().search_files(input)
+        }),
+        external_write(methods::FILE_WRITE, projects::files::write_file),
+        read(methods::FILE_WATCH, |ctx, input| {
+            ctx.checkout().watch_file(input)
+        }),
+        read(methods::CHANGES_PREVIEW, |ctx, input| {
+            ctx.checkout().preview_restore(input)
+        }),
+        external_write(methods::CHANGES_RESTORE, projects::restore::restore_file),
+        read(methods::WORKTREE_LIST, |ctx, input| {
+            ctx.checkout().managed_trees(input)
+        }),
+        write(methods::WORKTREE_REMOVE, |ctx, input| {
+            ctx.checkout().remove_tree(input)
+        }),
+        external(methods::PULL_LIST, projects::pulls::list),
+        external(methods::PULL_READ, projects::pulls::read),
+        external_write(methods::PULL_CREATE, projects::pulls::create),
+        write(methods::TERMINAL_OPEN, |ctx, input| {
+            terminal::open(&ctx.checkout(), input)
+        }),
+        read(methods::TERMINAL_LIST, |ctx, input| {
+            terminal::list(&ctx.checkout(), input)
+        }),
+        read(methods::TERMINAL_READ, |ctx, input| {
+            terminal::read(&ctx.checkout(), input)
+        }),
+        write(methods::TERMINAL_INPUT, |ctx, input| {
+            terminal::input(&ctx.checkout(), input)
+        }),
+        write(methods::TERMINAL_RESIZE, |ctx, input| {
+            terminal::resize(&ctx.checkout(), input).map(Pending::new)
+        }),
+        write(methods::TERMINAL_CLOSE, |ctx, input| {
+            terminal::close(&ctx.checkout(), input)
+        }),
+        read(methods::CLIENT_CURRENT, |ctx, _| Ok(ctx.grant.clone())),
         external(methods::MCP_DISCOVER, |app, grant, input| {
             app.mcp_discover(grant, input)
         }),
-        local(methods::MCP_REGISTER, |call, input| {
-            call.mcp_register(input)
+        write(methods::MCP_REGISTER, |ctx, input| {
+            ctx.checkout().mcp_register(input)
         }),
-        local(methods::MCP_LIST, |call, input| call.mcp_list(input)),
+        read(methods::MCP_LIST, |ctx, input| {
+            ctx.checkout().mcp_list(input)
+        }),
         external(methods::MCP_CALL, |app, grant, input| {
             app.mcp_call(grant, input)
         }),
-        local(methods::MCP_REVOKE, |call, input| call.mcp_revoke(input)),
+        write(methods::MCP_REVOKE, |ctx, input| {
+            ctx.checkout().mcp_revoke(input)
+        }),
         external(methods::EXTENSION_LIST, |app, grant, input| {
             app.extension_list(grant, input)
         }),
         external(methods::EXTENSION_INSPECT, |app, grant, input| {
             app.extension_inspect(grant, input)
         }),
-        local(methods::EXTENSION_ENABLE, |call, input| {
-            call.extension_enable(input)
+        write(methods::EXTENSION_ENABLE, |ctx, input| {
+            ctx.checkout().extension_enable(input)
         }),
-        local(methods::EXTENSION_REVOKE, |call, input| {
-            call.extension_revoke(input)
+        write(methods::EXTENSION_REVOKE, |ctx, input| {
+            ctx.checkout().extension_revoke(input)
         }),
-        local(methods::TASK_CONFIGURE, |call, input| {
-            call.configure_tasks(input)
+        write(methods::TASK_CONFIGURE, |ctx, input| {
+            tasks::configure(ctx.db, input)
         }),
-        local(methods::TASK_CREATE, |call, input| call.create_task(input)),
-        local(methods::TASK_LIST, |call, input| call.list_tasks(input)),
-        local(methods::TASK_PAUSE, |call, input| call.pause_task(input)),
-        local(methods::TASK_DELETE, |call, input| call.delete_task(input)),
-        local(methods::TASK_TRIGGER, |call, input| {
-            call.trigger_task(input)
+        write(methods::TASK_CREATE, |ctx, input| {
+            tasks::create(ctx.db, input)
         }),
-        local(methods::TASK_RUNS, |call, input| call.task_runs(input)),
-        local(methods::TASK_CANCEL, |call, input| call.cancel_task(input)),
-        local(methods::PROJECT_LIST, |call, input| call.projects(input)),
+        read(methods::TASK_LIST, |ctx, _| tasks::list(ctx.db)),
+        write(methods::TASK_PAUSE, |ctx, input| {
+            tasks::pause(ctx.db, input)
+        }),
+        write(methods::TASK_DELETE, |ctx, input| {
+            tasks::delete(ctx.db, input)
+        }),
+        write(methods::TASK_TRIGGER, |ctx, input| {
+            tasks::trigger(ctx.app, ctx.db, input)
+        }),
+        read(methods::TASK_RUNS, |ctx, input| tasks::runs(ctx.db, input)),
+        write(methods::TASK_CANCEL, |ctx, input| {
+            tasks::cancel(ctx.scope(), input)
+        }),
+        read(methods::PROJECT_LIST, |ctx, input| {
+            projects::list(ctx.db, ctx.grant, input)
+        }),
     ]
 });

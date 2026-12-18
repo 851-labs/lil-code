@@ -4,7 +4,7 @@
 mod access;
 mod manifest;
 
-use crate::{App, Change, Error, Result, api::Call};
+use crate::{App, Change, Error, Result, commit::Pending, projects::checkout};
 use access::Local;
 use lil_code_protocol::{
     Ack, ExtensionContent, ExtensionEnable, ExtensionInspect, ExtensionList, ExtensionRevoke,
@@ -38,14 +38,14 @@ impl App {
     }
 }
 
-impl Call<'_> {
-    pub(crate) fn extension_enable(&mut self, p: ExtensionEnable) -> Result<Ack> {
+impl checkout::Access<'_> {
+    pub(crate) fn extension_enable(&self, p: ExtensionEnable) -> Result<Pending<Ack>> {
         let mut local = Local::open(self, &p.project_id)?;
         let approved = local.approve(p.path, p.digest)?;
         self.save_extensions(p.project_id, approved)
     }
 
-    pub(crate) fn extension_revoke(&mut self, p: ExtensionRevoke) -> Result<Ack> {
+    pub(crate) fn extension_revoke(&self, p: ExtensionRevoke) -> Result<Pending<Ack>> {
         // Missing and moved manifests can still have their permission removed.
         let mut approved = self
             .db
@@ -55,9 +55,8 @@ impl Call<'_> {
         self.save_extensions(p.project_id, &approved)
     }
 
-    fn save_extensions(&mut self, project: String, approved: &Approvals) -> Result<Ack> {
+    fn save_extensions(&self, project: String, approved: &Approvals) -> Result<Pending<Ack>> {
         self.db.remember(KIND, &project, approved)?;
-        self.changed = Some(Change::Project(project));
-        Ok(Ack { ok: true })
+        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(project)))
     }
 }

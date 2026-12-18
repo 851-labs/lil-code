@@ -1,8 +1,7 @@
 //! Authorize file access before interpreting any path from the client.
-use super::checkout::trusted;
+use super::checkout::{Access, trusted};
 use crate::{
     App, Change, Error, Result,
-    api::Call,
     db::{Db, ReceiptKey},
 };
 use lil_code_projects::Error as ProjectError;
@@ -12,7 +11,7 @@ use lil_code_protocol::{
 };
 use std::sync::{Arc, MutexGuard};
 
-impl Call<'_> {
+impl Access<'_> {
     pub(crate) fn list_files(&self, p: ListFiles) -> Result<FileList> {
         let root = trusted(self, &p.project_id, p.thread_id.as_deref(), false)?;
         Ok(root.list_files(p.path, p.limit)?)
@@ -43,12 +42,12 @@ pub(crate) fn write_file(
     p: WriteFile,
     key: &ReceiptKey<'_>,
 ) -> Result<FileSaved> {
-    let checkout = trusted(
-        &Call::new(app, &db, grant),
-        &p.project_id,
-        p.thread_id.as_deref(),
-        true,
-    )?;
+    let access = Access {
+        db: &db,
+        grant,
+        terminals: &app.terminals,
+    };
+    let checkout = trusted(&access, &p.project_id, p.thread_id.as_deref(), true)?;
     key.insert(&db, &serde_json::Value::Null)?;
     let result = match checkout.write_file(&p.path, &p.version, &p.text) {
         Ok(saved) => key

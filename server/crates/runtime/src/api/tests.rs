@@ -10,9 +10,11 @@ fn every_discovered_method_has_valid_schemas_and_a_typed_example() {
     for m in METHODS.iter() {
         assert!(names.insert(&m.info.name));
         match m.run {
-            Handler::External(_) => assert!(!m.info.mutation, "{}", m.info.name),
-            Handler::ExternalWrite(_) => assert!(m.info.mutation, "{}", m.info.name),
-            Handler::Local(_) | Handler::Remote(_) => {}
+            Handler::Read(_) | Handler::External(_) => assert!(!m.info.mutation, "{}", m.info.name),
+            Handler::Write(_) | Handler::ExternalWrite(_) => {
+                assert!(m.info.mutation, "{}", m.info.name)
+            }
+            Handler::Remote(_) => {}
         }
         let (input, result) = (m.schemas)();
         assert_eq!(input["type"], "object", "{}", m.info.name);

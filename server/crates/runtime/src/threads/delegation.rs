@@ -2,7 +2,7 @@
 //! only on the owner. Child transcripts remain ordinary signed thread data.
 use crate::{
     App, Change,
-    api::Call,
+    commit::Pending,
     db::Db,
     error::{Error, Result},
     threads::require_owner,
@@ -97,9 +97,9 @@ pub(crate) fn active_children(db: &Db, parent: &Thread) -> Result<Vec<Thread>> {
         .collect())
 }
 
-impl Call<'_> {
+impl super::Scope<'_> {
     fn parent(&self, thread_id: &str, turn_id: &str) -> Result<Thread> {
-        let parent = self.scope().thread(thread_id)?;
+        let parent = self.thread(thread_id)?;
         require_owner(self.db, &parent)?;
         if is_child(self.db, thread_id)? {
             return Err(Error::conflict(
@@ -117,38 +117,7 @@ impl Call<'_> {
         Ok(parent)
     }
 
-    pub(crate) fn start_subagent(&mut self, p: StartSubagent) -> Result<Receipt> {
-        let parent = self.parent(&p.parent_thread_id, &p.parent_turn_id)?;
-        if parent.turn_id != p.parent_turn_id || parent.status != Status::Running {
-            return Err(Error::conflict(
-                "stale_turn",
-                "Select the current running parent turn",
-            ));
-        }
-        if parent.agent != p.agent {
-            return Err(Error::forbidden());
-        }
-        // Explicit provider selection avoids selecting a different account
-        // or model from shared defaults that changed during the parent turn.
-        let turn = self.app.turns(self.db, self.grant).start_scoped(
-            StartThread {
-                request_id: p.request_id,
-                project_id: parent.project_id.clone(),
-                agent: Some(p.agent),
-                account_id: parent.account_id.clone(),
-                model: parent.model.clone(),
-                effort: parent.effort,
-                attachment_ids: vec![],
-                location: parent.location.clone(),
-                access: Access::Read,
-                prompt: p.prompt,
-            },
-            Some(&parent),
-        )?;
-        Ok(self.launch(turn))
-    }
-
-    pub(crate) fn cancel_subagent(&mut self, p: CancelSubagent) -> Result<Ack> {
+    pub(crate) fn cancel_subagent(&self, p: CancelSubagent) -> Result<Pending<Ack>> {
         let parent = self.parent(&p.parent_thread_id, &p.parent_turn_id)?;
         if !children(self.db, &parent, &p.parent_turn_id)?
             .iter()
@@ -214,6 +183,39 @@ fn outcome(db: &Db, child: Thread) -> Result<SubagentOutcome> {
         result,
         truncated,
     })
+}
+
+impl super::Turns<'_> {
+    pub(crate) fn start_subagent(&self, p: StartSubagent) -> Result<Pending<Receipt>> {
+        let parent = self.scope.parent(&p.parent_thread_id, &p.parent_turn_id)?;
+        if parent.turn_id != p.parent_turn_id || parent.status != Status::Running {
+            return Err(Error::conflict(
+                "stale_turn",
+                "Select the current running parent turn",
+            ));
+        }
+        if parent.agent != p.agent {
+            return Err(Error::forbidden());
+        }
+        // Explicit provider selection avoids selecting a different account
+        // or model from shared defaults that changed during the parent turn.
+        let turn = self.start_scoped(
+            StartThread {
+                request_id: p.request_id,
+                project_id: parent.project_id.clone(),
+                agent: Some(p.agent),
+                account_id: parent.account_id.clone(),
+                model: parent.model.clone(),
+                effort: parent.effort,
+                attachment_ids: vec![],
+                location: parent.location.clone(),
+                access: Access::Read,
+                prompt: p.prompt,
+            },
+            Some(&parent),
+        )?;
+        Ok(turn.pending())
+    }
 }
 
 impl App {

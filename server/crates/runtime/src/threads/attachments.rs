@@ -12,7 +12,7 @@ pub(crate) use validation::{validate_item, validate_record};
 
 use crate::{
     Change,
-    api::Call,
+    commit::Pending,
     db::Db,
     error::{Error, Result},
 };
@@ -28,8 +28,11 @@ fn invalid() -> Error {
     Error::invalid("Invalid or oversized attachment")
 }
 
-impl Call<'_> {
-    pub(crate) fn upload_attachment(&mut self, input: UploadAttachment) -> Result<AttachmentRef> {
+impl super::Scope<'_> {
+    pub(crate) fn upload_attachment(
+        &self,
+        input: UploadAttachment,
+    ) -> Result<Pending<AttachmentRef>> {
         if !self.grant.permits(&input.project_id) {
             return Err(Error::forbidden());
         }
@@ -41,9 +44,9 @@ impl Call<'_> {
         let file = validation::from_upload(self.db.id(), input, &bytes)?;
         let meta = &file.attachment;
         let id = &meta.attachment_id;
-        if !self.db.has_attachment(id)? {
+        let created = !self.db.has_attachment(id)?;
+        if created {
             self.db.put(KIND, id, &file)?;
-            self.changed = Some(Change::Project(meta.project_id.clone()));
         }
         // Even a deduplicated upload lets a run-only client use this input.
         // This capability is device-local and grants no direct read access.
@@ -51,17 +54,20 @@ impl Call<'_> {
             self.db
                 .remember("upload", &format!("{}:{id}", self.grant.client_id), &true)?;
         }
-        Ok(file.attachment)
+        if created {
+            let change = Change::Project(meta.project_id.clone());
+            Ok(Pending::new(file.attachment).notify(change))
+        } else {
+            Ok(Pending::new(file.attachment))
+        }
     }
-}
 
-impl super::Scope<'_> {
     pub(crate) fn read_attachment(&self, input: ReadAttachment) -> Result<Attachment> {
         let (file, _) = self.attachment(&input.attachment_id, None)?;
         Ok(file)
     }
 
-    pub(crate) fn inputs(
+    pub(super) fn inputs(
         &self,
         thread: &Thread,
         ids: Vec<String>,

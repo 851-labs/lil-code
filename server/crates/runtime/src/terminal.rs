@@ -3,7 +3,7 @@
 
 pub(crate) use lil_code_terminal::Registry;
 
-use crate::{App, Error, Result, api::Call, projects::checkout, sandbox, threads, uid};
+use crate::{App, Error, Result, commit::Pending, projects::checkout, sandbox, threads, uid};
 use lil_code_protocol::{
     Access, Ack, CloseTerminal, Grant, ListTerminals, OpenTerminal, ReadTerminal, ResizeTerminal,
     Terminal, TerminalInput, TerminalOutput, Terminals, Thread,
@@ -24,10 +24,6 @@ pub(crate) enum Effect {
 }
 
 impl Effect {
-    pub(crate) fn defer(self, call: &mut Call<'_>) {
-        call.effect = Some(crate::api::Effect::Terminal(Box::new(self)));
-    }
-
     pub(crate) fn run(self, app: &App) {
         let terminals = &app.terminals;
         match self {
@@ -72,12 +68,12 @@ pub(crate) fn overlaps(terminals: &Registry, folder: &Path) -> Result<bool> {
     Ok(false)
 }
 
-pub(crate) fn open(call: &mut Call<'_>, p: OpenTerminal) -> Result<Terminal> {
+pub(crate) fn open(access: &checkout::Access<'_>, p: OpenTerminal) -> Result<Pending<Terminal>> {
     let size = Size::new(p.columns, p.rows)?;
-    let directory = checkout::resolve(call, &p.project_id, p.thread_id.as_deref(), false)?;
-    for t in call.db.list::<Thread>("thread")? {
-        if t.owner_id == call.db.id() && t.status.active() && t.access == Access::Edit {
-            let folder = call
+    let directory = checkout::resolve(access, &p.project_id, p.thread_id.as_deref(), false)?;
+    for t in access.db.list::<Thread>("thread")? {
+        if t.owner_id == access.db.id() && t.status.active() && t.access == Access::Edit {
+            let folder = access
                 .db
                 .local::<String>("checkout", &t.thread_id)?
                 .ok_or_else(threads::busy)?;
@@ -91,17 +87,19 @@ pub(crate) fn open(call: &mut Call<'_>, p: OpenTerminal) -> Result<Terminal> {
         Some(id) => ("checkoutIdentity", id),
         None => ("bindingIdentity", p.project_id.as_str()),
     };
-    let identity = call.db.local(kind, id)?.ok_or(TerminalError::Unavailable)?;
+    let identity = access
+        .db
+        .local(kind, id)?
+        .ok_or(TerminalError::Unavailable)?;
     let origin = Origin {
-        client_id: call.grant.client_id.clone(),
+        client_id: access.grant.client_id.clone(),
         project_id: p.project_id,
         thread_id: p.thread_id,
         directory,
         identity,
     };
-    let (info, opening) = call.app.terminals.open(uid(), origin, size)?;
-    Effect::Open(opening).defer(call);
-    Ok(info)
+    let (info, opening) = access.terminals.open(uid(), origin, size)?;
+    Ok(Pending::new(info).defer(Effect::Open(opening)))
 }
 
 fn visible(grant: &Grant, origin: &Origin) -> bool {
@@ -109,19 +107,18 @@ fn visible(grant: &Grant, origin: &Origin) -> bool {
         && (grant.allows("admin") || grant.client_id == origin.client_id)
 }
 
-pub(crate) fn list(call: &mut Call<'_>, p: ListTerminals) -> Result<Terminals> {
+pub(crate) fn list(access: &checkout::Access<'_>, p: ListTerminals) -> Result<Terminals> {
     if p.project_id
         .as_deref()
-        .is_some_and(|id| !call.grant.permits(id))
+        .is_some_and(|id| !access.grant.permits(id))
     {
         return Err(Error::forbidden());
     }
-    let terminals = call
-        .app
+    let terminals = access
         .terminals
         .list()
         .into_iter()
-        .filter(|s| visible(call.grant, s.origin()))
+        .filter(|s| visible(access.grant, s.origin()))
         .filter(|s| {
             p.project_id
                 .as_deref()
@@ -132,46 +129,49 @@ pub(crate) fn list(call: &mut Call<'_>, p: ListTerminals) -> Result<Terminals> {
     Ok(Terminals { terminals })
 }
 
-fn lookup(call: &Call<'_>, id: &str) -> Result<Arc<Session>> {
-    call.app
+fn lookup(access: &checkout::Access<'_>, id: &str) -> Result<Arc<Session>> {
+    access
         .terminals
         .get(id)
-        .filter(|s| visible(call.grant, s.origin()))
+        .filter(|s| visible(access.grant, s.origin()))
         .ok_or_else(Error::missing)
 }
 
-fn writable(call: &Call<'_>, id: &str) -> Result<Arc<Session>> {
-    let session = lookup(call, id)?;
+fn writable(access: &checkout::Access<'_>, id: &str) -> Result<Arc<Session>> {
+    let session = lookup(access, id)?;
     if !session.running() {
         return Err(TerminalError::Exited.into());
     }
     let origin = session.origin();
-    let cwd = checkout::resolve(call, &origin.project_id, origin.thread_id.as_deref(), false)?;
+    let cwd = checkout::resolve(
+        access,
+        &origin.project_id,
+        origin.thread_id.as_deref(),
+        false,
+    )?;
     if checkout::identity(&cwd)? != origin.identity {
         return Err(TerminalError::Unavailable.into());
     }
     Ok(session)
 }
 
-pub(crate) fn read(call: &mut Call<'_>, p: ReadTerminal) -> Result<TerminalOutput> {
-    Ok(lookup(call, &p.terminal_id)?.read(p.cursor, p.limit)?)
+pub(crate) fn read(access: &checkout::Access<'_>, p: ReadTerminal) -> Result<TerminalOutput> {
+    Ok(lookup(access, &p.terminal_id)?.read(p.cursor, p.limit)?)
 }
 
-pub(crate) fn input(call: &mut Call<'_>, p: TerminalInput) -> Result<Ack> {
+pub(crate) fn input(access: &checkout::Access<'_>, p: TerminalInput) -> Result<Pending<Ack>> {
     let data = Input::decode(p.data_base64)?;
-    let frame = writable(call, &p.terminal_id)?.prepare_input(data)?;
-    Effect::Input(frame).defer(call);
-    Ok(Ack { ok: true })
+    let frame = writable(access, &p.terminal_id)?.prepare_input(data)?;
+    Ok(Pending::new(Ack { ok: true }).defer(Effect::Input(frame)))
 }
 
-pub(crate) fn resize(call: &mut Call<'_>, p: ResizeTerminal) -> Result<Ack> {
+pub(crate) fn resize(access: &checkout::Access<'_>, p: ResizeTerminal) -> Result<Ack> {
     let size = Size::new(p.columns, p.rows)?;
-    writable(call, &p.terminal_id)?.resize(size)?;
+    writable(access, &p.terminal_id)?.resize(size)?;
     Ok(Ack { ok: true })
 }
 
-pub(crate) fn close(call: &mut Call<'_>, p: CloseTerminal) -> Result<Ack> {
-    lookup(call, &p.terminal_id)?;
-    Effect::Close(p.terminal_id).defer(call);
-    Ok(Ack { ok: true })
+pub(crate) fn close(access: &checkout::Access<'_>, p: CloseTerminal) -> Result<Pending<Ack>> {
+    lookup(access, &p.terminal_id)?;
+    Ok(Pending::new(Ack { ok: true }).defer(Effect::Close(p.terminal_id)))
 }

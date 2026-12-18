@@ -6,11 +6,10 @@ mod worktree;
 
 use crate::{
     App, Change,
-    api::Call,
     db::{Db, ReceiptKey},
     error::{Error, Result},
     projects::checkout,
-    threads::busy,
+    threads::{self, busy},
 };
 use lil_code_projects::{Checkpoint, Error as ProjectError, RestorePlan};
 use lil_code_protocol::{
@@ -18,7 +17,7 @@ use lil_code_protocol::{
 };
 use std::sync::{Arc, MutexGuard};
 
-impl Call<'_> {
+impl checkout::Access<'_> {
     pub(crate) fn preview_restore(&self, p: PreviewRestore) -> Result<RestorePreview> {
         self.restore_plan(p).map(RestorePlan::into_preview)
     }
@@ -37,10 +36,14 @@ impl Call<'_> {
         {
             return Err(Error::forbidden());
         }
-        let patch = self.review(Review {
-            thread_id: request.thread_id.clone(),
-            turn_id: Some(request.turn_id.clone()),
-        })?;
+        let patch = threads::review(
+            self.db,
+            self.grant,
+            Review {
+                thread_id: request.thread_id.clone(),
+                turn_id: Some(request.turn_id.clone()),
+            },
+        )?;
         if !patch.available {
             return Err(unsupported());
         }
@@ -67,7 +70,12 @@ pub(crate) fn restore_file(
     p: RestoreFile,
     key: &ReceiptKey<'_>,
 ) -> Result<Ack> {
-    let plan = Call::new(app, &db, grant).restore_plan(PreviewRestore {
+    let access = checkout::Access {
+        db: &db,
+        grant,
+        terminals: &app.terminals,
+    };
+    let plan = access.restore_plan(PreviewRestore {
         project_id: p.project_id.clone(),
         thread_id: p.thread_id,
         turn_id: p.turn_id,

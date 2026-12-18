@@ -3,11 +3,11 @@
 
 use crate::{
     Change,
-    api::Call,
+    commit::Pending,
     db::{Db, replica},
     error::{Error, Result},
 };
-use lil_code_protocol::{Ack, Device, Devices, Empty, RemoveDevice};
+use lil_code_protocol::{Ack, Device, Devices, RemoveDevice};
 use lil_code_sync::{Group, Signed, listen_address};
 use std::net::SocketAddr;
 
@@ -59,32 +59,29 @@ pub(crate) fn init(db: &Db, addr: SocketAddr) -> Result<()> {
     Ok(())
 }
 
-impl Call<'_> {
-    pub(crate) fn devices(&self, _: Empty) -> Result<Devices> {
-        let group = load(self.db)?;
-        let mut devices = vec![];
-        for (id, address) in group.members() {
-            devices.push(Device {
-                device_id: id.clone(),
-                address: address.to_string(),
-                last_sync: self.db.local("syncTime", id)?,
-            });
-        }
-        Ok(Devices {
-            device_id: self.db.id(),
-            founder_id: group.founder().to_owned(),
-            devices,
-            revoked: group.removed().iter().cloned().collect(),
-        })
+pub(crate) fn list(db: &Db) -> Result<Devices> {
+    let group = load(db)?;
+    let mut devices = vec![];
+    for (id, address) in group.members() {
+        devices.push(Device {
+            device_id: id.clone(),
+            address: address.to_string(),
+            last_sync: db.local("syncTime", id)?,
+        });
     }
+    Ok(Devices {
+        device_id: db.id(),
+        founder_id: group.founder().to_owned(),
+        devices,
+        revoked: group.removed().iter().cloned().collect(),
+    })
+}
 
-    pub(crate) fn revoke_device(&mut self, p: RemoveDevice) -> Result<Ack> {
-        let group = load(self.db)?.revoke(&self.db.transport_key(), &p.device_id)?;
-        // Freeze retained records before install prunes unauthenticated history.
-        replica::freeze(self.db, &p.device_id)?;
-        install(self.db, &group)?;
-        self.db.clear_invites()?;
-        self.changed = Some(Change::Refresh);
-        Ok(Ack { ok: true })
-    }
+pub(crate) fn revoke_device(db: &Db, input: RemoveDevice) -> Result<Pending<Ack>> {
+    let group = load(db)?.revoke(&db.transport_key(), &input.device_id)?;
+    // Freeze retained records before install prunes unauthenticated history.
+    replica::freeze(db, &input.device_id)?;
+    install(db, &group)?;
+    db.clear_invites()?;
+    Ok(Pending::new(Ack { ok: true }).notify(Change::Refresh))
 }

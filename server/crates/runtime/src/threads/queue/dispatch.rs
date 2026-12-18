@@ -6,8 +6,7 @@ use crate::{
     App,
     db::Db,
     error::{Error, Result},
-    threads::PreparedTurn,
-    threads::{self, require_owner},
+    threads::{self, PreparedTurn, require_owner},
 };
 use lil_code_protocol::{Status, Thread};
 use std::sync::Arc;
@@ -15,7 +14,7 @@ use std::sync::Arc;
 // Always run as the original submitting client. Reuse the ordinary turn
 // checks for checkout identity, project trust, access, account and session.
 pub(super) fn prepare(
-    app: &Arc<App>,
+    app: &App,
     db: &Db,
     thread: Thread,
     mut queue: Queue,
@@ -77,7 +76,7 @@ pub(crate) fn advance(app: &Arc<App>, db: &Db, thread: &Thread) {
 
 // Both explicit resume and automatic advancement prepare a turn inside
 // their caller's transaction. Only a committed turn may launch a worker.
-fn commit_next(app: &Arc<App>, db: &Db, thread: &Thread) -> Result<PreparedTurn> {
+fn commit_next(app: &App, db: &Db, thread: &Thread) -> Result<PreparedTurn> {
     let tx = db.transaction()?;
     let queue = Queue::get(db, &thread.thread_id)?;
     let turn = prepare(app, db, thread.clone(), queue)?;

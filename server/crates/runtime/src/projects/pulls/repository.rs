@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Instant};
 
 use lil_code_protocol::{CreatePull, Grant};
 
-use crate::{App, Error, Result, api::Call, db::Db, projects::checkout};
+use crate::{App, Error, Result, db::Db, projects::checkout};
 use lil_code_projects::Checkout as Root;
 
 pub(super) fn parts(repository: &str) -> Result<(&str, &str)> {
@@ -64,9 +64,13 @@ impl Checkout {
         if app.shutdown.is_cancelled() {
             return Err(Error::conflict("stopping", "Server is stopping"));
         }
-        let call = Call::new(app, db, grant);
-        let root = checkout::trusted(&call, project, None, false)?;
-        let folder = checkout::trusted(&call, project, thread, write)?;
+        let access = checkout::Access {
+            db,
+            grant,
+            terminals: &app.terminals,
+        };
+        let root = checkout::trusted(&access, project, None, false)?;
+        let folder = checkout::trusted(&access, project, thread, write)?;
         Ok(Self { root, folder })
     }
 

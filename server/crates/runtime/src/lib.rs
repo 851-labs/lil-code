@@ -12,6 +12,7 @@
 mod accounts;
 mod api;
 mod app;
+mod commit;
 mod db;
 mod devices;
 mod extensions;

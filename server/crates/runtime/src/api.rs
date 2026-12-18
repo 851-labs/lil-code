@@ -3,7 +3,6 @@
 
 mod access;
 mod discovery;
-mod effect;
 mod registry;
 mod retries;
 #[cfg(test)]
@@ -11,15 +10,16 @@ mod tests;
 
 pub(crate) use access::{authenticate, owner_grant};
 pub use discovery::{ApiReference, api_reference};
-pub(crate) use effect::Effect;
 
 use crate::{
-    App, Change,
-    db::{Db, ReceiptKey},
+    App, commit,
+    db::Db,
     error::{Error, Result},
+    projects::checkout,
+    threads::{self, imports::Draft},
 };
 use lil_code_protocol::Grant;
-use registry::{Handler, Local, method_by_name};
+use registry::{Handler, method_by_name};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::sync::{Arc, MutexGuard};
@@ -27,61 +27,32 @@ use std::sync::{Arc, MutexGuard};
 /// Largest supported v1 request body, in bytes.
 pub const MAX_BODY: usize = 1024 * 1024;
 
-pub(crate) struct Call<'a> {
-    pub app: &'a Arc<App>,
-    pub db: &'a Db,
-    pub grant: &'a Grant,
-    pub session: Option<crate::threads::imports::Draft>,
-    pub changed: Option<Change>,
-    pub effect: Option<Effect>,
+/// The registry borrows a locked profile for one local command. Only this
+/// module sees the whole request. Each handler receives its own inputs.
+struct Local<'a> {
+    app: &'a App,
+    db: &'a Db,
+    grant: &'a Grant,
+    session: Option<Draft>,
 }
 
-impl<'a> Call<'a> {
-    pub(crate) fn new(app: &'a Arc<App>, db: &'a Db, grant: &'a Grant) -> Self {
-        Self {
-            app,
-            db,
-            grant,
-            session: None,
-            changed: None,
-            effect: None,
-        }
-    }
-
-    pub(crate) fn scope(&self) -> crate::threads::Scope<'_> {
-        crate::threads::Scope {
+impl Local<'_> {
+    fn scope(&self) -> threads::Scope<'_> {
+        threads::Scope {
             db: self.db,
             grant: self.grant,
         }
     }
 
-    pub(crate) fn launch(
-        &mut self,
-        turn: crate::threads::PreparedTurn,
-    ) -> lil_code_protocol::Receipt {
-        self.changed = Some(Change::Project(turn.job.thread.project_id.clone()));
-        self.effect = Some(Effect::Launch(turn.job));
-        turn.receipt
+    fn turns(&self) -> threads::Turns<'_> {
+        self.app.turns(self.db, self.grant)
     }
 
-    fn invoke(mut self, run: &Local, params: Value, key: Option<&ReceiptKey<'_>>) -> Result<Value> {
-        let Some(key) = key else {
-            return run(&mut self, params);
-        };
-        let tx = self.db.transaction()?;
-        let output = run(&mut self, params)?;
-        key.insert(self.db, &output)?;
-        tx.commit()?;
-        self.publish();
-        Ok(output)
-    }
-
-    fn publish(self) {
-        if let Some(effect) = self.effect {
-            effect.run(self.app);
-        }
-        if let Some(change) = self.changed {
-            self.app.notify(change);
+    fn checkout(&self) -> checkout::Access<'_> {
+        checkout::Access {
+            db: self.db,
+            grant: self.grant,
+            terminals: &self.app.terminals,
         }
     }
 }
@@ -150,25 +121,27 @@ impl App {
         } else {
             None
         };
-        let run = match &route.run {
-            Handler::Local(run) => run,
+        let local = Local {
+            app: self,
+            db: &db,
+            grant: &grant,
+            session,
+        };
+        match &route.run {
+            Handler::Read(run) => run(local, params),
+            Handler::Write(run) => {
+                let key = key.as_ref().ok_or_else(Error::internal)?;
+                commit::apply(self, &db, key, || run(local, params))
+            }
             Handler::External(run) => {
                 drop(db);
-                return run(self, &grant, params);
+                run(self, &grant, params)
             }
             Handler::ExternalWrite(run) => {
                 let key = key.as_ref().ok_or_else(Error::internal)?;
-                return run(self, db, &grant, params, key);
+                run(self, db, &grant, params, key)
             }
-            Handler::Remote(parse) => {
-                return self.forward(db, parse(params)?, key.as_ref());
-            }
-        };
-
-        let call = Call {
-            session,
-            ..Call::new(self, &db, &grant)
-        };
-        call.invoke(run.as_ref(), params, key.as_ref())
+            Handler::Remote(parse) => self.forward(db, parse(params)?, key.as_ref()),
+        }
     }
 }

@@ -4,10 +4,10 @@
 use super::{original_grant, stale_turn, validate_prompt};
 use crate::{
     App, Change,
-    api::Call,
+    commit::Pending,
     db::Db,
     error::{Error, Result},
-    threads::{self, require_owner},
+    threads::{self, Scope, require_owner},
     uid,
 };
 use lil_code_agents::Delivery;
@@ -40,8 +40,8 @@ pub(super) fn interrupt_pending(db: &Db, thread: &Thread) -> Result<bool> {
     Ok(false)
 }
 
-impl Call<'_> {
-    pub(crate) fn steer(&mut self, input: SteerTurn) -> Result<SteerReceipt> {
+impl Scope<'_> {
+    pub(crate) fn steer(&self, input: SteerTurn) -> Result<Pending<SteerReceipt>> {
         let thread = self.queue_thread(&input.thread_id)?;
         if thread.turn_id != input.turn_id || thread.status != Status::Running {
             return Err(stale_turn());
@@ -69,12 +69,12 @@ impl Call<'_> {
             prompt: Some(input.prompt),
         };
         instruction.save(self.db, &thread.thread_id)?;
-        self.changed = Some(Change::Project(thread.project_id));
-        Ok(SteerReceipt {
+        Ok(Pending::new(SteerReceipt {
             thread_id: thread.thread_id,
             turn_id: thread.turn_id,
             steer_id,
         })
+        .notify(Change::Project(thread.project_id)))
     }
 }
 

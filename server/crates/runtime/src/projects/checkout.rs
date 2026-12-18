@@ -1,11 +1,19 @@
 //! Resolve device-local checkout authority for both workers and public APIs.
 //! A replicated project or thread never carries a usable host path.
-use crate::{Error, Result, api::Call, db::Db, sandbox, threads::busy};
-use lil_code_protocol::{Binding, Location, Project, Thread};
+use crate::{Error, Result, db::Db, sandbox, terminal, threads::busy};
+use lil_code_protocol::{Binding, Grant, Location, Project, Thread};
 use std::path::{Path, PathBuf};
 
 pub(crate) use lil_code_projects::identity;
 use lil_code_projects::{Checkout, Error as ProjectError, Identity};
+
+/// Authority for one local checkout operation under the profile lock.
+/// The registry lets writers exclude overlapping live terminals.
+pub(crate) struct Access<'a> {
+    pub(crate) db: &'a Db,
+    pub(crate) grant: &'a Grant,
+    pub(crate) terminals: &'a terminal::Registry,
+}
 
 pub(crate) fn absent() -> Error {
     ProjectError::CheckoutUnavailable.into()
@@ -104,35 +112,35 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
 }
 
 pub(crate) fn resolve(
-    call: &Call<'_>,
+    access: &Access<'_>,
     project: &str,
     thread: Option<&str>,
     write: bool,
 ) -> Result<PathBuf> {
-    if !call.grant.permits(project)
-        || (!call.grant.allows("admin") && call.grant.project_id.as_deref() != Some(project))
+    if !access.grant.permits(project)
+        || (!access.grant.allows("admin") && access.grant.project_id.as_deref() != Some(project))
     {
         return Err(Error::forbidden());
     }
-    let (root, _) = root(call.db, project)?;
+    let (root, _) = root(access.db, project)?;
     let path = if let Some(id) = thread {
-        let t = call.db.get::<Thread>("thread", id)?;
+        let t = access.db.get::<Thread>("thread", id)?;
         if t.project_id != project {
             return Err(Error::forbidden());
         }
-        current(call.db, &t, &root)?
+        current(access.db, &t, &root)?
     } else {
         root
     };
     if write {
-        if crate::terminal::overlaps(&call.app.terminals, &path)? {
+        if terminal::overlaps(access.terminals, &path)? {
             return Err(busy());
         }
-        for other in call.db.list::<Thread>("thread")? {
-            if other.owner_id != call.db.id() || !other.status.active() {
+        for other in access.db.list::<Thread>("thread")? {
+            if other.owner_id != access.db.id() || !other.status.active() {
                 continue;
             }
-            let active = call
+            let active = access
                 .db
                 .local::<String>("checkout", &other.thread_id)?
                 .ok_or_else(busy)?;
@@ -154,13 +162,13 @@ pub(crate) fn resolve(
 /// Resolve authority first, then bind the filesystem handle to the inode
 /// recorded by the owner when the project or worktree was registered.
 pub(crate) fn trusted(
-    call: &Call<'_>,
+    access: &Access<'_>,
     project: &str,
     thread: Option<&str>,
     write: bool,
 ) -> Result<Checkout> {
-    let path = resolve(call, project, thread, write)?;
-    bound(call.db, path, project, thread)
+    let path = resolve(access, project, thread, write)?;
+    bound(access.db, path, project, thread)
 }
 
 /// A worker already admitted under the profile lock uses the same binding.

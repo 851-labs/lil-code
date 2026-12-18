@@ -27,6 +27,7 @@ pub(crate) struct Turns<'a> {
     terminals: &'a Registry,
 }
 
+#[must_use = "a prepared turn needs a worker after commit"]
 pub(crate) struct PreparedTurn {
     pub(crate) receipt: Receipt,
     pub(crate) job: Box<Job>,
@@ -47,7 +48,7 @@ impl Turns<'_> {
         self.start_scoped(input, None)
     }
 
-    pub(crate) fn start_scoped(
+    pub(super) fn start_scoped(
         &self,
         input: StartThread,
         parent: Option<&Thread>,
@@ -123,7 +124,7 @@ impl Turns<'_> {
         self.follow_up(thread, input.prompt, input.attachment_ids, uid())
     }
 
-    pub(crate) fn follow_up(
+    pub(super) fn follow_up(
         &self,
         mut thread: Thread,
         prompt: String,
@@ -135,7 +136,7 @@ impl Turns<'_> {
         self.begin(thread, prompt, attachment_ids, last.number + 1)
     }
 
-    pub(crate) fn begin(
+    pub(super) fn begin(
         &self,
         mut thread: Thread,
         prompt: String,

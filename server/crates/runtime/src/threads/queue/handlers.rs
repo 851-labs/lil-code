@@ -3,9 +3,9 @@
 use super::{Entry, Queue, dispatch, original_grant, stale_turn, steering, validate_prompt};
 use crate::{
     Change,
-    api::Call,
+    commit::Pending,
     error::{Error, Result},
-    threads::delegation,
+    threads::{Scope, delegation},
     uid,
 };
 use lil_code_protocol::{
@@ -13,7 +13,7 @@ use lil_code_protocol::{
     QueueView, Receipt, Status,
 };
 
-impl Call<'_> {
+impl Scope<'_> {
     pub(crate) fn queue_list(&self, input: QueueQuery) -> Result<QueueView> {
         let thread = self.queue_thread(&input.thread_id)?;
         let queue = Queue::get(self.db, &thread.thread_id)?;
@@ -37,7 +37,7 @@ impl Call<'_> {
         })
     }
 
-    pub(crate) fn queue_add(&mut self, input: QueueAdd) -> Result<QueueReceipt> {
+    pub(crate) fn queue_add(&self, input: QueueAdd) -> Result<Pending<QueueReceipt>> {
         let thread = self.queue_thread(&input.thread_id)?;
         if delegation::is_child(self.db, &thread.thread_id)? {
             return Err(delegation::single_turn());
@@ -50,8 +50,7 @@ impl Call<'_> {
         validate_prompt(self.db, &thread, &input.prompt)?;
         let mut queue = Queue::get(self.db, &thread.thread_id)?;
         let id = uid();
-        self.scope()
-            .inputs(&thread, input.attachment_ids.clone(), input.prompt.clone())?;
+        self.inputs(&thread, input.attachment_ids.clone(), input.prompt.clone())?;
         queue.items.push(Entry {
             id: id.clone(),
             attachment_ids: input.attachment_ids,
@@ -59,14 +58,14 @@ impl Call<'_> {
             prompt: input.prompt,
         });
         queue.save(self.db, &thread.thread_id)?;
-        self.changed = Some(Change::Project(thread.project_id));
-        Ok(QueueReceipt {
+        Ok(Pending::new(QueueReceipt {
             thread_id: thread.thread_id,
             queue_id: id,
         })
+        .notify(Change::Project(thread.project_id)))
     }
 
-    pub(crate) fn queue_update(&mut self, input: QueueUpdate) -> Result<Ack> {
+    pub(crate) fn queue_update(&self, input: QueueUpdate) -> Result<Pending<Ack>> {
         let thread = self.queue_thread(&input.thread_id)?;
         let mut queue = Queue::get(self.db, &thread.thread_id)?;
         let index = queue.index(self.grant, &input.queue_id)?;
@@ -79,7 +78,7 @@ impl Call<'_> {
             // An owner may edit another client's prompt. Dispatch still
             // uses that client's grant and its own upload permissions.
             let grant = original_grant(self.db, &queue.items[index].author, &thread)?;
-            crate::threads::Scope {
+            Scope {
                 db: self.db,
                 grant: &grant,
             }
@@ -100,21 +99,23 @@ impl Call<'_> {
             queue.items.insert(position - 1, entry);
         }
         queue.save(self.db, &thread.thread_id)?;
-        self.changed = Some(Change::Project(thread.project_id));
-        Ok(Ack { ok: true })
+        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(thread.project_id)))
     }
 
-    pub(crate) fn queue_remove(&mut self, input: QueueRemove) -> Result<Ack> {
+    pub(crate) fn queue_remove(&self, input: QueueRemove) -> Result<Pending<Ack>> {
         let thread = self.queue_thread(&input.thread_id)?;
         let mut queue = Queue::get(self.db, &thread.thread_id)?;
         let index = queue.index(self.grant, &input.queue_id)?;
         queue.items.remove(index);
         queue.save(self.db, &thread.thread_id)?;
-        self.changed = Some(Change::Project(thread.project_id));
-        Ok(Ack { ok: true })
+        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(thread.project_id)))
     }
 
-    pub(crate) fn queue_resume(&mut self, input: QueueResume) -> Result<Receipt> {
+    pub(crate) fn queue_resume(
+        &self,
+        app: &crate::App,
+        input: QueueResume,
+    ) -> Result<Pending<Receipt>> {
         let thread = self.queue_thread(&input.thread_id)?;
         if thread.turn_id != input.turn_id || thread.status.active() {
             return Err(stale_turn());
@@ -126,7 +127,6 @@ impl Call<'_> {
                 "Refresh the paused queue before resuming",
             ));
         }
-        let turn = dispatch::prepare(self.app, self.db, thread, queue)?;
-        Ok(self.launch(turn))
+        Ok(dispatch::prepare(app, self.db, thread, queue)?.pending())
     }
 }
