@@ -16,20 +16,47 @@ const PAGE_BYTES: usize = 8 * 1024 * 1024;
 const TURN_BYTES: usize = 20 * 1024 * 1024;
 
 impl Db {
-    /// Newest complete turns first in SQL, oldest first on the wire. Always
-    /// include one turn even if that single turn consumes the whole budget.
+    /// Read a page of the visible history, regardless of the outcome.
     pub(crate) fn page(
         &self,
         thread: &Thread,
         before: Option<u64>,
         limit: usize,
     ) -> Result<HistoryPage> {
-        let before = before.unwrap_or(u64::MAX).min(i64::MAX as u64) as i64;
+        self.read_history(thread, None, before.unwrap_or(u64::MAX), limit)
+    }
+
+    /// Filter before pagination so abandoned attempts and inherited turns
+    /// cannot displace the conversation that the provider should see.
+    pub(crate) fn completed_history(
+        &self,
+        thread: &Thread,
+        after: u64,
+        before: u64,
+        limit: usize,
+    ) -> Result<HistoryPage> {
+        self.read_history(thread, Some(after), before, limit)
+    }
+
+    /// Newest turns first in SQL, oldest first on the wire. Always include
+    /// one turn even if that single turn consumes the whole budget.
+    fn read_history(
+        &self,
+        thread: &Thread,
+        completed_after: Option<u64>,
+        before: u64,
+        limit: usize,
+    ) -> Result<HistoryPage> {
+        let bound = |n: u64| n.min(i64::MAX as u64) as i64;
+        let before = bound(before);
+        let completed_after = completed_after.map(bound);
         let mut query = self.conn.prepare(
             "SELECT body FROM records
-             WHERE kind='turn' AND writer=? AND json_extract(body,'$.threadId')=?
-               AND json_extract(body,'$.number')<?
-             ORDER BY json_extract(body,'$.number') DESC LIMIT ?",
+             WHERE kind='turn' AND writer=?1 AND json_extract(body,'$.threadId')=?2
+               AND json_extract(body,'$.number')<?3
+               AND (?4 IS NULL OR (json_extract(body,'$.number')>?4
+                    AND json_extract(body,'$.status')='completed'))
+             ORDER BY json_extract(body,'$.number') DESC LIMIT ?5",
         )?;
         let mut items = self.conn.prepare(
             "SELECT body FROM records
@@ -41,6 +68,7 @@ impl Db {
             thread.owner_id,
             thread.thread_id,
             before,
+            completed_after,
             limit as i64 + 1
         ])?;
         let mut page = Vec::<Turn>::new();

@@ -2,6 +2,8 @@
 //! No login material or native session is requested, imported or exported.
 
 mod launch;
+#[cfg(all(test, target_os = "macos"))]
+mod replay_tests;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -48,7 +50,9 @@ pub(super) async fn run(task: Task, mut output: Transcript, base: &Path) -> Resu
         .claude
         .clone()
         .context("sandbox_unavailable")?;
-    let network = app.providers.network;
+    // Unit tests exercise account admission but every scripted invocation
+    // must use the offline sandbox, regardless of the executable path.
+    let network = app.providers.network && !cfg!(test);
     let prompt = replay_prompt(&output, &task.prompt)?;
     output.emit(Event::Session(REPLAY.into()))?;
     let scratch = launch::Scratch::new(base).context("sandbox_unavailable")?;
@@ -72,20 +76,16 @@ fn replay_prompt(output: &Transcript, prompt: &str) -> Result<String> {
     let page = {
         let db = app.lock().map_err(|_| Interrupted)?;
         let (thread, current) = output.sink.current(&db).map_err(|_| Interrupted)?;
-        db.page(&thread, Some(current.number), MAX_HISTORY_TURNS)
+        let inherited = thread
+            .origin
+            .as_ref()
+            .map_or(0, |origin| origin.inherited_turns);
+        // Filter before paging so failed and interrupted attempts cannot
+        // consume the slots reserved for completed conversation history.
+        db.completed_history(&thread, inherited, current.number, MAX_HISTORY_TURNS)
             .map_err(|_| Interrupted)?
     };
-    let inherited = output
-        .sink
-        .thread
-        .origin
-        .as_ref()
-        .map_or(0, |origin| origin.inherited_turns);
-    let start = page.turns.partition_point(|t| t.number <= inherited);
-    let turns = &page.turns[start..];
-    let truncated =
-        page.before.is_some() && turns.first().is_some_and(|t| t.number > inherited + 1);
-    with_history(prompt, turns, &page.items, truncated)
+    with_history(prompt, &page.turns, &page.items, page.before.is_some())
 }
 
 fn with_history(prompt: &str, turns: &[Turn], items: &[Item], more: bool) -> Result<String> {
