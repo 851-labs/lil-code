@@ -45,11 +45,19 @@ public struct TranscriptBlock: Sendable, Equatable {
     static func markdown(_ namespace: String, document: MarkdownDocument, firstBlock: Int, firstSpan: Int)
         -> [Self]
     {
-        let display = document.text as NSString
+        // Convert each ordered UTF-16 block to one native string. Both
+        // the page index and SourceHighlights can then borrow its UTF-8.
+        // A range may start between combining scalars in a grapheme.
+        let units = document.text.utf16
+        var cursor = units.startIndex
+        var offset = 0
         var span = firstSpan
         return document.blocks.indices.dropFirst(firstBlock).map { ordinal in
             let block = document.blocks[ordinal]
-            var body = TextBody(text: display.substring(with: block.range))
+            let start = units.index(cursor, offsetBy: block.range.location - offset)
+            cursor = units.index(start, offsetBy: block.range.length)
+            offset = NSMaxRange(block.range)
+            var body = TextBody(text: String(decoding: document.text.utf8[start..<cursor], as: UTF8.self))
             switch block.kind {
             case .heading(let level): body.kind = .heading(level)
             case .code(let language, _): body.kind = .code(language ?? "")
@@ -161,12 +169,18 @@ struct FragmentIndex {
         }
         var lower = 0
         var offset = 0
-        for unit in body.text.utf16 {
-            if unit == 10 {
-                append(lower, offset)
-                lower = offset + 1
+        // Keep the line index in the same UTF-16 coordinates as highlighting
+        // and selection. Each UTF-8 lead contributes one unit, or two for a
+        // supplementary scalar. Only LF separates logical lines.
+        var source = body.text
+        source.withUTF8 { bytes in
+            for byte in bytes {
+                if byte == 10 {
+                    append(lower, offset)
+                    lower = offset + 1
+                }
+                if byte < 0x80 || byte >= 0xc0 { offset += byte >= 0xf0 ? 2 : 1 }
             }
-            offset += 1
         }
         append(lower, offset)
         ranges = parts
