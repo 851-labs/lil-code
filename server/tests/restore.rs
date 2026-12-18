@@ -245,6 +245,52 @@ async fn restore_exact_text_keeps_prior_work_and_replays_one_receipt_after_resta
 }
 
 #[tokio::test]
+async fn saved_previews_cannot_undo_editor_replacements_while_the_server_is_offline() {
+    let (temp, root) = repo();
+    let api = Api::start(&temp).await;
+    let project = api.register(&root).await;
+    let (turn, _) = api.edit(&project, false).await;
+    fs::write(root.join("main.txt"), "agent\n").unwrap();
+    fs::write(root.join("new.txt"), "added\n").unwrap();
+    fs::remove_file(root.join("src/child.txt")).unwrap();
+    api.cancel(&turn).await;
+    let previews = [
+        restore(&api, &project, &turn, "main.txt", "replace").await,
+        restore(&api, &project, &turn, "new.txt", "remove").await,
+        restore(&api, &project, &turn, "src/child.txt", "recreate").await,
+    ];
+    api.stop().await;
+
+    // Editors often rename a temporary file over the original. Even a save
+    // with identical bytes is a different file and invalidates a removal.
+    let saves = [
+        ("main.txt", "draft\n"),
+        ("new.txt", "added\n"),
+        ("src/child.txt", "recovered\n"),
+    ];
+    for (name, text) in saves {
+        fs::write(root.join(".saving"), text).unwrap();
+        fs::rename(root.join(".saving"), root.join(name)).unwrap();
+    }
+    fs::write(root.join("notes"), "keep\n").unwrap();
+    let before = git(&root, &["status", "--porcelain", "--untracked-files=all"]);
+
+    let api = Api::start(&temp).await;
+    for preview in previews {
+        assert_eq!(api.error("changes.restore", preview).await, "stale_state");
+    }
+    for (name, text) in saves {
+        assert_eq!(fs::read_to_string(root.join(name)).unwrap(), text);
+    }
+    assert_eq!(fs::read_to_string(root.join("notes")).unwrap(), "keep\n");
+    assert_eq!(
+        git(&root, &["status", "--porcelain", "--untracked-files=all"]),
+        before
+    );
+    api.stop().await;
+}
+
+#[tokio::test]
 async fn reject_stale_index_text_directory_redirects_and_unverified_preimages() {
     let (temp, root) = repo();
     let api = Api::start(&temp).await;
