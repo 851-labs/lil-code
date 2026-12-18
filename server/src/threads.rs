@@ -137,11 +137,13 @@ fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
 pub enum Effect {
     Launch(Box<Job>),
     Cancel(Vec<String>),
+    Terminal(Box<crate::terminal::Effect>),
 }
 impl Effect {
     pub fn run(self, app: &Arc<App>) {
         match self {
             Self::Launch(job) => app.launch(*job),
+            Self::Terminal(effect) => effect.run(app),
             Self::Cancel(ids) => {
                 for id in ids {
                     app.stop(&id)
@@ -325,6 +327,9 @@ impl Call<'_> {
         if creating && !setup {
             self.db
                 .remember("checkoutIdentity", &t.thread_id, &source)?;
+        }
+        if t.access == Access::Edit && crate::terminal::overlaps(self.app, &folder)? {
+            return Err(busy());
         }
         // Unique worktree destinations live inside the disjoint profile. They
         // are reserved by thread ID even before Git creates the directory.

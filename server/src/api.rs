@@ -161,6 +161,12 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("pull.list","admin",false,"List recent open GitHub pull requests",(pulls::list),ListPulls=>PullList,{"projectId":"p1","repository":"example/sample"}),
         method!("pull.read","admin",false,"Inspect a GitHub pull request, checks and review comments",(pulls::read),ReadPull=>PullDetails,{"projectId":"p1","repository":"example/sample","number":42}),
         method!("pull.create","admin",true,"Open a GitHub pull request from an already-pushed reviewed branch",(pulls::create),CreatePull=>PublishedPull,{"requestId":"pr1","projectId":"p1","repository":"example/sample","base":"main","head":"topic","expectedHead":"0123456789abcdef0123456789abcdef01234567","title":"Publish reviewed change","draft":true,"publish":true}),
+        method!("terminal.open","terminal",true,"Open a native shell with this host user's full permissions",terminal_open,OpenTerminal=>Terminal,{"requestId":"shell-1","projectId":"p1","columns":80,"rows":24}),
+        method!("terminal.list","terminal",false,"List accessible local shells and their exit status",terminal_list,ListTerminals=>Terminals,{}),
+        method!("terminal.read","terminal",false,"Read raw PTY bytes from an absolute byte cursor",terminal_read,ReadTerminal=>TerminalOutput,{"terminalId":"s1","cursor":0}),
+        method!("terminal.input","terminal",true,"Queue raw PTY input encoded as standard base64",terminal_input,TerminalInput=>Ack,{"requestId":"input-1","terminalId":"s1","dataBase64":"cHdkCg=="}),
+        method!("terminal.resize","terminal",true,"Resize the PTY in columns and rows",terminal_resize,ResizeTerminal=>Ack,{"requestId":"size-1","terminalId":"s1","columns":120,"rows":40}),
+        method!("terminal.close","terminal",true,"Terminate this shell group and forget its replay buffer",terminal_close,CloseTerminal=>Ack,{"requestId":"close-1","terminalId":"s1"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
 });
@@ -360,6 +366,7 @@ impl Call<'_> {
             "sse".into(),
             "newWorktree".into(),
             "approvals".into(),
+            "terminals".into(),
             "promptQueue".into(),
             "turnSteer".into(),
             "attachments".into(),
@@ -395,15 +402,22 @@ impl Call<'_> {
         if p.scopes.is_empty() {
             return Err(Error::invalid("Choose at least one client permission"));
         }
-        if p.scopes
-            .iter()
-            .any(|scope| matches!(scope, Scope::FileRead | Scope::FileWrite | Scope::Git))
-        {
+        if p.scopes.iter().any(|scope| {
+            matches!(
+                scope,
+                Scope::FileRead | Scope::FileWrite | Scope::Git | Scope::Terminal
+            )
+        }) {
             let project = p
                 .project_id
                 .as_deref()
                 .ok_or_else(|| Error::invalid("Checkout access requires projectId"))?;
             crate::checkout::resolve(self, project, None, false)?;
+        }
+        if p.scopes.contains(&Scope::Terminal) != p.allow_host_shell {
+            return Err(Error::invalid(
+                "Choose allowHostShell only when granting full host-user shell access",
+            ));
         }
         if let Some(id) = &p.project_id {
             self.db.get::<Project>("project", id)?;
@@ -444,6 +458,7 @@ impl Call<'_> {
         self.db
             .conn
             .execute("DELETE FROM private WHERE kind='client' AND id=?", [hash])?;
+        self.terminal_effect(crate::terminal::Effect::Revoke(p.client_id));
         self.changed = Some(Change::Access);
         Ok(Ack { ok: true })
     }
@@ -518,6 +533,7 @@ impl Call<'_> {
                 .local::<(u64, u64)>("bindingIdentity", &project_id)?
                 != Some(identity)
         {
+            self.terminal_effect(crate::terminal::Effect::Rebind(project_id.clone()));
             // Checkout permissions apply to a specific trusted binding.
             // Reissuing a mixed grant is explicit even if a path is reused.
             self.db.conn.execute(

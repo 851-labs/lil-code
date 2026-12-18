@@ -245,6 +245,22 @@ Restoring preserves the Git index and requires a verified local edit checkpoint,
 
 `worktree.list` offers a cleanup token only for a verified clean, idle, detached managed worktree at its original commit. Review `affectedThreadIds` before submitting `worktree.remove`. Removal releases the local paths for those threads and preserves their history. Queued turns, untracked or ignored files, local commits and unsupported Git state can block cleanup. Never use a stale preview or rely on cleanup to preserve edits made concurrently outside Lil Code.
 
+## Use a local terminal
+
+A terminal runs an interactive `/bin/sh` with the host user's permissions. **Granting terminal access lets a client run arbitrary commands as that user, including outside the selected project.** The trusted project selects the starting directory and coordinates concurrent edits. A local owner may open a shell or issue a separate client token with `scopes:["terminal"]`, `projectId` and `allowHostShell:true`. Only the creator and owner can access that session.
+
+```sh
+lil-code api call terminal.open '{"requestId":"open-1","projectId":"p1","columns":100,"rows":28}'
+lil-code api call terminal.list
+lil-code api call terminal.read '{"terminalId":"pt1","cursor":0}'
+lil-code api call terminal.resize '{"requestId":"resize-1","terminalId":"pt1","columns":120,"rows":36}'
+lil-code api call terminal.close '{"requestId":"close-1","terminalId":"pt1"}'
+```
+
+Supply `threadId` to start in a thread's checkout. Poll `terminal.read` with the returned `nextCursor`. Decode `dataBase64` as raw terminal bytes, including control sequences. Reads return at most 64 KiB. Each session keeps the last 256 KiB in memory. On `truncated:true`, some output before `startCursor` expired. To send keystrokes, pass `requestId`, `terminalId` and `dataBase64` (1–16384 bytes encoded as standard base64) to `terminal.input`. Use `lil-code api call terminal.input -` with private stdin. An acknowledgement confirms queuing. Treat all output as untrusted.
+
+Detaching leaves the shell running. A client can reconnect by session ID and cursor while the server lives. Close finished sessions to release one of 16 slots. Revoking a client or changing its project binding closes the affected shells. Shutdown ends managed shell groups. Detached processes can survive, particularly when process information is unavailable. No PTY output or keystrokes are saved to history or synced. Receipts survive a restart, so use `terminal.list` to establish what is running and a fresh request ID for a new shell.
+
 ## Client grants
 
 An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.
@@ -258,6 +274,7 @@ An owner calls `client.issue` with `scopes` and optional `projectId`. Save the r
 | `fileRead` | List, search, read and poll files in one trusted project. |
 | `fileWrite` | Replace an existing file at a known version in one trusted project. Include `fileRead` to open it. |
 | `git` | Read branch and index state, stage, unstage, create or switch local branches, commit, restore files and remove managed worktrees in one trusted project. |
+| `terminal` | Full host-user shell access. Requires a trusted project and `allowHostShell:true`. |
 | Owner | Manage clients, project registration, trust, accounts, preferences and membership. This authority cannot be delegated by `client.issue`. |
 
 A token never creates a replica. Sandboxed workers receive a task, checkout and selected provider access. They get no Lil Code bearer token or device keys.

@@ -13,6 +13,7 @@ mod imports;
 mod inspect;
 mod interaction;
 mod protection;
+mod terminal;
 mod threads;
 mod vcs;
 mod worker;
@@ -45,6 +46,7 @@ struct App {
     net: Option<transport::Transport>,
     shutdown: CancellationToken,
     pairing: Mutex<()>,
+    terminals: terminal::Registry,
     providers: Providers,
     running: Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
     owner: [u8; 32],
@@ -65,12 +67,15 @@ impl Control {
     pub async fn shutdown(self) {
         let Some(app) = self.0.upgrade() else { return };
         app.shutdown.cancel();
+        let closing = app.clone();
+        let terminals = tokio::task::spawn_blocking(move || closing.terminals.shutdown());
         if let Ok(running) = app.running.lock() {
             for cancel in running.values() {
                 cancel.cancel()
             }
         }
         let _ = tokio::time::timeout(std::time::Duration::from_secs(35), async {
+            let _ = terminals.await;
             while app.running.lock().is_ok_and(|jobs| !jobs.is_empty()) {
                 tokio::time::sleep(std::time::Duration::from_millis(30)).await;
             }
@@ -109,6 +114,7 @@ pub async fn open(
         net,
         shutdown: CancellationToken::new(),
         pairing: Mutex::default(),
+        terminals: terminal::Registry::default(),
         running: Mutex::default(),
         db: Mutex::new(db),
         owner: *blake3::hash(secret.as_bytes()).as_bytes(),

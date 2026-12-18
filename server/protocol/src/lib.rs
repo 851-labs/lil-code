@@ -32,6 +32,8 @@ pub enum Scope {
     FileRead,
     FileWrite,
     Git,
+    /// Host user shell access. Requires an explicit trusted project.
+    Terminal,
 }
 
 impl Scope {
@@ -43,6 +45,7 @@ impl Scope {
             Self::FileRead => "fileRead",
             Self::FileWrite => "fileWrite",
             Self::Git => "git",
+            Self::Terminal => "terminal",
         }
     }
 }
@@ -67,6 +70,10 @@ model!(Issue {
     /// At least one permission. Owner authority cannot be delegated.
     #[schemars(length(min=1))]
     scopes: Vec<Scope>,
+    /// Confirm the client may run commands with full host-user permissions.
+    /// Required when granting terminal, otherwise omit.
+    #[serde(default)]
+    allow_host_shell: bool,
     /// Required for all checkout permissions. Restricted clients cannot read group settings.
     project_id: Option<String>,
     /// Explicitly allow runs with this named account. Requires run and projectId.
@@ -145,3 +152,5 @@ mod vcs;
 pub use vcs::*;
 mod pulls;
 pub use pulls::*;
+mod terminal;
+pub use terminal::*;

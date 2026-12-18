@@ -118,6 +118,9 @@ pub(crate) fn resolve(
         root
     };
     if write {
+        if crate::terminal::overlaps(call.app, &path)? {
+            return Err(busy());
+        }
         for other in call.db.list::<Thread>("thread")? {
             if other.owner_id != call.db.id() || !other.status.active() {
                 continue;

@@ -274,6 +274,9 @@ impl Client {
                 if method == "device.join" && params != "-" {
                     bail!("Read the private invitation from stdin with api call device.join -")
                 }
+                if method == "terminal.input" && params != "-" {
+                    bail!("Read private terminal input with api call terminal.input -")
+                }
                 if method == "account.save"
                     && params != "-"
                     && serde_json::from_str::<Value>(&params)
