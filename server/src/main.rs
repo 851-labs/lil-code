@@ -123,10 +123,7 @@ enum Api {
 #[tokio::main]
 async fn main() -> Result<()> {
     // Private files by default, including any SQLite sidecars.
-    // SAFETY: process-wide mask only narrows permissions.
-    unsafe {
-        libc::umask(0o077);
-    }
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
     match Cli::parse().command {
         Command::Service { command } => service::execute(command).await?,
         Command::Serve {

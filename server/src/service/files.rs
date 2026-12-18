@@ -13,8 +13,7 @@ pub const UNIT: &str = "lil-code.service";
 pub const UNIT_TEXT: &str = include_str!("../../linux/lil-code.service");
 
 pub(super) fn uid() -> u32 {
-    // SAFETY: geteuid takes no arguments.
-    unsafe { libc::geteuid() }
+    rustix::process::geteuid().as_raw()
 }
 
 pub struct Paths {

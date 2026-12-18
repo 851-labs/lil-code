@@ -117,8 +117,7 @@ fn restricted(
     let exe = executable.canonicalize()?;
     let source = login.parent().context("reauth_required")?;
     let meta = login.symlink_metadata().context("reauth_required")?;
-    // SAFETY: geteuid takes no arguments and has no preconditions.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     ensure!(
         meta.is_file()
             && meta.uid() == uid
@@ -326,9 +325,10 @@ fn linux_policy(
         "--tmpfs",
         "/tmp",
     ]);
-    // SAFETY: geteuid takes no arguments and has no preconditions.
-    let runtime =
-        std::path::PathBuf::from(format!("/tmp/codex-daemon-{}", unsafe { libc::geteuid() }));
+    let runtime = std::path::PathBuf::from(format!(
+        "/tmp/codex-daemon-{}",
+        rustix::process::geteuid().as_raw()
+    ));
     for path in [home, cwd, exe] {
         ensure!(
             !path.starts_with(&runtime) && !runtime.starts_with(path),

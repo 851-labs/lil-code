@@ -1732,6 +1732,8 @@ dependencies = [
  "iroh",
  "libc",
  "lil-code-protocol",
+ "lil-code-sandbox",
+ "lil-code-transport",
  "png",
  "qrcode",
  "rand",
@@ -1761,6 +1763,25 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lil-code-sandbox"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "lil-code-transport"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "iroh",
+ "tokio",
 ]
 
 [[package]]

@@ -41,8 +41,7 @@ fn stage(ctx: &Context, path: &Path, access: McpAccess, destination: &Path) -> R
         .open(path)
         .map_err(|_| failed())?;
     let meta = file.metadata().map_err(|_| failed())?;
-    // SAFETY: geteuid takes no arguments and has no preconditions.
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     if !meta.is_file()
         || meta.len() > MAX_PROGRAM
         || meta.nlink() != 1

@@ -1,0 +1,268 @@
+//! Thread creation, follow-up turns and paged conversation history.
+
+use crate::{Approval, AttachmentRef, HistoryOrigin, ImportOrigin, ListSubagents};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Where a thread runs relative to its registered project.
+#[derive(Clone, Serialize, Deserialize, JsonSchema, Default)]
+#[serde(deny_unknown_fields, tag = "kind", rename_all = "camelCase")]
+#[schemars(description = "")]
+pub enum Location {
+    #[default]
+    Local,
+    NewWorktree {
+        base: String,
+    },
+}
+
+/// Requested checkout permissions for a thread.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
+#[serde(rename_all = "camelCase")]
+#[schemars(description = "")]
+pub enum Access {
+    #[default]
+    Read,
+    Edit,
+}
+
+/// Execution state of a turn or its thread.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(description = "")]
+pub enum Status {
+    Running,
+    Waiting,
+    Stopping,
+    Completed,
+    Failed,
+    Cancelled,
+    Interrupted,
+}
+
+impl Status {
+    /// Whether this turn still occupies its thread.
+    pub fn active(self) -> bool {
+        matches!(self, Self::Running | Self::Waiting | Self::Stopping)
+    }
+}
+
+/// Reasoning level requested from a supporting agent.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[schemars(description = "")]
+pub enum ReasoningEffort {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl ReasoningEffort {
+    /// Return the spelling used on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+}
+
+/// Create a thread and submit its first prompt in a single request.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct StartThread {
+    /// Reuse only when retrying the same input against the same profile.
+    pub request_id: String,
+    pub project_id: String,
+    /// Local by default. A new worktree starts at the selected Git commit.
+    #[serde(default)]
+    pub location: Location,
+    /// Choose fake, codex, opencode or claude. Omit to use shared defaults.
+    pub agent: Option<String>,
+    /// Explicit agents require an explicit matching account for provider runs.
+    pub account_id: Option<String>,
+    /// OpenCode requires an advertised openai/ model.
+    pub model: Option<String>,
+    /// Optional Codex or Claude reasoning effort from agent.inspect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<ReasoningEffort>,
+    /// Read-only unless the caller explicitly requests edit access.
+    #[serde(default)]
+    pub access: Access,
+    /// Nonblank, at most 128 KiB of UTF-8.
+    pub prompt: String,
+    /// Up to four distinct uploads from this project. Images require Codex.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 4))]
+    pub attachment_ids: Vec<String>,
+}
+
+/// Submit a follow-up prompt to an existing thread.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct StartTurn {
+    pub request_id: String,
+    pub thread_id: String,
+    pub prompt: String,
+    /// Up to four distinct uploads from this project. Images require Codex.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 4))]
+    pub attachment_ids: Vec<String>,
+}
+
+/// Thread and turn identifiers returned when a prompt is accepted.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct Receipt {
+    pub thread_id: String,
+    pub turn_id: String,
+}
+
+/// Stop the specified turn only if it is still the active turn.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct Cancel {
+    pub request_id: String,
+    pub thread_id: String,
+    pub turn_id: String,
+}
+
+/// Select threads by project and archive visibility.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct ThreadsQuery {
+    pub project_id: Option<String>,
+    #[serde(default)]
+    pub include_archived: bool,
+}
+
+/// Select a page of turns in a conversation.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct ThreadQuery {
+    pub thread_id: String,
+    /// Omit for the most recent turns. Use the returned before value to go back.
+    pub before: Option<u64>,
+    /// 1 to 100 complete turns. Defaults to 20. Pages are also byte-limited.
+    #[schemars(range(min = 1, max = 100))]
+    pub limit: Option<usize>,
+}
+
+/// Change a thread's shared pin or archive state.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct ThreadUpdate {
+    pub request_id: String,
+    pub thread_id: String,
+    pub pinned: Option<bool>,
+    pub archived: Option<bool>,
+}
+
+/// Conversation metadata, execution owner and latest turn state.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct Thread {
+    pub thread_id: String,
+    pub project_id: String,
+    /// Only this device may run, cancel or answer approvals on this thread.
+    pub owner_id: String,
+    pub title: String,
+    pub agent: String,
+    pub account_id: Option<String>,
+    pub model: Option<String>,
+    /// Optional Codex or Claude reasoning effort from agent.inspect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<ReasoningEffort>,
+    pub location: Location,
+    pub base_commit: Option<String>,
+    pub access: Access,
+    pub turn_id: String,
+    pub status: Status,
+    pub updated_at: u64,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub archived: bool,
+    /// Parent turn of a single-turn child. Authority stays on the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ListSubagents>,
+    /// Present only on a non-destructive fork, rewind or retry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<HistoryOrigin>,
+    /// Present only for imported, read-only history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported: Option<ImportOrigin>,
+    /// Local checkout path. Null on a replica.
+    pub path: Option<String>,
+}
+
+/// One numbered execution of a prompt within a thread.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct Turn {
+    pub thread_id: String,
+    pub owner_id: String,
+    pub turn_id: String,
+    pub number: u64,
+    pub status: Status,
+    pub error: Option<String>,
+}
+
+/// A single ordered transcript entry.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct Item {
+    pub thread_id: String,
+    pub owner_id: String,
+    pub turn_id: String,
+    pub item_id: String,
+    pub position: u64,
+    pub role: String,
+    pub text: String,
+    /// User input only. Fetch the bytes separately with attachment.read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 4))]
+    pub attachments: Vec<AttachmentRef>,
+}
+
+/// Conversation summaries matching a thread query.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct Threads {
+    pub threads: Vec<Thread>,
+}
+
+/// A page of conversation history and the current pending approvals.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct Snapshot {
+    /// Local record sequence. Not a cursor for replaying events.
+    pub seq: i64,
+    pub thread: Thread,
+    pub turns: Vec<Turn>,
+    pub items: Vec<Item>,
+    pub pending: Vec<Approval>,
+    /// Exclusive turn number for the next page. Null ends pagination.
+    pub before: Option<u64>,
+}

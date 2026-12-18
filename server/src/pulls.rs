@@ -265,8 +265,7 @@ fn executable(app: &App, db: &Db) -> Result<PathBuf> {
     if !meta.is_file()
         || meta.mode() & 0o111 == 0
         || meta.mode() & 0o022 != 0
-        // SAFETY: geteuid has no preconditions.
-        || (meta.uid() != 0 && meta.uid() != unsafe { libc::geteuid() })
+        || (meta.uid() != 0 && meta.uid() != rustix::process::geteuid().as_raw())
         || meta.nlink() != 1
         || crate::sandbox::contains(&db.profile, &path).unwrap_or(true)
     {

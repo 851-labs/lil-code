@@ -175,10 +175,9 @@ fn read_file(home: &Path, input: &PreviewSession) -> Result<Zeroizing<String>> {
     }
     let file = File::from(fd);
     let before = file.metadata().map_err(|_| source_error())?;
-    // SAFETY: geteuid takes no arguments and has no preconditions.
     if !before.is_file()
         || before.nlink() != 1
-        || before.uid() != unsafe { libc::geteuid() }
+        || before.uid() != rustix::process::geteuid().as_raw()
         || before.mode() & 0o022 != 0
     {
         return Err(source_error());

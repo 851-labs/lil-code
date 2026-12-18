@@ -149,8 +149,8 @@ mod pulls;
 mod remote;
 mod replica;
 mod restore;
-mod sandbox;
+use lil_code_sandbox as sandbox;
 mod tasks;
-mod transport;
+use lil_code_transport as transport;
 
 mod queue;

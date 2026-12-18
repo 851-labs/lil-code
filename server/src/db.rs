@@ -44,9 +44,10 @@ impl Db {
             .recursive(true)
             .create(path)?;
         let meta = path.symlink_metadata()?;
-        // SAFETY: geteuid takes no arguments and has no preconditions.
         ensure!(
-            meta.is_dir() && meta.mode() & 0o077 == 0 && meta.uid() == unsafe { libc::geteuid() },
+            meta.is_dir()
+                && meta.mode() & 0o077 == 0
+                && meta.uid() == rustix::process::geteuid().as_raw(),
             "Choose a private profile directory owned by you (mode 0700)"
         );
         let profile = path.canonicalize()?;
@@ -68,11 +69,13 @@ impl Db {
             .context("SQLCipher is required")?;
         ensure!(!version.is_empty(), "Missing SQLCipher");
         // Bind through SQLCipher's API. The passphrase never appears in SQL text.
-        // SAFETY: db is live and used exclusively here. sqlite3_key copies the bytes.
         let len = i32::try_from(passphrase.len())?;
+        // SAFETY: the connection is exclusively owned here. SQLCipher copies
+        // the specified number of bytes before the borrowed passphrase expires.
+        let status =
+            unsafe { rusqlite::ffi::sqlite3_key(conn.handle(), passphrase.as_ptr().cast(), len) };
         ensure!(
-            unsafe { rusqlite::ffi::sqlite3_key(conn.handle(), passphrase.as_ptr().cast(), len) }
-                == 0,
+            status == rusqlite::ffi::SQLITE_OK,
             "Profile encryption failed"
         );
         conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))

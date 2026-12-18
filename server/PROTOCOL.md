@@ -24,7 +24,7 @@ lil-code api events
 POST a JSON object to `/v1/<method>`. Send `Authorization: Bearer <token>` and `Content-Type: application/json`. The response body is the result object. Native clients should omit `Origin`. Browser-origin requests are denied. Request bodies are limited to 1 MiB. `api call` accepts a JSON object, defaults to `{}` and accepts `-` to read private stdin.
 
 - `server.hello` returns `version`, `deviceId`, `capabilities` and `maxRequestBytes`. Check for version 1. Breaking changes require a new major version.
-- `api.list` returns method names, descriptions, required grants and mutation flags. `api.describe` accepts `{"method":"turn.start"}` and returns `method`, `inputSchema`, `resultSchema` and `example`. Examples use placeholder IDs. See the [discovery fixture](fixtures/discovery.json) and [typed messages](protocol/src/lib.rs).
+- `api.list` returns method names, descriptions, required grants and mutation flags. `api.describe` accepts `{"method":"turn.start"}` and returns `method`, `inputSchema`, `resultSchema` and `example`. Examples use placeholder IDs. See the [discovery fixture](fixtures/discovery.json) and [typed messages](crates/protocol/src/lib.rs).
 - Give each mutation a new `requestId` of 1–128 bytes. Persist it and the input securely before submission. After a lost reply retry the same method and input with the same ID, on the same profile and client identity. Database changes and receipts commit together. Filesystem changes, Git operations and external processes cannot share that transaction. After a crash during one of these operations, inspect the current state before issuing a new request. An identical retry returns the original result, even after restart. Changed input returns HTTP 409 `request_conflict`. Pairing reserves its ID before contacting the founder. Receipts are local and currently retained without expiry.
 - An accepted turn receipt means the prompt is durable. It does not promise provider completion. A restart marks unresolved local work `interrupted` and drops outstanding approvals. Inspect history before starting another turn. There is no automatic prompt replay.
 
@@ -46,7 +46,7 @@ Substitute the returned project ID for `p1`. `thread.start` creates the conversa
 - Prompts must be nonblank and at most 128 KiB. The fake agent echoes in chunks. Its special prompts are `ask` for a simulated approval, `question` for an interactive plan and tool example, `wait` for a cancellable partial answer and `crash` for a predictable failure.
 - `project.bind` sets the path and trust on this device. Rebinding or replacing a directory cannot silently move an existing session. `project.update` renames a project. `thread.list` accepts `projectId` and `includeArchived`. `thread.update` accepts `pinned` or `archived`. Archiving preserves history and files.
 
-A Rust caller can serialize the same [typed follow-up](protocol/src/threads.rs) after the previous turn finishes.
+A Rust caller can serialize the same [typed follow-up](crates/protocol/src/threads.rs) after the previous turn finishes.
 
 ```rust
 use lil_code_protocol::{Receipt, StartTurn};
@@ -112,7 +112,7 @@ The [Python example](examples/watch.py) uses only the standard library. Run `pyt
 
 ## Plans, tool activity and questions
 
-On SSE `ready` or a relevant `changed`, refresh `interaction.read` alongside `thread.read`. Omit `turnId` for the latest turn. Replace the [activity snapshot](protocol/src/interaction.rs) on each read. Replay its ordered `events` from the beginning. Each `planUpdated` replaces the checklist. Match `toolStarted`, `toolUpdated` and `toolEnded` by `toolId`. Progress is coalesced. Read filtered tool output in the transcript.
+On SSE `ready` or a relevant `changed`, refresh `interaction.read` alongside `thread.read`. Omit `turnId` for the latest turn. Replace the [activity snapshot](crates/protocol/src/interaction.rs) on each read. Replay its ordered `events` from the beginning. Each `planUpdated` replaces the checklist. Match `toolStarted`, `toolUpdated` and `toolEnded` by `toolId`. Progress is coalesced. Read filtered tool output in the transcript.
 
 The fake prompt `question` offers two formats. Substitute the actual IDs from `pending` before answering.
 

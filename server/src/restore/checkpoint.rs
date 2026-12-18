@@ -149,11 +149,10 @@ fn image(dir: &File, name: &str, limit: usize) -> Result<Image> {
         .map_err(|_| stale())?,
     );
     let m = f.metadata().map_err(|_| stale())?;
-    // SAFETY: geteuid is a parameterless query.
     if !m.is_file()
         || m.nlink() != 1
         || m.mode() & 0o7000 != 0
-        || m.uid() != unsafe { libc::geteuid() }
+        || m.uid() != rustix::process::geteuid().as_raw()
         || m.len() > limit.min(MAX_FILE) as u64
         || !plain_metadata(&f)
     {

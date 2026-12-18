@@ -1,0 +1,141 @@
+//! Linux Bubblewrap policy. The argument builder is also tested on macOS.
+use crate::{
+    launcher,
+    paths::{Paths, check_metadata},
+};
+use anyhow::{Context, Result, ensure};
+use std::path::Path;
+use tokio::process::Command;
+
+pub(super) fn command(paths: &Paths, args: &[&str], edit: bool, network: bool) -> Result<Command> {
+    let program = ["/usr/bin/bwrap", "/bin/bwrap"]
+        .into_iter()
+        .find(|path| Path::new(path).is_file())
+        .context("Bubblewrap is required for Linux providers")?;
+    let mut cmd = launcher(program, paths);
+    bubblewrap(
+        &mut cmd,
+        paths,
+        edit,
+        network,
+        args.first() == Some(&"app-server"),
+    )?;
+    Ok(cmd)
+}
+
+fn bubblewrap(
+    cmd: &mut Command,
+    paths: &Paths,
+    edit: bool,
+    network: bool,
+    codex: bool,
+) -> Result<()> {
+    let Paths {
+        executable,
+        cwd,
+        home,
+    } = paths;
+    // Start with an empty namespace. No host home, process tree or /run sockets.
+    cmd.args([
+        "--die-with-parent",
+        "--new-session",
+        "--unshare-all",
+        "--unshare-user",
+        "--cap-drop",
+        "ALL",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+    ]);
+    if codex {
+        // Codex invokes its own bubblewrap inside ours for tool commands.
+        // It checks a fixed 0700 socket directory, even in stdio mode. Give
+        // it an empty directory on our private tmpfs, never a host socket.
+        let uid = rustix::process::geteuid().as_raw();
+        let reserved = std::path::PathBuf::from(format!("/tmp/codex-daemon-{uid}"));
+        for mount in [cwd, home, executable] {
+            ensure!(
+                !mount.starts_with(&reserved) && !reserved.starts_with(mount),
+                "Cannot mount over the private Codex runtime directory"
+            );
+        }
+        cmd.args(["--perms", "0700", "--dir"]).arg(reserved);
+    } else {
+        cmd.arg("--disable-userns");
+    }
+    let mut mounted = executable.starts_with(cwd) || executable.starts_with(home);
+    for path in [
+        "/bin",
+        "/lib",
+        "/lib64",
+        "/usr/bin",
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/share",
+        "/usr/libexec",
+        "/etc/ld.so.cache",
+        "/etc/localtime",
+    ] {
+        cmd.args(["--ro-bind-try", path, path]);
+        mounted |= executable.starts_with(path);
+    }
+    if network {
+        cmd.arg("--share-net");
+        for path in [
+            "/etc/hosts",
+            "/etc/resolv.conf",
+            "/etc/nsswitch.conf",
+            "/etc/ssl/certs",
+            "/etc/pki/tls/certs",
+        ] {
+            cmd.args(["--ro-bind-try", path, path]);
+        }
+    }
+    if !mounted {
+        cmd.arg("--ro-bind").arg(executable).arg(executable);
+    }
+    cmd.arg("--bind")
+        .arg(home)
+        .arg(home)
+        .arg(if edit { "--bind" } else { "--ro-bind" })
+        .arg(cwd)
+        .arg(cwd);
+    if edit {
+        protect_git_metadata(cmd, cwd)?;
+    }
+    // A symlink to a missing sibling of a bind mount must not create a
+    // shadow file in the namespace. Remount only the two synthetic parents.
+    // Nested binds keep their own permissions, including the worker TMPDIR.
+    cmd.args(["--remount-ro", "/tmp", "--remount-ro", "/"])
+        .arg("--chdir")
+        .arg(cwd)
+        .arg("--");
+    Ok(())
+}
+
+fn protect_git_metadata(cmd: &mut Command, cwd: &Path) -> Result<()> {
+    // Overlay existing Git directories and pointer files read-only *after*
+    // binding the editable checkout. Never use --ro-bind-try for metadata:
+    // a disappearing source must abort startup. Skip links and never
+    // descend into .git itself. Permission errors fail closed.
+    let mut pending = vec![cwd.to_owned()];
+    while let Some(folder) = pending.pop() {
+        for entry in folder.read_dir()? {
+            let entry = entry?;
+            if entry.file_name().eq_ignore_ascii_case(".git") {
+                let path = entry.path();
+                check_metadata(&path.symlink_metadata()?)?;
+                cmd.arg("--ro-bind").arg(&path).arg(&path);
+            } else if entry.file_type()?.is_dir() {
+                pending.push(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
