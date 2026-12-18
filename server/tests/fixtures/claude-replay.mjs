@@ -29,6 +29,16 @@ if (args[2] === "auth") {
   }})
   if (prompt.endsWith("interrupt-me")) {
     setInterval(() => {}, 3000)
+  } else if (prompt.endsWith("\n\nCurrent request:\ndisconnect")) {
+    // Close stdout after the visible delta, without a terminal frame.
+    process.exitCode = 2
+  } else if (prompt.endsWith("\n\nCurrent request:\nusage")) {
+    send({type: "rate_limit_event", session_id, rate_limit_info: {status: "rejected", rateLimitType: "five_hour"}})
+    send({type: "assistant", session_id, error: "rate_limit",
+          message: {content: [{type: "text", text: "private diagnostic"}]}})
+  } else if (prompt.endsWith("\n\nCurrent request:\nrate") || prompt.endsWith("\n\nCurrent request:\ntimeout")) {
+    send({type: "result", session_id, subtype: "success", is_error: true,
+          api_error_status: prompt.endsWith("rate") ? 429 : 504, result: "private diagnostic"})
   } else {
     const failed = prompt.endsWith("fail-me")
     send({type: "result", session_id, subtype: failed ? "error_during_execution" : "success",

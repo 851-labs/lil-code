@@ -11,6 +11,7 @@ use tokio::{
 
 const MAX_FRAME_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
+const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) async fn exchange(
     child: &mut Child,
@@ -40,13 +41,25 @@ pub(super) async fn exchange(
             .take(MAX_FRAME_BYTES)
             .read_until(b'\n', &mut data)
             .await?;
-        ensure!(data.last() == Some(&b'\n'), "Invalid Claude response");
+        if data.last() != Some(&b'\n') {
+            // A closed pipe may leave a partial final frame. Never decode
+            // or display it. Hitting the frame limit is a protocol error.
+            if data.len() < MAX_FRAME_BYTES as usize
+                && !reply.text.is_empty()
+                && !reply.awaiting_error_status
+            {
+                return Err(crate::worker::Interrupted.into());
+            }
+            bail!("Invalid Claude response");
+        }
         let frame = serde_json::from_slice(&data)?;
         if reply.handle(&frame, &mut emit)? {
             break;
         }
     }
-    let exit = timeout(Duration::from_secs(10), child.wait()).await??;
+    let exit = timeout(EXIT_TIMEOUT, child.wait())
+        .await
+        .context("timeout")??;
     ensure!(exit.success(), "Claude failed after result");
     Ok(())
 }
@@ -55,6 +68,8 @@ pub(super) async fn exchange(
 pub(super) struct Reply {
     session: Option<String>,
     text: String,
+    rejected_window: bool,
+    awaiting_error_status: bool,
 }
 
 impl Reply {
@@ -64,37 +79,94 @@ impl Reply {
         emit: &mut impl FnMut(String) -> Result<()>,
     ) -> Result<bool> {
         let kind = frame["type"].as_str().context("Missing Claude event")?;
-        if matches!(
-            frame["error"].as_str(),
-            Some("authentication_failed" | "authentication_error" | "invalid_api_key")
-        ) {
-            bail!("reauth_required")
-        }
+        ensure!(
+            frame["parent_tool_use_id"].is_null() && frame["agent_id"].is_null(),
+            "Unexpected Claude session"
+        );
         if kind == "system" && frame["subtype"] == "init" {
             self.initialize(frame)?;
             return Ok(false);
         }
-        if kind == "rate_limit_event"
-            || (kind == "system" && frame["subtype"] != "permission_denied")
-        {
+        if kind == "system" && frame["subtype"] != "permission_denied" {
             return Ok(false);
         }
         ensure!(
-            self.session.is_some()
-                && frame["session_id"].as_str() == self.session.as_deref()
-                && frame["parent_tool_use_id"].is_null(),
+            self.session.is_some() && frame["session_id"].as_str() == self.session.as_deref(),
             "Unexpected Claude session"
         );
+        ensure!(
+            !self.awaiting_error_status || matches!(kind, "result" | "rate_limit_event"),
+            "Claude request failed"
+        );
         match kind {
+            "rate_limit_event" => {
+                self.rejected_window = rejected_usage_window(&frame["rate_limit_info"]);
+            }
             "stream_event" => self.stream_event(&frame["event"], emit)?,
+            "assistant" if !frame["error"].is_null() => self.assistant_error(frame)?,
             "assistant" => self.confirm(&assistant_text(frame)?, emit)?,
             "result" => {
-                self.confirm(result_text(frame)?, emit)?;
+                self.confirm(self.result_text(frame)?, emit)?;
                 return Ok(true);
             }
             _ => bail!("Unexpected Claude event"),
         }
         Ok(false)
+    }
+
+    fn rate_failure(&self) -> &'static str {
+        if self.rejected_window {
+            "usage_limit"
+        } else {
+            "rate_limited"
+        }
+    }
+
+    // SDKAssistantMessage.error and SDKResultMessage.api_error_status are
+    // structured. Never publish or interpret diagnostic content as a reply.
+    // https://code.claude.com/docs/en/agent-sdk/typescript#sdkassistantmessage
+    fn assistant_error(&mut self, frame: &Value) -> Result<()> {
+        match frame["error"].as_str() {
+            Some("authentication_failed" | "authentication_error" | "invalid_api_key") => {
+                bail!("reauth_required")
+            }
+            Some("rate_limit") => bail!(self.rate_failure()),
+            // The terminal status distinguishes e.g. a 504 from other 5xx.
+            Some("server_error" | "unknown") => self.awaiting_error_status = true,
+            _ => bail!("Claude request failed"),
+        }
+        Ok(())
+    }
+
+    fn result_text<'a>(&self, frame: &'a Value) -> Result<&'a str> {
+        // A success envelope may still end in an API error. Never use the
+        // result string, errors list or prior retry notices to classify it.
+        ensure!(frame["subtype"] == "success", "Incomplete Claude result");
+        if frame["is_error"] == true {
+            match frame["api_error_status"].as_u64() {
+                Some(401) => bail!("reauth_required"),
+                Some(429) => bail!(self.rate_failure()),
+                Some(408 | 504) => bail!("timeout"),
+                _ => bail!("Incomplete Claude result"),
+            }
+        }
+        ensure!(
+            !self.awaiting_error_status
+                && frame["is_error"] == false
+                && frame["api_error_status"].is_null()
+                && frame["error"].is_null()
+                && matches!(
+                    frame["stop_reason"].as_str(),
+                    Some("end_turn" | "stop_sequence") | None
+                )
+                && (frame["permission_denials"].is_null()
+                    || frame["permission_denials"] == json!([])),
+            "Incomplete Claude result"
+        );
+        frame["result"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .context("Empty Claude result")
     }
 
     fn initialize(&mut self, frame: &Value) -> Result<()> {
@@ -163,7 +235,6 @@ impl Reply {
 }
 
 fn assistant_text(frame: &Value) -> Result<String> {
-    ensure!(frame["error"].is_null(), "Claude request failed");
     let mut full = String::new();
     for block in frame["message"]["content"]
         .as_array()
@@ -178,19 +249,13 @@ fn assistant_text(frame: &Value) -> Result<String> {
     Ok(full)
 }
 
-fn result_text(frame: &Value) -> Result<&str> {
-    ensure!(
-        frame["subtype"] == "success"
-            && frame["is_error"] == false
-            && matches!(
-                frame["stop_reason"].as_str(),
-                Some("end_turn" | "stop_sequence") | None
-            )
-            && (frame["permission_denials"].is_null() || frame["permission_denials"] == json!([])),
-        "Incomplete Claude result"
-    );
-    frame["result"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .context("Empty Claude result")
+// RateLimitInfo status changes are advisory. Only a terminal rate error
+// uses the latest hint. A warning or a recovered limit clears it.
+// https://github.com/anthropics/claude-agent-sdk-python/blob/64aa88570b29fd37cb3865a554aab3459d83d8d1/src/claude_agent_sdk/types.py#L2045-L2089
+fn rejected_usage_window(info: &Value) -> bool {
+    info["status"] == "rejected"
+        && matches!(
+            info["rateLimitType"].as_str(),
+            Some("five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet" | "overage")
+        )
 }

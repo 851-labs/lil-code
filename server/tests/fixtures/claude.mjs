@@ -26,6 +26,9 @@ if (args[2] === "auth") {
   assert.deepEqual(args.slice(2), ["auth", "status", "--json"])
   const loggedIn = basename(script) !== "signed-out.mjs"
   write({loggedIn, authMethod: basename(script) === "api-key.mjs" ? "api_key" : loggedIn ? "claude.ai" : "none", email: "private-account@example.invalid"})
+  if (basename(script) === "stalled-status.mjs") {
+    await new Promise(() => setInterval(() => {}, 3000))
+  }
   process.exit(loggedIn ? 0 : 1)
 }
 for (const arg of ["-p", "--no-chrome", "--no-session-persistence", "--disable-slash-commands",
@@ -71,6 +74,11 @@ const delta = text => send({type:"stream_event", event:{type:"content_block_delt
 if (prompt === "wait") {
   delta("visible before cancel")
   setInterval(() => {}, 3000)
+} else if (prompt.startsWith("broken-")) {
+  delta("visible before failure")
+  if (prompt === "broken-malformed") process.stdout.write("{bad-json}\n")
+  if (prompt === "broken-truncated") process.stdout.write('{"unfinished":')
+  if (prompt === "broken-oversized") process.stdout.write(" ".repeat(2 * 1024 * 1024) + "\n")
 } else {
   const full = prompt.startsWith("Earlier conversation") ? "continued" : "Hello 🚀!"
   delta(full.slice(0, 4))
@@ -78,4 +86,5 @@ if (prompt === "wait") {
   delta(full.slice(4, -1))
   send({type:"assistant",message:{role:"assistant",content:[{type:"text",text:full}]}})
   send({type:"result",subtype:"success",is_error:false,result:full,stop_reason:"end_turn",permission_denials:[]})
+  if (prompt === "stalled-exit") setInterval(() => {}, 3000)
 }

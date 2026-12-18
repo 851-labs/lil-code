@@ -1,3 +1,5 @@
+mod failures;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -132,41 +134,47 @@ fn only_whole_completed_turns_are_replayed_in_order() {
     assert_eq!(with_history("plain", &[], &[], false).unwrap(), "plain");
 }
 
+fn active_reply() -> Reply {
+    let mut reply = Reply::default();
+    let init = json!({
+        "type": "system", "subtype": "init", "session_id": "active",
+        "tools": [], "mcp_servers": [], "permissionMode": "dontAsk"
+    });
+    assert!(!reply.handle(&init, &mut never_emit).unwrap());
+    reply
+}
+
+fn never_emit(_: String) -> anyhow::Result<()> {
+    panic!("Unexpected Claude output")
+}
+
 #[test]
 fn reject_wrong_session_tools_and_incomplete_answers() {
-    let init = json!({"type":"system","subtype":"init","session_id":"active","tools":[],"mcp_servers":[],"permissionMode":"dontAsk"});
     for frame in [
         json!({"type":"assistant","session_id":"other","message":{"content":[{"type":"text","text":"wrong"}]}}),
         json!({"type":"assistant","session_id":"active","parent_tool_use_id":"private","message":{"content":[]}}),
         json!({"type":"stream_event","session_id":"active","event":{"type":"content_block_start","content_block":{"type":"tool_use"}}}),
         json!({"type":"result","session_id":"active","subtype":"success","is_error":false,"result":"incomplete","stop_reason":"max_tokens"}),
         json!({"type":"result","session_id":"active","subtype":"success","is_error":true,"result":"provider error"}),
+        json!({"type":"result","session_id":"active","subtype":"success","is_error":false,"api_error_status":429,"result":"provider error"}),
         json!({"type":"system","subtype":"permission_denied","session_id":"active"}),
     ] {
-        let mut reply = Reply::default();
-        let mut never = |_: String| panic!("unexpected output");
-        assert!(!reply.handle(&init, &mut never).unwrap());
-        assert!(reply.handle(&frame, &mut never).is_err());
+        assert!(active_reply().handle(&frame, &mut never_emit).is_err());
     }
 }
 
 #[test]
 fn conflicting_replay_and_mixed_tool_blocks_emit_no_extra_text() {
-    let mut reply = Reply::default();
+    let mut reply = active_reply();
     let mut chunks = Vec::new();
     let mut emit = |chunk| {
         chunks.push(chunk);
         Ok(())
     };
-    let init = json!({
-        "type": "system", "subtype": "init", "session_id": "active",
-        "tools": [], "mcp_servers": [], "permissionMode": "dontAsk"
-    });
     let delta = json!({
         "type": "stream_event", "session_id": "active",
         "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "first"}}
     });
-    assert!(!reply.handle(&init, &mut emit).unwrap());
     assert!(!reply.handle(&delta, &mut emit).unwrap());
     for blocks in [
         json!([{"type": "text", "text": "replacement"}]),

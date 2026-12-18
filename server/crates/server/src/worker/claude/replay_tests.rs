@@ -217,6 +217,46 @@ async fn fork_and_rewind_replay_only_branch_local_turns() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn failed_and_interrupted_replies_survive_a_fresh_retry() {
+    if !super::tests::scripted_peer_available() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Server::open(tmp.path()).await;
+    let thread = s.start(tmp.path());
+    let first = s.check(&thread, "completed", FIRST, &[]).await;
+    for (prompt, status, code) in [
+        ("usage", "failed", Some("usage_limit")),
+        ("rate", "failed", Some("rate_limited")),
+        ("timeout", "failed", Some("timeout")),
+        ("disconnect", "interrupted", None),
+    ] {
+        let failed = s.next(&thread, prompt);
+        let original = s.observe(&failed, status).await;
+        assert_eq!(original["turns"][0]["error"], json!(code));
+        assert!(!original.to_string().contains("private diagnostic"));
+        s.check(&failed, status, prompt, std::slice::from_ref(&first))
+            .await;
+
+        // A retry gets the original prompt once in a fresh provider context.
+        let request = json!({
+            "requestId":crate::uid(), "threadId":thread["threadId"],
+            "turnId":failed["turnId"], "expectedHeadTurnId":failed["turnId"]
+        });
+        let retry = s.call("turn.retry", request.clone());
+        assert_ne!(retry["threadId"], thread["threadId"]);
+        s.check(&retry, "completed", prompt, &[]).await;
+        assert_eq!(s.call("turn.retry", request), retry);
+        // The local database sequence advances when the retry is recorded.
+        let source = s.observe(&failed, status).await;
+        for key in ["thread", "turns", "items"] {
+            assert_eq!(source[key], original[key]);
+        }
+    }
+    s.stop().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn failed_attempts_do_not_displace_completed_history() {
     if !super::tests::scripted_peer_available() {
         return;
