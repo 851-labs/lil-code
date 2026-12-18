@@ -1,6 +1,6 @@
 //! Build process commands for a trusted executable and one local checkout.
 //!
-//! The supervisor selects arguments, adds credentials and connects pipes.
+//! The supervisor selects a launch, adds credentials and connects pipes.
 //! Child tools share the resulting process permissions and environment.
 //! Network access applies to the entire process tree.
 #![forbid(unsafe_code)]
@@ -10,6 +10,7 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
+mod launch;
 #[cfg(any(target_os = "linux", test))]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -26,34 +27,21 @@ use paths::Paths;
 use std::{fs::DirBuilder, io, os::unix::fs::DirBuilderExt, path::Path, process::Stdio};
 use tokio::process::Command;
 
+pub use launch::{Checkout, ClaudeLogin, Launch, Network};
 pub use paths::{contains, overlaps, private_dir};
-
-/// Exact arguments reserved for the native Claude launcher. This mode
-/// requires a private, empty, read-only scratch checkout. With networking
-/// enabled on macOS, only a verified native binary may access the login
-/// Keychain through this mode.
-pub const CLAUDE_ARGS: &[&str] = &["--restricted", "--strict-mcp-config"];
 
 /// Prepare a sandboxed command without spawning the child.
 ///
 /// All paths must be absolute. The account home must be private and disjoint
-/// from the checkout. Set `edit` to grant checkout writes and `network` to
-/// permit networking. Only pass a trusted executable and supervisor-selected
-/// arguments. The `app-server`, `acp` and [`CLAUDE_ARGS`] modes activate
-/// provider-specific permissions. No inherited environment is passed on.
+/// from the working directory. Use a trusted executable and select its
+/// [`Launch`] explicitly. The supervisor may append additional arguments
+/// after the fixed prefix. No inherited environment is passed on.
 ///
 /// Returns an error for unsafe grants or an absent platform launcher. An
 /// unavailable sandbox at spawn time also fails without a host fallback.
-pub fn command(
-    executable: &Path,
-    args: &[&str],
-    cwd: &Path,
-    home: &Path,
-    edit: bool,
-    network: bool,
-) -> Result<Command> {
-    let paths = Paths::validate(executable, cwd, home, edit, args == CLAUDE_ARGS)?;
-    let mut cmd = platform::command(&paths, args, edit, network)?;
+pub fn command(executable: &Path, launch: Launch, cwd: &Path, home: &Path) -> Result<Command> {
+    let paths = Paths::validate(executable, cwd, home, launch)?;
+    let mut cmd = platform::command(&paths, launch)?;
 
     // Create exactly one level. Never follow links left by previous runs.
     for (var, name) in [
@@ -73,7 +61,7 @@ pub fn command(
         private_dir(&directory)?;
         cmd.env(var, directory);
     }
-    cmd.arg(paths.executable).args(args);
+    cmd.arg(paths.executable).args(launch.arguments());
     Ok(cmd)
 }
 
@@ -104,9 +92,9 @@ fn launcher(program: &str, paths: &Paths) -> Command {
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod platform {
-    use super::{Command, Paths, Result};
+    use super::{Command, Launch, Paths, Result};
 
-    pub(super) fn command(_: &Paths, _: &[&str], _: bool, _: bool) -> Result<Command> {
+    pub(super) fn command(_: &Paths, _: Launch) -> Result<Command> {
         anyhow::bail!("Provider sandbox unavailable on this platform")
     }
 }

@@ -1,35 +1,23 @@
 //! Linux Bubblewrap policy. The argument builder is also tested on macOS.
 use crate::{
-    launcher,
+    Checkout, Launch, Network, launcher,
     paths::{Paths, check_metadata},
 };
 use anyhow::{Context, Result, ensure};
 use std::path::Path;
 use tokio::process::Command;
 
-pub(super) fn command(paths: &Paths, args: &[&str], edit: bool, network: bool) -> Result<Command> {
+pub(super) fn command(paths: &Paths, launch: Launch) -> Result<Command> {
     let program = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
         .find(|path| Path::new(path).is_file())
         .context("Bubblewrap is required for Linux providers")?;
     let mut cmd = launcher(program, paths);
-    bubblewrap(
-        &mut cmd,
-        paths,
-        edit,
-        network,
-        args.first() == Some(&"app-server"),
-    )?;
+    bubblewrap(&mut cmd, paths, launch)?;
     Ok(cmd)
 }
 
-fn bubblewrap(
-    cmd: &mut Command,
-    paths: &Paths,
-    edit: bool,
-    network: bool,
-    codex: bool,
-) -> Result<()> {
+fn bubblewrap(cmd: &mut Command, paths: &Paths, launch: Launch) -> Result<()> {
     let Paths {
         executable,
         cwd,
@@ -50,7 +38,7 @@ fn bubblewrap(
         "--tmpfs",
         "/tmp",
     ]);
-    if codex {
+    if matches!(launch, Launch::Codex { .. }) {
         // Codex invokes its own bubblewrap inside ours for tool commands.
         // It checks a fixed 0700 socket directory, even in stdio mode. Give
         // it an empty directory on our private tmpfs, never a host socket.
@@ -82,7 +70,7 @@ fn bubblewrap(
         cmd.args(["--ro-bind-try", path, path]);
         mounted |= executable.starts_with(path);
     }
-    if network {
+    if launch.network() == Network::Enabled {
         cmd.arg("--share-net");
         for path in [
             "/etc/hosts",
@@ -97,13 +85,17 @@ fn bubblewrap(
     if !mounted {
         cmd.arg("--ro-bind").arg(executable).arg(executable);
     }
+    let checkout = launch.checkout();
     cmd.arg("--bind")
         .arg(home)
         .arg(home)
-        .arg(if edit { "--bind" } else { "--ro-bind" })
+        .arg(match checkout {
+            Checkout::Edit => "--bind",
+            Checkout::ReadOnly => "--ro-bind",
+        })
         .arg(cwd)
         .arg(cwd);
-    if edit {
+    if checkout == Checkout::Edit {
         protect_git_metadata(cmd, cwd)?;
     }
     // A symlink to a missing sibling of a bind mount must not create a

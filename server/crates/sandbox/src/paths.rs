@@ -1,4 +1,5 @@
 //! Filesystem preconditions shared by all launchers.
+use crate::{Checkout, Launch};
 use anyhow::{Result, ensure};
 use std::{
     io,
@@ -62,18 +63,17 @@ impl Paths {
         executable: &Path,
         cwd: &Path,
         home: &Path,
-        edit: bool,
-        native_claude: bool,
+        launch: Launch,
     ) -> Result<Self> {
         ensure!(
             [executable, cwd, home].iter().all(|p| p.is_absolute()),
             "Provider paths must be absolute"
         );
         private_dir(home)?;
-        if native_claude {
+        if matches!(launch, Launch::Claude(_)) {
             private_dir(cwd)?;
             ensure!(
-                !edit && cwd.read_dir()?.next().is_none(),
+                cwd.read_dir()?.next().is_none(),
                 "Native Claude needs a private empty scratch directory"
             );
         }
@@ -94,7 +94,7 @@ impl Paths {
                 "Refusing to grant the entire user home"
             );
         }
-        if edit {
+        if launch.checkout() == Checkout::Edit {
             ensure!(
                 !cwd.iter().any(|part| part.eq_ignore_ascii_case(".git")),
                 "Cannot grant edit access inside Git metadata"

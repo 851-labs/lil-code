@@ -5,7 +5,7 @@
 use super::{
     Interrupted, Job, Peer, Providers, Task, Transcript, claude, codex, native_codex, opencode,
 };
-use crate::sandbox;
+use crate::sandbox::{self, Checkout, Launch, Network};
 use anyhow::{Context, Result, ensure};
 use lil_code_protocol::Access;
 use std::{
@@ -93,31 +93,43 @@ impl Adapter {
         home: PathBuf,
         task: &Task,
     ) -> Result<(Command, Option<native_codex::LoginView>)> {
-        let (path, args): (&Path, &[&str]) = match self {
+        let checkout = if task.edit {
+            Checkout::Edit
+        } else {
+            Checkout::ReadOnly
+        };
+        let network = if providers.network {
+            Network::Enabled
+        } else {
+            Network::Offline
+        };
+        let (path, launch) = match self {
             Self::Codex => (
                 providers.codex.as_deref().context("No Codex")?,
-                &[
-                    "app-server",
-                    "-c",
-                    "cli_auth_credentials_store=\"ephemeral\"",
-                ],
+                Launch::Codex { checkout, network },
             ),
             Self::OpenCode => (
                 providers.opencode.as_deref().context("No OpenCode")?,
-                &["acp"],
+                Launch::OpenCode { checkout, network },
             ),
         };
         let path = path.to_owned();
         let cwd = task.cwd.clone();
-        let edit = task.edit;
         let native_login = task.native_login;
-        let network = providers.network;
+        // Only a read-only Codex session may enter the separate native launcher.
+        if native_login {
+            ensure!(
+                matches!(self, Self::Codex) && !task.edit && task.credential.is_empty(),
+                "sandbox_unavailable"
+            );
+        }
         tokio::task::spawn_blocking(move || {
             if native_login {
                 let guard = native_codex::LoginView::for_home(&home);
-                native_codex::command(&path, &home, &cwd, network).map(|cmd| (cmd, Some(guard)))
+                native_codex::command(&path, &home, &cwd, network == Network::Enabled)
+                    .map(|cmd| (cmd, Some(guard)))
             } else {
-                sandbox::command(&path, args, &cwd, &home, edit, network).map(|cmd| (cmd, None))
+                sandbox::command(&path, launch, &cwd, &home).map(|cmd| (cmd, None))
             }
         })
         .await?

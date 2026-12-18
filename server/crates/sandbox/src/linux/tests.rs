@@ -1,10 +1,20 @@
 //! Exercise Linux launch arguments on both hosts without executing Bubblewrap.
 use super::{Paths, bubblewrap, command};
+use crate::{Checkout, ClaudeLogin, Launch, Network};
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 use tokio::process::Command;
+
+const EDIT: Launch = Launch::OpenCode {
+    checkout: Checkout::Edit,
+    network: Network::Offline,
+};
+const CODEX: Launch = Launch::Codex {
+    checkout: Checkout::ReadOnly,
+    network: Network::Offline,
+};
 
 fn fixture(executable: &str) -> (tempfile::TempDir, Paths) {
     let root = tempfile::tempdir().unwrap();
@@ -25,7 +35,7 @@ fn fixture(executable: &str) -> (tempfile::TempDir, Paths) {
 #[test]
 fn launcher_requires_bubblewrap_at_a_known_system_path() {
     let (_root, paths) = fixture("/bin/sh");
-    let result = command(&paths, &[], false, false);
+    let result = command(&paths, Launch::Mcp);
     if let Some(program) = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
         .find(|p| Path::new(p).is_file())
@@ -45,7 +55,7 @@ fn linux_mounts_git_metadata_read_only_after_checkout() {
     fs::create_dir(s.cwd.join("sub")).unwrap();
     fs::write(&nested, "gitdir: ../.git/modules/sub").unwrap();
     let mut cmd = Command::new("/usr/bin/bwrap");
-    bubblewrap(&mut cmd, &s, true, false, false).unwrap();
+    bubblewrap(&mut cmd, &s, EDIT).unwrap();
     let args: Vec<_> = cmd.as_std().get_args().collect();
     let writable = args
         .windows(3)
@@ -74,7 +84,7 @@ fn refuses_aliased_nested_metadata_before_enabling_edits() {
             std::os::unix::fs::symlink(&pointer, &nested).unwrap();
         }
         let mut cmd = Command::new("/usr/bin/bwrap");
-        assert!(bubblewrap(&mut cmd, &s, true, false, false).is_err());
+        assert!(bubblewrap(&mut cmd, &s, EDIT).is_err());
         fs::remove_file(&nested).unwrap();
     }
 }
@@ -83,24 +93,29 @@ fn refuses_aliased_nested_metadata_before_enabling_edits() {
 fn linux_plan_keeps_host_network_and_writes_opt_in() {
     let (_root, s) = fixture("/opt/agent/bin/tool");
     let exe = s.executable.as_path();
-    for edit in [false, true] {
-        for network in [false, true] {
+    for checkout in [Checkout::ReadOnly, Checkout::Edit] {
+        for network in [Network::Offline, Network::Enabled] {
             let mut cmd = Command::new("/usr/bin/bwrap");
-            bubblewrap(&mut cmd, &s, edit, network, false).unwrap();
+            bubblewrap(&mut cmd, &s, Launch::OpenCode { checkout, network }).unwrap();
             let args: Vec<_> = cmd.as_std().get_args().collect();
             assert!(args.iter().any(|a| *a == "--unshare-all"));
             assert!(args.iter().any(|a| *a == "--disable-userns"));
-            assert_eq!(args.iter().any(|a| *a == "--share-net"), network);
+            assert_eq!(
+                args.iter().any(|a| *a == "--share-net"),
+                network == Network::Enabled
+            );
             assert!(
                 args.windows(3)
                     .any(|a| a[0] == "--ro-bind" && a[1] == exe && a[2] == exe)
             );
-            assert!(
-                args.windows(3)
-                    .any(|a| a[0] == if edit { "--bind" } else { "--ro-bind" }
-                        && a[1] == s.cwd
-                        && a[2] == s.cwd)
-            );
+            assert!(args.windows(3).any(|a| a[0]
+                == if checkout == Checkout::Edit {
+                    "--bind"
+                } else {
+                    "--ro-bind"
+                }
+                && a[1] == s.cwd
+                && a[2] == s.cwd));
             for parent in ["/tmp", "/"] {
                 assert!(
                     args.windows(2)
@@ -118,7 +133,7 @@ fn linux_launcher_never_mounts_host_login_state() {
     let (_root, s) = fixture("/opt/agent/bin/claude");
     let exe = s.executable.as_path();
     let mut cmd = Command::new("/usr/bin/bwrap");
-    bubblewrap(&mut cmd, &s, false, false, false).unwrap();
+    bubblewrap(&mut cmd, &s, Launch::Claude(ClaudeLogin::Offline)).unwrap();
     let args: Vec<_> = cmd.as_std().get_args().collect();
     let sources: Vec<_> = args
         .windows(2)
@@ -134,7 +149,7 @@ fn codex_runtime_is_private_and_cannot_be_shadowed_by_a_bind() {
     let (_root, s) = fixture("/bin/sh");
     let reserved = PathBuf::from(format!("/tmp/codex-daemon-{}", rustix::process::geteuid()));
     let mut cmd = Command::new("/usr/bin/bwrap");
-    bubblewrap(&mut cmd, &s, false, false, true).unwrap();
+    bubblewrap(&mut cmd, &s, CODEX).unwrap();
     let args: Vec<_> = cmd.as_std().get_args().collect();
     assert!(
         args.windows(4)
@@ -152,10 +167,44 @@ fn codex_runtime_is_private_and_cannot_be_shadowed_by_a_bind() {
             home: s.home.clone(),
             cwd: path.to_owned(),
         };
-        assert!(bubblewrap(&mut cmd, &blocked, false, false, true).is_err());
+        assert!(bubblewrap(&mut cmd, &blocked, CODEX).is_err());
         std::mem::swap(&mut blocked.cwd, &mut blocked.home);
-        assert!(bubblewrap(&mut cmd, &blocked, false, false, true).is_err());
+        assert!(bubblewrap(&mut cmd, &blocked, CODEX).is_err());
         std::mem::swap(&mut blocked.home, &mut blocked.executable);
-        assert!(bubblewrap(&mut cmd, &blocked, false, false, true).is_err());
+        assert!(bubblewrap(&mut cmd, &blocked, CODEX).is_err());
+    }
+}
+
+#[test]
+fn only_codex_allows_nested_namespaces() {
+    let (_root, paths) = fixture("/bin/sh");
+    for launch in [
+        Launch::Inspect,
+        Launch::Mcp,
+        Launch::Claude(ClaudeLogin::Offline),
+        EDIT,
+        CODEX,
+    ] {
+        let mut cmd = Command::new("/usr/bin/bwrap");
+        bubblewrap(&mut cmd, &paths, launch).unwrap();
+        let args: Vec<_> = cmd.as_std().get_args().collect();
+        assert_eq!(
+            args.iter().any(|a| *a == "--disable-userns"),
+            launch != CODEX
+        );
+        assert_eq!(
+            args.iter()
+                .any(|a| a.to_string_lossy().starts_with("/tmp/codex-daemon-")),
+            launch == CODEX
+        );
+        assert!(!args.iter().any(|a| *a == "--share-net"));
+        assert!(args.windows(3).any(|a| a[0]
+            == if launch == EDIT {
+                "--bind"
+            } else {
+                "--ro-bind"
+            }
+            && a[1] == paths.cwd
+            && a[2] == paths.cwd));
     }
 }

@@ -218,24 +218,29 @@ fn a_binary_alone_cannot_enable_file_backed_native_login() {
 #[cfg(target_os = "macos")]
 #[test]
 fn keychain_policy_only_for_opted_in_native_launcher() {
+    use sandbox::{Checkout, ClaudeLogin, Launch, Network};
     let tmp = tempfile::tempdir().unwrap();
     let script = script_path();
-    for (args, network, requires_signature) in [
-        (sandbox::CLAUDE_ARGS, false, false),
-        (sandbox::CLAUDE_ARGS, true, true),
-        (&["app-server"][..], true, false),
-        (&["acp"][..], true, false),
+    for launch in [
+        Launch::Claude(ClaudeLogin::Offline),
+        Launch::Claude(ClaudeLogin::Keychain),
+        Launch::Codex {
+            checkout: Checkout::ReadOnly,
+            network: Network::Enabled,
+        },
+        Launch::OpenCode {
+            checkout: Checkout::ReadOnly,
+            network: Network::Enabled,
+        },
     ] {
         let scratch = Scratch::new(tmp.path()).unwrap();
         let cmd = sandbox::command(
             &script,
-            args,
+            launch,
             &scratch.path().join("empty"),
             &scratch.path().join("home"),
-            false,
-            network,
         );
-        if requires_signature {
+        if launch == Launch::Claude(ClaudeLogin::Keychain) {
             let error = cmd.unwrap_err();
             assert!(error.to_string().contains("signed native Claude"));
             continue;

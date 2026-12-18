@@ -95,7 +95,9 @@ pub(super) fn display_path(path: &Path) -> Option<String> {
 pub(super) async fn metadata(path: &Path, args: &[&str]) -> Result<Zeroizing<Vec<u8>>, Status> {
     let read = async {
         let session = Session::spawn(Stdio::null(), |home, cwd| {
-            sandbox::command(path, args, cwd, home, false, false)
+            let mut cmd = sandbox::command(path, sandbox::Launch::Inspect, cwd, home)?;
+            cmd.args(args);
+            Ok(cmd)
         })?;
         session.capture().await
     };

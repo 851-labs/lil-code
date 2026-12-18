@@ -25,14 +25,15 @@ async fn nested_codex_sandbox_preserves_outer_mount_permissions() {
         "#,
     )
     .unwrap();
-    for edit in [false, true] {
+    for checkout in [Checkout::ReadOnly, Checkout::Edit] {
         let output = command(
             Path::new("/bin/sh"),
-            &["app-server"],
+            Launch::Codex {
+                checkout,
+                network: Network::Offline,
+            },
             &s.cwd,
             &s.home,
-            edit,
-            false,
         )
         .unwrap()
         .stderr(Stdio::piped())
@@ -47,9 +48,16 @@ async fn nested_codex_sandbox_preserves_outer_mount_permissions() {
         );
         assert_eq!(
             String::from_utf8_lossy(&output.stdout).trim(),
-            if edit { "writable" } else { "readonly" }
+            if checkout == Checkout::Edit {
+                "writable"
+            } else {
+                "readonly"
+            }
         );
-        assert_eq!(s.cwd.join("local-edit").exists(), edit);
+        assert_eq!(
+            s.cwd.join("local-edit").exists(),
+            checkout == Checkout::Edit
+        );
         assert_eq!(
             fs::read_to_string(s.cwd.join(".git/config")).unwrap(),
             "original"

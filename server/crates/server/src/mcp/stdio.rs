@@ -115,8 +115,8 @@ pub(super) fn run(
         McpAccess::Isolated => empty.path(),
         McpAccess::ProjectRead => &ctx.root,
     };
-    let mut cmd =
-        sandbox::command(&executable, &[], cwd, home.path(), false, false).map_err(|_| failed())?;
+    let mut cmd = sandbox::command(&executable, sandbox::Launch::Mcp, cwd, home.path())
+        .map_err(|_| failed())?;
     if cmd.as_std().get_current_dir() != Some(cwd) {
         return Err(changed());
     }
