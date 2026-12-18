@@ -124,7 +124,7 @@ struct NavigationListTests {
         #expect(list.documentView!.subviews.count < 24)
     }
 
-    @Test func rapidHoverAndSelectionOnlyAnimateTheFillInsideRoundedCorners() throws {
+    @Test func rapidHoverChangesTheRoundedFillImmediatelyAndPreservesSelection() throws {
         let (window, list) = scene()
         defer { window.close() }
         let items = [Item(0, "General", height: 32), Item(1, "Accounts", height: 32)]
@@ -137,13 +137,12 @@ struct NavigationListTests {
             row.setHovered(tick.isMultiple(of: 2))
             #expect(row.highlight.layer === layer)
             #expect(layer.masksToBounds && layer.cornerRadius == 8 && layer.cornerCurve == .continuous)
-            for key in layer.animationKeys() ?? [] {
-                let animation = try #require(layer.animation(forKey: key) as? CABasicAnimation)
-                #expect(animation.keyPath == "backgroundColor")
-            }
-            if tick.isMultiple(of: 2) || tick % 3 == 1 {
-                let color = try #require(layer.backgroundColor)
-                #expect(color.alpha > 0 && color.alpha < 1)
+            #expect(layer.animationKeys()?.isEmpty != false)
+            let color = try #require(layer.backgroundColor)
+            let expected: NSColor =
+                tick % 3 == 1 ? .systemFill : tick.isMultiple(of: 2) ? .tertiarySystemFill : .clear
+            row.effectiveAppearance.performAsCurrentDrawingAppearance {
+                #expect(color == expected.cgColor)
             }
         }
         list.apply(items, selected: 1, animated: false)

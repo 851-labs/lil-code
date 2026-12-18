@@ -246,7 +246,8 @@ public final class NavigationRow<ID: Hashable>: Surface {
         guard value != hovered else { return }
         hovered = value
         updateControls()
-        updateHighlight()
+        // Pointer feedback must follow the hit row, even during a selection fade.
+        updateHighlight(allowAnimation: false)
     }
 
     public override func viewDidChangeEffectiveAppearance() {
