@@ -50,6 +50,28 @@ swift run pixelbook --review symbols segmented-controls
 
 The second command saves offscreen previews in `.build/pixelbook-review/`.
 
+## Positioning a menu
+
+[ComboBox](Packages/LilCodeUI/Sources/LilCodeUI/ComboBox.swift) opens below
+the button and aligns the leading edges by default. For a picker at the
+bottom right of the composer, use the opposite corner.
+
+```swift
+let model = ComboBox(
+    "Model", placeholder: "Search models…",
+    placement: .init(side: .above, alignment: .trailing)
+)
+```
+
+Set `model.placement.alignment` to `.leading`, `.center` or `.trailing`
+even while the menu is open. The [Popper](Packages/LilCodeUI/Sources/LilCodeUI/Popper.swift)
+positions any AppKit view inside the window. It leaves a 4 pt gap by
+default and keeps 8 pt clear at the window edges. If the menu won’t fit,
+it flips to the side with more room. Adjust `gap` and `inset` on
+[Placement](Packages/LilCodeUI/Sources/LilCodeUI/PopperPlacement.swift)
+to change those distances. Run `swift run pixelbook combobox` to compare
+alignments and try resizing the window.
+
 ## Testing and bundling
 
 Run `swift test` for the client and Pixelbook. Run a package’s tests from

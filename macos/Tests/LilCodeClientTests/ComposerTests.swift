@@ -49,6 +49,10 @@ struct ComposerTests {
         let access = composer.access
         let account = composer.identity
         let engine = composer.engine
+        #expect([project, branch, location].allSatisfy { $0.placement == .init() })
+        #expect(host.placement == .init(alignment: .trailing))
+        #expect(access.placement == .init(side: .above))
+        #expect([account, engine].allSatisfy { $0.placement == .init(side: .above, alignment: .trailing) })
         let sizes = popups.map { $0.panel.intrinsicContentSize }
         #expect(sizes.allSatisfy { (194...300).contains($0.width) })
         #expect(branch.panel.intrinsicContentSize.width > host.panel.intrinsicContentSize.width)

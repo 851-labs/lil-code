@@ -6,7 +6,7 @@ final class ContextBar: Surface {
     let project = ComboBox("Project", placeholder: "Search projects…")
     let branch = ComboBox("Branch", placeholder: "Search branches…")
     let location = ComboBox("Location", placeholder: "Search locations…")
-    let host = ComboBox("Host", placeholder: "Search hosts…")
+    let host = ComboBox("Host", placeholder: "Search hosts…", placement: .init(alignment: .trailing))
     private let fixedProject = ContextLabel("Project")
     private let fixedBranch = ContextLabel("Branch")
     private let fixedLocation = ContextLabel("Location")

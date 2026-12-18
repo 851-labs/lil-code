@@ -1,7 +1,6 @@
 import AppKit
 
-/// The same searchable contents can be embedded in a preview or hosted in
-/// ComboBox's transient popover. AppKit supplies the surrounding material.
+/// The live picker and the embedded Pixelbook examples share this menu surface.
 public final class ComboPanel: Surface, NSSearchFieldDelegate {
     enum Row: Hashable {
         case heading(String)
@@ -31,7 +30,11 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     private var header: CGFloat { ceil(field.fittingSize.height) + 2 * list.style.inset }
 
     public init(placeholder: String) {
-        super.init()
+        super.init(.controlBackgroundColor)
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = 16
+        layer?.masksToBounds = true
+        updateBorder()
         field.controlSize = .large
         field.focusRingType = .none
         field.cell?.focusRingType = .none
@@ -56,6 +59,23 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         filter()
     }
     public required init?(coder: NSCoder) { nil }
+
+    private func updateBorder() {
+        layer?.borderWidth = 1 / (window?.backingScaleFactor ?? 1)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBorder()
+    }
+
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateBorder()
+    }
 
     public func update(_ options: [ComboOption], selected: String?) {
         let changed = options != self.options
@@ -148,7 +168,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     }
 
     // Size from the complete menu. Filtering and moving the checkmark must
-    // never move the editor, even when the popover opens above the button.
+    // never move the editor, even when the menu opens above the button.
     public override var intrinsicContentSize: NSSize {
         if let menuSize { return menuSize }
         let normal = NSFont.systemFont(ofSize: NSFont.systemFontSize)
@@ -182,12 +202,14 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         return size
     }
 
+    // Popper has already reserved the gap and window insets.
     func sizeFitting(_ available: NSSize) -> NSSize {
         let size = intrinsicContentSize
         let fixed = header + list.bottomPadding
-        let rows = max(1, floor((available.height - 16 - fixed) / Self.rowHeight))
+        let rows = floor((available.height - fixed) / Self.rowHeight)
+        guard rows >= 1 else { return .zero }
         return NSSize(
-            width: min(size.width, max(160, available.width - 16)),
+            width: min(size.width, available.width),
             height: min(size.height, fixed + rows * Self.rowHeight))
     }
 

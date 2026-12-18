@@ -23,14 +23,16 @@ public struct ComboOption: Equatable {
 
 /// A compact button for a searchable list of values. The owner supplies the
 /// checked value, so an action such as “Manage Accounts…” can share the list.
-public final class ComboBox: NSButton, NSPopoverDelegate {
+public final class ComboBox: NSButton {
+    public var placement: Popper.Placement {
+        didSet { popper?.placement = placement }
+    }
     public var onSelect: (String) -> Void = { _ in }
     public private(set) var selectedID: String?
     public private(set) var options = [ComboOption]()
     private let label: String
     private let placeholder: String
-    private var popover: NSPopover?
-    private weak var original: NSResponder?
+    private var popper: Popper?
     private var contents: ComboPanel?
 
     /// Build the native views only for pickers that have actually been opened.
@@ -44,7 +46,8 @@ public final class ComboBox: NSButton, NSPopoverDelegate {
         return panel
     }
 
-    public init(_ label: String, placeholder: String) {
+    public init(_ label: String, placeholder: String, placement: Popper.Placement = .init()) {
+        self.placement = placement
         self.label = label
         self.placeholder = placeholder
         super.init(frame: .zero)
@@ -76,6 +79,7 @@ public final class ComboBox: NSButton, NSPopoverDelegate {
         image = value.flatMap { $0.symbol.isEmpty ? nil : symbolImage(named: $0.symbol) }
         setAccessibilityValue(value?.title)
         contents?.update(options, selected: selectedID)
+        popper?.reposition()
     }
 
     public func choose(_ id: String) {
@@ -95,61 +99,44 @@ public final class ComboBox: NSButton, NSPopoverDelegate {
     }
 
     @objc private func toggle() {
-        if popover != nil {
+        if popper != nil {
             dismiss()
             return
         }
-        guard isEnabled, let window, window.isVisible, !visibleRect.isEmpty else { return }
-        original = focusOwner(in: window)
+        guard isEnabled, window != nil else { return }
         let panel = panel
         panel.reset()
-        let size = panel.sizeFitting(window.contentView?.bounds.size ?? window.frame.size)
-        panel.setFrameSize(size)
-        let controller = NSViewController()
-        controller.view = panel
-        let popover = NSPopover()
-        popover.contentViewController = controller
-        popover.contentSize = size
-        popover.behavior = .transient
-        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.delegate = self
-        self.popover = popover
-        popover.show(relativeTo: bounds, of: self, preferredEdge: isFlipped ? .maxY : .minY)
-        if popover.isShown {
-            setAccessibilityExpanded(true)
-            panel.focusSearch()
-        } else {
-            self.popover = nil
-            original = nil
+        let menu = Popper(content: panel, placement: placement, sizeThatFits: panel.sizeFitting)
+        let shadow = NSShadow()
+        shadow.shadowOffset = CGSize(width: 0, height: -4)
+        shadow.shadowBlurRadius = 12
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.15)
+        menu.shadow = shadow
+        menu.onDismiss = { [weak self] in
+            self?.popper = nil
+            self?.setAccessibilityExpanded(false)
+            self?.setAccessibilityLinkedUIElements([])
         }
+        guard menu.present(relativeTo: self) else { return }
+        popper = menu
+        setAccessibilityExpanded(true)
+        setAccessibilityLinkedUIElements([panel])
+        panel.focusSearch()
     }
 
-    private func focusOwner(in window: NSWindow) -> NSResponder? {
-        if let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
-            return editor.delegate as? NSControl
-        }
-        return window.firstResponder
+    public func dismiss() { popper?.dismiss() }
+
+    public override var isEnabled: Bool {
+        didSet { if !isEnabled { dismiss() } }
     }
 
-    public func dismiss() {
-        guard let popover else { return }
-        let responder = original
-        popover.close()
-        // Outside clicks close the transient popover through AppKit. Restore
-        // focus only on an explicit dismissal, leaving clicked controls alone.
-        if let window, let responder, focusOwner(in: window) !== responder {
-            window.makeFirstResponder(responder)
-        }
-    }
-
-    public func popoverWillClose(_ notification: Notification) {
-        popover = nil
-        original = nil
-        setAccessibilityExpanded(false)
+    public override func viewDidHide() {
+        super.viewDidHide()
+        dismiss()
     }
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { popover?.close() }
+        if window !== newWindow { dismiss() }
         super.viewWillMove(toWindow: newWindow)
     }
 }

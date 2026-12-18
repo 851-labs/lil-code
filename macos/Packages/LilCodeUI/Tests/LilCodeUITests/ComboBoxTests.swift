@@ -163,7 +163,12 @@ struct ComboBoxTests {
         panel.update((0..<40).map { ComboOption("\($0)", long + "\($0)") }, selected: "0")
         #expect(panel.intrinsicContentSize.width == 300)
         #expect(panel.list.items.allSatisfy { $0.truncatesMiddle })
-        let small = panel.sizeFitting(NSSize(width: 212, height: 195))
+        let viewport = CGRect(x: 0, y: 0, width: 212, height: 225)
+        let anchor = CGRect(x: 32, y: 8, width: 64, height: 26)
+        let frame = try #require(
+            Popper.Placement().frame(relativeTo: anchor, in: viewport, sizeThatFits: panel.sizeFitting))
+        #expect(frame.minX == 8 && frame.minY == anchor.maxY + 4)
+        let small = frame.size
         window.setContentSize(small)
         window.layoutIfNeeded()
         #expect(small.width <= 196 && small.height <= 179)
@@ -217,8 +222,8 @@ struct ComboBoxTests {
         let panel = ComboPanel(placeholder: "Search models…")
         let choices = (0..<150).map { ComboOption("id\($0)", "Item \($0)", section: "Models") }
         panel.update(choices, selected: "id149")
-        let size = panel.sizeFitting(NSSize(width: 225, height: 180))
-        #expect(size.width <= 225 && size.height <= 180)
+        let size = panel.sizeFitting(NSSize(width: 209, height: 164))
+        #expect(size.width <= 209 && size.height <= 164)
         let window = host(panel, size: size)
         defer { window.close() }
         let editor = try #require(panel.field.currentEditor() as? NSTextView)

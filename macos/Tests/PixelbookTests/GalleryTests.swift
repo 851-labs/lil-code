@@ -59,15 +59,22 @@ struct GalleryTests {
         #expect(host.selectedID == Host.mini.rawValue)
         button.choose("release")
         #expect(button.selectedID == "release" && button.title == "release")
+        let alignments = gallery.stage.sections[1].example.view.subviews.compactMap { $0 as? ComboBox }
+        #expect(alignments.map(\.placement.alignment) == [.leading, .center, .trailing])
+        for box in alignments {
+            let label = box.title
+            box.choose("release")
+            #expect(box.selectedID == "release" && box.title == label)
+        }
         let cases = [
             ("", "searchable", "feature/searchable-pickers"), ("lil", "mux", "lil-mux"),
             ("offline", "mini", Host.mini.rawValue),
         ]
         var previousHeight = CGFloat.greatestFiniteMagnitude
         for (index, (query, searchText, result)) in cases.enumerated() {
-            gallery.choose(.combo, section: index + 1)
-            let root = gallery.stage.sections[index + 1].example.view
-            let panel = try #require(root.subviews.flatMap(\.subviews).compactMap { $0 as? ComboPanel }.first)
+            gallery.choose(.combo, section: index + 2)
+            let root = gallery.stage.sections[index + 2].example.view
+            let panel = try #require(root.find(ComboPanel.self))
             #expect(panel.query == query)
             #expect(panel.bounds.size == panel.intrinsicContentSize && panel.bounds.height < previousHeight)
             previousHeight = panel.bounds.height
@@ -78,7 +85,7 @@ struct GalleryTests {
             editor.insertText(searchText, replacementRange: editor.selectedRange())
             #expect(panel.query == searchText)
             editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-            #expect(gallery.stage.sections[index + 1].feedback.stringValue == result)
+            #expect(gallery.stage.sections[index + 2].feedback.stringValue == result)
             #expect(button.title == "release" && host.selectedID == Host.mini.rawValue)
         }
     }

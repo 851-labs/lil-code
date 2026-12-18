@@ -1,0 +1,267 @@
+import AppKit
+import Testing
+
+@testable import LilCodeUI
+
+@MainActor
+struct PopperTests {
+    private let viewport = CGRect(x: 12, y: 20, width: 620, height: 480)
+    private let anchor = CGRect(x: 260, y: 220, width: 90, height: 26)
+    private let menu = CGSize(width: 204, height: 120)
+
+    @Test func alignmentFollowsTheTriggerAndLayoutDirection() throws {
+        for (alignment, ltr, rtl) in [
+            (Popper.Alignment.leading, anchor.minX, anchor.maxX - menu.width),
+            (.center, anchor.midX - menu.width / 2, anchor.midX - menu.width / 2),
+            (.trailing, anchor.maxX - menu.width, anchor.minX),
+        ] {
+            for (direction, x) in [(NSUserInterfaceLayoutDirection.leftToRight, ltr), (.rightToLeft, rtl)] {
+                let below = Popper.Placement(alignment: alignment)
+                let above = Popper.Placement(side: .above, alignment: alignment, gap: 6)
+                let first = try #require(
+                    below.frame(relativeTo: anchor, in: viewport, direction: direction) { _ in menu })
+                let second = try #require(
+                    above.frame(relativeTo: anchor, in: viewport, direction: direction) { _ in menu })
+                #expect(first.minX == x && second.minX == x)
+                #expect(first.maxY == anchor.minY - 4)
+                #expect(second.minY == anchor.maxY + 6)
+                #expect(first.size == menu && second.size == menu)
+            }
+        }
+    }
+
+    @Test func collisionsShiftAtBothEdgesAndFlipToTheRoomierSide() throws {
+        let corner = CGRect(x: viewport.maxX - 60, y: viewport.minY + 10, width: 60, height: 26)
+        let right = try #require(Popper.Placement().frame(relativeTo: corner, in: viewport) { _ in menu })
+        #expect(right.maxX == viewport.maxX - 8)
+        #expect(right.minY == corner.maxY + 4 && right.size == menu)
+
+        let opposite = CGRect(x: viewport.minX + 5, y: viewport.maxY - 40, width: 48, height: 26)
+        let align = Popper.Placement(side: .above, alignment: .trailing, gap: 3, inset: 10)
+        let left = try #require(align.frame(relativeTo: opposite, in: viewport) { _ in menu })
+        #expect(left.minX == viewport.minX + 10 && left.maxY == opposite.minY - 3)
+
+        let menuTooLarge = CGSize(width: 900, height: 800)
+        let large = try #require(Popper.Placement().frame(relativeTo: anchor, in: viewport) { _ in menuTooLarge })
+        #expect(large.width == viewport.width - 16)
+        #expect(large.minY == anchor.maxY + 4 && large.maxY == viewport.maxY - 8)
+        #expect(Popper.Placement().frame(relativeTo: .zero, in: viewport) { _ in menu } == nil)
+        #expect(Popper.Placement().frame(relativeTo: anchor, in: anchor) { _ in menu } == nil)
+        #expect(Popper.Placement().frame(relativeTo: anchor, in: viewport) { _ in .zero } == nil)
+    }
+
+    private func window(with root: NSView) -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 620, height: 480),
+            styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = root
+        window.layoutIfNeeded()
+        return window
+    }
+
+    @Test func genericContentTracksNestedTriggersWithoutUsingTheirClippingBounds() throws {
+        _ = NSApplication.shared
+        for root in [Surface(), NSView()] as [NSView] {
+            let host = window(with: root)
+            defer { host.close() }
+            let nested = Surface()
+            nested.place(195, 190, 96, 34)
+            nested.clipsToBounds = true
+            let button = NSButton()
+            nested.addSubview(button)
+            button.place(4, 4, 80, 26)
+            root.addSubview(nested)
+            let content = NSTextField(labelWithString: "This is wider than the button")
+            let popper = Popper(content: content)
+            var dismissed = 0
+            popper.onDismiss = { dismissed += 1 }
+            #expect(popper.present(relativeTo: button))
+            #expect(popper.superview === root && popper.window === host)
+            let target = button.convert(button.bounds, to: nil)
+            let menu = popper.convert(popper.bounds, to: nil)
+            #expect(menu.width > nested.frame.width)
+            #expect(menu.maxY == target.minY - 4 && menu.minX == target.minX)
+            #expect(content.frame == popper.bounds)
+
+            nested.setFrameOrigin(CGPoint(x: 266, y: 140))
+            NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: host)
+            #expect(popper.frame.minX == 270)
+            popper.placement.alignment = .trailing
+            #expect(popper.frame.maxX == 350)
+            nested.isHidden = true
+            popper.reposition()
+            #expect(!popper.isPresented && dismissed == 1)
+            #expect(!popper.present(relativeTo: button))
+            popper.dismiss()
+            #expect(dismissed == 1)
+        }
+    }
+
+    @Test func comboFiltersInPlaceAndRestoresThePriorEditorOnEscapeOrSelection() throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let original = NSTextView()
+        original.string = "untouched draft"
+        let box = ComboBox("Branch", placeholder: "Find…", placement: .init(side: .above))
+        root.add(original, box)
+        original.place(140, 120, 280, 80)
+        box.place(180, 415, 96, 26)
+        box.update([ComboOption("one", "One"), ComboOption("two", "Two")], selected: "two")
+        var choices = [String]()
+        box.onSelect = { choices.append($0) }
+        host.makeFirstResponder(original)
+        original.setSelectedRange(NSRange(location: 2, length: 3))
+        #expect(box.sendAction(box.action, to: box.target))
+        let menu = try #require(box.panel.superview as? Popper)
+        let editor = try #require(box.panel.field.currentEditor() as? NSTextView)
+        #expect(editor === host.firstResponder && box.isAccessibilityExpanded())
+        #expect(menu.frame.maxY == box.frame.minY - 4 && menu.frame.minX == box.frame.minX)
+        let frame = menu.frame
+        editor.insertText("unknown", replacementRange: NSRange(location: NSNotFound, length: 0))
+        menu.reposition()
+        #expect(box.panel.list.isHidden && menu.frame == frame)
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(host.firstResponder === original && !box.isAccessibilityExpanded())
+        #expect(original.selectedRange() == NSRange(location: 2, length: 3))
+        #expect(choices.isEmpty && !menu.isPresented)
+
+        #expect(box.sendAction(box.action, to: box.target))
+        #expect(box.panel.query.isEmpty && box.panel.list.selectedID == .option("two"))
+        let second = try #require(box.panel.field.currentEditor() as? NSTextView)
+        second.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(choices == ["two"] && original.string == "untouched draft")
+        #expect(host.firstResponder === original && box.panel.window == nil)
+    }
+
+    @Test func scrollingTracksTheButtonUntilItLeavesTheVisibleDocument() throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let scroll = NSScrollView()
+        let page = Surface()
+        let box = ComboBox("Branch", placeholder: "Find…")
+        root.addSubview(scroll)
+        scroll.place(50, 80, 420, 200)
+        page.place(0, 0, 420, 800)
+        page.addSubview(box)
+        box.place(90, 100, 90, 26)
+        scroll.documentView = page
+        host.layoutIfNeeded()
+
+        func scrollPage(to y: CGFloat) {
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: host)
+        }
+        scrollPage(to: 0)
+        #expect(box.sendAction(box.action, to: box.target))
+        let menu = try #require(box.panel.superview as? Popper)
+        let first = menu.frame
+        scrollPage(to: 60)
+        #expect(menu.isPresented && menu.frame == first.offsetBy(dx: 0, dy: -60))
+        #expect(menu.frame.minY == box.convert(box.bounds, to: root).maxY + 4)
+        scrollPage(to: 150)
+        #expect(!menu.isPresented && !box.isAccessibilityExpanded())
+        #expect(box.panel.window == nil)
+        #expect(!menu.present(relativeTo: box))
+    }
+
+    @Test func outsideClicksDismissBeforeDispatchAndEscapeIsConsumed() throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let box = ComboBox("Host", placeholder: "Find…")
+        root.addSubview(box)
+        box.place(160, 80, 100, 26)
+        #expect(box.sendAction(box.action, to: box.target))
+        let menu = try #require(box.panel.superview as? Popper)
+
+        func click(_ view: NSView) throws -> NSEvent {
+            let point = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+            return try #require(
+                NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: view.convert(point, to: nil), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        for target in [box, box.panel.field] as [NSView] {
+            let event = try click(target)
+            #expect(menu.handle(event) === event && menu.isPresented)
+        }
+        let outside = try click(root)
+        #expect(menu.handle(outside) === outside)
+        #expect(!menu.isPresented && !box.isAccessibilityExpanded())
+
+        #expect(box.sendAction(box.action, to: box.target))
+        let reopened = try #require(box.panel.superview as? Popper)
+        let escape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.windowNumber,
+                context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}",
+                isARepeat: false, keyCode: 53))
+        #expect(reopened.handle(escape) == nil)
+        #expect(!reopened.isPresented && !box.isAccessibilityExpanded())
+    }
+
+    @Test func movingFocusOutOfTheSearchDoesNotStealItBack() throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let original = NSTextView()
+        let other = NSSearchField()
+        let box = ComboBox("Model", placeholder: "Find…")
+        root.add(original, other, box)
+        original.place(60, 240, 220, 100)
+        other.place(240, 60, 160, 24)
+        box.place(60, 60, 90, 26)
+        host.makeFirstResponder(original)
+        #expect(box.sendAction(box.action, to: box.target))
+        let search = try #require(box.panel.field.currentEditor())
+        NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: host)
+        #expect(search === host.firstResponder && box.isAccessibilityExpanded())
+        #expect(host.makeFirstResponder(other))
+        NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: host)
+        #expect(!box.isAccessibilityExpanded() && box.panel.window == nil)
+        #expect(other.currentEditor() === host.firstResponder && host.firstResponder !== original)
+    }
+
+    @Test func onlyOneMenuPerWindowAndNoOrphansAfterDismissal() throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let a = ComboBox("First", placeholder: "Search…")
+        let b = ComboBox("Second", placeholder: "Search…")
+        root.add(a, b)
+        a.place(48, 70, 90, 26)
+        b.place(160, 70, 90, 26)
+        func toggle(_ box: ComboBox) {
+            _ = box.sendAction(box.action, to: box.target)
+        }
+        toggle(a)
+        #expect(a.panel.superview is Popper)
+        toggle(b)
+        #expect(!a.isAccessibilityExpanded() && b.isAccessibilityExpanded())
+        #expect(a.panel.window == nil && b.panel.window === host)
+        #expect(root.subviews.compactMap { $0 as? Popper }.count == 1)
+        toggle(b)
+        #expect(!b.isAccessibilityExpanded())
+        toggle(a)
+        a.isEnabled = false
+        #expect(!a.isAccessibilityExpanded() && a.panel.window == nil)
+        toggle(b)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: host)
+        #expect(!b.isAccessibilityExpanded())
+        toggle(b)
+        b.removeFromSuperview()
+        #expect(b.panel.window == nil && root.subviews.compactMap { $0 as? Popper }.isEmpty)
+    }
+}

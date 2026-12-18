@@ -7,9 +7,11 @@ final class Composer: Surface, NSTextViewDelegate {
     let material: NSView
     let controls = Surface()
     private let placeholder = NSTextField(labelWithString: "")
-    let access = ComboBox("Access", placeholder: "Search access levels…")
-    let identity = ComboBox("Account", placeholder: "Search accounts…")
-    let engine = ComboBox("Model", placeholder: "Search models…")
+    let access = ComboBox("Access", placeholder: "Search access levels…", placement: .init(side: .above))
+    let identity = ComboBox(
+        "Account", placeholder: "Search accounts…", placement: .init(side: .above, alignment: .trailing))
+    let engine = ComboBox(
+        "Model", placeholder: "Search models…", placement: .init(side: .above, alignment: .trailing))
     private let unavailable = NSButton(title: "", target: nil, action: nil)
     private let submit = NSButton(title: "", target: nil, action: nil)
     private let sendIcon = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: "Send")
