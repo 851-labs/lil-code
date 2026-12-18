@@ -49,3 +49,9 @@ func swiftReply(_ text: String, _ lexer: SwiftHighlighter) throws -> Reply<Swift
     }
     return Reply(doc: doc, spans: spans)
 }
+
+/// Force copies of both public fields into a 32-byte record as in RuneToken.
+@inline(never)
+func materialize(_ text: String, _ language: String, _ lexer: SwiftHighlighter) throws -> [Positioned] {
+    try lexer.highlight(text, language: language).map { Positioned(range: $0.range, name: $0.name) }
+}

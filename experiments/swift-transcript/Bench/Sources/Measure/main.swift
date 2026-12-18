@@ -34,6 +34,9 @@ func cases(_ lib: URL) throws -> [Pair] {
         if let language = sample.language {
             let a = try rune.highlight(text, language: language)
             let b = try swift.highlight(text, language: language)
+            let flat = try materialize(text, language, swift)
+            guard flat == a.map({ Positioned(range: $0.range, name: $0.name) })
+            else { throw Failure.output(sample.id) }
             guard a.count == b.count, zip(a, b).allSatisfy({ $0.name == $1.name && $0.range == $1.range }),
                 (sample.group == "controls") == a.isEmpty, try packed.count(text, language) == a.count
             else { throw Failure.output(sample.id) }
@@ -44,6 +47,9 @@ func cases(_ lib: URL) throws -> [Pair] {
             pairs.append(Pair(phase: "captures", sample: sample, units: a.count,
                 original: { try rune.highlight(text, language: language).count },
                 candidate: { try swift.highlight(text, language: language).count }))
+            pairs.append(Pair(phase: "named", sample: sample, units: a.count,
+                original: { try rune.highlight(text, language: language).count },
+                candidate: { try materialize(text, language, swift).count }))
         } else {
             let a = try referenceReply(text, replyRune)
             let b = try swiftReply(text, replySwift)

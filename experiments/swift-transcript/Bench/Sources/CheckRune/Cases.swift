@@ -156,7 +156,7 @@ func visitProbes(_ catalog: Catalog, core: Bool, visit: (Probe) -> Void) {
     }
     var generator = Generator()
     for tag in catalog.names where !plain.contains(tag) && (!core || primary.contains(tag)) {
-        for _ in 0..<16 { visit(Probe("language", tag, generator.fragment())) }
+        for _ in 0..<256 { visit(Probe("language", tag, generator.fragment())) }
     }
     if !core {
         // Code nested in markup tests the generated dispatch table.
@@ -181,7 +181,7 @@ func visitProbes(_ catalog: Catalog, core: Bool, visit: (Probe) -> Void) {
             visit(Probe("prefix", tag, prefix))
         }
         visit(Probe("complete", tag, source, .nonempty))
-        for _ in 0..<512 { visit(Probe("seeded", tag, generator.fragment())) }
+        for _ in 0..<4096 { visit(Probe("seeded", tag, generator.fragment())) }
         for input in [
             String(repeating: "/*", count: 512) + "🙂",
             String(repeating: "\\", count: 8_192) + "\"",
