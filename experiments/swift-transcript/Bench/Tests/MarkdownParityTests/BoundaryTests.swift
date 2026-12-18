@@ -27,24 +27,24 @@ private let resolved = [
     Boundary("851/3245", "Heading\n- |\ntext", "Heading\n| text", control: "Heading\n|-|\ntext"),
     Boundary("851/1586", "` x\n`y", "x y", control: "`x\n`y"),
     Boundary("851/2269", "`\t\nx `", "x", control: "`\nx `"),
-]
-
-private let outstanding = [
     Boundary("100/17", "https://example.net#_@_", "https://example.net#@",
              control: "https://example.net#section _@_"),
     Boundary("100/1979", "_www.example.org#\\`", "_www.example.org#`",
              control: "www.example.org# \\`"),
-    Boundary("100/3193", "* ```\n```new", "\n```new",
-             control: "* ```\n  ```\n```new"),
     Boundary("100/3416", "**a www.example.org#**-", "a www.example.org#-",
              control: "**a www.example.org#** -"),
     Boundary("851/32", "[a](~~`)`~~", "[a]()",
              control: "[a](url) ~~`)`~~"),
     Boundary("851/233", "_see https://example.net_(", "see https://example.net(",
              control: "_see https://example.net_ ("),
-    Boundary("851/2600", "1. ```\n`# Title", "\nTitle", control: "1. ```\n   ```\n# Title"),
     Boundary("851/4809", "https://example.net#__[__", "https://example.net#[",
              control: "https://example.net# __[__"),
+]
+
+private let outstanding = [
+    Boundary("100/3193", "* ```\n```new", "\n```new",
+             control: "* ```\n  ```\n```new"),
+    Boundary("851/2600", "1. ```\n`# Title", "\nTitle", control: "1. ```\n   ```\n# Title"),
 ]
 
 @Test(arguments: outstanding + resolved)

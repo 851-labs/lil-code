@@ -10,6 +10,7 @@ private enum Action {
     case link(String?)
     case endLink
     case auto(String, Range<Int>)
+    case bareURL(email: String?)
     case literal
     case delimiter
 }
@@ -89,6 +90,7 @@ private struct InlineScanner {
     private var ticks: [Int: Int] = [:]
     private var exhausted = false
     private var hasDelimiters = false
+    private var hasBareLinks = false
 
     init(_ input: Bytes) { bytes = input }
 
@@ -111,6 +113,29 @@ private struct InlineScanner {
         return nil
     }
 
+    // A link cannot end inside a higher-priority code span. A complete
+    // span inside a destination or title is swallowed by the link instead.
+    private mutating func crossesCodeSpan(_ range: Range<Int>) -> Bool {
+        guard bytes[range].contains(96) else { return false }
+        var cursor = range.lowerBound
+        while cursor < range.upperBound {
+            if bytes[cursor] == 92 && cursor + 1 < range.upperBound && punctuation(bytes[cursor + 1]) {
+                cursor += 2
+            } else if bytes[cursor] == 96 {
+                let start = cursor
+                repeat { cursor += 1 } while cursor < range.upperBound && bytes[cursor] == 96
+                let width = cursor - start
+                if width <= 32, let stop = closer(cursor, width) {
+                    if stop >= range.upperBound { return true }
+                    cursor = stop + width
+                }
+            } else {
+                cursor += 1
+            }
+        }
+        return false
+    }
+
     mutating func scan(_ refs: [String: String]) -> Bool {
         let email = bytes.contains(64)
         let special = inlineTrigger
@@ -127,12 +152,25 @@ private struct InlineScanner {
             if c == 60 || (email && c < 128)
                 || (i < end && ((c == 104 || c == 102) && bytes[i] == 116 || c == 119 && bytes[i] == 119))
             {
-                if c == 60 || start == bytes.startIndex || level(bytes, start - 1) < 2,
-                    let match = autoLink(bytes, at: start, inLabel: !brackets.isEmpty)
+                let allowed = start == bytes.startIndex || level(bytes, start - 1) < 2
+                if allowed && (
+                    c == 104 && (bytes[start...].starts(with: "https://".utf8) || bytes[start...].starts(with: "http://".utf8))
+                    || c == 119 && bytes[start...].starts(with: "www.".utf8)
+                    || c == 102 && bytes[start...].starts(with: "ftp://".utf8))
                 {
-                    i = match.end + (c == 60 ? 1 : 0)
-                    marks.append(
-                        Mark(start: start, end: i, action: .auto(match.destination, match.start..<match.end)))
+                    marks.append(Mark(start: start, end: i, action: .bareURL(email: nil)))
+                    hasBareLinks = true
+                    continue
+                }
+                if c == 60 || (email && allowed), let match = autoLink(bytes, at: start) {
+                    if c == 60 {
+                        i = match.end + 1
+                        marks.append(Mark(start: start, end: i, action: .auto(match.destination, match.start..<match.end)))
+                    } else {
+                        i = match.end
+                        marks.append(Mark(start: start, end: i, action: .bareURL(email: match.destination)))
+                        hasBareLinks = true
+                    }
                     continue
                 }
             }
@@ -202,16 +240,13 @@ private struct InlineScanner {
                     continue
                 }
                 let open = marks[bracket.mark].end - 1
-                guard let match = resolveLink(bytes, open: open, close: start, refs: refs) else { continue }
-                if !bracket.image { lastLink = bracket.mark }
-                // A link or image with a URL as the entire label owns the
-                // destination. MD4C retains an autolink in a longer label.
-                if marks.count == bracket.mark + 2, bytes[open + 1] != 60,
-                   case .auto = marks[bracket.mark + 1].action,
-                   marks[bracket.mark + 1].start == open + 1,
-                   marks[bracket.mark + 1].end == start {
-                    marks[bracket.mark + 1].action = .literal
+                guard var match = resolveLink(bytes, open: open, close: start, refs: refs) else { continue }
+                if i < match.end, bytes[i] == 40, crossesCodeSpan(i..<match.end) {
+                    guard let shortcut = resolveLink(bytes[..<i], open: open, close: start, refs: refs)
+                    else { continue }
+                    match = shortcut
                 }
+                if !bracket.image { lastLink = bracket.mark }
                 marks[bracket.mark].action = .link(bracket.image ? nil : match.destination)
                 i = match.end
                 marks.append(Mark(start: start, end: i, action: .endLink))
@@ -219,6 +254,63 @@ private struct InlineScanner {
             }
         }
         return true
+    }
+
+    // MD4C resolves code, links and emphasis before permissive web links.
+    // A URL may contain escapes and unmatched punctuation, but a resolved
+    // mark terminates it. Walk barriers once even with many candidate URLs.
+    mutating func resolveBareLinks() {
+        guard hasBareLinks else { return }
+        var barrier = 0
+        var rejectedThrough = bytes.startIndex
+        for i in marks.indices {
+            guard case .bareURL(let email) = marks[i].action else { continue }
+            let start = marks[i].start
+            marks[i].action = .literal
+            if start < rejectedThrough { continue }
+            if start > bytes.startIndex && [42, 95, 126].contains(bytes[start - 1]) {
+                guard i > 0, marks[i - 1].end == start, marks[i - 1].first >= 0 else { continue }
+            }
+            barrier = max(barrier, i + 1)
+            search: while barrier < marks.count {
+                let mark = marks[barrier]
+                switch mark.action {
+                case .replace where bytes[mark.start] == 0: break search
+                case .literal, .replace, .bareURL: break
+                case .delimiter where mark.consumed == 0: break
+                default: break search
+                }
+                barrier += 1
+            }
+            let limit = barrier < marks.count ? marks[barrier].start : bytes.endIndex
+            let match: (destination: String, start: Int, end: Int)
+            if let email {
+                let end = marks[i].end
+                if end < bytes.endIndex && [42, 95, 126].contains(bytes[end]) {
+                    guard barrier < marks.count, end == limit, marks[barrier].closes > 0 else { continue }
+                }
+                match = (email, start, end)
+            } else {
+                guard limit > start, let url = autoLink(bytes[..<limit], at: start) else { continue }
+                // A NUL, code opener or link opener cannot follow a bare URL.
+                // Avoid rescanning rejected tails for nested URL candidates.
+                if url.end == limit, limit < bytes.endIndex, [0, 91, 96].contains(bytes[limit]) {
+                    rejectedThrough = limit
+                    continue
+                }
+                match = url
+            }
+            // A whole URL used as an explicit link label takes its parent's
+            // destination. In a longer label the extra autolink survives.
+            if i > 0, case .link = marks[i - 1].action, marks[i - 1].end == start,
+               barrier < marks.count, case .endLink = marks[barrier].action, match.end == limit
+            { continue }
+            marks[i] = Mark(start: start, end: match.end, action: .auto(match.destination, start..<match.end))
+            for k in (i + 1)..<barrier {
+                if marks[k].start >= match.end { break }
+                marks[k].action = .literal
+            }
+        }
     }
 
     // Opener stacks by character, original width modulo three, and whether
@@ -323,6 +415,7 @@ extension Output {
             return
         }
         scanner.resolve(&workspace.heads)
+        scanner.resolveBareLinks()
         var cursor = input.startIndex
         var stack: [Int] = []
         var links: [Bool] = []
@@ -336,7 +429,7 @@ extension Output {
             if cursor < mark.start { append(input[cursor..<mark.start]) }
             cursor = mark.end
             switch mark.action {
-            case .literal: break
+            case .literal, .bareURL: break
             case .replace(let s): append(s)
             case .code(let range):
                 let code = input[range]

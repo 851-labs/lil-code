@@ -55,6 +55,15 @@ padding, opener, closer and suffix. They now agree, up from 1,482. A
 differences to one. The remaining example contains a tab in an indented
 block fence. Run it through the same comparator as the original noise.
 
+Swift now resolves bare URLs and email after code, explicit links and
+emphasis. A destination cannot end inside a code span. This resolves
+100/17, 100/1979, 100/3416, 851/32, 851/233 and 851/4809. The
+[link precedence tests](../Bench/Tests/MarkdownParityTests/LinkPrecedenceTests.swift)
+cover 1,200 punctuation combinations and 720 possible code crossings.
+The [link development sweep](../Specs/links.py) went from 3,170
+differences to zero over 25,000 cases. It mixes web and email addresses,
+labels, escapes, Unicode, punctuation and embedded controls.
+
 ## Reproduce and inspect
 
 The [original counts and IDs](markdown.json) stay attached to the measured
