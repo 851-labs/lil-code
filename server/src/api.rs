@@ -113,6 +113,12 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("thread.read","read",false,"Read a page of turns with items and pending decisions",snapshot,ThreadQuery=>Snapshot,{"threadId":"t1"}),
         method!("thread.update","run",true,"Pin or archive a thread",update_thread,ThreadUpdate=>Ack,{"requestId":"pin-1","threadId":"t1","pinned":true}),
         method!("turn.start","run",true,"Send a follow-up prompt",start_turn,StartTurn=>Receipt,{"requestId":"follow-1","threadId":"t1","prompt":"hello"}),
+        method!("queue.add","run",true,"Append a prompt after the current turn",queue_add,QueueAdd=>QueueReceipt,{"requestId":"q1","threadId":"t1","turnId":"u1","prompt":"Run checks"}),
+        method!("queue.list","read",false,"Read the owner-local queue and latest steering status",queue_list,QueueQuery=>QueueView,{"threadId":"t1"}),
+        method!("queue.update","run",true,"Edit or move a pending prompt",queue_update,QueueUpdate=>Ack,{"requestId":"q2","threadId":"t1","queueId":"j1","position":1,"prompt":"Run tests"}),
+        method!("queue.remove","run",true,"Remove a pending prompt",queue_remove,QueueRemove=>Ack,{"requestId":"q3","threadId":"t1","queueId":"j1"}),
+        method!("queue.resume","run",true,"Start the paused head after inspecting the last turn",queue_resume,QueueResume=>Receipt,{"requestId":"q4","threadId":"t1","turnId":"u1","queueId":"j1"}),
+        method!("turn.steer","run",true,"Submit input to a running fake or Codex turn",steer,SteerTurn=>SteerReceipt,{"requestId":"s1","threadId":"t1","turnId":"u1","prompt":"Focus on tests"}),
         method!("turn.cancel","run",true,"Stop the named turn",cancel,Cancel=>Ack,{"requestId":"stop-1","threadId":"t1","turnId":"u2"}),
         method!("approval.respond","approve",true,"Answer a pending request once",answer,Respond=>Ack,{"requestId":"answer-1","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"allowOnce"}),
         method!("remote.thread.start","admin",true,"Start on a paired device using its local project binding",[Thread],Remote<StartThread> =>Receipt,{"ownerId":"device-b","requestId":"r-start","projectId":"p1","agent":"fake","prompt":"ask"}),
@@ -132,14 +138,18 @@ fn method_by_name(name: &str) -> Result<&'static Method> {
     ))
 }
 
+pub(crate) fn owner_grant() -> Grant {
+    Grant {
+        client_id: "owner".into(),
+        scopes: vec!["admin".into()],
+        project_id: None,
+        account_id: None,
+    }
+}
+
 pub fn authenticate(db: &Db, owner: &[u8; 32], hash: &[u8; 32]) -> Result<Grant> {
     if bool::from(owner.ct_eq(hash)) {
-        return Ok(Grant {
-            client_id: "owner".into(),
-            scopes: vec!["admin".into()],
-            project_id: None,
-            account_id: None,
-        });
+        return Ok(owner_grant());
     }
     db.local::<Grant>("client", &blake3::Hash::from_bytes(*hash).to_string())?
         .ok_or_else(Error::auth)
@@ -294,7 +304,13 @@ impl App {
 
 impl Call<'_> {
     fn hello(&self, _: Empty) -> Result<Hello> {
-        let mut capabilities = vec!["sse".into(), "newWorktree".into(), "approvals".into()];
+        let mut capabilities = vec![
+            "sse".into(),
+            "newWorktree".into(),
+            "approvals".into(),
+            "promptQueue".into(),
+            "turnSteer".into(),
+        ];
         if self.app.net.is_some() {
             capabilities.push("directSync".into());
             capabilities.push("remoteCommands".into())

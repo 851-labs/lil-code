@@ -146,6 +146,21 @@ for await (const line of createInterface({input:process.stdin})) {
       reply("done")
     } else if (prompt.startsWith("ask")) request()
     else reply(prompt)
+  } else if (method === "turn/steer") {
+    assert.equal(prompt, "wait")
+    assert.equal(params.threadId, threadId)
+    assert.equal(params.expectedTurnId, turnId)
+    assert.equal(params.input.length, 1)
+    assert.equal(params.input[0].type, "text")
+    const text = params.input[0].text
+    if (text === "reject") { write({id, error:{code:-32602, message:"private provider error"}}); continue }
+    if (text === "wrong-turn") { ok({turnId:"stale"}); continue }
+    if (text === "wrong-thread") { ok({turnId,threadId:"other"}); continue }
+    if (text === "wrong-request") { write({id:"unknown",result:{turnId}}); continue }
+    if (text === "no-ack") continue
+    ok({turnId})
+    notify("item/completed", {...context(), item:{id:"m2", type:"agentMessage", text}})
+    finish()
   } else if (!method && pending !== undefined) {
     assert.equal(id,pending)
     if (prompt === "ask-broad") assert.deepEqual(result,{permissions:{},scope:"turn"})

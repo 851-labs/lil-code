@@ -44,6 +44,7 @@ pub fn recover(db: &Db) -> Result<()> {
         let mut turn: Turn = db.get("turn", &thread.turn_id)?;
         turn.error = Some("worker_lost".into());
         set_status(db, &mut thread, &mut turn, Status::Interrupted)?;
+        crate::queue::settle(db, &thread)?;
     }
     db.conn.execute(
         "DELETE FROM private WHERE kind IN ('approval','decision')",
@@ -78,7 +79,7 @@ pub(crate) fn require_owner(db: &Db, t: &Thread) -> Result<()> {
     ))
 }
 
-fn check_prompt(s: &str) -> Result<()> {
+pub(crate) fn check_prompt(s: &str) -> Result<()> {
     if s.trim().is_empty() || s.len() > 128 * 1024 {
         return Err(Error::invalid("Prompt must contain 1 to 131072 bytes"));
     }
@@ -174,7 +175,7 @@ impl Call<'_> {
             project_id: p.project_id,
         })
     }
-    fn thread(&self, id: &str) -> Result<Thread> {
+    pub(crate) fn thread(&self, id: &str) -> Result<Thread> {
         let t: Thread = self.db.get("thread", id)?;
         if !self.grant.permits(&t.project_id) {
             return Err(Error::forbidden());
@@ -235,14 +236,23 @@ impl Call<'_> {
 
     pub(crate) fn start_turn(&mut self, p: StartTurn) -> Result<Receipt> {
         check_prompt(&p.prompt)?;
-        let mut thread = self.thread(&p.thread_id)?;
+        let thread = self.thread(&p.thread_id)?;
         require_owner(self.db, &thread)?;
         if thread.status.active() {
             return Err(busy());
         }
+        crate::queue::ensure_empty(self.db, &p.thread_id)?;
+        self.follow_up(thread, p.prompt, uid())
+    }
+    pub(crate) fn follow_up(
+        &mut self,
+        mut thread: Thread,
+        prompt: String,
+        turn_id: String,
+    ) -> Result<Receipt> {
         let last: Turn = self.db.get("turn", &thread.turn_id)?;
-        thread.turn_id = uid();
-        self.begin(thread, p.prompt, last.number + 1)
+        thread.turn_id = turn_id;
+        self.begin(thread, prompt, last.number + 1)
     }
     fn begin(&mut self, mut t: Thread, prompt: String, number: u64) -> Result<Receipt> {
         let binding = self

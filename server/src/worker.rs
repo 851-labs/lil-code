@@ -8,7 +8,7 @@ use crate::{
     App, Change,
     db::Db,
     error::{Error, Result},
-    git, sandbox,
+    git, queue, sandbox,
     threads::{now, set_status, stale},
     uid,
 };
@@ -127,7 +127,11 @@ impl Sink {
             [&turn.turn_id],
         )?;
         set_status(&db, &mut t, &mut turn, state)?;
+        let advance = queue::settle(&db, &t)?;
         tx.commit()?;
+        if advance {
+            queue::advance(&self.app, &db, &t);
+        }
         self.app.notify(Change::Project(t.project_id));
         Ok(())
     }
@@ -235,6 +239,29 @@ struct Transcript {
     bytes: usize,
 }
 impl Transcript {
+    fn inbox(&self) -> queue::Inbox {
+        queue::Inbox::new(&self.sink.app, &self.sink.thread)
+    }
+
+    fn steered(&mut self, delivery: &queue::Delivery, accepted: bool) -> anyhow::Result<()> {
+        let position = self.position + 1;
+        if accepted {
+            self.bytes += delivery.prompt.len();
+            ensure!(
+                self.bytes <= 2 * 1024 * 1024 && position <= 4096,
+                "Turn output limit"
+            );
+        }
+        self.sink
+            .change(|db, t, _| delivery.resolve(db, t, accepted, position))
+            .map_err(|_| Interrupted)?;
+        if accepted {
+            self.position = position;
+            self.tail = None;
+        }
+        Ok(())
+    }
+
     fn emit(&mut self, event: Event) -> anyhow::Result<()> {
         let role = match event {
             Event::Session(id) => {
@@ -281,7 +308,7 @@ impl Transcript {
 }
 impl App {
     pub fn launch(self: &Arc<Self>, job: Job) {
-        let cancel = CancellationToken::new();
+        let cancel = self.shutdown.child_token();
         let turn_id = job.thread.turn_id.clone();
         self.running
             .lock()
@@ -460,7 +487,9 @@ async fn run(job: Job, sink: Sink) -> anyhow::Result<()> {
         match job.prompt.as_str() {
             "wait" => {
                 output.emit(Event::Text("waiting".into()))?;
-                std::future::pending::<()>().await;
+                let delivery = output.inbox().next().await?;
+                output.steered(&delivery, true)?;
+                output.emit(Event::Text(delivery.prompt))?;
             }
             "ask" => {
                 let answer = output
@@ -481,8 +510,15 @@ async fn run(job: Job, sink: Sink) -> anyhow::Result<()> {
                     .take(job.prompt.chars().count().div_ceil(2))
                     .collect();
                 output.emit(Event::Text(a))?;
-                sleep(Duration::from_millis(65)).await;
-                output.emit(Event::Text(chars.collect()))?;
+                let mut inbox = output.inbox();
+                tokio::select! {
+                    delivery=inbox.next()=>{
+                        let delivery=delivery?;
+                        output.steered(&delivery,true)?;
+                        output.emit(Event::Text(delivery.prompt))?;
+                    }
+                    _=sleep(Duration::from_millis(65))=>output.emit(Event::Text(chars.collect()))?,
+                }
             }
         }
         return Ok(());

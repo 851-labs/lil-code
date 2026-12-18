@@ -382,6 +382,8 @@ async fn consume(
     let mut text = HashMap::new();
     let mut items = HashMap::new();
     let mut buffered = 0usize;
+    let mut inbox = io.output.inbox();
+    let mut steering: Option<crate::queue::Delivery> = None;
     loop {
         let frame = if let Some(queued) = early.pop_front() {
             queued
@@ -397,10 +399,45 @@ async fn consume(
                 }
             }
         } else {
-            io.recv().await?
+            tokio::select! {
+                biased;
+                incoming=io.recv()=>incoming?,
+                delivery=inbox.next(), if steering.is_none()=>{
+                    let delivery=delivery?;
+                    if !task.credential.is_empty() && delivery.prompt.contains(task.credential.as_str()) {
+                        io.output.steered(&delivery,false)?;
+                        continue;
+                    }
+                    io.send(json!({"id":delivery.id,"method":"turn/steer","params":{
+                        "threadId":thread,"expectedTurnId":turn,
+                        "input":[{"type":"text","text":delivery.prompt}]
+                    }})).await?;
+                    steering=Some(delivery);
+                    continue;
+                }
+            }
         };
         if task.native_login {
             native_codex::validate_frame(&frame, true)?;
+        }
+        if frame.get("method").is_none()
+            && let Some(delivery) = steering.take()
+        {
+            ensure!(
+                frame["id"] == delivery.id
+                    && frame.get("error").is_some() != frame.get("result").is_some(),
+                "Unexpected steering response"
+            );
+            let accepted = frame.get("error").is_none();
+            if accepted {
+                let result = &frame["result"];
+                ensure!(
+                    result["turnId"] == turn && result.get("threadId").is_none_or(|v| v == thread),
+                    "Wrong steering target"
+                );
+            }
+            io.output.steered(&delivery, accepted)?;
+            continue;
         }
         let method = frame["method"].as_str().context("Expected Codex method")?;
         ensure!(

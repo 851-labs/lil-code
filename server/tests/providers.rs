@@ -658,6 +658,18 @@ async fn local_login_is_owner_only_and_cannot_fall_back_to_a_key() {
         .request_as(token, "thread.start", start.clone(), StatusCode::FORBIDDEN)
         .await;
     let receipt = server.ok("thread.start", start).await;
+    server
+        .request_as(
+            token,
+            "queue.list",
+            json!({"threadId":receipt["threadId"]}),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    let steer = json!({"requestId":"native-steer","threadId":receipt["threadId"],"turnId":receipt["turnId"],"prompt":"redirect"});
+    server
+        .request_as(token, "turn.steer", steer, StatusCode::FORBIDDEN)
+        .await;
     // This is a fresh HOME with no provider cache. No process should start.
     let result = server.until(&receipt, "failed").await;
     assert_eq!(result["turns"][0]["error"], "reauth_required");

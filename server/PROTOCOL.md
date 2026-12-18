@@ -105,6 +105,21 @@ Use the actual pending IDs. The other decision is `allowOnce`. Wait for the firs
 
 `changes.diff` defaults to the latest turn. Saved reviews remain readable after the checkout disappears. Only files changed during the turn are included. Other edits made during that interval may be included too. `preexisting` marks files already dirty at turn start. Their previews use turn-relative text where possible. Read `truncated` on each file. A marked last entry may also mean the list was cut short. Limits are 128 files, 96 KiB per patch and approximately 512 KiB per review. `available:false` means comparison was unavailable, for example outside Git or after a HEAD change. Keep a separate backup before relying on a review.
 
+## Queue and steer
+
+Call `queue.add` while the target turn is running or waiting. Its `queueId` reserves the next turn ID for that prompt. Use `queue.list` after reconnect or a change event. Unsent prompts stay on the owner's encrypted device. A queue holds up to 32 prompts or 1 MiB total.
+
+```sh
+lil-code api call queue.add '{"requestId":"add","threadId":"t1","turnId":"u1","prompt":"Run the tests next."}'
+lil-code api call queue.list '{"threadId":"t1"}'
+lil-code api call queue.update '{"requestId":"edit","threadId":"t1","queueId":"q1","position":1,"prompt":"Run the unit tests next."}'
+lil-code api call turn.steer '{"requestId":"steer","threadId":"t1","turnId":"u1","prompt":"Focus on the parser."}'
+```
+
+Positions start at one. `queue.remove` takes `threadId`, `queueId` and a fresh `requestId`. Success starts the next prompt after checking its original grant, account and checkout again. Failure, cancellation, interruption and uncertain steering pause dispatch. Inspect `pausedReason` and call `queue.resume` with the latest terminal `turnId`, displayed head `queueId`, `threadId` and a new `requestId`. Remove or resume queued prompts before `turn.start`.
+
+Only fake and Codex turns support steering. The receipt confirms submission. Match its `steerId` to `queue.list.steering` and look for `applied` before assuming the model received the text. `interrupted` means delivery is uncertain. A server restart never resends it. Local login queues require the owner token.
+
 ## Client grants
 
 An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.

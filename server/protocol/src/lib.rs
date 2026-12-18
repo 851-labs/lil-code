@@ -118,3 +118,6 @@ mod devices;
 pub use devices::*;
 mod remote;
 pub use remote::*;
+
+mod queue;
+pub use queue::*;
