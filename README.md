@@ -2,7 +2,7 @@
 
 Lil Code is a local-first development environment for working with coding agents across projects. A Rust server manages threads, accounts and agent runs. The CLI and third-party clients can use its HTTP API and subscribe to live updates.
 
-This project is in development. The macOS app and its component playground currently use simulated data. You can try them without starting a server or connecting an account.
+This project is in development. The macOS app and Pixelbook, its component gallery, currently use simulated data. You can try them without starting a server or connecting an account.
 
 ## Explore the project
 
@@ -15,7 +15,7 @@ cd lil-code
 
 | Directory | What you’ll need | Run from that directory |
 | --- | --- | --- |
-| [Mac app and Playground](macos/) | macOS 15 or later and Swift 6 | `swift run lil-code` or `swift run lil-code-playground` |
+| [Mac app and Pixelbook](macos/) | macOS 15 or later and Swift 6 | `swift run lil-code` or `swift run pixelbook` |
 | [Server and CLI](server/) | Rust with Cargo | `cargo run -- --help` |
 | [Documentation site](site/) | Node.js 24 or later and npm | `npm ci && npm run dev` |
 

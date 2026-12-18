@@ -1,7 +1,7 @@
 import AppKit
 
 /// The drag stays in the containing split's coordinate system, including when
-/// the same view is embedded in a resizable Playground preview.
+/// the same view is embedded in a resizable Pixelbook preview.
 public final class PanelDivider: Surface {
     public enum Edge { case leading, trailing }
     private let edge: Edge

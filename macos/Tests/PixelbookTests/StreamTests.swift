@@ -2,7 +2,7 @@ import Foundation
 import QuartzCore
 import Testing
 
-@testable import LilCodePlayground
+@testable import Pixelbook
 
 private final class Updates: @unchecked Sendable {
     private let lock = NSLock()

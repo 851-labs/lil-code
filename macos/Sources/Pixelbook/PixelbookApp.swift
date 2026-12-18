@@ -9,7 +9,7 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
         backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 820, height: 550)
-    window.configureToolbar("LilCodePlayground")
+    window.configureToolbar("Pixelbook")
     let gallery = Gallery()
     window.contentView = gallery
     window.toolbarControls = gallery.toolbarControls
@@ -22,7 +22,7 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
 }
 
 @MainActor
-final class PlaygroundApp: NSObject, NSApplicationDelegate {
+final class PixelbookApp: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
     private var gallery: Gallery!
     let start: ComponentStory
@@ -51,13 +51,13 @@ final class PlaygroundApp: NSObject, NSApplicationDelegate {
             item.submenu = result
             return result
         }
-        let app = menu("Lil Code Playground")
+        let app = menu("Pixelbook")
         app.addItem(
-            withTitle: "About Lil Code Playground",
+            withTitle: "About Pixelbook",
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.bind(.hide, #selector(NSApplication.hide(_:)), title: "Hide Lil Code Playground")
-        app.bind(.quit, #selector(NSApplication.terminate(_:)), title: "Quit Lil Code Playground")
+        app.bind(.hide, #selector(NSApplication.hide(_:)), title: "Hide Pixelbook")
+        app.bind(.quit, #selector(NSApplication.terminate(_:)), title: "Quit Pixelbook")
         menu("Edit").bindEditing()
         let view = menu("View")
         view.bind(.find, #selector(search), target: self)

@@ -14,15 +14,15 @@ if args.first == "--benchmark" {
 } else if args.contains("--help") || args.contains("-h") {
     print(
         """
-        Usage: lil-code-playground [component]
-               lil-code-playground --list
-               lil-code-playground --review [component …]
-               lil-code-playground --benchmark report.json [--agents 1|5|500] [--duration 60...240] [--warmup 3...30] [--no-cache] [--smoke]
+        Usage: pixelbook [component]
+               pixelbook --list
+               pixelbook --review [component …]
+               pixelbook --benchmark report.json [--agents 1|5|500] [--duration 60...240] [--warmup 3...30] [--no-cache] [--smoke]
 
         Open an example by ID, or run without an argument to start with Transcript.
         Use \(Shortcut.find.hint) to find examples and \(Shortcut.resetExample.hint) to reset the page.
         --list shows the available IDs and sections.
-        --review renders the requested components offscreen in .build/playground-review/.
+        --review renders the requested components offscreen in .build/pixelbook-review/.
         Open transcript-stress to scroll a live reply, inspect nested tools or type in the composer.
         --benchmark needs the bundled app. It opens a visible click-through panel on the fastest display.
         By default it measures 60 seconds after a 5-second warm-up. --smoke runs a brief functional check.
@@ -36,7 +36,7 @@ if args.first == "--benchmark" {
 } else {
     let start = args.first.flatMap { id in Catalog.all.first { $0.id == Catalog.componentID(id) } } ?? .transcript
     app.setActivationPolicy(.regular)
-    let delegate = PlaygroundApp(start: start)
+    let delegate = PixelbookApp(start: start)
     app.delegate = delegate
     withExtendedLifetime(delegate) { app.run() }
 }

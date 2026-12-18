@@ -3,7 +3,7 @@ import LilCodeUI
 import Testing
 
 @testable import LilCodeClient
-@testable import LilCodePlayground
+@testable import Pixelbook
 
 @MainActor
 struct SegmentedExamplesTests {

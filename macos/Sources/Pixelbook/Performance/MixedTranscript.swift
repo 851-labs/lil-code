@@ -3,8 +3,8 @@ import Foundation
 import ImageIO
 import LilCodeTranscript
 
-/// The app and Playground share the syntax engine. The experimental
-/// renderer, Markdown parser and this fixture are specific to Playground.
+/// The app and Pixelbook share the syntax engine. The experimental
+/// renderer, Markdown parser and this fixture are specific to Pixelbook.
 enum MixedTranscript {
     static let historyCount = 10_000
     static let fenceLines = 10_000
@@ -69,7 +69,7 @@ enum MixedTranscript {
                 .tool(
                     "preview", title: "Read AppIcon.icns",
                     children: [
-                        .image("icon", description: "Playground icon")
+                        .image("icon", description: "Pixelbook icon")
                     ]),
                 .custom(
                     "checks",

@@ -1,6 +1,6 @@
 # MarkdownBlocks
 
-The Playground parses a complete snapshot of the active reply with
+Pixelbook parses a complete snapshot of the active reply with
 `MarkdownParser.parse(source)`. Run it off the main thread. The result owns its
 text, blocks and inline spans. All ranges are UTF-16 offsets in the returned
 display text. Later input can change earlier blocks, including Setext headings,

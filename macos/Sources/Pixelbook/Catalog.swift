@@ -35,7 +35,7 @@ import LilCodeClient
 }
 
 @MainActor enum Catalog {
-    // Register shared stories from LilCodeClient/Examples and Playground-only guides here.
+    // Register shared stories from LilCodeClient/Examples and Pixelbook-only guides here.
     // The catalog drives search, --list and the offscreen review command.
     static let sections: [CatalogItem] = [
         CatalogItem(

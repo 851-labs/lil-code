@@ -22,7 +22,7 @@ final class TranscriptClock: NSObject, @unchecked Sendable {
 
     let surface = CAMetalLayer()
     let gpu: TranscriptGPU
-    private let queue = DispatchQueue(label: "playground.transcript.encode", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "pixelbook.transcript.encode", qos: .userInteractive)
     private let clockDone = DispatchGroup()
     private var link: CADisplayLink!
     // The lock only protects the current scene, motion and scheduling state.

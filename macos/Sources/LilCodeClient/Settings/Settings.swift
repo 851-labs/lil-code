@@ -204,7 +204,7 @@ final class SettingsContent: Surface {
 }
 
 /// Owns the single reusable window. Its contents can also be mounted directly
-/// in the playground, with a separate in-memory preferences instance.
+/// in Pixelbook, with a separate in-memory preferences instance.
 @MainActor final class SettingsPresenter {
     let content: SettingsContent
     private(set) var window: NSWindow?

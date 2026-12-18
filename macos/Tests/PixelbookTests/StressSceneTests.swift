@@ -3,7 +3,7 @@ import LilCodeClient
 import LilCodeTranscript
 import Testing
 
-@testable import LilCodePlayground
+@testable import Pixelbook
 
 private enum SceneError: Error { case timedOut(line: Int) }
 @MainActor private func awaitScene(line: Int = #line, _ condition: () -> Bool) async throws {

@@ -51,7 +51,7 @@ final class Gallery: Surface {
         group.stringValue = path.dropLast().last?.title ?? ""
         name.stringValue = story.title
         navigator.select(story.id)
-        window?.title = story.title + " — Lil Code Playground"
+        window?.title = story.title + " — Pixelbook"
         needsLayout = true
         layoutSubtreeIfNeeded()
         if samePage {

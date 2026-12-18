@@ -28,7 +28,7 @@ let package = Package(
     platforms: [.macOS(minimumMacOS)],
     products: [
         .executable(name: "lil-code", targets: ["LilCodeApp"]),
-        .executable(name: "lil-code-playground", targets: ["LilCodePlayground"]),
+        .executable(name: "pixelbook", targets: ["Pixelbook"]),
     ],
     dependencies: [
         .package(path: "Packages/LilCodeUI"),
@@ -41,11 +41,11 @@ let package = Package(
             dependencies: [ui, .product(name: "SourceHighlights", package: "SourceHighlights")]),
         .executableTarget(name: "LilCodeApp", dependencies: ["LilCodeClient"], linkerSettings: appLinkerSettings),
         .executableTarget(
-            name: "LilCodePlayground", dependencies: ["LilCodeClient", ui, transcript],
+            name: "Pixelbook", dependencies: ["LilCodeClient", ui, transcript],
             linkerSettings: appLinkerSettings
         ),
         .testTarget(name: "LilCodeClientTests", dependencies: ["LilCodeClient", ui]),
         .testTarget(
-            name: "LilCodePlaygroundTests", dependencies: ["LilCodePlayground", "LilCodeClient", ui, transcript]),
+            name: "PixelbookTests", dependencies: ["Pixelbook", "LilCodeClient", ui, transcript]),
     ]
 )

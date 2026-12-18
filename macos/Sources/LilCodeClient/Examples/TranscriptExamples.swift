@@ -115,7 +115,7 @@ extension ComponentStory {
                 (
                     "Long path",
                     .reply(
-                        "Look inside Sources/LilCodePlayground/Components/Transcript/Accessibility/TranscriptActivityRowTests.swift for the keyboard test."
+                        "Look inside Sources/Pixelbook/Components/Transcript/Accessibility/TranscriptActivityRowTests.swift for the keyboard test."
                     )
                 ),
             ]),

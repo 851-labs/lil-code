@@ -211,7 +211,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         let width = min(400, max(1, bounds.width - 28))
         let top = fieldHeight + 2 * inset
         // Keep the field stationary while filtering. Allocate only complete
-        // rows, including when the host is a short Playground preview.
+        // rows, including when the host is a short Pixelbook preview.
         let full = top + CGFloat(Self.visibleRows) * Self.rowHeight + inset
         let y = max(12, min(bounds.height * 0.19, bounds.height - full - 12)).rounded()
         let room = max(0, bounds.height - y - top - inset - 12)

@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 
 /// An example owns one instance of a real view. No app-global selection or
-/// fixture state is needed, even if a developer opens two playground windows.
+/// fixture state is needed, even if a developer opens two Pixelbook windows.
 @MainActor
 package final class ComponentExample {
     package let view: NSView

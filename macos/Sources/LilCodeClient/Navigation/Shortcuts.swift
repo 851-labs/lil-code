@@ -15,7 +15,7 @@ package enum Shortcut: CaseIterable {
         case threads = "Threads"
         case window = "Window"
         case settings = "In Settings"
-        case playground = "In Playground"
+        case pixelbook = "In Pixelbook"
         case common = "Application"
         case editing = "Editing"
     }
@@ -110,10 +110,10 @@ package enum Shortcut: CaseIterable {
         case .shortcuts: .init(.settings, "Shortcuts", "3")
         case .nextSection: .init(.settings, "Next Section", "\t", .control)
         case .previousSection: .init(.settings, "Previous Section", "\t", [.control, .shift])
-        case .find: .init(.playground, "Find Component…", "f")
-        case .previousExample: .init(.playground, "Previous Component", "[")
-        case .nextExample: .init(.playground, "Next Component", "]")
-        case .resetExample: .init(.playground, "Reset Examples", "r")
+        case .find: .init(.pixelbook, "Find Component…", "f")
+        case .previousExample: .init(.pixelbook, "Previous Component", "[")
+        case .nextExample: .init(.pixelbook, "Next Component", "]")
+        case .resetExample: .init(.pixelbook, "Reset Examples", "r")
         case .close: .init(.common, "Close Window", "w")
         case .minimize: .init(.common, "Minimize", "m")
         case .hide: .init(.common, "Hide Application", "h")
@@ -144,7 +144,7 @@ package enum Shortcut: CaseIterable {
         }
     }
 
-    enum Context: CaseIterable { case main, settings, playground }
+    enum Context: CaseIterable { case main, settings, pixelbook }
 
     static func commands(in context: Context) -> [Self] {
         allCases.filter { command in
@@ -153,10 +153,10 @@ package enum Shortcut: CaseIterable {
             case .navigation: context == .main || (context == .settings && [.back, .forward].contains(command))
             case .threads: context == .main
             case .window:
-                context == .main || (context == .playground && [.sidebar, .palette].contains(command))
+                context == .main || (context == .pixelbook && [.sidebar, .palette].contains(command))
                     || (context == .settings && command == .settings)
             case .settings: context == .settings
-            case .playground: context == .playground
+            case .pixelbook: context == .pixelbook
             }
         }
     }

@@ -5,7 +5,7 @@ import Metal
 import QuartzCore
 import Testing
 
-@testable import LilCodePlayground
+@testable import Pixelbook
 
 @MainActor private func testPipeline() -> TranscriptPipeline {
     _ = NSApplication.shared

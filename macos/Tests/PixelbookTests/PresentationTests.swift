@@ -2,7 +2,7 @@ import AppKit
 import LilCodeTranscript
 import Testing
 
-@testable import LilCodePlayground
+@testable import Pixelbook
 
 @Test func benchmarkDefaultsRequireASustainedRun() throws {
     let args = ["--benchmark", "test.json"]

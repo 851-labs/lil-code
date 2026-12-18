@@ -1,7 +1,7 @@
 // Generate the icon from native vector paths at each required output scale.
 import AppKit
 
-@MainActor func drawMark(_ size: CGFloat, playground: Bool) {
+@MainActor func drawMark(_ size: CGFloat, pixelbook: Bool) {
     let transform = NSAffineTransform()
     transform.scale(by: size / 1024)
     transform.concat()
@@ -21,7 +21,7 @@ import AppKit
     back.fill()
     NSGraphicsContext.restoreGraphicsState()
     NSGradient(starting: color(66, 65, 85), ending: color(27, 26, 36))?.draw(in: back, angle: -90)
-    if !playground {
+    if !pixelbook {
         let glyph = NSBezierPath()
         for side: CGFloat in [-1, 1] {
             glyph.move(to: CGPoint(x: 512 + 144 * side, y: 637))
@@ -79,7 +79,7 @@ for side in [16, 32, 128, 256, 512] {
             bytesPerRow: 0, bitsPerPixel: 0)!
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        drawMark(CGFloat(size), playground: CommandLine.arguments[2] == "lil-code-playground")
+        drawMark(CGFloat(size), pixelbook: CommandLine.arguments[2] == "pixelbook")
         NSGraphicsContext.restoreGraphicsState()
         let filename = "icon_\(side)x\(side)" + (scale == 2 ? "@2x" : "") + ".png"
         try bitmap.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent(filename))

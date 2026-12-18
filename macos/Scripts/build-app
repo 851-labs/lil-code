@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
-Usage: Scripts/build-app [lil-code|lil-code-playground|both] [--developer-id]
+Usage: Scripts/build-app [lil-code|pixelbook|both] [--developer-id]
 
 Build both macOS apps by default. Local builds are signed ad hoc in .build/.
 Both apps link SourceHighlights directly from the local Swift package.
@@ -14,13 +14,13 @@ HELP
     exit 0
 fi
 usage() {
-    echo 'Usage: Scripts/build-app [lil-code|lil-code-playground|both] [--developer-id]' >&2
+    echo 'Usage: Scripts/build-app [lil-code|pixelbook|both] [--developer-id]' >&2
     exit 64
 }
 [[ $# -le 2 ]] || usage
 target=${1:-both}
 mode=${2:-local}
-case "$target" in lil-code|lil-code-playground|both) ;; *) usage ;; esac
+case "$target" in lil-code|pixelbook|both) ;; *) usage ;; esac
 case "$mode" in local|--developer-id) ;; *) usage ;; esac
 
 base_id=com.dylanplayer.lil-code
@@ -98,7 +98,7 @@ bundle() {
     test -f "$resources/Assets.car"
     test -f "$resources/Harness-Licenses.txt"
     ditto Packages/SourceHighlights/Licenses "$app/Contents/Resources/SourceHighlights"
-    if [[ "$product" == lil-code-playground ]]; then
+    if [[ "$product" == pixelbook ]]; then
         cp Packages/MarkdownBlocks/Sources/CMD4C/LICENSE.md "$app/Contents/Resources/MD4C-LICENSE.md"
     fi
     if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
@@ -131,5 +131,5 @@ PLIST
     printf '%s\n' "$PWD/.build/$name.app"
 }
 
-if [[ $target != lil-code-playground ]]; then bundle lil-code "Lil Code" "$base_id"; fi
-if [[ $target != lil-code ]]; then bundle lil-code-playground "Lil Code Playground" "$base_id.playground"; fi
+if [[ $target != pixelbook ]]; then bundle lil-code "Lil Code" "$base_id"; fi
+if [[ $target != lil-code ]]; then bundle pixelbook "Pixelbook" "$base_id.pixelbook"; fi

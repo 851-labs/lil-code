@@ -87,7 +87,7 @@ final class TranscriptPipeline: @unchecked Sendable {
         var frame: PreparedTranscript?
         var audit = PipelineAudit()
     }
-    private let queue = DispatchQueue(label: "playground.visible-reply", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "pixelbook.visible-reply", qos: .userInitiated)
     private let lock = NSLock()
     private var inbox = Inbox()
     private let available: @MainActor @Sendable () -> Void

@@ -94,7 +94,7 @@ struct SourceAudit: Codable, Sendable {
 /// One clock delivers simultaneous bursts. The serial input queue owns every
 /// byte, independent of how often the presenter requests a new snapshot.
 final class StreamSource: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "playground.sources", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "pixelbook.sources", qos: .userInitiated)
     private var timer: DispatchSourceTimer?
     private var sources: [LocalStream] = []
     private var receipts = [StreamReceipt]()
@@ -119,7 +119,7 @@ final class StreamSource: @unchecked Sendable {
     }
 
     /// Resume existing local streams or begin a fresh set. The manual run has
-    /// a finite cap so leaving the Playground open can't grow a log forever.
+    /// a finite cap so leaving Pixelbook open can't grow a log forever.
     func start(at time: Double? = nil, until revision: Int = 6000) {
         queue.async { [weak self] in
             guard let self, timer == nil else { return }

@@ -5,7 +5,7 @@ import LilCodeClient
 /// the user's screen. Optional IDs limit review to particular components.
 @MainActor enum GalleryReview {
     static func render(ids: [String]) throws {
-        let folder = URL(fileURLWithPath: ".build/playground-review", isDirectory: true)
+        let folder = URL(fileURLWithPath: ".build/pixelbook-review", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let (window, gallery) = galleryWindow(size: CGSize(width: 1220, height: 870), story: .transcript)
         let stories = Catalog.all.filter { ids.isEmpty || ids.contains($0.id) }
