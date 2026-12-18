@@ -269,9 +269,15 @@ Supply `threadId` to start in a thread's checkout. Poll `terminal.read` with the
 
 Detaching leaves the shell running. A client can reconnect by session ID and cursor while the server lives. Close finished sessions to release one of 16 slots. Revoking a client or changing its project binding closes the affected shells. Shutdown ends managed shell groups. Detached processes can survive, particularly when process information is unavailable. No PTY output or keystrokes are saved to history or synced. Receipts survive a restart, so use `terminal.list` to establish what is running and a fresh request ID for a new shell.
 
+## Approve local MCP tools
+
+The owner can run `mcp.discover` on a reviewed program, select tools with `mcp.register` and remove them with `mcp.revoke`. **Discovery executes the program.** Both discovery and calls use a fresh sandbox with no network. `isolated` gives the program an empty directory. `projectRead` lets it read the full trusted project, including ignored files. Review what the tool can return before granting access.
+
+An authorized agent uses `mcp.list` and `mcp.call` through HTTP or the [stdio bridge](MCP.md#connect-an-outside-agent-over-stdio). A project token with `mcp` can call every approved tool in that project. The bridge exposes a selected subset. [Setup and protocol limits](MCP.md) cover local registration, version checks and revocation. Native provider sessions receive no automatic tool injection.
+
 ## Client grants
 
-An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.
+Call `client.current` with `{}` to see the current client ID, scopes and project and account restrictions. The response contains no token. An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.
 
 | Grant | Operations |
 | --- | --- |
@@ -283,6 +289,7 @@ An owner calls `client.issue` with `scopes` and optional `projectId`. Save the r
 | `fileWrite` | Replace an existing file at a known version in one trusted project. Include `fileRead` to open it. |
 | `git` | Read branch and index state, stage, unstage, create or switch local branches, commit, restore files and remove managed worktrees in one trusted project. |
 | `terminal` | Full host-user shell access. Requires a trusted project and `allowHostShell:true`. |
+| `mcp` | List and invoke approved read-only tools in one trusted project. |
 | Owner | Manage clients, project registration, trust, accounts, preferences and membership. This authority cannot be delegated by `client.issue`. |
 
 A token never creates a replica. Sandboxed workers receive a task, checkout and selected provider access. They get no Lil Code bearer token or device keys.

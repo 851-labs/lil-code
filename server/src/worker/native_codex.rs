@@ -867,6 +867,7 @@ mod tests {
             pairing: Mutex::default(),
             dispatches: Default::default(),
             terminals: Default::default(),
+            mcp_slots: tokio::sync::Semaphore::new(4),
             providers: Providers::default(),
             running: Mutex::default(),
             owner: [0; 32],

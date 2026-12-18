@@ -57,6 +57,12 @@ macro_rules! method {
             encode(result)
         })
     };
+    (@run (App::$run:ident),$input:ty=>$output:ty) => {
+        Handler::External(|app, grant, params, _| {
+            let result: $output = app.$run(grant, decode::<$input>(params)?)?;
+            encode(result)
+        })
+    };
     (@run ($module:ident::$run:ident),$input:ty=>$output:ty) => {
         Handler::External(|app, grant, params, hash| {
             let result: $output = crate::$module::$run(app, grant, decode::<$input>(params)?, hash)?;
@@ -167,6 +173,12 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("terminal.input","terminal",true,"Queue raw PTY input encoded as standard base64",terminal_input,TerminalInput=>Ack,{"requestId":"input-1","terminalId":"s1","dataBase64":"cHdkCg=="}),
         method!("terminal.resize","terminal",true,"Resize the PTY in columns and rows",terminal_resize,ResizeTerminal=>Ack,{"requestId":"size-1","terminalId":"s1","columns":120,"rows":40}),
         method!("terminal.close","terminal",true,"Terminate this shell group and forget its replay buffer",terminal_close,CloseTerminal=>Ack,{"requestId":"close-1","terminalId":"s1"}),
+        method!("client.current","discover",false,"Read this client's current grants",current,Empty=>Grant,{}),
+        method!("mcp.discover","admin",false,"Run a reviewed local MCP program in a temporary sandbox and inspect its tools",(App::mcp_discover),McpDiscover=>McpCatalog,{"projectId":"p1","executable":"/opt/tools/outline","access":"isolated"}),
+        method!("mcp.register","admin",true,"Pin a local MCP program and approve selected tools",mcp_register,McpRegister=>McpServer,{"requestId":"m1","projectId":"p1","name":"outline","executable":"/opt/tools/outline","access":"isolated","programDigest":"digest","tools":[{"name":"headings","version":"revision","inputSchema":{"type":"object"}}]}),
+        method!("mcp.list","mcp",false,"List locally approved tools in a trusted project",mcp_list,McpList=>McpServers,{"projectId":"p1"}),
+        method!("mcp.call","mcp",false,"Run an approved read-only MCP tool in a fresh sandbox",(App::mcp_call),McpCall=>McpResult,{"projectId":"p1","serverId":"s1","tool":"headings","arguments":{}}),
+        method!("mcp.revoke","admin",true,"Remove a local MCP registration or one approved tool",mcp_revoke,McpRevoke=>Ack,{"requestId":"m2","projectId":"p1","serverId":"s1"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
 });
@@ -367,6 +379,9 @@ impl App {
 }
 
 impl Call<'_> {
+    fn current(&self, _: Empty) -> Result<Grant> {
+        Ok(self.grant.clone())
+    }
     fn hello(&self, _: Empty) -> Result<Hello> {
         let mut capabilities = vec![
             "sse".into(),
@@ -411,7 +426,7 @@ impl Call<'_> {
         if p.scopes.iter().any(|scope| {
             matches!(
                 scope,
-                Scope::FileRead | Scope::FileWrite | Scope::Git | Scope::Terminal
+                Scope::FileRead | Scope::FileWrite | Scope::Git | Scope::Terminal | Scope::Mcp
             )
         }) {
             let project = p

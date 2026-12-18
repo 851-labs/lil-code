@@ -13,6 +13,7 @@ mod imports;
 mod inspect;
 mod interaction;
 mod maintenance;
+mod mcp;
 mod protection;
 mod terminal;
 mod threads;
@@ -49,6 +50,7 @@ struct App {
     pairing: Mutex<()>,
     dispatches: std::sync::RwLock<()>,
     terminals: terminal::Registry,
+    mcp_slots: tokio::sync::Semaphore,
     providers: Providers,
     running: Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>,
     owner: [u8; 32],
@@ -118,6 +120,7 @@ pub async fn open(
         pairing: Mutex::default(),
         dispatches: Default::default(),
         terminals: terminal::Registry::default(),
+        mcp_slots: tokio::sync::Semaphore::new(4),
         running: Mutex::default(),
         db: Mutex::new(db),
         owner: *blake3::hash(secret.as_bytes()).as_bytes(),
