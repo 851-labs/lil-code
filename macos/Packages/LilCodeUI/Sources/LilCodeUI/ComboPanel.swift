@@ -20,21 +20,19 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
 
     let field = NSSearchField()
     let list = NavigationList<Row>("Options", style: .menu)
-    private let divider = NSBox()
     private let empty = label("No results", NSFont.systemFontSize, .secondaryLabelColor)
     private var options = [ComboOption]()
     private var selected: String?
     private var matches = [ComboOption]()
     private var index = 0
-    private static let header: CGFloat = 40
-    private static let rowHeight: CGFloat = 35
-    private static let headingHeight: CGFloat = 28
+    private var menuSize: NSSize?
+    private static let rowHeight: CGFloat = 28
+    private static let visibleRows = 10
+    private var header: CGFloat { ceil(field.fittingSize.height) + 2 * list.style.inset }
 
     public init(placeholder: String) {
         super.init()
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
+        field.controlSize = .large
         field.focusRingType = .none
         field.cell?.focusRingType = .none
         field.placeholderString = placeholder
@@ -42,11 +40,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         field.delegate = self
         field.setAccessibilityLabel(placeholder)
         field.setAccessibilityLinkedUIElements([list])
-        if let cell = field.cell as? NSSearchFieldCell {
-            cell.searchButtonCell = nil
-            cell.cancelButtonCell = nil
-        }
-        divider.boxType = .separator
+        list.verticalLineScroll = Self.rowHeight
         empty.alignment = .center
         list.onHighlight = { [weak self] row in
             guard let self, case .option(let id) = row,
@@ -58,17 +52,21 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         list.onSelect = { [weak self] row, _ in
             if case .option(let id) = row { self?.onSelect(id) }
         }
-        add(field, divider, list, empty)
+        add(field, list, empty)
         filter()
     }
     public required init?(coder: NSCoder) { nil }
 
     public func update(_ options: [ComboOption], selected: String?) {
-        guard options != self.options || selected != self.selected else { return }
+        let changed = options != self.options
+        guard changed || selected != self.selected else { return }
         let current = matches.indices.contains(index) ? matches[index].id : nil
-        self.options = options
+        if changed {
+            self.options = options
+            menuSize = nil
+            invalidateIntrinsicContentSize()
+        }
         self.selected = selected
-        invalidateIntrinsicContentSize()
         filter(preferred: query.isEmpty ? selected : current)
     }
 
@@ -98,13 +96,14 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         for option in matches {
             if section != option.section && !option.section.isEmpty {
                 rows.append(
-                    NavigationItem(.heading(option.id), option.section, role: .heading, height: Self.headingHeight)
+                    NavigationItem(.heading(option.id), option.section, role: .heading, height: Self.rowHeight)
                 )
             }
             section = option.section
             var row = NavigationItem<Row>(
                 .option(option.id), option.title, symbol: option.symbol, height: Self.rowHeight)
             row.detail = option.detail
+            row.truncatesMiddle = true
             row.symbolColor = .labelColor
             let checked = selected == option.id
             row.trailingSymbol = checked ? "checkmark" : ""
@@ -118,7 +117,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     private func highlight(_ rows: [NavigationItem<Row>]) {
         let option = matches.indices.contains(index) ? matches[index] : nil
         let id = option.map { Row.option($0.id) }
-        let roomForHeading = list.contentSize.height >= Self.headingHeight + Self.rowHeight + list.bottomPadding
+        let roomForHeading = list.contentSize.height >= 2 * Self.rowHeight + list.bottomPadding
         list.apply(rows, selected: id, reveal: index == 0 && roomForHeading ? rows.first?.id : id, animated: false)
         announce(option)
     }
@@ -148,31 +147,55 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         return true
     }
 
-    // Keep the search field stationary while filtering, including when
-    // AppKit has had to place the popover above the button.
+    // Size from the complete menu. Filtering and moving the checkmark must
+    // never move the editor, even when the popover opens above the button.
     public override var intrinsicContentSize: NSSize {
-        var height = Self.header + 12 + Self.rowHeight * CGFloat(max(1, options.count))
+        if let menuSize { return menuSize }
+        let normal = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let small = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        func width(_ text: String, _ font: NSFont) -> CGFloat {
+            ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        }
+        let limit: CGFloat = 300
+        let margins = 2 * (list.style.inset + 10)
+        var span = max(194, width(field.placeholderString ?? "", normal) + 58)
+        var count = options.count
         var section = ""
         for option in options {
-            if section != option.section && !option.section.isEmpty { height += Self.headingHeight }
+            if section != option.section && !option.section.isEmpty {
+                count += 1
+                span = max(span, margins + 8 + width(option.section, small))
+            }
             section = option.section
+            if span >= limit {
+                if count >= Self.visibleRows { break }
+                continue
+            }
+            // Match NavigationRow's symbol, optional detail and checkmark slots.
+            let icon: CGFloat = option.symbol.isEmpty ? 0 : 25
+            let detail = option.detail.isEmpty ? 0 : width(option.detail, small) + 11
+            span = max(span, margins + icon + width(option.title, normal) + 4 + detail + 23)
         }
-        return NSSize(width: 320, height: min(360, height))
+        let rows = CGFloat(max(1, min(Self.visibleRows, count)))
+        let size = NSSize(width: min(limit, span), height: header + rows * Self.rowHeight + list.bottomPadding)
+        menuSize = size
+        return size
     }
 
     func sizeFitting(_ available: NSSize) -> NSSize {
         let size = intrinsicContentSize
+        let fixed = header + list.bottomPadding
+        let rows = max(1, floor((available.height - 16 - fixed) / Self.rowHeight))
         return NSSize(
             width: min(size.width, max(160, available.width - 16)),
-            height: min(size.height, max(Self.header + 12 + Self.rowHeight, available.height - 16)))
+            height: min(size.height, fixed + rows * Self.rowHeight))
     }
 
     public override func layout() {
         super.layout()
-        let height = ceil(field.fittingSize.height)
-        field.place(14, (Self.header - height) / 2, bounds.width - 28, height)
-        divider.place(0, Self.header, bounds.width, 1)
-        let top = Self.header + list.style.inset
+        let inset = list.style.inset
+        let top = header
+        field.place(inset, inset, bounds.width - 2 * inset, top - 2 * inset)
         list.place(0, top, bounds.width, bounds.height - top)
         empty.place(12, list.frame.midY - 9, bounds.width - 24, 18)
     }

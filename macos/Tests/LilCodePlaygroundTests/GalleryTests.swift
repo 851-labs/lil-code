@@ -46,6 +46,7 @@ struct GalleryTests {
             let root = try #require(gallery.stage.sample?.view)
             let panel = try #require(root.subviews.flatMap(\.subviews).compactMap { $0 as? ComboPanel }.first)
             #expect(panel.query == query)
+            #expect(panel.bounds.size == panel.intrinsicContentSize)
             panel.focusSearch()
             let search = try #require(panel.subviews.compactMap { $0 as? NSSearchField }.first)
             let editor = try #require(search.currentEditor() as? NSTextView)

@@ -49,6 +49,10 @@ struct ComposerTests {
         let access = composer.access
         let account = composer.identity
         let engine = composer.engine
+        let sizes = popups.map { $0.panel.intrinsicContentSize }
+        #expect(sizes.allSatisfy { (194...300).contains($0.width) })
+        #expect(branch.panel.intrinsicContentSize.width > host.panel.intrinsicContentSize.width)
+        #expect(host.panel.intrinsicContentSize.height < branch.panel.intrinsicContentSize.height)
         func choose(_ control: ComboBox, _ title: String) throws {
             let option = try #require(control.options.first { $0.title == title })
             control.choose(option.id)

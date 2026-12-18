@@ -64,7 +64,8 @@ struct ComboBoxTests {
         defer { window.close() }
         let editor = try #require(panel.field.currentEditor() as? NSTextView)
         #expect(editor === window.firstResponder)
-        #expect(panel.field.focusRingType == .none && !panel.field.isBordered && !panel.field.isBezeled)
+        #expect(panel.field.focusRingType == .none && panel.field.isBezeled)
+        #expect((panel.field.cell as? NSSearchFieldCell)?.searchButtonCell != nil)
         #expect(panel.list.selectedID == .option("c"))
         let frame = panel.field.frame
         let size = panel.intrinsicContentSize
@@ -136,6 +137,41 @@ struct ComboBoxTests {
         #expect(editor === window.firstResponder && panel.list.frame.maxY == panel.bounds.maxY)
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(chosen == ["b"])
+    }
+
+    @Test func compactMenuFitsItsContentAndShowsWholeRows() throws {
+        _ = NSApplication.shared
+        let panel = ComboPanel(placeholder: "Search hosts…")
+        panel.update(options, selected: "a")
+        let compact = panel.intrinsicContentSize
+        #expect(compact.width == 194)
+        let window = host(panel, size: compact)
+        defer { window.close() }
+        #expect(panel.field.frame.minX == panel.list.style.inset)
+        #expect(panel.field.frame.height == ceil(panel.field.fittingSize.height))
+        #expect(panel.list.items.allSatisfy { $0.height == 28 })
+        let last = try #require(panel.list.rect(for: .option("c")))
+        #expect(panel.list.documentVisibleRect.maxY == last.maxY + panel.list.bottomPadding)
+        let medium = ComboOption("b", "feature/searchable-pickers", symbol: "arrow.triangle.branch")
+        panel.update([medium], selected: "b")
+        let branch = panel.intrinsicContentSize
+        #expect(branch.width > compact.width && branch.width < 300)
+        #expect(branch.height < compact.height)
+        panel.update([medium], selected: nil)
+        #expect(panel.intrinsicContentSize == branch)
+        let long = String(repeating: "very-long-path/", count: 8) + "end"
+        panel.update((0..<40).map { ComboOption("\($0)", long + "\($0)") }, selected: "0")
+        #expect(panel.intrinsicContentSize.width == 300)
+        #expect(panel.list.items.allSatisfy { $0.truncatesMiddle })
+        let small = panel.sizeFitting(NSSize(width: 212, height: 195))
+        window.setContentSize(small)
+        window.layoutIfNeeded()
+        #expect(small.width <= 196 && small.height <= 179)
+        #expect(
+            (panel.list.contentSize.height - panel.list.bottomPadding).truncatingRemainder(dividingBy: 28) == 0)
+        #expect(panel.list.contentSize.height >= 28)
+        panel.query = "no match"
+        #expect(panel.intrinsicContentSize.width == 300)
     }
 
     @Test func searchScrollsToTheActiveRowAndKeepsTheHighlightAcrossRefresh() throws {

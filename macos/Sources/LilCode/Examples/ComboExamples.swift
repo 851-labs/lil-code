@@ -37,9 +37,8 @@ extension ComponentStory {
             }
             panel.onDismiss = { [weak panel] in panel?.query = "" }
         }
-        let sample = ComponentExample(root, widths: 280...420) { _, available in
-            variant == 0 ? 60 : min(360, max(168, available))
-        }
+        let size = variant == 0 ? CGSize(width: 260, height: 60) : button.panel.intrinsicContentSize
+        let sample = ComponentExample(root, widths: size.width...size.width) { _, _ in size.height }
         button.onSelect = { [weak button, weak sample] id in
             button?.update(options, selected: id)
             button?.superview?.needsLayout = true
