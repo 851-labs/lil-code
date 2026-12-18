@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MarkdownBlocks
 import RuneHighlights
 
 public enum RenderError: Error { case invalidViewport, bitmapUnavailable }
@@ -17,6 +18,7 @@ public final class TranscriptRenderer {
 
     let layout: TranscriptLayout
     private let syntax: RuneHighlighter?
+    private var activeMarkdown: (namespace: String, document: MarkdownDocument)?
     private(set) var theme: TranscriptTheme
     let renderers: [String: any AttachmentRenderer]
     private(set) var images: [String: CGImage] = [:]
@@ -53,7 +55,32 @@ public final class TranscriptRenderer {
     }
 
     public func replyMatches(_ expected: [TranscriptBlock]) -> Bool { layout.replyMatches(expected) }
-    public func replaceReply(_ blocks: [TranscriptBlock]) { layout.replace(.reply, with: blocks) }
+    public func replaceReply(_ blocks: [TranscriptBlock]) {
+        activeMarkdown = nil
+        layout.replace(.reply, with: blocks)
+    }
+
+    /// Reparse the complete reply. Later link definitions and closing markup
+    /// can affect earlier rows. Only a proven unchanged prefix skips indexing.
+    @discardableResult
+    public func replaceMarkdownReply(_ namespace: String, source: String) -> Int {
+        let document = MarkdownParser.parse(source)
+        let prefix: (blocks: Int, spans: Int)
+        if cachesEnabled, let activeMarkdown, activeMarkdown.namespace == namespace {
+            prefix = document.sharedPrefix(with: activeMarkdown.document)
+        } else {
+            prefix = (0, 0)
+        }
+        let blocks = TranscriptBlock.markdown(
+            namespace, document: document, firstBlock: prefix.blocks, firstSpan: prefix.spans)
+        if prefix.blocks > 0 {
+            layout.replaceMarkdownSuffix(keeping: prefix.blocks, with: blocks)
+        } else {
+            layout.replace(.reply, with: blocks)
+        }
+        activeMarkdown = cachesEnabled ? (namespace, document) : nil
+        return blocks.count
+    }
     public func replaceContinuation(_ blocks: [TranscriptBlock]) { layout.replace(.continuation, with: blocks) }
     public func toggle(_ id: String) { layout.toggle(id) }
     public func scroll(by delta: CGFloat) { layout.scroll(by: delta) }

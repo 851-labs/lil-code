@@ -16,6 +16,7 @@ struct RenderRecord: Sendable, Codable {
     let parsed: Double
     let finished: Double
     let metrics: ViewportMetrics
+    let rebuiltReplyBlocks: Int
 }
 
 struct PreparedTranscript: Sendable {
@@ -184,8 +185,10 @@ final class TranscriptPipeline: @unchecked Sendable {
                 renderers: ["checks": CheckSummary()], libraryURL: libraryURL)
         }
         guard let renderer else { return nil }
+        if let settings { renderer.cachesEnabled = settings.caching }
+        var rebuilt = 0
         if let revision = batch.revision {
-            renderer.replaceReply(MixedTranscript.reply(revision.source))
+            rebuilt = renderer.replaceMarkdownReply("live", source: revision.source)
             last = revision
         }
         for action in batch.events {
@@ -206,7 +209,6 @@ final class TranscriptPipeline: @unchecked Sendable {
         }
         let parsed = CACurrentMediaTime()
         guard let settings else { return nil }
-        renderer.cachesEnabled = settings.caching
         let stager = lock.withLock { inbox.stager }
         var texture: TranscriptTexture?
         let frame = try renderer.render(size: settings.size, scale: settings.scale, overscan: settings.overscan) {
@@ -216,7 +218,7 @@ final class TranscriptPipeline: @unchecked Sendable {
         if stager != nil && texture == nil { throw PresentationError.resourceUnavailable }
         let record = RenderRecord(
             revision: last?.receipt.revision ?? 0, started: started, parsed: parsed,
-            finished: CACurrentMediaTime(), metrics: frame.metrics)
+            finished: CACurrentMediaTime(), metrics: frame.metrics, rebuiltReplyBlocks: rebuilt)
         return PreparedTranscript(
             frame: frame, texture: texture, record: record, receipt: last?.receipt,
             consumedScroll: consumedScroll, nativeSyntax: renderer.hasHighlighter, imageLoaded: imageLoaded)

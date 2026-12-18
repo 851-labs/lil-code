@@ -94,6 +94,21 @@ final class TranscriptLayout {
         var rows: [Row] = []
         var positions: [String: Int] = [:]
         var heights = HeightIndex([])
+
+        mutating func replaceTextSuffix(keeping count: Int, with blocks: [TranscriptBlock]) {
+            precondition(rows.count == roots.count && count <= roots.count)
+            for i in count..<rows.count { positions.removeValue(forKey: rows[i].node.id) }
+            roots.removeSubrange(count...)
+            rows.removeSubrange(count...)
+            heights.truncate(to: count)
+            for block in blocks {
+                let row = Row(block, ancestors: [], customKinds: [])
+                precondition(positions.updateValue(rows.count, forKey: block.id) == nil)
+                roots.append(block)
+                rows.append(row)
+                heights.append(row.height)
+            }
+        }
     }
 
     struct Entry {
@@ -186,6 +201,16 @@ final class TranscriptLayout {
             && zip(leaf.rows, expected).allSatisfy {
                 $0.node.id == $1.id && $0.node.body == $1.body && $0.node.plain.utf8.elementsEqual($1.plain.utf8)
             }
+    }
+
+    // A consecutive pair of parsed Markdown snapshots has no tool
+    // descendants. Its unchanged rows, mounts and offsets can stay in place.
+    func replaceMarkdownSuffix(keeping count: Int, with blocks: [TranscriptBlock]) {
+        preservingAnchor {
+            let i = Region.reply.rawValue
+            leaves[i].replaceTextSuffix(keeping: count, with: blocks)
+            heights[i] = leaves[i].heights.total
+        }
     }
 
     func replace(_ region: Region, with nodes: [TranscriptBlock]) {

@@ -58,7 +58,7 @@ final class StressScene: Surface {
         destinations.setAccessibilityLabel("Jump to")
         cacheSwitch.state = caching ? .on : .off
         cacheSwitch.controlSize = .small
-        cacheSwitch.setAccessibilityLabel("Reuse visible line layouts")
+        cacheSwitch.setAccessibilityLabel("Reuse unchanged blocks and visible line layouts")
         cacheSwitch.target = self
         cacheSwitch.action = #selector(setCache)
         scrollSwitch.setAccessibilityLabel("Automatically scroll with live output")

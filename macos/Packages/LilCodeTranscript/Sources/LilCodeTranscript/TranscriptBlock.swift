@@ -39,10 +39,16 @@ public struct TranscriptBlock: Sendable, Equatable {
     }
 
     public static func markdown(_ namespace: String, source: String) -> [Self] {
-        let document = MarkdownParser.parse(source)
+        markdown(namespace, document: MarkdownParser.parse(source), firstBlock: 0, firstSpan: 0)
+    }
+
+    static func markdown(_ namespace: String, document: MarkdownDocument, firstBlock: Int, firstSpan: Int)
+        -> [Self]
+    {
         let display = document.text as NSString
-        var span = 0
-        return document.blocks.enumerated().map { ordinal, block in
+        var span = firstSpan
+        return document.blocks.indices.dropFirst(firstBlock).map { ordinal in
+            let block = document.blocks[ordinal]
             var body = TextBody(text: display.substring(with: block.range))
             switch block.kind {
             case .heading(let level): body.kind = .heading(level)

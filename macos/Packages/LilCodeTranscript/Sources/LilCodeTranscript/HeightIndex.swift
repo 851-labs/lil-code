@@ -32,6 +32,20 @@ struct HeightIndex {
         }
     }
 
+    /// No prefix sum at or below the retained count includes a removed value.
+    mutating func truncate(to count: Int) {
+        values.removeSubrange(count...)
+        tree.removeSubrange((count + 1)...)
+    }
+
+    mutating func append(_ value: CGFloat) {
+        let i = count + 1
+        let left = i - (i & -i)
+        let prior = left == count ? 0 : offset(count) - offset(left)
+        values.append(value)
+        tree.append(prior + value)
+    }
+
     func offset(_ index: Int) -> CGFloat {
         var i = index
         var result: CGFloat = 0

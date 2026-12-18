@@ -135,6 +135,7 @@ struct Latency: Codable, Sendable {
     var displayedRevisions = 0
     var undrawnRevisions = [Int]()
     var completedEdits = 0
+    var maxRebuiltReplyBlocks = 0
     var maxMountedRows = 0
     var maxRetainedLines = 0
     var maxDrawnLines = 0
@@ -223,6 +224,7 @@ struct BenchmarkReport: Encodable {
         let measurements = pipeline.records.filter { $0.started >= start && $0.started < end }
         latency.replyPreparationMS = Timing(measurements.map { ($0.parsed - $0.started) * 1000 })
         latency.rasterMS = Timing(measurements.map { ($0.finished - $0.parsed) * 1000 })
+        latency.maxRebuiltReplyBlocks = measurements.map(\.rebuiltReplyBlocks).max() ?? 0
         latency.maxMountedRows = measurements.map(\.metrics.mountedBlocks).max() ?? 0
         latency.maxRetainedLines = measurements.map(\.metrics.retainedLines).max() ?? 0
         latency.maxDrawnLines = measurements.map(\.metrics.drawnLines).max() ?? 0
