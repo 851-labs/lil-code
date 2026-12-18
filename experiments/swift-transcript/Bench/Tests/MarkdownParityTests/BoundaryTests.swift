@@ -4,8 +4,8 @@ import SwiftMarkdown
 import Testing
 
 // Each pair reduces one seeded failure to the boundary under investigation.
-// Keep the reference assertion and the nearby passing control outside the
-// known issue so an unexpected change or invalid UTF-16 range always fails.
+// Verify the reference text and compare both full display documents for
+// each reduced failure and a nearby input that always matched.
 private struct Boundary: Sendable, CustomTestStringConvertible {
     let id: String
     let input: String
@@ -22,7 +22,7 @@ private struct Boundary: Sendable, CustomTestStringConvertible {
     }
 }
 
-private let resolved = [
+private let boundaries = [
     Boundary("851/120", "* -  \ntext", "\n\ntext", control: "* -\ntext"),
     Boundary("851/3245", "Heading\n- |\ntext", "Heading\n| text", control: "Heading\n|-|\ntext"),
     Boundary("851/1586", "` x\n`y", "x y", control: "`x\n`y"),
@@ -39,15 +39,12 @@ private let resolved = [
              control: "_see https://example.net_ ("),
     Boundary("851/4809", "https://example.net#__[__", "https://example.net#[",
              control: "https://example.net# __[__"),
-]
-
-private let outstanding = [
     Boundary("100/3193", "* ```\n```new", "\n```new",
              control: "* ```\n  ```\n```new"),
     Boundary("851/2600", "1. ```\n`# Title", "\nTitle", control: "1. ```\n   ```\n# Title"),
 ]
 
-@Test(arguments: outstanding + resolved)
+@Test(arguments: boundaries)
 private func nearbyControl(_ sample: Boundary) {
     let reference = MarkdownBlocks.MarkdownParser.parse(sample.control)
     let candidate = SwiftMarkdown.MarkdownParser.parse(sample.control)
@@ -55,22 +52,11 @@ private func nearbyControl(_ sample: Boundary) {
     #expect(difference(reference, candidate) == nil)
 }
 
-@Test(arguments: resolved)
-private func resolvedInput(_ sample: Boundary) {
-    let reference = MarkdownBlocks.MarkdownParser.parse(sample.input)
-    let candidate = SwiftMarkdown.MarkdownParser.parse(sample.input)
-    #expect(reference.text.utf8.elementsEqual(sample.expectedText.utf8))
-    #expect(hasValidRanges(candidate))
-    #expect(difference(reference, candidate) == nil)
-}
-
-@Test(arguments: outstanding)
+@Test(arguments: boundaries)
 private func reducedInput(_ sample: Boundary) {
     let reference = MarkdownBlocks.MarkdownParser.parse(sample.input)
     let candidate = SwiftMarkdown.MarkdownParser.parse(sample.input)
     #expect(reference.text.utf8.elementsEqual(sample.expectedText.utf8))
     #expect(hasValidRanges(candidate))
-    withKnownIssue("Documented display difference in the frozen Swift experiment") {
-        #expect(difference(reference, candidate) == nil)
-    }
+    #expect(difference(reference, candidate) == nil)
 }

@@ -6,6 +6,12 @@ Call `MarkdownParser.parse(source)` on the whole current reply, including unfini
 
 An ASCII prose path recognizes paragraphs with letter-led lines and no inline markup, indentation, possible URLs or hard breaks. General parsing reuses per-document arrays for delimiter matching and table cells. It appends UTF-8 slices directly into an output byte buffer and counts UTF-16 units from scalar starts, then materializes the display string once. Parser state is local to one snapshot.
 
+The follow-up scanner resolves code, explicit destinations and emphasis
+before deciding which bare URLs and email addresses form links. An explicit
+link cannot stop inside code. For isolated quote lines the block scanner
+consumes consecutive quote markers in one pass before classifying their
+contents. Fenced code preserves tabs outside the stripped indentation.
+
 The candidate bounds input at 16 MiB and additionally limits line count to 1,048,576 and list plus quote depth to 64. It budgets emitted blocks, table cells and inline nodes together and caps expanded link bytes. Budget accounting differs from MD4C’s internal event counts. It returns an unstyled document on block budget exhaustion. The scanner limits one inline region to 524,288 marks, and the table detector declines more than 65,535 columns. Unindented top-level fences with LF line endings reuse a contiguous source byte slice. Other fences rebuild normalized lines. To mirror the pinned baseline, a NUL inside a code span stays intact, while block code emits U+FFFD followed by the original NUL.
 
 This is a prototype. In particular, arbitrary mixtures of tabs, lazy continuation and block container boundaries, malformed or deeply nested delimiters, table cells containing unresolved reference syntax, Unicode classification and URL punctuation can give different output. See the [frozen differences and subsequent checks](results/malformed.md) for examples and their status. Do not treat these limits as proof of resource safety for hostile input.

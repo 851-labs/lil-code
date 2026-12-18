@@ -64,6 +64,18 @@ The [link development sweep](../Specs/links.py) went from 3,170
 differences to zero over 25,000 cases. It mixes web and email addresses,
 labels, escapes, Unicode, punctuation and embedded controls.
 
+Finally, after a fence leaves its enclosing list or quote, block recognition
+now continues from the end of the attempted closing marker. The paragraph
+keeps the full line if no block starts there. This resolves 100/3193 and
+851/2600. Swift also preserves untouched tabs in fences and distinguishes the
+padding of a new quote from that of later lines. This resolved the last
+multiline sweep difference. The
+[fence and quote tests](../Bench/Tests/MarkdownParityTests/FenceTests.swift)
+cover 324 interruptions, 480 indentation combinations, 180 first and later
+quote lines, and 885 isolated quotes up to the configured depth. Both
+original malformed suites now pass in development. All 12 reduced examples
+and their controls are ordinary regression tests.
+
 ## Reproduce and inspect
 
 The [original counts and IDs](markdown.json) stay attached to the measured
@@ -79,10 +91,10 @@ The [small differential tests](../Bench/Tests/MarkdownParityTests/BoundaryTests.
 pair each reduced example with a nearby passing example. Run them in the
 benchmark package after generation with the command below. They exercise
 both parsers in the test target. The Swift candidate has no reference
-dependency. The tests mark discrepancies using Swift Testing's known issue
-support, so resolving a difference calls for removing the corresponding
-annotation. Reference text, control cases and valid ranges always have to pass.
+dependency. The current tests require matching full documents, reference
+text and valid UTF-16 ranges. The [initial characterization](https://github.com/851-labs/lil-code/commit/0619b98606ca85988c0b4db666b8df72026313be)
+records the known discrepancies before the fixes.
 
 ```sh
-swift test --package-path Bench -c release --scratch-path "$scratch/bench"
+swift test --package-path Bench -c release --scratch-path "$scratch/bench-tests"
 ```

@@ -153,12 +153,18 @@ extension ArraySlice where Element == UInt8 {
     }
     return n
   }
-  fileprivate func strip(_ columns: Int, from base: Int = 0) -> Self {
+  fileprivate func strip(_ columns: Int, from base: Int = 0, verbatim: Bool = false) -> Self {
     var n = 0
     var i = startIndex
     while i < endIndex && n < columns && blank(self[i]) {
       n += self[i] == 9 ? 4 - (base + n) % 4 : 1
       i += 1
+    }
+    // Code preserves every unconsumed tab. A tab split by the indentation
+    // boundary contributes only its remaining spaces.
+    if verbatim {
+      if n <= columns { return self[i...] }
+      return (Array(repeating: 32, count: n - columns) + self[i...])[...]
     }
     if n > columns || ((base + columns) % 4 != 0 && i < endIndex && blank(self[i])) {
       while i < endIndex && blank(self[i]) {
@@ -170,9 +176,9 @@ extension ArraySlice where Element == UInt8 {
     return self[i...]
   }
   fileprivate var quoted: Self? { quoted(from: 0) }
-  fileprivate func quoted(from base: Int) -> Self? {
+  fileprivate func quoted(from base: Int, verbatim: Bool = false) -> Self? {
     guard indent < 4, left.first == 62 else { return nil }
-    return left.dropFirst().strip(1, from: base + indent + 1)
+    return left.dropFirst().strip(1, from: base + indent + 1, verbatim: verbatim)
   }
   fileprivate var rule: Bool {
     guard let c = first, c == 45 || c == 42 || c == 95 else { return false }
@@ -292,11 +298,24 @@ private struct ContainerFence {
     }
   }
 
-  // Outside the container, MD4C consumes an otherwise bare run of the same
-  // marker even if shorter than the opener. Inside, observe checks length.
-  func ends(before line: Line) -> Bool {
-    guard let marker, line.indent < 4, line.left.first == marker else { return false }
-    return line.left.drop(while: { $0 == marker }).left.isEmpty
+  // When a line leaves a container, MD4C tries to close any open
+  // fence first. Even a failed attempt advances the recognition cursor.
+  // The paragraph still sees the full line if no new block starts.
+  func resume(_ lines: inout [Line], at index: inout Int, paragraph: inout Int?) {
+    let line = lines[index]
+    guard let marker, line.indent < 4, line.left.first == marker else { return }
+    let start = line.left
+    var rest = start.drop(while: { $0 == marker })
+    if start.count - rest.count >= length { rest = rest.left }
+    if rest.left.isEmpty {
+      index += 1
+    } else if let first = rest.first, !blank(first),
+      first == 62 || rest.item != nil || rest.heading != nil || rest.rule
+    {
+      lines[index] = rest
+    } else {
+      paragraph = index
+    }
   }
 }
 
@@ -369,8 +388,10 @@ private struct Blocks {
   }
 
   mutating func read(
-    _ lines: [Line], at initial: Context, lazyLines: Set<Int> = [], original: Line? = nil
+    _ input: [Line], at initial: Context, lazyLines: Set<Int> = [], original: Line? = nil
   ) {
+    var lines = input
+    var paragraphAfterFence: Int?
     var context = initial
     guard context.list + context.quote <= 64 else {
       budget = -1
@@ -397,7 +418,7 @@ private struct Blocks {
         }
         while body.last?.left.isEmpty == true { body.removeLast() }
         emit(.code(language: nil, info: ""), join(body), &context)
-      } else if let (c, length, metadata) = value.fence {
+      } else if i != paragraphAfterFence, let (c, length, metadata) = value.fence {
         let info = attribute(metadata)
         let lang = attribute(metadata.prefix(while: { !blank($0) }))
         i += 1
@@ -415,7 +436,7 @@ private struct Blocks {
           // Top-level LF fences preserve a contiguous source slice, including internal newlines.
           body = original[lines[start].startIndex..<lines[i - 1].endIndex]
         } else {
-          body = join(lines[start..<i].map { $0.strip(spaces) })
+          body = join(lines[start..<i].map { $0.strip(spaces, from: context.column, verbatim: true) })
         }
         if i < lines.count { i += 1 }
         emit(.code(language: lang.isEmpty ? nil : lang, info: info), body, &context)
@@ -426,18 +447,30 @@ private struct Blocks {
         emit(.thematicBreak, [], &context)
         i += 1
       } else if value.first == 62 {
-        if i + 1 == lines.count || lines[i + 1].isEmpty,
-          let quoted = line.quoted, quoted.simple
-        {
+        if i + 1 == lines.count || lines[i + 1].isEmpty {
+          // An isolated line cannot have a lazy continuation. Peel its quote
+          // markers once, avoiding nested line arrays and repeated fence scans.
+          var nested = line
           var inner = context
-          inner.quote += 1
-          if inner.quote + inner.list > 64 {
-            budget = -1
-            return
+          while let quoted = nested.quoted(from: inner.column) {
+            inner.quote += 1
+            if inner.quote + inner.list > 64 {
+              budget = -1
+              return
+            }
+            inner.column += nested.indent + 2
+            nested = quoted.indent < 4 ? quoted.left : quoted
           }
-          emit(.paragraph, quoted.right, &inner)
-          context.marker = nil
-          context.checked = nil
+          let before = pending.count
+          if nested.simple {
+            emit(.paragraph, nested.right, &inner)
+          } else {
+            read([nested], at: inner)
+          }
+          if before != pending.count {
+            context.marker = nil
+            context.checked = nil
+          }
           i += 1
           continue
         }
@@ -445,12 +478,15 @@ private struct Blocks {
         var fence = ContainerFence()
         var lazyRows: Set<Int> = []
         while i < lines.count {
-          if let quoted = lines[i].quoted(from: context.column) {
+          if let strip = lines[i].quoted(from: context.column, verbatim: fence.marker != nil) {
+            // A new container takes up to four columns of padding. Later
+            // lines consume just the optional first space after the marker.
+            let quoted = body.isEmpty && strip.indent < 4 ? strip.left : strip
             if lazyLines.contains(i) { lazyRows.insert(body.count) }
             fence.observe(quoted)
             body.append(quoted)
           } else if fence.marker != nil {
-            if fence.ends(before: lines[i]) { i += 1 }
+            fence.resume(&lines, at: &i, paragraph: &paragraphAfterFence)
             break
           } else if lines[i].item == nil && lazy(lines[i], after: body.last) {
             lazyRows.insert(body.count)
@@ -524,11 +560,11 @@ private struct Blocks {
               body.append(next.indent >= m.width ? next.strip(m.width) : next)
             } else if next.indent >= m.width {
               if lazyLines.contains(i) { lazyRows.insert(body.count) }
-              let part = next.strip(m.width)
+              let part = next.strip(m.width, from: context.column, verbatim: fence.marker != nil)
               fence.observe(part)
               body.append(part)
             } else if fence.marker != nil {
-              if fence.ends(before: next) { i += 1 }
+              fence.resume(&lines, at: &i, paragraph: &paragraphAfterFence)
               break
             } else if next.item == nil && lazy(next, after: body.last) {
               lazyRows.insert(body.count)
