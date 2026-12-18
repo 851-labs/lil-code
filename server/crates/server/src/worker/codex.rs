@@ -67,7 +67,12 @@ pub(super) async fn rpc(
             if frame["error"]["code"] == -32000 && method == "account/login/start" {
                 bail!("reauth_required");
             }
-            if io.provider.native() && method == "thread/resume" && frame.get("error").is_some() {
+            // A saved thread can disappear for either login mode. Never
+            // replace a rejected resume with a fresh provider session.
+            if method == "thread/resume"
+                && frame["error"]["code"] == -32602
+                && frame.get("result").is_none()
+            {
                 bail!("resume_unavailable");
             }
             ensure!(

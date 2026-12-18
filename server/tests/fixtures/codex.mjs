@@ -12,7 +12,7 @@ for (const key of ["OPENAI_API_KEY", "CODEX_API_KEY", "LIL_CODE_TOKEN"]) {
 
 const write = (frame) => process.stdout.write(JSON.stringify(frame) + "\n")
 const notify = (method, params) => write({method, params})
-let resumed = false, threadId, cwd, sandbox, pending, prompt, authenticated = false
+let resumed = false, missing = false, threadId, cwd, sandbox, pending, prompt, authenticated = false
 const turnId = "native-turn"
 const context = () => ({threadId, turnId})
 const finish = (status = "completed") =>
@@ -159,6 +159,9 @@ function awaitWithdrawal() {
 for await (const line of createInterface({input:process.stdin})) {
   const {id, method, params, result, error} = JSON.parse(line)
   const ok = (result={}) => write({id, result})
+  if (missing && ["thread/start", "thread/resume", "turn/start"].includes(method)) {
+    appendFileSync(process.env.HOME + "/resume-attempts", method + "\n")
+  }
   if (method === "initialize") {
     assert.equal(params.capabilities.experimentalApi,true)
     ok({userAgent:"test"})
@@ -166,6 +169,7 @@ for await (const line of createInterface({input:process.stdin})) {
     assert.equal(id,undefined)
   } else if (method === "config/read") {
     cwd = params.cwd
+    missing = existsSync(cwd + "/missing-session")
     ok({config:{cli_auth_credentials_store:"ephemeral"}})
   } else if (method === "account/login/start") {
     assert.equal(params.type,"apiKey")
@@ -195,8 +199,8 @@ for await (const line of createInterface({input:process.stdin})) {
     sandbox = {type:params.sandbox==="workspace-write"?"workspaceWrite":"readOnly",networkAccess:false}
     if (method === "thread/start") assert.equal(params.allowProviderModelFallback,false)
     else assert.ok(params.threadId)
-    if (params.threadId === "missing") {
-      write({id,error:{code:-32602,message:"unknown thread"}})
+    if (params.threadId === "missing" || (resumed && missing)) {
+      write({id,error:{code:-32602,message:"private provider error: unknown thread"}})
       continue
     }
     threadId = params.threadId === "wrong-resume" ? "wrong" : params.threadId ?? "sample-codex-thread"

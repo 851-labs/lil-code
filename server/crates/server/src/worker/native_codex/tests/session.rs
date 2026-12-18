@@ -68,6 +68,13 @@ pub(super) async fn exercise() {
     for case in [
         "start",
         "resume",
+        "resume-missing",
+        "resume-error",
+        "resume-wrong-id",
+        "resume-signed-out",
+        "read-signed-out",
+        "read-error",
+        "resume-settings-error",
         "expired",
         "stale-auth",
         "account-error",
@@ -136,7 +143,8 @@ fn seed_turn(
         let db = app.lock().unwrap();
         db.put("thread", thread_id, &thread).unwrap();
         db.put("turn", &thread.turn_id, &turn).unwrap();
-        (case == "resume").then(|| db.local::<String>("session", thread_id).unwrap().unwrap())
+        case.starts_with("resume")
+            .then(|| db.local::<String>("session", thread_id).unwrap().unwrap())
     };
     let task = Task {
         prompt: "test message".into(),
@@ -250,7 +258,7 @@ fn check_result(app: &App, turn_id: &str, case: &str, result: anyhow::Result<()>
         .map(|item| item.text.as_str())
         .collect::<Vec<_>>();
     match case {
-        "account-error" => {
+        "account-error" | "resume-error" | "resume-wrong-id" => {
             use crate::worker::Outcome;
             assert_eq!(
                 Outcome::provider_error(result.unwrap_err()),
@@ -277,7 +285,9 @@ fn check_result(app: &App, turn_id: &str, case: &str, result: anyhow::Result<()>
             assert_eq!(
                 result.unwrap_err().to_string(),
                 match case {
-                    "logged-out" | "api-key" | "expired" => "reauth_required",
+                    "logged-out" | "api-key" | "expired" | "read-signed-out"
+                    | "resume-signed-out" => "reauth_required",
+                    "resume-missing" => "resume_unavailable",
                     "unlisted" => "model_unavailable",
                     _ => "sandbox_unavailable",
                 },

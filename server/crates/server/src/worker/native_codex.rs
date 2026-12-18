@@ -105,6 +105,20 @@ pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> 
     bail!("model_unavailable")
 }
 
+// Distinguish a provider account notification from an arbitrary RPC failure.
+// Only the former can override the default failure to verify the sandbox.
+#[derive(Debug, thiserror::Error)]
+#[error("reauth_required")]
+struct AuthenticationLost;
+
+fn verification_error(error: anyhow::Error) -> anyhow::Error {
+    if error.is::<AuthenticationLost>() {
+        error
+    } else {
+        error.context("sandbox_unavailable")
+    }
+}
+
 // Verify a live readback on start AND resume. Missing/null is not proof that
 // Codex understood the experimental empty environment selector.
 pub(super) async fn verify_thread(
@@ -127,7 +141,7 @@ pub(super) async fn verify_thread(
             None,
         )
         .await
-        .context("sandbox_unavailable")?;
+        .map_err(verification_error)?;
     }
     let read = rpc(
         io,
@@ -137,7 +151,7 @@ pub(super) async fn verify_thread(
         None,
     )
     .await
-    .context("sandbox_unavailable")?;
+    .map_err(verification_error)?;
     let live = &read["thread"];
     ensure!(
         live["id"] == thread
@@ -178,8 +192,14 @@ pub(super) fn validate_frame(frame: &Value, active: bool) -> Result<()> {
     };
     let p = &frame["params"];
     match method {
-        "account/updated" if p["authMode"] != "chatgpt" => bail!("reauth_required"),
-        "account/login/completed" | "account/chatgptAuthTokens/refresh" => bail!("reauth_required"),
+        "account/updated" => match p.get("authMode") {
+            Some(Value::String(mode)) if mode == "chatgpt" => {}
+            Some(Value::Null | Value::String(_)) => bail!(AuthenticationLost),
+            _ => bail!("sandbox_unavailable"),
+        },
+        "account/login/completed" | "account/chatgptAuthTokens/refresh" => {
+            bail!(AuthenticationLost)
+        }
         // Turn errors are scoped to the active thread and turn. Let
         // codex::turn match those IDs after the start acknowledgement.
         _ => {}

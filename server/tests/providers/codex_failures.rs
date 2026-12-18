@@ -242,3 +242,34 @@ async fn a_rejected_first_login_does_not_strand_the_queue_after_reauthentication
     server.reply(&opened, "resume-check", "resumed").await;
     server.child.kill().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_missing_codex_session_never_falls_back_or_replays_a_prompt() {
+    if !prerequisites() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let (mut server, start) = setup(root.path(), SAMPLE).await;
+    let receipt = server.ok("thread.start", start).await;
+    let first = server.until(&receipt, "completed").await;
+
+    let missing = root.path().join("checkout/missing-session");
+    fs::write(&missing, "").unwrap();
+    let followup = server.next(&receipt, "do not replay").await;
+    let failed = server.until(&followup, "failed").await;
+    assert_eq!(failed["turns"][0]["error"], "resume_unavailable");
+    assert!(text(&failed).is_empty());
+    let trace = root
+        .path()
+        .join("state/workers")
+        .join(receipt["threadId"].as_str().unwrap())
+        .join("resume-attempts");
+    assert_eq!(fs::read_to_string(trace).unwrap(), "thread/resume\n");
+    let source = history(&server, &receipt).await;
+    assert_eq!(source["turns"][0], first["turns"][0]);
+    assert_eq!(source["items"][2]["text"], "do not replay");
+
+    fs::remove_file(missing).unwrap();
+    server.reply(&receipt, "resume-check", "resumed").await;
+    server.child.kill().await.unwrap();
+}
