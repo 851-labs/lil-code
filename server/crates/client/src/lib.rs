@@ -2,7 +2,9 @@
 //!
 //! The caller supplies a session token. The client never reads environment
 //! variables, follows redirects, uses proxies or retries a command. Reuse the
-//! same request ID and input if a command's outcome is unknown.
+//! same request ID and input if a command's outcome is unknown. Keep the
+//! original JSON for retries across clients. Omitting a field differs from
+//! sending it with a null or default value.
 //!
 //! ```no_run
 //! use lil_code_client::{Client, Result};
@@ -104,6 +106,16 @@ impl Client {
         I: Serialize,
         O: DeserializeOwned,
     {
+        self.send(method.name(), input).await
+    }
+
+    /// Send a typed request and keep the complete response as JSON, including
+    /// any fields added by a newer server. Useful for discovery and proxies.
+    pub async fn request_json<I: Serialize, O>(
+        &self,
+        method: Method<I, O>,
+        input: &I,
+    ) -> Result<Value> {
         self.send(method.name(), input).await
     }
 

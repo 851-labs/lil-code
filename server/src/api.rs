@@ -7,7 +7,7 @@ use lil_code_protocol::{
     Describe, Empty,
     methods::{API_DESCRIBE, API_LIST},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{self, IsTerminal, Read, Write};
 use zeroize::Zeroizing;
@@ -61,14 +61,28 @@ fn print_json(value: &impl Serialize, pretty: bool) -> Result<()> {
     Ok(())
 }
 
+/// Plain text uses only the display fields. JSON output preserves everything
+/// the connected server advertised, even on a newer version.
+#[derive(Deserialize)]
+struct Catalog {
+    methods: Vec<Summary>,
+}
+
+#[derive(Deserialize)]
+struct Summary {
+    name: String,
+    summary: String,
+}
+
 impl Api {
     pub(crate) async fn execute(self, client: Client) -> Result<()> {
         match self {
             Self::List { json } => {
-                let catalog = client.request(API_LIST, &Empty {}).await?;
+                let catalog = client.request_json(API_LIST, &Empty {}).await?;
                 if json {
                     return print_json(&catalog, false);
                 }
+                let catalog: Catalog = serde_json::from_value(catalog)?;
                 let mut out = io::stdout().lock();
                 for method in catalog.methods {
                     writeln!(out, "{:<24} {}", method.name, method.summary)?;
@@ -76,7 +90,9 @@ impl Api {
                 Ok(())
             }
             Self::Describe { method, json } => {
-                let result = client.request(API_DESCRIBE, &Describe { method }).await?;
+                let result = client
+                    .request_json(API_DESCRIBE, &Describe { method })
+                    .await?;
                 print_json(&result, !json)
             }
             Self::Call { method, params } => {

@@ -359,3 +359,39 @@ async fn trusted_service_swap_rollback_and_failed_start_restore() {
     assert!(!p.root.join("previous").exists());
     assert!(!p.root.join("previous.sha256").exists());
 }
+
+#[tokio::test]
+async fn service_health_uses_the_api_version_and_allows_new_fields() {
+    use axum::{Json, Router, routing::post};
+    use tokio::net::TcpListener;
+
+    let (_tmp, service) = setup();
+    for (version, healthy) in [(1, true), (2, false)] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let ready = service.paths.runtime.join("ready.json");
+        let details = json!({
+            "pid": std::process::id(),
+            "version": "0.1.1",
+            "url": format!("http://{}", listener.local_addr().unwrap()),
+            "token": "service-fixture"
+        });
+        fs::write(&ready, details.to_string()).unwrap();
+        fs::set_permissions(&ready, fs::Permissions::from_mode(0o600)).unwrap();
+        let router = Router::new().route(
+            "/v1/server.hello",
+            post(move || async move {
+                Json(json!({
+                    "version": version,
+                    "deviceId": "fixture",
+                    "capabilities": [],
+                    "maxRequestBytes": 1048576,
+                    "newField": true
+                }))
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let result = service.paths.healthy(Some(std::process::id())).await;
+        server.abort();
+        assert_eq!(result.is_ok(), healthy, "version {version}");
+    }
+}

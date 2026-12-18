@@ -66,10 +66,11 @@ impl Paths {
         let client = Client::new(&ready.url, ready.token.clone())?;
         let hello = timeout(
             Duration::from_secs(3),
-            client.request(SERVER_HELLO, &Empty {}),
+            client.request_json(SERVER_HELLO, &Empty {}),
         )
         .await??;
-        ensure!(hello.version == 1, "Incompatible server API");
+        // An additive v1 capability must not trigger an update rollback.
+        ensure!(hello["version"] == 1, "Incompatible server API");
         Ok(ready)
     }
 

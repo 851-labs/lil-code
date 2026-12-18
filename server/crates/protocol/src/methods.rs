@@ -29,6 +29,7 @@ use std::marker::PhantomData;
 
 // Discovery is available to all authenticated callers. Owner authority
 // cannot be issued through a scoped client token.
+#[derive(Clone, Copy)]
 enum Permission {
     Discover,
     Owner,
@@ -54,6 +55,16 @@ pub struct Method<I, O> {
     summary: &'static str,
     example: fn() -> Value,
     signature: PhantomData<fn(I) -> O>,
+}
+
+// The signature is a type marker. Copying a method for a retry neither
+// clones the request nor requires the response to implement Clone.
+impl<I, O> Copy for Method<I, O> {}
+
+impl<I, O> Clone for Method<I, O> {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
 impl<I, O> Method<I, O> {
