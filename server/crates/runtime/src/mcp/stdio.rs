@@ -142,7 +142,7 @@ pub(super) fn run(
             .map_err(|_| failed())?;
         #[cfg(target_os = "macos")]
         let _group =
-            crate::worker::Group::watch(child.id().ok_or_else(failed)?).map_err(|_| failed())?;
+            lil_code_agents::Group::watch(child.id().ok_or_else(failed)?).map_err(|_| failed())?;
         let mut peer = Peer {
             input: child.stdin.take().ok_or_else(failed)?,
             output: BufReader::new(child.stdout.take().ok_or_else(failed)?),

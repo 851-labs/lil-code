@@ -1,5 +1,7 @@
 //! End-to-end child delegation on disposable profiles. The only provider
 //! executable used below is the repository's network-disabled scripted peer.
+#[path = "support/agents.rs"]
+mod agents;
 #[path = "support/json.rs"]
 mod json_api;
 mod support;
@@ -20,8 +22,7 @@ impl Server {
     async fn boot(profile: &Path, scripted: bool) -> Self {
         let mut cmd = Self::command(profile);
         if scripted {
-            cmd.arg("--codex")
-                .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.mjs"));
+            cmd.arg("--codex").arg(agents::fixture("codex.mjs"));
         }
         Self::spawn(cmd, "disposable delegation profile", LIMIT).await
     }

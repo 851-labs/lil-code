@@ -1,7 +1,7 @@
 //! A workspace brackets the provider lifetime. Capture a baseline before
 //! execution and collect the diff afterwards. Native sign-in skips both.
 
-use super::{Job, Sink, Worktree, redaction::protect_patch};
+use super::{Job, Provider, Sink, Worktree};
 use crate::{
     db::Db,
     error::{Error, Result},
@@ -97,7 +97,7 @@ async fn create_worktree(
 }
 
 impl Workspace {
-    pub(super) async fn review(self, sink: &Sink, key: &str) -> Review {
+    pub(super) async fn review(self, sink: &Sink, provider: &Provider) -> Review {
         let mut review = Review::unavailable(&sink.thread);
         let Self::Checkout(baseline) = self else {
             return review;
@@ -113,7 +113,7 @@ impl Workspace {
             review.patch.files = changes.files;
             review.patch.preexisting = changes.preexisting;
             review.patch.available = true;
-            protect_patch(&mut review.patch, key);
+            provider.protect_patch(&mut review.patch);
         }
         review
     }

@@ -1,4 +1,4 @@
-use super::{Delivery, settle, steering};
+use super::{settle, steering};
 use crate::db::Db;
 use lil_code_protocol::Thread;
 use serde_json::{Value, json};
@@ -48,12 +48,10 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
     steer["state"]["status"] = json!("interrupted");
     assert_eq!(saved("queue"), queue);
     assert_eq!(saved("steer"), steer);
-    let late = Delivery {
-        id: "input".into(),
-        prompt: "late answer".into(),
-    };
     assert_eq!(
-        late.resolve(&db, &thread, true, 2).unwrap_err().code,
+        steering::resolve(&db, &thread, "input", Some("late answer".into()), 2)
+            .unwrap_err()
+            .code,
         "stale_turn"
     );
     assert_eq!(

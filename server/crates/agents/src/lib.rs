@@ -1,0 +1,159 @@
+//! Sandboxed adapters for one authorized turn.
+//!
+//! The caller selects an account and checkout and owns cancellation, timeouts
+//! and durable state. Adapters translate private provider frames into typed
+//! callbacks. Dropping [`run`] shuts down the child and any pending decisions.
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
+
+mod claude;
+mod codex;
+mod fake;
+#[cfg(target_os = "macos")]
+mod group;
+pub mod inspect;
+mod native_codex;
+mod opencode;
+mod peer;
+mod process;
+mod redaction;
+mod runtime;
+mod tools;
+
+pub use claude::{MAX_HISTORY_TURNS as CLAUDE_HISTORY_LIMIT, with_history as claude_prompt};
+#[cfg(target_os = "macos")]
+pub use group::Group;
+pub use native_codex::recover_logins as recover_codex_logins;
+pub use runtime::{Delivery, Event, Interrupted, Outcome, Runtime};
+
+use lil_code_protocol::{Patch, ReasoningEffort};
+use lil_code_sandbox as sandbox;
+use peer::Peer;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use zeroize::Zeroizing;
+
+fn uid() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// Executables and network policy chosen by the server operator.
+#[derive(Clone, Default)]
+pub struct Providers {
+    /// Trusted Claude Code binary for a local login on macOS.
+    pub claude: Option<PathBuf>,
+    /// Trusted Codex binary supporting the App Server protocol.
+    pub codex: Option<PathBuf>,
+    /// Trusted OpenCode v2 binary supporting ACP and ordered permission rules.
+    pub opencode: Option<PathBuf>,
+    /// Trusted GitHub CLI for explicit pull request operations.
+    pub gh: Option<PathBuf>,
+    /// Allow network access for provider processes and their child tools.
+    pub network: bool,
+}
+
+impl Providers {
+    /// Check local configuration and platform support. The authenticated
+    /// inspection operation also checks sign-in and model availability.
+    pub fn available(&self, agent: &str) -> bool {
+        match agent {
+            "fake" => true,
+            "claude" => self.claude.is_some() && claude::NATIVE_LOGIN_SUPPORTED,
+            "codex" => self.codex.is_some(),
+            "opencode" => self.opencode.is_some(),
+            _ => false,
+        }
+    }
+}
+
+/// An authorized login method. Clones share the same zeroized secret,
+/// including during the caller's final patch review after the worker exits.
+#[derive(Clone)]
+pub enum Provider {
+    /// Deterministic in-process agent for offline use.
+    Fake,
+    /// Text-only native Codex sign-in in an empty working directory.
+    CodexLogin,
+    /// Text-only native Claude Code sign-in on macOS.
+    ClaudeLogin,
+    /// Codex with an ephemeral OpenAI API key.
+    CodexKey(Arc<Zeroizing<String>>),
+    /// OpenCode with an OpenAI API key.
+    OpenCode(Arc<Zeroizing<String>>),
+}
+
+impl Provider {
+    /// Whether this login requires a private empty directory and no checkout.
+    pub fn native(&self) -> bool {
+        matches!(self, Self::CodexLogin | Self::ClaudeLogin)
+    }
+
+    /// Check a prompt or reply before storing or transmitting it.
+    pub fn contains_credential(&self, text: &str) -> bool {
+        let key = self.redaction_key();
+        !key.is_empty() && text.contains(key)
+    }
+
+    /// Suppress a complete patch if any path or content contains the key.
+    pub fn protect_patch(&self, patch: &mut Patch) {
+        redaction::protect_patch(patch, self.redaction_key());
+    }
+
+    fn redaction_key(&self) -> &str {
+        match self {
+            Self::CodexKey(key) | Self::OpenCode(key) => key.as_str(),
+            Self::Fake | Self::CodexLogin | Self::ClaudeLogin => "",
+        }
+    }
+}
+
+/// Only the inputs an adapter needs after the workspace has been prepared.
+pub struct Task {
+    /// Current prompt, including any prepared Claude replay context.
+    pub prompt: String,
+    /// Validated image data URLs for the selected model.
+    pub image_urls: Vec<String>,
+    /// Authorized checkout. Native sign-in always substitutes an empty directory.
+    pub cwd: PathBuf,
+    /// Whether the sandbox may allow writes within this checkout.
+    pub edit: bool,
+    /// Locally persisted provider session to resume, if any.
+    pub session: Option<String>,
+    /// Selected provider model or its default.
+    pub model: Option<String>,
+    /// Optional provider reasoning setting.
+    pub effort: Option<ReasoningEffort>,
+    /// Authorized account and login method for this turn.
+    pub provider: Provider,
+}
+
+/// Run one turn in a private worker home beneath the trusted, locked profile.
+///
+/// The caller fences the canonical UUID thread ID and handles durable completion.
+/// Only a successful turn flushes incomplete credential prefixes. Errors crossing
+/// this boundary contain no provider messages, diagnostics or input.
+pub async fn run(
+    providers: &Providers,
+    profile: &Path,
+    thread_id: &str,
+    task: Task,
+    mut runtime: impl Runtime + 'static,
+) -> Outcome {
+    let result = match &task.provider {
+        Provider::Fake => fake::run(&task.prompt, &mut runtime).await,
+        Provider::CodexKey(key) | Provider::OpenCode(key) if key.is_empty() || !key.is_ascii() => {
+            return Outcome::Failed("reauth_required");
+        }
+        _ => process::run(providers, profile, thread_id, task, Box::new(runtime)).await,
+    };
+    match result {
+        Ok(()) => Outcome::Completed,
+        Err(error) => Outcome::provider_error(error),
+    }
+}

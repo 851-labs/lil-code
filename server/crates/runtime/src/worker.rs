@@ -5,16 +5,6 @@
 //! Only the turn's fenced `Sink` may publish progress or advance the queue.
 
 mod approval;
-pub(crate) mod claude;
-mod codex;
-mod fake;
-#[cfg(target_os = "macos")]
-mod group;
-pub(crate) mod native_codex;
-mod opencode;
-mod peer;
-mod process;
-mod redaction;
 mod sink;
 #[cfg(test)]
 mod tests;
@@ -22,76 +12,18 @@ mod transcript;
 mod workspace;
 
 use crate::App;
-use lil_code_protocol::{ReasoningEffort, Thread};
+use lil_code_protocol::{Access, Thread};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
-use zeroize::Zeroizing;
 
-#[cfg(target_os = "macos")]
-pub(crate) use group::Group;
-use peer::Peer;
-#[cfg(test)]
-use redaction::Filter;
+pub(crate) use lil_code_agents::{Interrupted, Provider};
+use lil_code_agents::{Outcome, Task};
 pub(crate) use sink::Sink;
-use transcript::{Event, Transcript};
+use transcript::Transcript;
 use workspace::{Preparation, Review};
 
 const PROVIDER_TIMEOUT: Duration = Duration::from_secs(3600);
-
-/// Executables and network policy chosen by the server operator.
-#[derive(Default)]
-pub struct Providers {
-    /// Trusted Claude Code binary for a local login on macOS.
-    pub claude: Option<PathBuf>,
-    /// Trusted Codex binary supporting the App Server protocol.
-    pub codex: Option<PathBuf>,
-    /// Trusted OpenCode v2 binary supporting ACP and ordered permission rules.
-    pub opencode: Option<PathBuf>,
-    /// Trusted GitHub CLI for explicit pull request operations.
-    pub gh: Option<PathBuf>,
-    /// Allow network access for provider processes and their child tools.
-    pub network: bool,
-}
-
-impl Providers {
-    /// Check local configuration and platform support. The authenticated
-    /// inspection operation also checks sign-in and model availability.
-    pub fn available(&self, agent: &str) -> bool {
-        match agent {
-            "fake" => true,
-            "claude" => self.claude.is_some() && claude::NATIVE_LOGIN_SUPPORTED,
-            "codex" => self.codex.is_some(),
-            "opencode" => self.opencode.is_some(),
-            _ => false,
-        }
-    }
-}
-
-/// The only supported agent and login combinations. Clones share the same
-/// zeroized secret, including the final patch review after the worker exits.
-#[derive(Clone)]
-pub(crate) enum Provider {
-    Fake,
-    CodexLogin,
-    ClaudeLogin,
-    CodexKey(Arc<Zeroizing<String>>),
-    OpenCode(Arc<Zeroizing<String>>),
-}
-
-impl Provider {
-    fn native(&self) -> bool {
-        matches!(self, Self::CodexLogin | Self::ClaudeLogin)
-    }
-
-    /// Empty disables key matching for workers that never receive an API key.
-    fn redaction_key(&self) -> &str {
-        match self {
-            Self::CodexKey(key) | Self::OpenCode(key) => key.as_str(),
-            Self::Fake | Self::CodexLogin | Self::ClaudeLogin => "",
-        }
-    }
-}
 
 /// Create this detached worktree before the first turn.
 pub(crate) struct Worktree {
@@ -109,30 +41,6 @@ pub(crate) struct Job {
     pub provider: Provider,
     pub session: Option<String>,
 }
-
-/// Only the inputs an adapter needs after the workspace has been prepared.
-struct Task {
-    prompt: String,
-    image_urls: Vec<String>,
-    cwd: PathBuf,
-    edit: bool,
-    session: Option<String>,
-    model: Option<String>,
-    effort: Option<ReasoningEffort>,
-    provider: Provider,
-}
-
-/// A stale turn, cancelled request or lost provider may not emit more output.
-#[derive(Debug)]
-pub(crate) struct Interrupted;
-
-impl std::fmt::Display for Interrupted {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Provider interrupted")
-    }
-}
-
-impl std::error::Error for Interrupted {}
 
 impl App {
     pub(crate) fn launch(self: &Arc<Self>, job: Job) {
@@ -190,53 +98,69 @@ async fn execute(job: Job, sink: Sink, cancel: CancellationToken) -> (Outcome, R
 
     // Changes may exist even on cancellation, timeout or provider failure.
     let provider = job.provider.clone();
-    let outcome = run(job, Transcript::new(sink.clone()), &cancel).await;
-    let review = workspace.review(&sink, provider.redaction_key()).await;
+    let outcome = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Outcome::Interrupted,
+        result = timeout(PROVIDER_TIMEOUT, run(job, &sink)) => {
+            result.unwrap_or(Outcome::Failed("timeout"))
+        }
+    };
+    let review = workspace.review(&sink, &provider).await;
     (outcome, review)
 }
 
-async fn run(job: Job, output: Transcript, cancel: &CancellationToken) -> Outcome {
-    let provider = async move {
-        if matches!(job.provider, Provider::Fake) {
-            fake::run(&job.prompt, output).await
-        } else {
-            process::run(job, output).await
-        }
+async fn run(job: Job, sink: &Sink) -> Outcome {
+    let Ok(profile) = sink.app.lock().map(|db| db.profile().to_owned()) else {
+        return Outcome::Interrupted;
     };
-    tokio::select! {
-        biased;
-        _ = cancel.cancelled() => Outcome::Interrupted,
-        result = timeout(PROVIDER_TIMEOUT, provider) => match result {
-            Ok(Ok(())) => Outcome::Completed,
-            Ok(Err(error)) => Outcome::provider_error(error),
-            Err(_) => Outcome::Failed("timeout"),
-        },
-    }
-}
-
-/// A stop recorded in the database overrides this provisional outcome.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Outcome {
-    Completed,
-    Interrupted,
-    Failed(&'static str),
-}
-
-impl Outcome {
-    fn provider_error(error: anyhow::Error) -> Self {
-        if error.is::<Interrupted>() {
-            return Self::Interrupted;
+    let prompt = if matches!(job.provider, Provider::ClaudeLogin) {
+        match replay_prompt(sink, &job.prompt) {
+            Ok(prompt) => prompt,
+            Err(error) => return error,
         }
-        // Never put provider output or arbitrary error messages in status.
-        Self::Failed(match error.to_string().as_str() {
-            "reauth_required" => "reauth_required",
-            "resume_unavailable" => "resume_unavailable",
-            "model_unavailable" => "model_unavailable",
-            "sandbox_unavailable" => "sandbox_unavailable",
-            "usage_limit" => "usage_limit",
-            "rate_limited" => "rate_limited",
-            "timeout" => "timeout",
-            _ => "worker_failed",
-        })
-    }
+    } else {
+        job.prompt
+    };
+    let output = Transcript::new(sink.clone(), job.provider.clone());
+    let task = Task {
+        prompt,
+        cwd: job.folder,
+        image_urls: job.image_urls,
+        provider: job.provider,
+        edit: job.thread.access == Access::Edit,
+        session: job.session,
+        model: job.thread.model,
+        effort: job.thread.effort,
+    };
+    let providers = &sink.app.providers;
+    // Unit tests exercise account admission with network enabled. Their
+    // scripted workers must stay offline and never gain Keychain access.
+    #[cfg(test)]
+    let providers = &crate::Providers {
+        network: false,
+        ..providers.clone()
+    };
+    lil_code_agents::run(providers, &profile, &job.thread.thread_id, task, output).await
+}
+
+// The owner fences the current turn before reading completed, branch-local
+// history. Only the adapter knows how to format it for the provider.
+fn replay_prompt(sink: &Sink, prompt: &str) -> Result<String, Outcome> {
+    let page = {
+        let db = sink.app.lock().map_err(|_| Outcome::Interrupted)?;
+        let (thread, current) = sink.current(&db).map_err(|_| Outcome::Interrupted)?;
+        let inherited = thread
+            .origin
+            .as_ref()
+            .map_or(0, |origin| origin.inherited_turns);
+        db.completed_history(
+            &thread,
+            inherited,
+            current.number,
+            lil_code_agents::CLAUDE_HISTORY_LIMIT,
+        )
+        .map_err(|_| Outcome::Interrupted)?
+    };
+    lil_code_agents::claude_prompt(prompt, &page.turns, &page.items, page.before.is_some())
+        .map_err(|_| Outcome::Failed("worker_failed"))
 }

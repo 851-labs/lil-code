@@ -1,5 +1,7 @@
 //! End-to-end scripted provider tests. The only executables passed to the
 //! server are the two checked-in protocol peers. No model traffic is enabled.
+#[path = "support/agents.rs"]
+mod agents;
 #[path = "providers/codex_failures.rs"]
 mod codex_failures;
 #[path = "providers/opencode_failures.rs"]
@@ -44,15 +46,14 @@ impl Server {
     }
 
     async fn isolated(profile: &Path, network: bool) -> Self {
-        let scripted = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let mut cmd = Self::command(profile);
         cmd.env("HOME", profile.parent().unwrap())
             .args(["--port", "0"])
             .arg("--codex")
-            .arg(scripted.join("codex.mjs"))
+            .arg(agents::fixture("codex.mjs"))
             .args(network.then_some("--provider-network"))
             .arg("--opencode")
-            .arg(scripted.join("opencode.mjs"));
+            .arg(agents::fixture("opencode.mjs"));
         Self::spawn(cmd, "synthetic private profile passphrase", LIMIT).await
     }
 

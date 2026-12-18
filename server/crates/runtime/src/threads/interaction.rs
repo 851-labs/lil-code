@@ -3,10 +3,8 @@
 
 mod history;
 mod questions;
-mod tools;
 
 pub(crate) use history::{History, finish};
-pub(crate) use tools::Tools;
 
 use crate::{
     Change, accounts,
@@ -106,7 +104,7 @@ impl Call<'_> {
             if thread.agent != "fake" {
                 let account = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
                 let key = accounts::credential(self.db, account, &thread.agent)?;
-                if questions::contains_key(answers, &key) {
+                if !key.is_empty() && questions::answer_text(answers).contains(key.as_str()) {
                     return Err(invalid());
                 }
             }

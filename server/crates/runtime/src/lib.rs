@@ -25,8 +25,8 @@ mod worker;
 
 pub use api::{ApiReference, MAX_BODY, api_reference};
 pub use app::{Control, open};
+pub use lil_code_agents::Providers;
 pub use session::{Runtime, Subscription};
-pub use worker::Providers;
 
 use app::{App, Change};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};

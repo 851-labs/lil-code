@@ -1,0 +1,95 @@
+//! A native Mac worker gets a temporary symlink to the CLI login. Only
+//! unlink that entry in a private settings directory. Never open its target.
+use rustix::{
+    fd::{AsFd, OwnedFd},
+    fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, fstat, openat, statat, unlinkat},
+    io::{Errno, Result},
+};
+use std::{fs::Permissions, os::unix::fs::PermissionsExt, path::Path};
+
+/// Keep authenticated inspections as short-lived as other probes but use
+/// the same recovery layout as a turn. The system temp directory is shared
+/// with other processes and must never be searched for abandoned logins.
+pub(crate) fn probe_dir(profile: &Path) -> anyhow::Result<tempfile::TempDir> {
+    let workers = profile.join("native-workers");
+    super::directory(&workers)?;
+    let probe = tempfile::Builder::new()
+        .prefix(&crate::uid())
+        .rand_bytes(0)
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in(workers)?;
+    super::directory(&probe.path().join("home"))?;
+    Ok(probe)
+}
+
+// Missing, redirected or untrusted directories aren't eligible for cleanup.
+// Refuse to launch there without blocking recovery of unrelated threads.
+fn private_dir(parent: impl AsFd, name: &Path) -> Result<Option<OwnedFd>> {
+    let flags = OFlags::DIRECTORY | OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let dir = match openat(parent, name, flags, Mode::empty()) {
+        Ok(dir) => dir,
+        Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP | Errno::ACCESS) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let meta = fstat(&dir)?;
+    let private = meta.st_uid == rustix::process::geteuid().as_raw() && meta.st_mode & 0o077 == 0;
+    Ok(private.then_some(dir))
+}
+
+fn unlink_login(dir: &OwnedFd) -> Result<()> {
+    let entry = match statat(dir, "auth.json", AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(entry) => entry,
+        Err(Errno::NOENT) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    // Bubblewrap can leave an empty regular file as a bind mount point.
+    if FileType::from_raw_mode(entry.st_mode) == FileType::Symlink {
+        unlinkat(dir, "auth.json", AtFlags::empty())?;
+    }
+    Ok(())
+}
+
+/// Pin the directory before the worker starts. Cancellation can also drop
+/// the guard on the blocking pool before the command reaches its caller.
+pub(crate) struct LoginView(OwnedFd);
+
+impl LoginView {
+    pub(crate) fn for_home(home: &Path) -> anyhow::Result<Self> {
+        let settings = home.join(".codex");
+        super::directory(&settings)?;
+        Ok(Self(private_dir(CWD, &settings)?.ok_or(Errno::ACCESS)?))
+    }
+}
+
+impl Drop for LoginView {
+    fn drop(&mut self) {
+        let _ = unlink_login(&self.0);
+    }
+}
+
+/// Run only after unlocking the database and taking the exclusive profile
+/// lock. A crash bypasses Drop, even when the worker itself is killed.
+pub fn recover_logins(profile: &Path) -> Result<()> {
+    let Some(workers) = private_dir(CWD, &profile.join("native-workers"))? else {
+        return Ok(());
+    };
+    for entry in Dir::read_from(&workers)? {
+        let entry = entry?;
+        let Ok(id) = entry.file_name().to_str() else {
+            continue;
+        };
+        if !uuid::Uuid::parse_str(id).is_ok_and(|u| u.to_string() == id) {
+            continue;
+        }
+        let Some(thread) = private_dir(&workers, Path::new(id))? else {
+            continue;
+        };
+        let Some(home) = private_dir(&thread, Path::new("home"))? else {
+            continue;
+        };
+        if let Some(settings) = private_dir(&home, Path::new(".codex"))? {
+            unlink_login(&settings)?;
+        }
+    }
+    Ok(())
+}

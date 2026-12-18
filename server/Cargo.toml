@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/agents",
     "crates/cli",
     "crates/client",
     "crates/projects",
@@ -37,6 +38,7 @@ undocumented_unsafe_blocks = "deny"
 unimplemented = "deny"
 
 [workspace.dependencies]
+lil-code-agents = { path = "crates/agents" }
 lil-code-client = { path = "crates/client" }
 lil-code-projects = { path = "crates/projects" }
 lil-code-protocol = { path = "crates/protocol" }

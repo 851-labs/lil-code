@@ -8,13 +8,15 @@ use std::{
     time::Duration,
 };
 
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use reqwest::{Client, StatusCode};
+use rustix::process::{self, Pid, Signal};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, Command},
-    time::{sleep, timeout},
+    time::timeout,
 };
 
 const LIMIT: Duration = Duration::from_secs(15);
@@ -60,6 +62,10 @@ fn main() {
         id += 1;
         assert!(line.contains(&format!("\"id\":{}",id)));
         let method = |name: &str| line.contains(&format!("\"method\":\"{}\"",name));
+        if mode.ends_with("-optional") && (method("account/rateLimits/read") || method("account/usage/read")) {
+            println!("{{\"id\":{},\"error\":{{\"code\":-32601,\"message\":\"forbidden-marker\"}}}}",id);
+            continue;
+        }
         let result = if method("initialize") {
             r#"{}"#
         } else if method("config/read") {
@@ -69,6 +75,12 @@ fn main() {
             println!("{}",r#"{"method":"account/updated","params":{"email":"forbidden-marker"}}"#);
             r#"{"account":{"type":"chatgpt","email":"forbidden-marker@example.com"},"requiresOpenaiAuth":true}"#
         } else if method("model/list") {
+            if mode.ends_with("-callback") {
+                println!("{}",r#"{"id":42,"method":"forbidden-marker","params":{}}"#);
+            }
+            if mode.ends_with("-oversized") {
+                println!("{{\"method\":\"notice\",\"params\":\"{}\"}}", "x".repeat(2 * 1024 * 1024));
+            }
             assert!(line.contains(r#""includeHidden":false"#));
             assert!(line.contains(r#""modelProvider":"openai""#));
             if line.contains(r#""cursor":"second""#) {
@@ -108,7 +120,7 @@ fn peer(root: &Path) -> PathBuf {
 }
 
 struct Server {
-    _child: Child,
+    child: Child,
     client: Client,
     url: String,
     owner: String,
@@ -168,7 +180,7 @@ impl Server {
         let url = info["url"].as_str().unwrap().to_owned();
         assert!(url.starts_with("http://127.0.0.1:"));
         Self {
-            _child: child,
+            child,
             client: Client::builder()
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
@@ -181,7 +193,7 @@ impl Server {
         }
     }
 
-    async fn request(&self, token: &str, method: &str, body: Value, status: StatusCode) -> Value {
+    async fn fetch(&self, token: &str, method: &str, body: Value) -> (StatusCode, Value) {
         let response = self
             .client
             .post(format!("{}/v1/{method}", self.url))
@@ -193,8 +205,13 @@ impl Server {
         let code = response.status();
         let text = response.text().await.unwrap();
         assert!(!text.contains("forbidden-marker"));
-        assert_eq!(code, status, "{method} returned {text}");
-        serde_json::from_str(&text).unwrap()
+        (code, serde_json::from_str(&text).unwrap())
+    }
+
+    async fn request(&self, token: &str, method: &str, body: Value, status: StatusCode) -> Value {
+        let (code, result) = self.fetch(token, method, body).await;
+        assert_eq!(code, status, "{method} returned {result}");
+        result
     }
 
     async fn call(&self, method: &str, body: Value) -> Value {
@@ -291,7 +308,7 @@ async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
             server.call("agent.inspect", body.clone()).await["status"],
             "reauthenticationRequired"
         );
-        server
+        let mismatch = server
             .request(
                 &server.owner,
                 "agent.inspect",
@@ -299,6 +316,7 @@ async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
                 StatusCode::CONFLICT,
             )
             .await;
+        assert_eq!(mismatch["error"]["code"], "account_mismatch");
         server
             .call(
                 "account.bind",
@@ -383,6 +401,61 @@ async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
 }
 
 #[tokio::test]
+async fn native_probe_rejects_callbacks_and_oversized_frames_but_tolerates_missing_usage() {
+    if !sandbox_available() {
+        eprintln!("No process sandbox. Skipping CLI checks.");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let cli = peer(temp.path());
+    for (name, status) in [
+        ("cli-callback", "probeFailed"),
+        ("cli-oversized", "probeFailed"),
+        ("cli-optional", "ready"),
+    ] {
+        let path = temp.path().join(name);
+        fs::copy(&cli, &path).unwrap();
+        let server = Server::boot(&path, &cli, None, true).await;
+        let account = server
+            .call(
+                "account.save",
+                json!({
+                    "requestId":"new","agent":"codex","name":"Fixture"
+                }),
+            )
+            .await;
+        let id = &account["accountId"];
+        server
+            .call(
+                "account.bind",
+                json!({
+                    "requestId":"bind","accountId":id,"connected":true
+                }),
+            )
+            .await;
+        let result = server
+            .call(
+                "agent.inspect",
+                json!({
+                    "agent":"codex","accountId":id
+                }),
+            )
+            .await;
+        assert_eq!(result["status"], status, "{name}: {result}");
+        assert_eq!(result["ready"], status == "ready");
+        assert_eq!(
+            result["models"].as_array().unwrap().is_empty(),
+            status != "ready"
+        );
+        assert_eq!(result["limits"], json!([]));
+        assert!(result.get("usage").is_none());
+        // No native login reference should outlive a successful or failed probe.
+        let workers = server._temp.path().join("profile/native-workers");
+        assert!(fs::read_dir(workers).unwrap().next().is_none());
+    }
+}
+
+#[tokio::test]
 async fn opencode_v1_is_incompatible_even_with_a_configured_key() {
     if !sandbox_available() {
         eprintln!("No process sandbox. Skipping CLI checks.");
@@ -428,24 +501,43 @@ async fn hung_or_noisy_programs_are_bounded_and_do_not_lock_sqlite() {
     let slow = temp.path().join("cli-slow");
     fs::copy(&cli, &huge).unwrap();
     fs::copy(&cli, &slow).unwrap();
-    let server = Server::boot(&slow, &huge, None, false).await;
-    let inspection = server.call("agent.inspect", json!({"agent":"codex"}));
-    let concurrent = async {
-        sleep(Duration::from_millis(300)).await;
-        let response = timeout(
-            Duration::from_secs(1),
-            server.call("account.list", json!({})),
-        )
-        .await
-        .unwrap();
-        assert_eq!(response["accounts"], json!([]));
-    };
-    let (hung, ()) = tokio::join!(inspection, concurrent);
+    let mut server = Server::boot(&slow, &huge, None, false).await;
+    let hung = server.call("agent.inspect", json!({"agent":"codex"})).await;
     assert_eq!(hung["status"], "timedOut");
     let noisy = server
         .call("agent.inspect", json!({"agent":"claude"}))
         .await;
     assert_eq!(noisy["status"], "probeFailed");
+
+    // Four slow probes hold all process slots. The first response is the
+    // overflow rejection, so concurrent reads do not rely on a fixed sleep.
+    let mut probes: FuturesUnordered<_> = (0..5)
+        .map(|_| server.fetch(&server.owner, "agent.inspect", json!({"agent":"codex"})))
+        .collect();
+    let (code, busy) = probes.next().await.unwrap();
+    assert_eq!(code, StatusCode::CONFLICT);
+    assert_eq!(busy["error"]["code"], "busy");
+    timeout(Duration::from_secs(1), async {
+        let response = server.call("account.list", json!({})).await;
+        assert_eq!(response["accounts"], json!([]));
+        for (agent, status) in [("fake", "ready"), ("opencode", "notConfigured")] {
+            let response = server.call("agent.inspect", json!({"agent":agent})).await;
+            assert_eq!(response["status"], status);
+        }
+    })
+    .await
+    .unwrap();
+    // Terminate only this test's server, with all four inspections in flight.
+    let pid = Pid::from_raw(server.child.id().unwrap() as i32).unwrap();
+    process::kill_process(pid, Signal::TERM).unwrap();
+    while let Some((code, cancelled)) = probes.next().await {
+        assert_eq!(code, StatusCode::CONFLICT);
+        assert_eq!(cancelled["error"]["code"], "stopping");
+    }
+    drop(probes);
+    let exit = timeout(LIMIT, server.child.wait()).await.unwrap().unwrap();
+    assert!(exit.success());
+
     let offline = Server::boot(&cli, &temp.path().join("missing"), None, false).await;
     assert_eq!(
         offline

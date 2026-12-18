@@ -1,4 +1,6 @@
 //! Complete local clients using isolated profiles and synthetic fixtures only.
+#[path = "support/agents.rs"]
+mod agents;
 mod support;
 use support::Server;
 
@@ -14,12 +16,11 @@ const MARKER: &str = "synthetic-attachment-test-key";
 
 impl Server {
     async fn start(root: &Path, name: &str) -> Self {
-        let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let mut cmd = Self::command(&root.join(name));
         cmd.arg("--codex")
-            .arg(scripts.join("codex.mjs"))
+            .arg(agents::fixture("codex.mjs"))
             .arg("--opencode")
-            .arg(scripts.join("opencode.mjs"));
+            .arg(agents::fixture("opencode.mjs"));
         Self::spawn(cmd, "temporary synthetic passphrase", LIMIT).await
     }
 

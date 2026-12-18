@@ -157,7 +157,7 @@ def scenario(owner, controller):
 
 def main():
     args = remote.helpers["arguments"](__doc__, allow_local=True)
-    fixture = remote.helpers["FIXTURES"] / "codex.mjs"
+    fixture = remote.helpers["WORKSPACE"] / "crates/agents/tests/fixtures/codex.mjs"
     for local_owner in ([True, False] if args.host else [True]):
         here, there = remote.helpers["commands"](
             args, __file__,

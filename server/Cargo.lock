@@ -1750,6 +1750,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "lil-code-agents"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "lil-code-protocol",
+ "lil-code-sandbox",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "lil-code-client"
 version = "0.1.0"
 dependencies = [
@@ -1797,6 +1815,7 @@ dependencies = [
  "futures-util",
  "iroh-base",
  "libc",
+ "lil-code-agents",
  "lil-code-projects",
  "lil-code-protocol",
  "lil-code-sandbox",
@@ -1807,7 +1826,6 @@ dependencies = [
  "png",
  "qrcode",
  "rand",
- "reqwest 0.12.28",
  "rustix",
  "schemars",
  "serde",
@@ -1815,7 +1833,6 @@ dependencies = [
  "serde_json",
  "subtle",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "uuid",

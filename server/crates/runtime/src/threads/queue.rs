@@ -9,7 +9,7 @@ mod steering;
 mod tests;
 
 pub(crate) use dispatch::{advance, settle};
-pub(crate) use steering::{Delivery, Inbox};
+pub(crate) use steering::{Inbox, resolve};
 
 use crate::{
     accounts,

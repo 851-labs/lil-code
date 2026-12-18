@@ -10,6 +10,7 @@ use crate::{
     threads::{self, require_owner},
     uid,
 };
+use lil_code_agents::Delivery;
 use lil_code_protocol::{Item, Status, SteerReceipt, SteerStatus, SteerTurn, Steering, Thread};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -111,11 +112,6 @@ pub(crate) struct Inbox {
     inspect: bool,
 }
 
-pub(crate) struct Delivery {
-    pub id: String,
-    pub prompt: String,
-}
-
 impl Inbox {
     pub(crate) fn new(app: &Arc<App>, thread: &Thread) -> Self {
         Self {
@@ -183,42 +179,35 @@ impl Inbox {
     }
 }
 
-impl Delivery {
-    pub(crate) fn resolve(
-        &self,
-        db: &Db,
-        thread: &Thread,
-        accepted: bool,
-        position: u64,
-    ) -> Result<()> {
-        let mut instruction = Instruction::load(db, &thread.thread_id)?.ok_or_else(stale_turn)?;
-        if instruction.state.turn_id != thread.turn_id
-            || instruction.state.steer_id != self.id
-            || instruction.state.status != SteerStatus::Sending
-        {
-            return Err(stale_turn());
-        }
-        if accepted {
-            let item = Item {
-                thread_id: thread.thread_id.clone(),
-                turn_id: thread.turn_id.clone(),
-                owner_id: thread.owner_id.clone(),
-                item_id: self.id.clone(),
-                position,
-                role: "user".into(),
-                text: self.prompt.clone(),
-                attachments: vec![],
-            };
-            db.put("item", &self.id, &item)?;
-        }
-        instruction.end(
-            db,
-            &thread.thread_id,
-            if accepted {
-                SteerStatus::Applied
-            } else {
-                SteerStatus::Rejected
-            },
-        )
+pub(crate) fn resolve(
+    db: &Db,
+    thread: &Thread,
+    id: &str,
+    prompt: Option<String>,
+    position: u64,
+) -> Result<()> {
+    let mut instruction = Instruction::load(db, &thread.thread_id)?.ok_or_else(stale_turn)?;
+    if instruction.state.turn_id != thread.turn_id
+        || instruction.state.steer_id != id
+        || instruction.state.status != SteerStatus::Sending
+    {
+        return Err(stale_turn());
     }
+    let status = if let Some(prompt) = prompt {
+        let item = Item {
+            thread_id: thread.thread_id.clone(),
+            turn_id: thread.turn_id.clone(),
+            owner_id: thread.owner_id.clone(),
+            item_id: id.to_owned(),
+            position,
+            role: "user".into(),
+            text: prompt,
+            attachments: vec![],
+        };
+        db.put("item", id, &item)?;
+        SteerStatus::Applied
+    } else {
+        SteerStatus::Rejected
+    };
+    instruction.end(db, &thread.thread_id, status)
 }

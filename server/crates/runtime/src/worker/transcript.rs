@@ -1,63 +1,32 @@
 //! Durable, ordered transcript items. The initial user prompt has position
 //! one. An accepted steering prompt starts a new assistant text boundary.
 
-use super::{Interrupted, Sink};
+use super::{Interrupted, Provider, Sink};
 use crate::{threads::queue, uid};
 use anyhow::{Context, Result, ensure};
-use lil_code_protocol::Item;
+use futures_util::{
+    future::BoxFuture,
+    stream::{self, BoxStream},
+};
+use lil_code_agents::{Delivery, Event, Runtime};
+use lil_code_protocol::{Item, QuestionAnswer, QuestionField};
+use serde_json::Value;
 
 const TURN_BYTES: usize = 2 * 1024 * 1024;
 const MAX_POSITION: u64 = 4096;
 const EVENT_BYTES: usize = 256 * 1024;
 const MERGE_BYTES: usize = 32 * 1024;
 
-pub(super) enum Event {
-    Text(String),
-    Tool(String),
-    Session(String),
-}
-
 pub(super) struct Transcript {
-    pub(super) sink: Sink,
-    pub(super) tail: Option<Item>,
-    pub(super) position: u64,
-    pub(super) bytes: usize,
+    sink: Sink,
+    provider: Provider,
+    tail: Option<Item>,
+    position: u64,
+    bytes: usize,
 }
 
-impl Transcript {
-    pub(super) fn new(sink: Sink) -> Self {
-        Self {
-            sink,
-            tail: None,
-            position: 1,
-            bytes: 0,
-        }
-    }
-
-    pub(super) fn inbox(&self) -> queue::Inbox {
-        queue::Inbox::new(&self.sink.app, &self.sink.thread)
-    }
-
-    pub(super) fn steered(&mut self, delivery: &queue::Delivery, accepted: bool) -> Result<()> {
-        let position = self.position + 1;
-        if accepted {
-            self.bytes += delivery.prompt.len();
-            ensure!(
-                self.bytes <= TURN_BYTES && position <= MAX_POSITION,
-                "Turn output limit"
-            );
-        }
-        self.sink
-            .change(|db, thread, _| delivery.resolve(db, thread, accepted, position))
-            .map_err(|_| Interrupted)?;
-        if accepted {
-            self.position = position;
-            self.tail = None;
-        }
-        Ok(())
-    }
-
-    pub(super) fn emit(&mut self, event: Event) -> Result<()> {
+impl Runtime for Transcript {
+    fn emit(&mut self, event: Event) -> Result<()> {
         match event {
             Event::Session(id) => self
                 .sink
@@ -65,7 +34,62 @@ impl Transcript {
                 .map_err(|_| Interrupted.into()),
             Event::Text(text) => self.append("assistant", text),
             Event::Tool(text) => self.append("tool", text),
+            Event::Activity(event) => self.sink.activity(event),
+            Event::Steered { id, prompt } => self.steered(&id, prompt),
         }
+    }
+
+    fn approve(&self, action: Value) -> BoxFuture<'static, Result<bool>> {
+        Box::pin(self.sink.clone().approve(action))
+    }
+
+    fn ask(
+        &self,
+        fields: Vec<QuestionField>,
+        wait_ms: Option<u64>,
+    ) -> BoxFuture<'static, Result<Option<Vec<QuestionAnswer>>>> {
+        let sink = self.sink.clone();
+        let provider = self.provider.clone();
+        Box::pin(async move { sink.ask(fields, wait_ms, &provider).await })
+    }
+
+    fn steering(&self) -> BoxStream<'static, Result<Delivery>> {
+        let inbox = queue::Inbox::new(&self.sink.app, &self.sink.thread);
+        Box::pin(stream::unfold(inbox, |mut inbox| async move {
+            Some((inbox.next().await, inbox))
+        }))
+    }
+}
+
+impl Transcript {
+    pub(super) fn new(sink: Sink, provider: Provider) -> Self {
+        Self {
+            sink,
+            provider,
+            tail: None,
+            position: 1,
+            bytes: 0,
+        }
+    }
+
+    fn steered(&mut self, id: &str, prompt: Option<String>) -> Result<()> {
+        let position = self.position + 1;
+        let accepted = prompt.is_some();
+        if let Some(prompt) = &prompt {
+            self.bytes += prompt.len();
+            ensure!(
+                self.bytes <= TURN_BYTES && position <= MAX_POSITION,
+                "Turn output limit"
+            );
+        }
+        self.sink
+            .change(|db, thread, _| queue::resolve(db, thread, id, prompt, position))
+            .map_err(|_| Interrupted)?;
+        if accepted {
+            self.position = position;
+            self.tail = None;
+        }
+        Ok(())
     }
 
     fn append(&mut self, role: &str, text: String) -> Result<()> {

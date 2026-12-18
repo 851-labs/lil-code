@@ -6,6 +6,7 @@ The workspace builds one executable, `lil-code`. The CLI, Mac app and third-part
 
 | Crate | Responsibility |
 | --- | --- |
+| [agents](crates/agents/) | Codex, Claude Code, OpenCode and scripted agent adapters |
 | [cli](crates/cli/) | Commands, foreground server, terminal attachment and the [Linux service](crates/cli/src/service/) |
 | [client](crates/client/) | Typed requests and server-sent events over loopback HTTP |
 | [projects](crates/projects/) | File access, protected paths, Git, patches and worktrees |

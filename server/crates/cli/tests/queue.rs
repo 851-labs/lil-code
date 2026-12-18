@@ -1,5 +1,7 @@
 //! Queue and steering through the public API. Each test has its own encrypted
 //! profile. Only the scripted stdio peers may run and network stays disabled.
+#[path = "support/agents.rs"]
+mod agents;
 mod support;
 use support::Server;
 
@@ -12,13 +14,12 @@ const SAMPLE: &str = "local-synthetic-test-key";
 
 impl Server {
     async fn boot(root: &Path) -> Self {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let mut cmd = Self::command(&root.join("profile"));
         cmd.args(["--port", "0"])
             .arg("--codex")
-            .arg(fixtures.join("codex.mjs"))
+            .arg(agents::fixture("codex.mjs"))
             .arg("--opencode")
-            .arg(fixtures.join("opencode.mjs"));
+            .arg(agents::fixture("opencode.mjs"));
         Self::spawn(cmd, "private demo queue profile", LIMIT).await
     }
 

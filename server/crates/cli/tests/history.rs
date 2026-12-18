@@ -1,5 +1,7 @@
 //! Public HTTP conformance on isolated loopback profiles. The only optional
 //! provider is the checked-in scripted peer with network access disabled.
+#[path = "support/agents.rs"]
+mod agents;
 #[path = "support/json.rs"]
 mod json_api;
 mod support;
@@ -17,8 +19,7 @@ impl Server {
     async fn start(profile: &Path, scripted: bool) -> Self {
         let mut cmd = Self::command(profile);
         if scripted {
-            cmd.arg("--codex")
-                .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/codex.mjs"));
+            cmd.arg("--codex").arg(agents::fixture("codex.mjs"));
         }
         Self::spawn(cmd, "disposable history test profile", LIMIT).await
     }

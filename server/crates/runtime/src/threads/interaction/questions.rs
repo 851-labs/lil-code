@@ -16,7 +16,7 @@ use crate::{
     now,
     threads::set_status,
     uid,
-    worker::{Interrupted, Sink},
+    worker::{Interrupted, Provider, Sink},
 };
 
 const MAX_WAIT_MS: u64 = 300_000;
@@ -55,16 +55,10 @@ pub(super) fn valid_answers(fields: &[QuestionField], answers: &[QuestionAnswer]
         })
 }
 
-pub(super) fn contains_key(answers: &[QuestionAnswer], key: &str) -> bool {
-    // A credential may be split across fields.
-    !key.is_empty()
-        && Zeroizing::new(
-            answers
-                .iter()
-                .map(|answer| answer.value.as_str())
-                .collect::<String>(),
-        )
-        .contains(key)
+// A credential may be split across fields. Check both the current account at
+// submission and the original turn credential before recording the reply.
+pub(super) fn answer_text(answers: &[QuestionAnswer]) -> Zeroizing<String> {
+    Zeroizing::new(answers.iter().map(|answer| answer.value.as_str()).collect())
 }
 
 pub(super) fn pending(db: &Db, thread_id: &str, turn_id: &str) -> Result<Option<Question>> {
@@ -92,7 +86,7 @@ impl Sink {
         self,
         fields: Vec<QuestionField>,
         wait_ms: Option<u64>,
-        key: &str,
+        provider: &Provider,
     ) -> anyhow::Result<Option<Vec<QuestionAnswer>>> {
         let wait_ms = wait_ms.unwrap_or(MAX_WAIT_MS).min(MAX_WAIT_MS);
         if wait_ms == 0
@@ -126,7 +120,7 @@ impl Sink {
             id,
             expires_at,
         };
-        let reply = pending.wait(events, fields, key);
+        let reply = pending.wait(events, fields, provider);
         timeout(Duration::from_millis(wait_ms), reply)
             .await
             .unwrap_or(Ok(None))
@@ -144,7 +138,7 @@ impl Pending {
         &self,
         mut events: broadcast::Receiver<Change>,
         fields: Vec<QuestionField>,
-        key: &str,
+        provider: &Provider,
     ) -> anyhow::Result<Option<Vec<QuestionAnswer>>> {
         loop {
             // A notification (including lag) only prompts a fresh read.
@@ -168,7 +162,7 @@ impl Pending {
             if id != self.id
                 || answers.is_empty()
                 || !valid_answers(&fields, &answers)
-                || contains_key(&answers, key)
+                || provider.contains_credential(&answer_text(&answers))
                 || now() >= self.expires_at
             {
                 return Ok(None);
