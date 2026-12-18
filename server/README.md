@@ -59,3 +59,4 @@ These checks run separately from the workspace suite. The two-host checks use au
 | [Installed providers](tests/installed.py) | Linux, nested user namespaces and a local model fixture |
 | [Service lifecycle](linux/verify.py) | Disposable Linux user with Python 3.11+ and systemd |
 | [Live sign-in](tests/live.py) and [paired inference](tests/live_pair.py) | Explicit opt-in and a signed-in provider CLI. Model requests can incur charges. |
+| [Live Linux build](tests/live_linux.py) | Same opt-in as paired inference. The signed-in host proposes a fix. The test client runs a fixed C build on a disposable Linux peer with `cc` over SSH or Lima. |
