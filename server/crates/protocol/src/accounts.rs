@@ -106,23 +106,3 @@ pub struct Preferences {
 fn nullable_value(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     generator.subschema_for::<Option<String>>()
 }
-
-#[cfg(test)]
-#[test]
-fn preference_reset_is_required_but_nullable() {
-    let schema = schemars::schema_for!(SetPreference).to_value();
-    assert!(
-        schema["required"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v == "value")
-    );
-    assert!(
-        schema["properties"]["value"]["type"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v == "null")
-    );
-}

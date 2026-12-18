@@ -88,6 +88,22 @@ fn rejects_aliased_metadata_for_edit_grants() {
     assert!(s.shell("true", Checkout::Edit).is_err());
 }
 
+#[test]
+fn edit_grants_cannot_target_a_directory_inside_git_metadata() {
+    let s = Setup::new();
+    let nested = s.cwd.join(".GiT/objects");
+    fs::create_dir_all(&nested).unwrap();
+    let alias = s.cwd.join("alias");
+    symlink(&nested, &alias).unwrap();
+    let edit = Launch::OpenCode {
+        checkout: Checkout::Edit,
+        network: Network::Offline,
+    };
+    for path in [&nested, &alias] {
+        assert!(command(Path::new("/bin/sh"), edit, path, &s.home).is_err());
+    }
+}
+
 #[tokio::test]
 async fn edit_cannot_change_repository_or_worktree_metadata() {
     for worktree in [false, true] {

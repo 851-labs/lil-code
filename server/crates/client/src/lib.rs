@@ -30,8 +30,6 @@
 
 mod error;
 mod events;
-#[cfg(test)]
-mod tests;
 
 pub use error::{Error, Result};
 pub use events::{Event, EventBytes, Events};

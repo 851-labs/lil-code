@@ -1,9 +1,13 @@
-use super::*;
+//! Exercise the public client against a one-request loopback peer.
+#![forbid(unsafe_code)]
+
+use lil_code_client::{Client, Error, Event};
 use lil_code_protocol::{
     Empty, StartTurn,
     methods::{SERVER_HELLO, TURN_START},
 };
-use serde_json::json;
+use serde_json::{Value, json};
+use std::time::Duration;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
@@ -204,4 +208,56 @@ async fn events_reject_non_streams_incomplete_json_and_unbounded_frames() {
         Err(Error::ResponseTooLarge(_))
     ));
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn json_requests_preserve_new_fields_from_a_newer_server() {
+    let reply = json!({
+        "version": 1, "deviceId": "test", "capabilities": [],
+        "maxRequestBytes": 4096, "extra": {"limit": 12}
+    });
+    let (client, server) = peer("200 OK", "", &reply.to_string()).await;
+    let value = client.request_json(SERVER_HELLO, &Empty {}).await.unwrap();
+    assert_eq!(value, reply);
+    let (head, body) = server.await.unwrap();
+    assert!(head.starts_with("POST /v1/server.hello HTTP/"));
+    assert_eq!(body, b"{}");
+}
+
+#[tokio::test]
+async fn raw_event_relay_preserves_comments_and_partial_frames() {
+    let frames = ": ping\r\n\r\nevent: ready\ndata: {}\n\nevent: changed\ndata: {";
+    let (client, server) = peer("200 OK", "Content-Type: text/event-stream\r\n", frames).await;
+    let mut stream = client.event_bytes().await.unwrap();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next_chunk().await.unwrap() {
+        bytes.extend_from_slice(&chunk);
+    }
+    assert_eq!(bytes, frames.as_bytes());
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn stream_rejections_report_safe_errors_and_hide_unsafe_diagnostics() {
+    let body = r#"{"error":{"code":"forbidden","message":"Read access required"}}"#;
+    let (client, server) = peer("403 Forbidden", "", body).await;
+    assert!(matches!(
+        client.events().await,
+        Err(Error::Rejected { status: 403, code, message })
+            if code == "forbidden" && message == "Read access required"
+    ));
+    server.await.unwrap();
+    for (code, message) in [
+        (TOKEN, "Denied"),
+        ("forbidden", TOKEN),
+        ("forbidden", "\x1b[2J"),
+    ] {
+        let body = json!({"error": {"code": code, "message": message}});
+        let (client, server) = peer("403 Forbidden", "", &body.to_string()).await;
+        assert!(matches!(
+            client.events().await,
+            Err(Error::InvalidResponse(403))
+        ));
+        server.await.unwrap();
+    }
 }

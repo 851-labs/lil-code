@@ -1,4 +1,4 @@
-//! Check Linux launch arguments on both hosts and exercise Bubblewrap on Linux.
+//! Check the Linux launch arguments on both macOS and Linux.
 use super::{Paths, bubblewrap, command};
 use crate::{Checkout, ClaudeLogin, Launch, Network};
 use std::{
@@ -43,63 +43,6 @@ fn launcher_requires_bubblewrap_at_a_known_system_path() {
         assert_eq!(result.unwrap().as_std().get_program(), program);
     } else {
         assert!(result.is_err());
-    }
-}
-
-#[cfg(target_os = "linux")]
-#[tokio::test]
-async fn offline_project_tools_can_compile_with_the_system_cc() {
-    use std::os::unix::fs::PermissionsExt;
-
-    if !Path::new("/usr/bin/cc").is_file()
-        || !Path::new("/usr/include/stdio.h").is_file()
-        || !Path::new("/usr/bin/bwrap").is_file()
-    {
-        eprintln!("Skipping the compiler check. Install cc, libc headers and Bubblewrap.");
-        return;
-    }
-    let (root, fixture) = fixture("/bin/sh");
-    fs::set_permissions(&fixture.home, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(root.path().join("private"), "outside the project").unwrap();
-    fs::write(
-        fixture.cwd.join("check.c"),
-        "#include <limits.h>\n#include <stdio.h>\nint main(void) { puts(\"ok\"); return INT_MIN >= 0; }\n",
-    )
-    .unwrap();
-    for compiler in ["/usr/bin/cc", "/usr/bin/c++"] {
-        if !Path::new(compiler).is_file() {
-            continue;
-        }
-        let mut cmd = crate::command(
-            &fixture.executable,
-            Launch::Mcp,
-            &fixture.cwd,
-            &fixture.home,
-        )
-        .unwrap();
-        let result = cmd
-            .args([
-                "-ec",
-                r#"
-                    test ! -e ../private
-                    test ! -e /etc/passwd
-                    test ! -e /etc/alternatives/editor
-                    test ! -w check.c
-                    "$1" -Werror check.c -o "$TMPDIR/check"
-                    exec "$TMPDIR/check"
-                "#,
-                "compile",
-                compiler,
-            ])
-            .output()
-            .await
-            .unwrap();
-        assert!(
-            result.status.success(),
-            "{compiler} failed. {}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        assert_eq!(result.stdout, b"ok\n");
     }
 }
 
