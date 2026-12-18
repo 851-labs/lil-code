@@ -106,10 +106,7 @@ impl Call<'_> {
             deadline,
         )?;
         for id in users {
-            self.db.conn.execute(
-                "DELETE FROM private WHERE kind IN ('checkout','checkoutIdentity') AND id=?",
-                [id],
-            )?;
+            self.db.forget_checkout(&id)?;
         }
         self.changed = Some(Change::Project(request.project_id));
         Ok(Ack { ok: true })
@@ -122,15 +119,7 @@ impl Call<'_> {
     // A child or fork can share the owner's worktree. Include every user
     // in the preview so adding one invalidates an old removal request.
     fn affected(&self, thread: &Thread) -> Result<Vec<String>> {
-        let folder = self.managed_path(thread);
-        let mut stmt = self
-            .db
-            .conn
-            .prepare("SELECT id FROM private WHERE kind='checkout' AND body=? ORDER BY id")?;
-        let users = stmt
-            .query_map([serde_json::to_string(&folder)?], |r| r.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
-        Ok(users)
+        self.db.checkout_users(&self.managed_path(thread))
     }
 
     fn idle_turns<'a>(

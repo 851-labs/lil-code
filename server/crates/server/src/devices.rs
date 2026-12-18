@@ -58,7 +58,7 @@ impl App {
     /// lock. Publish only after SQLite commits, in the order of those commits.
     fn peer_transaction<T>(&self, operation: impl FnOnce(&Db) -> Result<Update<T>>) -> Result<T> {
         let db = self.lock()?;
-        let tx = db.conn.unchecked_transaction()?;
+        let tx = db.transaction()?;
         let update = operation(&db)?;
         tx.commit()?;
         if update.changed {

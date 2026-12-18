@@ -108,14 +108,8 @@ impl Call<'_> {
             archived: false,
             ..source.clone()
         };
-        // Keep checkout identities and the choice of sign-in method. Never copy provider
-        // sessions, approvals, decisions, private homes or other live state.
-        self.db.conn.execute(
-            "INSERT INTO private(kind,id,body)
-             SELECT kind,?1,body FROM private WHERE id=?2
-             AND kind IN ('source','checkout','checkoutIdentity','nativeSession')",
-            [&branch.thread_id, &source.thread_id],
-        )?;
+        self.db
+            .inherit_checkout(&source.thread_id, &branch.thread_id)?;
         if retry {
             let original = original_prompt(self.db, &source, &selected)?;
             check_prompt(&original.text)?;

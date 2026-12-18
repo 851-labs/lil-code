@@ -182,7 +182,7 @@ pub(crate) fn address(db: &Db, requested: Option<SocketAddr>) -> Result<SocketAd
 
 /// Only a never-paired device can change its local binding here.
 pub(crate) fn init(db: &Db, addr: SocketAddr) -> Result<()> {
-    let tx = db.conn.unchecked_transaction()?;
+    let tx = db.transaction()?;
     let id = db.id();
     if let Some(existing) = db.local::<Signed>("group", "current")? {
         existing.verify(&existing.roster.founder)?;

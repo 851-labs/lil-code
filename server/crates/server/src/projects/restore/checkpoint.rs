@@ -221,15 +221,7 @@ impl Checkpoint {
             return Ok(());
         }
         db.remember("restore", turn, self)?;
-        // Retain the newest 128 nonempty local checkpoints. The signed
-        // reviews and transcript are independent of this undo window.
-        db.conn.execute(
-            "DELETE FROM private WHERE kind='restore' AND id IN (
-            SELECT p.id FROM private p LEFT JOIN records r ON r.kind='patch' AND r.id=p.id
-            WHERE p.kind='restore' ORDER BY r.seq DESC LIMIT -1 OFFSET 128)",
-            [],
-        )?;
-        Ok(())
+        db.prune_checkpoints(128)
     }
 
     pub(super) fn plan(

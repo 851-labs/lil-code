@@ -174,7 +174,7 @@ impl Pending {
                 return Ok(None);
             }
 
-            let tx = db.conn.unchecked_transaction()?;
+            let tx = db.transaction()?;
             db.forget("answer", &turn.turn_id)?;
             History::append(
                 &db,

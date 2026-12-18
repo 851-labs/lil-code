@@ -48,7 +48,7 @@ impl Sink {
         op: impl FnOnce(&Db, &mut Thread, &mut Turn) -> Result<()>,
     ) -> Result<()> {
         let db = self.app.lock()?;
-        let tx = db.conn.unchecked_transaction()?;
+        let tx = db.transaction()?;
         let (mut thread, mut turn) = self.current(&db)?;
         if thread.status == Status::Stopping {
             return Err(stale());
@@ -63,7 +63,7 @@ impl Sink {
     // completed filesystem change without reopening the turn for output.
     pub(super) fn worktree_ready(&self, sha: String) -> Result<()> {
         let db = self.app.lock()?;
-        let tx = db.conn.unchecked_transaction()?;
+        let tx = db.transaction()?;
         let (mut thread, _) = self.current(&db)?;
         let id = &thread.thread_id;
         if !matches!(thread.location, Location::NewWorktree { .. })
@@ -103,7 +103,7 @@ impl Sink {
 
     fn complete(&self, outcome: Outcome, review: &Review) -> Result<()> {
         let db = self.app.lock()?;
-        let tx = db.conn.unchecked_transaction()?;
+        let tx = db.transaction()?;
         let (mut thread, mut turn) = self.current(&db)?;
         let status = match outcome {
             _ if thread.status == Status::Stopping => Status::Cancelled,

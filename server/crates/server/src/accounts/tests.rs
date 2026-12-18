@@ -34,7 +34,7 @@ fn transfer(from: &Db, to: &Db) {
     };
     let batch = replica::export_allowed(from, 0, &allowed).unwrap();
     assert!(!batch.more);
-    let tx = to.conn.unchecked_transaction().unwrap();
+    let tx = to.transaction().unwrap();
     replica::apply(to, batch, &allowed).unwrap();
     tx.commit().unwrap();
 }

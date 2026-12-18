@@ -65,13 +65,7 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
             parent_turn_id: parent.turn_id.clone(),
         },
     )?;
-    db.conn.execute(
-        "INSERT INTO private(kind,id,body)
-         SELECT kind,?1,body FROM private WHERE id=?2
-         AND kind IN ('source','checkout','checkoutIdentity','nativeSession')",
-        [&child.thread_id, &parent.thread_id],
-    )?;
-    Ok(())
+    db.inherit_checkout(&parent.thread_id, &child.thread_id)
 }
 
 fn children(db: &Db, parent: &Thread, turn_id: &str) -> Result<Vec<Thread>> {

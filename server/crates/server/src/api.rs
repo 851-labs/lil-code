@@ -56,7 +56,7 @@ impl<'a> Call<'a> {
             return run(&mut self, params);
         };
         let joining = self.welcome.is_some();
-        let tx = self.db.conn.unchecked_transaction()?;
+        let tx = self.db.transaction()?;
         let output = run(&mut self, params)?;
         if joining {
             self.db.forget("joining", &key.request)?;

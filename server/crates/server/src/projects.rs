@@ -115,14 +115,7 @@ impl Call<'_> {
                 != Some(identity)
         {
             self.terminal_effect(crate::terminal::Effect::Rebind(project_id.clone()));
-            // Checkout permissions apply to a specific trusted binding.
-            // Reissuing a mixed grant is explicit even if a path is reused.
-            self.db.conn.execute(
-                "DELETE FROM private WHERE kind='client' AND json_extract(body,'$.projectId')=?1
-                 AND EXISTS (SELECT 1 FROM json_each(body,'$.scopes')
-                             WHERE value NOT IN ('read','run','approve'))",
-                [&project_id],
-            )?;
+            self.db.revoke_checkout_grants(&project_id)?;
         }
         self.db
             .remember("bindingIdentity", &project_id, &identity)?;

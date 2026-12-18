@@ -87,13 +87,13 @@ impl App {
 fn dispatch(app: &Arc<App>, db: &Db, id: &str, at: u64) -> Result<()> {
     let mut task = StoredTask::get(db, id)?;
     let due = advance(&mut task.info, at)?;
-    let mut tx = db.conn.unchecked_transaction()?;
+    let mut tx = db.transaction()?;
     let launch = task.prepare(app, db);
     if launch.is_err() {
         // Discard any partial thread preparation. Only the blocked attempt
         // and the advanced schedule belong in the replacement transaction.
         tx.rollback()?;
-        tx = db.conn.unchecked_transaction()?;
+        tx = db.transaction()?;
     }
     storage::reserve_slot(db, id, due, task.info.run_count + 1)?;
     let outcome = launch.as_ref().map(|run| &run.receipt);

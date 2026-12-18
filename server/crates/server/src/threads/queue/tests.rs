@@ -33,7 +33,7 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
     assert_eq!(saved("steer"), steer);
 
     // A failed completion must not consume either pending request.
-    let tx = db.conn.unchecked_transaction().unwrap();
+    let tx = db.transaction().unwrap();
     assert!(!settle(&db, &thread).unwrap());
     tx.rollback().unwrap();
     assert_eq!(saved("queue"), queue);
@@ -41,7 +41,7 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
 
     // A successful completion with an unacknowledged steer is ambiguous.
     // Leave the next prompt for explicit resume and reject a late answer.
-    let tx = db.conn.unchecked_transaction().unwrap();
+    let tx = db.transaction().unwrap();
     assert!(!settle(&db, &thread).unwrap());
     tx.commit().unwrap();
     queue["paused"] = json!("steer_interrupted");

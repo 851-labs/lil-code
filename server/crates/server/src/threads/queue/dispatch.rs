@@ -79,7 +79,7 @@ pub(crate) fn advance(app: &Arc<App>, db: &Db, thread: &Thread) {
 // Both explicit resume and automatic advancement prepare a turn inside
 // their caller's transaction. Only a committed turn may launch a worker.
 fn commit_next(app: &Arc<App>, db: &Db, thread: &Thread) -> Result<Effect> {
-    let tx = db.conn.unchecked_transaction()?;
+    let tx = db.transaction()?;
     let queue = Queue::get(db, &thread.thread_id)?;
     let (_, effect) = prepare(app, db, thread.clone(), queue)?;
     tx.commit()?;

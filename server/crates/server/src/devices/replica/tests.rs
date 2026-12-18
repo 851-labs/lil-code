@@ -19,7 +19,7 @@ fn active<'a>(founder: &'a str, devices: &[&Db]) -> Authority<'a> {
 }
 
 fn incoming(to: &Db, batch: Batch, allowed: &Authority<'_>) -> Result<usize> {
-    let tx = to.conn.unchecked_transaction()?;
+    let tx = to.transaction()?;
     let bytes = serde_json::to_vec(&batch)?;
     assert!(bytes.len() < 8 * 1024 * 1024);
     let count = apply(to, serde_json::from_slice(&bytes)?, allowed)?;
@@ -237,7 +237,7 @@ fn removal_only_preserves_explicitly_accepted_versions() {
         removed: &removed,
         ..active(&founder_id, &[&founder, &other])
     };
-    let tx = founder.conn.unchecked_transaction().unwrap();
+    let tx = founder.transaction().unwrap();
     freeze(&founder, &old.id()).unwrap();
     assert_eq!(prune(&founder, &old.id()).unwrap(), 0);
     tx.commit().unwrap();

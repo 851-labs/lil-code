@@ -44,7 +44,7 @@ pub(crate) fn pending(db: &Db, thread: &Thread) -> Result<Option<Approval>> {
 }
 
 pub(crate) fn recover(db: &Db) -> Result<()> {
-    let tx = db.conn.unchecked_transaction()?;
+    let tx = db.transaction()?;
     for mut thread in db.list::<Thread>("thread")? {
         if thread.owner_id != db.id() || !thread.status.active() {
             continue;
