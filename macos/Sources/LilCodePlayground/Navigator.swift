@@ -16,7 +16,8 @@ final class Navigator: Surface, NSSearchFieldDelegate {
         super.init()
         search.setAccessibilityLabel("Search components")
         search.sendsSearchStringImmediately = true
-        search.placeholderString = "Search components"
+        search.controlSize = .large
+        search.placeholderString = "Search"
         search.delegate = self
         search.toolTip = Shortcut.find.help("Find a component")
         list.onSelect = { [weak self] id, _ in
@@ -36,10 +37,10 @@ final class Navigator: Surface, NSSearchFieldDelegate {
         super.layout()
         let w = bounds.width
         let fieldHeight = search.fittingSize.height
-        search.place(12, 5, w - 24, fieldHeight)
-        let top = fieldHeight + 12
+        search.place(10, 9, w - 20, fieldHeight)
+        let top = search.frame.maxY + 8
         list.place(0, top, w, bounds.height - top)
-        empty.place(10, 69, w - 20, 24)
+        empty.place(10, top + 24, w - 20, 24)
     }
 
     func focusSearch() {

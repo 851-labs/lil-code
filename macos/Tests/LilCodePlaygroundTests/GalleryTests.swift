@@ -202,6 +202,35 @@ struct GalleryTests {
         }
     }
 
+    @Test func sidebarSearchUsesTheLargeSystemFieldAndKeepsKeyboardFocus() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        let tree = gallery.navigator
+        let field = tree.search
+        let native = NSSearchField()
+        native.controlSize = .large
+        for width: CGFloat in [920, 1240] {
+            window.setContentSize(CGSize(width: width, height: 760))
+            window.layoutIfNeeded()
+            let rect = field.convert(field.bounds, to: gallery)
+            #expect(rect.minX == 10 && rect.maxX == tree.bounds.width - 10)
+            #expect(rect.minY == ToolbarLayout(in: window).height + 9)
+            #expect(rect.height == native.fittingSize.height)
+            #expect(tree.list.frame.minY > field.frame.maxY)
+        }
+        #expect(field.placeholderString == "Search")
+        #expect(field.accessibilityLabel() == "Search components")
+        gallery.focusSearch()
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("transcript code", replacementRange: editor.selectedRange())
+        #expect(window.firstResponder === editor && tree.firstResult?.id == "code")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(gallery.story.id == "code" && window.firstResponder === tree.list)
+    }
+
     @Test func nestedSearchAndSelection() throws {
         let (window, gallery) = fixture()
         defer {
