@@ -1,0 +1,119 @@
+import { Radio } from 'lucide-react'
+import { examples, shell } from './examples.ts'
+import type { Guide } from './guides.ts'
+
+export const protocol: Guide = {
+  path: '/protocol',
+  title: 'HTTP and SSE',
+  group: 'Developers',
+  icon: Radio,
+  lead: 'HTTP API v1 connects the CLI and independent clients to the Rust server. Send JSON to invoke a method and use server-sent events to learn when to read fresh state.',
+  sections: [
+    {
+      id: 'connect',
+      title: 'Connect to the local server',
+      blocks: [
+        'Start a [foreground server](/server) or [Linux user service](/linux). For a native client, use the loopback URL and a [scoped token](/access). Omit `Origin`. The server rejects browser-origin requests. Disable redirects and proxies to keep credentials local.',
+        'Send a JSON object to `POST /v1/<method>` with `Content-Type: application/json` and `Authorization: Bearer <token>`. The response body is the result object. Send the same authorization header on the event stream.',
+        'Start with `server.hello` and `{}`. Check `version` is 1 and inspect `deviceId`, `capabilities` and `maxRequestBytes`. Breaking changes use a new major version.',
+        shell('lil-code api call server.hello', 'lil-code api list --json', 'lil-code api describe turn.start --json'),
+      ],
+    },
+    {
+      id: 'describe',
+      title: 'Inspect a method',
+      blocks: [
+        '`api.list` returns installed method names, summaries, grants and mutation flags. Check `client.current` for your actual permissions. The [API reference](/api) is a snapshot. Use `api.describe` against the running server for the current schema and example.',
+        'Run `lil-code api export` to see the same discovery format for the installed binary without unlocking a profile. The export includes `version`, the `methods` catalog and the corresponding `descriptions` in the same order.',
+        'The HTTP equivalent of `lil-code api describe project.list` is shown below. Your HTTP library should set the host and content length.',
+        examples.describe,
+        'Read `method`, `inputSchema`, `resultSchema` and `example` from the JSON response. Examples contain placeholder IDs. To list projects, send `{}` to `POST /v1/project.list`. A synced project may have a null path until the owner binds a local folder.',
+      ],
+    },
+    {
+      id: 'start-a-thread',
+      title: 'Start a thread',
+      blocks: [
+        'Follow the [CLI walkthrough](/cli#register) to register a trusted project and choose an agent. `thread.start` creates a thread and submits its first prompt. The receipt contains a `threadId` for the conversation and a `turnId` for this run. Use `turn.start` for the next prompt on the same thread.',
+        'The server stores an accepted prompt before replying. A receipt does not guarantee provider completion. Look for `running`, `waiting` or `stopping` while work is active. A finished turn reports `completed`, `cancelled`, `failed` or `interrupted`.',
+        'Read [Manage turns](/turns) for attachments, questions and approvals. The owner runs each thread. On another computer, [ask the live owner](/pairing#respond-on-another-device) for any pending approval.',
+      ],
+    },
+    {
+      id: 'events',
+      title: 'Watch and reconnect',
+      blocks: [
+        'With `read` access, open `GET /v1/events` or run `lil-code api events`. Each server-sent event is a refresh signal. Load text, actions and tool output from snapshots.',
+        examples.events,
+        {
+          caption: 'What to refresh after a server-sent event',
+          columns: ['Event', 'Client action'],
+          rows: [
+            ['ready', 'Fetch project.list, thread.list and the selected thread.read. Repeat after every reconnect.'],
+            ['changed with projectId', 'Reload that project and any open views that depend on it.'],
+            ['changed with {}', 'Refresh all visible state. A slow subscriber can receive this after falling behind.'],
+            ['Disconnect', 'Mark the view as stale. Reopen the stream and refresh on ready. No replay cursor is needed.'],
+          ],
+        },
+        'If another change arrives during a read, schedule one more refresh. Replace items by ID so streamed text appears once. Never send another prompt just to recover the display. The [Python reader](/build-a-client) shows the complete exchange.',
+      ],
+    },
+    {
+      id: 'history',
+      title: 'Page through history',
+      blocks: [
+        '`thread.read` returns `thread`, `turns`, `items`, `pending`, `seq` and `before`. Items follow turn and position order. Compare `seq` only on the same device. Refresh `interaction.read` alongside the thread to show [plans and tools](/turns#plans-tool-activity-and-questions).',
+        'Use `limit` from 1 to 100 turns. The default is 20. A page targets 8 MiB and keeps a single turn intact. Pass the returned `before` as an exclusive upper bound for the next page until it is null.',
+      ],
+    },
+    {
+      id: 'receipts',
+      title: 'Retry without repeating work',
+      blocks: [
+        'Generate a fresh `requestId` of 1–128 bytes for each mutation. Securely save it with the method and input before sending. If a reply is lost, retry the identical request on the same profile with the same client identity. The original receipt survives restarts. Changing the input with that ID yields HTTP 409 `request_conflict`.',
+        'Database changes and receipts commit together. Files, Git operations and external processes are separate. After a crash, inspect actual state before issuing a new request. Pairing reserves its ID before contacting the founder. Receipts stay local and have no automatic expiry.',
+        'On restart, unfinished local turns become `interrupted` and pending approvals disappear. Reload history before asking the user whether to run a new turn. The server never replays prompts on its own.',
+      ],
+    },
+    {
+      id: 'errors',
+      title: 'Handle errors',
+      blocks: [
+        'Use the HTTP status and `error.code`. A transport failure can mean a lost response. A structured rejection tells you why a request was refused.',
+        { language: 'JSON', code: JSON.stringify({ error: { code: 'forbidden', message: 'This client cannot perform that operation' } }, null, 2) },
+        {
+          caption: 'Recovery by HTTP status',
+          columns: ['HTTP status', 'What to check'],
+          rows: [
+            ['400 or 413', 'For invalid_params or request_too_large, inspect the method schema and body size.'],
+            ['401 or 403', 'For unauthorized or forbidden, check the token, scopes, project and account restrictions, and Origin header.'],
+            ['404', 'For method_not_found, refresh discovery. For not_found, refresh state and allow time for replication.'],
+            ['409', 'For busy, stale_turn, stale_approval or wrong_owner, refresh state and verify the owner. For request_conflict, recover the original input.'],
+            ['500', 'For internal, inspect state. Retry a mutation only with the same ID and input.'],
+            ['503', 'For owner_unavailable, reconnect to the execution owner and retry with the same ID.'],
+          ],
+        },
+        'A failed turn can report `worker_failed`, `reauth_required`, `model_unavailable` or `resume_unavailable`. Losing a provider session leaves the transcript intact. Ask before starting a new thread.',
+      ],
+    },
+    {
+      id: 'limits',
+      title: 'Limits in v1',
+      blocks: [
+        {
+          caption: 'Request, concurrency and runtime limits',
+          columns: ['Resource', 'Limit'],
+          rows: [
+            ['Request body', '1 MiB of JSON. Upload file bytes as padded base64.'],
+            ['Prompt', 'Nonblank text up to 128 KiB.'],
+            ['Local turns', '16 active per server and one per thread. Overlapping directories cannot have concurrent edit turns.'],
+            ['Worker', 'One hour and 2 MiB of normalized output.'],
+            ['Turn attachments', 'Four distinct IDs, 768 KiB total, including up to 128 KiB of text.'],
+            ['Approvals and questions', 'At most five minutes. Refresh expired or stale actions.'],
+          ],
+        },
+        'See [turns](/turns), [files and Git](/project-tools), [terminals](/terminal), [MCP](/mcp) and [local tasks](/tasks) for operation-specific limits. V1 has no automatic movement of execution ownership, founder succession or peer address migration.',
+      ],
+    },
+  ],
+}

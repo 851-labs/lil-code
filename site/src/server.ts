@@ -1,0 +1,269 @@
+import { Fingerprint, KeyRound, Network, Server } from 'lucide-react'
+import { call, examples, shell } from './examples.ts'
+import type { Guide } from './guides.ts'
+
+export const server: Guide = {
+  path: '/server',
+  title: 'Run the server',
+  group: 'Server',
+  icon: Server,
+  lead: 'Run the Rust server in one terminal and connect from another. The built-in test agent works without a provider account, a subscription or the Mac app.',
+  sections: [
+    {
+      id: 'run-locally',
+      title: 'Build from source',
+      blocks: [
+        'Start at the root of the [Lil Code repository](https://github.com/851-labs/lil-code). Install a recent stable Rust toolchain, a C compiler, OpenSSL development libraries and Git. These commands build the server and CLI as one executable.',
+        examples.build,
+        'This changes the search path in the current shell only. To start automatically on Linux, use the [Linux service](/linux) instead of a foreground process.',
+      ],
+    },
+    {
+      id: 'profile',
+      title: 'Unlock a private profile',
+      blocks: [
+        'Choose a directory outside every project. The server creates it for you. An existing directory must belong to you and have mode `0700`. One process can unlock a profile at a time.',
+        examples.serve,
+        'Enter a strong passphrase of at least 12 UTF-8 bytes at the prompt. Keep a recovery copy somewhere safe. You need the same passphrase after a restart and there is no reset service.',
+        'The server prints its loopback URL and a private owner token in the terminal. Leave it running. SQLCipher encrypts the profile database. Checkouts and provider session files live outside that database.',
+        'If you intend to [pair two computers](/pairing), choose the peer address on the first start. The HTTP API always listens on `127.0.0.1`.',
+      ],
+    },
+    {
+      id: 'connect',
+      title: 'Connect the CLI',
+      blocks: [
+        'In a second private Bash or Zsh terminal, start at the repository root. Copy the block, then enter the URL and token at the prompts. The token stays out of shell history. Keep this shell private because child processes can inherit its environment.',
+        shell('export PATH="$PWD/server/target/debug:$PATH"', examples.inspect.code),
+        'Look for `version: 1` and the `sse` capability. The CLI connects only to loopback, ignores HTTP proxies and refuses redirects. Use the [CLI walkthrough](/cli#register) to register a project and run a first turn.',
+        'For another app, issue a [limited client token](/access). A launcher can use `serve --profile PATH --port 0 --passphrase-stdin --print-token`. Write a single passphrase line to private stdin and read one JSON line with `url` and `token` from private stdout. Keep both pipes out of logs.',
+      ],
+    },
+    {
+      id: 'restart',
+      title: 'Stop and reconnect',
+      blocks: [
+        'Closing a client leaves the server and its work running. Use `unset LIL_CODE_TOKEN LIL_CODE_URL` in the client shell when finished. To stop the foreground server, press **Control-C** in the first terminal.',
+        'Start again with the same profile and passphrase. Reconnect with the new URL and owner token. The port may change and the owner token rotates on every start. Issued client tokens survive on this device until revoked.',
+        'A restart marks unfinished local work `interrupted` and drops pending approvals. Read the latest thread before deciding whether to retry. The server never resends the original prompt automatically.',
+      ],
+    },
+  ],
+}
+
+export const access: Guide = {
+  path: '/access',
+  title: 'Client access',
+  group: 'Developers',
+  icon: KeyRound,
+  lead: 'Give each client its own token with just the permissions it needs. A reader for one project can follow threads without permission to start work or see other projects.',
+  sections: [
+    {
+      id: 'issue',
+      title: 'Issue a project token',
+      blocks: [
+        'In the [owner terminal](/server#connect), replace `p1` with a real ID from `project.list`. Choose a fresh `requestId`. The server returns a `clientId` for revocation and a secret `token` for the client.',
+        shell(call('client.issue', { requestId: 'issue-project', projectId: 'p1', scopes: ['read'] })),
+        'Pass only the new token through a private prompt or pipe. Keep it out of command arguments, configuration in Git and logs. Run `lil-code api call client.current` with that token to verify the scopes, project and account restrictions. The response omits the token.',
+        'The token works only on the issuing device, including after restart. It never adds a paired computer. Use [pairing](/pairing) only when the other computer can be trusted with all shared data.',
+      ],
+    },
+    {
+      id: 'client-grants',
+      title: 'Choose the smallest grant',
+      blocks: [
+        {
+          caption: 'Permissions for API clients',
+          columns: ['Grant', 'What the client can do'],
+          rows: [
+            ['discover', 'Any authenticated client can inspect its grant, API version, methods and schemas.'],
+            ['read', 'Read accessible projects, threads, actions, agents, patches, attachments and events. Global account metadata and preferences need unrestricted read.'],
+            ['run', 'Start and stop turns, update threads, upload files, queue prompts, steer and answer questions. Named accounts have additional restrictions.'],
+            ['approve', 'Answer one pending action on the execution owner. Include read to inspect the request.'],
+            ['fileRead', 'List, search, read and watch files in one trusted project.'],
+            ['fileWrite', 'Replace an existing file at a known version in one trusted project. Include fileRead to open it.'],
+            ['git', 'Inspect and change branches or the index, commit, restore files and remove managed worktrees in one trusted project.'],
+            ['terminal', 'Run arbitrary commands as the host user, even outside the project. Requires a trusted project and allowHostShell set to true.'],
+            ['mcp', 'Call every approved tool in one trusted project.'],
+            ['extension', 'Read approved skill instructions and plugin metadata in one trusted project.'],
+            ['admin', 'Owner only. Manage grants, registration, trust, accounts, preferences, tasks and membership. Clients cannot receive this scope.'],
+          ],
+        },
+        'The [method reference](/api) shows the base grant for each method. Discovery never grants permission to execute one. `discover` is automatic. Choose explicit scopes such as `read` when issuing a token.',
+        'For a portable provider account, grant `run` with both `projectId` and `accountId`. Even listing a named account’s queue requires its matching run grant. Local provider sign-ins and remote commands require the owner token.',
+      ],
+    },
+    {
+      id: 'revoke',
+      title: 'Revoke a client',
+      blocks: [
+        'In the owner terminal, replace `c1` with the saved client ID. Use a new request ID for each revocation.',
+        shell(call('client.revoke', { requestId: 'revoke-project', clientId: 'c1' })),
+        'The stream closes and future calls with that token return HTTP 401. Check any work already running and explicitly cancel it if needed. Revocation closes affected [terminals](/terminal). Changing the project binding or trust also revokes tokens with checkout access.',
+      ],
+    },
+  ],
+}
+
+export const accounts: Guide = {
+  path: '/accounts',
+  title: 'Agent accounts',
+  group: 'Server',
+  icon: Fingerprint,
+  lead: 'Choose a provider and decide which devices may use it. Portable keys go to every paired device. A native sign-in stays on the computer where you signed in.',
+  sections: [
+    {
+      id: 'accounts-and-preferences',
+      title: 'Choose an agent',
+      blocks: [
+        'With a supported **subscription sign-in**, you can chat and send attachments. The provider runs in an empty directory to isolate that login. To let a model read or edit project files or run tests, use a trusted Codex or OpenCode project with a configured **API key**.',
+        'You can use [local files and Git](/project-tools) or a [terminal](/terminal) through the CLI with the right Lil Code permissions, independently of any model API key.',
+        'Start with `lil-code api call agent.list` to see which agents are configured locally. The `fake` agent runs without a key. For providers, give `serve` the trusted absolute path to each native executable and explicitly enable `--provider-network`. Network access extends to the provider’s tools. Real turns can incur charges.',
+        {
+          caption: 'Supported provider authentication',
+          columns: ['Agent', 'Authentication and capabilities'],
+          rows: [
+            ['Codex', 'Portable OpenAI API key or a local ChatGPT login. The local login supports text and model-dependent inline images.'],
+            ['OpenCode', 'Portable OpenAI API key. Select an explicit openai/<id> model advertised at ACP startup.'],
+            ['Claude Code', 'Local Claude.ai login on macOS with the signed native executable and an unlocked Keychain.'],
+          ],
+        },
+        'Provider workers require a working sandbox. Linux uses Bubblewrap with unprivileged user namespaces. A working API alone cannot confirm that a provider can launch.',
+        'A worker with a portable key receives the selected provider access and checkout. Tools may inherit the OpenAI key in OpenCode. Its adapter disables project configuration and the title agent and declines persistent grants or ambiguous edits. No worker receives the owner token or device identity keys.',
+      ],
+    },
+    {
+      id: 'portable-key',
+      title: 'Save or rotate a portable key',
+      blocks: [
+        '**Every fully paired computer receives portable keys**, including accounts added later. Use a key authorized on all those devices. Check membership with `device.list` before adding one. Even synthetic credentials saved for the test agent replicate.',
+        'Send a JSON object to `lil-code api call account.save -` through private stdin. Keep the key out of shell history, arguments and logs. This example shows the input shape only.',
+        { language: 'JSON', code: JSON.stringify({ requestId: 'save-key', name: 'Work', agent: 'codex', credential: 'EXAMPLE_ONLY' }, null, 2) },
+        'Save the returned `accountId`. To rename or rotate the key, send that ID, the same agent, the desired name and a fresh request ID. Omitting `credential` preserves the key. `account.list` returns metadata and status only. A configured key can still fail at runtime.',
+        'Use `clearCredential: true` with `account.save` to clear a portable key as devices sync. `account.remove` retires the account ID permanently. Create a new account to reconnect. Rotate an exposed key with the provider separately.',
+      ],
+    },
+    {
+      id: 'using-a-local-sign-in',
+      title: 'Use a local sign-in',
+      blocks: [
+        'Sign in with Codex first. The server supports an owner-only, regular `~/.codex/auth.json` file in the default home. It cannot use a link, an alternate home or a Keychain-only Codex login. Start the server with `--codex /absolute/path/to/codex --provider-network`. Let the regular CLI handle login renewal.',
+        'As owner, create an account without a key. Substitute its returned ID for `a1` before binding and checking it. Binding records a choice and follows the current CLI login, even if you switch users in that CLI.',
+        shell(call('account.save', { requestId: 'new-login', name: 'Personal', agent: 'codex' })),
+        shell(call('account.bind', { requestId: 'bind-login', accountId: 'a1', connected: true }), call('agent.inspect', { agent: 'codex', accountId: 'a1' })),
+        'Use a trusted Local project with `access` set to `read`. A native login runs in an empty directory without repository tools, user plugins or a shell. Only the local owner can use it. Check `ready` before choosing to send a potentially billable prompt.',
+        'For Claude Code, sign in locally and use `--claude /absolute/path/to/claude --provider-network` with `agent` set to `claude`. The signed CLI and macOS security utility need read access to the login Keychain and system security services. The adapter is unavailable on Linux. Each request gets the current prompt and up to 32 completed turns within 96 KiB of text history.',
+        'Only one account per provider can be bound locally. Other devices see `reauthenticationRequired` until they bind their own login. If a paired computer adds a key, resolve `credentialConflict` by explicitly disconnecting the local binding or removing the key. An existing thread keeps its original sign-in method.',
+        'After the last turn, setting `connected` to `false` disconnects just this profile. The provider CLI stays signed in.',
+        shell(call('account.bind', { requestId: 'disconnect-login', accountId: 'a1', connected: false })),
+      ],
+    },
+    {
+      id: 'checking-agent-readiness',
+      title: 'Check agent readiness',
+      blocks: [
+        'Only the owner can call `agent.inspect`. Without `accountId` it checks the program. With a bound account it may contact the provider but never starts a model turn.',
+        shell(call('agent.inspect', { agent: 'codex' })),
+        {
+          caption: 'Interpreting an agent inspection',
+          columns: ['Result', 'What it means'],
+          rows: [
+            ['available', 'The executable reported its version. Check ready and status separately.'],
+            ['ready', 'The native login check passed or the agent is built in.'],
+            ['keyConfigured', 'A portable key is present but untested. Ready stays false.'],
+            ['networkDisabled', 'Check the provider network flag.'],
+            ['notConfigured or invalidExecutable', 'Check the trusted absolute executable path.'],
+            ['unsupportedPlatform', 'Choose a supported operating system and sign-in method.'],
+            ['timedOut or probeFailed', 'Check the local CLI and sandbox before trying again.'],
+          ],
+        },
+        'Use `models[].id` for the model and choose an optional `effort` from the model’s `reasoningEfforts` or `cliReasoningEfforts`. Effort persists across turns. Check `inputModalities` before sending images. Claude aliases may be incomplete. Key-backed Codex and OpenCode probes supply no model catalog, quota or usage.',
+        'An empty `limits` array or absent `usage` means no usable data. Quota windows report `usedPercent` and optional `resetsAt` in Unix seconds. For `reauth_required`, renew the sign-in with the provider or supply an authorized replacement key.',
+      ],
+    },
+    {
+      id: 'preferences',
+      title: 'Set shared defaults',
+      blocks: [
+        'Inspect `preferences.read` for `theme`, `defaultAgent`, `defaultModel`, `defaultAccountId` and `shortcuts`. Omit the agent in `thread.start` to use shared defaults. When choosing an explicit provider, also choose its account and model as needed.',
+        shell(call('preferences.read'), call('preferences.set', { requestId: 'theme-dark', key: 'theme', value: 'dark' })),
+        'Themes are `system`, `light` and `dark`. Use individual keys such as `shortcut.stop` to change a shortcut. Send `null` as the value with a new request ID to reset a preference.',
+      ],
+    },
+  ],
+}
+
+export const pairing: Guide = {
+  path: '/pairing',
+  title: 'Pair devices',
+  group: 'Server',
+  icon: Network,
+  lead: 'Pair two computers you control to exchange projects, history and supported accounts directly. A paired machine can use shared credentials and start work on its peers.',
+  sections: [
+    {
+      id: 'pair-and-replicate',
+      title: 'Prepare both computers',
+      blocks: [
+        '**Pair only fully trusted devices.** Each member automatically receives existing and future accounts, portable keys, attachments and shared history. If another app needs access to only one project, use a [client grant](/access) instead.',
+        'On each computer, start a separate [server profile](/server). Use a fresh profile on the joining computer. Choose a stable unicast IPv4 address on a private network and a UDP port reachable from the other device. Substitute that computer’s address for `192.168.1.20` below.',
+        shell('lil-code serve --profile "$HOME/.local/share/lil-code/profile" --peer-bind 192.168.1.20:47890'),
+        'The authenticated, encrypted QUIC connection is separate from HTTP. Keep HTTP on loopback. Without `--peer-bind` the peer address also defaults to loopback. The profile remembers its peer address. A quick restart retries a busy port briefly and fails if it remains busy. Use `--offline` to unlock an initialized profile without a peer listener.',
+      ],
+    },
+    {
+      id: 'invite',
+      title: 'Invite the second device',
+      blocks: [
+        'Connect an owner terminal to each local server. On the founding device, create a single-use invitation. The QR image and code contain the same private information. The latest invitation replaces earlier ones and expires in five minutes.',
+        shell('lil-code pair invite'),
+        'On the joining computer, run the next command and paste the code at the hidden prompt. Check the membership on both computers. Each has its own identity key.',
+        shell('lil-code pair join', 'lil-code api call device.list'),
+        'The invitation pins the founder’s identity. A private launcher can use `pair invite --code-only` and `pair join --code-stdin`, or call `device.invite` and `device.join`. Never put the code in arguments, shared screenshots or logs. A Linux service uses `lil-code service pair` and `lil-code service api`.',
+        'A group supports 64 active members. Only the founder can change membership. The `lastSync` time is local to each computer and updates at most once every 30 seconds.',
+      ],
+    },
+    {
+      id: 'bind',
+      title: 'Connect a local checkout',
+      blocks: [
+        'Check [what syncs](/what-syncs) before looking for a repository. A new device can read synced threads without a checkout. To start new local work, get a separate copy of the repository, inspect it, and bind its absolute path on that computer. Replace the sample project ID, path and request ID.',
+        shell(call('project.list'), call('project.bind', { requestId: 'bind-project', projectId: 'p1', path: '/tmp/demo', trusted: true })),
+        'A local binding never moves existing work. Each thread keeps its original execution owner. Native provider logins, trust decisions, client tokens, process state and identity keys stay on their own computers. Transcripts and patches may still mention paths or contain private text.',
+      ],
+    },
+    {
+      id: 'run-on-a-paired-machine',
+      title: 'Run on a paired machine',
+      blocks: [
+        'Only a local owner can send remote commands. Both servers must support `remoteCommands` and be connected. The destination needs its own trusted checkout. A full member may spend a shared account’s budget there. Native login sessions stay local.',
+        'Replace `device-b` with the destination’s `deviceId` from `device.list`. This request starts a test turn there without sending an HTTP token or a local path.',
+        shell(call('remote.thread.start', { ownerId: 'device-b', requestId: 'remote-start', projectId: 'p1', agent: 'fake', prompt: 'hello' })),
+        'A receipt can arrive before the history. Follow `thread.read` and the [event stream](/protocol#events) on the controlling computer. Wait for completion, then use the returned thread ID with the same owner. To stop the example, supply the new turn ID.',
+        shell(call('remote.turn.start', { ownerId: 'device-b', requestId: 'remote-follow', threadId: 't1', prompt: 'wait' })),
+        shell(call('remote.turn.cancel', { ownerId: 'device-b', requestId: 'remote-stop', threadId: 't1', turnId: 'u2' })),
+        'Commands never wait in a delivery queue for an offline peer. If a reply is lost, the turn may have run. Retry from the same controller with identical parameters and request ID. For `stale_group` wait for membership to converge. Resolve `queue_paused` on the execution owner. Imported history and single-turn children cannot take follow-ups.',
+        'Both remote start methods accept `attachmentIds`. Files must belong to this project and reach the owner first. For a known file returning `not_found`, wait for sync and retry the same request. Files from another project return `forbidden`.',
+      ],
+    },
+    {
+      id: 'respond-on-another-device',
+      title: 'Review a remote approval',
+      blocks: [
+        'A synced thread may show `waiting` without a pending action. Ask the live owner for the current details. This reveals the working directory and exact action to the controlling member.',
+        shell(call('remote.approval.list', { ownerId: 'device-b', threadId: 't1' })),
+        'Show the target device, action, choices and expiry. Ask for an explicit decision. Substitute all IDs from the live response. The example declines one request. Use `allowOnce` only for the exact action the user approved.',
+        shell(call('remote.approval.respond', { ownerId: 'device-b', requestId: 'remote-answer', threadId: 't1', turnId: 'u1', approvalId: 'a1', decision: 'deny' })),
+        'After cancellation, expiry, a roster change or a stale decision, get a fresh list. A disconnect leaves the decision on the owner.',
+      ],
+    },
+    {
+      id: 'revoke',
+      title: 'Remove a device',
+      blocks: [
+        'On the founder, review `device.list` and use `device.revoke` with the exact `deviceId` and a new `requestId`. Revocation takes effect when a peer learns the new roster. It cannot erase existing copies. Rotate any exposed provider keys separately.',
+        'Forwarded changes retain their original signatures. Edits to different keys merge independently. For the same key, the larger logical clock wins, with writer ID breaking ties. Deleting an account overrides concurrent renames or key rotations. History from a removed writer requires a founder signature for the retained version.',
+        'History remains available offline through the last exchange. The group does not provide a backup. Keep a separate copy of anything you need to recover.',
+      ],
+    },
+  ],
+}

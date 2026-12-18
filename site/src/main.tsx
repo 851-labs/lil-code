@@ -1,26 +1,34 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createRootRoute, createRoute, createRouter, Link, RouterProvider } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, Link, RouterProvider, useLocation } from '@tanstack/react-router'
 import { Article } from './article'
 import { guides, type Guide } from './guides'
 import { Header, Outline, Pagination, Sidebar } from './navigation'
+import { filterReference } from './search'
 import './style.css'
 
 function Page({ guide }: { guide: Guide }) {
+  const [query, setQuery] = useState('')
+  const hash = useLocation({ select: location => location.hash })
+  const visible = useMemo(() => filterReference(guide, query), [guide, query])
+  useEffect(() => {
+    // A method selected via global search can be outside the current filter.
+    if (hash && document.getElementById(hash) === null) setQuery('')
+  }, [hash])
   useEffect(() => {
     document.title = guide.title + ' · Lil Code Docs'
   }, [guide])
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
-      <Header guide={guide} />
+      <Header guide={visible} />
       <div className="layout">
         <Sidebar />
         <main id="main" tabIndex={-1}>
-          <Article guide={guide} />
+          <Article guide={visible} query={query} setQuery={setQuery} hash={hash} />
           <Pagination guide={guide} />
         </main>
-        <Outline guide={guide} />
+        <Outline guide={visible} />
       </div>
     </>
   )

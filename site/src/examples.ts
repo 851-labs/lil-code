@@ -1,7 +1,6 @@
-// One typed source for the guides and downloads. Replace draft requests with
-// generated method examples here as the public contract stabilizes.
+// Walkthrough inputs and the Python download share these typed examples.
 export type Example = {
-  language: 'Shell' | 'HTTP' | 'SSE' | 'Python'
+  language: 'Shell' | 'HTTP' | 'SSE' | 'Python' | 'JSON'
   code: string
   testAgent?: boolean
 }
@@ -34,15 +33,20 @@ def call(method, params):
     finally:
         conn.close()
 
+hello = call("server.hello", {})
+if hello["version"] != 1 or "sse" not in hello["capabilities"]:
+    raise SystemExit("Expected API v1 with SSE")
 catalog = call("api.list", {})
 methods = {entry["name"] for entry in catalog["methods"]}
+if len(sys.argv) > 1 and "thread.read" not in methods:
+    raise SystemExit("Thread reading unavailable")
 if "project.list" not in methods:
     raise SystemExit("Project listing unavailable")
 
 def refresh():
     projects = call("project.list", {})["projects"]
     print([project["name"] for project in projects])
-    if len(sys.argv) > 1 and "thread.read" in methods:
+    if len(sys.argv) > 1:
         params = {"threadId": sys.argv[1]}
         thread = call("thread.read", params)
         print(json.dumps(thread, indent=2))`
@@ -66,17 +70,22 @@ export const clientSource = readClient + '\n\n' + watchClient + '\n'
 
 // Keep the command and JSON together. Long arguments use shell-safe multiline
 // quoting so copying a wrapped example preserves the exact request.
-function call(method: string, params: Record<string, unknown> = {}) {
+export function call(method: string, params: Record<string, unknown> = {}) {
   const command = 'lil-code api call ' + method
   const compact = JSON.stringify(params)
   const json = command.length + compact.length <= 36 ? compact : JSON.stringify(params, null, 2)
   return command + " '" + json.replaceAll("'", "'\\''") + "'"
 }
 
+export function shell(...lines: string[]): Example {
+  return { language: 'Shell', code: lines.join('\n') }
+}
+
 export const examples = {
+  build: shell('cd server', 'cargo build --locked', 'export PATH="$PWD/target/debug:$PATH"'),
   serve: {
     language: 'Shell',
-    code: 'lil-code serve --profile "$(mktemp -d)"',
+    code: 'lil-code serve --profile "$HOME/.local/share/lil-code/profile"',
   },
   inspect: {
     language: 'Shell',
@@ -91,7 +100,7 @@ export const examples = {
   lil-code api describe project.list
 }`,
   },
-  discover: { language: 'Shell', code: 'lil-code api list' },
+  discover: shell('lil-code api list'),
   describeTurn: { language: 'Shell', code: 'lil-code api describe turn.start' },
   register: {
     language: 'Shell',
@@ -148,11 +157,11 @@ Content-Length: 25
   },
   events: {
     language: 'SSE',
-    code: 'event: ready\ndata: {}\n\nevent: changed\ndata: {"projectId":"p1"}\n\n',
+    code: 'event: ready\ndata: {}\n\nevent: changed\ndata: {"projectId":"p1"}\n\nevent: changed\ndata: {}\n\n',
   },
   issue: {
     language: 'Shell',
-    code: call('client.issue', { requestId: 'reader-1', scopes: ['read'] }),
+    code: call('client.issue', { requestId: 'reader-1', projectId: 'p1', scopes: ['read'] }),
   },
   revoke: {
     language: 'Shell',

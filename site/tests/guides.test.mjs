@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { guides } from '../src/guides.ts'
+import { searchGuides, filterReference } from '../src/search.ts'
+import { methodId, reference } from '../src/reference.ts'
+import catalog from '../src/methods.json' with { type: 'json' }
+import { publicMethods } from '../scripts/import-api.mjs'
 import { clientSource, examples } from '../src/examples.ts'
 
 test('routes, sections and guide links resolve uniquely', () => {
@@ -16,7 +20,15 @@ test('routes, sections and guide links resolve uniquely', () => {
       for (const block of blocks) {
         if (typeof block !== 'string') continue
         for (const [, target] of block.matchAll(/\]\(([^)]+)\)/g)) {
-          assert.ok(paths.has(target), 'Missing guide ' + target)
+          if (target.startsWith('https://')) {
+            assert.equal(new URL(target).hostname, 'github.com')
+            continue
+          }
+          const [path, anchor] = target.split('#')
+          const destination = guides.find(g => g.path === (path || guide.path))
+          assert.ok(destination, 'Missing guide ' + target)
+          if (anchor) assert.ok(destination.sections.some(s => s.id === anchor ||
+            s.methods?.some(m => methodId(m.name) === anchor)), 'Missing section ' + target)
         }
       }
     }
@@ -37,12 +49,17 @@ test('the sync overview distinguishes portable credentials and local state', () 
 
 test('CLI calls have valid JSON and each mutation has its own request ID', () => {
   const requests = new Set()
-  for (const { code, language } of Object.values(examples)) {
-    if (language !== 'Shell') continue
-    for (const [, method, json] of code.matchAll(/lil-code api call ([\w.]+) '([^']+)'/g)) {
+  const blocks = guides.flatMap(guide => guide.sections.flatMap(section => section.blocks))
+  for (const block of blocks) {
+    if (typeof block === 'string' || block.language !== 'Shell') continue
+    for (const [, name, json] of block.code.matchAll(/lil-code api call ([\w.]+) '([^']+)'/g)) {
+      const method = catalog.find(item => item.name === name)
+      assert.ok(method, 'Unknown method ' + name)
       const params = JSON.parse(json)
-      if (!/\.(register|start|respond|issue|revoke)$/.test(method)) continue
-      assert.ok(params.requestId && !requests.has(params.requestId), method)
+      for (const key of method.required) assert.ok(key in params, name + ' requires ' + key)
+      for (const key of Object.keys(params)) assert.ok([...method.required, ...method.optional].includes(key), name + ' does not accept ' + key)
+      if (!method.mutation) continue
+      assert.ok(params.requestId && !requests.has(params.requestId), name)
       requests.add(params.requestId)
     }
   }
@@ -63,4 +80,43 @@ test('wire examples have the correct content length and SSE frame boundaries', (
 
 test('the downloadable client follows the same steps as the article', () => {
   assert.equal(examples.readClient.code.replace(/refresh\(\)$/, examples.watchClient.code) + '\n', clientSource)
+})
+
+test('all exported methods have one searchable and addressable reference entry', () => {
+  const methods = reference.sections.flatMap(section => section.methods ?? [])
+  assert.equal(new Set(methods.map(method => methodId(method.name))).size, catalog.length)
+  assert.deepEqual(methods.map(method => method.name).sort(), catalog.map(method => method.name).sort())
+  const ids = new Set(reference.sections.map(section => section.id))
+  for (const { name } of methods) {
+    const hash = methodId(name)
+    assert.ok(!ids.has(hash))
+    const [result] = searchGuides(name)
+    assert.equal(result.path, '/api')
+    assert.equal(result.hash, hash)
+  }
+  assert.equal(filterReference(reference, 'remote.approval.respond').sections.length, 1)
+  assert.equal(filterReference(reference, 'no-such-method').sections.length, 0)
+  assert.equal(searchGuides('cli')[0].path, '/cli')
+  assert.equal(searchGuides('what syncs')[0].path, '/what-syncs')
+  assert.equal(searchGuides('device identity keys')[0].path, '/what-syncs')
+})
+
+test('the public catalog excludes request values and detects inconsistent discovery', () => {
+  const method = { name: 'example.read', summary: 'Read a value', mutation: false, grant: 'read' }
+  const description = {
+    method, example: { key: 'example-only' },
+    inputSchema: { type: 'object', properties: { key: { default: 'private-default' } }, required: ['key'] },
+    resultSchema: { type: 'object', properties: { data: {} } },
+  }
+  const input = { version: 1, methods: [method], descriptions: [description] }
+  assert.deepEqual(publicMethods(input), [{ ...method, required: ['key'], optional: [], result: ['data'] }])
+  assert.throws(() => publicMethods({ ...input, descriptions: [] }))
+  assert.throws(() => publicMethods({ ...input, version: 2 }))
+})
+
+test('the reader asks only for project-scoped read access', () => {
+  const issued = JSON.parse(examples.issue.code.split("'")[1])
+  assert.equal(issued.projectId, 'p1')
+  assert.deepEqual(issued.scopes, ['read'])
+  assert.ok(!issued.accountId)
 })

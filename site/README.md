@@ -21,9 +21,26 @@ npm run build
 npm run preview
 ```
 
-Tests check routes, internal links, sync rows, wire examples and the Python download without connecting to a server. Build runs the TypeScript checker, then writes static assets to the ignored `dist/` directory. Preview serves those files on loopback and falls back to the entry document for direct links. Stop either local server with Control-C.
+Tests check routes, anchors, search, method coverage, example inputs, sync rows and the Python download without connecting to a server. Build runs the TypeScript checker, then writes static assets to the ignored `dist/` directory. Preview serves those files on loopback and falls back to the entry document for direct links. Stop either local server with Control-C.
 
 Check direct loads and reloads, narrow navigation, keyboard search (Command-K or Control-K), code copying and section links. Resize to 320 CSS pixels and verify the behavior table wraps without clipping.
+
+## Refresh the API reference
+
+Use a local `lil-code` executable from the same revision as the server you are documenting. The offline export needs no profile, token, account or running server. From `site/`, check the existing reference first.
+
+```sh
+lil-code api export | npm run import:api -- --check
+```
+
+To update it, run the importer without `--check`, review the content changes and test the site.
+
+```sh
+lil-code api export | npm run import:api
+npm run check
+```
+
+`scripts/import-api.mjs` checks the v1 catalog against all descriptions. It projects the public method names, summaries, grants, mutation flags and top-level field names into `src/methods.json`. This checked-in data keeps site builds independent of Rust. Add any new method families to `src/reference.ts`. Every method needs exactly one group and a searchable link such as [turn.start](https://code.lil.tech/api#turn-start).
 
 ## Deploy to Cloudflare
 
@@ -49,9 +66,10 @@ After a push, match the build’s commit with the GitHub commit and reload [What
 
 ## Edit the guides
 
-- `src/guides.ts` defines the content, page order, paths and sections. Use stable section IDs for deep links.
-- `src/examples.ts` provides typed snippets and the downloadable Python client. Adapt generated method examples there when they become available.
-- `src/main.tsx` registers the routes. `src/navigation.tsx` builds navigation and search from the same guides.
+- `src/guides.ts` defines the guide types, reading order and introductory guides. Keep public paths and section IDs stable.
+- `src/server.ts`, `src/operations.ts`, `src/integrations.ts` and `src/protocol.ts` cover user-facing server workflows. Keep the server’s build and test internals in its own directory.
+- `src/examples.ts` provides typed snippet helpers and the downloadable Python client. Use `shell(call(...))` for example calls so tests can check method names, parameters and request IDs.
+- `src/main.tsx` registers routes. `src/navigation.tsx` and `src/search.ts` use the same content to build navigation and search.
 - `src/article.tsx` renders text, accessible tables and copyable examples. Prefer short two-column behavior tables for comparisons. Use text labels alongside icons.
 - `src/style.css` provides the responsive layout, themes and print rules. Illustrations are in `public/`.
 

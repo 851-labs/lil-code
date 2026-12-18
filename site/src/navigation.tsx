@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight, Menu, Moon, Search, Sun, X } from 'lucide-react'
 import { guides, type Guide } from './guides'
+import { searchGuides } from './search'
+
+const groups = [...new Set(guides.map(guide => guide.group))]
 
 function GuideLinks({ close }: { close?: () => void }) {
   return (
     <nav className="guide-links" aria-label="Documentation">
-      {['Guides', 'Developers'].map(group => (
+      {groups.map(group => (
         <div key={group}>
           <h2>{group}</h2>
           {guides.filter(guide => guide.group === group).map(({ path, title, icon: Icon }) => (
@@ -47,6 +50,7 @@ function Contents({ guide, close }: { guide: Guide, close?: () => void }) {
     }
   }, [guide])
 
+  if (!guide.sections.length) return null
   return (
     <nav className="contents" aria-label="On this page">
       <h2>On this page</h2>
@@ -60,16 +64,7 @@ function Contents({ guide, close }: { guide: Guide, close?: () => void }) {
 
 function SearchGuides({ close }: { close: () => void }) {
   const [query, setQuery] = useState('')
-  const search = query.trim().toLowerCase()
-  const results = guides.filter(guide => {
-    const source = [guide.title, guide.lead, ...guide.sections.flatMap(section => [
-      section.title, ...section.blocks.map(block => {
-        if (typeof block === 'string') return block
-        return 'rows' in block ? block.rows.flat().join(' ') : block.code
-      }),
-    ])].join(' ').toLowerCase()
-    return search.split(/\s+/).every(term => source.includes(term))
-  }).sort((a, b) => Number(b.title.toLowerCase().includes(search)) - Number(a.title.toLowerCase().includes(search)))
+  const results = searchGuides(query)
   return (
     <div className="search-panel">
       <div className="search-input">
@@ -86,8 +81,10 @@ function SearchGuides({ close }: { close: () => void }) {
         <button className="icon" aria-label="Close search" onClick={close}><X size={18} /></button>
       </div>
       <nav className="results" aria-label="Search results">
-        {results.map(({ path, title, icon: Icon }) => (
-          <Link key={path} to={path} onClick={close}><Icon aria-hidden="true" size={17} />{title}</Link>
+        {results.map(({ path, title, icon: Icon, hash, detail }) => (
+          <Link key={path + '#' + (hash ?? '')} to={path} hash={hash} onClick={close}>
+            <Icon aria-hidden="true" size={17} />{title}{detail && <small>{detail}</small>}
+          </Link>
         ))}
         {results.length === 0 && <p role="status">No guides found. Try “threads” or “sync”.</p>}
       </nav>
@@ -97,7 +94,7 @@ function SearchGuides({ close }: { close: () => void }) {
 
 export function Header({ guide }: { guide: Guide }) {
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark')
-  const [panel, setPanel] = useState<'menu' | 'search' | null>(null)
+  const [panel, setPanel] = useState<'menu' | 'contents' | 'search' | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const close = () => dialog.current?.close()
 
@@ -112,7 +109,10 @@ export function Header({ guide }: { guide: Guide }) {
     return () => window.removeEventListener('keydown', shortcut)
   }, [])
   useEffect(() => {
-    if (panel) dialog.current?.showModal()
+    if (panel && dialog.current) {
+      if (!dialog.current.open) dialog.current.showModal()
+      dialog.current.scrollTop = 0
+    }
   }, [panel])
 
   function toggleTheme() {
@@ -142,11 +142,16 @@ export function Header({ guide }: { guide: Guide }) {
         className={panel === 'search' ? 'search-dialog' : 'menu-dialog'}
         onClose={() => setPanel(null)}
         onClick={event => { if (event.target === event.currentTarget) close() }}>
-        {panel === 'menu' && (
+        {(panel === 'menu' || panel === 'contents') && (
           <div className="menu-panel">
-            <button className="icon" aria-label="Close navigation" onClick={close}><X size={20} /></button>
-            <GuideLinks close={close} />
-            <Contents guide={guide} close={close} />
+            <div className="menu-top">
+              <button aria-pressed={panel === 'menu'} onClick={() => setPanel('menu')}>All guides</button>
+              {guide.sections.length > 0 && (
+                <button aria-pressed={panel === 'contents'} onClick={() => setPanel('contents')}>On this page</button>
+              )}
+              <button className="icon" aria-label="Close navigation" onClick={close}><X size={18} /></button>
+            </div>
+            {panel === 'menu' ? <GuideLinks close={close} /> : <Contents guide={guide} close={close} />}
           </div>
         )}
         {panel === 'search' && <SearchGuides close={close} />}
@@ -156,7 +161,16 @@ export function Header({ guide }: { guide: Guide }) {
 }
 
 export function Sidebar() {
-  return <div className="sidebar"><GuideLinks /></div>
+  const sidebar = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const host = sidebar.current
+    const active = host?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!host || !active) return
+    const { top, bottom } = active.getBoundingClientRect()
+    const bounds = host.getBoundingClientRect()
+    if (top < bounds.top || bottom > bounds.bottom) host.scrollTop += top - bounds.top - bounds.height / 2
+  }, [])
+  return <div ref={sidebar} className="sidebar"><GuideLinks /></div>
 }
 
 export function Outline({ guide }: { guide: Guide }) {
