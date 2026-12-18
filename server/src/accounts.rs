@@ -12,6 +12,7 @@ use lil_code_protocol::{
     Account, Accounts, Ack, CredentialStatus, Empty, Grant, Preferences, RemoveAccount,
     SaveAccount, SetPreference,
 };
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
@@ -159,8 +160,8 @@ fn profile(db: &Db, id: &str) -> Result<Profile> {
     db.get(ACCOUNT, id)
 }
 
-pub(crate) fn check_id(db: &Db, id: &str) -> Result<()> {
-    profile(db, id).map(|_| ())
+pub(crate) fn agent(db: &Db, id: &str) -> Result<String> {
+    profile(db, id).map(|p| p.agent)
 }
 
 fn account_mismatch() -> Error {
@@ -194,17 +195,17 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
 }
 
 fn account_view(db: &Db, p: Profile) -> Result<Account> {
-    // Inspect only the adapter identifier. Never deserialize secret values for listing.
-    #[derive(Deserialize)]
-    struct KeyInfo {
-        agent: String,
-    }
-    let credential_status = match db.get::<KeyInfo>(ACCOUNT, &key_id(&p.account_id)) {
-        Ok(info) if info.agent == p.agent => CredentialStatus::ApiKey,
-        Ok(_) => return Err(account_mismatch()),
-        Err(e) if e.1 == "not_found" && p.agent == "fake" => CredentialStatus::NotRequired,
-        Err(e) if e.1 == "not_found" => CredentialStatus::ReauthenticationRequired,
-        Err(e) => return Err(e),
+    // Read only the adapter from the credential row. Listing accounts should
+    // never copy a provider key into an application response buffer.
+    let key_agent:Option<String>=db.conn.query_row(
+        "SELECT json_extract(body,'$.agent') FROM records WHERE kind='account' AND id=? AND body!='null'",
+        [key_id(&p.account_id)],|r|r.get(0)
+    ).optional()?;
+    let credential_status = match key_agent {
+        Some(agent) if agent == p.agent => CredentialStatus::ApiKey,
+        Some(_) => return Err(account_mismatch()),
+        None if p.agent == "fake" => CredentialStatus::NotRequired,
+        None => CredentialStatus::ReauthenticationRequired,
     };
     Ok(Account {
         account_id: p.account_id,
@@ -216,23 +217,13 @@ fn account_view(db: &Db, p: Profile) -> Result<Account> {
 }
 
 fn profiles(db: &Db) -> Result<Vec<Profile>> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Entry {
-        Profile(Profile),
-        Key {
-            #[serde(rename = "credential")]
-            _ignored: serde::de::IgnoredAny,
-        },
-    }
-    let mut all: Vec<_> = db
-        .list::<Entry>(ACCOUNT)?
-        .into_iter()
-        .filter_map(|item| match item {
-            Entry::Profile(profile) => Some(profile),
-            Entry::Key { .. } => None,
-        })
-        .collect();
+    let mut query=db.conn.prepare(
+        "SELECT body FROM records WHERE kind='account' AND id NOT GLOB 'credential:*' AND body!='null'"
+    )?;
+    let rows = query.query_map([], |r| r.get::<_, String>(0))?;
+    let mut all = rows
+        .map(|row| Ok(serde_json::from_str::<Profile>(&row?)?))
+        .collect::<Result<Vec<_>>>()?;
     all.sort_by(|a, b| (&a.name, &a.account_id).cmp(&(&b.name, &b.account_id)));
     Ok(all)
 }

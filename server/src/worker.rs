@@ -666,3 +666,55 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redact_before_storage_across_every_chunk_boundary() {
+        let key = r#"fixture-"key\part"#;
+        let message = format!("🖥 {key} {key} tail fixt");
+        for split in 0..=message.len() {
+            if !message.is_char_boundary(split) {
+                continue;
+            }
+            let mut f = Filter::default();
+            let mut events = f.feed(key, false, &message[..split]);
+            events.extend(f.feed(key, true, &message[split..]));
+            events.extend(f.finish(key));
+            let filtered: String = events
+                .into_iter()
+                .map(|event| match event {
+                    Event::Text(s) | Event::Tool(s) => s,
+                    _ => unreachable!(),
+                })
+                .collect();
+            assert_eq!(filtered, "🖥 [redacted] [redacted] tail fixt");
+        }
+        assert!(contains_key(&json!({"contents":[{"value":key}]}), key));
+        assert!(!contains_key(&json!({"safe":true}), key));
+    }
+    #[test]
+    fn saved_review_with_credential_in_path_or_text_is_unavailable() {
+        let marker = "local-test-marker";
+        for (path, body) in [(marker, "text"), ("file", marker)] {
+            let mut patch = Patch {
+                thread_id: uid(),
+                turn_id: uid(),
+                owner_id: uid(),
+                available: true,
+                preexisting: vec![path.into()],
+                files: vec![FileChange {
+                    path: path.into(),
+                    status: "modified".into(),
+                    patch: body.into(),
+                    truncated: false,
+                }],
+            };
+            protect_patch(&mut patch, marker);
+            assert!(!patch.available);
+            assert!(!serde_json::to_string(&patch).unwrap().contains(marker));
+        }
+    }
+}

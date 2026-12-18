@@ -9,7 +9,6 @@ use crate::{
     worker::Job,
 };
 use lil_code_protocol::*;
-use serde_json::Value;
 use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -347,11 +346,10 @@ impl Call<'_> {
             return Err(Error::invalid("Choose an openai/ model for OpenCode"));
         }
         let credential = if t.agent == "fake" {
-            if let Some(id) = &t.account_id {
-                let a: Value = self.db.get("account", id)?;
-                if a["agent"] != "fake" {
-                    return Err(Error::invalid("Account does not match agent"));
-                }
+            if let Some(id) = &t.account_id
+                && accounts::agent(self.db, id)? != "fake"
+            {
+                return Err(Error::invalid("Account does not match agent"));
             }
             Default::default()
         } else {
@@ -359,7 +357,18 @@ impl Call<'_> {
                 .account_id
                 .as_deref()
                 .ok_or_else(|| Error::invalid("Choose a named account"))?;
-            accounts::credential(self.db, id, &t.agent)?
+            let key = accounts::credential(self.db, id, &t.agent)?;
+            // This prompt and model become durable shared records.
+            if prompt.contains(key.as_str())
+                || t.model
+                    .as_ref()
+                    .is_some_and(|value| value.contains(key.as_str()))
+            {
+                return Err(Error::invalid(
+                    "Keep the account credential out of prompts and model IDs",
+                ));
+            }
+            key
         };
         let session = self.db.local::<String>("session", &t.thread_id)?;
         if !creating && t.agent != "fake" && session.is_none() {

@@ -142,7 +142,9 @@ impl App {
             .filter(|s| !s.trim().is_empty() && s.len() <= 128)
             .ok_or(Error::invalid("Provide requestId of 1 to 128 bytes"))?
             .to_owned();
-        let hash = blake3::hash(&serde_json::to_vec(&(name, &params))?);
+        let hash = blake3::hash(&zeroize::Zeroizing::new(serde_json::to_vec(&(
+            name, &params,
+        ))?));
         let saved = db
             .conn
             .query_row(
@@ -275,7 +277,7 @@ impl Call<'_> {
                     "Provider execution requires a project and run scope",
                 ));
             }
-            crate::accounts::check_id(self.db, id)?;
+            crate::accounts::agent(self.db, id)?;
         }
         let token = token();
         let client_id = uid();

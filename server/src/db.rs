@@ -11,15 +11,26 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+use zeroize::Zeroizing;
 
 // Preserve exact logical counters even when observed by a JavaScript client.
 pub(crate) const MAX_STAMP: i64 = (1 << 53) - 1;
+
+// A concurrent process launch can retain a duplicate descriptor briefly
+// between fork and exec. Explicit unlocking after the connection closes keeps
+// a same-process profile restart independent of that unrelated descriptor.
+struct ProfileLock(File);
+impl Drop for ProfileLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 pub struct Db {
     pub conn: Connection,
     pub key: SecretKey,
     pub profile: PathBuf,
-    _lock: File,
+    _lock: ProfileLock,
 }
 
 impl Db {
@@ -78,10 +89,11 @@ impl Db {
             })
             .optional()?;
         let key = match seed {
-            Some(seed) => SecretKey::from_bytes(&seed),
+            Some(seed) => SecretKey::from_bytes(&Zeroizing::new(seed)),
             None => {
                 let key = SecretKey::generate();
-                conn.execute("INSERT INTO identity VALUES(1,?)", [key.to_bytes()])?;
+                let raw = Zeroizing::new(key.to_bytes());
+                conn.execute("INSERT INTO identity VALUES(1,?)", [raw.as_slice()])?;
                 key
             }
         };
@@ -89,7 +101,7 @@ impl Db {
             conn,
             key,
             profile,
-            _lock: lock,
+            _lock: ProfileLock(lock),
         })
     }
     pub fn id(&self) -> String {
@@ -124,7 +136,7 @@ impl Db {
             )
             .optional()?
             .ok_or_else(Error::missing)?;
-        Ok(serde_json::from_str(&body)?)
+        Ok(serde_json::from_str(&Zeroizing::new(body))?)
     }
     pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
         let mut stmt=self.conn.prepare("SELECT body FROM records WHERE kind=? AND body != 'null' ORDER BY stamp DESC, writer DESC,id")?;
@@ -151,7 +163,7 @@ impl Db {
         Ok(())
     }
     pub fn put(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
-        let body = serde_json::to_string(value)?;
+        let body = Zeroizing::new(serde_json::to_string(value)?);
         if body.len() > 4 * 1024 * 1024 {
             return Err(Error::invalid("Record exceeds 4 MiB"));
         }
@@ -168,11 +180,11 @@ impl Db {
                 "Profile clock is exhausted",
             ))?;
         let writer = self.id();
-        let message = signing_bytes(kind, id, stamp, &writer, &body)?;
+        let message = Zeroizing::new(signing_bytes(kind, id, stamp, &writer, &body)?);
         let sig = B64.encode(self.key.sign(&message).to_bytes());
         self.conn.execute(
             "INSERT OR REPLACE INTO records(kind,id,stamp,writer,body,sig) VALUES(?,?,?,?,?,?)",
-            params![kind, id, stamp, writer, body, sig],
+            params![kind, id, stamp, writer, body.as_str(), sig],
         )?;
         Ok(())
     }
@@ -244,5 +256,48 @@ impl Db {
         page.reverse();
         history.reverse();
         Ok((page, history, next))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restart_does_not_wait_for_unrelated_descriptor_copies() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("device");
+        let password = "temporary test profile";
+        let first = Db::open(&path, password).unwrap();
+        let id = first.id();
+        let copy = first._lock.0.try_clone().unwrap();
+        assert!(Db::open(&path, password).is_err());
+        drop(first);
+        let second = Db::open(&path, password).unwrap();
+        assert_eq!(second.id(), id);
+        drop(copy);
+        assert!(Db::open(&path, password).is_err());
+    }
+
+    #[test]
+    fn pruning_records_cannot_rewind_the_clock_or_cursor() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("device");
+        let password = "temporary test profile";
+        let db = Db::open(&path, password).unwrap();
+        db.observe(100).unwrap();
+        db.put("pin", "first", &true).unwrap();
+        let seq = db.revision().unwrap();
+        db.conn.execute("DELETE FROM records", []).unwrap();
+        assert_eq!(db.revision().unwrap(), seq);
+        drop(db);
+        let db = Db::open(&path, password).unwrap();
+        db.put("pin", "first", &false).unwrap();
+        assert!(db.revision().unwrap() > seq);
+        let stamp: i64 = db
+            .conn
+            .query_row("SELECT stamp FROM records", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stamp, 102);
     }
 }
