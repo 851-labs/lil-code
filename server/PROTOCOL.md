@@ -265,6 +265,8 @@ lil-code api call terminal.resize '{"requestId":"resize-1","terminalId":"pt1","c
 lil-code api call terminal.close '{"requestId":"close-1","terminalId":"pt1"}'
 ```
 
+For interactive CLI use, run `lil-code terminal open p1` from a real terminal, optionally with `--thread-id t1`. Use Ctrl-] to detach and copy the printed `lil-code terminal attach TERMINAL_ID --cursor N` command to reconnect. Ctrl-C reaches the foreground job. On Linux the installed server also accepts `lil-code service terminal open p1` and `lil-code service terminal attach TERMINAL_ID`.
+
 Supply `threadId` to start in a thread's checkout. Poll `terminal.read` with the returned `nextCursor`. Decode `dataBase64` as raw terminal bytes, including control sequences. Reads return at most 64 KiB. Each session keeps the last 256 KiB in memory. On `truncated:true`, some output before `startCursor` expired. To send keystrokes, pass `requestId`, `terminalId` and `dataBase64` (1–16384 bytes encoded as standard base64) to `terminal.input`. Use `lil-code api call terminal.input -` with private stdin. An acknowledgement confirms queuing. Treat all output as untrusted.
 
 Detaching leaves the shell running. A client can reconnect by session ID and cursor while the server lives. Close finished sessions to release one of 16 slots. Revoking a client or changing its project binding closes the affected shells. Shutdown ends managed shell groups. Detached processes can survive, particularly when process information is unavailable. No PTY output or keystrokes are saved to history or synced. Receipts survive a restart, so use `terminal.list` to establish what is running and a fresh request ID for a new shell.

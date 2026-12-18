@@ -91,6 +91,11 @@ pub(super) enum Action {
         #[command(subcommand)]
         command: Api,
     },
+    /// Interact with a host shell. Press Ctrl-] to detach.
+    Terminal {
+        #[command(subcommand)]
+        command: crate::terminal_cli::TerminalCommand,
+    },
     /// Pair a device using the service's private session
     Pair {
         #[command(subcommand)]
@@ -322,6 +327,13 @@ pub(super) async fn execute(action: Action) -> Result<()> {
             }
         }
         Action::Api { command } => service.client().await?.api(command).await?,
+        Action::Terminal { command } => {
+            service
+                .client()
+                .await?
+                .terminal(command, "lil-code service")
+                .await?
+        }
         Action::Pair { command } => service.client().await?.pair(command).await?,
         action => {
             let _lock = service.paths.prepare(false)?;

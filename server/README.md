@@ -4,6 +4,8 @@ The Rust server owns one private local profile. The CLI, native apps and third-p
 
 For unattended startup see the [Linux user service guide](LINUX.md). The service and foreground server expose the same API.
 
+For a host shell, start the server, register a trusted directory and run `lil-code terminal open PROJECT_ID`. Press Ctrl-] to detach. See [terminal permissions](PROTOCOL.md#use-a-local-terminal) before granting access to other clients.
+
 ## Run locally
 
 Use a recent stable Rust toolchain, a C compiler, OpenSSL development libraries and Git. Build from this directory.

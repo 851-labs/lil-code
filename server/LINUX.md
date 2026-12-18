@@ -32,7 +32,7 @@ lil-code service start
 lil-code service uninstall
 ```
 
-Status reports the user manager state and checks the authenticated API. Logs show only known lifecycle messages. The manager waits for a successful API check on every startup. The service writes its ephemeral local address and owner token to `$XDG_RUNTIME_DIR/lil-code/ready.json` with mode 0600 under a mode 0700 directory. Keep this file private. The scoped `service api` and `service pair` commands read it directly. Each restart rotates the owner token. For other apps, issue limited client grants using the [public API](PROTOCOL.md).
+Status reports the user manager state and checks the authenticated API. Logs show only known lifecycle messages. The manager waits for a successful API check on every startup. The service writes its ephemeral local address and owner token to `$XDG_RUNTIME_DIR/lil-code/ready.json` with mode 0600 under a mode 0700 directory. Keep this file private. The `service api`, `service pair` and `service terminal` commands read it directly. For an interactive shell, run `lil-code service terminal open PROJECT_ID` and use Ctrl-] to detach. Each restart rotates the owner token. For other apps, issue limited client grants using the [public API](PROTOCOL.md).
 
 Stop, restart and uninstall refuse while a local turn, approval, terminal, pairing operation or other request is active. Wait for completion or explicitly cancel the turn. A direct systemd stop, machine shutdown or termination signal can still interrupt work. Uninstall removes the installed executable, unit, configuration and encrypted startup credential. It leaves the profile and its contents intact.
 

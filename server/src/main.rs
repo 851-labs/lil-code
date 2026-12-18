@@ -10,6 +10,7 @@ use std::{
 use zeroize::Zeroizing;
 
 mod service;
+mod terminal_cli;
 
 #[derive(Parser)]
 #[command(version, about = "Local Lil Code server and public API client")]
@@ -56,6 +57,11 @@ enum Command {
         /// Unlock an existing profile without opening any peer transport
         #[arg(long)]
         offline: bool,
+    },
+    /// Interact with a host shell. Press Ctrl-] to detach.
+    Terminal {
+        #[command(subcommand)]
+        command: crate::terminal_cli::TerminalCommand,
     },
     /// Pair a full device using the current server's owner token
     Pair {
@@ -175,6 +181,7 @@ async fn main() -> Result<()> {
                 })
                 .await?;
         }
+        Command::Terminal { command } => Client::connect()?.terminal(command, "lil-code").await?,
         Command::Api { command } => Client::connect()?.api(command).await?,
         Command::Pair { command } => Client::connect()?.pair(command).await?,
     }

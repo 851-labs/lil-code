@@ -6,11 +6,13 @@ import json
 import os
 from pathlib import Path
 import secrets
+import select
 import shlex
 import stat
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 from urllib.parse import urlsplit
 
@@ -47,6 +49,31 @@ def main():
         if (result.returncode != 0) != fail:
             raise RuntimeError(f"Unexpected result for service {command[0]} ({result.returncode})")
         return result.stdout + result.stderr
+
+    def attach(session):
+        master, slave = os.openpty()
+        try:
+            previous = termios.tcgetattr(slave)
+            cmd = [binary, "service", "terminal", "attach", session]
+            with subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, env=env,
+                                  start_new_session=True) as child:
+                try:
+                    seen = bytearray()
+                    for marker in [b"Ctrl-] to detach", b"lil-code service terminal attach "]:
+                        while marker not in seen:
+                            assert len(seen) < 65536 and select.select([master], [], [], 10)[0]
+                            seen.extend(os.read(master, 4096))
+                        if marker.startswith(b"Ctrl"):
+                            os.write(master, b"")
+                    assert child.wait(timeout=10) == 0
+                    assert all(token not in seen for token in tokens)
+                    assert termios.tcgetattr(slave) == previous
+                finally:
+                    if child.poll() is None:
+                        child.kill()
+        finally:
+            os.close(master)
+            os.close(slave)
 
     def healthy():
         ready = runtime / "ready.json"
@@ -91,6 +118,7 @@ def main():
                           trusted=True)["projectId"]
             terminal = api("terminal.open", projectId=project, requestId="open")
             try:
+                attach(terminal["terminalId"])
                 cli("restart", fail=True)
                 assert json.loads(cli("status"))["healthy"]
             finally:
