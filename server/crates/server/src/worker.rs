@@ -147,7 +147,7 @@ async fn execute(job: Job, sink: Sink, cancel: CancellationToken) -> (Outcome, R
             let outcome = if cancel.is_cancelled() {
                 Outcome::Interrupted
             } else {
-                Outcome::Failed(error.1)
+                Outcome::Failed(error.code)
             };
             return (outcome, Review::unavailable(&sink.thread));
         }

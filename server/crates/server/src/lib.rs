@@ -133,7 +133,7 @@ pub async fn open(
             address.port() != 0,
             "Initialize this profile once before using --offline"
         );
-        devices::init(&db, address).map_err(|e| anyhow::anyhow!("{}", e.2))?;
+        devices::init(&db, address)?;
         None
     } else {
         let net = transport::Transport::bind(db.key.clone(), address)
@@ -141,7 +141,7 @@ pub async fn open(
             .map_err(|e| anyhow::anyhow!(
                 "Could not bind direct peer address ({e}). Use --offline to unlock an existing profile without sync."
             ))?;
-        devices::init(&db, net.address()).map_err(|e| anyhow::anyhow!("{}", e.2))?;
+        devices::init(&db, net.address())?;
         Some(net)
     };
     let schedule =

@@ -126,7 +126,7 @@ impl StoredTask {
             } else {
                 Status::Failed
             },
-            error: outcome.err().map(|err| err.1.into()),
+            error: outcome.err().map(|err| err.code.into()),
         };
         insert(db, &run_key(&row.task_id), &run_id(row.run_number), &row)?;
         self.save(db)

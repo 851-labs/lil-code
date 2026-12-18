@@ -119,6 +119,6 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
     .unwrap();
     assert!(matches!(
         LoginCheck::for_account(&db,"codex",Some(&id), true),
-        Err(e) if e.1 == "account_mismatch" && e.2 == "Account belongs to another agent"
+        Err(e) if e.code == "account_mismatch" && e.message == "Account belongs to another agent"
     ));
 }

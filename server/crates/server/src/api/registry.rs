@@ -8,7 +8,6 @@ use crate::{
     error::{Error, Result},
     remote::Command,
 };
-use axum::http::StatusCode;
 use lil_code_protocol::{Description, Grant, Info, Remote, methods::*};
 use schemars::{JsonSchema, schema_for};
 use serde::{Serialize, de::DeserializeOwned};
@@ -122,11 +121,7 @@ pub(super) fn method_by_name(name: &str) -> Result<&'static Route> {
     METHODS
         .iter()
         .find(|method| method.info.name == name)
-        .ok_or(Error(
-            StatusCode::NOT_FOUND,
-            "method_not_found",
-            "Unknown method",
-        ))
+        .ok_or_else(Error::unknown_method)
 }
 
 // Keep the existing discovery order. Grouped definitions, permissions,

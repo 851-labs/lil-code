@@ -1,22 +1,44 @@
+//! The HTTP boundary maps domain failures to the v1 wire format.
+
 use crate::{
     App, Change, api,
-    error::{Error, Result},
+    error::{Error, Kind, Result},
 };
 use axum::{
     Json, Router,
     body::Bytes,
     extract::{DefaultBodyLimit, Path, State},
-    http::{HeaderMap, HeaderValue, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
     routing::{get, post},
 };
-use lil_code_protocol::Refresh;
+use lil_code_protocol::{Failure, Grant, Problem, Refresh};
 use serde_json::Value;
 use std::{convert::Infallible, sync::Arc};
 use tokio::sync::broadcast::error::RecvError;
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let status = match self.kind {
+            Kind::Invalid => StatusCode::BAD_REQUEST,
+            Kind::Unauthorized => StatusCode::UNAUTHORIZED,
+            Kind::Forbidden => StatusCode::FORBIDDEN,
+            Kind::NotFound => StatusCode::NOT_FOUND,
+            Kind::Conflict => StatusCode::CONFLICT,
+            Kind::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Kind::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Kind::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        let error = Problem {
+            code: self.code.to_owned(),
+            message: self.message.to_owned(),
+        };
+        (status, Json(Failure { error })).into_response()
+    }
+}
 
 pub fn router(app: Arc<App>) -> Router {
     Router::new()
@@ -53,9 +75,9 @@ async fn call(
 ) -> Result<Json<Value>> {
     let hash = auth(&headers)?;
     let body = body.map_err(|reason| {
-        if reason.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE {
-            Error(
-                reason.status(),
+        if reason.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            Error::new(
+                Kind::TooLarge,
                 "request_too_large",
                 "Requests must fit within 1 MiB",
             )
@@ -75,43 +97,77 @@ async fn call(
         .map_err(|_| Error::internal())??;
     Ok(Json(out))
 }
+
+/// Recheck the token at each wakeup. A client can lose its grant while
+/// the HTTP stream is still open, including when notifications were missed.
+async fn reader(app: &Arc<App>, hash: [u8; 32]) -> Result<Grant> {
+    let app = Arc::clone(app);
+    tokio::task::spawn_blocking(move || {
+        let db = app.lock()?;
+        let grant = api::authenticate(&db, &app.owner, &hash)?;
+        if !grant.allows("read") {
+            return Err(Error::forbidden());
+        }
+        Ok(grant)
+    })
+    .await
+    .map_err(|_| Error::internal())?
+}
+
 async fn events(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<impl IntoResponse> {
     let hash = auth(&headers)?;
     let mut rx = app.bus.subscribe();
-    let stop = app.shutdown.clone();
-    let check = move || {
-        let app = app.clone();
-        async move {
-            tokio::task::spawn_blocking(move || {
-                let db = app.lock()?;
-                let grant = api::authenticate(&db, &app.owner, &hash)?;
-                if !grant.allows("read") {
-                    return Err(Error::forbidden());
-                }
-                Ok(grant)
-            })
-            .await
-            .map_err(|_| Error::internal())?
-        }
-    };
-    check().await?;
+    reader(&app, hash).await?;
     let stream = async_stream::stream! {
-        yield Ok::<_,Infallible>(Event::default().event("ready").data("{}"));
+        yield Ok::<_, Infallible>(Event::default().event("ready").data("{}"));
         loop {
-            let event=tokio::select!{
-                _=stop.cancelled()=>break,
-                event=rx.recv()=>event,
+            let event = tokio::select! {
+                _ = app.shutdown.cancelled() => break,
+                event = rx.recv() => event,
             };
-            let Ok(grant)=check().await else{break};
-            let project_id=match event{
-                Ok(Change::Project(id)) if grant.permits(&id)=>Some(id),
-                Ok(Change::Refresh)|Err(RecvError::Lagged(_))=>None,
-                Err(RecvError::Closed)=>break,
-                _=>continue,
+            let Ok(grant) = reader(&app, hash).await else {
+                break;
             };
-            let Ok(hint)=Event::default().event("changed").json_data(Refresh{project_id}) else{break};
+            let project_id = match event {
+                Ok(Change::Project(id)) if grant.permits(&id) => Some(id),
+                Ok(Change::Refresh) | Err(RecvError::Lagged(_)) => None,
+                Err(RecvError::Closed) => break,
+                _ => continue,
+            };
+            let change = Event::default().event("changed");
+            let Ok(hint) = change.json_data(Refresh { project_id }) else {
+                break;
+            };
             yield Ok(hint);
         }
     };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[tokio::test]
+    async fn internal_failures_never_echo_storage_or_parser_details() {
+        let storage = rusqlite::Error::InvalidParameterName("private database field".into());
+        let parser = serde_json::from_str::<bool>(r#""private input""#).unwrap_err();
+        for error in [Error::from(storage), Error::from(parser)] {
+            let response = error.into_response();
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            let body = axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                json!({
+                    "error": {
+                        "code": "internal",
+                        "message": "Server could not complete the operation"
+                    }
+                })
+            );
+        }
+    }
 }

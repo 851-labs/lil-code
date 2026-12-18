@@ -88,7 +88,7 @@ impl History {
                 Ok(log)
             }
             Ok(_) => Err(Error::missing()),
-            Err(e) if e.1 == "not_found" => Ok(Self {
+            Err(e) if e.code == "not_found" => Ok(Self {
                 thread_id: turn.thread_id.clone(),
                 turn_id: turn.turn_id.clone(),
                 owner_id: turn.owner_id.clone(),

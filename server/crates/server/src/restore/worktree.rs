@@ -57,8 +57,8 @@ impl Call<'_> {
             let (state, expected_state) =
                 match self.cleanup_plan(&root, &thread, &affected_thread_ids, deadline) {
                     Ok(plan) => ("clean", Some(plan.expected_state)),
-                    Err(e) if e.1 == "busy" => ("busy", None),
-                    Err(e) if e.1 == "worktree_changed" => ("changed", None),
+                    Err(e) if e.code == "busy" => ("busy", None),
+                    Err(e) if e.code == "worktree_changed" => ("changed", None),
                     Err(_) => ("unavailable", None),
                 };
             worktrees.push(ManagedTree {

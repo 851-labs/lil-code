@@ -122,9 +122,9 @@ fn refuses_unsafe_refs_and_custom_filters_without_fallback() {
     }
     assert!(prepare(root, &root.join("unsafe"), "main").is_err());
     local(root, &["config", "filter.sample.smudge", "false"]);
-    assert_eq!(capture(root).err().unwrap().1, "unsupported_git_config");
+    assert_eq!(capture(root).err().unwrap().code, "unsupported_git_config");
     assert_eq!(
-        prepare(root, &target, "main").unwrap_err().1,
+        prepare(root, &target, "main").unwrap_err().code,
         "unsupported_git_config"
     );
     assert!(!target.exists());
@@ -139,13 +139,13 @@ fn refuses_configured_hooks_and_includes_before_checkout() {
     local(root, &["config", "hook.sample.command", "false"]);
     local(root, &["config", "hook.sample.event", "post-checkout"]);
     assert_eq!(
-        prepare(root, &path, "HEAD").unwrap_err().1,
+        prepare(root, &path, "HEAD").unwrap_err().code,
         "unsupported_git_config"
     );
     local(root, &["config", "--remove-section", "hook.sample"]);
     local(root, &["config", "include.path", "ignored-config"]);
     assert_eq!(
-        prepare(root, &path, "HEAD").unwrap_err().1,
+        prepare(root, &path, "HEAD").unwrap_err().code,
         "unsupported_git_config"
     );
     assert!(!path.exists());

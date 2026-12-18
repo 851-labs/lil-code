@@ -85,15 +85,15 @@ mod tests {
                 request: kind,
                 ..key
             };
-            assert!(matches!(competing.reserve(&db), Err(e) if e.1 == "request_conflict"));
+            assert!(matches!(competing.reserve(&db), Err(e) if e.code == "request_conflict"));
         }
 
         assert!(key.reserve(&db).unwrap().is_none());
-        assert!(matches!(key.reserve(&db), Err(e) if e.1 == "publication_unknown"));
+        assert!(matches!(key.reserve(&db), Err(e) if e.code == "publication_unknown"));
         let changed = ReceiptKey {
             fingerprint: blake3::hash(b"changed"),
             ..key
         };
-        assert!(matches!(changed.reserve(&db), Err(e) if e.1 == "request_conflict"));
+        assert!(matches!(changed.reserve(&db), Err(e) if e.code == "request_conflict"));
     }
 }

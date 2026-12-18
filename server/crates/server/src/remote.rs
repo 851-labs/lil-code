@@ -5,10 +5,9 @@ use crate::{
     App,
     db::Db,
     devices,
-    error::{Error, Result},
+    error::{Error, Kind, Result},
     threads,
 };
-use axum::http::StatusCode;
 use lil_code_protocol::{
     Ack, Cancel, Grant, ListApprovals, LiveApprovals, Receipt, Respond, StartThread, StartTurn,
     Thread,
@@ -41,8 +40,8 @@ pub(crate) struct Packet {
 pub(crate) type Reply = std::result::Result<Value, String>;
 
 pub(crate) fn unavailable() -> Error {
-    Error(
-        StatusCode::SERVICE_UNAVAILABLE,
+    Error::new(
+        Kind::Unavailable,
         "owner_unavailable",
         "Could not confirm the command with its owner. Retry with the same input",
     )
@@ -224,11 +223,11 @@ mod tests {
     #[test]
     fn preserve_known_turn_conflicts_without_reflecting_unknown_codes() {
         for code in ["queue_paused", "history_only", "single_turn"] {
-            let Error(status, returned, _) = rejected(code.to_owned());
-            assert_eq!(status, StatusCode::CONFLICT);
-            assert_eq!(returned, code);
+            let error = rejected(code.to_owned());
+            assert_eq!(error.kind, Kind::Conflict);
+            assert_eq!(error.code, code);
         }
-        assert_eq!(rejected("unknown".into()).1, "owner_unavailable");
+        assert_eq!(rejected("unknown".into()).code, "owner_unavailable");
     }
 
     #[test]
@@ -265,7 +264,7 @@ mod tests {
         );
         reply["pending"][0]["expiresAt"] = json!(0);
         assert_eq!(
-            expected().verify("a", reply).unwrap_err().1,
+            expected().verify("a", reply).unwrap_err().code,
             "stale_approval"
         );
     }
@@ -318,11 +317,17 @@ mod tests {
             assert!(live(&db, list).unwrap().pending.is_empty());
         }
         assert_eq!(read()["pending"], json!([]));
-        let answer = json!({"requestId":"reply","threadId":turn["threadId"],"turnId":turn["turnId"],"approvalId":action["approvalId"],"decision":"allowOnce"});
+        let answer = json!({
+            "requestId": "reply",
+            "threadId": turn["threadId"],
+            "turnId": turn["turnId"],
+            "approvalId": action["approvalId"],
+            "decision": "allowOnce"
+        });
         assert_eq!(
             app.execute(app.owner, "approval.respond", answer)
                 .unwrap_err()
-                .1,
+                .code,
             "stale_approval"
         );
         control.shutdown().await;
@@ -396,7 +401,7 @@ mod tests {
             )
             .unwrap();
         release.send(()).unwrap();
-        assert_eq!(result.await.unwrap().unwrap_err().1, "forbidden");
+        assert_eq!(result.await.unwrap().unwrap_err().code, "forbidden");
         drop(router);
         remote.close().await;
         server.await.unwrap();

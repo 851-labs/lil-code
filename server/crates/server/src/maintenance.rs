@@ -83,5 +83,5 @@ async fn service_stop_is_atomic_with_server_work() {
         "preferences.set",
         json!({"requestId":"late","key":"theme","value":"dark"}),
     );
-    assert_eq!(mutation.unwrap_err().1, "stopping");
+    assert_eq!(mutation.unwrap_err().code, "stopping");
 }

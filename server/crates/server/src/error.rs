@@ -1,68 +1,82 @@
-use axum::{
-    Json,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
-use lil_code_protocol::{Failure, Problem};
+//! Errors safe to return to clients. Never include SQL, paths, provider
+//! output or untrusted peer messages in a public error.
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub(crate) type Result<T> = std::result::Result<T, Error>;
 
-#[derive(Debug)]
-pub struct Error(pub StatusCode, pub &'static str, pub &'static str);
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Kind {
+    Invalid,
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    Conflict,
+    TooLarge,
+    Unavailable,
+    Internal,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub(crate) struct Error {
+    pub kind: Kind,
+    pub code: &'static str,
+    pub message: &'static str,
+}
 
 impl Error {
-    pub fn invalid(message: &'static str) -> Self {
-        Self(StatusCode::BAD_REQUEST, "invalid_params", message)
+    pub const fn new(kind: Kind, code: &'static str, message: &'static str) -> Self {
+        Self {
+            kind,
+            code,
+            message,
+        }
     }
-    pub fn conflict(code: &'static str, message: &'static str) -> Self {
-        Self(StatusCode::CONFLICT, code, message)
+
+    pub const fn invalid(message: &'static str) -> Self {
+        Self::new(Kind::Invalid, "invalid_params", message)
     }
-    pub fn missing() -> Self {
-        Self(StatusCode::NOT_FOUND, "not_found", "No matching resource")
+
+    pub const fn conflict(code: &'static str, message: &'static str) -> Self {
+        Self::new(Kind::Conflict, code, message)
     }
-    pub fn auth() -> Self {
-        Self(
-            StatusCode::UNAUTHORIZED,
-            "unauthorized",
-            "Bearer token required",
-        )
+
+    pub const fn missing() -> Self {
+        Self::new(Kind::NotFound, "not_found", "No matching resource")
     }
-    pub fn forbidden() -> Self {
-        Self(
-            StatusCode::FORBIDDEN,
+
+    pub const fn unknown_method() -> Self {
+        Self::new(Kind::NotFound, "method_not_found", "Unknown method")
+    }
+
+    pub const fn auth() -> Self {
+        Self::new(Kind::Unauthorized, "unauthorized", "Bearer token required")
+    }
+
+    pub const fn forbidden() -> Self {
+        Self::new(
+            Kind::Forbidden,
             "forbidden",
             "This client cannot perform that operation",
         )
     }
-    pub fn internal() -> Self {
-        Self(
-            StatusCode::INTERNAL_SERVER_ERROR,
+
+    pub const fn internal() -> Self {
+        Self::new(
+            Kind::Internal,
             "internal",
             "Server could not complete the operation",
         )
     }
 }
+
 impl From<rusqlite::Error> for Error {
     fn from(_: rusqlite::Error) -> Self {
         Self::internal()
     }
 }
+
 impl From<serde_json::Error> for Error {
     fn from(_: serde_json::Error) -> Self {
         Self::internal()
-    }
-}
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
-        (
-            self.0,
-            Json(Failure {
-                error: Problem {
-                    code: self.1.to_owned(),
-                    message: self.2.to_owned(),
-                },
-            }),
-        )
-            .into_response()
     }
 }

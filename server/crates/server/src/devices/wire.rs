@@ -89,7 +89,7 @@ impl App {
                 }
                 let result = self
                     .receive_remote(&peer, *command)
-                    .map_err(|error| error.1.to_owned());
+                    .map_err(|error| error.code.to_owned());
                 Reply::Remote(result)
             }
             Request::Join { secret, address } => self.peer_transaction(|db| {

@@ -139,7 +139,7 @@ fn validate(db: &Db, thread: &Thread, prompt: &str) -> Result<()> {
                 return Err(Error::invalid("Keep the account credential out of prompts"));
             }
             Ok(_) => {}
-            Err(e) if thread.agent == "fake" && e.1 == "reauth_required" => {}
+            Err(e) if thread.agent == "fake" && e.code == "reauth_required" => {}
             Err(e) => return Err(e),
         }
     } else if thread.agent != "fake" {
@@ -381,7 +381,7 @@ pub(crate) fn advance(app: &Arc<App>, db: &Db, t: &Thread) {
             // The dequeue rolled back. The paused checkpoint remains safe
             // even if storage cannot accept a more specific reason.
             if let Ok(mut queue) = Queue::get(db, &t.thread_id) {
-                queue.paused = Some(error.1.into());
+                queue.paused = Some(error.code.into());
                 let _ = queue.save(db, &t.thread_id);
             }
         }

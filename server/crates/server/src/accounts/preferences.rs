@@ -54,7 +54,7 @@ pub(super) fn validate_record(id: &str, body: &str) -> Result<()> {
 pub(super) fn clear_default(db: &Db, id: &str) -> Result<()> {
     match db.get::<Preference>(PREFERENCE, "defaultAccountId") {
         Ok(p) if p.value == id => db.put(PREFERENCE, "defaultAccountId", &()),
-        Err(e) if e.1 != "not_found" => Err(e),
+        Err(e) if e.code != "not_found" => Err(e),
         _ => Ok(()),
     }
 }
@@ -74,7 +74,7 @@ pub(crate) fn read_preferences(db: &Db) -> Result<Preferences> {
             "defaultModel" => prefs.default_model = Some(p.value),
             "defaultAccountId" => match profile(db, &p.value) {
                 Ok(_) => prefs.default_account_id = Some(p.value),
-                Err(e) if e.1 == "not_found" => {}
+                Err(e) if e.code == "not_found" => {}
                 Err(e) => return Err(e),
             },
             _ => {

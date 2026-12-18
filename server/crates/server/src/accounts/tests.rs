@@ -47,7 +47,10 @@ fn project_grants_cannot_list_group_settings_or_accounts() {
         project_id: Some(uid()),
         account_id: None,
     };
-    assert!(matches!(group_read(&grant),Err(e) if e.1=="forbidden"));
+    assert!(matches!(
+        group_read(&grant),
+        Err(e) if e.code == "forbidden"
+    ));
     grant.project_id = None;
     group_read(&grant).unwrap();
     grant.scopes = vec!["run".into()];
@@ -67,8 +70,14 @@ fn account_remains_private_and_survives_restart() {
     assert!(!public.to_string().contains(MARKER));
     assert!(!public.as_object().unwrap().contains_key("credential"));
     let id = &saved.account_id;
-    assert!(matches!(credential(&db,id,"opencode"),Err(e) if e.1=="account_mismatch"));
-    assert!(matches!(save(&db,account("work",None,None)),Err(e) if e.1=="duplicate_account"));
+    assert!(matches!(
+        credential(&db, id, "opencode"),
+        Err(e) if e.code == "account_mismatch"
+    ));
+    assert!(matches!(
+        save(&db, account("work", None, None)),
+        Err(e) if e.code == "duplicate_account"
+    ));
     for path in std::fs::read_dir(&path).unwrap() {
         let bytes = std::fs::read(path.unwrap().path()).unwrap();
         assert!(!bytes.windows(MARKER.len()).any(|w| w == MARKER.as_bytes()));
@@ -83,7 +92,10 @@ fn account_remains_private_and_survives_restart() {
         cleared.credential_status,
         CredentialStatus::ReauthenticationRequired
     ));
-    assert!(matches!(credential(&db,id,"codex"),Err(e) if e.1=="reauth_required"));
+    assert!(matches!(
+        credential(&db, id, "codex"),
+        Err(e) if e.code == "reauth_required"
+    ));
     assert_eq!(profiles(&db).unwrap().len(), 1);
     set(&db, setting("defaultAccountId", Some(id))).unwrap();
     remove(&db, id).unwrap();
@@ -138,7 +150,10 @@ fn paired_accounts_and_preferences_merge_offline() {
     assert!(prefs.default_account_id.is_none());
     assert!(!prefs.shortcuts.contains_key("run"));
     assert_eq!(prefs.shortcuts["stop"], "Esc");
-    assert!(matches!(b.get::<ApiKey>(ACCOUNT,&key_id(&id)),Err(e) if e.1=="not_found"));
+    assert!(matches!(
+        b.get::<ApiKey>(ACCOUNT, &key_id(&id)),
+        Err(e) if e.code == "not_found"
+    ));
 }
 
 #[test]
@@ -212,15 +227,15 @@ fn native_bindings_are_local_and_never_silently_override_shared_keys() {
         CredentialStatus::LocalLogin
     ));
     validate_native(&a, &id, "codex").unwrap();
-    assert!(matches!(connect(&a, &other, true), Err(e) if e.1 == "login_in_use"));
+    assert!(matches!(connect(&a, &other, true), Err(e) if e.code == "login_in_use"));
     assert!(
-        matches!(save(&a, account("Local", Some(&id), Some(MARKER))), Err(e) if e.1 == "account_mismatch")
+        matches!(save(&a, account("Local", Some(&id), Some(MARKER))), Err(e) if e.code == "account_mismatch")
     );
 
     transfer(&a, &b);
     assert!(!native_bound(&b, &id, "codex").unwrap());
     save(&b, account("Local", Some(&id), Some(MARKER))).unwrap();
-    assert!(matches!(connect(&b, &id, true), Err(e) if e.1 == "account_mismatch"));
+    assert!(matches!(connect(&b, &id, true), Err(e) if e.code == "account_mismatch"));
     transfer(&b, &a);
 
     let view = account_view(&a, profile(&a, &id).unwrap()).unwrap();
@@ -228,7 +243,7 @@ fn native_bindings_are_local_and_never_silently_override_shared_keys() {
         view.credential_status,
         CredentialStatus::CredentialConflict
     ));
-    assert!(matches!(validate_native(&a, &id, "codex"), Err(e) if e.1 == "account_mismatch"));
+    assert!(matches!(validate_native(&a, &id, "codex"), Err(e) if e.code == "account_mismatch"));
     let disconnected = connect(&a, &id, false).unwrap();
     assert!(matches!(
         disconnected.credential_status,

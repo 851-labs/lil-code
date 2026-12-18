@@ -62,7 +62,9 @@ impl Call<'_> {
         let checkout = self.files(&p.project_id, p.thread_id.as_deref(), false)?;
         let version = match checkout.read(&p.path, MAX_TEXT) {
             Ok(file) => Some(file.version),
-            Err(Error(_, "not_found", _)) => None,
+            Err(Error {
+                code: "not_found", ..
+            }) => None,
             Err(e) => return Err(e),
         };
         Ok(FileState {
@@ -122,7 +124,7 @@ mod tests {
         locked.try_lock().unwrap();
         assert!(matches!(
             checkout.replace("例.txt", &version, "two"),
-            Err(Error(_, "busy", _))
+            Err(Error { code: "busy", .. })
         ));
         assert_eq!(fs::read_to_string(&path).unwrap(), "one");
         assert!(checkout.list("", &mut 0).unwrap().truncated);

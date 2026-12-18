@@ -485,7 +485,7 @@ fn duplicate_page_keys_and_same_writer_forks_leave_the_original_unchanged() {
             .unwrap();
     record.sig = B64.encode(author.key.sign(&signed).to_bytes());
     assert_eq!(
-        incoming(&receiver, page, &allowed).unwrap_err().1,
+        incoming(&receiver, page, &allowed).unwrap_err().code,
         "record_fork"
     );
     assert!(receiver.get::<bool>("pin", "thread").unwrap());

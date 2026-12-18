@@ -228,7 +228,7 @@ mod tests {
             json!({"totalCount": 3, "nodes": [1, 2, 3]}),
         ] {
             assert_eq!(
-                page(&invalid, 2, number).unwrap_err().1,
+                page(&invalid, 2, number).unwrap_err().code,
                 "github_unavailable"
             );
         }

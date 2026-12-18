@@ -143,7 +143,7 @@ fn view(db: &Db, mut t: Thread) -> Result<Thread> {
 fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
     match db.get(kind, id) {
         Ok(v) => Ok(v),
-        Err(e) if e.1 == "not_found" => Ok(false),
+        Err(e) if e.code == "not_found" => Ok(false),
         Err(e) => Err(e),
     }
 }

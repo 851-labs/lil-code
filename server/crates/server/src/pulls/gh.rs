@@ -221,7 +221,7 @@ mod tests {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
         let start = Instant::now();
         let result = graphql(&script, READ, json!({}), start + Duration::from_millis(150));
-        assert_eq!(result.unwrap_err().1, "github_unavailable");
+        assert_eq!(result.unwrap_err().code, "github_unavailable");
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 }

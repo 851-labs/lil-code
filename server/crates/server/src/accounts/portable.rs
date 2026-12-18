@@ -118,7 +118,7 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
     }
     let mut key = match db.get::<ApiKey>(ACCOUNT, &key_id(account_id)) {
         Ok(key) => key,
-        Err(e) if e.1 == "not_found" => {
+        Err(e) if e.code == "not_found" => {
             return Err(Error::conflict(
                 "reauth_required",
                 "Supply an authorized OpenAI API key for this account. Provider sessions stay local.",

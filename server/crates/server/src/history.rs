@@ -193,7 +193,7 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
                     log.validate()?;
                     db.put("interaction", &turn.turn_id, &log)?;
                 }
-                Err(e) if e.1 == "not_found" => {}
+                Err(e) if e.code == "not_found" => {}
                 Err(e) => return Err(e),
             }
             match db.get::<Patch>("patch", &old) {
@@ -209,7 +209,7 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
                     db.put("patch", &patch.turn_id, &patch)?;
                 }
                 // An interrupted turn can legitimately have no saved review.
-                Err(e) if e.1 == "not_found" => {}
+                Err(e) if e.code == "not_found" => {}
                 Err(e) => return Err(e),
             }
             ids.insert(old, turn.turn_id);
