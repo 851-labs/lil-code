@@ -12,7 +12,8 @@ extension NSPopUpButton {
 final class Composer: Surface, NSTextViewDelegate {
     let editor = NSTextView()
     private lazy var scroll = scrollView(editor)
-    private let group = NSBox()
+    let material: NSView
+    let controls = Surface()
     private let placeholder = NSTextField(labelWithString: "")
     private let access = NSPopUpButton(frame: .zero, pullsDown: false)
     private let identity = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -37,9 +38,24 @@ final class Composer: Surface, NSTextViewDelegate {
 
     init(model: ConversationModel) {
         self.model = model
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 24
+            glass.contentView = controls
+            material = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .popover
+            effect.blendingMode = .withinWindow
+            effect.wantsLayer = true
+            effect.layer?.cornerCurve = .continuous
+            effect.layer?.cornerRadius = 24
+            effect.layer?.masksToBounds = true
+            effect.addSubview(controls)
+            material = effect
+        }
         super.init()
-        group.titlePosition = .noTitle
-        group.setAccessibilityElement(false)
+        addSubview(material)
         placeholder.font = .preferredFont(forTextStyle: .body)
         placeholder.textColor = .placeholderTextColor
         placeholder.setAccessibilityElement(false)
@@ -84,7 +100,7 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         submit.target = self
         submit.action = #selector(submitMessage)
-        add(group, placeholder, scroll, access, identity, engine, unavailable, submit)
+        controls.add(placeholder, scroll, access, identity, engine, unavailable, submit)
     }
     required init?(coder: NSCoder) { nil }
 
@@ -232,9 +248,10 @@ final class Composer: Surface, NSTextViewDelegate {
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        group.frame = bounds
-        placeholder.place(12, 12, w - 24, 20)
-        scroll.place(14, 12, w - 28, h - 62 - (model.available ? 0 : 28))
+        material.frame = bounds
+        controls.frame = material.bounds
+        placeholder.place(14, 14, w - 28, 20)
+        scroll.place(16, 14, w - 32, h - 64 - (model.available ? 0 : 28))
         editor.minSize = NSSize(width: 0, height: scroll.contentSize.height)
         editor.setFrameSize(
             NSSize(width: scroll.contentSize.width, height: max(editor.frame.height, scroll.contentSize.height)))

@@ -5,6 +5,32 @@ import Testing
 
 @MainActor
 struct ComposerTests {
+    @Test func materialHostsTheNativeEditorThroughThreadChanges() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: CGSize(width: 1170, height: 800))
+        defer { window.close() }
+        let composer = root.composer
+        let editor = composer.editor
+        if #available(macOS 26, *) {
+            let glass = try #require(composer.material as? NSGlassEffectView)
+            #expect(glass.contentView === composer.controls && glass.cornerRadius == 24)
+        } else {
+            let fallback = try #require(composer.material as? NSVisualEffectView)
+            #expect(fallback.material == .popover && fallback.blendingMode == .withinWindow)
+        }
+        for selection in [nil, model.threads[0].id, model.threads[1].id, nil] {
+            if let selection { model.perform(.select(selection)) } else { model.perform(.new(model.project)) }
+            window.layoutIfNeeded()
+            #expect(composer.material.frame == composer.bounds)
+            #expect(composer.controls.bounds.size == composer.bounds.size)
+            #expect(editor.isDescendant(of: composer.controls) && !editor.drawsBackground)
+            #expect(window.makeFirstResponder(editor))
+            #expect(window.firstResponder === editor)
+        }
+    }
+
     @Test func nativeMenusKeepProjectDraftAndBindIdentity() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())
@@ -13,7 +39,7 @@ struct ComposerTests {
         defer { window.close() }
         let composer = root.composer
         let editor = composer.editor
-        let popups = (composer.subviews + root.context.subviews).compactMap { $0 as? NSPopUpButton }
+        let popups = (composer.controls.subviews + root.context.subviews).compactMap { $0 as? NSPopUpButton }
         let project = try #require(popups.first { $0.accessibilityLabel() == "Project" })
         let host = try #require(popups.first { $0.accessibilityLabel() == "Host" })
         let access = try #require(popups.first { $0.accessibilityLabel() == "Access" })
@@ -47,7 +73,7 @@ struct ComposerTests {
         #expect(model.available && model.draft.access == .readOnly)
         #expect(model.draft.identity.model == "Quick" && model.draft.identity.provider == "Claude")
         let submit = try #require(
-            composer.subviews.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Send" })
+            composer.controls.subviews.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Send" })
         #expect(submit.sendAction(submit.action, to: submit.target))
         #expect(model.current?.phase == .streaming && model.current?.draft.location == .worktree)
         #expect(location.isHidden && host.isHidden && project.isHidden && !account.isEnabled)
@@ -70,7 +96,7 @@ struct ComposerTests {
         model.perform(.location(.worktree))
         root.layoutSubtreeIfNeeded()
         let frame = try #require(root.superview)
-        for container in [root.composer as NSView, root.context] {
+        for container in [root.composer.controls as NSView, root.context] {
             let controls = container.subviews.compactMap { $0 as? NSControl }.filter {
                 ($0 is NSButton || $0 is NSSegmentedControl) && !$0.isHiddenOrHasHiddenAncestor
             }
