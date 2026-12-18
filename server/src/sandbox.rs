@@ -18,7 +18,7 @@ pub(crate) const CLAUDE_ARGS: &[&str] = &["--restricted", "--strict-mcp-config"]
 
 // Canonicalization resolves symlinks but preserves alternate mount paths,
 // including /System/Volumes/Data on macOS. Compare actual directory identities.
-fn contains(parent: &Path, child: &Path) -> io::Result<bool> {
+pub(crate) fn contains(parent: &Path, child: &Path) -> io::Result<bool> {
     let root = parent.metadata()?;
     for path in child.ancestors() {
         let meta = path.metadata()?;

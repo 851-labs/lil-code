@@ -142,6 +142,11 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("question.dismiss","run",true,"Decline one live question without granting tool permission",dismiss_question,DismissQuestion=>Ack,{"requestId":"dismiss-1","threadId":"t1","turnId":"u1","questionId":"q1"}),
         method!("question.respond","run",true,"Answer one pending question on the owner without granting tool access",respond_question,AnswerQuestion=>Ack,{"requestId":"question-1","threadId":"t1","turnId":"u1","questionId":"q1","answers":[{"fieldId":"1","value":"Brief"}]}),
         method!("changes.diff","read",false,"Read a saved patch after a turn",review,Review=>Patch,{"threadId":"t1"}),
+        method!("file.list","fileRead",false,"List one checkout directory",list_files,ListFiles=>FileList,{"projectId":"p1","path":"src"}),
+        method!("file.read","fileRead",false,"Read a versioned UTF-8 file",read_file,ReadFile=>FileText,{"projectId":"p1","path":"src/lib.rs"}),
+        method!("file.search","fileRead",false,"Find lines containing literal text",search_files,SearchFiles=>FileMatches,{"projectId":"p1","query":"fn main"}),
+        method!("file.write","fileWrite",true,"Replace an existing text file at a known version",write_file,WriteFile=>FileSaved,{"requestId":"save-1","projectId":"p1","path":"src/lib.rs","version":"VERSION_FROM_READ","text":"pub mod api;\n"}),
+        method!("file.watch","fileRead",false,"Poll a text file for changes since a known version",watch_file,WatchFile=>FileState,{"projectId":"p1","path":"src/lib.rs","version":"VERSION_FROM_READ"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
 });
@@ -371,7 +376,17 @@ impl Call<'_> {
     }
     fn issue(&mut self, p: Issue) -> Result<Issued> {
         if p.scopes.is_empty() {
-            return Err(Error::invalid("Choose read, run or approve"));
+            return Err(Error::invalid("Choose at least one client permission"));
+        }
+        if p.scopes
+            .iter()
+            .any(|scope| matches!(scope, Scope::FileRead | Scope::FileWrite))
+        {
+            let project = p
+                .project_id
+                .as_deref()
+                .ok_or_else(|| Error::invalid("Checkout access requires projectId"))?;
+            crate::checkout::resolve(self, project, None, false)?;
         }
         if let Some(id) = &p.project_id {
             self.db.get::<Project>("project", id)?;
@@ -479,6 +494,22 @@ impl Call<'_> {
         trusted: bool,
     ) -> Result<ProjectId> {
         let identity = crate::threads::identity(std::path::Path::new(&path))?;
+        let previous = self.db.local::<Binding>("binding", &project_id)?;
+        if previous.is_some_and(|b| b.trusted != trusted || b.path != path)
+            || self
+                .db
+                .local::<(u64, u64)>("bindingIdentity", &project_id)?
+                != Some(identity)
+        {
+            // Checkout permissions apply to a specific trusted binding.
+            // Reissuing a mixed grant is explicit even if a path is reused.
+            self.db.conn.execute(
+                "DELETE FROM private WHERE kind='client' AND json_extract(body,'$.projectId')=?1
+                 AND EXISTS (SELECT 1 FROM json_each(body,'$.scopes')
+                             WHERE value NOT IN ('read','run','approve'))",
+                [&project_id],
+            )?;
+        }
         self.db
             .remember("bindingIdentity", &project_id, &identity)?;
         self.db

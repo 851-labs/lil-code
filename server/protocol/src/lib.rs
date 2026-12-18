@@ -29,6 +29,8 @@ pub enum Scope {
     Read,
     Run,
     Approve,
+    FileRead,
+    FileWrite,
 }
 
 impl Scope {
@@ -37,6 +39,8 @@ impl Scope {
             Self::Read => "read",
             Self::Run => "run",
             Self::Approve => "approve",
+            Self::FileRead => "fileRead",
+            Self::FileWrite => "fileWrite",
         }
     }
 }
@@ -61,7 +65,7 @@ model!(Issue {
     /// At least one permission. Owner authority cannot be delegated.
     #[schemars(length(min=1))]
     scopes: Vec<Scope>,
-    /// Omit for all projects. Restricted clients cannot read group settings.
+    /// Required for fileRead and fileWrite. Restricted clients cannot read group settings.
     project_id: Option<String>,
     /// Explicitly allow runs with this named account. Requires run and projectId.
     account_id: Option<String>
@@ -131,3 +135,5 @@ mod queue;
 pub use queue::*;
 mod interaction;
 pub use interaction::*;
+mod files;
+pub use files::*;

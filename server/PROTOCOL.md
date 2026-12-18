@@ -199,6 +199,22 @@ lil-code api call subagent.wait '{"parentThreadId":"t1","parentTurnId":"u1","tim
 
 To stop one child, call `subagent.cancel` with both parent IDs, the child's `threadId` and `turnId`, and a new `requestId`. Explicitly cancelling the parent turn also stops its active children. Natural completion lets them finish. Each child has separate approvals and questions.
 
+## Work with project files
+
+Supply a trusted `projectId` and optionally a local `threadId` to select its checkout. Paths are relative with `/` separators. Omit `path` to list or search the root. Hidden entries, common credential names, symlinks, hardlinked files and special files are excluded. A filename policy cannot recognize secrets embedded in ordinary source. Keep private data outside trusted checkouts.
+
+```sh
+lil-code api call file.list '{"projectId":"p1"}'
+lil-code api call file.search '{"projectId":"p1","query":"fn main"}'
+lil-code api call file.read '{"projectId":"p1","path":"src/main.rs"}'
+lil-code api call file.watch '{"projectId":"p1","path":"src/main.rs","version":"VERSION_FROM_READ"}'
+lil-code api call file.write '{"projectId":"p1","path":"src/main.rs","version":"VERSION_FROM_READ","text":"fn main() {}","requestId":"save-1"}'
+```
+
+`file.list` expands a single directory. `file.search` matches literal text, scanning up to 8 MiB. Check `truncated` on either result. `file.watch` polls one file against the last observed version and returns `changed`, `exists` and the current version. An omitted version means the file was absent. Poll again after reconnecting or restarting. Intermediate changes may be coalesced.
+
+Use `file.read` for UTF-8 text up to 256 KiB. A save replaces the complete existing file and preserves ordinary permission bits. Extended attributes and ACLs may be lost. On `file_changed`, read again and merge before submitting a fresh request. On `file_recovery`, preserve the hidden backup and inspect both files. On `busy`, retry after overlapping turns finish. Rebinding a folder, replacing its identity or changing trust revokes client tokens with checkout access.
+
 ## Client grants
 
 An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.
@@ -209,6 +225,8 @@ An owner calls `client.issue` with `scopes` and optional `projectId`. Save the r
 | `read` | Read accessible projects, threads, interactions, agents, reviews, attachments and SSE. Global account metadata and preferences require unrestricted read. |
 | `run` | Upload attachments. Start, update and stop accessible threads and answer questions. To permit a provider, issue the grant with both `projectId` and `accountId`. |
 | `approve` | Respond to one pending action on the owner device. Include read to inspect actions. |
+| `fileRead` | List, search, read and poll files in one trusted project. |
+| `fileWrite` | Replace an existing file at a known version in one trusted project. Include `fileRead` to open it. |
 | Owner | Manage clients, project registration, trust, accounts, preferences and membership. This authority cannot be delegated by `client.issue`. |
 
 A token never creates a replica. Sandboxed workers receive a task, checkout and selected provider access. They get no Lil Code bearer token or device keys.

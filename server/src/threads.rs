@@ -28,7 +28,7 @@ pub fn busy() -> Error {
 pub fn stale() -> Error {
     Error::conflict("stale_approval", "The decision is no longer pending")
 }
-fn absent() -> Error {
+pub(crate) fn absent() -> Error {
     Error::conflict(
         "checkout_unavailable",
         "Restore or bind the project directory first",
@@ -98,7 +98,7 @@ pub(crate) fn identity(p: &Path) -> Result<(u64, u64)> {
     }
     Ok((meta.dev(), meta.ino()))
 }
-fn directory(raw: &str) -> Result<PathBuf> {
+pub(crate) fn directory(raw: &str) -> Result<PathBuf> {
     let p = Path::new(raw);
     if !p.is_dir() || p.canonicalize().ok().as_deref() != Some(p) {
         return Err(absent());
@@ -291,22 +291,7 @@ impl Call<'_> {
         attachment_ids: Vec<String>,
         number: u64,
     ) -> Result<Receipt> {
-        let binding = self
-            .db
-            .local::<Binding>("binding", &t.project_id)?
-            .ok_or_else(absent)?;
-        if !binding.trusted {
-            return Err(Error::conflict("untrusted", "Project requires local trust"));
-        }
-        let root = directory(&binding.path)?;
-        let source = identity(&root)?;
-        if self
-            .db
-            .local::<(u64, u64)>("bindingIdentity", &t.project_id)?
-            != Some(source)
-        {
-            return Err(absent());
-        }
+        let (root, source) = crate::checkout::root(self.db, &t.project_id)?;
         // The branch inherits only the original checkout authority. Its first
         // execution always starts a fresh native provider session, even for
         // retry of turn one. Later turns must resume that branch's own session.
@@ -334,20 +319,7 @@ impl Call<'_> {
         } else if creating {
             root.clone()
         } else {
-            let raw = self
-                .db
-                .local::<String>("checkout", &t.thread_id)?
-                .ok_or_else(absent)?;
-            let path = directory(&raw)?;
-            if self
-                .db
-                .local::<(u64, u64)>("checkoutIdentity", &t.thread_id)?
-                != Some(identity(&path)?)
-                || (matches!(t.location, Location::Local) && path != root)
-            {
-                return Err(absent());
-            }
-            path
+            crate::checkout::current(self.db, &t, &root)?
         };
         let path = folder.to_str().ok_or_else(absent)?.to_owned();
         if creating && !setup {

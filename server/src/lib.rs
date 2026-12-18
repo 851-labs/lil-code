@@ -2,14 +2,17 @@
 
 mod api;
 mod attachments;
+mod checkout;
 mod db;
 mod delegation;
 mod error;
+mod files;
 mod history;
 mod http;
 mod imports;
 mod inspect;
 mod interaction;
+mod protection;
 mod threads;
 mod worker;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
