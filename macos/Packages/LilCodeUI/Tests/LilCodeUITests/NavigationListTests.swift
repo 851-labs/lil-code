@@ -92,6 +92,10 @@ struct NavigationListTests {
                 list.advance(to: start + Double(tick) / 120, reduceMotion: false)
                 let mounted = list.documentView!.subviews
                 #expect(mounted.count < 24)
+                if round == 0 && tick == 1 {
+                    #expect(mounted.count < 8)
+                    #expect(list.row(for: 499) != nil)
+                }
                 #expect(mounted.filter { $0.frame.height != 27 }.count <= 1)
             }
         }

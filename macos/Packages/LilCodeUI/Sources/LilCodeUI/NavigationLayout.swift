@@ -98,8 +98,13 @@ struct NavigationLayout<ID: Hashable> {
 
         mutating func update(_ progress: CGFloat, origin: CGFloat) {
             self.origin = origin
-            let local = (progress - begins) / (ends - begins)
-            current = from.interpolating(to: target, progress: local)
+            if progress <= begins {
+                current = from
+            } else if progress >= ends {
+                current = target
+            } else {
+                current = from.interpolating(to: target, progress: (progress - begins) / (ends - begins))
+            }
         }
     }
 
@@ -108,7 +113,7 @@ struct NavigationLayout<ID: Hashable> {
     private var serial = 0
     var height: CGFloat { slots.last?.bottom ?? 0 }
 
-    mutating func set(_ items: [NavigationItem<ID>], animated: Bool) {
+    mutating func set(_ items: [NavigationItem<ID>], animated: Bool, viewport: CGRect = .null) {
         // Include departing rows when diffing. Reversing a disclosure reuses
         // those exact slots, with their last height, position and alpha.
         let changes = items.map(\.id).difference(from: slots.map(\.item.id))
@@ -148,7 +153,7 @@ struct NavigationLayout<ID: Hashable> {
             next += 1
         }
         slots = result
-        if animated { scheduleFolds() }
+        if animated { scheduleFolds(in: viewport) }
         rebuildIndex()
         advance(animated ? 0 : 1)
     }
@@ -156,30 +161,40 @@ struct NavigationLayout<ID: Hashable> {
     // Give a contiguous group one moving edge. Allocate the remaining travel
     // in order, so the edge clips only one row at a time. Using deltas from
     // the last frame also works if the direction changes midway through a row.
-    private mutating func scheduleFolds() {
+    private mutating func scheduleFolds(in viewport: CGRect) {
+        var y: CGFloat = 0
         var first = 0
         while first < slots.count {
             let closing = slots[first].retiring
             guard closing || slots[first].from.opacity < 1 else {
+                y += slots[first].from.height
                 first += 1
                 continue
             }
+            let top = y
             var end = first
             var distance: CGFloat = 0
             while end < slots.count && slots[end].retiring == closing && (closing || slots[end].from.opacity < 1) {
                 distance += abs(slots[end].target.height - slots[end].from.height)
+                y += slots[end].from.height
                 end += 1
             }
             if distance > 0 && end > first + 1 {
+                // A long section can be many screens tall. Keep most of
+                // the interval for the first screen instead of creating
+                // every visible control on the first display tick.
+                let visible = top >= viewport.minY && top < viewport.maxY ? viewport.height : distance
+                func fraction(_ offset: CGFloat) -> CGFloat {
+                    guard distance > visible else { return offset / distance }
+                    return 0.9 * min(1, offset / visible) + 0.1 * offset / distance
+                }
                 var spent: CGFloat = 0
-                for n in first..<end {
-                    let i = closing ? end - 1 - (n - first) : n
-                    let amount = abs(slots[i].target.height - slots[i].from.height)
-                    if amount > 0 {
-                        slots[i].begins = spent / distance
-                        spent += amount
-                        slots[i].ends = spent / distance
-                    }
+                for i in first..<end {
+                    let begin = fraction(spent)
+                    spent += abs(slots[i].target.height - slots[i].from.height)
+                    let finish = fraction(spent)
+                    slots[i].begins = closing ? 1 - finish : begin
+                    slots[i].ends = closing ? 1 - begin : finish
                 }
             }
             first = end

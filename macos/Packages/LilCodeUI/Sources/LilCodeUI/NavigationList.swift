@@ -78,7 +78,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         if changed {
             let anchor = positions.slots[positions.visible(documentVisibleRect)].first { !$0.retiring }
             items = entries
-            positions.set(entries, animated: animated)
+            positions.set(entries, animated: animated, viewport: documentVisibleRect)
             start = animated && positions.slots.contains(where: { $0.current != $0.target }) ? time : nil
             if start == nil { clock.stop() }
             scrollMotion = nil
