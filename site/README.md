@@ -1,6 +1,6 @@
 # Lil Code Docs
 
-This local React site uses TypeScript, TanStack Router and Vite. It runs independently of the Mac app, Rust server, CLI and any accounts. Fonts, icons, illustrations and search are local.
+The [Lil Code docs](https://code.lil.tech) use React, TypeScript, TanStack Router and Vite. The site runs independently of the Mac app, Rust server, CLI and any accounts. Fonts, icons, illustrations and search are local.
 
 ## Run
 
@@ -24,6 +24,26 @@ npm run preview
 Tests check routes, internal links, sync rows, wire examples and the Python download without connecting to a server. Build runs the TypeScript checker, then writes static assets to the ignored `dist/` directory. Preview serves those files on loopback and falls back to the entry document for direct links. Stop either local server with Control-C.
 
 Check direct loads and reloads, narrow navigation, keyboard search (Command-K or Control-K), code copying and section links. Resize to 320 CSS pixels and verify the behavior table wraps without clipping.
+
+## Deploy to Cloudflare
+
+Run `npm run deploy:check` from `site/` to run the tests, type-check, build and inspect Wrangler’s upload without publishing anything.
+
+The `lil-code-docs` Worker serves only `dist/` at `code.lil.tech`. The single-page fallback in `wrangler.jsonc` lets readers open a guide directly. `public/_headers` keeps HTML unmodified and lets browsers cache files with content hashes.
+
+Use these [Workers Builds settings](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) under **Settings → Build**. Cloudflare stores the Git connection and deployment credentials separately from the Worker configuration.
+
+| Setting | Value |
+| --- | --- |
+| GitHub repository | `851-labs/lil-code` |
+| Production branch | `main` |
+| Root directory | `site` |
+| Build command | `npm run check` |
+| Deploy command | `npm run deploy` |
+| Watch paths | Include `*` with no exclusions, so changes anywhere in the repo trigger a build |
+| Branch previews | Off |
+
+After a push, match the commit in **Builds** with the GitHub commit and reload [What syncs](https://code.lil.tech/what-syncs) directly. A failing test or build stops the deploy.
 
 ## Edit the guides
 
