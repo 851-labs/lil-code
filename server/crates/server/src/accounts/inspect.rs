@@ -53,7 +53,7 @@ struct Probe {
 /// conflict takes priority over network readiness and never selects a login.
 enum LoginCheck {
     Skip(Status),
-    Codex,
+    Codex { profile: PathBuf },
     Claude,
 }
 
@@ -81,7 +81,9 @@ impl LoginCheck {
             return Ok(Self::Skip(Status::KeyConfigured));
         }
         Ok(match agent {
-            "codex" if bound => Self::Codex,
+            "codex" if bound => Self::Codex {
+                profile: db.profile.clone(),
+            },
             "claude" if bound => Self::Claude,
             _ => Self::Skip(Status::ReauthenticationRequired),
         })
@@ -168,7 +170,9 @@ async fn inspect(path: &Path, login: LoginCheck, out: &mut AgentInspection) -> S
     out.available = true;
     let result = match login {
         LoginCheck::Skip(status) => return status,
-        LoginCheck::Codex => timeout(LOGIN_TIMEOUT, codex::check_login(path, out)).await,
+        LoginCheck::Codex { profile } => {
+            timeout(LOGIN_TIMEOUT, codex::check_login(path, &profile, out)).await
+        }
         LoginCheck::Claude => timeout(LOGIN_TIMEOUT, claude::check_login(path)).await,
     };
     match result {

@@ -96,7 +96,7 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
         check(false),
         LoginCheck::Skip(Status::NetworkDisabled)
     ));
-    assert!(matches!(check(true), LoginCheck::Codex));
+    assert!(matches!(check(true), LoginCheck::Codex { profile } if profile == db.profile));
 
     // A replicated key can arrive after the owner binds a local login.
     db.put(

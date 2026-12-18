@@ -10,6 +10,7 @@ use std::path::Path;
 use tokio::process::Command;
 
 mod fixture;
+mod login;
 mod session;
 
 fn config() -> Value {

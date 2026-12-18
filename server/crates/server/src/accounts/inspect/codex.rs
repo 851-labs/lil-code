@@ -18,9 +18,14 @@ use crate::worker::native_codex;
 const MAX_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 const USAGE_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub(super) async fn check_login(path: &Path, out: &mut AgentInspection) -> anyhow::Result<bool> {
-    let mut session = Session::spawn(Stdio::piped(), |home, cwd| {
-        native_codex::command(path, home, cwd, true)
+pub(super) async fn check_login(
+    path: &Path,
+    profile: &Path,
+    out: &mut AgentInspection,
+) -> anyhow::Result<bool> {
+    let probe = native_codex::probe_dir(profile)?;
+    let mut session = Session::spawn_in(probe, Stdio::piped(), |root, cwd| {
+        native_codex::command(path, &root.join("home"), cwd, true)
     })?;
     let mut rpc = Rpc {
         input: session.child.stdin.take().context("Missing input")?,

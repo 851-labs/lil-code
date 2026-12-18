@@ -124,7 +124,7 @@ impl Adapter {
         }
         tokio::task::spawn_blocking(move || {
             if native_login {
-                let guard = native_codex::LoginView::for_home(&home);
+                let guard = native_codex::LoginView::for_home(&home)?;
                 native_codex::command(&path, &home, &cwd, network == Network::Enabled)
                     .map(|cmd| (cmd, Some(guard)))
             } else {

@@ -11,6 +11,7 @@ mod config;
 mod launch;
 #[cfg(any(target_os = "linux", test))]
 mod linux;
+mod login;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -23,7 +24,9 @@ use serde_json::{Value, json};
 use super::{Peer, Task, codex::rpc};
 pub(crate) use config::native_configuration_valid;
 pub(crate) use launch::command;
-pub(super) use launch::{LoginView, directory};
+pub(super) use launch::directory;
+pub(super) use login::LoginView;
+pub(crate) use login::{probe_dir, recover_logins};
 
 /// Discovery and launch must agree on whether a visible model accepts text.
 pub(crate) fn text_model(model: &Value) -> Option<&str> {

@@ -34,18 +34,26 @@ pub(super) struct Session {
     pub(super) cwd: PathBuf,
 }
 
+fn temporary() -> std::io::Result<tempfile::TempDir> {
+    tempfile::Builder::new()
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir()
+}
+
 impl Session {
     pub(super) fn spawn(
         stdin: Stdio,
         build: impl FnOnce(&Path, &Path) -> anyhow::Result<Command>,
     ) -> anyhow::Result<Self> {
-        let private = || {
-            tempfile::Builder::new()
-                .permissions(Permissions::from_mode(0o700))
-                .tempdir()
-        };
-        let home = private()?;
-        let cwd = private()?;
+        Self::spawn_in(temporary()?, stdin, build)
+    }
+
+    pub(super) fn spawn_in(
+        home: tempfile::TempDir,
+        stdin: Stdio,
+        build: impl FnOnce(&Path, &Path) -> anyhow::Result<Command>,
+    ) -> anyhow::Result<Self> {
+        let cwd = temporary()?;
         let path = cwd.path().canonicalize()?;
         let mut cmd = build(&home.path().canonicalize()?, &path)?;
         #[cfg(target_os = "macos")]

@@ -31,24 +31,6 @@ pub(in crate::worker) fn directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// A cancelled spawn can finish on the blocking pool. Return this guard
-/// alongside the command so a dropped result also removes the login link.
-pub(in crate::worker) struct LoginView(std::path::PathBuf);
-
-impl LoginView {
-    pub(in crate::worker) fn for_home(home: &Path) -> Self {
-        Self(home.join(".codex/auth.json"))
-    }
-}
-
-impl Drop for LoginView {
-    fn drop(&mut self) {
-        if self.0.is_symlink() {
-            let _ = fs::remove_file(&self.0);
-        }
-    }
-}
-
 pub(crate) fn command(
     executable: &Path,
     home: &Path,
