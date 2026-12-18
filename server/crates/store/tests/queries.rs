@@ -1,6 +1,6 @@
 //! Query projections can be consumed without server implementation types.
 
-use lil_code_protocol::Thread;
+use lil_code_protocol::{Status, Thread, Turn};
 use lil_code_store::Db;
 use serde::Deserialize;
 use serde_json::json;
@@ -96,4 +96,48 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
         assert!(db.page(&thread, None, oversized).is_err());
         assert!(db.task_run_page("taskRun:t", "100", oversized).is_err());
     }
+}
+
+fn turn(owner_id: String, number: u64, status: Status) -> Turn {
+    Turn {
+        thread_id: "thread".into(),
+        owner_id,
+        turn_id: number.to_string(),
+        number,
+        status,
+        error: None,
+    }
+}
+
+#[test]
+fn replay_cursors_count_only_completed_turns_between_the_branch_and_the_head() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = Db::open(&tmp.path().join("profile"), "scripted history").unwrap();
+    let thread = serde_json::from_value(json!({
+        "threadId":"thread","projectId":"project","ownerId":db.id(),"agent":"claude",
+        "title":"test","location":{"kind":"local"},"access":"read",
+        "turnId":"7","status":"running","updatedAt":0
+    }))
+    .unwrap();
+    for number in 1..=7 {
+        let status = match number {
+            3 => Status::Failed,
+            5 => Status::Interrupted,
+            6 => Status::Cancelled,
+            _ => Status::Completed,
+        };
+        let entry = turn(db.id(), number, status);
+        db.put("turn", &entry.turn_id, &entry).unwrap();
+    }
+
+    let latest = db.completed_history(&thread, 1, 7, 1).unwrap();
+    assert_eq!(latest.turns[0].number, 4);
+    assert_eq!(latest.before, Some(4));
+    let older = db
+        .completed_history(&thread, 1, latest.before.unwrap(), 1)
+        .unwrap();
+    assert_eq!(older.turns[0].number, 2);
+    assert_eq!(older.before, None);
+    // The client still sees every attempt in its ordinary history.
+    assert_eq!(db.page(&thread, None, 7).unwrap().turns.len(), 7);
 }

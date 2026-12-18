@@ -1,10 +1,11 @@
 //! Recovery is restricted to the exclusive profile owner.
-use crate::{Providers, open, uid};
+use lil_code_runtime::{Providers, open};
 use std::{
     fs,
     os::unix::fs::{DirBuilderExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
 };
+use uuid::Uuid;
 
 fn folder(parent: &Path, name: &str) -> PathBuf {
     let child = parent.join(name);
@@ -13,7 +14,7 @@ fn folder(parent: &Path, name: &str) -> PathBuf {
 }
 
 fn home(root: &Path) -> PathBuf {
-    folder(&folder(root, &uid()), "home")
+    folder(&folder(root, &Uuid::new_v4().to_string()), "home")
 }
 
 #[tokio::test]
