@@ -22,7 +22,12 @@ private struct Boundary: Sendable, CustomTestStringConvertible {
     }
 }
 
-private let boundaries = [
+private let resolved = [
+    Boundary("851/120", "* -  \ntext", "\n\ntext", control: "* -\ntext"),
+    Boundary("851/3245", "Heading\n- |\ntext", "Heading\n| text", control: "Heading\n|-|\ntext"),
+]
+
+private let outstanding = [
     Boundary("100/17", "https://example.net#_@_", "https://example.net#@",
              control: "https://example.net#section _@_"),
     Boundary("100/1979", "_www.example.org#\\`", "_www.example.org#`",
@@ -33,18 +38,16 @@ private let boundaries = [
              control: "**a www.example.org#** -"),
     Boundary("851/32", "[a](~~`)`~~", "[a]()",
              control: "[a](url) ~~`)`~~"),
-    Boundary("851/120", "* -  \ntext", "\n\ntext", control: "* -\ntext"),
     Boundary("851/233", "_see https://example.net_(", "see https://example.net(",
              control: "_see https://example.net_ ("),
     Boundary("851/1586", "` x\n`y", "x y", control: "`x\n`y"),
     Boundary("851/2269", "`\t\nx `", "x", control: "`\nx `"),
     Boundary("851/2600", "1. ```\n`# Title", "\nTitle", control: "1. ```\n   ```\n# Title"),
-    Boundary("851/3245", "Heading\n- |\ntext", "Heading\n| text", control: "Heading\n|-|\ntext"),
     Boundary("851/4809", "https://example.net#__[__", "https://example.net#[",
              control: "https://example.net# __[__"),
 ]
 
-@Test(arguments: boundaries)
+@Test(arguments: outstanding + resolved)
 private func nearbyControl(_ sample: Boundary) {
     let reference = MarkdownBlocks.MarkdownParser.parse(sample.control)
     let candidate = SwiftMarkdown.MarkdownParser.parse(sample.control)
@@ -52,7 +55,16 @@ private func nearbyControl(_ sample: Boundary) {
     #expect(difference(reference, candidate) == nil)
 }
 
-@Test(arguments: boundaries)
+@Test(arguments: resolved)
+private func resolvedInput(_ sample: Boundary) {
+    let reference = MarkdownBlocks.MarkdownParser.parse(sample.input)
+    let candidate = SwiftMarkdown.MarkdownParser.parse(sample.input)
+    #expect(reference.text.utf8.elementsEqual(sample.expectedText.utf8))
+    #expect(hasValidRanges(candidate))
+    #expect(difference(reference, candidate) == nil)
+}
+
+@Test(arguments: outstanding)
 private func reducedInput(_ sample: Boundary) {
     let reference = MarkdownBlocks.MarkdownParser.parse(sample.input)
     let candidate = SwiftMarkdown.MarkdownParser.parse(sample.input)

@@ -33,6 +33,20 @@ all destinations as untrusted. An interrupted fence can also change which
 text is sent to the highlighter. Empty list items and ambiguous table starts
 can arise while a perfectly ordinary reply is still streaming.
 
+## After the measurement
+
+The 12 differences above remain the result for 923e563. Subsequent
+development tests use both original seeds, so neither seed is a fresh
+holdout for these changes. No speed claims transfer to the revised code.
+
+A separate change restored the precedence of list markers over table
+delimiters and prevented indentation alone from starting a paragraph in an
+empty nested item. It resolved 851/120 and 851/3245. In the
+[broader tests](../Bench/Tests/MarkdownParityTests/BlockPrecedenceTests.swift),
+the count of differences went from 96 to zero over 192 list and table
+cases and from 200 to zero over 480 empty item cases. The spec, prefix,
+structured and transcript comparisons remained unchanged.
+
 ## Reproduce and inspect
 
 The [original counts and IDs](markdown.json) stay attached to the measured

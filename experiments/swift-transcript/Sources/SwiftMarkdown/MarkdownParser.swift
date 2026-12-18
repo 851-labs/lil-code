@@ -566,6 +566,9 @@ private struct Blocks {
               i += 1
               break
             }
+            // Container openers take precedence over table delimiters.
+            // Setext underlines have already been handled above.
+            if next.interrupts { break }
             if parts.count == 1 && (c == 124 || c == 58 || c == 45),
               let alignments = tableAlignments(trimmed)
             {
@@ -573,7 +576,6 @@ private struct Blocks {
               i += 1
               break
             }
-            if next.interrupts { break }
           }
           parts.append(next.left)
           i += 1
@@ -625,7 +627,9 @@ private struct Blocks {
     for _ in 0...64 {
       if p.isEmpty || p.heading != nil || p.fence != nil || p.rule { return false }
       if let item = p.item {
-        p = item.content
+        // Residual list padding is not paragraph text.
+        guard item.content.indent < 4 else { return false }
+        p = item.content.left
       } else if let quote = p.quoted {
         if quote.indent >= 4 { return false }
         p = quote.left

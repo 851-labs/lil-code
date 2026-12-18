@@ -5,6 +5,9 @@ reference for structured display output. No default engine changes here.
 
 See the [M4 Max results and recommendations](results/README.md) for the
 paired Release samples, exact comparisons, known differences and resource use.
+The timings are frozen. Follow the [later Markdown checks](results/malformed.md#after-the-measurement)
+for changes since that run. To repeat the measured build, use commit b447c89
+in a separate checkout with the pinned reference packages.
 
 ## Prepare the comparisons
 
