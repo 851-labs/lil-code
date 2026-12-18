@@ -50,6 +50,25 @@ def main():
             raise RuntimeError(f"Unexpected result for service {command[0]} ({result.returncode})")
         return result.stdout + result.stderr
 
+    def logs():
+        # Some VM users can run systemd services but cannot read a journal.
+        # Check that independently, without reading any unfiltered entries.
+        probe = subprocess.run(
+            ["/usr/bin/journalctl", "--user", "--no-pager", "--unit", unit.name, "-n", "0"],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5, check=False,
+        )
+        if probe.returncode:
+            assert b"insufficient permissions" in probe.stderr
+            assert cli("logs", fail=True).strip() == b"Error: Cannot read this user's journal"
+            print("Verified restricted journal access")
+            return
+        for _ in range(20):
+            if b"Lil Code is listening on loopback" in cli("logs").splitlines():
+                print("Verified service readiness in the user journal")
+                return
+            time.sleep(0.1)
+        raise AssertionError("No service readiness message in the user journal")
+
     def attach(session):
         master, slave = os.openpty()
         try:
@@ -105,7 +124,7 @@ def main():
             assert isinstance(diagnostics["sandboxAvailable"], bool)
             for document in (unit, root / "profile.cred", root / "service.json"):
                 assert password not in document.read_bytes()
-            cli("logs")
+            logs()
             cli("install", "--profile", profile, "--passphrase-stdin",
                 stdin=password + b"\n", fail=True)
 
@@ -167,10 +186,9 @@ def main():
             assert healthy() == identity
         finally:
             cli("uninstall")
+            assert not unit.exists()
+            root.rmdir()  # Must be empty, including after a failed check.
         assert (profile / "state.sqlite").is_file()
-        assert not unit.exists()
-        assert not any(root.iterdir())
-        root.rmdir()
     print("Linux user-service checks passed")
 
 
