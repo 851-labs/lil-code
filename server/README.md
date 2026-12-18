@@ -20,6 +20,7 @@ The tests use temporary profiles, disposable repositories and scripted providers
 | Area | Responsibility |
 | --- | --- |
 | [CLI](src/main.rs) | Foreground startup, terminal, pairing and per-user Linux service |
+| [Rust client](crates/client/src/lib.rs) | Typed commands and server-sent events over loopback HTTP |
 | [Protocol](crates/protocol/src/lib.rs) | Wire types and [typed method definitions](crates/protocol/src/methods.rs) |
 | [Server](src/lib.rs) | HTTP, permissions, local execution and durable state |
 | [Sandbox](crates/sandbox/src/lib.rs) | Filesystem and process isolation for tools |

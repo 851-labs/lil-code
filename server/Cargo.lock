@@ -1731,6 +1731,7 @@ dependencies = [
  "futures-util",
  "iroh",
  "libc",
+ "lil-code-client",
  "lil-code-protocol",
  "lil-code-sandbox",
  "lil-code-transport",
@@ -1754,6 +1755,20 @@ dependencies = [
  "uuid",
  "zeroize",
  "zune-jpeg",
+]
+
+[[package]]
+name = "lil-code-client"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "lil-code-protocol",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]

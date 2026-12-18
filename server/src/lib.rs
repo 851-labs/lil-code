@@ -3,24 +3,10 @@
 //! [`open`] unlocks a profile. Use the [HTTP API](https://code.lil.tech/protocol)
 //! to control it from the CLI or another client.
 //!
-//! Send a typed follow-up after the previous turn finishes.
-//!
-//! ```rust
-//! use lil_code_protocol::{Receipt, StartTurn};
-//!
-//! async fn follow_up(
-//!     client: &reqwest::Client, url: &str, token: &str,
-//!     request_id: String, thread_id: String, prompt: String,
-//! ) -> Result<Receipt, reqwest::Error> {
-//!     let input = StartTurn { request_id, thread_id, prompt, attachment_ids: vec![] };
-//!     client.post(format!("{url}/v1/turn.start"))
-//!         .bearer_auth(token)
-//!         .json(&input)
-//!         .send().await?
-//!         .error_for_status()?
-//!         .json::<Receipt>().await
-//! }
-//! ```
+//! For a separate process, use [`Client`] with the typed [`protocol::methods`].
+
+pub use lil_code_client::Client;
+pub use lil_code_protocol as protocol;
 
 mod api;
 mod attachments;

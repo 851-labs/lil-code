@@ -22,6 +22,7 @@ undocumented_unsafe_blocks = "deny"
 unimplemented = "deny"
 
 [workspace.dependencies]
+lil-code-client = { path = "crates/client" }
 lil-code-protocol = { path = "crates/protocol" }
 lil-code-sandbox = { path = "crates/sandbox" }
 lil-code-transport = { path = "crates/transport" }
@@ -31,6 +32,7 @@ async-stream = "0.3"
 axum = "0.8"
 base64 = "0.22"
 blake3 = "1"
+bytes = "1"
 clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"
 iroh = { version = "1.2", default-features = false, features = ["tls-ring"] }
@@ -49,6 +51,7 @@ serde-saphyr = { version = "3.1.0", default-features = false, features = ["deser
 sha2 = "0.11"
 subtle = "2"
 tempfile = "3"
+thiserror = "2"
 tokio = "1"
 tokio-util = "0.7"
 uuid = { version = "1", features = ["v4"] }
@@ -68,6 +71,7 @@ default-run = "lil-code"
 workspace = true
 
 [dependencies]
+lil-code-client.workspace = true
 lil-code-protocol.workspace = true
 lil-code-sandbox.workspace = true
 lil-code-transport.workspace = true
