@@ -28,6 +28,9 @@ enum Command {
         /// Include the process-scoped owner token in the startup response
         #[arg(long)]
         print_token: bool,
+        /// Trusted native Claude Code executable for local sign-in on macOS
+        #[arg(long)]
+        claude: Option<PathBuf>,
         /// Explicit trusted Codex executable. Disabled when omitted
         #[arg(long)]
         codex: Option<PathBuf>,
@@ -104,6 +107,7 @@ async fn main() -> Result<()> {
             port,
             passphrase_stdin,
             print_token,
+            claude,
             codex,
             opencode,
             provider_network,
@@ -124,6 +128,7 @@ async fn main() -> Result<()> {
                 &profile,
                 &password,
                 lil_code::Providers {
+                    claude,
                     codex,
                     opencode,
                     network: provider_network,

@@ -1,5 +1,6 @@
 //! Commit before publishing. Each worker is fenced by both thread and turn ID.
 //! Dropping the HTTP connection never drops a job or answers an approval.
+pub(crate) mod claude;
 mod codex;
 pub(crate) mod native_codex;
 mod opencode;
@@ -31,6 +32,7 @@ use zeroize::Zeroizing;
 
 #[derive(Default)]
 pub struct Providers {
+    pub claude: Option<PathBuf>,
     pub codex: Option<PathBuf>,
     pub opencode: Option<PathBuf>,
     pub network: bool,
@@ -39,6 +41,7 @@ impl Providers {
     pub fn available(&self, agent: &str) -> bool {
         match agent {
             "fake" => true,
+            "claude" => self.claude.is_some() && claude::NATIVE_LOGIN_SUPPORTED,
             "codex" => self.codex.is_some(),
             "opencode" => self.opencode.is_some(),
             _ => false,
@@ -406,13 +409,13 @@ async fn prepare(
         return Err(stale());
     }
     if job.native_login {
-        if job.thread.agent != "codex"
+        if !matches!(job.thread.agent.as_str(), "codex" | "claude")
             || job.thread.access != Access::Read
             || !matches!(job.thread.location, Location::Local)
             || !job.credential.is_empty()
         {
             return Err(Error::invalid(
-                "Native Codex accepts local text-only threads",
+                "Native sign-in accepts local text-only threads",
             ));
         }
         // No worktree creation, baseline capture or patch publication.
@@ -718,6 +721,9 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
         model: job.thread.model,
         credential: job.credential,
     };
+    if job.thread.agent == "claude" {
+        return claude::run(task, output, &home).await;
+    }
     let codex = job.thread.agent == "codex";
     let (path, args): (&Path, &[&str]) = if codex {
         (

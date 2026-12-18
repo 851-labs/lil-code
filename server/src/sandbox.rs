@@ -12,6 +12,10 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use tokio::process::Command;
 
+// Only the native Claude launcher uses this exact prefix. Its arguments
+// are fixed by the server and its checkout is an empty scratch directory.
+pub(crate) const CLAUDE_ARGS: &[&str] = &["--restricted", "--strict-mcp-config"];
+
 // Canonicalization resolves symlinks but preserves alternate mount paths,
 // including /System/Volumes/Data on macOS. Compare actual directory identities.
 fn contains(parent: &Path, child: &Path) -> io::Result<bool> {
@@ -65,6 +69,13 @@ pub(crate) fn command(
         "Provider paths must be absolute"
     );
     private_dir(home)?;
+    if args == CLAUDE_ARGS {
+        private_dir(cwd)?;
+        ensure!(
+            !edit && cwd.read_dir()?.next().is_none(),
+            "Native Claude needs a private empty scratch directory"
+        );
+    }
     let home = home.canonicalize()?;
     let cwd = cwd.canonicalize()?;
     let executable = executable.canonicalize()?;
@@ -114,6 +125,29 @@ pub(crate) fn command(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
+
+    #[cfg(target_os = "macos")]
+    if args.first() == Some(&"app-server") && network {
+        cmd.env("CODEX_CA_CERTIFICATE", "/private/etc/ssl/cert.pem")
+            .env("SSL_CERT_FILE", "/private/etc/ssl/cert.pem");
+    }
+
+    #[cfg(target_os = "macos")]
+    if args == CLAUDE_ARGS && network {
+        // The native CLI selects the macOS login Keychain by HOME and USER.
+        // This changes only those labels. The sandbox permits writes to
+        // scratch and denies access to the rest of the real home.
+        let user = std::process::Command::new("/usr/bin/id")
+            .arg("-un")
+            .env_clear()
+            .output()?;
+        ensure!(user.status.success(), "Missing local user");
+        let user = std::str::from_utf8(&user.stdout)?.trim();
+        ensure!(!user.is_empty(), "Missing local user");
+        cmd.env("HOME", std::env::home_dir().context("No user home")?)
+            .env("USER", user)
+            .env("LOGNAME", user);
+    }
 
     // Create exactly one level. Never follow links left by previous runs.
     for (var, name) in [
@@ -206,6 +240,25 @@ fn platform(
 "#,
         );
     }
+    if args == CLAUDE_ARGS && network {
+        // macOS requires both Security IPC and read access to the login
+        // Keychain. Only the official native CLI and Apple's security tool
+        // may execute in this sandbox. Never grant this to a CLI wrapper.
+        let valid = std::process::Command::new("/usr/bin/codesign")
+            .args(["--verify", "--strict", r#"-R=anchor apple generic and identifier "com.anthropic.claude-code" and certificate leaf[subject.O] = "Anthropic PBC""#])
+            .arg(executable).env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+        ensure!(
+            valid.success(),
+            "A signed native Claude Code executable is required"
+        );
+        policy.push_str(
+            r#"
+(allow mach-lookup (global-name "com.apple.securityd.xpc" "com.apple.SecurityServer" "com.apple.securityd.general"))
+(allow file-read* (literal "/private/var/run/systemkeychaincheck.done" (param "LOGIN_DB")))
+(deny process-exec (require-not (require-any (literal (param "PROGRAM")) (literal "/usr/bin/security"))))
+"#,
+        );
+    }
     // The supported OpenCode ACP runner starts its own password-protected
     // child service. Keep its listening permission on loopback only. A Codex
     // worker never needs this grant, even with outbound access enabled.
@@ -218,6 +271,7 @@ fn platform(
     }
     if network {
         policy.push_str(r#"
+(allow file-read-metadata (literal "/var" "/etc"))
 (allow network-outbound (remote ip) (literal "/private/var/run/mDNSResponder"))
 (allow mach-lookup (global-name "com.apple.dnssd.service" "com.apple.networkd" "com.apple.trustd"))
 (allow file-read* (literal "/private/etc/hosts" "/private/etc/resolv.conf" "/private/etc/ssl/cert.pem"))
@@ -229,6 +283,16 @@ fn platform(
             .to_str()
             .context("macOS sandbox requires UTF-8 paths")?;
         cmd.arg("-D").arg(format!("{name}={path}"));
+    }
+    if args == CLAUDE_ARGS && network {
+        let db = std::env::home_dir()
+            .context("No user home")?
+            .canonicalize()?
+            .join("Library/Keychains/login.keychain-db");
+        cmd.arg("-D").arg(format!(
+            "LOGIN_DB={}",
+            db.to_str().context("Invalid keychain path")?
+        ));
     }
     cmd.args(["-p", &policy]);
     Ok(cmd)
@@ -728,6 +792,22 @@ mod tests {
                 assert_eq!(args.iter().filter(|a| **a == "/").count(), 1);
             }
         }
+    }
+
+    #[test]
+    fn linux_launcher_never_mounts_host_login_state() {
+        let s = Setup::new();
+        let exe = Path::new("/opt/agent/bin/claude");
+        let mut cmd = Command::new("/usr/bin/bwrap");
+        bubblewrap(&mut cmd, exe, &s.cwd, &s.home, false, false, false).unwrap();
+        let args: Vec<_> = cmd.as_std().get_args().collect();
+        let sources: Vec<_> = args
+            .windows(2)
+            .filter(|a| a[0] == "--bind" || a[0] == "--ro-bind")
+            .map(|a| Path::new(a[1]))
+            .collect();
+        assert_eq!(sources, [exe, &s.home, &s.cwd]);
+        assert!(!args.iter().any(|a| a.to_string_lossy().contains(".claude")));
     }
 
     #[cfg(target_os = "macos")]

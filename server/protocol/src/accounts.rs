@@ -8,7 +8,7 @@ model!(SaveAccount {
     /// Omit to create. An update keeps the existing agent.
     account_id: Option<String>,
     name: String,
-    /// fake, codex or opencode. Both live adapters support OpenAI API keys.
+    /// fake, codex, opencode or claude. Only Codex and OpenCode accept OpenAI API keys.
     agent: String,
     /// A portable API key. Omit to preserve the stored key.
     credential: Option<String>,

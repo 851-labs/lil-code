@@ -45,7 +45,7 @@ model!(StartThread {
     /// Local by default. A new worktree starts at the selected Git commit.
     #[serde(default)]
     location: Location,
-    /// Choose fake, codex or opencode. Omit to use shared defaults.
+    /// Choose fake, codex, opencode or claude. Omit to use shared defaults.
     agent: Option<String>,
     /// Explicit agents require an explicit matching account for provider runs.
     account_id: Option<String>,

@@ -146,7 +146,7 @@ impl Effect {
 impl Call<'_> {
     pub(crate) fn agents(&self, _: Empty) -> Result<Agents> {
         Ok(Agents {
-            agents: ["fake", "codex", "opencode"]
+            agents: ["fake", "codex", "opencode", "claude"]
                 .into_iter()
                 .map(|agent| Agent {
                     agent: agent.into(),

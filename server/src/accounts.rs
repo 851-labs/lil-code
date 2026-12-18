@@ -64,7 +64,7 @@ fn label(s: &str, max: usize) -> bool {
 }
 
 fn agent_supported(s: &str) -> bool {
-    matches!(s, "fake" | "codex" | "opencode")
+    matches!(s, "fake" | "codex" | "opencode" | "claude")
 }
 
 fn validate_profile(profile: &Profile) -> Result<()> {
@@ -80,6 +80,9 @@ fn validate_profile(profile: &Profile) -> Result<()> {
 }
 
 fn validate_key(key: &ApiKey) -> Result<()> {
+    if key.agent == "claude" {
+        return Err(Error::invalid("Claude Code requires a local CLI sign-in"));
+    }
     if !agent_supported(&key.agent)
         || key.credential.is_empty()
         || key.credential.len() > 4096
@@ -177,6 +180,12 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
     if profile(db, account_id)?.agent != agent {
         return Err(account_mismatch());
     }
+    if agent == "claude" {
+        return Err(Error::conflict(
+            "reauth_required",
+            "Bind this device's Claude Code sign-in first",
+        ));
+    }
     let mut key = match db.get::<ApiKey>(ACCOUNT, &key_id(account_id)) {
         Ok(key) => key,
         Err(e) if e.1 == "not_found" => {
@@ -201,7 +210,7 @@ pub(crate) fn native_bound(db: &Db, account_id: &str, agent: &str) -> Result<boo
 }
 
 fn native_supported(provider: &str) -> bool {
-    provider == "codex"
+    matches!(provider, "codex" | "claude")
 }
 
 fn unbind(db: &Db, profile: &Profile) -> Result<()> {
@@ -276,7 +285,12 @@ fn account_view(db: &Db, p: Profile) -> Result<Account> {
     Ok(Account {
         account_id: p.account_id,
         name: p.name,
-        provider: if p.agent == "fake" { "fake" } else { "openai" }.into(),
+        provider: match p.agent.as_str() {
+            "fake" => "fake",
+            "claude" => "anthropic",
+            _ => "openai",
+        }
+        .into(),
         agent: p.agent,
         credential_status,
     })

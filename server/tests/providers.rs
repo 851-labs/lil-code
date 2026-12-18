@@ -665,3 +665,37 @@ async fn local_login_is_owner_only_and_cannot_fall_back_to_a_key() {
         .await;
     assert_eq!(error["error"]["code"], "reauth_required");
 }
+
+#[tokio::test]
+async fn claude_profiles_only_accept_local_sign_in() {
+    let tmp = tempdir().unwrap();
+    let server = Server::boot(&tmp.path().join("private")).await;
+    let mut input = json!({"agent":"claude","name":"Local"});
+    let account = server.ok("account.save", input.clone()).await;
+    assert_eq!(account["provider"], "anthropic");
+    assert_eq!(account["credentialStatus"], "reauthenticationRequired");
+    let id = &account["accountId"];
+    input["credential"] = json!(SAMPLE);
+    input["accountId"] = id.clone();
+    server
+        .request("account.save", input, StatusCode::BAD_REQUEST)
+        .await;
+    let attached = server
+        .ok("account.bind", json!({"accountId":id,"connected":true}))
+        .await;
+    assert_eq!(attached["credentialStatus"], "localLogin");
+    let agents = server.ok("agent.list", json!({})).await;
+    let claude = agents["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["agent"] == "claude")
+        .unwrap();
+    assert_eq!(claude["available"], false);
+    assert_eq!(claude["requiresAccount"], true);
+    server.ok("account.remove", json!({"accountId":id})).await;
+    assert_eq!(
+        server.ok("account.list", json!({})).await["accounts"],
+        json!([])
+    );
+}

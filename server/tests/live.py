@@ -140,7 +140,7 @@ def check(binary, agent, executable, model):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
-    parser.add_argument("--agent", choices=("codex",), required=True)
+    parser.add_argument("--agent", choices=("codex", "claude"), required=True)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--model")
     parser.add_argument("--allow-inference", action="store_true", required=True)
