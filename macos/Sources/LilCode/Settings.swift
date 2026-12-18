@@ -46,13 +46,8 @@ private final class SettingsWindow: AppWindow {
         contentRect: NSRect(x: 0, y: 0, width: 900, height: 612),
         styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = "Settings"
-    window.titleVisibility = .hidden
-    window.titlebarAppearsTransparent = true
-    window.titlebarSeparatorStyle = .none
-    window.toolbarStyle = .unified
-    window.toolbar = NSToolbar(identifier: "LilCode.Settings")
+    window.configureToolbar("LilCode.Settings")
     window.isReleasedWhenClosed = false
-    window.isMovableByWindowBackground = true
     window.tabbingMode = .disallowed
     window.minSize = NSSize(width: 700, height: 484)
     window.contentView = content
@@ -66,7 +61,7 @@ private final class SettingsWindow: AppWindow {
 final class SettingsContent: Surface {
     private let material = MaterialPane()
     private let background = Surface(.windowBackgroundColor)
-    private let edge = NSBox()
+    private let edge = WindowSeparator(.vertical)
     private let heading = label("", 15, .labelColor, .semibold)
     fileprivate let navigationContainer = HistoryButtons("Settings history")
     let sidebar = NavigationList<SettingsSection>("Settings sections")
@@ -85,7 +80,6 @@ final class SettingsContent: Surface {
         general = SettingsGeneral(model: model, preferences: preferences)
         accounts = AccountsView(model: model)
         super.init()
-        edge.boxType = .separator
         navigationContainer.navigate = { [weak self] in self?.navigate($0) }
 
         sidebar.hasVerticalScroller = false
@@ -179,12 +173,13 @@ final class SettingsContent: Surface {
         let h = bounds.height
         let left: CGFloat = 188
         material.place(0, 0, left, h)
-        edge.place(left, 0, 1, h)
-        background.place(left + 1, 0, w - left - 1, h)
-        sidebar.place(0, 58, left, h - 58)
-        navigationContainer.place(left + 9, 8, 74, 36)
-        heading.place(left + 93, 16, w - left - 120, 24)
-        scroll.place(left + 1, 52, w - left - 1, h - 52)
+        let bar = ToolbarLayout(in: window)
+        edge.place(left - 1, 0, 1, h)
+        background.place(left, 0, w - left, h)
+        sidebar.place(0, bar.height + 6, left, h - bar.height - 6)
+        bar.position(navigationContainer, x: left + 8, width: 74)
+        heading.place(navigationContainer.frame.maxX + 10, bar.midY - 10, w - left - 120, 24)
+        scroll.place(left, bar.height, w - left, h - bar.height)
         let size = scroll.contentSize
         let pageHeight: CGFloat
         switch section {

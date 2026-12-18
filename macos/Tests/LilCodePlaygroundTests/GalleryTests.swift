@@ -59,6 +59,24 @@ struct GalleryTests {
         }
     }
 
+    @Test func galleryUsesTheSameToolbarAndDraggableSplitAsTheClient() throws {
+        let (window, gallery) = fixture()
+        defer { window.close() }
+        window.layoutIfNeeded()
+        let inset = window.frame.height - window.contentLayoutRect.maxY
+        #expect(window.toolbar?.displayMode == .iconOnly)
+        #expect(gallery.stage.frame.minY == inset && gallery.topRule.frame.minY == inset)
+        #expect(gallery.toggle.frame.midY == inset / 2)
+        let split = try #require(gallery.subviews.compactMap { $0 as? PanelDivider }.first)
+        let initial = split.frame.midX
+        split.resize(323)
+        window.layoutIfNeeded()
+        #expect(split.frame.midX == 323 && gallery.topRule.frame.minX == 323)
+        split.reset()
+        window.layoutIfNeeded()
+        #expect(split.frame.midX == initial && gallery.topRule.frame.minX == initial)
+    }
+
     @Test func completeCatalog() throws {
         let all = Catalog.all
         #expect(Set(all.map(\.id)).count == all.count)

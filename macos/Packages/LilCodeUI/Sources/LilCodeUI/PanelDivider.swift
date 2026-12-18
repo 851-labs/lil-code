@@ -5,7 +5,7 @@ import AppKit
 public final class PanelDivider: Surface {
     public enum Edge { case leading, trailing }
     private let edge: Edge
-    private let separator = NSBox()
+    private let separator = WindowSeparator(.vertical)
     private var dragOffset: CGFloat = 0
     public var resize: (CGFloat) -> Void = { _ in }
     public var reset: () -> Void = {}
@@ -18,7 +18,6 @@ public final class PanelDivider: Surface {
         setAccessibilityLabel("Resize " + name)
         setAccessibilityOrientation(.vertical)
         toolTip = "Drag to resize the " + name + ". Double-click to restore its width."
-        separator.boxType = .separator
         addSubview(separator)
     }
 

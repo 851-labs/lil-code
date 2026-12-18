@@ -34,6 +34,34 @@ struct PanelTests {
         }
     }
 
+    @Test func bothHeadersMeetOnTheSameBackingPixelThroughoutAResize() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: .init(width: 1230, height: 817))
+        defer { window.close() }
+        model.perform(.select(model.threads[0].id))
+        root.toggleChanges()
+        window.layoutIfNeeded()
+        let inset = window.frame.height - window.contentLayoutRect.maxY
+        #expect(window.toolbar?.displayMode == .iconOnly)
+        #expect(ToolbarLayout(in: window).height == inset)
+        for width: CGFloat in [315, 425, 440, 281] {
+            root.inspectorDivider.resize(width)
+            window.layoutIfNeeded()
+            let bar = root.rule.convert(root.rule.bounds, to: root)
+            let other = root.changes.separator
+            let inspector = other.convert(other.bounds, to: root)
+            #expect(bar.maxX == inspector.minX && bar.minY == inspector.minY)
+            #expect(bar.minY == inset && root.transcript.frame.minY == inset)
+            #expect(root.rule.endsAtSplitter && root.inspectorDivider.frame.midX == bar.maxX)
+            #expect(root.changes.close.frame.midY == root.historyButtons.frame.midY)
+            #expect(root.changes.close.frame.midY == inset / 2)
+        }
+        root.toggleChanges()
+        #expect(!root.rule.endsAtSplitter && root.rule.frame.maxX == root.bounds.maxX)
+    }
+
     @Test func materialAndSmallRowsWithBothPanesOpenOrClosed() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())

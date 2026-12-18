@@ -5,6 +5,31 @@ import Testing
 
 @MainActor
 struct ControlTests {
+    @Test func separatorsUseOneNativePixelWithoutTintingTheJointTwice() {
+        _ = NSApplication.shared
+        let thin = NSSplitView()
+        thin.dividerStyle = .thin
+        let vertical = WindowSeparator(.vertical)
+        let horizontal = WindowSeparator(.horizontal)
+        horizontal.place(0, 52, 512, 1)
+        vertical.place(511, 0, 1, 640)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+                #expect(vertical.fill.usingColorSpace(.sRGB) == thin.dividerColor.usingColorSpace(.sRGB))
+                #expect(horizontal.fill == .separatorColor)
+            }
+        }
+        for scale: CGFloat in [1, 2] {
+            horizontal.endsAtSplitter = true
+            let end = horizontal.stroke(at: scale)
+            let split = vertical.stroke(at: scale).offsetBy(dx: vertical.frame.minX, dy: 0)
+            #expect(split.width * scale == 1 && end.height * scale == 1)
+            #expect(end.maxX == split.minX && split.maxX == 512)
+            horizontal.endsAtSplitter = false
+            #expect(horizontal.stroke(at: scale).maxX == 512)
+        }
+    }
+
     @Test func glassControlsHaveNativeActionsAndLabels() {
         _ = NSApplication.shared
         let button = GlassButton("sidebar.left", "Toggle sidebar")

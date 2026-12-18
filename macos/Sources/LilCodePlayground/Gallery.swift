@@ -8,8 +8,7 @@ final class Gallery: Surface {
     private let side = MaterialPane()
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
-    private let separator = Chrome.separator()
-    private let topRule = Chrome.separator()
+    let topRule = WindowSeparator(.horizontal)
     private let lowerRule = Chrome.separator()
     let toggle = GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     private let group = Chrome.label("", 13, color: .secondaryLabelColor, weight: .medium)
@@ -30,7 +29,7 @@ final class Gallery: Surface {
     private(set) var variant = 0
     private(set) var sidebarHidden = false
     private var sidebarWidth: CGFloat = 255
-    private let splitter = SideGrip()
+    private let splitter = PanelDivider(.leading)
     var toolbarControls: [NSView] { [toggle, dots, reset, splitter] }
     private var availableSidebar: CGFloat { min(344, max(210, bounds.width - 542)) }
 
@@ -40,8 +39,9 @@ final class Gallery: Surface {
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
         side.content.addSubview(navigator)
         add(
-            main, side, separator, topRule, lowerRule, toggle, group, arrow, name, dots, reset,
-            stage, exampleTitle, variants, widthTitle, width, measurement, fit, infoSymbol, info, splitter)
+            main, side, lowerRule, toggle, group, arrow, name, dots, reset,
+            stage, topRule, exampleTitle, variants, widthTitle, width, measurement, fit, infoSymbol, info, splitter
+        )
         measurement.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         measurement.alignment = .right
         variants.controlSize = .regular
@@ -69,7 +69,8 @@ final class Gallery: Surface {
         fit.toolTip = Shortcut.fit.help("Fit preview to available width")
         fit.setAccessibilityLabel("Fit preview to available width")
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
-        splitter.drag = { [weak self] requested in
+        splitter.reset = { [weak self] in self?.splitter.resize(255) }
+        splitter.resize = { [weak self] requested in
             guard let self else { return }
             sidebarWidth = min(availableSidebar, max(210, requested))
             needsLayout = true
@@ -188,25 +189,24 @@ final class Gallery: Surface {
         let left = motion.value.x.rounded()
         let widthAvailable = w - left
         let origin = max(138, left + 14)
-        let top: CGFloat = 53
+        let bar = ToolbarLayout(in: window)
+        let top = bar.height
         let footer = h - 87
         main.place(left, 0, widthAvailable, h)
         side.isHidden = left == 0 && sidebarHidden
         side.place(left - fullWidth, 0, fullWidth, h)
         navigator.place(0, top, fullWidth, h - top)
-        separator.isHidden = left == 0
-        separator.place(left - 1, 0, 1, h)
         splitter.isHidden = left == 0
         splitter.place(left - 4, 0, 8, h)
-        toggle.place(90, 8, 36, 36)
+        bar.position(toggle, x: 90)
         let parentWidth =
             ceil((group.stringValue as NSString).size(withAttributes: [.font: group.font!]).width) + 9
-        group.place(origin, 17, parentWidth, 20)
-        arrow.place(group.frame.maxX + 4, 18, 12, 17)
-        name.place(arrow.frame.maxX + 7, 16, max(0, w - arrow.frame.maxX - 117), 21)
-        reset.place(w - 49, 8, 36, 36)
-        dots.place(w - 91, 8, 36, 36)
-        topRule.place(left, top - 1, widthAvailable, 1)
+        group.place(origin, bar.midY - 9, parentWidth, 20)
+        arrow.place(group.frame.maxX + 4, bar.midY - 8, 12, 17)
+        name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, w - arrow.frame.maxX - 117), 21)
+        bar.position(reset, x: w - 49)
+        bar.position(dots, x: w - 91)
+        topRule.place(left, top, widthAvailable, 1)
         lowerRule.place(left, footer, widthAvailable, 1)
         stage.place(left, top, widthAvailable, footer - top)
         let y = footer + 13
@@ -227,16 +227,4 @@ final class Gallery: Surface {
         infoSymbol.place(left + 22, footer + 53, 15, 16)
         info.place(left + 43, footer + 52, widthAvailable - 62, 18)
     }
-}
-
-private final class SideGrip: NSView {
-    var drag: (CGFloat) -> Void = { _ in }
-    private var offset: CGFloat = 0
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
-    override func mouseDown(with event: NSEvent) {
-        offset = event.locationInWindow.x - frame.midX
-        if event.clickCount == 2 { drag(255) }
-    }
-    override func mouseDragged(with event: NSEvent) { drag((event.locationInWindow.x - offset).rounded()) }
 }

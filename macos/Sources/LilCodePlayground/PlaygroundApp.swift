@@ -9,12 +9,7 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
         backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 820, height: 550)
-    window.titleVisibility = .hidden
-    window.toolbarStyle = .unified
-    window.toolbar = NSToolbar(identifier: "LilCodePlayground")
-    window.titlebarAppearsTransparent = true
-    window.titlebarSeparatorStyle = .none
-    window.isMovableByWindowBackground = true
+    window.configureToolbar("LilCodePlayground")
     let gallery = Gallery()
     window.contentView = gallery
     window.toolbarControls = gallery.toolbarControls

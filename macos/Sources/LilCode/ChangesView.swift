@@ -6,7 +6,7 @@ final class ChangesView: MaterialPane {
         case heading(preexisting: Bool)
         case file(String)
     }
-    private let separator = NSBox()
+    let separator = WindowSeparator(.horizontal)
     private let title = label("Changes", 14, .labelColor, .semibold)
     let close = GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector"))
     private let empty = label("No changes to review", 14, .secondaryLabelColor)
@@ -27,7 +27,7 @@ final class ChangesView: MaterialPane {
 
     init() {
         super.init(.inspector)
-        for divider in [separator, rule] { divider.boxType = .separator }
+        rule.boxType = .separator
         empty.alignment = .center
         filename.lineBreakMode = .byTruncatingMiddle
         diff.setAccessibilityLabel("File patch")
@@ -118,7 +118,7 @@ final class ChangesView: MaterialPane {
     // Keep the title clear of the fixed toggle without relaying out the
     // selected patch on every frame of a slide.
     func positionHeader(visibleWidth: CGFloat) {
-        title.place(16, 16, visibleWidth - 76, 22)
+        title.place(16, ToolbarLayout(in: window).midY - 10, visibleWidth - 76, 22)
     }
 
     override func layout() {
@@ -126,13 +126,14 @@ final class ChangesView: MaterialPane {
         let w = bounds.width
         let h = bounds.height
         positionHeader(visibleWidth: min(w, (superview?.bounds.maxX ?? frame.maxX) - frame.minX))
-        if close.superview === content { close.place(w - 48, 8, 36, 36) }
-        separator.place(0, 51, w, 1)
+        let bar = ToolbarLayout(in: window)
+        if close.superview === content { bar.position(close, x: w - 48) }
+        separator.place(0, bar.height, w, 1)
         empty.place(12, h / 2 - 12, w - 24, 24)
         guard !rows.isEmpty else { return }
         let listHeight = min(rows.reduce(0) { $0 + $1.height } + 8, max(50, h * 0.35))
-        list.place(1, 56, w - 1, listHeight)
-        let top = 56 + listHeight
+        list.place(1, bar.height + 4, w - 1, listHeight)
+        let top = list.frame.maxY
         rule.place(0, top, w, 1)
         filename.place(16, top + 15, w - 32, 21)
         patch.place(16, top + 47, w - 30, h - top - 65)

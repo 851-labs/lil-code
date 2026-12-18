@@ -148,6 +148,6 @@ private final class PanelExample: Surface {
         pane.isHidden = motion.value.x == 0
         pane.place(leading ? -offset : offset, 0, bounds.width, bounds.height)
         (pane as? ChangesView)?.positionHeader(visibleWidth: bounds.width - offset)
-        toggle.place(leading ? 12 : bounds.width - 48, 8, 36, 36)
+        ToolbarLayout(in: window).position(toggle, x: leading ? 12 : bounds.width - 48)
     }
 }

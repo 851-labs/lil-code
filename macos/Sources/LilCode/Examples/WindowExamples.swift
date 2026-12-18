@@ -8,7 +8,7 @@ extension ComponentStory {
         variants: ["Enabled", "Disabled"]
     ) { variant in
         let root = ExampleGroup()
-        let sample = ComponentExample(root, widths: 190...470) { _, _ in 52 }
+        let sample = ComponentExample(root, widths: 190...470) { _, _ in ToolbarLayout.standardHeight }
         let buttons = [
             GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar")),
             GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector")),
@@ -23,9 +23,10 @@ extension ComponentStory {
             root.addSubview(button)
         }
         root.arrange = { size in
-            history.place(56, 8, 74, 36)
+            let bar = ToolbarLayout(in: history.window)
+            bar.position(history, x: 56, width: 74)
             for (i, button) in buttons.enumerated() {
-                button.place(i == 0 ? 12 : size.width - 48, 8, 36, 36)
+                bar.position(button, x: i == 0 ? 12 : size.width - 48)
             }
         }
         return sample

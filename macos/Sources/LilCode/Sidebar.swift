@@ -135,7 +135,9 @@ final class Sidebar: MaterialPane {
 
     override func layout() {
         super.layout()
-        if toggle.superview === content { toggle.place(12, 8, 36, 36) }
-        list.place(0, 60, bounds.width, bounds.height - 60)
+        let bar = ToolbarLayout(in: window)
+        if toggle.superview === content { bar.position(toggle, x: 12) }
+        let top = bar.height + 8
+        list.place(0, top, bounds.width, bounds.height - top)
     }
 }

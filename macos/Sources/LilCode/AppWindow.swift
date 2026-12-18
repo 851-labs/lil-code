@@ -1,9 +1,21 @@
 import AppKit
+import LilCodeUI
 
 /// A transparent, full-size content view receives the clicks that would
 /// normally go to the title bar. Keep AppKit's window actions and drag handling.
 package class AppWindow: NSWindow {
     package var toolbarControls: [NSView] = []
+
+    package func configureToolbar(_ identifier: NSToolbar.Identifier) {
+        titleVisibility = .hidden
+        toolbarStyle = .unified
+        let bar = NSToolbar(identifier: identifier)
+        bar.displayMode = .iconOnly
+        toolbar = bar
+        titlebarAppearsTransparent = true
+        titlebarSeparatorStyle = .none
+        isMovableByWindowBackground = true
+    }
 
     enum TitleBarAction {
         case zoom, minimize, none
@@ -35,7 +47,7 @@ package class AppWindow: NSWindow {
         let location = event.locationInWindow
         let point = content.convert(location, from: nil)
         let depth = content.isFlipped ? point.y : content.bounds.maxY - point.y
-        guard content.bounds.contains(point), depth < 52,
+        guard content.bounds.contains(point), depth < ToolbarLayout(in: self).height,
             let hit = frameView.hitTest(frameView.convert(location, from: nil)),
             hit === content || hit.isDescendant(of: content)
         else { return false }
