@@ -3,7 +3,7 @@ use reqwest::{Client, StatusCode, redirect::Policy};
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::symlink,
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -168,6 +168,8 @@ fn write(path: &Path, rows: &[Value]) {
         .collect::<Vec<_>>()
         .join("\n");
     fs::write(path, lines).unwrap();
+    // A user's default umask may permit group writes on Linux.
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
 fn legacy(kind: &str, text: &str) -> Value {
@@ -446,6 +448,10 @@ async fn path_boundaries_malformed_rows_and_known_secrets_fail_closed() {
         s.fails("session.preview", args, "invalid_params").await;
     }
     fs::remove_file(root.join("alias.jsonl")).unwrap();
+    fs::set_permissions(d.file(), fs::Permissions::from_mode(0o660)).unwrap();
+    s.fails("session.preview", d.args(), "invalid_params").await;
+    fs::set_permissions(d.file(), fs::Permissions::from_mode(0o600)).unwrap();
+    s.ok("session.preview", d.args()).await;
     for rows in [
         vec![d.metadata()],
         vec![d.metadata(), legacy("agent_message", "orphan")],

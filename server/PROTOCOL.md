@@ -159,7 +159,7 @@ Retries reuse the selected prompt's attachments after rechecking access. The cop
 
 ## Import selected native sessions
 
-The owner can preview one local Codex or Claude Code JSONL file in a trusted project. A relative path starts under `~/.codex/sessions` or `~/.claude/projects`. An absolute path can also select `~/.codex/archived_sessions`. The file must belong to the current OS user, have no links, match the project and fit within 16 MiB.
+The owner can preview one local Codex or Claude Code JSONL file in a trusted project. A relative path starts under `~/.codex/sessions` or `~/.claude/projects`. An absolute path can also select `~/.codex/archived_sessions`. The file must belong to the current OS user, have no links or group or public write access, match the project and fit within 16 MiB.
 
 ```sh
 lil-code api call session.preview '{"projectId":"p1","source":"codex","path":"2026/01/02/rollout-example.jsonl"}'
