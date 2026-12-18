@@ -2,11 +2,11 @@
 #![forbid(unsafe_code)]
 
 use lil_code_protocol::{Failure, Hello, Issued};
-use lil_code_server::Control;
+use lil_code_server::{Control, Loopback};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, header};
 use serde_json::json;
 use std::time::Duration;
-use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
+use tokio::{sync::oneshot, task::JoinHandle};
 
 struct Server {
     client: Client,
@@ -30,12 +30,14 @@ impl Server {
         )
         .await
         .unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = Loopback::bind(router, 0).await.unwrap();
+        assert_eq!(server.address().ip(), std::net::Ipv4Addr::LOCALHOST);
+        assert_ne!(server.address().port(), 0);
+        let base = format!("http://{}/v1", server.address());
         let (close, closed) = oneshot::channel();
         let task = tokio::spawn(async move {
-            axum::serve(listener, router)
-                .with_graceful_shutdown(async {
+            server
+                .serve(async {
                     let _ = closed.await;
                 })
                 .await

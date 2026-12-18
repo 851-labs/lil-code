@@ -2,17 +2,14 @@
 
 use anyhow::{Result, ensure};
 use clap::Args;
-use lil_code::{Control, Providers};
+use lil_code::{Control, Loopback, Providers};
 use serde_json::json;
 use std::{
     io::{self, IsTerminal, Write},
     net::SocketAddr,
     path::PathBuf,
 };
-use tokio::{
-    net::TcpListener,
-    signal::unix::{Signal, SignalKind, signal},
-};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use zeroize::Zeroizing;
 
 #[derive(Args)]
@@ -72,12 +69,10 @@ impl Options {
         )
         .await?;
         drop(passphrase);
-        let listener = TcpListener::bind(("127.0.0.1", self.port)).await?;
+        let server = Loopback::bind(router, self.port).await?;
         let terminate = signal(SignalKind::terminate())?;
-        announce(listener.local_addr()?, token, self.print_token)?;
-        axum::serve(listener, router)
-            .with_graceful_shutdown(shutdown(terminate, control))
-            .await?;
+        announce(server.address(), token, self.print_token)?;
+        server.serve(shutdown(terminate, control)).await?;
         Ok(())
     }
 }

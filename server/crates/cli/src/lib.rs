@@ -14,4 +14,4 @@
 pub use lil_code_client as client;
 pub use lil_code_client::Client;
 pub use lil_code_protocol as protocol;
-pub use lil_code_server::{ApiReference, Control, Providers, api_reference, open};
+pub use lil_code_server::{ApiReference, Control, Loopback, Providers, api_reference, open};

@@ -5,7 +5,7 @@ use super::{
     files::{Paths, check_dir, publish, read_private, uid},
 };
 use anyhow::{Context, Result, ensure};
-use lil_code::Control;
+use lil_code::{Control, Loopback};
 use lil_code_client::Client;
 use lil_code_protocol::{Empty, methods::SERVER_HELLO};
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,7 @@ use std::{env, fs, time::Duration};
 use subtle::ConstantTimeEq;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, UnixListener, UnixStream},
+    net::{UnixListener, UnixStream},
     signal::unix::{Signal, SignalKind, signal},
     time::{sleep, timeout},
 };
@@ -120,7 +120,7 @@ impl Paths {
         )
         .await?;
         drop(password);
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
+        let server = Loopback::bind(router, 0).await?;
         let terminate = signal(SignalKind::terminate())?;
         let socket = self.runtime.join("stop.sock");
         let stop = UnixListener::bind(&socket)?;
@@ -128,7 +128,7 @@ impl Paths {
         let ready = Ready {
             pid: std::process::id(),
             version: env!("CARGO_PKG_VERSION").into(),
-            url: format!("http://{}", listener.local_addr()?),
+            url: format!("http://{}", server.address()),
             token,
         };
         let data = Zeroizing::new(serde_json::to_vec(&ready)?);
@@ -136,9 +136,7 @@ impl Paths {
         drop(data);
         eprintln!("{READY}");
         let shutdown = wait_for_shutdown(terminate, stop, Zeroizing::new(ready.token), control);
-        let result = axum::serve(listener, router)
-            .with_graceful_shutdown(shutdown)
-            .await;
+        let result = server.serve(shutdown).await;
         let _ = fs::remove_file(path);
         let _ = fs::remove_file(socket);
         Ok(result?)

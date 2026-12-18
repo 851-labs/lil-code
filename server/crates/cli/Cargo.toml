@@ -16,7 +16,6 @@ lil-code-protocol.workspace = true
 lil-code-server.workspace = true
 
 anyhow.workspace = true
-axum.workspace = true
 base64.workspace = true
 clap.workspace = true
 libc.workspace = true
@@ -33,6 +32,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 futures-util.workspace = true
 png.workspace = true
 reqwest.workspace = true
