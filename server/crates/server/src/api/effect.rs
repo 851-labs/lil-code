@@ -11,7 +11,7 @@ pub(crate) enum Effect {
 }
 
 impl Effect {
-    pub fn run(self, app: &Arc<App>) {
+    pub(crate) fn run(self, app: &Arc<App>) {
         match self {
             Self::Launch(job) => app.launch(*job),
             Self::Terminal(effect) => effect.run(app),

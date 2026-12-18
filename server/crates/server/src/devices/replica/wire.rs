@@ -19,7 +19,7 @@ use crate::{
 /// It belongs exclusively to that sender, even when the records were forwarded.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Batch {
+pub(crate) struct Batch {
     pub through: i64,
     pub more: bool,
     pub(super) records: Vec<Record>,
@@ -52,11 +52,13 @@ mod encoded_body {
     use super::{B64, Engine, MAX_BODY, Zeroizing};
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
 
-    pub fn serialize<S: Serializer>(body: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<S: Serializer>(body: &str, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&Zeroizing::new(B64.encode(body)))
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<String, D::Error> {
         let text = Zeroizing::new(String::deserialize(deserializer)?);
         if text.len() > MAX_BODY.div_ceil(3) * 4 {
             return Err(D::Error::custom("Oversized replicated body"));

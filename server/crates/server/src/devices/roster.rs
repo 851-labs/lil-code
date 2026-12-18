@@ -41,7 +41,7 @@ pub(super) struct Roster {
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Signed {
+pub(crate) struct Signed {
     pub(super) roster: Roster,
     pub(super) signature: String,
 }
@@ -166,7 +166,7 @@ pub(crate) fn route(db: &Db, peer: &str) -> Result<(SocketAddr, String)> {
 
 /// Reopening a paired profile with the same IP and port zero must keep the
 /// signed port. New profiles use an ephemeral loopback address by default.
-pub fn address(db: &Db, requested: Option<SocketAddr>) -> Result<SocketAddr> {
+pub(crate) fn address(db: &Db, requested: Option<SocketAddr>) -> Result<SocketAddr> {
     let cached: Option<SocketAddr> = db.local("group", "listen")?;
     if let Some(address) = requested {
         if address.port() == 0
@@ -181,7 +181,7 @@ pub fn address(db: &Db, requested: Option<SocketAddr>) -> Result<SocketAddr> {
 }
 
 /// Only a never-paired device can change its local binding here.
-pub fn init(db: &Db, addr: SocketAddr) -> Result<()> {
+pub(crate) fn init(db: &Db, addr: SocketAddr) -> Result<()> {
     let tx = db.conn.unchecked_transaction()?;
     let id = db.id();
     if let Some(existing) = db.local::<Signed>("group", "current")? {

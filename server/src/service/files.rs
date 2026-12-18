@@ -9,22 +9,22 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-pub const UNIT: &str = "lil-code.service";
-pub const UNIT_TEXT: &str = include_str!("../../linux/lil-code.service");
+pub(super) const UNIT: &str = "lil-code.service";
+pub(super) const UNIT_TEXT: &str = include_str!("../../linux/lil-code.service");
 
 pub(super) fn uid() -> u32 {
     rustix::process::geteuid().as_raw()
 }
 
-pub struct Paths {
-    pub home: PathBuf,
-    pub runtime_root: PathBuf,
-    pub runtime: PathBuf,
-    pub root: PathBuf,
-    pub unit: PathBuf,
+pub(super) struct Paths {
+    pub(super) home: PathBuf,
+    pub(super) runtime_root: PathBuf,
+    pub(super) runtime: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) unit: PathBuf,
 }
 
-pub struct Guard(File);
+pub(super) struct Guard(File);
 
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -35,7 +35,7 @@ impl Drop for Guard {
 }
 
 impl Paths {
-    pub fn current() -> Result<Self> {
+    pub(super) fn current() -> Result<Self> {
         let home = env::var_os("HOME").map(PathBuf::from).context("Set HOME")?;
         let run = env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
@@ -49,7 +49,7 @@ impl Paths {
         Self::new(home, run)
     }
 
-    pub fn new(home: PathBuf, run: PathBuf) -> Result<Self> {
+    pub(super) fn new(home: PathBuf, run: PathBuf) -> Result<Self> {
         check_dir(&home, false)?;
         check_dir(&run, true)?;
         Ok(Self {
@@ -61,11 +61,11 @@ impl Paths {
         })
     }
 
-    pub fn binary(&self) -> PathBuf {
+    pub(super) fn binary(&self) -> PathBuf {
         self.root.join("lil-code")
     }
 
-    pub fn prepare(&self, create: bool) -> Result<Guard> {
+    pub(super) fn prepare(&self, create: bool) -> Result<Guard> {
         for chain in [
             [".local", "lib", "lil-code"],
             [".config", "systemd", "user"],
@@ -95,7 +95,7 @@ impl Paths {
     }
 }
 
-pub fn check_dir(path: &Path, private: bool) -> Result<()> {
+pub(super) fn check_dir(path: &Path, private: bool) -> Result<()> {
     let meta = path
         .symlink_metadata()
         .context("Service directory missing")?;
@@ -107,7 +107,7 @@ pub fn check_dir(path: &Path, private: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn regular(path: &Path) -> Result<File> {
+pub(super) fn regular(path: &Path) -> Result<File> {
     let file = File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -116,7 +116,7 @@ pub fn regular(path: &Path) -> Result<File> {
     Ok(file)
 }
 
-pub fn read_private(path: &Path, max: u64) -> Result<Vec<u8>> {
+pub(super) fn read_private(path: &Path, max: u64) -> Result<Vec<u8>> {
     let file = regular(path)?;
     let meta = file.metadata()?;
     ensure!(
@@ -129,7 +129,7 @@ pub fn read_private(path: &Path, max: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub fn publish(path: &Path, mut bytes: impl Read, mode: u32) -> Result<()> {
+pub(super) fn publish(path: &Path, mut bytes: impl Read, mode: u32) -> Result<()> {
     let parent = path.parent().context("Missing destination directory")?;
     let mut tmp = NamedTempFile::new_in(parent)?;
     io::copy(&mut bytes, &mut tmp)?;

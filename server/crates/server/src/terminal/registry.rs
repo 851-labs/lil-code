@@ -16,7 +16,9 @@ pub(crate) struct Registry(Mutex<BTreeMap<String, Arc<Session>>>);
 
 impl Registry {
     fn sessions(&self) -> MutexGuard<'_, BTreeMap<String, Arc<Session>>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub(super) fn check_capacity(&self) -> Result<()> {
@@ -60,7 +62,7 @@ impl Registry {
 
 /// The session pins an initial checkout identity. Shells can change directory,
 /// so this is coordination for managed writers, never a security boundary.
-pub(crate) fn overlaps(app: &App, folder: &Path) -> crate::Result<bool> {
+pub(crate) fn overlaps(app: &App, folder: &Path) -> Result<bool> {
     for session in app.terminals.sessions().values() {
         if !session.running() {
             continue;

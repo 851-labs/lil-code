@@ -7,15 +7,15 @@ use tokio::{
     time::timeout,
 };
 
-pub struct Server {
-    pub process: Child,
-    pub owner: String,
-    pub base: String,
+pub(super) struct Server {
+    pub(super) process: Child,
+    pub(super) owner: String,
+    pub(super) base: String,
     client: Client,
 }
 
 impl Server {
-    pub async fn new(profile: &Path) -> Self {
+    pub(super) async fn new(profile: &Path) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
             .env_clear()
             .env("LIL_CODE_TEST_SECRET", "test-parent-environment")
@@ -57,7 +57,7 @@ impl Server {
         }
     }
 
-    pub async fn call(&self, who: &str, method: &str, params: Value, status: u16) -> Value {
+    pub(super) async fn call(&self, who: &str, method: &str, params: Value, status: u16) -> Value {
         let reply = self
             .client
             .post(format!("{}/v1/{method}", self.base))
@@ -78,11 +78,11 @@ impl Server {
         result
     }
 
-    pub async fn ok(&self, method: &str, params: Value) -> Value {
+    pub(super) async fn ok(&self, method: &str, params: Value) -> Value {
         self.call(&self.owner, method, params, 200).await
     }
 
-    pub async fn project(&self, path: &Path, trusted: bool) -> Value {
+    pub(super) async fn project(&self, path: &Path, trusted: bool) -> Value {
         let result = self
             .ok(
                 "project.register",

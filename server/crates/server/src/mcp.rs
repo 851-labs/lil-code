@@ -5,7 +5,10 @@
 mod stdio;
 
 use crate::{App, Change, Error, Result, api::Call, db::Db, projects::checkout, threads, uid};
-use lil_code_protocol::*;
+use lil_code_protocol::{
+    Ack, Grant, McpCall, McpCatalog, McpDiscover, McpList, McpRegister, McpResult, McpRevoke,
+    McpServer, McpServers, McpTool,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,

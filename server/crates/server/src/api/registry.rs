@@ -9,7 +9,10 @@ use crate::{
     devices::remote::Command,
     error::{Error, Result},
 };
-use lil_code_protocol::{Description, Grant, Info, Remote, methods::*};
+use lil_code_protocol::{
+    Description, Grant, Info, Remote,
+    methods::{self, Method},
+};
 use schemars::{JsonSchema, schema_for};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -149,110 +152,197 @@ pub(super) fn method_by_name(name: &str) -> Result<&'static Route> {
 // examples and schemas live in lil_code_protocol::methods.
 pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
     vec![
-        local(SERVER_HELLO, |call, input| call.hello(input)),
-        local(API_LIST, |call, input| call.catalog(input)),
-        local(API_DESCRIBE, |call, input| call.describe(input)),
-        local(CLIENT_ISSUE, |call, input| call.issue(input)),
-        local(CLIENT_REVOKE, |call, input| call.revoke(input)),
-        local(PROJECT_REGISTER, |call, input| call.register(input)),
-        local(PROJECT_BIND, |call, input| call.bind(input)),
-        local(ACCOUNT_SAVE, |call, input| call.save_account(input)),
-        local(ACCOUNT_BIND, |call, input| call.bind_account(input)),
-        local(ACCOUNT_LIST, |call, input| call.accounts(input)),
-        local(ACCOUNT_REMOVE, |call, input| call.remove_account(input)),
-        local(PREFERENCES_READ, |call, input| call.preferences(input)),
-        local(PREFERENCES_SET, |call, input| call.set_preference(input)),
-        local(DEVICE_INVITE, |call, input| call.invite(input)),
-        local(DEVICE_JOIN, |call, input| call.join(input)),
-        local(DEVICE_LIST, |call, input| call.devices(input)),
-        local(DEVICE_REVOKE, |call, input| call.revoke_device(input)),
-        external(AGENT_INSPECT, crate::accounts::inspect::inspect_agent),
-        local(AGENT_LIST, |call, input| call.agents(input)),
-        local(PROJECT_UPDATE, |call, input| call.rename(input)),
-        local(ATTACHMENT_UPLOAD, |call, input| {
+        local(methods::SERVER_HELLO, |call, input| call.hello(input)),
+        local(methods::API_LIST, |call, input| call.catalog(input)),
+        local(methods::API_DESCRIBE, |call, input| call.describe(input)),
+        local(methods::CLIENT_ISSUE, |call, input| call.issue(input)),
+        local(methods::CLIENT_REVOKE, |call, input| call.revoke(input)),
+        local(methods::PROJECT_REGISTER, |call, input| {
+            call.register(input)
+        }),
+        local(methods::PROJECT_BIND, |call, input| call.bind(input)),
+        local(methods::ACCOUNT_SAVE, |call, input| {
+            call.save_account(input)
+        }),
+        local(methods::ACCOUNT_BIND, |call, input| {
+            call.bind_account(input)
+        }),
+        local(methods::ACCOUNT_LIST, |call, input| call.accounts(input)),
+        local(methods::ACCOUNT_REMOVE, |call, input| {
+            call.remove_account(input)
+        }),
+        local(methods::PREFERENCES_READ, |call, input| {
+            call.preferences(input)
+        }),
+        local(methods::PREFERENCES_SET, |call, input| {
+            call.set_preference(input)
+        }),
+        local(methods::DEVICE_INVITE, |call, input| call.invite(input)),
+        local(methods::DEVICE_JOIN, |call, input| call.join(input)),
+        local(methods::DEVICE_LIST, |call, input| call.devices(input)),
+        local(methods::DEVICE_REVOKE, |call, input| {
+            call.revoke_device(input)
+        }),
+        external(
+            methods::AGENT_INSPECT,
+            crate::accounts::inspect::inspect_agent,
+        ),
+        local(methods::AGENT_LIST, |call, input| call.agents(input)),
+        local(methods::PROJECT_UPDATE, |call, input| call.rename(input)),
+        local(methods::ATTACHMENT_UPLOAD, |call, input| {
             call.upload_attachment(input)
         }),
-        local(ATTACHMENT_READ, |call, input| call.read_attachment(input)),
-        local(SESSION_PREVIEW, |call, input| call.preview_session(input)),
-        local(SESSION_IMPORT, |call, input| call.import_session(input)),
-        local(THREAD_START, |call, input| call.start_thread(input)),
-        local(THREAD_LIST, |call, input| call.threads(input)),
-        local(THREAD_READ, |call, input| call.snapshot(input)),
-        local(THREAD_UPDATE, |call, input| call.update_thread(input)),
-        local(TURN_START, |call, input| call.start_turn(input)),
-        local(QUEUE_ADD, |call, input| call.queue_add(input)),
-        local(QUEUE_LIST, |call, input| call.queue_list(input)),
-        local(QUEUE_UPDATE, |call, input| call.queue_update(input)),
-        local(QUEUE_REMOVE, |call, input| call.queue_remove(input)),
-        local(QUEUE_RESUME, |call, input| call.queue_resume(input)),
-        local(TURN_STEER, |call, input| call.steer(input)),
-        local(TURN_RETRY, |call, input| call.retry_turn(input)),
-        local(THREAD_FORK, |call, input| call.fork_thread(input)),
-        local(THREAD_REWIND, |call, input| call.rewind_thread(input)),
-        local(SUBAGENT_START, |call, input| call.start_subagent(input)),
-        local(SUBAGENT_LIST, |call, input| call.list_subagents(input)),
-        local(SUBAGENT_WAIT, |call, input| call.wait_subagents(input)),
-        local(SUBAGENT_CANCEL, |call, input| call.cancel_subagent(input)),
-        local(TURN_CANCEL, |call, input| call.cancel(input)),
-        local(APPROVAL_RESPOND, |call, input| call.answer(input)),
-        remote(REMOTE_THREAD_START, Command::Thread),
-        remote(REMOTE_TURN_START, Command::Turn),
-        remote(REMOTE_TURN_CANCEL, Command::Cancel),
-        remote(REMOTE_APPROVAL_LIST, Command::List),
-        remote(REMOTE_APPROVAL_RESPOND, Command::Respond),
-        local(INTERACTION_READ, |call, input| call.interactions(input)),
-        local(QUESTION_DISMISS, |call, input| call.dismiss_question(input)),
-        local(QUESTION_RESPOND, |call, input| call.respond_question(input)),
-        local(GIT_STATUS, |call, input| call.git_status(input)),
-        local(GIT_BRANCH_LIST, |call, input| call.git_branches(input)),
-        local(GIT_BRANCH_CREATE, |call, input| call.git_create(input)),
-        local(GIT_BRANCH_SWITCH, |call, input| call.git_switch(input)),
-        local(GIT_STAGE, |call, input| call.git_stage(input)),
-        local(GIT_UNSTAGE, |call, input| call.git_unstage(input)),
-        local(GIT_COMMIT, |call, input| call.git_commit(input)),
-        local(CHANGES_DIFF, |call, input| call.review(input)),
-        local(FILE_LIST, |call, input| call.list_files(input)),
-        local(FILE_READ, |call, input| call.read_file(input)),
-        local(FILE_SEARCH, |call, input| call.search_files(input)),
-        local(FILE_WRITE, |call, input| call.write_file(input)),
-        local(FILE_WATCH, |call, input| call.watch_file(input)),
-        local(CHANGES_PREVIEW, |call, input| call.preview_restore(input)),
-        local(CHANGES_RESTORE, |call, input| call.restore_file(input)),
-        local(WORKTREE_LIST, |call, input| call.managed_trees(input)),
-        local(WORKTREE_REMOVE, |call, input| call.remove_tree(input)),
-        external(PULL_LIST, crate::projects::pulls::list),
-        external(PULL_READ, crate::projects::pulls::read),
-        external_write(PULL_CREATE, crate::projects::pulls::create),
-        local(TERMINAL_OPEN, |call, input| call.terminal_open(input)),
-        local(TERMINAL_LIST, |call, input| call.terminal_list(input)),
-        local(TERMINAL_READ, |call, input| call.terminal_read(input)),
-        local(TERMINAL_INPUT, |call, input| call.terminal_input(input)),
-        local(TERMINAL_RESIZE, |call, input| call.terminal_resize(input)),
-        local(TERMINAL_CLOSE, |call, input| call.terminal_close(input)),
-        local(CLIENT_CURRENT, |call, input| call.current(input)),
-        external(MCP_DISCOVER, |app, grant, input| {
+        local(methods::ATTACHMENT_READ, |call, input| {
+            call.read_attachment(input)
+        }),
+        local(methods::SESSION_PREVIEW, |call, input| {
+            call.preview_session(input)
+        }),
+        local(methods::SESSION_IMPORT, |call, input| {
+            call.import_session(input)
+        }),
+        local(methods::THREAD_START, |call, input| {
+            call.start_thread(input)
+        }),
+        local(methods::THREAD_LIST, |call, input| call.threads(input)),
+        local(methods::THREAD_READ, |call, input| call.snapshot(input)),
+        local(methods::THREAD_UPDATE, |call, input| {
+            call.update_thread(input)
+        }),
+        local(methods::TURN_START, |call, input| call.start_turn(input)),
+        local(methods::QUEUE_ADD, |call, input| call.queue_add(input)),
+        local(methods::QUEUE_LIST, |call, input| call.queue_list(input)),
+        local(methods::QUEUE_UPDATE, |call, input| {
+            call.queue_update(input)
+        }),
+        local(methods::QUEUE_REMOVE, |call, input| {
+            call.queue_remove(input)
+        }),
+        local(methods::QUEUE_RESUME, |call, input| {
+            call.queue_resume(input)
+        }),
+        local(methods::TURN_STEER, |call, input| call.steer(input)),
+        local(methods::TURN_RETRY, |call, input| call.retry_turn(input)),
+        local(methods::THREAD_FORK, |call, input| call.fork_thread(input)),
+        local(methods::THREAD_REWIND, |call, input| {
+            call.rewind_thread(input)
+        }),
+        local(methods::SUBAGENT_START, |call, input| {
+            call.start_subagent(input)
+        }),
+        local(methods::SUBAGENT_LIST, |call, input| {
+            call.list_subagents(input)
+        }),
+        local(methods::SUBAGENT_WAIT, |call, input| {
+            call.wait_subagents(input)
+        }),
+        local(methods::SUBAGENT_CANCEL, |call, input| {
+            call.cancel_subagent(input)
+        }),
+        local(methods::TURN_CANCEL, |call, input| call.cancel(input)),
+        local(methods::APPROVAL_RESPOND, |call, input| call.answer(input)),
+        remote(methods::REMOTE_THREAD_START, Command::Thread),
+        remote(methods::REMOTE_TURN_START, Command::Turn),
+        remote(methods::REMOTE_TURN_CANCEL, Command::Cancel),
+        remote(methods::REMOTE_APPROVAL_LIST, Command::List),
+        remote(methods::REMOTE_APPROVAL_RESPOND, Command::Respond),
+        local(methods::INTERACTION_READ, |call, input| {
+            call.interactions(input)
+        }),
+        local(methods::QUESTION_DISMISS, |call, input| {
+            call.dismiss_question(input)
+        }),
+        local(methods::QUESTION_RESPOND, |call, input| {
+            call.respond_question(input)
+        }),
+        local(methods::GIT_STATUS, |call, input| call.git_status(input)),
+        local(methods::GIT_BRANCH_LIST, |call, input| {
+            call.git_branches(input)
+        }),
+        local(methods::GIT_BRANCH_CREATE, |call, input| {
+            call.git_create(input)
+        }),
+        local(methods::GIT_BRANCH_SWITCH, |call, input| {
+            call.git_switch(input)
+        }),
+        local(methods::GIT_STAGE, |call, input| call.git_stage(input)),
+        local(methods::GIT_UNSTAGE, |call, input| call.git_unstage(input)),
+        local(methods::GIT_COMMIT, |call, input| call.git_commit(input)),
+        local(methods::CHANGES_DIFF, |call, input| call.review(input)),
+        local(methods::FILE_LIST, |call, input| call.list_files(input)),
+        local(methods::FILE_READ, |call, input| call.read_file(input)),
+        local(methods::FILE_SEARCH, |call, input| call.search_files(input)),
+        local(methods::FILE_WRITE, |call, input| call.write_file(input)),
+        local(methods::FILE_WATCH, |call, input| call.watch_file(input)),
+        local(methods::CHANGES_PREVIEW, |call, input| {
+            call.preview_restore(input)
+        }),
+        local(methods::CHANGES_RESTORE, |call, input| {
+            call.restore_file(input)
+        }),
+        local(methods::WORKTREE_LIST, |call, input| {
+            call.managed_trees(input)
+        }),
+        local(methods::WORKTREE_REMOVE, |call, input| {
+            call.remove_tree(input)
+        }),
+        external(methods::PULL_LIST, crate::projects::pulls::list),
+        external(methods::PULL_READ, crate::projects::pulls::read),
+        external_write(methods::PULL_CREATE, crate::projects::pulls::create),
+        local(methods::TERMINAL_OPEN, |call, input| {
+            call.terminal_open(input)
+        }),
+        local(methods::TERMINAL_LIST, |call, input| {
+            call.terminal_list(input)
+        }),
+        local(methods::TERMINAL_READ, |call, input| {
+            call.terminal_read(input)
+        }),
+        local(methods::TERMINAL_INPUT, |call, input| {
+            call.terminal_input(input)
+        }),
+        local(methods::TERMINAL_RESIZE, |call, input| {
+            call.terminal_resize(input)
+        }),
+        local(methods::TERMINAL_CLOSE, |call, input| {
+            call.terminal_close(input)
+        }),
+        local(methods::CLIENT_CURRENT, |call, input| call.current(input)),
+        external(methods::MCP_DISCOVER, |app, grant, input| {
             app.mcp_discover(grant, input)
         }),
-        local(MCP_REGISTER, |call, input| call.mcp_register(input)),
-        local(MCP_LIST, |call, input| call.mcp_list(input)),
-        external(MCP_CALL, |app, grant, input| app.mcp_call(grant, input)),
-        local(MCP_REVOKE, |call, input| call.mcp_revoke(input)),
-        external(EXTENSION_LIST, |app, grant, input| {
+        local(methods::MCP_REGISTER, |call, input| {
+            call.mcp_register(input)
+        }),
+        local(methods::MCP_LIST, |call, input| call.mcp_list(input)),
+        external(methods::MCP_CALL, |app, grant, input| {
+            app.mcp_call(grant, input)
+        }),
+        local(methods::MCP_REVOKE, |call, input| call.mcp_revoke(input)),
+        external(methods::EXTENSION_LIST, |app, grant, input| {
             app.extension_list(grant, input)
         }),
-        external(EXTENSION_INSPECT, |app, grant, input| {
+        external(methods::EXTENSION_INSPECT, |app, grant, input| {
             app.extension_inspect(grant, input)
         }),
-        local(EXTENSION_ENABLE, |call, input| call.extension_enable(input)),
-        local(EXTENSION_REVOKE, |call, input| call.extension_revoke(input)),
-        local(TASK_CONFIGURE, |call, input| call.configure_tasks(input)),
-        local(TASK_CREATE, |call, input| call.create_task(input)),
-        local(TASK_LIST, |call, input| call.list_tasks(input)),
-        local(TASK_PAUSE, |call, input| call.pause_task(input)),
-        local(TASK_DELETE, |call, input| call.delete_task(input)),
-        local(TASK_TRIGGER, |call, input| call.trigger_task(input)),
-        local(TASK_RUNS, |call, input| call.task_runs(input)),
-        local(TASK_CANCEL, |call, input| call.cancel_task(input)),
-        local(PROJECT_LIST, |call, input| call.projects(input)),
+        local(methods::EXTENSION_ENABLE, |call, input| {
+            call.extension_enable(input)
+        }),
+        local(methods::EXTENSION_REVOKE, |call, input| {
+            call.extension_revoke(input)
+        }),
+        local(methods::TASK_CONFIGURE, |call, input| {
+            call.configure_tasks(input)
+        }),
+        local(methods::TASK_CREATE, |call, input| call.create_task(input)),
+        local(methods::TASK_LIST, |call, input| call.list_tasks(input)),
+        local(methods::TASK_PAUSE, |call, input| call.pause_task(input)),
+        local(methods::TASK_DELETE, |call, input| call.delete_task(input)),
+        local(methods::TASK_TRIGGER, |call, input| {
+            call.trigger_task(input)
+        }),
+        local(methods::TASK_RUNS, |call, input| call.task_runs(input)),
+        local(methods::TASK_CANCEL, |call, input| call.cancel_task(input)),
+        local(methods::PROJECT_LIST, |call, input| call.projects(input)),
     ]
 });

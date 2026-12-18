@@ -26,9 +26,9 @@ use lil_code_protocol::{Patch, Thread};
 use rusqlite::params;
 use std::collections::BTreeSet;
 
-pub use merge::apply;
-pub use retention::{freeze, prune};
-pub use wire::Batch;
+pub(crate) use merge::apply;
+pub(crate) use retention::{freeze, prune};
+pub(crate) use wire::Batch;
 use wire::{Record, valid_id};
 
 const MAX_BODY: usize = 4 * 1024 * 1024;
@@ -37,7 +37,7 @@ const MAX_ROWS: usize = 256;
 const MAX_ID: usize = 512;
 
 /// Derived from a verified group roster outside the peer packet.
-pub struct Authority<'a> {
+pub(crate) struct Authority<'a> {
     pub founder: &'a str,
     pub active: BTreeSet<String>,
     pub removed: &'a BTreeSet<String>,
@@ -84,7 +84,7 @@ impl Record {
 
 /// Fetch a bounded prefix of the sender's current rows. A replaced row moves
 /// to the end, so overwriting a key between pages cannot lose the new value.
-pub fn export_allowed(db: &Db, after: i64, allowed: &Authority<'_>) -> Result<Batch> {
+pub(crate) fn export_allowed(db: &Db, after: i64, allowed: &Authority<'_>) -> Result<Batch> {
     if after < 0 {
         return Err(Error::invalid("Invalid replication cursor"));
     }

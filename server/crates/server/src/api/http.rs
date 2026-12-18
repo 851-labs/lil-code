@@ -40,7 +40,7 @@ impl IntoResponse for Error {
     }
 }
 
-pub fn router(app: Arc<App>) -> Router {
+pub(crate) fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/v1/events", get(events))
         .route("/v1/{method}", post(call))

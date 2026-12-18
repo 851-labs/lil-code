@@ -21,7 +21,7 @@ pub(crate) enum Lookup<T> {
 }
 
 impl Db {
-    pub fn has_receipt(&self, client: &str, request: &str) -> Result<bool> {
+    pub(crate) fn has_receipt(&self, client: &str, request: &str) -> Result<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM receipts WHERE client=? AND request=?)",
             [client, request],
@@ -31,7 +31,7 @@ impl Db {
 }
 
 impl ReceiptKey<'_> {
-    pub fn lookup<T: DeserializeOwned>(&self, db: &Db) -> Result<Lookup<T>> {
+    pub(crate) fn lookup<T: DeserializeOwned>(&self, db: &Db) -> Result<Lookup<T>> {
         let saved = db
             .conn
             .query_row(
@@ -54,7 +54,7 @@ impl ReceiptKey<'_> {
         Ok(Lookup::Replay(serde_json::from_str(&result)?))
     }
 
-    pub fn insert(&self, db: &Db, output: &impl Serialize) -> Result<()> {
+    pub(crate) fn insert(&self, db: &Db, output: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(output)?);
         db.conn.execute(
             "INSERT INTO receipts(client, request, fingerprint, result) VALUES(?,?,?,?)",
@@ -70,7 +70,7 @@ impl ReceiptKey<'_> {
 
     /// Complete exactly one pending external operation. Never overwrite a
     /// known result, including when a competing request won the race.
-    pub fn complete(&self, db: &Db, result: &impl Serialize) -> Result<()> {
+    pub(crate) fn complete(&self, db: &Db, result: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(result)?);
         let changed = db.conn.execute(
             "UPDATE receipts SET result=? WHERE client=? AND request=? AND fingerprint=?

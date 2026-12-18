@@ -28,7 +28,7 @@ pub(super) fn keep_proofs(db: &Db, batch: &Batch) -> Result<()> {
 }
 
 /// The founder calls this in the transaction that removes the writer.
-pub fn freeze(db: &Db, writer: &str) -> Result<()> {
+pub(crate) fn freeze(db: &Db, writer: &str) -> Result<()> {
     let mut stmt = db.conn.prepare("SELECT sig FROM records WHERE writer=?")?;
     let mut insert = db
         .conn
@@ -44,7 +44,7 @@ pub fn freeze(db: &Db, writer: &str) -> Result<()> {
 
 /// A partitioned replica may have accepted newer writes before learning of
 /// revocation. A fresh scan restores the founder's attested versions.
-pub fn prune(db: &Db, revoked: &str) -> Result<usize> {
+pub(crate) fn prune(db: &Db, revoked: &str) -> Result<usize> {
     Ok(db.conn.execute(
         "DELETE FROM records WHERE writer=? AND NOT EXISTS
         (SELECT 1 FROM attestations WHERE attestations.sig=records.sig)",

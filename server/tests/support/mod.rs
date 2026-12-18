@@ -9,15 +9,15 @@ use tokio::{
     time::timeout,
 };
 
-pub struct Server {
-    pub child: Child,
-    pub http: Client,
-    pub base: String,
-    pub owner: String,
+pub(crate) struct Server {
+    pub(crate) child: Child,
+    pub(crate) http: Client,
+    pub(crate) base: String,
+    pub(crate) owner: String,
 }
 
 impl Server {
-    pub fn command(profile: &Path) -> Command {
+    pub(crate) fn command(profile: &Path) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_lil-code"));
         cmd.env_clear()
             .args(["serve", "--profile"])
@@ -26,7 +26,7 @@ impl Server {
         cmd
     }
 
-    pub async fn spawn(mut cmd: Command, passphrase: &str, limit: Duration) -> Self {
+    pub(crate) async fn spawn(mut cmd: Command, passphrase: &str, limit: Duration) -> Self {
         let mut child = cmd
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -72,7 +72,7 @@ impl Server {
 
     // Return the original response for suites that check private markers on
     // the wire, unexpected status codes or provider-specific error bodies.
-    pub async fn send(&self, token: &str, method: &str, params: &Value) -> Response {
+    pub(crate) async fn send(&self, token: &str, method: &str, params: &Value) -> Response {
         self.http
             .post(format!("{}/v1/{method}", self.base))
             .bearer_auth(token)

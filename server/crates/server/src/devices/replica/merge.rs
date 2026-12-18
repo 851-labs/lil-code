@@ -13,7 +13,7 @@ use crate::{
 use rusqlite::{OptionalExtension, Row, params};
 use std::collections::BTreeSet;
 
-pub fn apply(db: &Db, batch: Batch, allowed: &Authority<'_>) -> Result<usize> {
+pub(crate) fn apply(db: &Db, batch: Batch, allowed: &Authority<'_>) -> Result<usize> {
     let writers = batch.authenticate(allowed)?;
     let plan = Merge::plan(db, &batch, &writers)?;
     plan.install(db, &batch)

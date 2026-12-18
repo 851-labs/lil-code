@@ -44,7 +44,7 @@ async fn sandbox(path: &Path) -> bool {
 }
 
 impl Service {
-    pub async fn diagnostics(&self, bubblewrap: Option<&Path>) -> Value {
+    pub(super) async fn diagnostics(&self, bubblewrap: Option<&Path>) -> Value {
         let state = self.status().await.ok();
         let unit =
             read_private(&self.paths.unit, 8192).is_ok_and(|bytes| bytes == UNIT_TEXT.as_bytes());

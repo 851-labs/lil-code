@@ -18,7 +18,7 @@ use std::{
 use tempfile::{NamedTempFile, TempPath};
 use tokio::{process::Command, time::timeout};
 
-pub const COMPATIBILITY: &str = "lil-code service/1 profile/1 api/1";
+pub(super) const COMPATIBILITY: &str = "lil-code service/1 profile/1 api/1";
 const PRIOR: &str = "previous";
 const HASH: &str = "previous.sha256";
 
@@ -122,7 +122,7 @@ impl Service {
         Image::stage(root, &root.join(PRIOR), Some(std::str::from_utf8(&bytes)?))
     }
 
-    pub fn forget_prior(&self) -> Result<()> {
+    pub(super) fn forget_prior(&self) -> Result<()> {
         for name in [PRIOR, HASH] {
             if let Err(e) = fs::remove_file(self.paths.root.join(name))
                 && e.kind() != std::io::ErrorKind::NotFound
@@ -133,7 +133,7 @@ impl Service {
         Ok(())
     }
 
-    pub async fn replace(&self, upgrade: Option<(&Path, &str)>) -> Result<()> {
+    pub(super) async fn replace(&self, upgrade: Option<(&Path, &str)>) -> Result<()> {
         let root = &self.paths.root;
         let binary = self.paths.binary();
         let candidate = if let Some((source, digest)) = upgrade {

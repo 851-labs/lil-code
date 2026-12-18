@@ -21,11 +21,11 @@ use crate::{
 };
 use lil_code_protocol::{Ack, Approval, Cancel, Decision, Respond, Status, Thread, Turn};
 
-pub fn busy() -> Error {
+pub(crate) fn busy() -> Error {
     Error::conflict("busy", "A turn or another writer is already active")
 }
 
-pub fn stale() -> Error {
+pub(crate) fn stale() -> Error {
     Error::conflict("stale_approval", "The decision is no longer pending")
 }
 
@@ -43,7 +43,7 @@ pub(crate) fn pending(db: &Db, thread: &Thread) -> Result<Option<Approval>> {
         }))
 }
 
-pub fn recover(db: &Db) -> Result<()> {
+pub(crate) fn recover(db: &Db) -> Result<()> {
     let tx = db.conn.unchecked_transaction()?;
     for mut thread in db.list::<Thread>("thread")? {
         if thread.owner_id != db.id() || !thread.status.active() {
@@ -52,14 +52,19 @@ pub fn recover(db: &Db) -> Result<()> {
         let mut turn: Turn = db.get("turn", &thread.turn_id)?;
         turn.error = Some("worker_lost".into());
         set_status(db, &mut thread, &mut turn, Status::Interrupted)?;
-        crate::threads::queue::settle(db, &thread)?;
+        queue::settle(db, &thread)?;
     }
     db.clear_all_prompts()?;
     tx.commit()?;
     Ok(())
 }
 
-pub fn set_status(db: &Db, thread: &mut Thread, turn: &mut Turn, status: Status) -> Result<()> {
+pub(crate) fn set_status(
+    db: &Db,
+    thread: &mut Thread,
+    turn: &mut Turn,
+    status: Status,
+) -> Result<()> {
     if turn.turn_id != thread.turn_id
         || turn.owner_id != db.id()
         || turn.thread_id != thread.thread_id
@@ -67,7 +72,7 @@ pub fn set_status(db: &Db, thread: &mut Thread, turn: &mut Turn, status: Status)
         return Err(Error::conflict("stale_turn", "Turn is no longer current"));
     }
     if !status.active() {
-        crate::threads::interaction::finish(db, turn)?;
+        interaction::finish(db, turn)?;
     }
     turn.status = status;
     thread.status = status;
@@ -94,7 +99,7 @@ pub(crate) fn check_prompt(s: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn ensure_idle(db: &Db, project: &str) -> Result<()> {
+pub(crate) fn ensure_idle(db: &Db, project: &str) -> Result<()> {
     if db
         .list::<Thread>("thread")?
         .iter()
@@ -112,7 +117,7 @@ impl Call<'_> {
         if thread.turn_id != input.turn_id || !thread.status.active() {
             return Err(Error::conflict("stale_turn", "Turn has already ended"));
         }
-        let mut targets = crate::threads::delegation::active_children(self.db, &thread)?;
+        let mut targets = delegation::active_children(self.db, &thread)?;
         self.changed = Some(Change::Project(thread.project_id.clone()));
         targets.push(thread);
         let mut ids = Vec::with_capacity(targets.len());

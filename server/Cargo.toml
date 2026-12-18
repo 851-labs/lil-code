@@ -12,6 +12,7 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
 unused_must_use = "deny"
 
 [workspace.lints.clippy]

@@ -24,7 +24,7 @@ pub(crate) struct Error {
 }
 
 impl Error {
-    pub const fn new(kind: Kind, code: &'static str, message: &'static str) -> Self {
+    pub(crate) const fn new(kind: Kind, code: &'static str, message: &'static str) -> Self {
         Self {
             kind,
             code,
@@ -32,27 +32,27 @@ impl Error {
         }
     }
 
-    pub const fn invalid(message: &'static str) -> Self {
+    pub(crate) const fn invalid(message: &'static str) -> Self {
         Self::new(Kind::Invalid, "invalid_params", message)
     }
 
-    pub const fn conflict(code: &'static str, message: &'static str) -> Self {
+    pub(crate) const fn conflict(code: &'static str, message: &'static str) -> Self {
         Self::new(Kind::Conflict, code, message)
     }
 
-    pub const fn missing() -> Self {
+    pub(crate) const fn missing() -> Self {
         Self::new(Kind::NotFound, "not_found", "No matching resource")
     }
 
-    pub const fn unknown_method() -> Self {
+    pub(crate) const fn unknown_method() -> Self {
         Self::new(Kind::NotFound, "method_not_found", "Unknown method")
     }
 
-    pub const fn auth() -> Self {
+    pub(crate) const fn auth() -> Self {
         Self::new(Kind::Unauthorized, "unauthorized", "Bearer token required")
     }
 
-    pub const fn forbidden() -> Self {
+    pub(crate) const fn forbidden() -> Self {
         Self::new(
             Kind::Forbidden,
             "forbidden",
@@ -60,7 +60,7 @@ impl Error {
         )
     }
 
-    pub const fn internal() -> Self {
+    pub(crate) const fn internal() -> Self {
         Self::new(
             Kind::Internal,
             "internal",

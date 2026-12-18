@@ -133,7 +133,7 @@ pub(crate) fn head(root: &Path, deadline: Instant) -> Result<Option<String>> {
 
 /// Resolve the revision once. A concurrent branch update cannot change the
 /// commit passed to worktree add. Never overwrite or remove an existing tree.
-pub fn prepare(root: &Path, destination: &Path, base: &str) -> Result<String> {
+pub(crate) fn prepare(root: &Path, destination: &Path, base: &str) -> Result<String> {
     let deadline = Instant::now() + Duration::from_secs(60);
     let root = root.canonicalize().map_err(|_| unavailable())?;
     if !repository(&root, deadline)? {

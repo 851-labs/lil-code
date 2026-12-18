@@ -17,7 +17,12 @@ const TURN_BYTES: usize = 20 * 1024 * 1024;
 impl Db {
     /// Newest complete turns first in SQL, oldest first on the wire. Always
     /// include one turn even if that single turn consumes the whole budget.
-    pub fn page(&self, thread: &Thread, before: Option<u64>, limit: usize) -> Result<HistoryPage> {
+    pub(crate) fn page(
+        &self,
+        thread: &Thread,
+        before: Option<u64>,
+        limit: usize,
+    ) -> Result<HistoryPage> {
         let before = before.unwrap_or(u64::MAX).min(i64::MAX as u64) as i64;
         let mut query = self.conn.prepare(
             "SELECT body FROM records

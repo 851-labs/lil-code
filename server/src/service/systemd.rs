@@ -8,10 +8,10 @@ use std::{
 use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
 use zeroize::Zeroizing;
 
-pub struct Tools {
-    pub manager: PathBuf,
-    pub credentials: PathBuf,
-    pub journal: PathBuf,
+pub(super) struct Tools {
+    pub(super) manager: PathBuf,
+    pub(super) credentials: PathBuf,
+    pub(super) journal: PathBuf,
 }
 
 impl Default for Tools {
@@ -24,20 +24,20 @@ impl Default for Tools {
     }
 }
 
-pub struct Service {
-    pub paths: Paths,
-    pub tools: Tools,
+pub(super) struct Service {
+    pub(super) paths: Paths,
+    pub(super) tools: Tools,
 }
 
-pub struct State {
-    pub state: String,
-    pub pid: u32,
-    pub installed: bool,
-    pub enabled: bool,
+pub(super) struct State {
+    pub(super) state: String,
+    pub(super) pid: u32,
+    pub(super) installed: bool,
+    pub(super) enabled: bool,
 }
 
 impl State {
-    pub fn stopped(&self) -> bool {
+    pub(super) fn stopped(&self) -> bool {
         self.pid == 0 && matches!(self.state.as_str(), "inactive" | "failed")
     }
 }
@@ -60,11 +60,11 @@ impl Service {
         command
     }
 
-    pub async fn encrypt(&self, secret: &str) -> Result<Zeroizing<Vec<u8>>> {
+    pub(super) async fn encrypt(&self, secret: &str) -> Result<Zeroizing<Vec<u8>>> {
         self.credential("encrypt", secret.as_bytes()).await
     }
 
-    pub async fn decrypt(&self) -> Result<Zeroizing<String>> {
+    pub(super) async fn decrypt(&self) -> Result<Zeroizing<String>> {
         let cipher = read_private(&self.paths.root.join("profile.cred"), 65536)?;
         let plain = self.credential("decrypt", &cipher).await?;
         let secret = std::str::from_utf8(&plain)?;
@@ -103,7 +103,7 @@ impl Service {
         Ok(data)
     }
 
-    pub async fn state(&self) -> Result<State> {
+    pub(super) async fn state(&self) -> Result<State> {
         let mut cmd = self.command(&self.tools.manager);
         cmd.args([
             "--user",
@@ -143,7 +143,7 @@ impl Service {
         })
     }
 
-    pub async fn manage(&self, action: &str) -> Result<()> {
+    pub(super) async fn manage(&self, action: &str) -> Result<()> {
         let mut cmd = self.command(&self.tools.manager);
         cmd.args(["--user", "--no-pager", action]);
         if action != "daemon-reload" {
@@ -160,7 +160,7 @@ impl Service {
         Ok(())
     }
 
-    pub async fn logs(&self, lines: u16) -> Result<Vec<String>> {
+    pub(super) async fn logs(&self, lines: u16) -> Result<Vec<String>> {
         let mut cmd = self.command(&self.tools.journal);
         cmd.args([
             "--user",

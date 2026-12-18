@@ -28,9 +28,9 @@ use std::{
 use tokio::{sync::Semaphore, task::JoinSet};
 use tokio_util::sync::CancellationToken;
 
-pub use pairing::can_join;
+pub(crate) use pairing::can_join;
 pub(crate) use roster::route;
-pub use roster::{Signed, address, init};
+pub(crate) use roster::{Signed, address, init};
 
 // Leave one outbound transport slot for an explicit pairing request.
 const SYNC_SLOTS: usize = 7;
@@ -74,7 +74,7 @@ impl App {
         Ok(members)
     }
 
-    pub fn start_network(self: &Arc<Self>) {
+    pub(crate) fn start_network(self: &Arc<Self>) {
         let Some(net) = self.net.clone() else { return };
         let weak = Arc::downgrade(self);
         let stop = self.shutdown.clone();

@@ -50,7 +50,7 @@ impl PendingInvite {
 }
 
 /// Checked before the network request and again in the local receipt transaction.
-pub fn can_join(db: &Db) -> Result<()> {
+pub(crate) fn can_join(db: &Db) -> Result<()> {
     let current = Signed::load(db)?;
     let pending = db
         .local::<PendingInvite>("invite", "active")?
@@ -145,7 +145,7 @@ pub(super) fn admit(db: &Db, peer: String, address: SocketAddr, secret: &str) ->
 }
 
 impl App {
-    pub async fn redeem(&self, me: &str, code: String) -> Result<Signed> {
+    pub(crate) async fn redeem(&self, me: &str, code: String) -> Result<Signed> {
         if code.len() > MAX_CODE_BYTES {
             return Err(pairing_failed());
         }

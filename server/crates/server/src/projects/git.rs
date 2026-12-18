@@ -10,10 +10,10 @@ mod tests;
 
 use crate::error::Error;
 
-pub use checkout::prepare;
+pub(crate) use checkout::prepare;
 pub(crate) use checkout::{head, pointer, repository};
 pub(crate) use process::{Output, checked, diff, git, run, run_with_input};
-pub use review::{Baseline, Changes, baseline, changes};
+pub(crate) use review::{Baseline, Changes, baseline, changes};
 
 pub(crate) fn unavailable() -> Error {
     Error::conflict("git_unavailable", "Could not inspect this checkout safely")

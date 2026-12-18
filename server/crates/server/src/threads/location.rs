@@ -51,7 +51,7 @@ pub(super) struct Target {
 }
 
 impl Target {
-    pub fn resolve(call: &Call<'_>, thread: &Thread, number: u64) -> Result<Self> {
+    pub(super) fn resolve(call: &Call<'_>, thread: &Thread, number: u64) -> Result<Self> {
         let db = call.db;
         let (root, source) = checkout::root(db, &thread.project_id)?;
         let start = Start::classify(db, thread, number)?;

@@ -117,7 +117,7 @@ pub(crate) struct Delivery {
 }
 
 impl Inbox {
-    pub fn new(app: &Arc<App>, thread: &Thread) -> Self {
+    pub(crate) fn new(app: &Arc<App>, thread: &Thread) -> Self {
         Self {
             app: app.clone(),
             project_id: thread.project_id.clone(),
@@ -128,7 +128,7 @@ impl Inbox {
         }
     }
 
-    pub async fn next(&mut self) -> anyhow::Result<Delivery> {
+    pub(crate) async fn next(&mut self) -> anyhow::Result<Delivery> {
         loop {
             if self.inspect {
                 self.inspect = false;
@@ -184,7 +184,13 @@ impl Inbox {
 }
 
 impl Delivery {
-    pub fn resolve(&self, db: &Db, thread: &Thread, accepted: bool, position: u64) -> Result<()> {
+    pub(crate) fn resolve(
+        &self,
+        db: &Db,
+        thread: &Thread,
+        accepted: bool,
+        position: u64,
+    ) -> Result<()> {
         let mut instruction = Instruction::load(db, &thread.thread_id)?.ok_or_else(stale_turn)?;
         if instruction.state.turn_id != thread.turn_id
             || instruction.state.steer_id != self.id

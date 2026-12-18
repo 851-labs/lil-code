@@ -1,13 +1,16 @@
 //! MCP 2025-11-25, one stdio session per request. Only initialization,
 //! paged tool discovery and a single read-only invocation are supported.
-use super::*;
-use crate::sandbox;
+use super::{Context, MAX_TOOLS, changed, validate_tools};
+use crate::{App, Change, Error, Result, sandbox};
+use lil_code_protocol::{Grant, McpAccess, McpCall, McpCatalog, McpResult, McpTool};
 use serde_json::{Value, json};
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    path::Path,
     process::Stdio,
+    sync::Arc,
     time::Duration,
 };
 use tokio::{

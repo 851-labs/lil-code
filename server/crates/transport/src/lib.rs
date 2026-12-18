@@ -3,6 +3,7 @@
 //! membership (or a one-time invitation) before acting on a request.
 
 #![forbid(unsafe_code)]
+#![deny(missing_docs)]
 #![cfg_attr(
     not(test),
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)

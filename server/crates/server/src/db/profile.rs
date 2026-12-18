@@ -25,7 +25,7 @@ impl Drop for ProfileLock {
 }
 
 impl Db {
-    pub fn open(path: &Path, passphrase: &str) -> anyhow::Result<Self> {
+    pub(crate) fn open(path: &Path, passphrase: &str) -> anyhow::Result<Self> {
         ensure!(
             passphrase.len() >= 12 && !passphrase.contains('\0'),
             "Use a profile passphrase of at least 12 bytes"
@@ -41,20 +41,20 @@ impl Db {
         })
     }
 
-    pub fn id(&self) -> String {
+    pub(crate) fn id(&self) -> String {
         self.public_key().to_string()
     }
 
-    pub fn public_key(&self) -> PublicKey {
+    pub(crate) fn public_key(&self) -> PublicKey {
         self.key.public()
     }
 
     /// The peer endpoint authenticates as this profile for its entire lifetime.
-    pub fn transport_key(&self) -> SecretKey {
+    pub(crate) fn transport_key(&self) -> SecretKey {
         self.key.clone()
     }
 
-    pub fn sign(&self, message: &[u8]) -> String {
+    pub(crate) fn sign(&self, message: &[u8]) -> String {
         B64.encode(self.key.sign(message).to_bytes())
     }
 }

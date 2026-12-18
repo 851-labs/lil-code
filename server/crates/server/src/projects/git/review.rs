@@ -24,7 +24,7 @@ pub(super) const MAX_REVIEW: usize = 512 * 1024;
 /// Per-turn memory only. Never serialize or log this snapshot. Up to
 /// MAX_REVIEW bytes of prior working content, zeroized on drop, plus
 /// bounded metadata for up to 4096 changed paths.
-pub struct Baseline(Option<Checkout>);
+pub(crate) struct Baseline(Option<Checkout>);
 
 struct Checkout {
     root: PathBuf,
@@ -32,7 +32,7 @@ struct Checkout {
     dirty: BTreeMap<String, Fingerprint>,
 }
 
-pub struct Changes {
+pub(crate) struct Changes {
     pub files: Vec<FileChange>,
     pub omitted: bool,
     /// Subset of files that were already dirty and changed again during this turn.
@@ -81,7 +81,7 @@ impl ChangeKind {
 
 /// Take fingerprints before imposing any review limits. A truncated list
 /// must never promote a pre-existing dirty path into a new file.
-pub fn baseline(folder: &Path) -> Result<Baseline> {
+pub(crate) fn baseline(folder: &Path) -> Result<Baseline> {
     let deadline = Instant::now() + REVIEW_TIMEOUT;
     let root = folder.canonicalize().map_err(|_| unavailable())?;
     if !repository(&root, deadline)? {
@@ -107,7 +107,7 @@ pub fn baseline(folder: &Path) -> Result<Baseline> {
 /// A missing repository or changed HEAD makes review unavailable. Already
 /// dirty paths that changed again appear in preexisting. Their patches use
 /// the turn-start bytes where safe, or are empty with truncated=true.
-pub fn changes(folder: &Path, before: &Baseline) -> Result<Option<Changes>> {
+pub(crate) fn changes(folder: &Path, before: &Baseline) -> Result<Option<Changes>> {
     let Some(prior) = &before.0 else {
         return Ok(None);
     };

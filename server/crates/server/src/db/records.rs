@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 pub(crate) const MAX_STAMP: i64 = (1 << 53) - 1;
 
 impl Db {
-    pub fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
+    pub(crate) fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
         let body: String = self
             .conn
             .query_row(
@@ -24,7 +24,7 @@ impl Db {
         Ok(serde_json::from_str(&Zeroizing::new(body))?)
     }
 
-    pub fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
+    pub(crate) fn list<T: DeserializeOwned>(&self, kind: &str) -> Result<Vec<T>> {
         let mut stmt = self.conn.prepare(
             "SELECT body FROM records
              WHERE kind=? AND body != 'null'
@@ -35,7 +35,7 @@ impl Db {
             .collect()
     }
 
-    pub fn revision(&self) -> Result<i64> {
+    pub(crate) fn revision(&self) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name='records'),0)",
             [],
@@ -45,7 +45,7 @@ impl Db {
 
     // Observe inside the same transaction as the imported page. Never use
     // max(live stamps) as a clock. Revocation can prune the last writer.
-    pub fn observe(&self, stamp: i64) -> Result<()> {
+    pub(crate) fn observe(&self, stamp: i64) -> Result<()> {
         if !(0..=MAX_STAMP).contains(&stamp) {
             return Err(Error::invalid("Invalid record clock"));
         }
@@ -56,7 +56,7 @@ impl Db {
         Ok(())
     }
 
-    pub fn put(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
+    pub(crate) fn put(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
         if body.len() > 4 * 1024 * 1024 {
             return Err(Error::invalid("Record exceeds 4 MiB"));

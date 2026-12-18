@@ -135,12 +135,12 @@ impl std::fmt::Display for Interrupted {
 impl std::error::Error for Interrupted {}
 
 impl App {
-    pub fn launch(self: &Arc<Self>, job: Job) {
+    pub(crate) fn launch(self: &Arc<Self>, job: Job) {
         let cancel = self.shutdown.child_token();
         let turn_id = job.thread.turn_id.clone();
         self.running
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(turn_id.clone(), cancel.clone());
 
         let app = self.clone();
@@ -155,16 +155,16 @@ impl App {
             // Shutdown waits for this registry, including any final write retries.
             app.running
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&turn_id);
         });
     }
 
-    pub fn stop(&self, id: &str) {
+    pub(crate) fn stop(&self, id: &str) {
         if let Some(token) = self
             .running
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(id)
         {
             token.cancel();

@@ -25,25 +25,25 @@ const EXIT: &str = "Lil Code stopped";
 const BUSY: &str = "Lil Code refused to stop during active work";
 const ERROR: &str =
     "Lil Code startup failed. Check profile access, encrypted credential and peer address";
-pub const MESSAGES: &[&str] = &[START, READY, EXIT, BUSY, ERROR];
+pub(super) const MESSAGES: &[&str] = &[START, READY, EXIT, BUSY, ERROR];
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Ready {
-    pub pid: u32,
-    pub version: String,
+pub(super) struct Ready {
+    pub(super) pid: u32,
+    pub(super) version: String,
     url: String,
     token: String,
 }
 
 impl Ready {
-    pub fn client(self) -> Result<Client> {
+    pub(super) fn client(self) -> Result<Client> {
         Ok(Client::new(&self.url, self.token)?)
     }
 }
 
 impl Paths {
-    pub fn ready(&self, pid: Option<u32>) -> Result<Ready> {
+    pub(super) fn ready(&self, pid: Option<u32>) -> Result<Ready> {
         check_dir(&self.runtime, true)?;
         let bytes = Zeroizing::new(read_private(&self.runtime.join("ready.json"), 4096)?);
         let ready: Ready = serde_json::from_slice(&bytes)?;
@@ -62,7 +62,7 @@ impl Paths {
         Ok(ready)
     }
 
-    pub async fn healthy(&self, pid: Option<u32>) -> Result<Ready> {
+    pub(super) async fn healthy(&self, pid: Option<u32>) -> Result<Ready> {
         let ready = self.ready(pid)?;
         let client = Client::new(&ready.url, ready.token.clone())?;
         let hello = timeout(
@@ -75,7 +75,7 @@ impl Paths {
         Ok(ready)
     }
 
-    pub async fn probe(&self) -> Result<()> {
+    pub(super) async fn probe(&self) -> Result<()> {
         let pid = env::var("MAINPID").ok().and_then(|s| s.parse().ok());
         timeout(Duration::from_secs(25), async {
             while self.healthy(pid).await.is_err() {
@@ -86,7 +86,7 @@ impl Paths {
         .context("Service readiness check failed")
     }
 
-    pub async fn request_stop(&self, pid: u32) -> Result<()> {
+    pub(super) async fn request_stop(&self, pid: u32) -> Result<()> {
         let ready = self.ready(Some(pid))?;
         let response = timeout(Duration::from_secs(5), async {
             let mut peer = UnixStream::connect(self.runtime.join("stop.sock")).await?;
@@ -103,7 +103,7 @@ impl Paths {
         Ok(())
     }
 
-    pub async fn serve(&self, config: Config, password: Zeroizing<String>) -> Result<()> {
+    pub(super) async fn serve(&self, config: Config, password: Zeroizing<String>) -> Result<()> {
         check_dir(&self.runtime, true)?;
         let (router, token, control) = lil_code::open(
             &config.profile,
@@ -195,7 +195,7 @@ impl Service {
         self.paths.serve(config, password).await
     }
 
-    pub async fn run(&self) -> Result<()> {
+    pub(super) async fn run(&self) -> Result<()> {
         eprintln!("{START}");
         // Keep startup details out of the journal.
         if self.run_profile().await.is_err() {

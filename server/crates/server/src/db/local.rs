@@ -8,7 +8,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
 impl Db {
-    pub fn local<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
+    pub(crate) fn local<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
         let value: Option<String> = self
             .conn
             .query_row(
@@ -22,7 +22,7 @@ impl Db {
             .transpose()?)
     }
 
-    pub fn remember(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
+    pub(crate) fn remember(&self, kind: &str, id: &str, value: &impl Serialize) -> Result<()> {
         let body = Zeroizing::new(serde_json::to_string(value)?);
         self.conn.execute(
             "INSERT OR REPLACE INTO private VALUES(?,?,?)",
@@ -31,7 +31,7 @@ impl Db {
         Ok(())
     }
 
-    pub fn forget(&self, kind: &str, id: &str) -> Result<()> {
+    pub(crate) fn forget(&self, kind: &str, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM private WHERE kind=? AND id=?", [kind, id])?;
         Ok(())
@@ -39,7 +39,7 @@ impl Db {
 
     /// Approval and question decisions belong to one live turn. Cancel and
     /// completion discard both the pending request and any unconsumed answer.
-    pub fn clear_prompts(&self, turn_id: &str) -> Result<()> {
+    pub(crate) fn clear_prompts(&self, turn_id: &str) -> Result<()> {
         self.conn.execute(
             "DELETE FROM private
              WHERE kind IN ('approval','decision','question','answer') AND id=?",
@@ -49,7 +49,7 @@ impl Db {
     }
 
     /// No local worker survives an interrupted process.
-    pub fn clear_all_prompts(&self) -> Result<()> {
+    pub(crate) fn clear_all_prompts(&self) -> Result<()> {
         self.conn.execute(
             "DELETE FROM private WHERE kind IN ('approval','decision','question','answer')",
             [],
