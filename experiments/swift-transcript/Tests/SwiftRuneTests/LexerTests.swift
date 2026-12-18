@@ -72,3 +72,17 @@ import Testing
     #expect(try !lexer.highlight("let x = 1", language: "swift").isEmpty)
     #expect(lexer.depth == 0)
 }
+
+@Test func allHighBitPatterns() {
+    for pattern in 0...65535 {
+        var input = SIMD16<UInt8>.zero
+        for i in 0..<16 {
+            let low = (pattern &+ (i &* 37)) & 127
+            input[i] = UInt8(low | (((pattern >> i) & 1) << 7))
+        }
+        if bitmask(input) != Int32(pattern) {
+            Issue.record("Incorrect mask for pattern \(pattern)")
+            return
+        }
+    }
+}

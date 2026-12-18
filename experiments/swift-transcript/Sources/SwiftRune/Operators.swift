@@ -38,8 +38,11 @@ func signedGreater(_ a: SIMD16<UInt8>, _ b: SIMD16<UInt8>) -> SIMD16<UInt8> {
 
 @inline(__always)
 func bitmask(_ a: SIMD16<UInt8>) -> Int32 {
-    // Each selected byte contributes a distinct bit within its half.
-    let bits = SIMD16<UInt8>(1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128)
-    let selected = bits & laneBytes(a .>= 128)
-    return Int32(selected.lowHalf.wrappedSum()) | (Int32(selected.highHalf.wrappedSum()) << 8)
+    // On little-endian Apple silicon each byte's high bit is 8 positions
+    // from its neighbor. Multiplication by bits 0,7,...,49 gathers the
+    // high bits of bytes 0...7 in order into result bits 56...63.
+    let halves = unsafeBitCast(a, to: SIMD2<UInt64>.self)
+    let lo = ((halves[0] & 0x8080808080808080) &* 0x0002040810204081) >> 56
+    let hi = ((halves[1] & 0x8080808080808080) &* 0x0002040810204081) >> 56
+    return Int32(truncatingIfNeeded: lo | hi << 8)
 }
