@@ -31,6 +31,45 @@ struct GalleryTests {
         }
     }
 
+    @Test func sectionExamplesUseTheInteractiveSidebarAndResetIndependently() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        func sidebar() throws -> Sidebar {
+            let view = try #require(gallery.stage.sample?.view)
+            return try #require(view.subviews.first { $0 is Sidebar } as? Sidebar)
+        }
+        #expect(Catalog.path("sections").map(\.id) == ["Navigation", "sidebar", "sections"])
+        gallery.choose(.sections)
+        let custom = try sidebar()
+        let scroll = try #require(custom.subviews.first { $0 is NSScrollView } as? NSScrollView)
+        #expect(scroll.documentVisibleRect.minY == 0)
+        #expect(custom.model.sections.map(\.name) == ["This week", "Later"])
+        let section = try #require(custom.model.sections.first)
+        let selected = try #require(custom.model.selected)
+        #expect(custom.rows.contains { $0.item == .thread(selected) })
+        custom.toggleGroup(.custom(section.id))
+        #expect(!custom.rows.contains { $0.item == .thread(selected) })
+        custom.organize(.remove(section.id))
+        #expect(custom.model.sections.count == 1)
+        gallery.resetPreview()
+        let fresh = try sidebar()
+        #expect(fresh !== custom && fresh.model.sections.count == 2)
+        gallery.choose(.sections, variant: 1)
+        let archive = try sidebar()
+        let archived = try #require(archive.model.current)
+        #expect(archived.archived && archive.rows.contains { $0.archived })
+        archive.organize(.archive(archived.id, false), reveal: archived.id)
+        #expect(archive.model.current?.archived == false)
+        #expect(archive.rows.contains { $0.item == .thread(archived.id) })
+        gallery.choose(.sections, variant: 2)
+        let hosts = try sidebar()
+        #expect(hosts.arrangement.grouping == .host && hosts.model.sections.isEmpty)
+        #expect(hosts.model.current?.draft.identity.host == .mini)
+    }
+
     @Test func everyVariantFits() throws {
         let (window, gallery) = fixture()
         defer {

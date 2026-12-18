@@ -2,7 +2,8 @@ import AppKit
 
 extension ComponentStory {
     package static let sidebar = ComponentStory(
-        "sidebar", "Sidebar", "sidebar.left", "Collapse projects and move between conversations.",
+        "sidebar", "Sidebar", "sidebar.left",
+        "Click headings to fold groups. Right-click a project to change grouping or properties.",
         variants: ["New thread", "Selected", "Needs input"]
     ) { variant in
         let model = ConversationModel(client: MockClient())
@@ -16,9 +17,41 @@ extension ComponentStory {
                 }
             if let selection { model.perform(.select(selection.id)) }
         }
+        return sidebarExample(Sidebar(model: model))
+    }
+
+    package static let sections = ComponentStory(
+        "sections", "Sections", "folder.badge.plus",
+        "Right-click a thread to move it. Hover to pin, archive or restore.",
+        variants: ["Custom", "Archived", "By host"]
+    ) { variant in
+        let model = ConversationModel(client: MockClient())
         let sidebar = Sidebar(model: model)
+        switch variant {
+        case 0:
+            let today = ThreadSection(id: UUID(), name: "This week")
+            let later = ThreadSection(id: UUID(), name: "Later")
+            sidebar.organize(.create(today, moving: model.threads[3].id))
+            sidebar.organize(.create(later, moving: model.threads[6].id))
+            model.perform(.select(model.threads[3].id))
+        case 1:
+            sidebar.toggleGroup(.main)
+            sidebar.toggleGroup(.archived)
+            if let archived = model.threads.first(where: { $0.archived }) {
+                model.perform(.select(archived.id))
+            }
+        default:
+            sidebar.groupBy(.host)
+            sidebar.toggleGroup(.host(.mac))
+            model.perform(.select(model.threads[6].id))
+        }
+        return sidebarExample(sidebar)
+    }
+
+    private static func sidebarExample(_ sidebar: Sidebar) -> ComponentExample {
+        let model = sidebar.model
         let root = PanelExample(sidebar, toggle: sidebar.toggle, leading: true)
-        let result = ComponentExample(root, widths: 235...390) { _, height in max(390, height) }
+        let result = ComponentExample(root, widths: 220...390) { _, height in max(390, height) }
         model.changed = { [weak model, weak result, weak sidebar] in
             guard let model else { return }
             sidebar?.update()

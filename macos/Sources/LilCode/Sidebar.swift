@@ -84,7 +84,7 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
             if index != list.selectedRow {
                 list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             }
-            if switched { list.scrollRowToVisible(index) }
+            if switched && scroll.contentSize.height > 0 { list.scrollRowToVisible(index) }
         } else {
             list.deselectAll(nil)
         }
@@ -117,7 +117,7 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
             arrangement.reveal(thread)
         }
         update()
-        if let id, let index = rows.firstIndex(where: { $0.item == .thread(id) }) {
+        if let id, scroll.contentSize.height > 0, let index = rows.firstIndex(where: { $0.item == .thread(id) }) {
             list.scrollRowToVisible(index)
         }
     }
@@ -185,7 +185,11 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
     override func layout() {
         super.layout()
         if toggle.superview === self { toggle.place(12, 8, 36, 36) }
+        let initialLayout = scroll.contentSize.height == 0
         scroll.place(0, 60, bounds.width, bounds.height - 60)
         list.sizeLastColumnToFit()
+        if initialLayout, scroll.contentSize.height > 0, list.selectedRow >= 0 {
+            list.scrollRowToVisible(list.selectedRow)
+        }
     }
 }

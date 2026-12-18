@@ -48,7 +48,8 @@ import LilCode
         CatalogItem(
             "Navigation",
             [
-                CatalogItem(.panels), CatalogItem(.palette), CatalogItem(.sidebar), CatalogItem(.changes),
+                CatalogItem(.panels), CatalogItem(.palette),
+                CatalogItem(.sidebar, children: [CatalogItem(.sections)]), CatalogItem(.changes),
                 CatalogItem(.settings), CatalogItem(.accounts),
             ]),
         CatalogItem(

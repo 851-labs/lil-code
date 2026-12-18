@@ -16,6 +16,10 @@ Open **Lil Code** to try a simulated conversation. Type a message and press Retu
 | Toggle the changes inspector | ⇧⌘D |
 | Open Settings | ⌘. or ⌘, |
 
+Click a project or section heading to collapse or expand it. Right-click a project or empty sidebar space for **New Section**, **Grouping** and **Properties**. Group by project or host, or choose **None** for a flat list. Hover a project to start a thread there. The panel buttons stay at opposite ends of the toolbar as the panels slide.
+
+Right-click a thread and choose **Move to Section**. Right-click a custom heading to rename it, move it up or down, or remove it. Removing a section keeps its threads. Hover a thread to pin or archive it. Expand **Archived** to restore a thread with its draft. A thread that’s working or waiting for approval can be archived once it finishes. This organization lasts until you quit the simulation.
+
 In **Settings**, switch between General, Accounts and Shortcuts with ⌘1, ⌘2 and ⌘3. Use ⌘[ and ⌘] to go back and forward. General saves the animation and timestamp switches locally. Simulated account connections are separate for each sample host and reset on quit.
 
 Double-click the empty toolbar to zoom and restore the window. If you chose Minimize or No Action in **System Settings → Desktop & Dock**, the toolbar follows that choice.
@@ -24,7 +28,7 @@ Drag the inside edge of either panel to resize it. Double-click its divider to r
 
 ## Playground
 
-Open **Lil Code Playground** to exercise the same AppKit views with sample data. Start in **Transcript**, expand it in the sidebar, and choose a block to test it on its own. Try **Window panels → Inspector** to resize and reverse transitions, **Settings → Accounts** to switch hosts, or **Toolbar buttons** to inspect enabled and disabled states. Each example has its own in-memory settings.
+Open **Lil Code Playground** to exercise the same AppKit views with sample data. Start in **Transcript**, expand it in the sidebar, and choose a block to test it on its own. Try **Sidebar → Sections** to compare custom sections, archived threads and host groups, **Window panels → Inspector** to resize and reverse transitions, **Settings → Accounts** to switch hosts, or **Toolbar buttons** to inspect enabled and disabled states. Each example has its own in-memory settings.
 
 ## Build from the macos directory
 
@@ -66,7 +70,7 @@ Run `swift run lil-code` for the main client without bundling. Both executables 
 LIL_CODE_PERF=1 swift test -c release --no-parallel
 swift run lil-code --review
 swift run lil-code-playground --list
-swift run lil-code-playground --review transcript code panels settings toolbar
+swift run lil-code-playground --review transcript code panels settings toolbar sidebar sections
 ```
 
 The client saves its own offscreen images under `.build/review/`. These renders use inactive windows. The desktop tint and active glass highlights depend on the Mac display and appearance settings.
