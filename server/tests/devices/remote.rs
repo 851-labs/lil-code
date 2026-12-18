@@ -32,6 +32,25 @@ async fn pair(root: &Path) -> (Device, Device, Value) {
 }
 
 #[tokio::test]
+async fn an_unavailable_remote_agent_reports_where_to_check_without_starting() {
+    let temp = tempdir().unwrap();
+    let (owner, controller, project) = pair(temp.path()).await;
+    let start = json!({
+        "requestId":"no-agent","ownerId":owner.id,"projectId":project,
+        "agent":"codex","prompt":"hello"
+    });
+    let (status, body) = controller.request(&controller.token, START, &start).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["code"], "agent_unavailable");
+    let message = body["error"]["message"].as_str().unwrap();
+    assert!(message.contains("agent.inspect") && message.contains("local turns only"));
+    assert_eq!(
+        owner.ok("thread.list", json!({})).await["threads"],
+        json!([])
+    );
+}
+
+#[tokio::test]
 async fn live_commands_deduplicate_under_device_identity_and_expire_on_cancel() {
     let temp = tempdir().unwrap();
     let (a, b, project) = pair(temp.path()).await;

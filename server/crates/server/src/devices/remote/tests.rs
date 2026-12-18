@@ -16,6 +16,31 @@ fn preserve_known_turn_conflicts_without_reflecting_unknown_codes() {
 }
 
 #[test]
+fn remote_login_guidance_is_scoped_to_starting_provider_work() {
+    for start in [
+        Expected::Start(None),
+        Expected::Start(Some("thread".into())),
+    ] {
+        for (code, kind, hint) in [
+            ("reauth_required", Kind::Conflict, "portable API key"),
+            ("agent_unavailable", Kind::Conflict, "agent.inspect"),
+            ("forbidden", Kind::Forbidden, "local turns only"),
+        ] {
+            let err = start.rejection(code.to_owned());
+            assert_eq!((err.kind, err.code), (kind, code));
+            assert!(err.message.contains(hint));
+        }
+        let unknown = start.rejection("private provider message".into());
+        assert_eq!(unknown.code, "owner_unavailable");
+        assert!(!unknown.message.contains("private"));
+    }
+    for other in [Expected::Ack, Expected::List("thread".into())] {
+        let denied = other.rejection("forbidden".into());
+        assert_eq!(denied.message, Error::forbidden().message);
+    }
+}
+
+#[test]
 fn strict_wire_rejects_admin_operations_and_impersonation() {
     for command in [
         json!({"Admin":{"method":"project.bind"}}),

@@ -153,6 +153,29 @@ fn one_time_action(approval: &Approval, thread: &str) -> bool {
 }
 
 impl Expected {
+    // Give the controller a useful next step without forwarding messages
+    // from the peer or disclosing which account is signed in there.
+    fn rejection(&self, code: String) -> Error {
+        match (self, code.as_str()) {
+            (Self::Start(_), "reauth_required") => Error::conflict(
+                "reauth_required",
+                "Remote provider turns need a shared account with a portable API key. \
+                 To use a subscription, start the turn locally on the signed-in machine.",
+            ),
+            (Self::Start(_), "agent_unavailable") => Error::conflict(
+                "agent_unavailable",
+                "This agent is unavailable on the other machine. Check agent.inspect there. \
+                 Subscription sign-ins support local turns only.",
+            ),
+            (Self::Start(_), "forbidden") => Error::new(
+                Kind::Forbidden,
+                "forbidden",
+                "The other machine denied this turn. Subscription sign-ins support local turns only.",
+            ),
+            _ => rejected(code),
+        }
+    }
+
     fn verify(self, owner: &str, value: Value) -> Result<Value> {
         match self {
             Self::Start(thread) => {
@@ -229,7 +252,8 @@ impl App {
             return Err(stale_group());
         }
         drop(db);
-        expected.verify(&owner, result?.map_err(rejected)?)
+        let reply = result?.map_err(|code| expected.rejection(code))?;
+        expected.verify(&owner, reply)
     }
 
     /// Called on the QUIC blocking pool. The sender comes exclusively from
