@@ -114,6 +114,7 @@ final class TranscriptLayout {
     var count: Int { leaves.reduce(0) { $0 + $1.rows.count } }
     var height: CGFloat { heights.total }
     var limit: CGFloat { max(0, height - viewport) }
+    var replyStart: CGFloat { heights.offset(Region.reply.rawValue) }
     var replyEnd: CGFloat { heights.offset(Region.continuation.rawValue) }
 
     init(expanded: Set<String> = [], customKinds: Set<String> = []) {
