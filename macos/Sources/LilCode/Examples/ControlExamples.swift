@@ -1,0 +1,142 @@
+import AppKit
+
+extension ComponentStory {
+    package static let buttons = ComponentStory(
+        "buttons", "Buttons", "button.horizontal",
+        "Try hover, press and keyboard focus. Actions stay in this preview.",
+        variants: ["Actions", "Icons", "Disabled"]
+    ) { variant in
+        let run = Tool(variant == 1 ? "play.fill" : "", variant == 1 ? "" : "Run", tip: "Run sample")
+        let pin = Tool("pin", variant == 1 ? "" : "Pin", tip: "Pin example")
+        let more = Tool("ellipsis", tip: "More options")
+        let items = [run, pin, more]
+        let root = ExampleGroup()
+        let result = ComponentExample(root) { _, _ in 36 }
+        for button in items {
+            root.addSubview(button)
+            button.isEnabled = variant != 2
+            button.controlSize = .large
+            if #available(macOS 26, *), button.title.isEmpty { button.borderShape = .circle }
+        }
+        root.arrange = { size in
+            let widths: [CGFloat] = variant == 1 ? [34, 34, 34] : [75, 83, 34]
+            var x = (size.width - widths.reduce(0, +) - 20) / 2
+            for (item, width) in zip(items, widths) {
+                item.place(x, 1, width, 34)
+                x += width + 10
+            }
+        }
+        var running = false
+        run.invoke = { [weak run, weak result] in
+            running.toggle()
+            let action = running ? "Stop" : "Run"
+            if variant == 1 { run?.icon = running ? "stop.fill" : "play.fill" }
+            run?.caption(variant == 1 ? "" : action, accessibility: action)
+            run?.toolTip = action + " sample"
+            result?.didChange(running ? "Running" : "Stopped")
+        }
+        pin.invoke = { [weak pin, weak result] in
+            guard let pin else { return }
+            let pinned = pin.icon == "pin"
+            pin.icon = pinned ? "pin.fill" : "pin"
+            pin.toolTip = pinned ? "Unpin example" : "Pin example"
+            pin.caption(variant == 1 ? "" : (pinned ? "Unpin" : "Pin"), accessibility: pin.toolTip)
+            result?.didChange(pinned ? "Pinned" : "Unpinned")
+        }
+        more.invoke = { [weak more, weak result] in
+            more?.choose(["Duplicate", "Rename", "Archive"], current: "") { value in result?.didChange(value) }
+        }
+        return result
+    }
+
+    package static let tooltips = ComponentStory(
+        "tooltips", "Tooltips", "text.bubble",
+        "Pause the pointer over each control to inspect its native tooltip.",
+        variants: ["Actions", "Shortcuts", "Long text"]
+    ) { variant in
+        let root = ExampleGroup()
+        let buttons = [Tool("square.and.pencil"), Tool("sidebar.left"), Tool("command"), Tool("sidebar.right")]
+        let labels = ["New thread", "Toggle sidebar", "Command palette", "Toggle inspector"]
+        let shortcuts = ["⌘N", "⌃⌘S", "⌘K", "⇧⌘D"]
+        let descriptions = [
+            "Start a new conversation in the current project",
+            "Show or hide projects and pinned conversations",
+            "Find a command or start a thread in another project",
+            "Review proposed file changes alongside the current conversation",
+        ]
+        let result = ComponentExample(root, widths: 206...226) { _, _ in 56 }
+        for (i, button) in buttons.enumerated() {
+            button.toolTip = [labels[i], labels[i] + "  " + shortcuts[i], descriptions[i]][variant]
+            button.setAccessibilityLabel(labels[i])
+            button.iconSize = 16
+            button.invoke = { [weak result, weak button] in result?.didChange(button?.toolTip ?? "") }
+            root.addSubview(button)
+        }
+        root.arrange = { size in
+            for (i, b) in buttons.enumerated() {
+                b.place((size.width - 182) / 2 + 48 * CGFloat(i), 9, 38, 38)
+            }
+        }
+        return result
+    }
+
+    package static let menu = ComponentStory(
+        "menus", "Menus", "chevron.up.chevron.down", "Choose a value to change the checkmark and button label.",
+        variants: ["Access", "Host", "Project"]
+    ) { variant in
+        let choices = [Access.allCases.map(\.rawValue), Host.allCases.map(\.rawValue), MockClient().projects][
+            variant]
+        let root = ExampleGroup()
+        let button = ExampleMenu(frame: .zero, pullsDown: false)
+        button.addItems(withTitles: choices)
+        button.setAccessibilityLabel(["Access", "Host", "Project"][variant])
+        root.addSubview(button)
+        let example = ComponentExample(root) { _, _ in 36 }
+        root.arrange = { size in
+            let fit = button.fittingSize
+            button.place((size.width - fit.width) / 2, (size.height - fit.height) / 2, fit.width, fit.height)
+        }
+        button.example = example
+        button.target = button
+        button.action = #selector(ExampleMenu.reportChoice)
+        return example
+    }
+
+    package static let splitter = ComponentStory(
+        "divider", "Split divider", "rectangle.split.2x1",
+        "Drag the divider or double-click to restore the default width."
+    ) { _ in
+        let root = ExampleGroup(Ink.base)
+        let left = PanelBackdrop()
+        let divider = PanelDivider(.leading)
+        let a = label("", 12, Ink.soft)
+        let b = label("", 12, Ink.soft)
+        a.alignment = .center
+        b.alignment = .center
+        var split = Sidebar.defaultWidth
+        root.add(left, a, b, divider)
+        let result = ComponentExample(root, widths: 360...820) { _, _ in 232 }
+        root.arrange = { size in
+            let w = min(split, size.width - 84)
+            left.place(0, 0, w, size.height)
+            divider.place(w - 4, 0, 8, size.height)
+            a.place(0, size.height / 2 - 9, w, 18)
+            b.place(w, size.height / 2 - 9, size.width - w, 18)
+            a.stringValue = "\(Int(w)) pt"
+            b.stringValue = "\(Int(size.width-w)) pt"
+        }
+        divider.reset = { [weak divider] in divider?.resize(Sidebar.defaultWidth) }
+        divider.resize = { [weak root, weak result] value in
+            guard let root else { return }
+            split = min(root.bounds.width - 84, max(84, value.rounded()))
+            root.needsLayout = true
+            result?.didChange("Left pane \(Int(split)) pt")
+        }
+        return result
+    }
+}
+
+private final class ExampleMenu: NSPopUpButton {
+    weak var example: ComponentExample?
+    @objc func reportChoice() { example?.didChange(titleOfSelectedItem ?? "") }
+}

@@ -1,0 +1,77 @@
+import AppKit
+import LilCode
+
+/// The same item can have a live preview and disclosure children. Filtering
+/// rebuilds only the outline data, never a mounted example.
+@MainActor final class CatalogItem {
+    let title: String
+    let story: ComponentStory?
+    let children: [CatalogItem]
+    var id: String { story?.id ?? title }
+    var leaves: [ComponentStory] { (story.map { [$0] } ?? []) + children.flatMap(\.leaves) }
+
+    init(_ story: ComponentStory, children: [CatalogItem] = []) {
+        self.title = story.title
+        self.story = story
+        self.children = children
+    }
+
+    init(_ section: String, _ items: [CatalogItem]) {
+        self.title = section
+        self.story = nil
+        self.children = items
+    }
+
+    func filtered(by terms: [Substring], prefix: String = "") -> CatalogItem? {
+        if terms.isEmpty { return self }
+        let text = prefix + " " + title + " " + id + " " + (story?.variants.joined(separator: " ") ?? "")
+        if terms.allSatisfy({ text.localizedCaseInsensitiveContains(String($0)) }) { return self }
+        let matches = children.compactMap { $0.filtered(by: terms, prefix: text) }
+        if matches.isEmpty { return nil }
+        if let story { return CatalogItem(story, children: matches) }
+        return CatalogItem(title, matches)
+    }
+}
+
+@MainActor enum Catalog {
+    static let sections: [CatalogItem] = [
+        CatalogItem(
+            "Conversation",
+            [
+                CatalogItem(
+                    .transcript,
+                    children: (ComponentStory.transcriptBlocks + [.approval, .failure, .working]).map {
+                        CatalogItem($0)
+                    }),
+                CatalogItem(.composer), CatalogItem(.location),
+            ]),
+        CatalogItem(
+            "Navigation",
+            [
+                CatalogItem(.panels), CatalogItem(.palette), CatalogItem(.sidebar), CatalogItem(.changes),
+                CatalogItem(.settings), CatalogItem(.accounts),
+            ]),
+        CatalogItem(
+            "Controls",
+            [
+                CatalogItem(.toolbar), CatalogItem(.buttons), CatalogItem(.tooltips), CatalogItem(.menu),
+                CatalogItem(.splitter),
+            ]),
+        CatalogItem("Foundations", [CatalogItem(.colors), CatalogItem(.typography), CatalogItem(.surfaces)]),
+    ]
+    static let all = sections.flatMap(\.leaves)
+
+    static func matching(_ text: String) -> [CatalogItem] {
+        let terms = text.split(whereSeparator: \.isWhitespace)
+        return sections.compactMap { $0.filtered(by: terms) }
+    }
+
+    static func path(_ id: String, nodes: [CatalogItem] = sections) -> [CatalogItem] {
+        for item in nodes {
+            if item.id == id { return [item] }
+            let nested = path(id, nodes: item.children)
+            if !nested.isEmpty { return [item] + nested }
+        }
+        return []
+    }
+}

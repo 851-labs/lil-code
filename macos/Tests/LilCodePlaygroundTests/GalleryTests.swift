@@ -1,0 +1,315 @@
+import AppKit
+import Testing
+
+@testable import LilCode
+@testable import LilCodePlayground
+
+@MainActor
+struct GalleryTests {
+    private func fixture(width: CGFloat = 1220, height: CGFloat = 870) -> (NSWindow, Gallery) {
+        _ = NSApplication.shared
+        return galleryWindow(size: CGSize(width: width, height: height), story: .transcript)
+    }
+
+    @Test func completeCatalog() throws {
+        let all = Catalog.all
+        #expect(Set(all.map(\.id)).count == all.count)
+        for entry in all {
+            #expect(!entry.variants.isEmpty)
+            #expect(Set(entry.variants).count == entry.variants.count)
+            #expect(NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil) != nil)
+        }
+        let samples: [Block] = [
+            .prompt(""), .reply(""), .code(file: "", source: ""), .activity(summary: "", detail: ""), .status(""),
+        ]
+        #expect(Set(ComponentStory.transcriptBlocks.map(\.id)) == Set(samples.map(\.exampleID)))
+        for sample in samples {
+            let path = Catalog.path(sample.exampleID)
+            #expect(path.map(\.id) == ["Conversation", "transcript", sample.exampleID])
+            let child = try #require(path.last?.story)
+            #expect(child.make().view is BlockRow)
+        }
+    }
+
+    @Test func everyVariantFits() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        for size in [CGSize(width: 1220, height: 870), CGSize(width: 820, height: 550)] {
+            window.setContentSize(size)
+            gallery.layoutSubtreeIfNeeded()
+            for story in Catalog.all {
+                for index in story.variants.indices {
+                    gallery.choose(story, variant: index)
+                    let key = "\(story.id) / \(story.variants[index]) at \(size.width)"
+                    let sample = try #require(gallery.stage.sample)
+                    #expect(sample.view.window === window, "Missing view for \(key)")
+                    #expect(!sample.view.isHiddenOrHasHiddenAncestor, "Hidden preview for \(key)")
+                    #expect(gallery.variants.selectedSegment == index)
+                    #expect(gallery.navigator.current == story.id)
+                    for width in [sample.widths.lowerBound, sample.widths.upperBound] {
+                        gallery.stage.setWidth(width)
+                        gallery.layoutSubtreeIfNeeded()
+                        let view = sample.view
+                        #expect(view.frame.width >= sample.widths.lowerBound, "Small width for \(key)")
+                        #expect(view.frame.width <= sample.widths.upperBound, "Excess width for \(key)")
+                        #expect(view.frame.height.isFinite && view.frame.height > 0, "Invalid height for \(key)")
+                        #expect(view.superview?.bounds.contains(view.frame) ?? false, "Clipped frame for \(key)")
+                        #expect(
+                            !gallery.variants.frame.intersects(gallery.width.frame),
+                            "Overlapping controls for \(key)")
+                    }
+                    gallery.stage.setWidth(nil)
+                }
+            }
+        }
+    }
+
+    @Test func nativeControlsTrackTheCanvasAndSystemAppearance() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        #expect(window.appearance == nil)
+        #expect(gallery.navigator.outline.style == .sourceList)
+        #expect(gallery.navigator.search.focusRingType != .none)
+        #expect(gallery.variants.segmentStyle == .automatic)
+        #expect(gallery.variants.trackingMode == .selectOne)
+        #expect(gallery.fit.isBordered)
+        #expect(gallery.dots.state == .on && gallery.stage.showsGrid)
+        gallery.dots.performClick(nil)
+        #expect(gallery.dots.state == .off && !gallery.stage.showsGrid)
+        gallery.toggleGrid()
+        #expect(gallery.dots.state == .on && gallery.stage.showsGrid)
+        gallery.width.doubleValue = 515
+        _ = gallery.width.sendAction(gallery.width.action, to: gallery.width.target)
+        #expect(gallery.stage.contentWidth == 515 && gallery.fit.state == .off)
+        gallery.fit.performClick(nil)
+        #expect(gallery.stage.fits && gallery.fit.state == .on)
+        if #available(macOS 26, *) {
+            for button in [gallery.toggle, gallery.dots, gallery.reset] {
+                #expect(button.bezelStyle == .glass && button.borderShape == .circle)
+            }
+        }
+    }
+
+    @Test func nestedSearchAndSelection() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        let tree = gallery.navigator
+        tree.filter("TrAnScRiPt code")
+        #expect(tree.sections.flatMap(\.leaves).map(\.id) == ["transcript", "code"])
+        #expect(tree.firstResult?.id == "code")
+        let code = try #require(Catalog.path("code", nodes: tree.sections).last)
+        let row = tree.outline.row(forItem: code)
+        #expect(row >= 0)
+        guard row >= 0 else { return }
+        tree.outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        #expect(gallery.story.id == "code")
+        gallery.navigate(1)
+        #expect(gallery.story.id == "transcript")
+        tree.filter("no-component-matches")
+        #expect(tree.firstResult == nil)
+        tree.filter("")
+        tree.filter("multilingual")
+        #expect(tree.firstResult?.id == "prompt")
+        tree.filter("tooltips")
+        #expect(tree.firstResult?.id == "tooltips")
+        tree.filter("palette")
+        #expect(tree.firstResult?.id == "palette")
+        tree.filter("")
+        let parent = try #require(Catalog.path("transcript").last)
+        tree.outline.collapseItem(parent)
+        #expect(!tree.outline.isItemExpanded(parent))
+        gallery.choose(.transcriptBlocks[1])
+        #expect(tree.outline.isItemExpanded(parent))
+        #expect(gallery.story.id == "reply")
+        gallery.navigate(-1)
+        #expect(gallery.story.id == "prompt")
+    }
+
+    @Test func resetKeepsWidthAndVariantAndClearsEdits() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        gallery.choose(.composer, variant: 1)
+        gallery.stage.setWidth(520)
+        let composer = try #require(gallery.stage.sample?.view.find(Composer.self))
+        let original = composer.editor.string
+        #expect(!original.isEmpty)
+        composer.editor.string = "Edited locally."
+        composer.editor.didChangeText()
+        gallery.reset.performClick(nil)
+        gallery.layoutSubtreeIfNeeded()
+        let reset = try #require(gallery.stage.sample?.view.find(Composer.self))
+        #expect(reset !== composer)
+        #expect(reset.editor.string == original)
+        #expect(gallery.stage.contentWidth == 520)
+        #expect(gallery.variant == 1)
+        gallery.fit.performClick(nil)
+        #expect(gallery.stage.fits)
+        #expect(gallery.stage.contentWidth == 760)
+        gallery.variants.selectedSegment = 3
+        _ = gallery.variants.sendAction(gallery.variants.action, to: gallery.variants.target)
+        #expect(gallery.variant == 3)
+        #expect(gallery.stage.sample?.view.find(Composer.self) != nil)
+    }
+
+    @Test func switchingExamplesStopsTheOldSession() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        gallery.choose(.transcript, variant: 1)
+        let previous = { [weak sample = gallery.stage.sample] in sample }
+        var stopped = 0
+        let cancel = try #require(previous()?.stop)
+        previous()?.stop = {
+            cancel()
+            stopped += 1
+        }
+        gallery.choose(.buttons)
+        #expect(stopped == 1)
+        #expect(previous() == nil)
+        for item in Catalog.all {
+            gallery.choose(item)
+            let released = { [weak sample = gallery.stage.sample] in sample == nil }
+            gallery.resetPreview()
+            #expect(released(), "A reset retained the previous \(item.title) example")
+        }
+        #expect(stopped == 1)
+    }
+
+    @Test func controlsAreInteractive() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        gallery.choose(try #require(Catalog.path("activity").last?.story))
+        let row = try #require(gallery.stage.sample?.view as? BlockRow)
+        let height = row.frame.height
+        row.toggle()
+        gallery.layoutSubtreeIfNeeded()
+        #expect(row.frame.height > height)
+        gallery.choose(.approval)
+        let footer = try #require(gallery.stage.sample?.view.find(TurnFooter.self))
+        footer.primary.performClick(nil)
+        #expect(gallery.info.stringValue == "Approved once")
+        gallery.choose(.approval, variant: 1)
+        let disconnected = try #require(gallery.stage.sample?.view.find(TurnFooter.self))
+        #expect(!disconnected.primary.isEnabled)
+        disconnected.secondary.performClick(nil)
+        #expect(gallery.info.stringValue == "Declined")
+        gallery.choose(.failure)
+        try #require(gallery.stage.sample?.view.find(TurnFooter.self)).primary.performClick(nil)
+        #expect(gallery.info.stringValue == "Retry completed")
+        gallery.choose(.changes)
+        let changes = try #require(gallery.stage.sample?.view.find(ChangesView.self))
+        let patch = changes.displayedPatch
+        changes.choose(MockClient.existing.id)
+        #expect(!patch.isEmpty && patch != changes.displayedPatch)
+        gallery.choose(.buttons)
+        let button = try #require(gallery.stage.sample?.view.find(Tool.self))
+        button.performClick(nil)
+        #expect(gallery.info.stringValue == "Running")
+        gallery.choose(.tooltips)
+        let tips = try #require(gallery.stage.sample?.view.subviews.compactMap { $0.toolTip })
+        #expect(tips.count == 4)
+    }
+
+    @Test func keyboardPaletteAndHitTargets() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        gallery.openPalette()
+        let palette = try #require(gallery.stage.sample?.view.find(CommandPalette.self))
+        #expect(!palette.results.isEmpty)
+        palette.filter("new thread")
+        palette.move(1)
+        let title = try #require(palette.results.dropFirst().first?.title)
+        palette.execute()
+        #expect(gallery.info.stringValue == title)
+        #expect(palette.isHidden)
+        gallery.openPalette()
+        #expect(!palette.isHidden)
+        let frame = try #require(gallery.superview)
+        for control in [gallery.reset, gallery.dots, gallery.fit] {
+            let p = control.convert(CGPoint(x: control.bounds.midX, y: control.bounds.midY), to: frame.superview)
+            #expect(frame.hitTest(p) === control)
+        }
+        gallery.toggleSidebar()
+        gallery.layoutSubtreeIfNeeded()
+        #expect(gallery.sidebarHidden)
+        gallery.focusSearch()
+        #expect(!gallery.sidebarHidden)
+    }
+}
+
+extension NSView {
+    fileprivate func find<T: NSView>(_ type: T.Type) -> T? {
+        if let view = self as? T { return view }
+        for child in subviews {
+            if let view = child.find(type) { return view }
+        }
+        return nil
+    }
+}
+
+extension GalleryTests {
+    @Test func nativeWindowStoriesUseSharedControls() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        #expect(!window.isOpaque && window.backgroundColor == .clear)
+        #expect(gallery.navigator.superview?.find(PanelBackdrop.self)?.blendingMode == .behindWindow)
+        gallery.choose(.toolbar)
+        let buttons = try #require(gallery.stage.sample?.view.subviews.compactMap { $0 as? GlassButton })
+        #expect(buttons.count == 3)
+        for button in buttons {
+            #expect(button.toolTip != nil && button.image != nil)
+            button.invoke()
+            #expect(gallery.info.stringValue == button.toolTip)
+        }
+        gallery.choose(.settings)
+        let settings = try #require(gallery.stage.sample?.view as? SettingsContent)
+        settings.select(.accounts)
+        #expect(settings.find(AccountsView.self)?.isHiddenOrHasHiddenAncestor == false)
+        gallery.resetPreview()
+        #expect((gallery.stage.sample?.view as? SettingsContent)?.section == .general)
+        gallery.choose(.panels, variant: 1)
+        let panels = try #require(gallery.stage.sample?.view as? Content)
+        #expect(panels.reviewing)
+        panels.changes.close.invoke()
+        #expect(!panels.reviewing)
+        gallery.choose(.panels, variant: 2)
+        let reduced = try #require(gallery.stage.sample?.view as? Content)
+        #expect(!reduced.preferences.panelAnimations)
+        for story in [ComponentStory.sidebar, .changes] {
+            gallery.choose(story)
+            let example = try #require(gallery.stage.sample?.view)
+            let panel = try #require(example.find(MaterialPane.self))
+            let toggle = try #require(example.subviews.compactMap { $0 as? GlassButton }.first)
+            toggle.invoke()
+            gallery.layoutSubtreeIfNeeded()
+            #expect(panel.isHidden && !toggle.isHiddenOrHasHiddenAncestor)
+            toggle.invoke()
+            gallery.layoutSubtreeIfNeeded()
+            #expect(!panel.isHidden)
+        }
+        #expect(!window.isVisible)
+    }
+}

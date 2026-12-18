@@ -1,0 +1,147 @@
+import AppKit
+import Testing
+
+@testable import LilCode
+
+@MainActor
+struct WindowInteractionTests {
+    private final class ActionWindow: AppWindow {
+        var requested = TitleBarAction.zoom
+        var actions: [TitleBarAction] = []
+        override var titleBarAction: TitleBarAction { requested }
+        override func performZoom(_ sender: Any?) { actions.append(.zoom) }
+        override func performMiniaturize(_ sender: Any?) { actions.append(.minimize) }
+    }
+
+    private func mouse(
+        in view: NSView, x: CGFloat, y: CGFloat, count: Int = 2,
+        type: NSEvent.EventType = .leftMouseDown, flags: NSEvent.ModifierFlags = []
+    ) throws -> NSEvent {
+        let window = try #require(view.window)
+        let location = view.convert(.init(x: x, y: y), to: nil)
+        return try #require(
+            NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1))
+    }
+
+    @Test func doubleClickUsesAppKitWindowActionsWithoutChangingSystemDefaults() throws {
+        _ = NSApplication.shared
+        let window = ActionWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.titlebarAppearsTransparent = true
+        let content = Surface()
+        window.contentView = content
+        window.layoutIfNeeded()
+        let doubleClick = try mouse(in: content, x: 420, y: 32)
+        #expect(window.isTitleBarDoubleClick(doubleClick))
+        for (key, expected) in [
+            ("Zoom", AppWindow.TitleBarAction.zoom), ("Fill", .zoom), ("Maximize", .zoom),
+            ("Minimize", .minimize), ("None", .none),
+        ] {
+            window.requested = .init(preference: key, legacyMinimize: true)
+            #expect(window.requested == expected)
+            window.sendEvent(doubleClick)
+        }
+        #expect(window.actions == [.zoom, .zoom, .zoom, .minimize])
+        #expect(AppWindow.TitleBarAction(preference: nil, legacyMinimize: true) == .minimize)
+        #expect(AppWindow.TitleBarAction(preference: nil, legacyMinimize: false) == .zoom)
+        #expect(!window.isVisible)
+    }
+
+    @Test func headerBackgroundExcludesControlHitsAndPalette() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
+        let window = try #require(makeWindow(content: root, size: .init(width: 1220, height: 830)) as? AppWindow)
+        defer { window.close() }
+        model.perform(.select(model.threads[0].id))
+        root.toggleChanges()
+        window.layoutIfNeeded()
+        #expect(try window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 26)))
+        #expect(try window.isTitleBarDoubleClick(mouse(in: root, x: 1100, y: 30)))
+        #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 26, count: 1)))
+        #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 26, flags: [.control])))
+        #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 54)))
+        let close = try #require(window.standardWindowButton(.closeButton))
+        for view in [
+            root.sidebar.commands, root.sidebar.toggle, root.changes.close, close,
+            root.divider, root.inspectorDivider,
+        ] as [NSView] {
+            let event = try mouse(in: view, x: view.bounds.midX, y: min(26, view.bounds.midY))
+            #expect(!window.isTitleBarDoubleClick(event))
+        }
+        root.toggleCommands()
+        #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 26)))
+        let settings = SettingsContent(model: model, preferences: root.preferences)
+        let preferences = try #require(makeSettingsWindow(content: settings) as? AppWindow)
+        defer { preferences.close() }
+        #expect(try preferences.isTitleBarDoubleClick(mouse(in: settings, x: 420, y: 26)))
+        #expect(try !preferences.isTitleBarDoubleClick(mouse(in: settings, x: 230, y: 26)))
+    }
+
+    @Test func resizeInspectorAndResetIndependentOfSidebar() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
+        let size = CGSize(width: 1300, height: 830)
+        let window = makeWindow(content: root, size: size)
+        defer { window.close() }
+        model.perform(.select(model.threads[0].id))
+        root.toggleChanges()
+        root.changes.choose(MockClient.existing.id)
+        let editor = root.composer.editor
+        window.makeFirstResponder(editor)
+        editor.insertText("Resize during a draft", replacementRange: editor.selectedRange())
+        let selection = NSRange(location: 3, length: 5)
+        editor.setSelectedRange(selection)
+        let divider = root.inspectorDivider
+        let sidebar = root.sidebar.frame.width
+        let preferred = root.changes.frame.width
+        let frame = try #require(root.superview)
+        let atEdge = divider.convert(NSPoint(x: 2, y: 300), to: frame.superview)
+        #expect(frame.hitTest(atEdge) === divider)
+        #expect(!divider.mouseDownCanMoveWindow)
+        #expect(divider.accessibilityRole() == .splitter)
+        func drag(_ distance: CGFloat) throws {
+            // Start off-center to ensure a drag doesn't jump to the pointer.
+            let down = try mouse(in: divider, x: 2, y: 300, count: 1)
+            let move = try mouse(in: divider, x: 2 + distance, y: 300, count: 1, type: .leftMouseDragged)
+            divider.mouseDown(with: down)
+            divider.mouseDragged(with: move)
+        }
+        try drag(-100)
+        #expect(root.changes.frame.width == preferred + 100)
+        #expect(root.sidebar.frame.width == sidebar)
+        #expect(divider.frame.midX == root.changes.frame.minX)
+        root.toggleChanges()
+        #expect(divider.isHidden)
+        root.toggleChanges()
+        #expect(root.changes.frame.width == preferred + 100)
+        window.setContentSize(window.minSize)
+        root.layoutSubtreeIfNeeded()
+        #expect(root.changes.frame.width == 300 && root.sidebar.isHidden)
+        #expect(root.composer.frame.width >= 392)
+        window.setContentSize(size)
+        root.layoutSubtreeIfNeeded()
+        #expect(root.changes.frame.width == preferred + 100)
+        #expect(root.changes.displayedPatch == MockClient.existing.patch)
+        try drag(1200)
+        #expect(root.changes.frame.width == 280)
+        try drag(-1200)
+        #expect(root.composer.frame.width >= 410)
+        #expect(root.sidebar.frame.width == sidebar)
+        divider.mouseDown(with: try mouse(in: divider, x: 4, y: 300))
+        #expect(root.changes.frame.width == preferred)
+        #expect(root.sidebar.frame.width == sidebar)
+        #expect(root.changes.displayedPatch == MockClient.existing.patch)
+        #expect(window.firstResponder === editor)
+        #expect(editor.string == "Resize during a draft" && editor.selectedRange() == selection)
+        #expect(!window.isVisible)
+    }
+}

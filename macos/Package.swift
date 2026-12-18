@@ -1,0 +1,36 @@
+// swift-tools-version: 6.0
+import Foundation
+import PackageDescription
+
+// SwiftPM's Swift Build linker can stamp the deployment target into both
+// LC_BUILD_VERSION fields. AppKit uses the linked SDK to select its controls.
+// Keep the deployment target independent of the SDK selected by Xcode.
+let minimumMacOS = "15.0"
+let appLinkerSettings: [LinkerSetting] = {
+    guard let sdk = ProcessInfo.processInfo.environment["SDKROOT"],
+        let data = try? Data(contentsOf: URL(fileURLWithPath: sdk).appendingPathComponent("SDKSettings.json")),
+        let settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let version = settings["Version"] as? String
+    else { return [] }
+    return [
+        .unsafeFlags(
+            ["-Xlinker", "-platform_version", "-Xlinker", "macos", "-Xlinker", minimumMacOS, "-Xlinker", version],
+            .when(platforms: [.macOS]))
+    ]
+}()
+
+let package = Package(
+    name: "lil-code",
+    platforms: [.macOS(minimumMacOS)],
+    products: [
+        .executable(name: "lil-code", targets: ["LilCodeApp"]),
+        .executable(name: "lil-code-playground", targets: ["LilCodePlayground"]),
+    ],
+    targets: [
+        .target(name: "LilCode"),
+        .executableTarget(name: "LilCodeApp", dependencies: ["LilCode"], linkerSettings: appLinkerSettings),
+        .executableTarget(name: "LilCodePlayground", dependencies: ["LilCode"], linkerSettings: appLinkerSettings),
+        .testTarget(name: "LilCodeTests", dependencies: ["LilCode"]),
+        .testTarget(name: "LilCodePlaygroundTests", dependencies: ["LilCodePlayground", "LilCode"]),
+    ]
+)

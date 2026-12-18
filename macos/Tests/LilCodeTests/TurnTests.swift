@@ -1,0 +1,172 @@
+import AppKit
+import Testing
+
+@testable import LilCode
+
+@MainActor
+final class ControlledClient: ConversationClient {
+    let fixture = MockClient()
+    var projects: [String] { fixture.projects }
+    var accounts: [Account] { fixture.accounts }
+    var history: [Conversation] = []
+    var calls: [Turn] = []
+    var streams: [AsyncStream<Event>.Continuation] = []
+
+    func run(_ turn: Turn) -> AsyncStream<Event> {
+        let (stream, sender) = AsyncStream<Event>.makeStream()
+        calls.append(turn)
+        streams.append(sender)
+        return stream
+    }
+}
+
+@MainActor
+func eventually(_ check: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !check() && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(check())
+}
+
+@MainActor
+struct TurnTests {
+    @Test func stopIgnoresLateOutputWhileOtherThreadFinishes() async throws {
+        let client = ControlledClient()
+        let model = ConversationModel(client: client)
+        model.draft.text = "first"
+        model.perform(.send)
+        let first = try #require(model.selected)
+        client.streams[0].yield(.delta("partial"))
+        try await eventually { model.current?.entries.last?.block == .reply("partial") }
+        model.perform(.new(model.projects[1]))
+        model.draft.text = "second"
+        model.perform(.send)
+        let second = try #require(model.selected)
+        model.perform(.select(first))
+        model.draft.text = "follow-up"
+        model.perform(.send)
+        #expect(client.calls.count == 2)
+        #expect(model.draft.text == "follow-up")
+        model.perform(.stop)
+        model.perform(.send)
+        client.streams[0].yield(.delta("stale"))
+        client.streams[0].finish()
+        client.streams[1].yield(.delta("background"))
+        client.streams[1].finish()
+        client.streams[2].yield(.delta("new"))
+        client.streams[2].yield(.delta(" answer"))
+        client.streams[2].finish()
+        try await eventually { model.threads.allSatisfy { $0.phase == .idle } }
+        #expect(model.selected == first)
+        #expect(
+            model.current?.entries.map(\.block) == [
+                .prompt("first"), .reply("partial"), .status("Stopped"), .prompt("follow-up"),
+                .reply("new answer"),
+            ])
+        #expect(model.threads.first(where: { $0.id == second })?.unread == true)
+        model.perform(.select(second))
+        #expect(model.current?.entries.last?.block == .reply("background"))
+        #expect(model.current?.unread == false)
+    }
+
+    @Test func decisionDoesNotSubmitDraftOrReplayOldConsent() async throws {
+        let client = ControlledClient()
+        let model = ConversationModel(client: client)
+        model.draft.text = "test"
+        model.perform(.send)
+        let id = try #require(model.selected)
+        let request = Approval(action: "Add a test", folder: "sample")
+        client.streams[0].yield(.request(request))
+        try await eventually { model.current?.phase == .waiting(request) }
+        model.draft.text = "private next draft"
+        model.perform(.access(.readOnly))
+        model.perform(.new(model.project))
+        model.perform(.respond(id, request, true))
+        #expect(client.calls.count == 1)
+        model.perform(.select(id))
+        model.perform(.connection("work", .mac, false))
+        model.perform(.respond(id, request, true))
+        #expect(client.calls.count == 1)
+        model.perform(.connection("work", .mac, true))
+        model.perform(.respond(id, request, false))
+        model.perform(.respond(id, request, true))
+        #expect(client.calls.count == 2)
+        #expect(client.calls.last?.input.text == "")
+        #expect(client.calls.last?.input.access == .ask)
+        #expect(client.calls.last?.decision?.1 == false)
+        let next = Approval(action: "Add a test", folder: "sample")
+        client.streams[1].yield(.request(next))
+        try await eventually { model.current?.phase == .waiting(next) }
+        model.perform(.respond(id, request, true))
+        #expect(client.calls.count == 2)
+        model.perform(.respond(id, next, true))
+        #expect(client.calls.count == 3)
+        #expect(model.draft.text == "private next draft")
+        #expect(model.draft.access == .readOnly)
+        client.streams[2].finish()
+        try await eventually { model.current?.phase == .idle }
+    }
+
+    @Test func failureRetryUsesSubmittedInput() async throws {
+        let client = ControlledClient()
+        let model = ConversationModel(client: client)
+        model.draft.text = "before"
+        model.perform(.send)
+        let id = try #require(model.selected)
+        client.streams[0].yield(.failed("Lost simulation"))
+        try await eventually { model.current?.phase == .failed("Lost simulation") }
+        model.draft.text = "after"
+        model.perform(.retry(id))
+        model.perform(.retry(id))
+        #expect(client.calls.count == 2)
+        #expect(client.calls.last?.input.text == "before")
+        #expect(model.draft.text == "after")
+        client.streams[1].finish()
+        try await eventually { model.current?.phase == .idle }
+    }
+
+    @Test(arguments: [true, false])
+    func scriptedWorkflow(approve: Bool) async throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient(delay: .zero))
+        let content = Content(model: model)
+        let window = makeWindow(content: content, size: .init(width: 1160, height: 780))
+        let editor = content.composer.editor
+        model.perform(.location(.worktree))
+        editor.insertText("add a test", replacementRange: NSRange(location: 0, length: 0))
+        content.composer.send()
+        #expect(editor.string.isEmpty)
+        #expect(model.current?.phase == .streaming)
+        #expect(window.firstResponder === editor)
+        try await eventually {
+            if case .waiting = model.current?.phase { return true }
+            return false
+        }
+        guard case .waiting(let request) = model.current?.phase else { return }
+        #expect(request.folder == "~/Worktrees/lil-code-demo")
+        #expect(!content.transcript.footer.isHidden)
+        editor.insertText("next", replacementRange: NSRange(location: 0, length: 0))
+        let footer = content.transcript.footer
+        let decision = approve ? footer.primary : footer.secondary
+        #expect(decision.sendAction(decision.action, to: decision.target))
+        try await eventually { model.current?.phase == .idle }
+        #expect(footer.isHidden)
+        #expect(editor.string == "next")
+        #expect(window.firstResponder === editor)
+        #expect(!window.isVisible)
+        guard case .reply(let result) = model.current?.entries.last?.block else {
+            Issue.record("Missing outcome")
+            return
+        }
+        #expect(result.contains(approve ? "approved" : "skipped"))
+        model.perform(.access(.readOnly))
+        content.composer.send()
+        try await eventually { model.current?.phase == .idle }
+        guard case .reply(let answer) = model.current?.entries.last?.block else {
+            Issue.record("Missing read-only reply")
+            return
+        }
+        #expect(answer.contains(" Read-only"))
+    }
+}

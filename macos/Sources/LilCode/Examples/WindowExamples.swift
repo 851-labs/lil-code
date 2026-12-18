@@ -1,0 +1,67 @@
+import AppKit
+
+extension ComponentStory {
+    package static let toolbar = ComponentStory(
+        "toolbar", "Toolbar buttons", "circle.grid.2x2",
+        "Hover for a shortcut or press a button. Uses native Liquid Glass on macOS 26 and later.",
+        variants: ["Enabled", "Disabled"]
+    ) { variant in
+        let root = ExampleGroup()
+        let sample = ComponentExample(root, widths: 180...470) { _, _ in 52 }
+        let buttons = [
+            GlassButton("command", "Command palette  ⌘K"),
+            GlassButton("sidebar.left", "Toggle sidebar  ⌃⌘S"),
+            GlassButton("sidebar.right", "Toggle inspector  ⇧⌘D"),
+        ]
+        for button in buttons {
+            button.isEnabled = variant == 0
+            button.invoke = { [weak sample, weak button] in sample?.didChange(button?.toolTip ?? "") }
+            root.addSubview(button)
+        }
+        root.arrange = { size in
+            for (i, button) in buttons.enumerated() {
+                button.place(size.width / 2 - 66 + CGFloat(i) * 48, 8, 36, 36)
+            }
+        }
+        return sample
+    }
+
+    package static let settings = ComponentStory(
+        "settings", "Settings", "gearshape",
+        "Select a section or try the switches. Preferences stay local to this example.",
+        variants: SettingsSection.allCases.map(\.rawValue)
+    ) { variant in
+        let model = ConversationModel(client: MockClient())
+        let prefs = WindowPreferences()
+        let view = SettingsContent(model: model, preferences: prefs)
+        view.select(SettingsSection.allCases[variant])
+        let example = ComponentExample(view, widths: 700...980) { _, height in max(484, min(612, height)) }
+        model.changed = { [weak view] in view?.refresh() }
+        prefs.onChange = { [weak example] in example?.didChange("Example preferences changed") }
+        return example
+    }
+
+    package static let panels = ComponentStory(
+        "panels", "Window panels", "rectangle.split.3x1",
+        "Drag either divider to resize, double-click to reset, or toggle the panels while they slide.",
+        variants: ["Sidebar", "Inspector", "No motion"]
+    ) { variant in
+        let prefs = WindowPreferences()
+        prefs.panelAnimations = variant != 2
+        let model = ConversationModel(client: MockClient())
+        model.perform(.select(model.threads[0].id))
+        let view = Content(model: model, preferences: prefs)
+        let settings = SettingsPresenter(model: model, preferences: prefs)
+        view.openSettings = { [weak view] page in settings.open(page, from: view?.window) }
+        view.onModelChange = { [weak settings] in settings?.content.refresh() }
+        if variant == 1 { view.toggleChanges() }
+        let sample = ComponentExample(view, widths: 760...1300) { _, height in max(540, height) }
+        sample.stop = { [weak model, weak view, weak settings] in
+            settings?.close()
+            view?.motion.finish()
+            model?.changed = {}
+            model?.perform(.stop)
+        }
+        return sample
+    }
+}

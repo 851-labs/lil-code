@@ -1,0 +1,169 @@
+import AppKit
+import Testing
+
+@testable import LilCode
+
+@MainActor
+struct SettingsTests {
+    private func views<T: NSView>(_ type: T.Type, in root: NSView) -> [T] {
+        root.subviews.flatMap { child -> [T] in
+            if let match = child as? T { return [match] }
+            return views(type, in: child)
+        }
+    }
+
+    @Test func localPreferencesRoundTripOnlyWhenRequested() throws {
+        let name = "LilCodeTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = WindowPreferences(defaults: defaults)
+        #expect(settings.panelAnimations && settings.showTimestamps)
+        var changes = 0
+        settings.onChange = { changes += 1 }
+        settings.panelAnimations = false
+        settings.panelAnimations = false
+        settings.showTimestamps = false
+        #expect(changes == 2)
+        let reloaded = WindowPreferences(defaults: defaults)
+        #expect(!reloaded.panelAnimations && !reloaded.showTimestamps)
+        let sample = WindowPreferences()
+        #expect(sample.panelAnimations && sample.showTimestamps)
+        #expect(defaults.persistentDomain(forName: name)?.count == 2)
+    }
+
+    @Test func switchesUpdateTheSameWindowAndKeepTheDraft() throws {
+        _ = NSApplication.shared
+        let app = Application()
+        app.prepare(size: CGSize(width: 1150, height: 820))
+        defer { app.window.close() }
+        let editor = app.root.composer.editor
+        app.window.makeFirstResponder(editor)
+        editor.insertText("Draft before Settings", replacementRange: editor.selectedRange())
+        editor.setSelectedRange(NSRange(location: 6, length: 6))
+        app.root.openSettings(.general)
+        let content = app.settings.content
+        let window = try #require(app.settings.window)
+        #expect(!window.isVisible && !app.window.isVisible)
+        #expect(!window.isOpaque && window.backgroundColor == .clear)
+        #expect(content.bounds.size == CGSize(width: 900, height: 612))
+        let sidebar = try #require(views(NSVisualEffectView.self, in: content).first { $0.material == .sidebar })
+        #expect(sidebar.frame.width == 188 && sidebar.blendingMode == .behindWindow)
+        let general = try #require(views(SettingsGeneral.self, in: content).first)
+        let thread = app.model.threads[0]
+        #expect(app.root.sidebar.timestamp(for: thread) == "8m")
+        for control in [general.animationSwitch, general.timestamps] {
+            #expect(control.state == .on)
+            #expect(!control.visibleRect.isEmpty)
+            control.state = .off
+            #expect(control.sendAction(control.action, to: control.target))
+        }
+        #expect(!app.preferences.panelAnimations && !app.root.sidebar.showTimestamps)
+        #expect(app.root.sidebar.timestamp(for: thread).isEmpty)
+        let manage = try #require(views(NSButton.self, in: general).first { $0.toolTip == "Manage accounts" })
+        manage.performClick(nil)
+        #expect(content.section == .accounts)
+        app.settings.close()
+        app.root.openSettings(.general)
+        #expect(window === app.settings.window)
+        #expect(general.timestamps.state == .off)
+        #expect(editor === app.root.composer.editor)
+        #expect(editor.string == app.model.draft.text && editor.string == "Draft before Settings")
+        #expect(editor.selectedRange() == NSRange(location: 6, length: 6))
+    }
+
+    @Test func keyboardHistoryAndCompactLayout() throws {
+        _ = NSApplication.shared
+        let content = SettingsContent(
+            model: ConversationModel(client: MockClient()), preferences: WindowPreferences())
+        let window = makeSettingsWindow(content: content)
+        defer { window.close() }
+        func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = .command) throws {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags,
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: characters,
+                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+            #expect(window.performKeyEquivalent(with: event))
+        }
+        window.setContentSize(window.minSize)
+        content.layoutSubtreeIfNeeded()
+        let sourceList = try #require(views(NSTableView.self, in: content).first)
+        let history = try #require(
+            views(NSSegmentedControl.self, in: content).first { $0.trackingMode == .momentary })
+        #expect(sourceList.style == .sourceList && sourceList.numberOfRows == 3)
+        #expect(sourceList.selectedRow == 0)
+        #expect(window.initialFirstResponder === sourceList)
+        #expect(window.makeFirstResponder(sourceList))
+        #expect(history.segmentCount == 2)
+        #expect(history.toolTip(forSegment: 0) == "Back  ⌘[")
+        #expect(history.toolTip(forSegment: 1) == "Forward  ⌘]")
+        #expect(!history.isEnabled(forSegment: 0) && !history.isEnabled(forSegment: 1))
+        try press("2", code: 19)
+        #expect(content.section == .accounts)
+        try press("\t", code: 48, flags: [.control])
+        #expect(content.section == .shortcuts)
+        let shortcuts = try #require(views(SettingsShortcuts.self, in: content).first)
+        #expect(shortcuts.frame.height >= shortcuts.requiredHeight)
+        #expect(shortcuts.enclosingScrollView?.hasVerticalScroller == true)
+        try press("[", code: 33)
+        #expect(content.section == .accounts && sourceList.selectedRow == 1)
+        #expect(history.isEnabled(forSegment: 0) && history.isEnabled(forSegment: 1))
+        for x in [history.bounds.width / 4, 3 * history.bounds.width / 4] {
+            let frame = try #require(content.superview)
+            let p = history.convert(CGPoint(x: x, y: history.bounds.midY), to: frame.superview)
+            let hit = try #require(frame.hitTest(p))
+            #expect(hit === history || hit.isDescendant(of: history))
+        }
+        try press("]", code: 30)
+        #expect(content.section == .shortcuts)
+        // Momentary segments only report their index while AppKit is tracking a press.
+        let segments = try #require(history.cell?.accessibilityChildren())
+        #expect(segments.count == 2)
+        #expect(segments.allSatisfy { $0 is NSAccessibilityProtocol })
+        content.navigate(-1)
+        #expect(content.section == .accounts)
+        try press("1", code: 18)
+        #expect(content.section == .general && !history.isEnabled(forSegment: 1))
+        try press("\t", code: 48, flags: [.control, .shift])
+        #expect(content.section == .shortcuts)
+        let arrow = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{f700}",
+                charactersIgnoringModifiers: "\u{f700}", isARepeat: false, keyCode: 126))
+        sourceList.keyDown(with: arrow)
+        #expect(content.section == .accounts && sourceList.selectedRow == 1)
+        sourceList.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        #expect(content.section == .general && window.firstResponder === sourceList)
+        #expect(!window.isVisible)
+    }
+
+    @Test func accountActionsStayOnTheSelectedHost() throws {
+        _ = NSApplication.shared
+        let app = Application()
+        app.prepare(size: CGSize(width: 1120, height: 800))
+        defer { app.window.close() }
+        app.model.perform(.host(.mini))
+        #expect(!app.model.available)
+        app.root.composer.openAccounts()
+        let content = app.settings.content
+        let window = try #require(app.settings.window)
+        window.setContentSize(window.minSize)
+        content.layoutSubtreeIfNeeded()
+        let page = try #require(views(AccountsView.self, in: content).first)
+        let host = try #require(views(NSSegmentedControl.self, in: page).first)
+        #expect(content.section == .accounts && host.selectedSegment == 1)
+        let connect = try #require(views(NSButton.self, in: page).first { $0.title == "Connect" })
+        #expect(!connect.visibleRect.isEmpty)
+        connect.performClick(nil)
+        #expect(app.model.available && connect.title == "Disconnect")
+        host.selectedSegment = 0
+        #expect(host.sendAction(host.action, to: host.target))
+        connect.performClick(nil)
+        #expect(app.model.available && host.selectedSegment == 0)
+        #expect(app.model.accounts.first?.connected == [.mini])
+        app.root.composer.openAccounts()
+        #expect(host.selectedSegment == 1)
+        #expect(!window.isVisible)
+    }
+}

@@ -1,0 +1,14 @@
+import AppKit
+
+@MainActor package func startLilCode() throws {
+    let app = NSApplication.shared
+    if CommandLine.arguments.contains("--review") {
+        app.setActivationPolicy(.prohibited)
+        try Review.render()
+    } else {
+        app.setActivationPolicy(.regular)
+        let delegate = Application(defaults: .standard)
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}

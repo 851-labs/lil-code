@@ -1,0 +1,3 @@
+import LilCode
+
+try startLilCode()

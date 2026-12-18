@@ -1,0 +1,264 @@
+import AppKit
+
+final class Content: Surface {
+    let palette = CommandPalette()
+    let model: ConversationModel
+    let sidebar: Sidebar
+    let preferences: WindowPreferences
+    let motion = PanelMotion()
+    private let center = Surface(Ink.base)
+    var openSettings: (SettingsSection) -> Void = { _ in }
+    var onModelChange: () -> Void = {}
+    private var previousWidth: CGFloat = 0
+    let composer: Composer
+    let context: ContextBar
+    let transcript = Transcript()
+    let changes = ChangesView()
+    private var prefersSidebar = true
+    private(set) var reviewing = false
+    private let header = label("", 14, Ink.label, .semibold)
+    private let heading = label("What should we work on?", 29, Ink.label, .semibold)
+    let divider = PanelDivider(.leading)
+    let inspectorDivider = PanelDivider(.trailing)
+    private var inspectorWidth: CGFloat?
+    private var openInspectorWidth: CGFloat = 300
+    private var sidebarWidth = Sidebar.defaultWidth
+    private var openSidebarWidth = Sidebar.defaultWidth
+    private let rule = Surface(Ink.line)
+    private let simulation = label("Simulation", 12, Ink.muted, .medium)
+    private var previous: Composer.DraftKey?
+    private var pendingOutput: Task<Void, Never>?
+
+    init(model: ConversationModel, preferences: WindowPreferences = WindowPreferences()) {
+        self.model = model
+        sidebar = Sidebar(model: model)
+        self.preferences = preferences
+        composer = Composer(model: model)
+        context = ContextBar(model: model)
+        super.init()
+        heading.alignment = .center
+        simulation.alignment = .right
+        add(
+            center, sidebar, header, simulation, rule, transcript, heading, context, composer,
+            changes, divider, inspectorDivider, sidebar.commands, sidebar.toggle, changes.close, palette)
+        motion.changed = { [weak self] in self?.needsLayout = true }
+        changes.close.invoke = { [weak self] in self?.toggleChanges() }
+        composer.openAccounts = { [weak self] in self?.openSettings(.accounts) }
+        preferences.onChange = { [weak self] in self?.applyPreferences() }
+        applyPreferences()
+        sidebar.commands.invoke = { [weak self] in self?.toggleCommands() }
+        composer.heightChanged = { [weak self] in self?.needsLayout = true }
+        divider.resize = { [weak self] width in
+            guard let self else { return }
+            sidebarWidth = min(390, max(220, min(bounds.width - motion.value.y - 478, width)))
+            adjustPanels(animated: false)
+        }
+        divider.reset = { [weak self] in
+            self?.sidebarWidth = Sidebar.defaultWidth
+            self?.adjustPanels(animated: true)
+        }
+        inspectorDivider.resize = { [weak self] width in
+            guard let self, reviewing else { return }
+            let left = panelSizes.x
+            inspectorWidth = max(280, min(width, bounds.width - left - (left == 0 ? 460 : 478)))
+            adjustPanels(animated: false)
+        }
+        inspectorDivider.reset = { [weak self] in
+            self?.inspectorWidth = nil
+            self?.adjustPanels(animated: true)
+        }
+        sidebar.toggle.invoke = { [weak self] in self?.toggleSidebar() }
+        sidebar.revealRequest = { [weak self] in self?.transcript.toLatest() }
+        sidebar.focusEditor = { [weak self] in
+            guard let self else { return }
+            window?.makeFirstResponder(composer.editor)
+        }
+        model.changed = { [weak self] in
+            self?.refresh()
+            self?.onModelChange()
+        }
+        model.outputChanged = { [weak self] id in
+            guard let self, id == self.model.selected, pendingOutput == nil else { return }
+            pendingOutput = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let self, !Task.isCancelled else { return }
+                pendingOutput = nil
+                updateTranscript()
+            }
+        }
+        refresh()
+    }
+    required init?(coder: NSCoder) { nil }
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    func refresh() {
+        pendingOutput?.cancel()
+        pendingOutput = nil
+        let thread = model.current
+        let key = Composer.DraftKey(project: model.project, thread: model.selected)
+        let switched = key != previous
+        let wasFresh = previous?.thread == nil
+        previous = key
+        header.stringValue = thread?.title ?? "New Thread"
+        header.textColor = thread == nil ? Ink.soft : Ink.label
+        window?.title = "\(header.stringValue) — Lil Code"
+        heading.isHidden = thread != nil
+        rule.isHidden = thread == nil
+        transcript.isHidden = thread == nil
+        if switched && thread == nil && reviewing {
+            reviewing = false
+            adjustPanels(animated: true)
+        }
+        if reviewing { changes.show(thread) }
+        sidebar.update()
+        composer.refresh()
+        context.refresh()
+        updateTranscript()
+        if let id = thread?.id {
+            transcript.footer.onDecision = { [weak self] request, allowed in
+                self?.model.perform(.respond(id, request, allowed))
+                self?.focusComposer()
+            }
+            transcript.footer.onRetry = { [weak self] in
+                self?.model.perform(.retry(id))
+                self?.focusComposer()
+            }
+        }
+        needsLayout = true
+        if switched {
+            let oldY = composer.frame.midY
+            layoutSubtreeIfNeeded()
+            if wasFresh != (thread == nil), window?.isVisible == true,
+                !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            {
+                let slide = CABasicAnimation(keyPath: "transform.translation.y")
+                slide.fromValue = oldY - composer.frame.midY
+                slide.toValue = 0
+                slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                slide.duration = 0.19
+                for view in [composer, context] { view.layer?.add(slide, forKey: "slide") }
+                if thread == nil { heading.fadeIn() }
+            }
+            window?.makeFirstResponder(composer.editor)
+        }
+    }
+
+    private func focusComposer() {
+        window?.makeFirstResponder(composer.editor)
+    }
+    private func updateTranscript() {
+        let identity = model.current?.submitted?.identity ?? model.draft.identity
+        let account = model.account?.name ?? "Unknown account"
+        let agent = "\(identity.provider) · \(account) on \(identity.host.rawValue)"
+        transcript.show(model.current, agent: agent, available: model.available)
+    }
+
+    private func applyPreferences() {
+        sidebar.showTimestamps = preferences.showTimestamps
+        if !preferences.panelAnimations { motion.finish() }
+    }
+
+    private var panelSizes: CGPoint {
+        let w = bounds.width
+        // Reserve space for a readable editor and keep a manual width across
+        // hides and temporary window contractions. Compact windows swap panes.
+        let reserve: CGFloat = reviewing ? 300 : 0
+        let left = prefersSidebar && w - reserve >= 698 ? min(sidebarWidth, w - reserve - 478) : 0
+        let ideal = inspectorWidth ?? max(300, min(408, (w * 0.3).rounded()))
+        let available = w - left - (left == 0 ? 460 : 478)
+        let right = reviewing ? max(280, min(ideal, available)) : 0
+        return CGPoint(x: left, y: right)
+    }
+
+    func toggleChanges() {
+        reviewing.toggle()
+        if reviewing { changes.show(model.current) }
+        adjustPanels(animated: true)
+    }
+    func toggleSidebar() {
+        prefersSidebar = panelSizes.x == 0
+        if prefersSidebar && panelSizes.x == 0 { reviewing = false }
+        adjustPanels(animated: true)
+    }
+    private func adjustPanels(animated: Bool) {
+        motion.move(to: panelSizes, in: self, animated: animated && preferences.panelAnimations)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { motion.finish() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width
+        let h = bounds.height
+        guard w > 0 else { return }
+        if previousWidth != w || inLiveResize {
+            previousWidth = w
+            motion.move(to: panelSizes, in: self, animated: false)
+        }
+        let left = motion.value.x.rounded()
+        let right = motion.value.y.rounded()
+        let main = w - left - right
+        if motion.target.x > 0 { openSidebarWidth = motion.target.x }
+        let fullLeft = max(left, openSidebarWidth)
+        if motion.target.y > 0 { openInspectorWidth = motion.target.y }
+        let fullRight = max(right, openInspectorWidth)
+        center.place(left, 0, main, h)
+        sidebar.isHidden = left == 0
+        sidebar.place(left - fullLeft, 0, fullLeft, h)
+        changes.isHidden = right == 0
+        changes.place(w - right, 0, fullRight, h)
+        divider.isHidden = left == 0
+        inspectorDivider.isHidden = right == 0
+        inspectorDivider.place(w - right - 4, 0, 8, h)
+        divider.place(left - 4, 0, 8, h)
+        let controlsX = max(91, left - 86)
+        sidebar.commands.place(controlsX, 8, 36, 36)
+        sidebar.toggle.place(controlsX + 42, 8, 36, 36)
+        let fresh = model.selected == nil
+        let inspectorX = min(w - 44, w - right + 8)
+        changes.close.place(inspectorX, 8, 36, 36)
+        let offset = max(left + 14, controlsX + 92)
+        let end = min(w - right - 14, inspectorX - 10)
+        header.place(offset, 16, end - offset - 90, 22)
+        simulation.place(end - 86, 18, 86, 20)
+        rule.place(left, 51, main, 1)
+        let width = min(main - 68, fresh ? 636 : 760)
+        let x = left + (main - width) / 2
+        let y = fresh ? (h - composer.height) / 2 + 42 : h - composer.height - 20
+        composer.place(x, y, width, composer.height)
+        context.place(x, y - 36, width, 29)
+        if fresh { heading.place(x, y - 108, width, 44) } else { transcript.place(left, 52, main, y - 94) }
+        palette.frame = bounds
+    }
+}
+
+@MainActor func makeWindow(content: Content, size: CGSize) -> NSWindow {
+    let window = AppWindow(
+        contentRect: NSRect(origin: .zero, size: size),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        backing: .buffered, defer: false)
+    window.title = "Lil Code"
+    window.titleVisibility = .hidden
+    window.toolbarStyle = .unified
+    window.toolbar = NSToolbar(identifier: "LilCode")
+    window.titlebarAppearsTransparent = true
+    window.titlebarSeparatorStyle = .none
+    window.isMovableByWindowBackground = true
+    window.isReleasedWhenClosed = false
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.minSize = CGSize(width: 760, height: 540)
+    window.contentView = content
+    window.toolbarControls = [
+        content.sidebar.commands, content.sidebar.toggle, content.changes.close,
+        content.divider, content.inspectorDivider, content.palette,
+    ]
+    window.initialFirstResponder = content.composer.editor
+    content.needsLayout = true
+    content.layoutSubtreeIfNeeded()
+    return window
+}

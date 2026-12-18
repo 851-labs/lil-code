@@ -1,0 +1,38 @@
+import AppKit
+import LilCode
+
+/// Exercise the real controls offscreen, without activating the app or reading
+/// the user's screen. Optional IDs limit review to particular components.
+@MainActor enum GalleryReview {
+    static func render(ids: [String]) throws {
+        let folder = URL(fileURLWithPath: ".build/playground-review", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (window, gallery) = galleryWindow(size: CGSize(width: 1220, height: 870), story: .transcript)
+        let stories = Catalog.all.filter { ids.isEmpty || ids.contains($0.id) }
+        guard !stories.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+        for story in stories {
+            gallery.choose(story)
+            try capture(window, gallery, url: folder.appendingPathComponent(story.id + ".png"))
+        }
+        window.setContentSize(CGSize(width: 830, height: 570))
+        gallery.choose(.transcript)
+        try capture(window, gallery, url: folder.appendingPathComponent("compact.png"))
+        gallery.stage.clear()
+    }
+
+    static func capture(_ window: NSWindow, _ gallery: Gallery, url: URL) throws {
+        precondition(!window.isVisible)
+        window.layoutIfNeeded()
+        gallery.layoutSubtreeIfNeeded()
+        let view = gallery.superview ?? gallery
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard let data = bitmap.representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try data.write(to: url, options: .atomic)
+        print(url.lastPathComponent)
+    }
+}
