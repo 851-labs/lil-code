@@ -35,6 +35,8 @@ POST a JSON object to `/v1/<method>` with `Authorization: Bearer <token>` and `C
 
 GET `/v1/events` with the same Authorization header. Wait for the SSE `ready` event, then read snapshots. Coalesce `changed` notifications while a read is outstanding and refresh once more if anything arrived during the read. An empty payload object means refresh all accessible state. On reconnect always repeat the initial reads. No replay cursor is required.
 
+[The Python example](examples/watch.py) uses only the standard library and this public interface. Run `python3 -I -B examples/watch.py THREAD_ID` with a read token. It emits JSON lines for the most recent turn and the saved review. Add `--interactive` and an approve grant to answer individual requests. Keep the terminal private. The output can include code, paths and tool results.
+
 ## Accounts and preferences
 
 Owners use `account.save`, `account.remove` and `preferences.set`. Read with `account.list` and `preferences.read`. Project-limited clients cannot read these global settings. Use private stdin for credential-bearing calls. Account responses expose credential status only.

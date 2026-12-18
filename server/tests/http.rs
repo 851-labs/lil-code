@@ -845,3 +845,112 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
     assert_eq!(rejected["error"]["code"], "stale_approval");
     restarted.process.kill().await.unwrap();
 }
+
+// The acceptance flow uses processes that do not link the server library.
+// Only the fixture prepares Git or changes files. Both clients use HTTP.
+#[tokio::test]
+async fn cli_exits_python_reconnects_and_cli_reads_the_same_review() {
+    let root = tempdir().unwrap();
+    let folder = root.path().join("demo");
+    fs::create_dir(&folder).unwrap();
+    let init = Command::new("/usr/bin/git")
+        .env_clear()
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .current_dir(&folder)
+        .args(["init", "--quiet", "--template="])
+        .status()
+        .await
+        .unwrap();
+    assert!(init.success());
+    let mut server = Server::start(&root.path().join("profile")).await;
+    let project = server
+        .cli(
+            &["call", "project.register", "-"],
+            Some(&json!({"requestId":"demo","path":folder,"trusted":true}).to_string()),
+        )
+        .await;
+    let project_id = &project["projectId"];
+    let start = json!({"requestId":"initial","agent":"fake","prompt":"ask","access":"edit","projectId":project_id});
+    let receipt = server
+        .cli(&["call", "thread.start", "-"], Some(&start.to_string()))
+        .await;
+    let thread_id = receipt["threadId"].as_str().unwrap();
+    let issued = server
+        .ok(
+            "client.issue",
+            json!({"requestId":"watch","scopes":["read","approve"],"projectId":project_id}),
+        )
+        .await;
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/watch.py");
+    let client = || {
+        let mut cli = Command::new("python3");
+        cli.env_clear()
+            .env("PATH", "/usr/bin:/bin:/opt/homebrew/bin")
+            .env("LIL_CODE_URL", &server.base)
+            .env("LIL_CODE_TOKEN", issued["token"].as_str().unwrap())
+            .args(["-I", "-B"])
+            .arg(&script)
+            .arg(thread_id)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        cli
+    };
+    let mut observer = client()
+        .spawn()
+        .expect("Python 3.9+ for the independent client");
+    let mut lines = BufReader::new(observer.stdout.take().unwrap()).lines();
+    // A read-only observer may exit at any time without deciding the approval.
+    timeout(LIMIT, async {
+        loop {
+            let line = lines.next_line().await.unwrap().expect("watcher snapshot");
+            let event: Value = serde_json::from_str(&line).unwrap();
+            if event["data"]["thread"]["status"] == "waiting" {
+                assert_eq!(event["data"]["pending"][0]["action"]["kind"], "demo");
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    observer.kill().await.unwrap();
+    fs::write(folder.join("demo.txt"), "turn-local fixture edit\n").unwrap();
+    let mut reviewer = client().arg("--interactive").spawn().unwrap();
+    feed(&mut reviewer, "deny").await;
+    let output = timeout(LIMIT, reviewer.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let events: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let snapshot = events
+        .iter()
+        .rev()
+        .find(|item| item["type"] == "snapshot")
+        .unwrap();
+    assert_eq!(snapshot["data"]["thread"]["status"], "completed");
+    assert_eq!(snapshot["data"]["items"][1]["text"], "denied");
+    let params = json!({"threadId":thread_id}).to_string();
+    let last = server.cli(&["call", "thread.read", &params], None).await;
+    assert_eq!(snapshot["data"], last);
+    let review = server.cli(&["call", "changes.diff", &params], None).await;
+    assert_eq!(events.last().unwrap()["type"], "review");
+    assert_eq!(events.last().unwrap()["data"], review);
+    assert!(
+        review["files"][0]["patch"]
+            .as_str()
+            .unwrap()
+            .contains("turn-local fixture edit")
+    );
+    server.process.kill().await.unwrap();
+}
