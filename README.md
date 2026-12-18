@@ -6,13 +6,20 @@ This project is in development. The macOS app and its component playground curre
 
 ## Explore the project
 
-| Directory | What’s inside | Run from that directory |
-| --- | --- | --- |
-| `macos/` | Native AppKit client and component playground | `swift run lil-code` or `swift run lil-code-playground` |
-| `server/` | Rust server, CLI and API protocol | `cargo run -- --help` |
-| `site/` | Documentation and examples | `npm ci && npm run dev` |
+Clone the repository, then choose a component. Each runs independently.
 
-See `macos/PLAYGROUND.md` for the UI examples, `server/PROTOCOL.md` for the API and `site/README.md` for the docs workflow.
+```sh
+git clone https://github.com/851-labs/lil-code.git
+cd lil-code
+```
+
+| Directory | What you’ll need | Run from that directory |
+| --- | --- | --- |
+| [Mac app and Playground](macos/) | macOS 15 or later and Swift 6 | `swift run lil-code` or `swift run lil-code-playground` |
+| [Server and CLI](server/) | Rust with Cargo | `cargo run -- --help` |
+| [Documentation site](site/) | Node.js 24 or later and npm | `npm ci && npm run dev` |
+
+Try the [AppKit component examples](macos/PLAYGROUND.md), connect a client using the [HTTP API and event stream](server/PROTOCOL.md), or [run and edit the guides](site/README.md).
 
 ## License
 
