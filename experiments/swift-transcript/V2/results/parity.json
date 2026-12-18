@@ -1,0 +1,20 @@
+{
+  "cases" : 69938,
+  "empty" : 1873,
+  "groups" : {
+    "alias" : 447,
+    "aliasWithInfo" : 447,
+    "complete" : 5,
+    "embedded" : 8,
+    "guard" : 31,
+    "language" : 47616,
+    "prefix" : 879,
+    "seeded" : 20480,
+    "stress" : 25
+  },
+  "kinds" : 65,
+  "languages" : 186,
+  "nonempty" : 68063,
+  "rejected" : 2,
+  "spans" : 1427177
+}

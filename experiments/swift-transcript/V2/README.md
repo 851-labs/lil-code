@@ -5,6 +5,25 @@ An experimental Swift highlighter for complete code snapshots. It uses
 directly. The standalone target has no package dependencies and uses no
 WebAssembly or JavaScript engine at runtime.
 
+See the [Release comparison](results/README.md) and
+[reproduction instructions](Bench/README.md) for the two native Swift
+implementations, the Rust package and the direct Wasm hosts.
+
+## Where Swift enters the pipeline
+
+Pierre writes in [WebAssembly Text](https://pierre.computer/writing/on-highlighting-code).
+Its published module contains the binary instructions.
+[Native Rune](https://github.com/anomalyco/rune/blob/ebedb253f7053833a1dc6d0c00513977654bf944/crates/rune-highlights/src/lib.rs)
+translates them to Rust ahead of time.
+[Swift V1](../Rune.md) uses that generated Rust as a development input.
+
+V2 reads the binary itself. It converts the reachable rule functions
+to Swift at generation time, retaining their control flow. Swift-specific
+code handles identifier scanning, Unicode tables, checked memory access,
+aligned token storage and conversion to UTF-16. No Swift port in this lab
+includes the entire Rune UI toolkit. The two [runtime probes](Bench/README.md)
+are separate benchmark executables.
+
 ## Build on macOS 15 or later
 
 From the experiment directory, use Xcode with Swift 6 and Python 3.9+.

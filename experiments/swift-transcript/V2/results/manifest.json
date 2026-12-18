@@ -1,0 +1,317 @@
+[
+  {
+    "id": "file-swift-1",
+    "language": "swift",
+    "path": "macos/Sources/LilCodeApp/main.swift",
+    "sha256": "d44cd8d50c76a9411a568817517b91210cb9d3d8a0750a1d8df0ff4d724a836e",
+    "size": 35
+  },
+  {
+    "id": "file-swift-2",
+    "language": "swift",
+    "path": "experiments/swift-transcript/Tests/SwiftMarkdownTests/TableTests.swift",
+    "sha256": "410f7ac890f420e56487ef605854cd9e3b33261c951bd92501d4e2152ea231cf",
+    "size": 1352
+  },
+  {
+    "id": "file-swift-3",
+    "language": "swift",
+    "path": "macos/Sources/LilCodePlayground/Performance/ViewportResize.swift",
+    "sha256": "50e2f7de1fe8b81cd1c6f10c1a24eca48924d65d5e026fda0a75bb37cf0ed00f",
+    "size": 2097
+  },
+  {
+    "id": "file-swift-4",
+    "language": "swift",
+    "path": "macos/Sources/LilCodePlayground/Catalog.swift",
+    "sha256": "9ac6e47c0657ed190e19929e80d6bc9b19bb28c279107da1ecb5a2c39aa8df0d",
+    "size": 3263
+  },
+  {
+    "id": "file-swift-5",
+    "language": "swift",
+    "path": "macos/Packages/LilCodeTranscript/Sources/LilCodeTranscript/TextLayout.swift",
+    "sha256": "3aca5a76115327508e02e7b72bbd31b66bda34e2b8dcda88cf86a57d647cbc63",
+    "size": 4722
+  },
+  {
+    "id": "file-swift-6",
+    "language": "swift",
+    "path": "macos/Packages/LilCodeTranscript/Sources/LilCodeTranscript/Painting.swift",
+    "sha256": "72d3085ac804c8e0db5a4f9c5c6b3bf6fff92f7905c8020f1b1a65c3da64fa76",
+    "size": 6093
+  },
+  {
+    "id": "file-swift-7",
+    "language": "swift",
+    "path": "macos/Sources/LilCode/Examples/TranscriptExamples.swift",
+    "sha256": "bb727d6ea6a49a7cd8564985c106744748d9ecc2ce82611d35c0b1185734b00b",
+    "size": 7376
+  },
+  {
+    "id": "file-swift-8",
+    "language": "swift",
+    "path": "macos/Sources/LilCode/Conversation.swift",
+    "sha256": "9f5663131ca3310eb27ebfb4fd92202d6cd9c7b5ca8eb69bc6554e3a8a041411",
+    "size": 9813
+  },
+  {
+    "id": "file-swift-9",
+    "language": "swift",
+    "path": "experiments/swift-transcript/Sources/SwiftMarkdown/MarkdownParser.swift",
+    "sha256": "e9c39e23587bff912b0f755020a605bd0329aa16fde66d5ab66259613d3619db",
+    "size": 24955
+  },
+  {
+    "id": "file-rust-1",
+    "language": "rust",
+    "path": "server/src/git.rs",
+    "sha256": "9ebfc7b3ed599b4232c1aca275f2daf916fa1b9f3cb00177a2390d02cb5697d7",
+    "size": 591
+  },
+  {
+    "id": "file-rust-2",
+    "language": "rust",
+    "path": "server/crates/protocol/src/methods/projects.rs",
+    "sha256": "73ce0daaf762ae41f04185dbcc03b14e6869f38a2915de81b1f05cd51593c866",
+    "size": 2620
+  },
+  {
+    "id": "file-rust-3",
+    "language": "rust",
+    "path": "server/crates/sandbox/src/lib.rs",
+    "sha256": "64fba3d818f48c65dadaa1ca4a3e5c9573cea0b60bfbbbd98fc15e174a36af4f",
+    "size": 3753
+  },
+  {
+    "id": "file-rust-4",
+    "language": "rust",
+    "path": "server/src/worker/opencode/rpc.rs",
+    "sha256": "d822bf97c183a827ad32caf763023c72079902479375333e8cf6c517234c38de",
+    "size": 4657
+  },
+  {
+    "id": "file-rust-5",
+    "language": "rust",
+    "path": "server/crates/transport/src/tests.rs",
+    "sha256": "5ff011d81a44bcffe607056124105dca735b1d4caeafa1af0d3d092f3aba6587",
+    "size": 5979
+  },
+  {
+    "id": "file-rust-6",
+    "language": "rust",
+    "path": "server/src/service/update.rs",
+    "sha256": "3a30cd742c05b9f88d5a4c6027d20c15e77d29c2d428cd66b68960bb87a4ce8e",
+    "size": 7873
+  },
+  {
+    "id": "file-rust-7",
+    "language": "rust",
+    "path": "server/src/worker/tests.rs",
+    "sha256": "3e62eae784cbc30523710072e1f2ded82fbe2c5d446275db77f29058bc01b339",
+    "size": 12867
+  },
+  {
+    "id": "file-rust-8",
+    "language": "rust",
+    "path": "server/tests/pulls.rs",
+    "sha256": "55a34105ffcb6362408229c51538642c68503384ee773f7bc66a4a255d100244",
+    "size": 18107
+  },
+  {
+    "id": "file-rust-9",
+    "language": "rust",
+    "path": "server/tests/http.rs",
+    "sha256": "cdbd802632a3a70090fe66a15231878716160e04dfef3a005d6702bd6ae04d38",
+    "size": 35584
+  },
+  {
+    "id": "file-python-1",
+    "language": "python",
+    "path": "experiments/swift-transcript/Specs/multiline.py",
+    "sha256": "0ab79854271bc62362213c8fd2c65ba28bfc144ed01f2408d13838123aa3cc2a",
+    "size": 707
+  },
+  {
+    "id": "file-python-2",
+    "language": "python",
+    "path": "experiments/swift-transcript/Specs/links.py",
+    "sha256": "535ef3703ba7720ab89b298569fbc9e234482ae39c4a6941d2174b5ccccd2566",
+    "size": 1058
+  },
+  {
+    "id": "file-python-3",
+    "language": "python",
+    "path": "experiments/swift-transcript/Specs/fetch.py",
+    "sha256": "33cdd607bf457d263f1e67a5b1b7170efaac5a2264d3c2b0d78e99f5cb8d1766",
+    "size": 2354
+  },
+  {
+    "id": "file-python-4",
+    "language": "python",
+    "path": "experiments/swift-transcript/ParserProbe/summarize.py",
+    "sha256": "517e6192847e8cf63bc17c2c59024aef0b66487a250c179422a3ed8efa722bbd",
+    "size": 2998
+  },
+  {
+    "id": "file-python-5",
+    "language": "python",
+    "path": "experiments/swift-transcript/ParserProbe/run.py",
+    "sha256": "6172982647c730a471bd1f2e0db4c98ce46308d32992d06c1b0e017b377e9aa7",
+    "size": 4002
+  },
+  {
+    "id": "file-python-6",
+    "language": "python",
+    "path": "experiments/swift-transcript/Footprint/run.py",
+    "sha256": "19ffcce392fbe7388a57458be6cc8f433c09168eeb7bd3e93502a2f4694d27fa",
+    "size": 5514
+  },
+  {
+    "id": "file-python-7",
+    "language": "python",
+    "path": "server/tests/live.py",
+    "sha256": "800f6a087154448eb731b12e769a788f510e8228e8eeadf235ce29a60f02573b",
+    "size": 7969
+  },
+  {
+    "id": "file-python-8",
+    "language": "python",
+    "path": "server/tests/remote_agents.py",
+    "sha256": "a2c343bce98fca53bd371f0a773e8e4ac2eefdd1cc2d4334281b5f8ad28f5748",
+    "size": 8947
+  },
+  {
+    "id": "file-python-9",
+    "language": "python",
+    "path": "server/tests/installed.py",
+    "sha256": "b70a70723cf019223ef654f64738329007f1522c0750ba8b1cfd8ba2b4f8e9bc",
+    "size": 13066
+  },
+  {
+    "id": "file-typescript-1",
+    "language": "typescript",
+    "path": "site/vite.config.ts",
+    "sha256": "2e22169dcf47cfa4b5ed63f65ff54d622a6f8d6927e2950e216ada60ae1d1566",
+    "size": 130
+  },
+  {
+    "id": "file-typescript-2",
+    "language": "typescript",
+    "path": "site/src/search.ts",
+    "sha256": "a5320c2741c86dabf60405dc99685bfe1460acfd14d40b5d385f3f314e808c0c",
+    "size": 2845
+  },
+  {
+    "id": "file-typescript-3",
+    "language": "typescript",
+    "path": "site/src/reference.ts",
+    "sha256": "d83191f369e3c56c1e7ef1aa8cdbc7a663cdc0f2a38943218c67500de9f5ccaf",
+    "size": 3142
+  },
+  {
+    "id": "file-typescript-4",
+    "language": "typescript",
+    "path": "site/src/examples.ts",
+    "sha256": "f8d0fa26a8cc778f211e158a2a0d338dce7055795dc0b40ca7270c0f84cd3fb2",
+    "size": 5276
+  },
+  {
+    "id": "file-typescript-5",
+    "language": "typescript",
+    "path": "site/src/protocol.ts",
+    "sha256": "dbd4c4cd0ec90438d847582a4a96eff8b535acf5e293adde8d50eec97981d6b2",
+    "size": 8485
+  },
+  {
+    "id": "file-typescript-6",
+    "language": "typescript",
+    "path": "site/src/guides.ts",
+    "sha256": "57f7fa1476d97d1010d4b0dc92a2b3794e9ffef26905082371e541b2d9bc8de4",
+    "size": 15783
+  },
+  {
+    "id": "file-typescript-7",
+    "language": "typescript",
+    "path": "site/src/integrations.ts",
+    "sha256": "da62a7787909fa1004ae63d6aade58a04e27f90c690ea3cfd334164e5c4c0255",
+    "size": 19138
+  },
+  {
+    "id": "file-typescript-8",
+    "language": "typescript",
+    "path": "site/src/server.ts",
+    "sha256": "ef1c5cf523fea5f397fcf7d7a7c1b7196f3d0d8c22f29e742ecb6cec0d18a3b1",
+    "size": 22410
+  },
+  {
+    "id": "file-typescript-9",
+    "language": "typescript",
+    "path": "site/src/operations.ts",
+    "sha256": "33872015aa2344cb1b87655095f1208b8b65c641c329169c2d88e028bf1a426e",
+    "size": 22588
+  },
+  {
+    "id": "file-javascript-1",
+    "language": "javascript",
+    "path": "package/dist/index.js",
+    "sha256": "025fcb87a3124406afd49ec9541dc9ebfb77507dd537bf11dffe2f99a707eb59",
+    "size": 627
+  },
+  {
+    "id": "file-javascript-2",
+    "language": "javascript",
+    "path": "package/dist/token-types.js",
+    "sha256": "e8877ca5aa97ec00c6bd785ed0930e425c20f52d4036a38db58e81aedf2f598a",
+    "size": 1425
+  },
+  {
+    "id": "file-javascript-3",
+    "language": "javascript",
+    "path": "package/dist/langs.workerd.js",
+    "sha256": "88ca6ed1ce95108bf77bfaad4326ce4989388c249c2f1d5706cb279ac5536842",
+    "size": 5151
+  },
+  {
+    "id": "file-javascript-4",
+    "language": "javascript",
+    "path": "package/dist/languages.js",
+    "sha256": "c55fb519c0fd14977c36e78aad558dd1f148a305402e070cbe4c878215986e50",
+    "size": 5741
+  },
+  {
+    "id": "file-javascript-5",
+    "language": "javascript",
+    "path": "package/dist/ansi.js",
+    "sha256": "0cfc5eea0d0ad23cf3fac087adac016ca6fb93bee0ebbf645eb5661ee0964a04",
+    "size": 7299
+  },
+  {
+    "id": "file-javascript-6",
+    "language": "javascript",
+    "path": "package/dist/tokens.js",
+    "sha256": "cb39808261322d7bb5b7d9d2fe94263d94393eb8991352cd9709c29b1b3202c0",
+    "size": 13549
+  },
+  {
+    "id": "file-javascript-7",
+    "language": "javascript",
+    "path": "package/dist/theme.js",
+    "sha256": "580c3a86fed3d452c76dbe5d1673727a88e62d8272f59d6c8eec1f68425f4a05",
+    "size": 14178
+  },
+  {
+    "id": "file-javascript-8",
+    "language": "javascript",
+    "path": "package/dist/live.js",
+    "sha256": "5d92b4062f5a688f7f9a7c4c0b066f350ea52d01d6198f8af2a4c622e2ec9fd4",
+    "size": 26116
+  },
+  {
+    "id": "file-javascript-9",
+    "language": "javascript",
+    "path": "package/dist/highlighter.js",
+    "sha256": "7d4cde7dcd18b3efef7ae6535ad1f125237f4855a169a5746c78b5f8e3bdf813",
+    "size": 37211
+  }
+]

@@ -3,7 +3,12 @@
 This lab is separate from the app and Playground. The Mac packages remain the
 reference for structured display output. No default engine changes here.
 
-Start with the [corrected Release comparison](results/corrected/README.md)
+For syntax highlighting, see [direct Swift V2](V2/README.md) and its
+[comparison with Swift V1, Rust and WebAssembly](V2/results/README.md).
+It generates native Swift from the verified Pierre module with no Rune
+archive or Rust toolchain needed for that standalone package.
+
+For Markdown, start with the [corrected Release comparison](results/corrected/README.md)
 on Apple M4 Max. The [initial measurements](results/README.md) remain
 available, including the separate native Rune Markdown probe. See the
 [12 original Markdown differences and fixes](results/malformed.md).

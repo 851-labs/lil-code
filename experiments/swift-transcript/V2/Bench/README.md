@@ -76,3 +76,23 @@ These are neither cumulative allocations nor physical memory attributable
 solely to one engine. The byte estimate subtracts a no-engine host from
 the stripped probe and adds the Rust dylib or Wasm and catalog assets.
 System frameworks are excluded.
+
+## Repeat on the same executable
+
+The published data includes a second full timing run with the process
+restarted. It uses the same executable and the same verified inputs.
+From the experiment directory with the original scratch path still set,
+use a second output directory. A marker overlap returns 75 and produces
+no timed output. Rerun the affected command in that case.
+
+```sh
+mkdir "$scratch/repeat"
+bin=$(swift build --package-path V2/Bench -c release --scratch-path "$scratch/bench" --show-bin-path)
+lib="$scratch/reference/RuneHighlights/.build/native/libRuneHighlights.dylib"
+Scripts/isolated.py "$bin/Compare" "$lib" "$scratch/pierre" 120 > "$scratch/repeat/paired.csv"
+gzip -n -9 -c "$scratch/repeat/paired.csv" > "$scratch/repeat/paired.csv.gz"
+python3 -B V2/Bench/summarize.py "$scratch/repeat/paired.csv.gz" "$scratch/repeat"
+```
+
+For the independent WasmKit comparison without JavaScript, see the
+[optional runtime probe](Kit/README.md).
