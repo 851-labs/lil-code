@@ -36,6 +36,7 @@ public final class GlassButton: NSButton {
         setAccessibilityLabel(help)
         imagePosition = .imageOnly
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: help)
+        symbolConfiguration = .init(pointSize: NSFont.systemFontSize, weight: .medium, scale: .large)
         if #available(macOS 26, *) {
             controlSize = .large
             bezelStyle = .glass

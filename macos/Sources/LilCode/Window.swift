@@ -26,7 +26,6 @@ final class Content: Surface {
     private var sidebarWidth = Sidebar.defaultWidth
     private var openSidebarWidth = Sidebar.defaultWidth
     private let rule = Surface(.separatorColor)
-    private let simulation = label("Simulation", 12, .secondaryLabelColor, .medium)
     private var previous: Composer.DraftKey?
     private var pendingOutput: Task<Void, Never>?
 
@@ -38,9 +37,8 @@ final class Content: Surface {
         context = ContextBar(model: model)
         super.init()
         heading.alignment = .center
-        simulation.alignment = .right
         add(
-            center, sidebar, header, simulation, rule, transcript, heading, context, composer,
+            center, sidebar, header, rule, transcript, heading, context, composer,
             changes, divider, inspectorDivider, sidebar.toggle, changes.close, palette)
         motion.changed = { [weak self] in self?.needsLayout = true }
         changes.close.invoke = { [weak self] in self?.toggleChanges() }
@@ -227,8 +225,7 @@ final class Content: Surface {
         let fresh = model.selected == nil
         let offset = max(left + 14, sidebar.toggle.frame.maxX + 12)
         let end = min(w - right - 14, changes.close.frame.minX - 12)
-        header.place(offset, 16, end - offset - 90, 22)
-        simulation.place(end - 86, 18, 86, 20)
+        header.place(offset, 16, end - offset, 22)
         rule.place(left, 51, main, 1)
         let width = min(main - 68, fresh ? 636 : 760)
         let x = left + (main - width) / 2

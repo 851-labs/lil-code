@@ -82,13 +82,13 @@ final class TurnFooter: Surface {
             folder.isHidden = false
             secondary.isHidden = false
             primary.title = "Allow once"
-            primary.toolTip = available ? "Allow this simulated edit once" : "Connect the account first"
+            primary.toolTip = available ? "Allow this edit once" : "Connect the account first"
         case .failed(let message):
             symbol.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
             heading.stringValue = "Turn failed"
             detail.stringValue = message
             primary.title = "Retry"
-            primary.toolTip = available ? "Retry this simulated turn" : "Connect the account first"
+            primary.toolTip = available ? "Retry this turn" : "Connect the account first"
         }
         heading.toolTip = heading.stringValue
         detail.toolTip = detail.stringValue

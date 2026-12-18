@@ -299,7 +299,7 @@ final class ContextBar: Surface {
         project.isBordered = false
         host.isBordered = false
         project.toolTip = "Choose a project"
-        host.toolTip = "Choose a simulated host"
+        host.toolTip = "Choose a host"
         location.toolTip = "Choose Local or New Worktree"
         location.setToolTip("Use the current checkout", forSegment: 0)
         location.setToolTip("Start in a new worktree", forSegment: 1)

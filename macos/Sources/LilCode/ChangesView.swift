@@ -16,7 +16,6 @@ final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegat
     private let rule = NSBox()
     private let diff = Reading()
     private lazy var patch = scrollView(diff)
-    private let note = label("Simulated diff", 12, .secondaryLabelColor)
     private var files: [FileChange] = []
     private var thread: UUID?
     private var selection: [UUID: String] = [:]
@@ -32,9 +31,8 @@ final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegat
         super.init()
         for divider in [separator, rule] { divider.boxType = .separator }
         empty.alignment = .center
-        note.alignment = .right
         filename.lineBreakMode = .byTruncatingMiddle
-        diff.setAccessibilityLabel("Simulated file patch")
+        diff.setAccessibilityLabel("File patch")
         table.headerView = nil
         table.style = .sourceList
         table.backgroundColor = .clear
@@ -46,7 +44,7 @@ final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegat
         table.setAccessibilityLabel("Changed files")
         table.delegate = self
         table.dataSource = self
-        add(separator, title, close, empty, scroll, filename, rule, patch, note)
+        add(separator, title, close, empty, scroll, filename, rule, patch)
         rebuild()
     }
     required init?(coder: NSCoder) { nil }
@@ -155,13 +153,10 @@ final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegat
         return result
     }
 
-    // Keep both labels clear of the fixed toggle without relaying out the
+    // Keep the title clear of the fixed toggle without relaying out the
     // selected patch on every frame of a slide.
     func positionHeader(visibleWidth: CGFloat) {
-        let end = visibleWidth - 60
-        note.isHidden = end < 200
-        title.place(16, 16, end - (note.isHidden ? 16 : 116), 22)
-        note.place(end - 94, 18, 94, 20)
+        title.place(16, 16, visibleWidth - 76, 22)
     }
 
     override func layout() {

@@ -177,9 +177,9 @@ final class SidebarCell: NSTableCellView {
     private func updateHighlight() {
         let color: NSColor
         if selected {
-            color = .unemphasizedSelectedContentBackgroundColor
+            color = .systemFill
         } else if hovered && !row.isHeading {
-            color = .quaternaryLabelColor
+            color = .tertiarySystemFill
         } else {
             color = .clear
         }

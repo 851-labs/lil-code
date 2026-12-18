@@ -4,7 +4,7 @@ import LilCodeUI
 extension ComponentStory {
     package static let approval = ComponentStory(
         "approval", "Approval", "checkmark.shield",
-        "Allow or decline a simulated edit. Reset to try the other action.",
+        "Allow or decline an edit. Reset to try the other action.",
         variants: ["Connected", "Disconnected", "Long path"]
     ) { variant in
         let request =

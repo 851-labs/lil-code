@@ -15,9 +15,6 @@ final class SettingsGeneral: Surface {
     private let project = label("", 13, .secondaryLabelColor)
     private let host = label("", 13, .secondaryLabelColor)
     private let account = NSButton(title: "", target: nil, action: nil)
-    private let simulationHelp = label(
-        "This simulation uses sample projects and accounts. No files or credentials are changed.", 11.5,
-        .secondaryLabelColor)
     var manage: () -> Void = {}
 
     init(model: ConversationModel, preferences: WindowPreferences) {
@@ -39,11 +36,9 @@ final class SettingsGeneral: Surface {
         account.toolTip = "Manage accounts"
         account.target = self
         account.action = #selector(manageAccounts)
-        for help in [simulationHelp, motionHelp] {
-            help.lineBreakMode = .byWordWrapping
-            help.maximumNumberOfLines = 2
-        }
-        add(appearanceTitle, appearanceBox, motionHelp, context, contextBox, simulationHelp)
+        motionHelp.lineBreakMode = .byWordWrapping
+        motionHelp.maximumNumberOfLines = 2
+        add(appearanceTitle, appearanceBox, motionHelp, context, contextBox)
         appearanceBox.add(animationSwitch, timestamps)
         contextBox.add(project, host, account)
         refresh()
@@ -85,7 +80,6 @@ final class SettingsGeneral: Surface {
         }
         let size = account.fittingSize
         account.place(w - size.width - 8, 95 - size.height / 2, size.width, size.height)
-        simulationHelp.place(28, 334, w - 20, 36)
     }
 }
 

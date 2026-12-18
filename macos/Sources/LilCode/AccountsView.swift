@@ -4,8 +4,6 @@ import LilCodeUI
 final class AccountsView: Surface {
     private let model: ConversationModel
     private let heading = label("Connections by host", 13, .labelColor, .semibold)
-    private let descriptionText = label(
-        "Simulated connections on each host. No credentials are used.", 11.5, .secondaryLabelColor)
     private let host = NSSegmentedControl(
         labels: Host.allCases.map(\.rawValue), trackingMode: .selectOne,
         target: nil, action: nil)
@@ -20,11 +18,11 @@ final class AccountsView: Surface {
         host.target = self
         host.action = #selector(changeHost)
         host.controlSize = .large
-        host.setAccessibilityLabel("Simulated host")
+        host.setAccessibilityLabel("Host")
         panel.titlePosition = .noTitle
         panel.contentViewMargins = .zero
         panel.contentView = Surface()
-        add(heading, descriptionText, host, panel)
+        add(heading, host, panel)
         for row in rows { panel.addSubview(row) }
     }
     required init?(coder: NSCoder) { nil }
@@ -52,7 +50,6 @@ final class AccountsView: Surface {
         for (i, row) in rows.enumerated() {
             row.place(0, CGFloat(i) * 64, width, 64)
         }
-        descriptionText.place(28, bottom + 11, width - 18, 22)
     }
 }
 
@@ -95,7 +92,7 @@ private final class AccountRow: Surface {
         indicator.contentTintColor = connected ? .systemGreen : .secondaryLabelColor
         status.stringValue = connected ? "Connected" : "Disconnected"
         change.title = connected ? "Disconnect" : "Connect"
-        let help = "\(change.title) \(account.name) on \(host.rawValue) in simulation"
+        let help = "\(change.title) \(account.name) on \(host.rawValue)"
         change.setAccessibilityLabel(help)
         change.toolTip = help
         needsLayout = true

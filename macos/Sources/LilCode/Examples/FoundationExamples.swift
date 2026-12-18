@@ -7,7 +7,7 @@ extension ComponentStory {
     ) { _ in
         let entries: [(String, NSColor)] = [
             ("Window", .windowBackgroundColor), ("Control", .controlBackgroundColor),
-            ("Text field", .textBackgroundColor), ("Selection", .selectedContentBackgroundColor),
+            ("Text field", .textBackgroundColor), ("Selection", .systemFill),
             ("Primary", .labelColor), ("Secondary", .secondaryLabelColor),
             ("Tertiary", .tertiaryLabelColor), ("Separator", .separatorColor),
             ("Accent", .controlAccentColor), ("Orange", .systemOrange),

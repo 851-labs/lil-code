@@ -14,6 +14,9 @@ struct ControlTests {
         #expect(presses == 1)
         #expect(button.accessibilityLabel() == "Toggle sidebar")
         #expect(button.frame.size == CGSize(width: 36, height: 36))
+        let configuration = NSImage.SymbolConfiguration(
+            pointSize: NSFont.systemFontSize, weight: .medium, scale: .large)
+        #expect(button.symbolConfiguration == configuration)
         if #available(macOS 26, *) {
             #expect(button.bezelStyle == .glass && button.borderShape == .circle)
         }

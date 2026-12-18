@@ -75,7 +75,7 @@ struct MockClient: ConversationClient {
             Conversation(
                 project: "lil-mux", title: "Window restoration", age: "1d",
                 entries: [Entry(.prompt("Check the saved window bounds before restoring."))],
-                phase: .failed("The simulated run was interrupted."),
+                phase: .failed("The run was interrupted."),
                 submitted: Draft(text: "Check the saved window bounds before restoring.")),
             sample(2, "Improve map labels", "1d", "Hide labels that overlap a higher priority landmark."),
             sample(
