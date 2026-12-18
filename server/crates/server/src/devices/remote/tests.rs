@@ -34,10 +34,59 @@ fn strict_wire_rejects_admin_operations_and_impersonation() {
 }
 
 #[test]
+fn a_start_without_both_ids_is_an_uncertain_result() {
+    for receipt in [
+        json!({"threadId":"","turnId":"turn"}),
+        json!({"threadId":"thread","turnId":"  "}),
+        json!({"threadId":"thread","turnId":"turn\n"}),
+    ] {
+        assert_eq!(
+            Expected::Start(None)
+                .verify("owner", receipt)
+                .unwrap_err()
+                .code,
+            "owner_unavailable"
+        );
+    }
+}
+
+#[test]
+fn a_remote_approval_requires_a_complete_one_time_choice() {
+    let reply = json!({"ownerId":"owner","pending":[{
+        "threadId":"thread","turnId":"turn","approvalId":"action","agent":"fake","cwd":"/project",
+        "action":{"kind":"demo"},"scope":"once","choices":["allowOnce","deny"],
+        "expiresAt":crate::now() + 60_000
+    }]});
+    for (key, value) in [
+        ("choices", json!(["allowAlways", "deny"])),
+        ("choices", json!(["allowOnce", "allowOnce"])),
+        ("approvalId", json!("")),
+        ("turnId", json!(" ")),
+        ("agent", json!("")),
+        ("cwd", json!("")),
+        ("action", Value::Null),
+        ("action", json!({})),
+        ("action", json!({"kind":" "})),
+        ("action", json!({"kind":"command","scope":"always"})),
+    ] {
+        let mut malformed = reply.clone();
+        malformed["pending"][0][key] = value;
+        assert_eq!(
+            Expected::List("thread".into())
+                .verify("owner", malformed)
+                .unwrap_err()
+                .code,
+            "owner_unavailable",
+            "{key}"
+        );
+    }
+}
+
+#[test]
 fn mismatched_or_expired_action_is_never_shown_as_live() {
     let mut reply = json!({"ownerId":"a","pending":[{
         "threadId":"t","turnId":"u","approvalId":"action","agent":"fake","cwd":"/project",
-        "action":{},"scope":"once","choices":["allowOnce","deny"],"expiresAt":crate::now() + 60_000
+        "action":{"kind":"demo"},"scope":"once","choices":["allowOnce","deny"],"expiresAt":crate::now() + 60_000
     }]});
     let expected = || Expected::List("t".into());
     assert!(expected().verify("a", reply.clone()).is_ok());
@@ -191,3 +240,5 @@ async fn reject_stale_roster_and_discard_a_reply_after_in_flight_revocation() {
     remote.close().await;
     server.await.unwrap();
 }
+
+mod lost_replies;

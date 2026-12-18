@@ -9,8 +9,8 @@ use crate::{
     threads,
 };
 use lil_code_protocol::{
-    Ack, Cancel, Grant, ListApprovals, LiveApprovals, Receipt, Respond, StartThread, StartTurn,
-    Thread,
+    Ack, Approval, Cancel, Grant, ListApprovals, LiveApprovals, Receipt, Respond, StartThread,
+    StartTurn, Thread,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, to_value};
@@ -43,12 +43,17 @@ pub(crate) fn unavailable() -> Error {
     Error::new(
         Kind::Unavailable,
         "owner_unavailable",
-        "Could not confirm the command with its owner. Retry with the same input",
+        "Could not confirm the command. Retry from the same controller with the same input. \
+         Keep the same requestId for writes.",
     )
 }
 
 fn stale_group() -> Error {
-    Error::conflict("stale_group", "Refresh group membership")
+    Error::conflict(
+        "stale_group",
+        "Membership changed and the command may have run. Wait for device sync, then retry \
+         from the same controller with the same input. Keep the same requestId for writes.",
+    )
 }
 
 fn rejected(code: String) -> Error {
@@ -92,12 +97,35 @@ enum Expected {
     List(String),
 }
 
+fn valid_id(id: &str) -> bool {
+    !id.trim().is_empty() && !id.chars().any(char::is_control)
+}
+
+fn one_time_action(approval: &Approval, thread: &str) -> bool {
+    approval.thread_id == thread
+        && valid_id(&approval.thread_id)
+        && valid_id(&approval.turn_id)
+        && valid_id(&approval.approval_id)
+        && valid_id(&approval.agent)
+        && !approval.cwd.trim().is_empty()
+        && approval.action["kind"].as_str().is_some_and(valid_id)
+        && approval
+            .action
+            .get("scope")
+            .is_none_or(|scope| scope == "once")
+        && approval.scope == "once"
+        && (approval.choices == ["allowOnce", "deny"] || approval.choices == ["deny", "allowOnce"])
+}
+
 impl Expected {
     fn verify(self, owner: &str, value: Value) -> Result<Value> {
         match self {
             Self::Start(thread) => {
                 let reply: Receipt = serde_json::from_value(value).map_err(|_| unavailable())?;
-                if thread.is_some_and(|id| id != reply.thread_id) {
+                if !valid_id(&reply.thread_id)
+                    || !valid_id(&reply.turn_id)
+                    || thread.is_some_and(|id| id != reply.thread_id)
+                {
                     return Err(unavailable());
                 }
                 Ok(to_value(reply)?)
@@ -117,7 +145,7 @@ impl Expected {
                     || reply
                         .pending
                         .iter()
-                        .any(|a| a.thread_id != thread || a.scope != "once")
+                        .any(|action| !one_time_action(action, &thread))
                 {
                     return Err(unavailable());
                 }

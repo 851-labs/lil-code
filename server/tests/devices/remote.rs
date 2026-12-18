@@ -551,3 +551,6 @@ async fn paused_queue_is_an_owner_conflict_until_resolved_locally() {
     controller.stop().await;
     host.stop().await;
 }
+
+#[path = "remote/recovery.rs"]
+mod recovery;

@@ -236,3 +236,61 @@ async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
     member.shutdown().await;
     founder.shutdown().await;
 }
+
+#[test]
+fn sync_pages_must_advance_unless_empty_and_terminal() {
+    use super::sync;
+    use crate::db::replica;
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("receiver"), "isolated receiver").unwrap();
+    let sender = Db::open(&root.path().join("sender"), "isolated sender").unwrap();
+    let peer = sender.id();
+    init(&db, ([127, 0, 0, 1], 12345).into()).unwrap();
+    let mut roster = Signed::load(&db).unwrap().roster;
+    roster
+        .members
+        .insert(peer.clone(), ([127, 0, 0, 1], 12346).into());
+    roster.generation += 1;
+    let group = roster.sign(&db).unwrap();
+    group.install(&db).unwrap();
+    let receive = |after, batch| -> crate::error::Result<bool> {
+        let tx = db.transaction()?;
+        let changed = sync::receive(&db, &peer, group.roster.generation, after, batch)?;
+        tx.commit()?;
+        Ok(changed)
+    };
+
+    // Four filtered records have advanced the peer's sequence. It can now
+    // report an idle terminal page, but it cannot make us loop in place.
+    let mut empty = replica::export_allowed(&sender, 0, &group.roster.authority()).unwrap();
+    assert!(!receive(0, empty.clone()).unwrap());
+    empty.through = 4;
+    empty.more = true;
+    assert!(!receive(0, empty.clone()).unwrap());
+    let stalled = receive(4, empty.clone());
+    empty.more = false;
+    assert!(!receive(4, empty).unwrap());
+
+    sender
+        .put(
+            "preference",
+            "theme",
+            &json!({"key":"theme","value":"dark"}),
+        )
+        .unwrap();
+    let mut records = replica::export_allowed(&sender, 0, &group.roster.authority()).unwrap();
+    records.through = 4;
+    let unsequenced = receive(4, records.clone());
+    assert!(
+        stalled.is_err() && unsequenced.is_err(),
+        "accepted stalled page {stalled:?} or unsequenced records {unsequenced:?}"
+    );
+    assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), Some(4));
+    assert_eq!(db.revision().unwrap(), 0);
+
+    records.through = 5;
+    assert!(receive(4, records).unwrap());
+    assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), Some(5));
+}

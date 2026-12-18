@@ -56,7 +56,8 @@ pub(super) fn receive(
 ) -> Result<bool> {
     let group = Signed::load(db)?.roster;
     group.authorize(peer)?;
-    if group.generation != generation || cursor(db, peer)? != after || batch.through < after {
+    if group.generation != generation || cursor(db, peer)? != after || !batch.continues_from(after)
+    {
         return Err(stale());
     }
     let through = batch.through;

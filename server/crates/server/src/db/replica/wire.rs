@@ -74,6 +74,12 @@ mod encoded_body {
 pub(super) type Writers<'a> = BTreeMap<(&'a str, &'a str), &'a str>;
 
 impl Batch {
+    /// Filtered rows can advance an empty page. Only an idle terminal page
+    /// may leave the sender's cursor in place.
+    pub(crate) fn continues_from(&self, after: i64) -> bool {
+        self.through > after || (self.through == after && !self.more && self.records.is_empty())
+    }
+
     pub(super) fn authenticate(&self, allowed: &Authority<'_>) -> Result<Writers<'_>> {
         if self.through < 0
             || (self.more && self.through == 0)
