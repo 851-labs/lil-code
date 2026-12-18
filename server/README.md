@@ -54,6 +54,18 @@ python3 -I -B tests/hosts.py --local "$LOCAL_IP" --peer "$PEER_IP" \
 
 The test pairs three profiles. It checks a new synthetic account, an owner-only approval, saved patches and history. The second host restarts and forwards changes between two local profiles that take turns being online. The test also checks that a revoked member stops receiving changes.
 
+The same host options work for two more checks. [Remote execution](tests/remote_hosts.py) exercises both directions with the fake agent, including approval, denial, cancellation, offline errors and durable retries. [Scripted Codex](tests/remote_agents.py) uses a synthetic key with the Node fixture. The owner produces a tool result, restarts, resumes and edits a tracked file. The other host gets the saved patch and keeps its original file. Both tests check revocation.
+
+```sh
+for check in remote_hosts remote_agents
+do
+  python3 -I -B "tests/$check.py" --local "$LOCAL_IP" --peer "$PEER_IP" \
+    --peer-dir "$REMOTE_SERVER_DIR" "$SSH_HOST" || exit 1
+done
+```
+
+Use `--lima INSTANCE` instead of the SSH host to launch the helper in a local Lima guest. For a single-machine test, omit all host options from `tests/remote_agents.py` to start two loopback profiles. Exercise the interactive CLI separately with `python3 -I -B tests/terminal_cli.py target/debug/lil-code`.
+
 The [test for installed providers](tests/installed.py) runs as an ordinary Linux user with Bubblewrap, Python at `/usr/bin/python3` and nested user namespaces enabled. Pass either or both native executables. This check used Codex CLI 0.178.0 and OpenCode 2.6.1.
 
 ```sh
@@ -70,6 +82,13 @@ For a **live, potentially billable** test, sign in with the selected provider CL
 python3 -I -B tests/live.py --allow-inference --agent codex --executable /absolute/path/to/codex
 # On macOS with the signed Claude Code CLI and an unlocked Keychain
 python3 -I -B tests/live.py --allow-inference --agent claude --model haiku --executable /absolute/path/to/claude
+```
+
+The [live paired check](tests/live_pair.py) uses the same live sign-in and two temporary profiles. It sends a generated text attachment through the local provider, checks that the remote device cannot spend the local subscription and verifies history and attachment bytes on the peer after the owner shuts down. Use only a trusted test host. The peer becomes a full member of the disposable group.
+
+```sh
+python3 -I -B tests/live_pair.py --allow-inference --agent codex --executable "$CODEX_BINARY" \
+  --local "$LOCAL_IP" --peer "$PEER_IP" --peer-dir "$REMOTE_SERVER_DIR" "$SSH_HOST"
 ```
 
 ## Implementation notes

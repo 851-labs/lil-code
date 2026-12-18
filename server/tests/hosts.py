@@ -202,49 +202,68 @@ def scenario(owner, forwarder, replica, folder):
     print("Removed replica no longer received updates")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def arguments(description, allow_local=False, *, provider=False):
+    """Consistent peer selection for all headless device tests."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
-    parser.add_argument("--local", required=True)
-    parser.add_argument("--peer", required=True)
-    parser.add_argument(
-        "--peer-dir", required=True, type=Path, help="Absolute server directory on the SSH host"
-    )
+    parser.add_argument("--local", default="127.0.0.1")
+    parser.add_argument("--peer", default="127.0.0.1")
+    parser.add_argument("--peer-dir", type=Path, help="Absolute server directory on the peer")
     parser.add_argument("--peer-binary", type=Path, default=Path("target/debug/lil-code"))
-    parser.add_argument("--ssh-config")
-    parser.add_argument("host")
+    transport = parser.add_mutually_exclusive_group()
+    transport.add_argument("--ssh-config")
+    transport.add_argument("--lima", action="store_true", help="Use a local Lima instance as host")
+    if provider:
+        parser.add_argument("--allow-inference", action="store_true", required=True)
+        parser.add_argument("--agent", choices=("codex", "claude"), required=True)
+        parser.add_argument("--executable", required=True, type=Path)
+        parser.add_argument("--model")
+    parser.add_argument("host", nargs="?", help="SSH host or Lima instance")
     args = parser.parse_args()
-    for addr in args.local, args.peer:
-        ip = ipaddress.IPv4Address(addr)
-        if ip.is_loopback or not ip.is_private or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
-            raise SystemExit("Use two private non-loopback addresses")
-    if args.local == args.peer or not args.peer_dir.is_absolute():
-        raise SystemExit("Use distinct addresses and an absolute remote path")
-    local = [
-        sys.executable,
-        "-B",
-        "-I",
-        __file__,
-        "worker",
-        str(args.binary.resolve(strict=True)),
-        args.local,
-    ]
-    ssh = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes"]
-    if args.ssh_config:
-        ssh.extend(["-F", args.ssh_config])
-    command = [
-        "python3",
-        "-B",
-        "-I",
-        str(args.peer_dir / "tests/hosts.py"),
-        "worker",
-        str(args.peer_dir / args.peer_binary),
-        args.peer,
-    ]
-    ssh.extend(["--", args.host, shlex.join(command)])
+    if not args.host:
+        if not allow_local or args.lima or args.ssh_config or args.peer_dir:
+            parser.error("Supply the remote host and its absolute --peer-dir")
+        if args.local != "127.0.0.1" or args.peer != "127.0.0.1":
+            parser.error("Single-machine tests use loopback only")
+        return args
+    networks = tuple(ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+    for addr in (args.local, args.peer):
+        try:
+            ip = ipaddress.IPv4Address(addr)
+        except ipaddress.AddressValueError:
+            parser.error("Use private IPv4 addresses")
+        if not any(ip in network for network in networks):
+            parser.error("Use private LAN addresses")
+    if (args.local == args.peer or not args.peer_dir or not args.peer_dir.is_absolute()
+            or args.host.startswith("-")):
+        parser.error("Use distinct addresses, an absolute remote path and a valid host")
+    return args
+
+
+def commands(args, script, local_extra=(), remote_extra=()):
+    local = [sys.executable, "-I", "-B", script, "worker",
+             str(args.binary.resolve(strict=True)), args.local, *local_extra]
+    if not args.host:
+        return local, [sys.executable, "-I", "-B", script, "worker",
+                       str(args.binary.resolve(strict=True)), args.peer, *remote_extra]
+    command = ["python3", "-I", "-B", str(args.peer_dir / "tests" / Path(script).name), "worker",
+               str(args.peer_dir / args.peer_binary), args.peer, *remote_extra]
+    if args.lima:
+        remote = ["limactl", "--tty=false", "shell", "--workdir=/tmp", args.host, "--", *command]
+    else:
+        remote = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ForwardAgent=no", "-o", "ClearAllForwardings=yes"]
+        if args.ssh_config:
+            remote.extend(["-F", args.ssh_config])
+        remote.extend(["--", args.host, shlex.join(command)])
+    return local, remote
+
+
+def main():
+    args = arguments(__doc__)
+    local, remote = commands(args, __file__)
     with contextlib.ExitStack() as stack:
         owner = stack.enter_context(Peer(local, args.local))
-        forwarder = stack.enter_context(Peer(ssh, args.peer))
+        forwarder = stack.enter_context(Peer(remote, args.peer))
         replica = stack.enter_context(Peer(local, args.local))
         with tempfile.TemporaryDirectory(prefix="lil-checkout-") as folder:
             scenario(owner, forwarder, replica, folder)

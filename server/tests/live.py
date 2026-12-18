@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 
 @contextmanager
-def server(binary, agent, executable, path, password):
+def server(binary, agent, executable, path, password, *, peer_bind=None):
     # The CLI must be able to find the current OS user's native login. The
     # worker owns its own private home. Never pass provider tokens in the env.
     environment = {name: os.environ[name] for name in ("HOME", "TMPDIR", "PATH", "USER", "LANG") if name in os.environ}
@@ -22,6 +22,8 @@ def server(binary, agent, executable, path, password):
         binary, "serve", "--profile", path / "profile", "--passphrase-stdin", "--print-token",
         "--provider-network", "--" + agent, executable,
     ]
+    if peer_bind is not None:
+        args.extend(['--peer-bind', peer_bind + ':0'])
     process = subprocess.Popen(args, env=environment, cwd=path, stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
