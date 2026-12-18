@@ -157,6 +157,7 @@ final class Content: Surface {
     }
 
     private func applyPreferences() {
+        sidebar.list.animationsEnabled = preferences.panelAnimations
         sidebar.showTimestamps = preferences.showTimestamps
         if !preferences.panelAnimations { motion.finish() }
     }

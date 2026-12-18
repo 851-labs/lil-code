@@ -1,21 +1,12 @@
 import AppKit
 import LilCodeUI
 
-private final class SidebarList: NSTableView {
-    var menuAtRow: (Int) -> NSMenu? = { _ in nil }
-
-    override func menu(for event: NSEvent) -> NSMenu? {
-        menuAtRow(row(at: convert(event.locationInWindow, from: nil)))
-    }
-}
-
-final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
+final class Sidebar: MaterialPane {
     static let defaultWidth: CGFloat = 254
     let toggle = GlassButton("sidebar.left", "Toggle sidebar  ⌃⌘S")
     let model: ConversationModel
-    private let list = SidebarList()
-    private lazy var scroll = scrollView(list)
-    private var updating = false
+    let list = NavigationList<SidebarRow.Item>("Projects and threads")
+    private var organizing = false
     private var selection: UUID?
     private var selectedGroup: SidebarGroup?
     private(set) var rows: [SidebarRow] = []
@@ -34,25 +25,33 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
         self.model = model
         arrangement = SidebarLayout(projects: model.projects)
         super.init()
-        list.headerView = nil
-        list.style = .plain
-        list.intercellSpacing = .zero
-        list.rowSizeStyle = .custom
-        list.backgroundColor = .clear
-        list.selectionHighlightStyle = .none
-        list.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
-        list.allowsMultipleSelection = false
-        list.setAccessibilityLabel("Projects and threads")
-        list.addTableColumn(NSTableColumn(identifier: .init("Threads")))
-        list.delegate = self
-        list.dataSource = self
-        list.target = self
-        list.action = #selector(activate)
-        list.menuAtRow = { [weak self] index in
-            guard let self else { return nil }
-            return contextMenu(for: rows.indices.contains(index) ? rows[index].item : nil)
+        list.onSelect = { [weak self] item, source in
+            guard let self else { return }
+            switch item {
+            case .newThread: model.perform(.new(model.project))
+            case .thread(let id):
+                model.perform(.select(id))
+                if case .waiting = model.current?.phase { revealRequest() }
+            case .group: return
+            }
+            if source == .keyboard { window?.makeFirstResponder(list) } else { focusEditor() }
         }
-        content.add(toggle, scroll)
+        list.onDisclosure = { [weak self] item in
+            if case .group(let group) = item { self?.toggleGroup(group) }
+        }
+        list.onAction = { [weak self] item, index in
+            guard let self, let row = rows.first(where: { $0.item == item }) else { return }
+            switch row.item {
+            case .group(.main): promptForSection()
+            case .group(let group): startThread(in: group)
+            case .thread(let id) where row.archived: organize(.archive(id, false), reveal: id)
+            case .thread(let id) where index == 0: organize(.pin(id, !row.pinned), reveal: id)
+            case .thread(let id) where row.canArchive: organize(.archive(id, true))
+            default: break
+            }
+        }
+        list.menuForItem = { [weak self] in self?.contextMenu(for: $0) }
+        content.add(toggle, list)
         update()
     }
     required init?(coder: NSCoder) { nil }
@@ -69,34 +68,27 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
 
     func timestamp(for thread: Conversation) -> String { arrangement.timestamp(for: thread) }
 
-    func update() {
+    func update(reveal id: UUID? = nil) {
+        guard !organizing else { return }
         // Replying from Archived can move a thread without changing its ID.
         let current = model.current
         let group = current.map(arrangement.parent(of:))
         let switched = model.selected != selection || group != selectedGroup
         if switched, let current { arrangement.reveal(current) }
         let next = arrangement.rows(for: model)
-        guard switched || next != rows else { return }
-        updating = true
-        defer { updating = false }
+        guard switched || next != rows || id != nil else { return }
         selection = model.selected
         selectedGroup = group
         let selected = selection.map(SidebarRow.Item.thread) ?? .newThread
-        if rows != next {
-            rows = next
-            list.reloadData()
+        let reveal = id.map(SidebarRow.Item.thread) ?? (switched ? selected : nil)
+        rows = next
+        var parent: SidebarGroup?
+        let items = rows.map { row in
+            let item = row.navigationItem(parent: parent)
+            if case .group(let group) = row.item { parent = group }
+            return item
         }
-        if let index = rows.firstIndex(where: { $0.item == selected }) {
-            if index != list.selectedRow {
-                list.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-            }
-            if switched && scroll.contentSize.height > 0 { list.scrollRowToVisible(index) }
-        } else {
-            list.deselectAll(nil)
-        }
-        list.enumerateAvailableRowViews { view, index in
-            (view.view(atColumn: 0) as? SidebarCell)?.setSelected(index == self.list.selectedRow)
-        }
+        list.apply(items, selected: selected, reveal: reveal)
     }
 
     func toggleGroup(_ group: SidebarGroup) {
@@ -118,14 +110,13 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
     }
 
     func organize(_ change: ThreadOrganization, reveal id: UUID? = nil) {
+        organizing = true
         model.perform(.organize(change))
+        organizing = false
         if let id, let thread = model.threads.first(where: { $0.id == id }) {
             arrangement.reveal(thread)
         }
-        update()
-        if let id, scroll.contentSize.height > 0, let index = rows.firstIndex(where: { $0.item == .thread(id) }) {
-            list.scrollRowToVisible(index)
-        }
+        update(reveal: id)
     }
 
     func startThread(in group: SidebarGroup) {
@@ -139,63 +130,9 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
         focusEditor()
     }
 
-    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
-
-    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rows[row].height }
-
-    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        if case .group = rows[row].item { return false }
-        return true
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        let row = list.selectedRow
-        guard !updating, rows.indices.contains(row) else { return }
-        let byKey = window?.firstResponder === list && NSApp.currentEvent?.type == .keyDown
-        switch rows[row].item {
-        case .newThread: model.perform(.new(model.project))
-        case .thread(let id):
-            model.perform(.select(id))
-            if case .waiting = model.current?.phase { revealRequest() }
-        case .group: return
-        }
-        if byKey { window?.makeFirstResponder(list) } else { focusEditor() }
-    }
-
-    @objc private func activate() {
-        let index = list.clickedRow
-        guard rows.indices.contains(index) else { return }
-        if case .group = rows[index].item { return }
-        focusEditor()
-    }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let cell = list.makeView(withIdentifier: SidebarCell.reuseID, owner: self) as? SidebarCell ?? SidebarCell()
-        let item = rows[row]
-        cell.configure(item, selected: item.item == (model.selected.map(SidebarRow.Item.thread) ?? .newThread)) {
-            [weak self] action in
-            guard let self else { return }
-            switch (action, item.item) {
-            case (.toggle, .group(let group)): toggleGroup(group)
-            case (.add, .group(.main)): promptForSection()
-            case (.add, .group(let group)): startThread(in: group)
-            case (.pin, .thread(let id)): organize(.pin(id, !item.pinned), reveal: id)
-            case (.archive, .thread(let id)):
-                organize(.archive(id, !item.archived), reveal: item.archived ? id : nil)
-            default: break
-            }
-        }
-        return cell
-    }
-
     override func layout() {
         super.layout()
         if toggle.superview === content { toggle.place(12, 8, 36, 36) }
-        let initialLayout = scroll.contentSize.height == 0
-        scroll.place(0, 60, bounds.width, bounds.height - 60)
-        list.sizeLastColumnToFit()
-        if initialLayout, scroll.contentSize.height > 0, list.selectedRow >= 0 {
-            list.scrollRowToVisible(list.selectedRow)
-        }
+        list.place(0, 60, bounds.width, bounds.height - 60)
     }
 }

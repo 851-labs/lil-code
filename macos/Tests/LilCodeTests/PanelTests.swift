@@ -46,25 +46,18 @@ struct PanelTests {
             #expect(pane.content.bounds == pane.bounds)
             #expect(pane.fill == .clear)
         }
-        let list = try #require(
-            root.sidebar.content.subviews.compactMap { $0 as? NSScrollView }.first?.documentView as? NSTableView)
-        #expect(list.style == .plain && list.selectionHighlightStyle == .none)
-        func row(_ name: String) -> Int? {
-            (0..<list.numberOfRows).first {
-                (list.view(atColumn: 0, row: $0, makeIfNecessary: true) as? NSTableCellView)?.textField?
-                    .stringValue == name
-            }
-        }
-        let thread = try #require(row(model.threads[0].title))
-        let folder = try #require(row(model.project))
-        #expect(list.selectedRow == thread)
-        #expect(list.rect(ofRow: thread).height == 41 && list.rect(ofRow: folder).height == 27)
-        let normal = try #require(row("Simplify the composer"))
-        #expect(list.rect(ofRow: normal).height == 27)
-        for index in [thread, folder, normal] {
-            let cell = try #require(list.view(atColumn: 0, row: index, makeIfNecessary: true) as? SidebarCell)
+        let list = root.sidebar.list
+        #expect(!list.drawsBackground && list.scrollerStyle == .overlay)
+        let thread = SidebarRow.Item.thread(model.threads[0].id)
+        let folder = SidebarRow.Item.group(.project(model.project))
+        let normal = try #require(list.items.first { $0.title == "Simplify the composer" }?.id)
+        #expect(list.selectedID == thread)
+        #expect(list.rect(for: thread)?.height == 41 && list.rect(for: folder)?.height == 27)
+        #expect(list.rect(for: normal)?.height == 27)
+        for id in [thread, folder, normal] {
+            let cell = try #require(list.row(for: id))
             cell.layoutSubtreeIfNeeded()
-            #expect(cell.imageView?.frame.minX == (index == normal ? 28 : 20))
+            #expect(cell.icon.frame.minX == (id == normal ? 28 : 20))
         }
         #expect(root.sidebar.frame.width == Sidebar.defaultWidth)
         try verifyButtons(root)

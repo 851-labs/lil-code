@@ -2,6 +2,7 @@ import AppKit
 import Testing
 
 @testable import LilCode
+@testable import LilCodeUI
 
 @MainActor
 struct SidebarTests {
@@ -124,12 +125,10 @@ struct SidebarTests {
         defer { window.close() }
         let frame = try #require(root.superview)
         let side = root.sidebar
-        let list = try #require(
-            side.content.subviews.compactMap { $0 as? NSScrollView }.first?.documentView as? NSTableView)
+        let list = side.list
         func button(_ item: SidebarRow.Item, inset: CGFloat) throws -> NSButton {
             root.layoutSubtreeIfNeeded()
-            let row = try #require(side.rows.firstIndex { $0.item == item })
-            let cell = try #require(list.view(atColumn: 0, row: row, makeIfNecessary: true) as? SidebarCell)
+            let cell = try #require(list.row(for: item))
             cell.setHovered(true)
             cell.layoutSubtreeIfNeeded()
             let point = CGPoint(x: cell.bounds.maxX - inset, y: cell.bounds.midY + 3)

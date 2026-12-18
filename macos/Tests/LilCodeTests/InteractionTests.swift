@@ -1,8 +1,8 @@
 import AppKit
-import LilCodeUI
 import Testing
 
 @testable import LilCode
+@testable import LilCodeUI
 
 @MainActor
 struct InteractionTests {
@@ -97,12 +97,9 @@ struct InteractionTests {
         let root = Content(model: model)
         let window = makeWindow(content: root, size: .init(width: 1180, height: 810))
         defer { window.close() }
-        let list = try #require(allViews(root.sidebar).compactMap { $0 as? NSTableView }.first)
-        func row(_ name: String) -> Int? {
-            (0..<list.numberOfRows).first {
-                (list.view(atColumn: 0, row: $0, makeIfNecessary: true) as? NSTableCellView)?.textField?
-                    .stringValue == name
-            }
+        let list = root.sidebar.list
+        func row(_ name: String) -> SidebarRow.Item? {
+            list.items.first { $0.title == name }?.id
         }
         let disclosure = try #require(
             allViews(list).compactMap { $0 as? NSButton }.first { $0.toolTip == "Collapse lil-code" })
@@ -112,16 +109,16 @@ struct InteractionTests {
         root.layoutSubtreeIfNeeded()
         #expect(row("Simplify the composer") == nil)
         let waiting = try #require(row("Cover sidebar shortcuts"))
-        list.selectRowIndexes(IndexSet(integer: waiting), byExtendingSelection: false)
+        list.activate(waiting)
         #expect(!root.transcript.footer.isHidden)
         #expect(root.transcript.follow)
         #expect(!allViews(root.sidebar).contains { $0 is NSSearchField })
         #expect(row("Accounts") == nil)
         #expect(!root.paletteActions().contains { $0.title == "Search threads" })
         #expect(window.firstResponder === root.composer.editor)
-        #expect(row("Cover sidebar shortcuts") == list.selectedRow)
+        #expect(row("Cover sidebar shortcuts") == list.selectedID)
         let project = try #require(row("atlas"))
-        let cell = try #require(list.view(atColumn: 0, row: project, makeIfNecessary: true) as? SidebarCell)
+        let cell = try #require(list.row(for: project))
         let plus = try #require(
             allViews(cell).compactMap { $0 as? NSButton }.first { $0.toolTip == "New thread in atlas" })
         #expect(plus.isHidden)
@@ -130,7 +127,7 @@ struct InteractionTests {
         #expect(!plus.isHidden)
         plus.performClick(nil)
         #expect(model.project == "atlas" && model.selected == nil)
-        #expect(list.selectedRow == row("New thread"))
+        #expect(list.selectedID == row("New thread"))
         #expect(!window.isVisible)
     }
 
@@ -159,15 +156,14 @@ struct InteractionTests {
         for select in [nil, model.threads[0].id, model.threads[2].id] {
             if let select { model.perform(.select(select)) }
             root.layoutSubtreeIfNeeded()
-            let sourceList = try #require(allViews(root.sidebar).compactMap { $0 as? NSTableView }.first)
-            for row in 0..<sourceList.numberOfRows {
-                let cell = try #require(
-                    sourceList.view(atColumn: 0, row: row, makeIfNecessary: true) as? NSTableCellView)
+            let list = root.sidebar.list
+            for item in list.items {
+                let cell = try #require(list.row(for: item.id))
                 #expect(cell.accessibilityLabel()?.isEmpty == false)
                 #expect(cell.toolTip?.isEmpty == false)
-                #expect(sourceList.bounds.contains(cell.convert(cell.bounds, to: sourceList)))
+                #expect(list.documentVisibleRect.contains(cell.frame))
             }
-            sourceList.layoutSubtreeIfNeeded()
+            list.layoutSubtreeIfNeeded()
             let buttons = allViews(root).compactMap { $0 as? NSButton }.filter {
                 !$0.isHiddenOrHasHiddenAncestor && $0.isEnabled && !$0.visibleRect.isEmpty
                     && ($0 is Tool || $0 is GlassButton || $0.isDescendant(of: root.sidebar))
