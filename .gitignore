@@ -1,0 +1,16 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.p12
+*.p8
+*.key
+*.mobileprovision
+*.provisionprofile
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+.lil-code/
