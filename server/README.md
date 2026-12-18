@@ -35,7 +35,20 @@ cargo test --locked --workspace
 
 Tests create disposable profiles, synthetic accounts and local Git fixtures. The independent client test requires Python 3.9 or newer. Scripted provider tests need Node.js and the platform sandbox. On macOS the probes use the deprecated `sandbox-exec` utility. Worker launch fails closed when the sandbox is unavailable. On Linux the launcher requires Bubblewrap and unprivileged user namespaces. Provider tests report a skip under `--nocapture` when tools are unavailable. No live model call is part of this suite.
 
-The test entry points are [HTTP and CLI](tests/http.rs), [worktrees](tests/worktrees.rs), [device replication](tests/devices.rs) and [scripted providers](tests/providers.rs). Service tests use loopback. The Linux sandbox command has argument tests. Runtime testing so far covers macOS.
+The test entry points are [HTTP and CLI](tests/http.rs), [worktrees](tests/worktrees.rs), [device replication](tests/devices.rs) and [scripted providers](tests/providers.rs). Service tests use loopback. The suite runs headlessly on macOS and Linux. Runtime checks have passed on Apple silicon and in a Debian 13 ARM64 virtual machine with Bubblewrap 0.12. Both the host and guest ran their own server processes.
+
+### Optional headless checks
+
+Build with `cargo build --locked` first. These tests use Python 3.9+ and disposable profiles. They ignore existing Lil Code sessions.
+
+[Direct replication](tests/hosts.py) needs the same server checkout and build on a second host. Supply the two reachable private IPv4 addresses, the absolute path to the remote `server/` directory and an SSH host configured for noninteractive login. Add `--ssh-config FILE` for a separate SSH configuration. SSH controls the test helper. Replicas exchange data directly over UDP. Each HTTP endpoint stays on loopback.
+
+```sh
+python3 -I -B tests/hosts.py --local "$LOCAL_IP" --peer "$PEER_IP" \
+  --peer-dir "$REMOTE_SERVER_DIR" "$SSH_HOST"
+```
+
+The test pairs three profiles. It checks a new synthetic account, an owner-only approval, saved patches and history. The second host restarts and forwards changes between two local profiles that take turns being online. The test also checks that a revoked member stops receiving changes.
 
 ## Implementation notes
 
