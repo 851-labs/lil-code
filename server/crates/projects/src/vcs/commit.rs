@@ -5,7 +5,7 @@ use crate::{Error, Result, git::checked};
 use lil_code_protocol::{GitCommit, GitCommitted};
 use std::process::Command;
 
-impl Review {
+impl Review<'_> {
     pub(super) fn commit(self, p: &GitCommit) -> Result<GitCommitted> {
         self.checkout.verify_write()?;
         if self.status.truncated || self.status.staged_patch.is_empty() {
@@ -66,7 +66,7 @@ impl Review {
     }
 
     // Update only the reviewed ref and compare its old value atomically.
-    fn advance_ref(&self, p: &GitCommit, commit: &str) -> Result<()> {
+    fn advance_ref(self, p: &GitCommit, commit: &str) -> Result<()> {
         let reference = self
             .status
             .branch
@@ -76,20 +76,17 @@ impl Review {
             Some(head) => head.clone(),
             None => "0".repeat(commit.len()),
         };
-        checked(
-            self.unsigned_command(p).args([
-                "update-ref",
-                "--no-deref",
-                "-m",
-                "Lil Code commit",
-                &reference,
-                commit,
-                &expected,
-            ]),
-            self.checkout.deadline,
-        )
-        .map_err(|_| stale())?;
-        Ok(())
+        let mut command = self.unsigned_command(p);
+        command.args([
+            "update-ref",
+            "--no-deref",
+            "-m",
+            "Lil Code commit",
+            &reference,
+            commit,
+            &expected,
+        ]);
+        self.update(&mut command, None, stale())
     }
 }
 

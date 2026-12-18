@@ -11,7 +11,7 @@ fn every_discovered_method_has_valid_schemas_and_a_typed_example() {
         assert!(names.insert(&m.info.name));
         match m.run {
             Handler::Read(_) | Handler::External(_) => assert!(!m.info.mutation, "{}", m.info.name),
-            Handler::Write(_) | Handler::ExternalWrite(_) => {
+            Handler::Write(_) | Handler::ExternalWrite { .. } => {
                 assert!(m.info.mutation, "{}", m.info.name)
             }
             Handler::Remote(_) => {}

@@ -138,7 +138,8 @@ impl ReservedCleanup {
         checked(
             git(source).args(["worktree", "remove", "--"]).arg(folder),
             plan.deadline,
-        )?;
+        )
+        .map_err(|_| Error::WorktreeUncertain)?;
         Ok(())
     }
 }

@@ -76,7 +76,7 @@ fn invalid_branch() -> Error {
     Error::Invalid("Choose a valid local branch name")
 }
 
-impl Review {
+impl Review<'_> {
     fn branch_exists(&self, name: &str) -> Result<bool> {
         if name.is_empty()
             || name.len() > 240
@@ -105,17 +105,15 @@ impl Review {
         }
         let head = self.status.head.as_deref().ok_or(Error::UnbornBranch)?;
         let reference = format!("refs/heads/{name}");
-        checked(
-            self.checkout.command().args([
-                "update-ref",
-                "--no-deref",
-                &reference,
-                head,
-                &"0".repeat(head.len()),
-            ]),
-            self.checkout.deadline,
-        )?;
-        Ok(())
+        let mut command = self.checkout.command();
+        command.args([
+            "update-ref",
+            "--no-deref",
+            &reference,
+            head,
+            &"0".repeat(head.len()),
+        ]);
+        self.update(&mut command, None, Error::GitUnavailable)
     }
 
     pub(super) fn switch_branch(self, name: &str) -> Result<()> {
@@ -126,19 +124,16 @@ impl Review {
         if self.dirty {
             return Err(Error::DirtyCheckout);
         }
-        checked(
-            self.checkout.command().args([
-                "switch",
-                "--quiet",
-                "--no-guess",
-                "--no-recurse-submodules",
-                "--no-overwrite-ignore",
-                "--",
-                name,
-            ]),
-            self.checkout.deadline,
-        )
-        .map_err(|_| Error::SwitchFailed)?;
-        Ok(())
+        let mut command = self.checkout.command();
+        command.args([
+            "switch",
+            "--quiet",
+            "--no-guess",
+            "--no-recurse-submodules",
+            "--no-overwrite-ignore",
+            "--",
+            name,
+        ]);
+        self.update(&mut command, None, Error::SwitchFailed)
     }
 }

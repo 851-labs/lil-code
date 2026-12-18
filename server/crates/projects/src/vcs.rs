@@ -5,17 +5,33 @@ mod commit;
 mod index;
 mod repository;
 mod status;
+#[cfg(test)]
+mod tests;
 
 use crate::{Checkout, Error, Identity, Result};
 use lil_code_protocol::{
     GitBranch, GitBranchChange, GitCommit, GitCommitted, GitSelection, GitStatus,
 };
-use std::{collections::BTreeMap, path::PathBuf, time::Instant};
+use std::{collections::BTreeMap, path::PathBuf, process::Command, time::Instant};
 
 const CONTENT_LIMIT: u64 = 32 * 1024 * 1024;
 
 fn stale() -> Error {
     Error::StaleGitState
+}
+
+/// Keep a known Git refusal distinct from an interrupted update. A timeout,
+/// broken pipe or signal can arrive after the ref or checkout has changed.
+fn run_update(command: &mut Command, input: Option<&[u8]>, deadline: Instant) -> Result<bool> {
+    if Instant::now() >= deadline {
+        return Err(Error::GitUnavailable);
+    }
+    let result = crate::git::run_with_input(command, 1024, deadline, input)
+        .map_err(|_| Error::GitUncertain)?;
+    if result.truncated || result.status.code().is_none() {
+        return Err(Error::GitUncertain);
+    }
+    Ok(result.status.success())
 }
 
 /// A verified repository with a single request deadline.
@@ -29,12 +45,29 @@ pub struct GitCheckout {
 
 // Keep the verified state private. No caller can retain it between the
 // state comparison and the write or reuse it for a second operation.
-struct Review {
+struct Review<'a> {
+    project: &'a str,
+    thread: Option<&'a str>,
     checkout: GitCheckout,
     status: GitStatus,
     dirty: bool,
     working: BTreeMap<String, blake3::Hash>,
     branches: Vec<GitBranch>,
+}
+
+impl Review<'_> {
+    // A nonzero exit can follow a partial write. For example, switch may
+    // update the index and working files before failing to write HEAD.
+    fn update(self, command: &mut Command, input: Option<&[u8]>, refused: Error) -> Result<()> {
+        if run_update(command, input, self.checkout.deadline)? {
+            return Ok(());
+        }
+        let after = self.checkout.status(self.project, self.thread);
+        match after {
+            Ok(status) if status.state == self.status.state => Err(refused),
+            _ => Err(Error::GitUncertain),
+        }
+    }
 }
 
 impl Checkout {
@@ -83,7 +116,12 @@ impl GitCheckout {
             .commit(p)
     }
 
-    fn checked(self, project: &str, thread: Option<&str>, expected: &str) -> Result<Review> {
+    fn checked<'a>(
+        self,
+        project: &'a str,
+        thread: Option<&'a str>,
+        expected: &str,
+    ) -> Result<Review<'a>> {
         let review = self.review(project, thread)?;
         if review.status.blocked {
             return Err(Error::GitBlocked);

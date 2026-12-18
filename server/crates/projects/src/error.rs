@@ -32,6 +32,8 @@ pub enum Error {
     ProtectedFile,
     /// Git could not safely complete a bounded local operation.
     GitUnavailable,
+    /// An index, file or ref may have changed before Git failed.
+    GitUncertain,
     /// The repository specifies hooks, filters or configuration includes.
     UnsafeGitConfig,
     /// The repository relies on unsupported Git features.
@@ -58,6 +60,8 @@ pub enum Error {
     WorktreeDestination,
     /// A managed worktree could not be verified.
     WorktreeUnavailable,
+    /// Removal started but could not be confirmed.
+    WorktreeUncertain,
     /// The worktree may contain unpreserved local work.
     WorktreeChanged,
     /// The checkout no longer matches the preview.
@@ -106,6 +110,10 @@ impl Error {
             ),
             Self::ProtectedFile => ("protected_file", "Review protected paths locally"),
             Self::GitUnavailable => ("git_unavailable", "Could not inspect this checkout safely"),
+            Self::GitUncertain => (
+                "git_uncertain",
+                "The Git change may have succeeded. Refresh git.status before continuing",
+            ),
             Self::UnsafeGitConfig => (
                 "unsupported_git_config",
                 "Checkout uses configured hook commands, custom filters or config includes",
@@ -145,6 +153,10 @@ impl Error {
             Self::WorktreeUnavailable => (
                 "worktree_unavailable",
                 "Cannot verify this managed worktree",
+            ),
+            Self::WorktreeUncertain => (
+                "worktree_uncertain",
+                "This worktree may have been removed. Refresh worktree.list before continuing",
             ),
             Self::WorktreeChanged => (
                 "worktree_changed",

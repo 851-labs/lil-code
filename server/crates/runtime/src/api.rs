@@ -114,7 +114,7 @@ impl App {
 
         let key = if route.info.mutation {
             let key = retries::identify(&grant.client_id, name, &params)?;
-            if let Some(saved) = retries::replay(&db, &key, name)? {
+            if let Some(saved) = retries::replay(&db, &key, &route.run)? {
                 return Ok(saved);
             }
             Some(key)
@@ -137,7 +137,7 @@ impl App {
                 drop(db);
                 run(self, &grant, params)
             }
-            Handler::ExternalWrite(run) => {
+            Handler::ExternalWrite { run, .. } => {
                 let key = key.as_ref().ok_or_else(Error::internal)?;
                 run(self, db, &grant, params, key)
             }

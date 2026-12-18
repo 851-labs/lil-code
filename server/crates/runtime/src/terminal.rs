@@ -3,7 +3,15 @@
 
 pub(crate) use lil_code_terminal::Registry;
 
-use crate::{App, Error, Result, commit::Pending, projects::checkout, sandbox, threads, uid};
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    App, Error, Result,
+    commit::{HostWrite, Pending},
+    projects::checkout,
+    sandbox, threads, uid,
+};
 use lil_code_protocol::{
     Access, Ack, CloseTerminal, Grant, ListTerminals, OpenTerminal, ReadTerminal, ResizeTerminal,
     Terminal, TerminalInput, TerminalOutput, Terminals, Thread,
@@ -165,13 +173,27 @@ pub(crate) fn input(access: &checkout::Access<'_>, p: TerminalInput) -> Result<P
     Ok(Pending::new(Ack { ok: true }).defer(Effect::Input(frame)))
 }
 
-pub(crate) fn resize(access: &checkout::Access<'_>, p: ResizeTerminal) -> Result<Ack> {
+pub(crate) fn resize(
+    access: &checkout::Access<'_>,
+    p: ResizeTerminal,
+    write: HostWrite<'_>,
+) -> Result<Ack> {
     let size = Size::new(p.columns, p.rows)?;
-    writable(access, &p.terminal_id)?.resize(size)?;
-    Ok(Ack { ok: true })
+    let session = writable(access, &p.terminal_id)?;
+    write.apply(None, || {
+        session.resize(size)?;
+        Ok(Ack { ok: true })
+    })
 }
 
 pub(crate) fn close(access: &checkout::Access<'_>, p: CloseTerminal) -> Result<Pending<Ack>> {
     lookup(access, &p.terminal_id)?;
     Ok(Pending::new(Ack { ok: true }).defer(Effect::Close(p.terminal_id)))
+}
+
+pub(crate) fn resize_uncertain() -> Error {
+    Error::conflict(
+        "resize_uncertain",
+        "The window size may have changed. Refresh terminal.read before resizing again",
+    )
 }

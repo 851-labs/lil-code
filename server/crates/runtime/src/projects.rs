@@ -6,7 +6,7 @@ pub(crate) mod files;
 pub(crate) mod protection;
 pub(crate) mod pulls;
 pub(crate) mod restore;
-mod vcs;
+pub(crate) mod vcs;
 
 use crate::{
     Change,

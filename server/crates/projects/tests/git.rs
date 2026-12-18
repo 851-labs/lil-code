@@ -169,6 +169,30 @@ fn switch_rejects_a_branch_that_moved_after_review() {
 }
 
 #[test]
+fn a_failed_switch_can_change_files_before_git_updates_head() {
+    let repo = Repo::new();
+    let git = || repo.root.git(&repo.root).unwrap();
+    repo.git(&["branch", "topic"]);
+    fs::write(repo.path.join("draft.txt"), "main\n").unwrap();
+    repo.git(&["commit", "-qam", "second"]);
+
+    // Git can install the target index and files, then fail to write the
+    // HEAD reflog. A nonzero exit alone cannot authorize a second switch.
+    let log = repo.path.join(".git/logs/HEAD");
+    fs::remove_file(&log).unwrap();
+    fs::create_dir(&log).unwrap();
+    fs::write(log.join("occupied"), "").unwrap();
+    let before = git().status("project", None).unwrap();
+    let result = git().switch_branch(&topic(before.state.clone()));
+    let after = git().status("project", None).unwrap();
+    assert_eq!(after.branch, before.branch);
+    assert_ne!(after.state, before.state);
+    assert_eq!(repo.git(&["show", ":draft.txt"]), "base");
+    assert_eq!(repo.root.read_file("draft.txt").unwrap().text, "base\n");
+    assert_eq!(result.unwrap_err().code(), "git_uncertain");
+}
+
+#[test]
 fn deadline_applies_while_reading_and_after_stdout_closes() {
     let root = tempfile::tempdir().unwrap();
     for script in ["exec /bin/sleep 10", "exec 1>&-; exec /bin/sleep 10"] {

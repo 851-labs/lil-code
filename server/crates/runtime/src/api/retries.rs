@@ -1,6 +1,7 @@
 //! Fingerprint the complete JSON parameters before typed decoding. A retry
 //! must keep omitted fields omitted, even when a typed decoder has defaults.
 
+use super::registry::Handler;
 use crate::{
     db::{Db, Lookup, ReceiptKey},
     error::{Error, Result},
@@ -23,16 +24,13 @@ pub(super) fn identify<'a>(client: &'a str, name: &str, params: &Value) -> Resul
     })
 }
 
-pub(super) fn replay(db: &Db, key: &ReceiptKey<'_>, method: &str) -> Result<Option<Value>> {
+pub(super) fn replay(db: &Db, key: &ReceiptKey<'_>, handler: &Handler) -> Result<Option<Value>> {
     match key.lookup(db)? {
-        Lookup::Replay(Value::Null) if method == "pull.create" => {
-            return Err(crate::projects::pulls::uncertain());
-        }
-        Lookup::Replay(Value::Null) if method == "changes.restore" => {
-            return Err(crate::projects::restore::uncertain());
-        }
-        Lookup::Replay(Value::Null) if method == "file.write" => {
-            return Err(crate::projects::files::uncertain());
+        Lookup::Replay(Value::Null) => {
+            return Err(match handler {
+                Handler::ExternalWrite { uncertain, .. } => uncertain(),
+                _ => Error::internal(),
+            });
         }
         Lookup::Replay(output) => return Ok(Some(output)),
         Lookup::Conflict => {

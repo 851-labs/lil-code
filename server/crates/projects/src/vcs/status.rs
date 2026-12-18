@@ -18,7 +18,11 @@ struct StatusRows {
 }
 
 impl GitCheckout {
-    pub(super) fn review(self, project: &str, thread: Option<&str>) -> Result<Review> {
+    pub(super) fn review<'a>(
+        self,
+        project: &'a str,
+        thread: Option<&'a str>,
+    ) -> Result<Review<'a>> {
         let refs = self.branches()?;
         let blocked = self.operation_in_progress()?;
         let raw = self.raw_status()?;
@@ -38,6 +42,8 @@ impl GitCheckout {
         let state = hash.finalize().to_hex().to_string();
 
         Ok(Review {
+            project,
+            thread,
             checkout: self,
             branches: refs.branches,
             dirty: !raw.is_empty(),

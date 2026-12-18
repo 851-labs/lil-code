@@ -2,7 +2,7 @@
 //! shared checkout, Git metadata and files for every removal request.
 use crate::{
     Change,
-    commit::Pending,
+    commit::HostWrite,
     error::{Error, Result},
     projects::checkout,
     threads::busy,
@@ -62,7 +62,7 @@ impl checkout::Access<'_> {
         Ok(ManagedList { worktrees })
     }
 
-    pub(crate) fn remove_tree(&self, request: RemoveTree) -> Result<Pending<Ack>> {
+    pub(crate) fn remove_tree(&self, request: RemoveTree, write: HostWrite<'_>) -> Result<Ack> {
         let root = checkout::trusted(self, &request.project_id, None, false)?;
         let thread: Thread = self.db.get("thread", &request.thread_id)?;
         if thread.project_id != request.project_id || thread.owner_id != self.db.id() {
@@ -76,11 +76,23 @@ impl checkout::Access<'_> {
         let reserved = plan.reserve(&request.expected_state)?;
         let authorized =
             checkout::trusted(self, &thread.project_id, Some(&thread.thread_id), true)?;
-        reserved.remove(&authorized)?;
+        write.apply(Some(Change::Project(request.project_id)), || {
+            reserved.remove(&authorized)?;
+            // Clear every shared binding together. Keep this commit separate
+            // from the receipt so a lost confirmation cannot restore paths.
+            self.clear_bindings(&users)
+                .map_err(|_| ProjectError::WorktreeUncertain)?;
+            Ok(Ack { ok: true })
+        })
+    }
+
+    fn clear_bindings(&self, users: &[String]) -> Result<()> {
+        let tx = self.db.transaction()?;
         for id in users {
-            self.db.forget_checkout(&id)?;
+            self.db.forget_checkout(id)?;
         }
-        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(request.project_id)))
+        tx.commit()?;
+        Ok(())
     }
 
     fn managed_path(&self, thread: &Thread) -> PathBuf {
@@ -148,4 +160,8 @@ impl checkout::Access<'_> {
 
 fn unavailable() -> Error {
     ProjectError::WorktreeUnavailable.into()
+}
+
+pub(crate) fn uncertain() -> Error {
+    ProjectError::WorktreeUncertain.into()
 }

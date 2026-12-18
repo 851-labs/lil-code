@@ -189,3 +189,34 @@ async fn a_failed_receipt_neither_publishes_nor_consumes_the_request_id() {
     assert!(matches!(events.try_recv(), Err(TryRecvError::Empty)));
     control.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_interrupted_git_process_keeps_its_reservation_and_requests_a_refresh() {
+    use crate::{api::retries, commit::HostWrite, projects::vcs};
+
+    let root = tempfile::tempdir().unwrap();
+    let (_runtime, app, control) = offline(root.path()).await;
+    let project = register(&app, root.path());
+    let mut events = app.bus.subscribe();
+    let input =
+        json!({"requestId":"switch","projectId":project,"name":"topic","expectedState":"reviewed"});
+    let method = "git.branch.switch";
+    let key = retries::identify("owner", method, &input).unwrap();
+    {
+        let db = app.lock().unwrap();
+        let write = HostWrite::new(&app, &db, &key, vcs::uncertain);
+        let error = write
+            .apply::<()>(Some(Change::Project(project.clone())), || {
+                Err(lil_code_projects::Error::GitUncertain.into())
+            })
+            .unwrap_err();
+        assert_eq!(error.code, "git_uncertain");
+    }
+    assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if id == project));
+    assert_eq!(
+        app.execute(app.owner, method, input).unwrap_err().code,
+        "git_uncertain"
+    );
+    assert!(events.is_empty());
+    control.shutdown().await;
+}

@@ -5,7 +5,7 @@
 use super::{Local, access, decode, discovery};
 use crate::{
     App, accounts,
-    commit::Pending,
+    commit::{HostWrite, Pending},
     db::{Db, ReceiptKey},
     devices,
     devices::remote::Command,
@@ -36,9 +36,12 @@ pub(super) enum Handler {
     Write(Box<Write>),
     /// Does slow I/O outside the guard. The handler rechecks its authority.
     External(Box<External>),
-    /// Checks preconditions under the original guard, then releases it for I/O.
-    /// The handler commits its own receipt after the external write.
-    ExternalWrite(Box<ExternalWrite>),
+    /// The handler controls the guard, reserves the request and completes
+    /// its receipt. Only network operations release the guard for I/O.
+    ExternalWrite {
+        run: Box<ExternalWrite>,
+        uncertain: fn() -> Error,
+    },
     /// Sends a typed command to its paired execution owner.
     Remote(Box<Forward>),
 }
@@ -132,7 +135,7 @@ where
     )
 }
 
-fn external_write<I, O, F>(method: Method<I, O>, handle: F) -> Route
+fn external_write<I, O, F>(method: Method<I, O>, uncertain: fn() -> Error, handle: F) -> Route
 where
     F: Fn(&Arc<App>, MutexGuard<'_, Db>, &Grant, I, &ReceiptKey<'_>) -> Result<O>
         + Send
@@ -143,11 +146,37 @@ where
 {
     Route::bind(
         method,
-        Handler::ExternalWrite(Box::new(move |app, db, grant, params, key| {
-            let result = handle(app, db, grant, decode(params)?, key)?;
-            Ok(serde_json::to_value(result)?)
-        })),
+        Handler::ExternalWrite {
+            uncertain,
+            run: Box::new(move |app, db, grant, params, key| {
+                let result = handle(app, db, grant, decode(params)?, key)?;
+                Ok(serde_json::to_value(result)?)
+            }),
+        },
     )
+}
+
+fn host_write<I, O>(
+    method: Method<I, O>,
+    uncertain: fn() -> Error,
+    handle: impl Fn(&projects::checkout::Access<'_>, I, HostWrite<'_>) -> Result<O>
+    + Send
+    + Sync
+    + 'static,
+) -> Route
+where
+    I: DeserializeOwned + JsonSchema + 'static,
+    O: Serialize + JsonSchema + 'static,
+{
+    external_write(method, uncertain, move |app, db, grant, input, key| {
+        let access = projects::checkout::Access {
+            db: &db,
+            grant,
+            terminals: &app.terminals,
+        };
+        let write = HostWrite::new(app, &db, key, uncertain);
+        handle(&access, input, write)
+    })
 }
 
 fn remote<I, O>(
@@ -216,7 +245,7 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         write(methods::DEVICE_INVITE, |ctx, input| {
             devices::invite(ctx.app, ctx.db, input).map(Pending::new)
         }),
-        external_write(methods::DEVICE_JOIN, devices::join),
+        external_write(methods::DEVICE_JOIN, Error::internal, devices::join),
         read(methods::DEVICE_LIST, |ctx, _| devices::list(ctx.db)),
         write(methods::DEVICE_REVOKE, |ctx, input| {
             devices::revoke_device(ctx.db, input)
@@ -320,21 +349,31 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         read(methods::GIT_BRANCH_LIST, |ctx, input| {
             ctx.checkout().git_branches(input)
         }),
-        write(methods::GIT_BRANCH_CREATE, |ctx, input| {
-            ctx.checkout().git_create(input)
-        }),
-        write(methods::GIT_BRANCH_SWITCH, |ctx, input| {
-            ctx.checkout().git_switch(input)
-        }),
-        write(methods::GIT_STAGE, |ctx, input| {
-            ctx.checkout().git_stage(input)
-        }),
-        write(methods::GIT_UNSTAGE, |ctx, input| {
-            ctx.checkout().git_unstage(input)
-        }),
-        write(methods::GIT_COMMIT, |ctx, input| {
-            ctx.checkout().git_commit(input)
-        }),
+        host_write(
+            methods::GIT_BRANCH_CREATE,
+            projects::vcs::uncertain,
+            |access, input, write| access.git_create(input, write),
+        ),
+        host_write(
+            methods::GIT_BRANCH_SWITCH,
+            projects::vcs::uncertain,
+            |access, input, write| access.git_switch(input, write),
+        ),
+        host_write(
+            methods::GIT_STAGE,
+            projects::vcs::uncertain,
+            |access, input, write| access.git_stage(input, write),
+        ),
+        host_write(
+            methods::GIT_UNSTAGE,
+            projects::vcs::uncertain,
+            |access, input, write| access.git_unstage(input, write),
+        ),
+        host_write(
+            methods::GIT_COMMIT,
+            projects::vcs::uncertain,
+            |access, input, write| access.git_commit(input, write),
+        ),
         read(methods::CHANGES_DIFF, |ctx, input| {
             threads::review(ctx.db, ctx.grant, input)
         }),
@@ -347,23 +386,37 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         read(methods::FILE_SEARCH, |ctx, input| {
             ctx.checkout().search_files(input)
         }),
-        external_write(methods::FILE_WRITE, projects::files::write_file),
+        external_write(
+            methods::FILE_WRITE,
+            projects::files::uncertain,
+            projects::files::write_file,
+        ),
         read(methods::FILE_WATCH, |ctx, input| {
             ctx.checkout().watch_file(input)
         }),
         read(methods::CHANGES_PREVIEW, |ctx, input| {
             ctx.checkout().preview_restore(input)
         }),
-        external_write(methods::CHANGES_RESTORE, projects::restore::restore_file),
+        external_write(
+            methods::CHANGES_RESTORE,
+            projects::restore::uncertain,
+            projects::restore::restore_file,
+        ),
         read(methods::WORKTREE_LIST, |ctx, input| {
             ctx.checkout().managed_trees(input)
         }),
-        write(methods::WORKTREE_REMOVE, |ctx, input| {
-            ctx.checkout().remove_tree(input)
-        }),
+        host_write(
+            methods::WORKTREE_REMOVE,
+            projects::restore::worktree::uncertain,
+            |access, input, write| access.remove_tree(input, write),
+        ),
         external(methods::PULL_LIST, projects::pulls::list),
         external(methods::PULL_READ, projects::pulls::read),
-        external_write(methods::PULL_CREATE, projects::pulls::create),
+        external_write(
+            methods::PULL_CREATE,
+            projects::pulls::uncertain,
+            projects::pulls::create,
+        ),
         write(methods::TERMINAL_OPEN, |ctx, input| {
             terminal::open(&ctx.checkout(), input)
         }),
@@ -376,9 +429,11 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         write(methods::TERMINAL_INPUT, |ctx, input| {
             terminal::input(&ctx.checkout(), input)
         }),
-        write(methods::TERMINAL_RESIZE, |ctx, input| {
-            terminal::resize(&ctx.checkout(), input).map(Pending::new)
-        }),
+        host_write(
+            methods::TERMINAL_RESIZE,
+            terminal::resize_uncertain,
+            terminal::resize,
+        ),
         write(methods::TERMINAL_CLOSE, |ctx, input| {
             terminal::close(&ctx.checkout(), input)
         }),

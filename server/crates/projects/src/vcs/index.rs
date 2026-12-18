@@ -78,7 +78,7 @@ impl GitCheckout {
     }
 }
 
-impl Review {
+impl Review<'_> {
     fn validate_selection(&self, paths: &[String], source: Source) -> Result<()> {
         let invalid_path = || Error::Invalid("Select exact changed files from git.status");
         let mut selected = BTreeSet::new();
@@ -114,8 +114,7 @@ impl Review {
         } else {
             cmd.args(["update-index", "--force-remove", "--"]);
         }
-        checked(cmd.args(paths), self.checkout.deadline)?;
-        Ok(())
+        self.update(cmd.args(paths), None, Error::GitUnavailable)
     }
 
     // Passing names to git add would reopen them and could recursively stage
@@ -145,13 +144,9 @@ impl Review {
         for entry in entries {
             entry.recheck()?;
         }
-        self.checkout.checked_input(
-            self.checkout
-                .command()
-                .args(["update-index", "-z", "--index-info"]),
-            index.as_bytes(),
-        )?;
-        Ok(())
+        let mut command = self.checkout.command();
+        command.args(["update-index", "-z", "--index-info"]);
+        self.update(&mut command, Some(index.as_bytes()), Error::GitUnavailable)
     }
 
     fn write_blob(&self, path: &str, content: &Contents) -> Result<String> {

@@ -2,7 +2,7 @@
 //! sent by a client. Never run a reset, a forced removal or a global prune.
 #[cfg(test)]
 mod tests;
-mod worktree;
+pub(crate) mod worktree;
 
 use crate::{
     App, Change,

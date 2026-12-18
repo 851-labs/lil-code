@@ -2,6 +2,10 @@
 //! If encoding or storage fails, dropping the actions cancels prepared work.
 //! Filesystem and other host writes need their own retry safeguards.
 
+mod host;
+
+pub(crate) use host::HostWrite;
+
 use crate::{
     App, Change, Result,
     db::{Db, ReceiptKey},

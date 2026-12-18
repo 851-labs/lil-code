@@ -1,9 +1,14 @@
-//! Drive Undo through the real dispatcher and a disposable Git repository.
+//! Exercise undo and worktree cleanup through the real dispatcher and Git.
 //! The only injected failures are SQLite triggers on this profile.
 use crate::{App, Change, Providers, open};
 use lil_code_store::testing::Faults;
 use serde_json::{Value, json};
-use std::{fs, sync::Arc, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 async fn wait_for(app: &Arc<App>, thread: &Value, wanted: &str) {
     let mut changes = app.bus.subscribe();
@@ -23,26 +28,47 @@ async fn wait_for(app: &Arc<App>, thread: &Value, wanted: &str) {
     .unwrap();
 }
 
-#[tokio::test]
-async fn receipt_failures_before_and_after_an_undo_never_repeat_the_write() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("project");
-    fs::create_dir(&root).unwrap();
+fn git(root: &Path, args: &[&str]) {
     assert!(
         std::process::Command::new("/usr/bin/git")
-            .current_dir(&root)
+            .current_dir(root)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_ALLOW_PROTOCOL", "")
             .env("GIT_TERMINAL_PROMPT", "0")
-            .args(["-c", "core.hooksPath=/dev/null"])
-            .args(["init", "-q", "--template=", "--initial-branch=main"])
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "commit.gpgSign=false",
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid"
+            ])
+            .args(args)
             .status()
             .unwrap()
             .success()
     );
+}
+
+fn repository(tmp: &Path) -> PathBuf {
+    let root = tmp.join("project");
+    fs::create_dir(&root).unwrap();
+    git(
+        &root,
+        &["init", "-q", "--template=", "--initial-branch=main"],
+    );
+    root
+}
+
+#[tokio::test]
+async fn receipt_failures_before_and_after_an_undo_never_repeat_the_write() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = repository(tmp.path());
     let profile = tmp.path().join("profile");
     let passphrase = "isolated receipt test";
     let (runtime, _, control) = open(&profile, passphrase, Providers::default(), None, false)
@@ -120,5 +146,141 @@ async fn receipt_failures_before_and_after_an_undo_never_repeat_the_write() {
     );
     assert_eq!(fs::read_to_string(first).unwrap(), "new first");
     assert_eq!(fs::read_to_string(second).unwrap(), "new second");
+    control.shutdown().await;
+}
+
+async fn profile(tmp: &Path) -> (crate::Runtime, Arc<App>, crate::Control) {
+    let (runtime, _, control) = open(
+        &tmp.join("profile"),
+        "isolated worktree test",
+        Providers::default(),
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    (runtime, control.app(), control)
+}
+
+async fn managed_worktree(app: &Arc<App>, tmp: &Path) -> (Value, PathBuf) {
+    let source = repository(tmp);
+    fs::write(source.join("tracked.txt"), "baseline\n").unwrap();
+    git(&source, &["add", "--", "tracked.txt"]);
+    git(&source, &["commit", "-qm", "fixture"]);
+
+    let call = |method, params| app.execute(app.owner, method, params).unwrap();
+    let project = call(
+        "project.register",
+        json!({"requestId":"register","path":source,"trusted":true}),
+    )["projectId"]
+        .clone();
+    let turn = call(
+        "thread.start",
+        json!({
+            "requestId":"start","projectId":project,"agent":"fake","prompt":"hello",
+            "location":{"kind":"newWorktree","base":"HEAD"}
+        }),
+    );
+    let thread = &turn["threadId"];
+    wait_for(app, thread, "completed").await;
+    let view = call("thread.read", json!({"threadId":thread}));
+    let path = PathBuf::from(view["thread"]["path"].as_str().unwrap());
+    assert_eq!(
+        fs::read_to_string(path.join("tracked.txt")).unwrap(),
+        "baseline\n"
+    );
+    let list = call(
+        "worktree.list",
+        json!({"projectId":project,"threadId":thread}),
+    );
+    let tree = &list["worktrees"][0];
+    assert_eq!(tree["threadId"], *thread);
+    assert_eq!(tree["state"], "clean");
+    let request = json!({
+        "requestId":"remove","projectId":project,"threadId":thread,
+        "expectedState":tree["expectedState"].as_str().unwrap()
+    });
+    (request, path)
+}
+
+#[tokio::test]
+async fn worktree_removal_requires_a_receipt_before_deleting_the_checkout() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_runtime, app, control) = profile(tmp.path()).await;
+    let (request, path) = managed_worktree(&app, tmp.path()).await;
+    let remove = || app.execute(app.owner, "worktree.remove", request.clone());
+    let mut events = app.bus.subscribe();
+
+    app.lock().unwrap().fail_receipt_writes(true).unwrap();
+    assert_eq!(remove().unwrap_err().code, "internal");
+    assert!(events.is_empty());
+    assert!(!app.lock().unwrap().has_receipt("owner", "remove").unwrap());
+    assert!(
+        path.is_dir(),
+        "Git removed the worktree before the receipt was reserved"
+    );
+    assert_eq!(
+        fs::read_to_string(path.join("tracked.txt")).unwrap(),
+        "baseline\n"
+    );
+
+    app.lock().unwrap().fail_receipt_writes(false).unwrap();
+    let saved = remove().unwrap();
+    assert_eq!(saved["ok"], true);
+    assert!(!path.exists());
+    assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if id == request["projectId"]));
+    assert_eq!(remove().unwrap(), saved);
+    assert!(events.is_empty());
+    control.shutdown().await;
+}
+
+#[tokio::test]
+async fn worktree_removal_keeps_an_uncertain_receipt_across_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (runtime, app, control) = profile(tmp.path()).await;
+    let (request, path) = managed_worktree(&app, tmp.path()).await;
+    // Allocate a distinct inode before removal so a new directory at the
+    // old path cannot accidentally reuse the removed checkout's identity.
+    let replacement = tmp.path().join("replacement");
+    fs::create_dir(&replacement).unwrap();
+    fs::write(replacement.join("tracked.txt"), "other data").unwrap();
+    let mut events = app.bus.subscribe();
+    app.lock().unwrap().fail_receipt_completion().unwrap();
+    let result = app.execute(app.owner, "worktree.remove", request.clone());
+    assert!(!path.exists());
+    assert_eq!(result.unwrap_err().code, "worktree_uncertain");
+    assert!(app.lock().unwrap().has_receipt("owner", "remove").unwrap());
+    assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if id == request["projectId"]));
+
+    fs::rename(replacement, &path).unwrap();
+    let assert_unavailable = |app: &Arc<App>| {
+        let read = json!({
+            "projectId":request["projectId"],"threadId":request["threadId"],"path":"tracked.txt"
+        });
+        assert_eq!(
+            app.execute(app.owner, "file.read", read).unwrap_err().code,
+            "checkout_unavailable"
+        );
+    };
+    assert_unavailable(&app);
+    assert!(events.is_empty());
+    control.shutdown().await;
+    drop((runtime, app));
+
+    let (_runtime, app, control) = profile(tmp.path()).await;
+    let events = app.bus.subscribe();
+    assert!(app.lock().unwrap().has_receipt("owner", "remove").unwrap());
+    assert_unavailable(&app);
+    let replay = app.execute(app.owner, "worktree.remove", request.clone());
+    assert_eq!(replay.unwrap_err().code, "worktree_uncertain");
+    let mut changed = request;
+    changed["expectedState"] = json!("different");
+    let conflict = app.execute(app.owner, "worktree.remove", changed);
+    assert_eq!(conflict.unwrap_err().code, "request_conflict");
+    assert!(events.is_empty());
+    assert_eq!(
+        fs::read_to_string(path.join("tracked.txt")).unwrap(),
+        "other data"
+    );
     control.shutdown().await;
 }
