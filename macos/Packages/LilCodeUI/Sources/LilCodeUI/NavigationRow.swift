@@ -250,7 +250,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
             let origin = heading ? end - 16 : branch ? x - 17 : x + 1
             chevron.frameCenterRotation = 0
             chevron.place(origin, y - 8, 16, 16)
-            chevron.frameCenterRotation = -90 * metrics.disclosure
+            chevron.frameCenterRotation = 90 * metrics.disclosure
             if heading { end -= 22 }
             if branch { disclosure.place(origin - 2, 0, 20, h) }
         }

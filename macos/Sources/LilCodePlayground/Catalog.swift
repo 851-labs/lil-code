@@ -2,7 +2,7 @@ import AppKit
 import LilCode
 
 /// The same item can have a live preview and disclosure children. Filtering
-/// rebuilds only the outline data, never a mounted example.
+/// rebuilds only the navigation items and keeps the mounted example intact.
 @MainActor final class CatalogItem {
     let title: String
     let story: ComponentStory?

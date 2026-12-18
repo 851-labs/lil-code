@@ -18,7 +18,7 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
     let gallery = Gallery()
     window.contentView = gallery
     window.toolbarControls = gallery.toolbarControls
-    window.initialFirstResponder = gallery.navigator.outline
+    window.initialFirstResponder = gallery.navigator.list
     gallery.needsLayout = true
     gallery.layoutSubtreeIfNeeded()
     gallery.choose(story)
