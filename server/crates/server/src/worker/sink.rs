@@ -114,6 +114,9 @@ impl Sink {
             Outcome::Completed => Status::Completed,
             Outcome::Interrupted => Status::Interrupted,
             Outcome::Failed(code) => {
+                if code == "reauth_required" {
+                    db.login_rejected(&thread.thread_id, turn.number)?;
+                }
                 turn.error = Some(code.into());
                 Status::Failed
             }

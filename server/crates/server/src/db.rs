@@ -9,6 +9,7 @@ mod profile;
 mod receipts;
 mod records;
 pub(crate) mod replica;
+mod sessions;
 mod tasks;
 
 pub(crate) use receipts::{Lookup, ReceiptKey};

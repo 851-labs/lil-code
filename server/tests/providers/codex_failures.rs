@@ -188,3 +188,57 @@ async fn losing_a_stream_keeps_complete_text_and_discards_the_partial_frame() {
     server.reply(&turn, "resume-check", "resumed").await;
     server.child.kill().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_rejected_first_login_does_not_strand_the_queue_after_reauthentication() {
+    if !prerequisites() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let (mut server, start) = setup(root.path(), &format!("expired-{SAMPLE}")).await;
+    let gate = root.path().join("checkout/hold-login");
+    fs::write(&gate, "").unwrap();
+    let first = server.ok("thread.start", start.clone()).await;
+    let query = json!({"threadId":first["threadId"]});
+    let next = server
+        .ok(
+            "queue.add",
+            json!({
+                "requestId":"next","threadId":first["threadId"],"turnId":first["turnId"],
+                "prompt":"resume-check"
+            }),
+        )
+        .await;
+    fs::remove_file(gate).unwrap();
+    let failed = server.until(&first, "failed").await;
+    assert_eq!(failed["turns"][0]["error"], "reauth_required");
+    server.child.kill().await.unwrap();
+
+    let mut server = Server::boot(&root.path().join("state")).await;
+    server
+        .ok(
+            "account.save",
+            json!({
+                "accountId":start["accountId"],"name":"Fixture","agent":"codex","credential":SAMPLE
+            }),
+        )
+        .await;
+    let queue = server.ok("queue.list", query.clone()).await;
+    assert_eq!(queue["pausedReason"], "failed");
+    assert_eq!(queue["items"][0]["queueId"], next["queueId"]);
+    let resume = json!({
+        "requestId":"resume","threadId":first["threadId"],"turnId":first["turnId"],
+        "queueId":next["queueId"]
+    });
+    let opened = server.ok("queue.resume", resume.clone()).await;
+    assert_eq!(opened, server.ok("queue.resume", resume).await);
+    assert_eq!(opened["turnId"], next["queueId"]);
+    assert_eq!(text(&server.until(&opened, "completed").await), "fresh");
+    let source = history(&server, &opened).await;
+    assert_eq!(source["turns"][0], failed["turns"][0]);
+    assert_eq!(source["items"].as_array().unwrap().len(), 3);
+    assert_eq!(source["items"][1]["text"], "resume-check");
+    assert_eq!(server.ok("queue.list", query).await["items"], json!([]));
+    server.reply(&opened, "resume-check", "resumed").await;
+    server.child.kill().await.unwrap();
+}

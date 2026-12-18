@@ -61,7 +61,7 @@ impl Transcript {
         match event {
             Event::Session(id) => self
                 .sink
-                .change(|db, thread, _| db.remember("session", &thread.thread_id, &id))
+                .change(|db, thread, _| db.save_session(&thread.thread_id, &id))
                 .map_err(|_| Interrupted.into()),
             Event::Text(text) => self.append("assistant", text),
             Event::Tool(text) => self.append("tool", text),

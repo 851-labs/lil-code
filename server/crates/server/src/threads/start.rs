@@ -123,16 +123,8 @@ impl Call<'_> {
         let provider = self.provider(&thread, &inputs.prompt, target.start)?;
         let session = match target.start {
             Start::New | Start::Branch | Start::Delegate => None,
-            Start::Resume => {
-                let session = self.db.local::<String>("session", &thread.thread_id)?;
-                if thread.agent != "fake" && session.is_none() {
-                    return Err(Error::conflict(
-                        "resume_unavailable",
-                        "Provider did not return a resumable session",
-                    ));
-                }
-                session
-            }
+            Start::Resume if thread.agent == "fake" => None,
+            Start::Resume => self.db.resume_session(&thread.thread_id, number)?,
         };
 
         let path = target

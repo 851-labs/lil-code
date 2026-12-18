@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Scripted Codex v2 peer. No provider, configuration files or network.
 import assert from "node:assert/strict"
-import { appendFileSync, openSync } from "node:fs"
+import { appendFileSync, existsSync, openSync } from "node:fs"
 import { createInterface } from "node:readline"
 
 assert.equal(process.argv[2], "app-server")
@@ -171,6 +171,8 @@ for await (const line of createInterface({input:process.stdin})) {
     assert.equal(params.type,"apiKey")
     assert.ok(params.apiKey.length > 0)
     if (params.apiKey === "expired-local-synthetic-test-key") {
+      // The queue test removes this gate only once the next prompt is durable.
+      while (existsSync(cwd + "/hold-login")) await new Promise(resolve => setTimeout(resolve, 10))
       notify("account/login/completed", {loginId:null, success:false, error:"private provider error"})
       ok({type:"apiKey"})
       continue
