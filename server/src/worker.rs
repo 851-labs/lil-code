@@ -115,6 +115,31 @@ impl Sink {
         self.app.notify(Change::Project(t.project_id));
         Ok(())
     }
+    // Worktree creation can finish while the turn is stopping. Record that
+    // completed filesystem change without reopening the turn for output.
+    fn worktree_ready(&self, sha: String) -> Result<()> {
+        let db = self.app.lock()?;
+        let tx = db.conn.unchecked_transaction()?;
+        let (mut thread, _) = self.current(&db)?;
+        let id = &thread.thread_id;
+        if !matches!(thread.location, Location::NewWorktree { .. })
+            || thread.base_commit.is_some()
+            || self.folder != db.profile.join("worktrees").join(id)
+            || db.local::<PathBuf>("checkout", id)?.as_ref() != Some(&self.folder)
+        {
+            return Err(crate::threads::absent());
+        }
+        db.remember(
+            "checkoutIdentity",
+            id,
+            &crate::threads::identity(&self.folder)?,
+        )?;
+        thread.base_commit = Some(sha);
+        db.put("thread", id, &thread)?;
+        tx.commit()?;
+        self.app.notify(Change::Project(thread.project_id));
+        Ok(())
+    }
     fn complete(
         &self,
         status: Status,
@@ -363,7 +388,8 @@ impl App {
                 let prepared = prepare(&job, &sink, &cancel).await;
                 let mut checkpoint = None;
                 let (status, error) = match prepared {
-                    Ok((before, snapshot)) => {
+                    Ok(Preparation::Interrupted) => (Status::Interrupted, None),
+                    Ok(Preparation::Ready(before, snapshot)) => {
                         let key = job.credential.clone();
                         let future = run(job, sink.clone());
                         let result = tokio::select! {
@@ -406,6 +432,7 @@ impl App {
                             Err(_) => (Status::Failed, Some("timeout".into())),
                         }
                     }
+                    Err(_) if cancel.is_cancelled() => (Status::Interrupted, None),
                     Err(e) => (Status::Failed, Some(e.1.into())),
                 };
                 (status, error, patch, checkpoint)
@@ -466,13 +493,14 @@ fn protect_patch(patch: &mut Patch, key: &str) {
     }
 }
 
-async fn prepare(
-    job: &Job,
-    sink: &Sink,
-    cancel: &CancellationToken,
-) -> Result<(Option<git::Baseline>, Option<crate::restore::Snapshot>)> {
+enum Preparation {
+    Interrupted,
+    Ready(Option<git::Baseline>, Option<crate::restore::Snapshot>),
+}
+
+async fn prepare(job: &Job, sink: &Sink, cancel: &CancellationToken) -> Result<Preparation> {
     if cancel.is_cancelled() {
-        return Err(stale());
+        return Ok(Preparation::Interrupted);
     }
     if job.native_login {
         if !matches!(job.thread.agent.as_str(), "codex" | "claude")
@@ -485,28 +513,28 @@ async fn prepare(
             ));
         }
         // No worktree creation, baseline capture or patch publication.
-        return Ok((None, None));
+        return Ok(Preparation::Ready(None, None));
     }
     if job.setup
         && let Location::NewWorktree { base } = &job.thread.location
     {
-        let (root, folder, base) = (job.root.clone(), job.folder.clone(), base.clone());
-        let sha = tokio::task::spawn_blocking(move || git::prepare(&root, &folder, &base))
-            .await
-            .map_err(|_| Error::internal())??;
-        sink.change(|db, t, _| {
-            db.remember(
-                "checkoutIdentity",
-                &t.thread_id,
-                &crate::threads::identity(&job.folder)?,
-            )?;
-            t.base_commit = Some(sha);
-            db.put("thread", &t.thread_id, t)
-        })?;
+        let (root, base, sink, cancel) =
+            (job.root.clone(), base.clone(), sink.clone(), cancel.clone());
+        // Finish recording a successful Git operation in the same blocking
+        // task, even if shutdown drops the async waiter.
+        tokio::task::spawn_blocking(move || {
+            if cancel.is_cancelled() {
+                return Ok(());
+            }
+            let sha = git::prepare(&root, &sink.folder, &base)?;
+            sink.worktree_ready(sha)
+        })
+        .await
+        .map_err(|_| Error::internal())??;
     }
     let folder = job.folder.clone();
     if cancel.is_cancelled() {
-        return Err(stale());
+        return Ok(Preparation::Interrupted);
     }
     let edit = job.thread.access == Access::Edit;
     tokio::task::spawn_blocking(move || {
@@ -516,7 +544,7 @@ async fn prepare(
         } else {
             None
         };
-        Ok((Some(baseline), checkpoint))
+        Ok(Preparation::Ready(Some(baseline), checkpoint))
     })
     .await
     .map_err(|_| Error::internal())?
@@ -990,6 +1018,136 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn offline(root: &Path) -> (axum::Router, Arc<App>, crate::Control) {
+        let (router, _, control) = crate::open(
+            &root.join("profile"),
+            "isolated preparation test",
+            Providers::default(),
+            Some(([127, 0, 0, 1], 8765).into()),
+            true,
+        )
+        .await
+        .unwrap();
+        (router, control.0.upgrade().unwrap(), control)
+    }
+
+    fn register(app: &Arc<App>, root: &Path) -> Value {
+        let path = root.join("project");
+        std::fs::create_dir(&path).unwrap();
+        app.execute(
+            app.owner,
+            "project.register",
+            json!({"requestId":"project","path":path,"trusted":true}),
+        )
+        .unwrap()["projectId"]
+            .clone()
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn shutdown_before_preparation_interrupts_and_preserves_the_queue() {
+        let temp = tempfile::tempdir().unwrap();
+        let (router, app, control) = offline(temp.path()).await;
+        let project = register(&app, temp.path());
+        let call = |name, params| app.execute(app.owner, name, params).unwrap();
+        // No await until shutdown. The worker cannot have polled prepare yet.
+        let first = call(
+            "thread.start",
+            json!({
+                "requestId":"start","agent":"fake","projectId":project,"prompt":"ask"
+            }),
+        );
+        let id = &first["threadId"];
+        let queued = call(
+            "queue.add",
+            json!({
+                "requestId":"next","threadId":id,"turnId":first["turnId"],"prompt":"later"
+            }),
+        );
+        control.shutdown().await;
+        drop((router, app));
+
+        let (_router, app, _control) = offline(temp.path()).await;
+        let read = |name| {
+            app.execute(app.owner, name, json!({"threadId":id}))
+                .unwrap()
+        };
+        let snapshot = read("thread.read");
+        assert_eq!(snapshot["turns"][0]["status"], "interrupted");
+        assert!(snapshot["turns"][0]["error"].is_null());
+        assert_eq!(snapshot["items"].as_array().unwrap().len(), 1);
+        let queue = read("queue.list");
+        assert_eq!(queue["pausedReason"], "interrupted");
+        assert_eq!(queue["items"][0]["queueId"], queued["queueId"]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let (router, app, control) = offline(temp.path()).await;
+        let project = register(&app, temp.path());
+        let call = |name, params| app.execute(app.owner, name, params).unwrap();
+        let start = call(
+            "thread.start",
+            json!({
+                "requestId":"start","agent":"fake","projectId":project,"prompt":"ask",
+                "location":{"kind":"newWorktree","base":"HEAD"}
+            }),
+        );
+        let id = start["threadId"].as_str().unwrap();
+        let sink = {
+            let db = app.lock().unwrap();
+            Sink {
+                app: app.clone(),
+                thread: db.get("thread", id).unwrap(),
+                folder: db.profile.join("worktrees").join(id),
+            }
+        };
+        // Model a successful blocking worktree creation returning just after
+        // cancellation. No Git process or provider is needed for this race.
+        std::fs::create_dir_all(&sink.folder).unwrap();
+        call(
+            "turn.cancel",
+            json!({
+                "requestId":"stop","threadId":id,"turnId":start["turnId"]
+            }),
+        );
+        let sha = "a".repeat(40);
+        let mut stale = sink.clone();
+        stale.thread.turn_id = uid();
+        assert!(stale.worktree_ready("b".repeat(40)).is_err());
+        drop(stale);
+        sink.worktree_ready(sha.clone()).unwrap();
+        assert!(sink.worktree_ready("b".repeat(40)).is_err());
+        assert!(sink.change(|_, _, _| Ok(())).is_err());
+        assert_eq!(
+            call("thread.read", json!({"threadId":id}))["thread"]["status"],
+            "stopping"
+        );
+        control.shutdown().await;
+        assert!(sink.worktree_ready("b".repeat(40)).is_err());
+        let folder = sink.folder.clone();
+        drop((sink, router, app));
+
+        let (_router, app, _control) = offline(temp.path()).await;
+        let list = app
+            .execute(app.owner, "worktree.list", json!({"projectId":project}))
+            .unwrap();
+        assert_eq!(list["worktrees"][0]["threadId"], id);
+        assert_eq!(list["worktrees"][0]["baseCommit"], sha);
+        // The synthetic folder has no Git metadata. Listing it must not
+        // authorize removal without the independent cleanup checks.
+        assert!(list["worktrees"][0]["expectedState"].is_null());
+        let db = app.lock().unwrap();
+        let thread: Thread = db.get("thread", id).unwrap();
+        assert!(thread.status == Status::Cancelled);
+        assert_eq!(thread.base_commit.as_ref(), Some(&sha));
+        let (root, _) = crate::checkout::root(&db, &thread.project_id).unwrap();
+        assert_eq!(
+            crate::checkout::current(&db, &thread, &root).unwrap(),
+            folder
+        );
+    }
 
     #[test]
     fn metadata_and_text_cannot_complete_each_others_key_fragments() {
