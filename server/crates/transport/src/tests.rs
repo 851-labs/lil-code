@@ -99,3 +99,40 @@ async fn invalid_frames_never_reach_the_handler() {
     origin.close().await;
     server.await.unwrap();
 }
+
+#[tokio::test]
+async fn unknown_device_protocol_fails_before_the_application_sees_a_request() {
+    let origin = Transport::bind(SecretKey::generate(), local())
+        .await
+        .unwrap();
+    let target = Transport::bind(SecretKey::generate(), local())
+        .await
+        .unwrap();
+    let peer = EndpointAddr::new(target.endpoint.id()).with_ip_addr(target.address());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let hits = calls.clone();
+    let server = tokio::spawn(target.clone().serve(move |_, payload| {
+        hits.fetch_add(1, Ordering::SeqCst);
+        Some(payload)
+    }));
+
+    // An HTTP v1 client says nothing about the paired device protocol.
+    // Exercise a real QUIC handshake with one unsupported protocol name.
+    let connection = timeout(
+        HANDSHAKE,
+        origin.endpoint.connect(peer, b"lil-code/device/2"),
+    )
+    .await
+    .expect("the endpoint should reject the handshake");
+    assert!(connection.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let reply = origin
+        .request(target.endpoint.id(), target.address(), b"v1".to_vec())
+        .await
+        .unwrap();
+    assert_eq!(reply, b"v1");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    target.close().await;
+    origin.close().await;
+    server.await.unwrap();
+}

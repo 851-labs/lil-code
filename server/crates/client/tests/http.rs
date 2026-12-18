@@ -1,6 +1,8 @@
 //! Exercise the public client against a one-request loopback peer.
 #![forbid(unsafe_code)]
 
+mod support;
+
 use lil_code_client::{Client, Error, Event};
 use lil_code_protocol::{
     Empty, StartTurn,
@@ -8,37 +10,8 @@ use lil_code_protocol::{
 };
 use serde_json::{Value, json};
 use std::time::Duration;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::{TcpListener, TcpStream},
-    task::JoinHandle,
-};
-
-const TOKEN: &str = "synthetic-client-marker";
-
-async fn request(socket: &mut TcpStream) -> (String, Vec<u8>) {
-    let mut stream = BufReader::new(socket);
-    let mut head = String::new();
-    let mut size = 0;
-    loop {
-        let mut line = String::new();
-        assert!(stream.read_line(&mut line).await.unwrap() > 0);
-        if line == "\r\n" {
-            break;
-        }
-        if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length: ") {
-            size = n.trim().parse::<usize>().unwrap();
-        }
-        head.push_str(&line);
-    }
-    assert!(
-        head.to_lowercase()
-            .contains(&format!("authorization: bearer {TOKEN}\r\n"))
-    );
-    let mut body = vec![0; size];
-    stream.read_exact(&mut body).await.unwrap();
-    (head, body)
-}
+use support::{TOKEN, request};
+use tokio::{io::AsyncWriteExt, net::TcpListener, task::JoinHandle};
 
 async fn peer(status: &str, headers: &str, body: &str) -> (Client, JoinHandle<(String, Vec<u8>)>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

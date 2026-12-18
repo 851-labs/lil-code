@@ -45,3 +45,27 @@ The [CLI integration tests](crates/cli/tests/) run the executable with temporary
 [System tests](crates/cli/tests/system/) cover terminal attachment, pairing, remote execution and live providers. Run two-host checks from `server/` with the same source revision on both hosts. Set `--peer-dir` to the peer’s absolute `server/` path. Live inference requires `--allow-inference` and can incur charges.
 
 Run the [Linux service test](crates/cli/tests/system/linux_service.py) only in a disposable VM with systemd and Python 3.11+. It installs, upgrades and removes the background service for the current user.
+
+### Compatibility experiment
+
+Run these checks from `server/` in a checkout with Git history. The [version test](crates/cli/tests/system/versions.py) builds its sessions in temporary profiles with the fake agent. It runs each earlier CLI against the current server and the reverse. Both earlier builds speak HTTP v1. The first predates steering. The second predates the CLI change that preserved extra discovery fields.
+
+```sh
+cargo build --locked
+cargo test --locked -p lil-code-client --test compatibility
+cargo test --locked -p lil-code-transport unknown_device_protocol
+cargo test --locked -p lil-code --test service_lifecycle
+lab=$(mktemp -d)
+for rev in 7f48b8cc 5662e7ba; do
+  mkdir "$lab/$rev"
+  git -C .. archive "${rev}:server" | tar -x -C "$lab/$rev"
+  cargo build --locked --manifest-path "$lab/$rev/Cargo.toml" --target-dir "$lab/$rev/target"
+done
+python3 -IB crates/cli/tests/system/versions.py \
+  --before-steering "$lab/7f48b8cc/target/debug/lil-code" \
+  --older "$lab/5662e7ba/target/debug/lil-code"
+```
+
+- **HTTP clients** should check the version, capabilities, advertised methods and available grants before enabling a command. The server still checks access. JSON discovery can preserve added fields that strict typed responses reject. Keep request validation strict. A decoding error after HTTP 200 can mean the write committed. Read back state before retrying and reuse the same request ID and payload for supported retries.
+- **Paired servers** use a separate `lil-code/device/1` connection. The same pairs test replication, remote start, approval and revocation in both directions. A real handshake rejects a simulated `lil-code/device/2` offer. Future HTTP responses also use fixtures. These checks cover only the exercised operations.
+- **Local service reuse** is a [test model](crates/cli/tests/service_lifecycle.rs). Discover without writing. Recheck under an exclusive lock and start only when the supervisor proves vacancy. Disconnect leaves work running. Stop requires explicit ownership of the same authenticated, idle instance. The model simulates process state and authority. It provides no operating system integration.
