@@ -1,7 +1,7 @@
 //! Fingerprint the complete JSON parameters before typed decoding. A retry
 //! must keep omitted fields omitted, even when a typed decoder has defaults.
 
-use super::registry::Handler;
+use super::route::Handler;
 use crate::{
     db::{Db, Lookup, ReceiptKey},
     error::{Error, Result},

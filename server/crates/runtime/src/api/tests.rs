@@ -1,6 +1,9 @@
 mod receipts;
 
-use super::registry::{Handler, METHODS, method_by_name};
+use super::{
+    registry::{METHODS, method_by_name},
+    route::Handler,
+};
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -16,9 +19,14 @@ fn every_discovered_method_has_valid_schemas_and_a_typed_example() {
             }
             Handler::Remote(_) => {}
         }
-        let (input, result) = (m.schemas)();
+        let description = m.describe();
+        let input = description.input_schema;
         assert_eq!(input["type"], "object", "{}", m.info.name);
-        assert_eq!(result["type"], "object", "{}", m.info.name);
+        assert_eq!(
+            description.result_schema["type"], "object",
+            "{}",
+            m.info.name
+        );
         assert!((m.accepts)(m.example.clone()), "{}", m.info.name);
         assert_eq!(m.info.mutation, m.example.get("requestId").is_some());
         assert_eq!(

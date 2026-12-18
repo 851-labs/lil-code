@@ -1,10 +1,12 @@
-//! Authenticate before dispatch. Local mutations and their receipts commit
-//! together. Release the database guard before waiting on a remote device.
+//! Check the grant before dispatch or replay. Store local changes and their
+//! receipts together. Host writes reserve a request ID before touching the
+//! checkout or terminal. Release the database guard before waiting on a peer.
 
 mod access;
 mod discovery;
 mod registry;
 mod retries;
+mod route;
 #[cfg(test)]
 mod tests;
 
@@ -19,7 +21,8 @@ use crate::{
     threads::{self, imports::Draft},
 };
 use lil_code_protocol::Grant;
-use registry::{Handler, method_by_name};
+use registry::method_by_name;
+use route::Handler;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::sync::{Arc, MutexGuard};

@@ -2,7 +2,8 @@
 
 use super::{
     MAX_BODY,
-    registry::{METHODS, Route, method_by_name},
+    registry::{METHODS, method_by_name},
+    route::Route,
 };
 use crate::error::Result;
 use lil_code_protocol::{Catalog, Describe, Description, Hello, Info};
