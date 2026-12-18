@@ -37,6 +37,23 @@ struct GalleryTests {
         #expect(heavy.size.width > first.size.width)
     }
 
+    @Test func scrollingTheGuideClosesAnOffscreenPicker() throws {
+        let (window, gallery) = fixture()
+        defer { window.close() }
+        gallery.choose(.combo)
+        let stage = gallery.stage
+        let button = try #require(stage.sections[1].example.view.find(ComboBox.self))
+        #expect(button.sendAction(button.action, to: button.target))
+        #expect(button.isAccessibilityExpanded() && button.panel.window === window)
+        stage.reveal(4)
+        #expect(!button.isAccessibilityExpanded() && button.panel.window == nil)
+        stage.reveal(0)
+        #expect(button.sendAction(button.action, to: button.target))
+        #expect(button.isAccessibilityExpanded())
+        gallery.choose(.symbols)
+        #expect(!button.isAccessibilityExpanded() && button.panel.window == nil)
+    }
+
     @Test func comboExamplesUseTheLivePickers() throws {
         let (window, gallery) = fixture()
         defer {

@@ -86,7 +86,6 @@ struct PopperTests {
             #expect(content.frame == popper.bounds)
 
             nested.setFrameOrigin(CGPoint(x: 266, y: 140))
-            NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: host)
             #expect(popper.frame.minX == 270)
             popper.placement.alignment = .trailing
             #expect(popper.frame.maxX == 350)
@@ -156,7 +155,6 @@ struct PopperTests {
         func scrollPage(to y: CGFloat) {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(scroll.contentView)
-            NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: host)
         }
         scrollPage(to: 0)
         #expect(box.sendAction(box.action, to: box.target))

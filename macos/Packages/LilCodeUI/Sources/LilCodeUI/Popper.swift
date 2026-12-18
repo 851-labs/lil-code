@@ -46,6 +46,21 @@ public final class Popper: NSView {
         layoutSubtreeIfNeeded()
 
         let center = NotificationCenter.default
+        // A scroll or layout pass can move the trigger without a window update.
+        // Track only its ancestors, never the scrolling list inside the menu.
+        var current: NSView? = trigger
+        while let view = current, view !== root {
+            center.addObserver(
+                self, selector: #selector(geometryChanged),
+                name: NSView.frameDidChangeNotification, object: view)
+            if let clip = view as? NSClipView {
+                clip.postsBoundsChangedNotifications = true
+                center.addObserver(
+                    self, selector: #selector(geometryChanged),
+                    name: NSView.boundsDidChangeNotification, object: clip)
+            }
+            current = view.superview
+        }
         for name in [NSWindow.didUpdateNotification, NSWindow.didResizeNotification] {
             center.addObserver(self, selector: #selector(windowUpdated), name: name, object: window)
         }
@@ -78,8 +93,7 @@ public final class Popper: NSView {
         return root.convert(rect, from: nil)
     }
 
-    /// Re-evaluate after a size change. Window updates also cover moves of
-    /// any ancestor, including scrolling a clip view or resizing a split.
+    /// Re-evaluate after the content's preferred size changes.
     public func reposition() {
         guard let root = superview, let window else { return }
         guard let anchor, let rect = position(of: anchor, in: window, root: root) else {
@@ -137,6 +151,8 @@ public final class Popper: NSView {
         removeFromSuperview()
     }
 
+    @objc private func geometryChanged(_ notification: Notification) { reposition() }
+
     @objc private func windowUpdated(_ notification: Notification) {
         if let window, let owner = focusOwner(in: window) as? NSView,
             owner !== original, !owner.isDescendant(of: self)
@@ -151,7 +167,10 @@ public final class Popper: NSView {
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
         if let window, window !== newWindow {
-            NotificationCenter.default.removeObserver(self, name: nil, object: window)
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: nil, object: window)
+            center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+            center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             anchor = nil
