@@ -20,6 +20,48 @@ use tokio::{
 const LIMIT: Duration = Duration::from_secs(25);
 const SAMPLE: &str = "sample-never-valid-at-a-provider";
 
+// Decode the actual SVG path supplied to native clients. This parser only
+// understands the axis-aligned rectangles emitted by our QR renderer.
+fn scan(svg: &str) -> String {
+    let size: usize = svg
+        .split_once("width=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((360..=1024).contains(&size));
+    let mut black = vec![false; size * size];
+    let d = svg
+        .split_once(" d=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    for rect in d.split('M').skip(1) {
+        let mut numbers = rect
+            .split([' ', 'h', 'v', 'H', 'V'])
+            .map(|s| s.parse::<usize>().unwrap());
+        let (x, y, w, h) = (
+            numbers.next().unwrap(),
+            numbers.next().unwrap(),
+            numbers.next().unwrap(),
+            numbers.next().unwrap(),
+        );
+        for row in y..y + h {
+            black[row * size + x..row * size + x + w].fill(true);
+        }
+    }
+    let mut image =
+        rqrr::PreparedImage::prepare_from_bitmap(size, size, |x, y| black[y * size + x]);
+    let grids = image.detect_grids();
+    assert_eq!(grids.len(), 1);
+    grids[0].decode().expect("readable QR code").1
+}
+
 struct Device {
     child: Child,
     client: Client,
@@ -157,7 +199,9 @@ impl Device {
         assert!(expires > now && expires <= now + Duration::from_secs(300));
         // Avoid printing the code in failed assertion output.
         assert!(invite == self.ok("device.invite", params).await);
-        invite["code"].clone()
+        let scanned = scan(invite["qrSvg"].as_str().unwrap());
+        assert!(invite["code"] == scanned);
+        json!(scanned)
     }
 
     async fn join(&self, code: &Value) {
@@ -511,4 +555,62 @@ async fn durable_intermediate_forwards_accounts_history_and_offline_changes() {
     .await;
     a.stop().await;
     b.stop().await;
+}
+
+#[tokio::test]
+async fn pair_cli_accepts_private_stdin_and_replaces_an_unused_invite() {
+    let temp = tempdir().unwrap();
+    let a = Device::start(temp.path(), "host").await;
+    let b = Device::start(temp.path(), "guest").await;
+    let old = a.invite("superseded").await;
+    let cli = |device: &Device| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lil-code"));
+        cmd.env_clear()
+            .env("LIL_CODE_URL", &device.base)
+            .env("LIL_CODE_TOKEN", &device.token)
+            .arg("pair")
+            .kill_on_drop(true);
+        cmd
+    };
+    let invitation = cli(&a)
+        .args(["invite", "--code-only"])
+        .output()
+        .await
+        .unwrap();
+    assert!(invitation.status.success() && invitation.stderr.is_empty());
+    let (status, denied) = b
+        .request(
+            &b.token,
+            "device.join",
+            &json!({"requestId":"superseded","code":old}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(denied["error"]["code"], "pairing_failed");
+    let mut guest = cli(&b)
+        .args(["join", "--code-stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    guest
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&invitation.stdout)
+        .await
+        .unwrap();
+    let joined = timeout(LIMIT, guest.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(joined.status.success() && joined.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&joined.stdout).unwrap(),
+        json!({"ok":true})
+    );
+    assert_eq!(b.ok("device.list", json!({})).await["founderId"], a.id);
+    b.stop().await;
+    a.stop().await;
 }

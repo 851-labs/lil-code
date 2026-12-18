@@ -55,4 +55,6 @@ Providers are disabled until the owner supplies trusted executables with `--code
 
 The peer listener defaults to loopback. To connect machines use a reachable, stable IPv4 address and UDP port with `--peer-bind` on each machine. The HTTP listener stays on loopback. Use `--offline` with an existing profile to disable device connections.
 
+The CLI uses the same API. Run `lil-code pair invite` in a private terminal on the founder. Scan the QR in a compatible client or type or paste the code at `lil-code pair join` on the other device. Private launchers can use `pair invite --code-only` and `pair join --code-stdin` with protected pipes. Never put codes into shell history or logs. Issuing a new invitation replaces the previous one.
+
 Only the founding device can call `device.invite` or `device.revoke`. Scan the returned QR or pass its private code to `device.join` on a fresh device within five minutes. Each full member receives all current and future supported credentials and shared history. Any member can forward records to another member. No relay or cloud store is configured. Revocation takes effect as devices learn the new membership. It cannot erase previously received data. Rotate exposed provider keys separately.

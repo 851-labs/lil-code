@@ -625,3 +625,78 @@ impl App {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Providers, open};
+
+    #[test]
+    fn expired_invites_and_modified_rosters_are_rejected() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Db::open(&root.path().join("device"), "sample pairing test profile").unwrap();
+        let addr = SocketAddr::from(([127, 0, 0, 1], 12345));
+        init(&db, addr).unwrap();
+        let secret = token();
+        let peer = iroh::SecretKey::generate().public().to_string();
+        db.remember(
+            "invite",
+            "active",
+            &PendingInvite {
+                digest: *blake3::hash(secret.as_bytes()).as_bytes(),
+                expires: now().saturating_sub(1),
+                used: None,
+            },
+        )
+        .unwrap();
+        assert!(admit(&db, peer.clone(), addr, &secret).is_err());
+        let mut current = Signed::load(&db).unwrap();
+        assert!(!current.roster.members.contains_key(&peer));
+        current.roster.members.insert(peer.clone(), addr);
+        current.roster.generation += 1;
+        assert!(current.verify(&db.id()).is_err());
+        assert!(
+            current
+                .newer_than(&Signed::load(&db).unwrap(), &db, &peer)
+                .is_err()
+        );
+        assert_eq!(Signed::load(&db).unwrap().roster.generation, 0);
+    }
+
+    #[tokio::test]
+    async fn dropping_router_releases_port_and_offline_retains_bound_address() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("device");
+        let password = "only a local device test";
+        let bind = SocketAddr::from(([127, 0, 0, 1], 0));
+        let (router, _, control) = open(&path, password, Providers::default(), Some(bind), false)
+            .await
+            .unwrap();
+        let addr = control.0.upgrade().unwrap().transport().unwrap().address();
+        drop(router);
+        let guard = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Ok(socket) = std::net::UdpSocket::bind(addr) {
+                    break socket;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let (router, _, offline) = open(&path, password, Providers::default(), None, true)
+            .await
+            .unwrap();
+        assert!(offline.0.upgrade().unwrap().transport().is_err());
+        drop(router);
+        drop(guard);
+        let (router, _, again) = open(&path, password, Providers::default(), Some(bind), false)
+            .await
+            .unwrap();
+        assert_eq!(
+            again.0.upgrade().unwrap().transport().unwrap().address(),
+            addr
+        );
+        drop(router);
+    }
+}
