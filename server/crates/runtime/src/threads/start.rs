@@ -2,38 +2,63 @@
 //! begin. Validation and history writes happen in the caller's transaction.
 
 use super::{
-    busy, check_prompt,
+    Scope, busy, check_prompt,
     location::{Start, Target},
     require_owner, set_status,
 };
 use crate::{
-    Change, accounts,
-    api::{Call, Effect},
+    App, Providers, accounts,
+    db::Db,
     error::{Error, Result},
-    now, uid,
+    now,
+    terminal::Registry,
+    uid,
     worker::Job,
 };
 use lil_code_protocol::{
-    Item, ListSubagents, Project, Receipt, StartThread, StartTurn, Status, Thread, Turn,
+    Grant, Item, ListSubagents, Project, Receipt, StartThread, StartTurn, Status, Thread, Turn,
 };
 
-impl Call<'_> {
-    pub(crate) fn start_thread(&mut self, input: StartThread) -> Result<Receipt> {
+/// Turn admission needs provider availability and local writer checks.
+/// A prepared turn cannot publish events or start its own worker.
+pub(crate) struct Turns<'a> {
+    pub(super) scope: Scope<'a>,
+    pub(super) providers: &'a Providers,
+    terminals: &'a Registry,
+}
+
+pub(crate) struct PreparedTurn {
+    pub(crate) receipt: Receipt,
+    pub(crate) job: Box<Job>,
+}
+
+impl App {
+    pub(crate) fn turns<'a>(&'a self, db: &'a Db, grant: &'a Grant) -> Turns<'a> {
+        Turns {
+            scope: Scope { db, grant },
+            providers: &self.providers,
+            terminals: &self.terminals,
+        }
+    }
+}
+
+impl Turns<'_> {
+    pub(crate) fn start_thread(&self, input: StartThread) -> Result<PreparedTurn> {
         self.start_scoped(input, None)
     }
 
     pub(crate) fn start_scoped(
-        &mut self,
+        &self,
         input: StartThread,
         parent: Option<&Thread>,
-    ) -> Result<Receipt> {
+    ) -> Result<PreparedTurn> {
         check_prompt(&input.prompt)?;
-        if !self.grant.permits(&input.project_id) {
+        if !self.scope.grant.permits(&input.project_id) {
             return Err(Error::forbidden());
         }
-        self.db.get::<Project>("project", &input.project_id)?;
+        self.scope.db.get::<Project>("project", &input.project_id)?;
         // An explicit agent must not inherit another agent's account or model.
-        let defaults = accounts::read_preferences(self.db)?;
+        let defaults = accounts::read_preferences(self.scope.db)?;
         let (agent, account_id, model) = match input.agent {
             Some(agent) => (agent, input.account_id, input.model),
             None => (
@@ -45,7 +70,7 @@ impl Call<'_> {
         let thread = Thread {
             thread_id: uid(),
             project_id: input.project_id,
-            owner_id: self.db.id(),
+            owner_id: self.scope.db.id(),
             title: input
                 .prompt
                 .trim()
@@ -76,62 +101,64 @@ impl Call<'_> {
             path: None,
         };
         if let Some(parent) = parent {
-            super::delegation::attach(self.db, parent, &thread)?;
+            super::delegation::attach(self.scope.db, parent, &thread)?;
         }
         self.begin(thread, input.prompt, input.attachment_ids, 1)
     }
 
-    pub(crate) fn start_turn(&mut self, input: StartTurn) -> Result<Receipt> {
+    pub(crate) fn start_turn(&self, input: StartTurn) -> Result<PreparedTurn> {
         check_prompt(&input.prompt)?;
-        let thread = self.thread(&input.thread_id)?;
+        let thread = self.scope.thread(&input.thread_id)?;
         if thread.imported.is_some() {
             return Err(Error::conflict(
                 "history_only",
                 "Imported sessions are read-only",
             ));
         }
-        require_owner(self.db, &thread)?;
+        require_owner(self.scope.db, &thread)?;
         if thread.status.active() {
             return Err(busy());
         }
-        super::queue::ensure_empty(self.db, &input.thread_id)?;
+        super::queue::ensure_empty(self.scope.db, &input.thread_id)?;
         self.follow_up(thread, input.prompt, input.attachment_ids, uid())
     }
 
     pub(crate) fn follow_up(
-        &mut self,
+        &self,
         mut thread: Thread,
         prompt: String,
         attachment_ids: Vec<String>,
         turn_id: String,
-    ) -> Result<Receipt> {
-        let last: Turn = self.db.get("turn", &thread.turn_id)?;
+    ) -> Result<PreparedTurn> {
+        let last: Turn = self.scope.db.get("turn", &thread.turn_id)?;
         thread.turn_id = turn_id;
         self.begin(thread, prompt, attachment_ids, last.number + 1)
     }
 
     pub(crate) fn begin(
-        &mut self,
+        &self,
         mut thread: Thread,
         prompt: String,
         attachment_ids: Vec<String>,
         number: u64,
-    ) -> Result<Receipt> {
-        let target = Target::resolve(self, &thread, number)?;
+    ) -> Result<PreparedTurn> {
+        let target = Target::resolve(self.scope.db, self.terminals, &thread, number)?;
         self.authorize_account(&thread)?;
-        let inputs = self.inputs(&thread, attachment_ids, prompt.clone())?;
+        let inputs = self.scope.inputs(&thread, attachment_ids, prompt.clone())?;
         let provider = self.provider(&thread, &inputs.prompt, target.start)?;
         let session = match target.start {
             Start::New | Start::Branch | Start::Delegate => None,
             Start::Resume if thread.agent == "fake" => None,
-            Start::Resume => self.db.resume_session(&thread.thread_id, number)?,
+            Start::Resume => self.scope.db.resume_session(&thread.thread_id, number)?,
         };
 
         let path = target
             .folder
             .to_str()
             .ok_or_else(crate::projects::checkout::absent)?;
-        self.db.remember("checkout", &thread.thread_id, &path)?;
+        self.scope
+            .db
+            .remember("checkout", &thread.thread_id, &path)?;
         let mut turn = Turn {
             thread_id: thread.thread_id.clone(),
             owner_id: thread.owner_id.clone(),
@@ -140,7 +167,7 @@ impl Call<'_> {
             status: Status::Running,
             error: None,
         };
-        set_status(self.db, &mut thread, &mut turn, Status::Running)?;
+        set_status(self.scope.db, &mut thread, &mut turn, Status::Running)?;
         let user = Item {
             thread_id: thread.thread_id.clone(),
             owner_id: thread.owner_id.clone(),
@@ -151,13 +178,12 @@ impl Call<'_> {
             text: prompt,
             attachments: inputs.refs,
         };
-        self.db.put("item", &user.item_id, &user)?;
+        self.scope.db.put("item", &user.item_id, &user)?;
         let receipt = Receipt {
             thread_id: thread.thread_id.clone(),
             turn_id: thread.turn_id.clone(),
         };
-        self.changed = Some(Change::Project(thread.project_id.clone()));
-        self.effect = Some(Effect::Launch(Box::new(Job {
+        let job = Box::new(Job {
             thread,
             prompt: inputs.prompt,
             image_urls: inputs.image_urls,
@@ -165,7 +191,7 @@ impl Call<'_> {
             worktree: target.worktree,
             provider,
             session,
-        })));
-        Ok(receipt)
+        });
+        Ok(PreparedTurn { receipt, job })
     }
 }

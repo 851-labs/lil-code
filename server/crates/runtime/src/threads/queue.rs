@@ -143,7 +143,7 @@ pub(crate) fn ensure_empty(db: &Db, thread_id: &str) -> Result<()> {
 
 impl Call<'_> {
     fn queue_thread(&self, id: &str) -> Result<Thread> {
-        let thread = self.thread(id)?;
+        let thread = self.scope().thread(id)?;
         require_owner(self.db, &thread)?;
         scope(self.db, self.grant, &thread)?;
         Ok(thread)

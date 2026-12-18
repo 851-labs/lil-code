@@ -48,6 +48,22 @@ impl<'a> Call<'a> {
         }
     }
 
+    pub(crate) fn scope(&self) -> crate::threads::Scope<'_> {
+        crate::threads::Scope {
+            db: self.db,
+            grant: self.grant,
+        }
+    }
+
+    pub(crate) fn launch(
+        &mut self,
+        turn: crate::threads::PreparedTurn,
+    ) -> lil_code_protocol::Receipt {
+        self.changed = Some(Change::Project(turn.job.thread.project_id.clone()));
+        self.effect = Some(Effect::Launch(turn.job));
+        turn.receipt
+    }
+
     fn invoke(mut self, run: &Local, params: Value, key: Option<&ReceiptKey<'_>>) -> Result<Value> {
         let Some(key) = key else {
             return run(&mut self, params);

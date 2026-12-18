@@ -31,7 +31,7 @@ fn valid_text(text: &str, max_bytes: usize) -> bool {
 
 impl Call<'_> {
     pub(crate) fn interactions(&self, query: InteractionQuery) -> Result<InteractionSnapshot> {
-        let thread = self.thread(&query.thread_id)?;
+        let thread = self.scope().thread(&query.thread_id)?;
         let turn_id = query.turn_id.as_ref().unwrap_or(&thread.turn_id);
         let turn: Turn = self.db.get("turn", turn_id)?;
         if turn.thread_id != thread.thread_id
@@ -81,7 +81,7 @@ impl Call<'_> {
         question_id: String,
         mut answers: Option<Vec<QuestionAnswer>>,
     ) -> Result<Ack> {
-        let mut thread = self.thread(thread_id)?;
+        let mut thread = self.scope().thread(thread_id)?;
         require_owner(self.db, &thread)?;
         queue::scope(self.db, self.grant, &thread)?;
         if thread.turn_id != turn_id || thread.status != Status::Waiting {

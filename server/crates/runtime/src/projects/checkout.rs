@@ -125,7 +125,7 @@ pub(crate) fn resolve(
         root
     };
     if write {
-        if crate::terminal::overlaps(call.app, &path)? {
+        if crate::terminal::overlaps(&call.app.terminals, &path)? {
             return Err(busy());
         }
         for other in call.db.list::<Thread>("thread")? {

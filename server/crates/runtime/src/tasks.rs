@@ -15,8 +15,8 @@ use crate::{
     now,
 };
 use lil_code_protocol::{
-    Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, Empty, PauseTask, Receipt,
-    TaskId, TaskInfo, TaskReceipt, TaskRuns, TaskRunsQuery, Tasks, TriggerTask,
+    Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, Empty, PauseTask, TaskId,
+    TaskInfo, TaskReceipt, TaskRuns, TaskRunsQuery, Tasks, TriggerTask,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,12 +27,6 @@ pub(crate) struct StoredTask {
     info: TaskInfo,
     // Original directory identity. Project rebinding must never redirect a job.
     source: (u64, u64),
-}
-
-/// A thread written within the current transaction. Publish only after commit.
-struct PreparedRun {
-    receipt: Receipt,
-    effect: Effect,
 }
 
 enum Occurrence {
@@ -94,9 +88,10 @@ impl Call<'_> {
             return Ok(receipt);
         }
         require_enabled(self.db)?;
-        let PreparedRun { receipt, effect } = task.prepare(self.app, self.db)?;
+        let turn = task.prepare(self.app, self.db)?;
         let event = Occurrence::Event(input.event_id.clone());
-        task.record(self.db, now(), event, Ok(&receipt))?;
+        task.record(self.db, now(), event, Ok(&turn.receipt))?;
+        let receipt = self.launch(turn);
         let result = TaskReceipt {
             task_id: input.task_id,
             run_number: task.info.run_count,
@@ -104,8 +99,6 @@ impl Call<'_> {
             turn_id: receipt.turn_id,
         };
         storage::save_event(self.db, &input.event_id, &result)?;
-        self.effect = Some(effect);
-        self.changed = Some(Change::Project(task.info.project_id));
         Ok(result)
     }
 

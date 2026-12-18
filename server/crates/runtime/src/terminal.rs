@@ -48,8 +48,8 @@ impl Effect {
 
 // A shell can change directories. Its initial checkout only coordinates
 // managed writes and does not confine the host-user shell.
-pub(crate) fn overlaps(app: &App, folder: &Path) -> Result<bool> {
-    for session in app.terminals.list() {
+pub(crate) fn overlaps(terminals: &Registry, folder: &Path) -> Result<bool> {
+    for session in terminals.list() {
         if !session.running() {
             continue;
         }

@@ -53,7 +53,9 @@ impl Call<'_> {
         }
         Ok(file.attachment)
     }
+}
 
+impl super::Scope<'_> {
     pub(crate) fn read_attachment(&self, input: ReadAttachment) -> Result<Attachment> {
         let (file, _) = self.attachment(&input.attachment_id, None)?;
         Ok(file)

@@ -3,7 +3,6 @@
 
 use super::busy;
 use crate::{
-    api::Call,
     db::Db,
     error::Result,
     projects::checkout::{self, absent},
@@ -51,8 +50,12 @@ pub(super) struct Target {
 }
 
 impl Target {
-    pub(super) fn resolve(call: &Call<'_>, thread: &Thread, number: u64) -> Result<Self> {
-        let db = call.db;
+    pub(super) fn resolve(
+        db: &Db,
+        terminals: &terminal::Registry,
+        thread: &Thread,
+        number: u64,
+    ) -> Result<Self> {
         let (root, source) = checkout::root(db, &thread.project_id)?;
         let start = Start::classify(db, thread, number)?;
         let base = match &thread.location {
@@ -90,17 +93,21 @@ impl Target {
                 worktree: None,
             }
         };
-        target.check_writers(call, thread)?;
+        target.check_writers(db, terminals, thread)?;
         Ok(target)
     }
 
-    fn check_writers(&self, call: &Call<'_>, thread: &Thread) -> Result<()> {
+    fn check_writers(
+        &self,
+        db: &Db,
+        terminals: &terminal::Registry,
+        thread: &Thread,
+    ) -> Result<()> {
         let path = self.folder.to_str().ok_or_else(absent)?;
-        if thread.access == Access::Edit && terminal::overlaps(call.app, &self.folder)? {
+        if thread.access == Access::Edit && terminal::overlaps(terminals, &self.folder)? {
             return Err(busy());
         }
-        let active = call
-            .db
+        let active = db
             .list::<Thread>("thread")?
             .into_iter()
             .filter(|other| other.owner_id == thread.owner_id && other.status.active())
@@ -112,8 +119,7 @@ impl Target {
             return Ok(());
         }
         for other in active.into_iter().filter(|t| t.access == Access::Edit) {
-            let other_path = call
-                .db
+            let other_path = db
                 .local::<String>("checkout", &other.thread_id)?
                 .ok_or_else(busy)?;
             if path == other_path {

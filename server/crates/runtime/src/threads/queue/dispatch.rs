@@ -4,12 +4,12 @@
 use super::{Queue, original_grant, steering, validate_prompt};
 use crate::{
     App,
-    api::{Call, Effect},
     db::Db,
     error::{Error, Result},
+    threads::PreparedTurn,
     threads::{self, require_owner},
 };
-use lil_code_protocol::{Receipt, Status, Thread};
+use lil_code_protocol::{Status, Thread};
 use std::sync::Arc;
 
 // Always run as the original submitting client. Reuse the ordinary turn
@@ -19,7 +19,7 @@ pub(super) fn prepare(
     db: &Db,
     thread: Thread,
     mut queue: Queue,
-) -> Result<(Receipt, Effect)> {
+) -> Result<PreparedTurn> {
     require_owner(db, &thread)?;
     if thread.status.active() || app.shutdown.is_cancelled() {
         return Err(threads::busy());
@@ -30,9 +30,8 @@ pub(super) fn prepare(
     let entry = queue.items.remove(0);
     queue.paused = None;
     queue.save(db, &thread.thread_id)?;
-    let mut call = Call::new(app, db, &grant);
-    let receipt = call.follow_up(thread, entry.prompt, entry.attachment_ids, entry.id)?;
-    Ok((receipt, call.effect.ok_or_else(Error::internal)?))
+    app.turns(db, &grant)
+        .follow_up(thread, entry.prompt, entry.attachment_ids, entry.id)
 }
 
 // Terminal history and a safe paused checkpoint commit together. If the
@@ -64,7 +63,7 @@ pub(crate) fn advance(app: &Arc<App>, db: &Db, thread: &Thread) {
         return;
     }
     match commit_next(app, db, thread) {
-        Ok(effect) => effect.run(app),
+        Ok(turn) => app.launch(*turn.job),
         Err(error) => {
             // The dequeue rolled back. The paused checkpoint remains safe
             // even if storage cannot accept a more specific reason.
@@ -78,10 +77,10 @@ pub(crate) fn advance(app: &Arc<App>, db: &Db, thread: &Thread) {
 
 // Both explicit resume and automatic advancement prepare a turn inside
 // their caller's transaction. Only a committed turn may launch a worker.
-fn commit_next(app: &Arc<App>, db: &Db, thread: &Thread) -> Result<Effect> {
+fn commit_next(app: &Arc<App>, db: &Db, thread: &Thread) -> Result<PreparedTurn> {
     let tx = db.transaction()?;
     let queue = Queue::get(db, &thread.thread_id)?;
-    let (_, effect) = prepare(app, db, thread.clone(), queue)?;
+    let turn = prepare(app, db, thread.clone(), queue)?;
     tx.commit()?;
-    Ok(effect)
+    Ok(turn)
 }

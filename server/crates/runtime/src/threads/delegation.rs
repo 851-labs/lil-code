@@ -99,7 +99,7 @@ pub(crate) fn active_children(db: &Db, parent: &Thread) -> Result<Vec<Thread>> {
 
 impl Call<'_> {
     fn parent(&self, thread_id: &str, turn_id: &str) -> Result<Thread> {
-        let parent = self.thread(thread_id)?;
+        let parent = self.scope().thread(thread_id)?;
         require_owner(self.db, &parent)?;
         if is_child(self.db, thread_id)? {
             return Err(Error::conflict(
@@ -130,7 +130,7 @@ impl Call<'_> {
         }
         // Explicit provider selection avoids selecting a different account
         // or model from shared defaults that changed during the parent turn.
-        self.start_scoped(
+        let turn = self.app.turns(self.db, self.grant).start_scoped(
             StartThread {
                 request_id: p.request_id,
                 project_id: parent.project_id.clone(),
@@ -144,7 +144,8 @@ impl Call<'_> {
                 prompt: p.prompt,
             },
             Some(&parent),
-        )
+        )?;
+        Ok(self.launch(turn))
     }
 
     pub(crate) fn cancel_subagent(&mut self, p: CancelSubagent) -> Result<Ack> {

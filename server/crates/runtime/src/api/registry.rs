@@ -196,7 +196,7 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
             call.upload_attachment(input)
         }),
         local(methods::ATTACHMENT_READ, |call, input| {
-            call.read_attachment(input)
+            call.scope().read_attachment(input)
         }),
         local(methods::SESSION_PREVIEW, |call, input| {
             call.preview_session(input)
@@ -205,14 +205,18 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
             call.import_session(input)
         }),
         local(methods::THREAD_START, |call, input| {
-            call.start_thread(input)
+            let turn = call.app.turns(call.db, call.grant).start_thread(input)?;
+            Ok(call.launch(turn))
         }),
         local(methods::THREAD_LIST, |call, input| call.threads(input)),
         local(methods::THREAD_READ, |call, input| call.snapshot(input)),
         local(methods::THREAD_UPDATE, |call, input| {
             call.update_thread(input)
         }),
-        local(methods::TURN_START, |call, input| call.start_turn(input)),
+        local(methods::TURN_START, |call, input| {
+            let turn = call.app.turns(call.db, call.grant).start_turn(input)?;
+            Ok(call.launch(turn))
+        }),
         local(methods::QUEUE_ADD, |call, input| call.queue_add(input)),
         local(methods::QUEUE_LIST, |call, input| call.queue_list(input)),
         local(methods::QUEUE_UPDATE, |call, input| {

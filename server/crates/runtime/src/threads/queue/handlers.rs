@@ -50,7 +50,8 @@ impl Call<'_> {
         validate_prompt(self.db, &thread, &input.prompt)?;
         let mut queue = Queue::get(self.db, &thread.thread_id)?;
         let id = uid();
-        self.inputs(&thread, input.attachment_ids.clone(), input.prompt.clone())?;
+        self.scope()
+            .inputs(&thread, input.attachment_ids.clone(), input.prompt.clone())?;
         queue.items.push(Entry {
             id: id.clone(),
             attachment_ids: input.attachment_ids,
@@ -78,7 +79,11 @@ impl Call<'_> {
             // An owner may edit another client's prompt. Dispatch still
             // uses that client's grant and its own upload permissions.
             let grant = original_grant(self.db, &queue.items[index].author, &thread)?;
-            Call::new(self.app, self.db, &grant).inputs(&thread, ids.clone(), String::new())?;
+            crate::threads::Scope {
+                db: self.db,
+                grant: &grant,
+            }
+            .inputs(&thread, ids.clone(), String::new())?;
             queue.items[index].attachment_ids = ids;
         }
         if let Some(prompt) = input.prompt {
@@ -121,9 +126,7 @@ impl Call<'_> {
                 "Refresh the paused queue before resuming",
             ));
         }
-        self.changed = Some(Change::Project(thread.project_id.clone()));
-        let (receipt, effect) = dispatch::prepare(self.app, self.db, thread, queue)?;
-        self.effect = Some(effect);
-        Ok(receipt)
+        let turn = dispatch::prepare(self.app, self.db, thread, queue)?;
+        Ok(self.launch(turn))
     }
 }

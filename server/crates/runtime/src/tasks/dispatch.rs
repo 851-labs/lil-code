@@ -1,17 +1,18 @@
 //! Both events and timers revalidate the original checkout and portable
 //! account before using the ordinary, project-scoped thread start path.
-use super::{PreparedRun, StoredTask, scheduler};
+use super::{StoredTask, scheduler};
 use crate::{
     App, accounts,
-    api::Call,
     db::Db,
     error::{Error, Result},
-    threads, uid,
+    threads,
+    threads::PreparedTurn,
+    uid,
 };
 use lil_code_protocol::{
     Binding, CreateTask, Grant, Location, Project, StartThread, TaskInfo, TaskTrigger, TriggerTask,
 };
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 impl StoredTask {
     pub(super) fn new(db: &Db, input: CreateTask) -> Result<Self> {
@@ -46,7 +47,7 @@ impl StoredTask {
         Ok(())
     }
 
-    pub(super) fn prepare(&self, app: &Arc<App>, db: &Db) -> Result<PreparedRun> {
+    pub(super) fn prepare(&self, app: &App, db: &Db) -> Result<PreparedTurn> {
         let task = &self.info;
         if task.paused {
             return Err(Error::conflict(
@@ -69,10 +70,7 @@ impl StoredTask {
             project_id: Some(task.project_id.clone()),
             account_id: task.account_id.clone(),
         };
-        let mut call = Call::new(app, db, &grant);
-        let receipt = call.start_thread(thread_input(task))?;
-        let effect = call.effect.ok_or_else(Error::internal)?;
-        Ok(PreparedRun { receipt, effect })
+        app.turns(db, &grant).start_thread(thread_input(task))
     }
 }
 

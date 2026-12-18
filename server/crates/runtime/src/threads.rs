@@ -12,6 +12,8 @@ pub(crate) mod queue;
 mod start;
 mod views;
 
+pub(crate) use start::{PreparedTurn, Turns};
+
 use crate::{
     Change,
     api::{Call, Effect},
@@ -19,7 +21,15 @@ use crate::{
     error::{Error, Result},
     now,
 };
-use lil_code_protocol::{Ack, Approval, Cancel, Decision, Respond, Status, Thread, Turn};
+use lil_code_protocol::{Ack, Approval, Cancel, Decision, Grant, Respond, Status, Thread, Turn};
+
+/// Access to the current transaction under an authenticated client's grant.
+/// The grant may belong to a queued prompt's author or an unattended task.
+#[derive(Clone, Copy)]
+pub(crate) struct Scope<'a> {
+    pub(crate) db: &'a Db,
+    pub(crate) grant: &'a Grant,
+}
 
 pub(crate) fn busy() -> Error {
     Error::conflict("busy", "A turn or another writer is already active")
@@ -112,7 +122,7 @@ pub(crate) fn ensure_idle(db: &Db, project: &str) -> Result<()> {
 
 impl Call<'_> {
     pub(crate) fn cancel(&mut self, input: Cancel) -> Result<Ack> {
-        let thread = self.thread(&input.thread_id)?;
+        let thread = self.scope().thread(&input.thread_id)?;
         require_owner(self.db, &thread)?;
         if thread.turn_id != input.turn_id || !thread.status.active() {
             return Err(Error::conflict("stale_turn", "Turn has already ended"));
@@ -132,7 +142,7 @@ impl Call<'_> {
     }
 
     pub(crate) fn answer(&mut self, input: Respond) -> Result<Ack> {
-        let mut thread = self.thread(&input.thread_id)?;
+        let mut thread = self.scope().thread(&input.thread_id)?;
         require_owner(self.db, &thread)?;
         pending(self.db, &thread)?
             .filter(|a| a.turn_id == input.turn_id && a.approval_id == input.approval_id)

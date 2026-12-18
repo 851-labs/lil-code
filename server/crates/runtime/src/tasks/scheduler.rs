@@ -101,7 +101,7 @@ fn dispatch(app: &Arc<App>, db: &Db, id: &str, at: u64) -> Result<()> {
     tx.commit()?;
 
     if let Ok(run) = launch {
-        run.effect.run(app);
+        app.launch(*run.job);
     }
     app.notify(Change::Project(task.info.project_id));
     Ok(())

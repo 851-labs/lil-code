@@ -4,22 +4,23 @@
 use super::location::Start;
 use crate::{
     accounts,
-    api::Call,
     error::{Error, Result},
+    threads::Turns,
     worker::Provider,
 };
 use lil_code_protocol::{Access, Location, ReasoningEffort, Thread};
 use std::sync::Arc;
 
-impl Call<'_> {
+impl Turns<'_> {
     pub(super) fn authorize_account(&self, thread: &Thread) -> Result<()> {
         // A run grant alone must never spend an account's budget or expose
         // the selected provider key to tools on another client's behalf.
         // Only local owners and authenticated full members have pairedRun.
         // It is intentionally absent from the public client Scope enum.
         if thread.agent != "fake"
-            && !self.grant.allows("pairedRun")
-            && (self.grant.account_id.is_none() || self.grant.account_id != thread.account_id)
+            && !self.scope.grant.allows("pairedRun")
+            && (self.scope.grant.account_id.is_none()
+                || self.scope.grant.account_id != thread.account_id)
         {
             return Err(Error::forbidden());
         }
@@ -28,7 +29,7 @@ impl Call<'_> {
     }
 
     fn check_provider(&self, thread: &Thread) -> Result<()> {
-        if !self.app.providers.available(&thread.agent) {
+        if !self.providers.available(&thread.agent) {
             return Err(Error::conflict(
                 "agent_unavailable",
                 "Agent is not configured on this device",
@@ -59,11 +60,12 @@ impl Call<'_> {
     pub(super) fn provider(&self, thread: &Thread, prompt: &str, start: Start) -> Result<Provider> {
         self.check_provider(thread)?;
         let native_login = match thread.account_id.as_deref() {
-            Some(id) => accounts::native_bound(self.db, id, &thread.agent)?,
+            Some(id) => accounts::native_bound(self.scope.db, id, &thread.agent)?,
             None => false,
         };
         if start != Start::New
             && self
+                .scope
                 .db
                 .local::<bool>("nativeSession", &thread.thread_id)?
                 .unwrap_or(false)
@@ -81,7 +83,7 @@ impl Call<'_> {
         }
         if thread.agent == "fake" {
             if let Some(id) = &thread.account_id
-                && accounts::agent(self.db, id)? != "fake"
+                && accounts::agent(self.scope.db, id)? != "fake"
             {
                 return Err(Error::invalid("Account does not match agent"));
             }
@@ -92,7 +94,7 @@ impl Call<'_> {
             .account_id
             .as_deref()
             .ok_or_else(|| Error::invalid("Choose a named account"))?;
-        let key = accounts::credential(self.db, id, &thread.agent)?;
+        let key = accounts::credential(self.scope.db, id, &thread.agent)?;
         // Both fields become durable shared records.
         if prompt.contains(key.as_str())
             || thread
@@ -112,10 +114,10 @@ impl Call<'_> {
     }
 
     fn native_provider(&self, thread: &Thread) -> Result<Provider> {
-        if self.grant.client_id != "owner" || !self.grant.allows("admin") {
+        if self.scope.grant.client_id != "owner" || !self.scope.grant.allows("admin") {
             return Err(Error::forbidden());
         }
-        if !self.app.providers.network {
+        if !self.providers.network {
             return Err(Error::conflict(
                 "network_disabled",
                 "The local provider needs network access",
@@ -127,8 +129,9 @@ impl Call<'_> {
             ));
         }
         let id = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
-        accounts::validate_native(self.db, id, &thread.agent)?;
-        self.db
+        accounts::validate_native(self.scope.db, id, &thread.agent)?;
+        self.scope
+            .db
             .remember("nativeSession", &thread.thread_id, &true)?;
 
         match thread.agent.as_str() {

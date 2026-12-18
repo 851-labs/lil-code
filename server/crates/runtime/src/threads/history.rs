@@ -51,7 +51,7 @@ impl Call<'_> {
         turn_id: String,
         expected_head: Option<String>,
     ) -> Result<HistoryReceipt> {
-        let source = self.thread(&thread_id)?;
+        let source = self.scope().thread(&thread_id)?;
         if super::delegation::is_child(self.db, &source.thread_id)? {
             return Err(super::delegation::single_turn());
         }
@@ -121,7 +121,13 @@ impl Call<'_> {
             // The normal start path checks grants, account, project trust,
             // checkout identity and writer limits. Its worker runs only after
             // the prefix and idempotency receipt commit in this transaction.
-            self.begin(branch.clone(), original.text, ids, selected.number)?;
+            let turn = self.app.turns(self.db, self.grant).begin(
+                branch.clone(),
+                original.text,
+                ids,
+                selected.number,
+            )?;
+            self.launch(turn);
         }
         copy_prefix(self.db, &source, &branch, &origin)?;
         if !retry {
