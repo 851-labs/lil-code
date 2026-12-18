@@ -280,9 +280,10 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         local(methods::CHANGES_PREVIEW, |call, input| {
             call.preview_restore(input)
         }),
-        local(methods::CHANGES_RESTORE, |call, input| {
-            call.restore_file(input)
-        }),
+        external_write(
+            methods::CHANGES_RESTORE,
+            crate::projects::restore::restore_file,
+        ),
         local(methods::WORKTREE_LIST, |call, input| {
             call.managed_trees(input)
         }),

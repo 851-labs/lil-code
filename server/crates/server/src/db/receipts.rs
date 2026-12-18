@@ -68,6 +68,19 @@ impl ReceiptKey<'_> {
         Ok(())
     }
 
+    /// Release only our own reservation after a known non-effect. A stored
+    /// result or another input with the same request ID must survive.
+    pub(crate) fn release_pending(&self, db: &Db) -> Result<()> {
+        let changed = db.conn.execute(
+            "DELETE FROM receipts WHERE client=? AND request=? AND fingerprint=? AND result='null'",
+            params![self.client, self.request, self.fingerprint.as_bytes()],
+        )?;
+        if changed != 1 {
+            return Err(Error::internal());
+        }
+        Ok(())
+    }
+
     /// Complete exactly one pending external operation. Never overwrite a
     /// known result, including when a competing request won the race.
     pub(crate) fn complete(&self, db: &Db, result: &impl Serialize) -> Result<()> {
@@ -111,7 +124,16 @@ mod tests {
         }
         assert!(db.list::<bool>("pin").unwrap().is_empty());
         assert!(matches!(key.lookup::<Value>(&db).unwrap(), Lookup::Vacant));
+        key.insert(&db, &Value::Null).unwrap();
+        let other = ReceiptKey {
+            client: key.client,
+            request: key.request.clone(),
+            fingerprint: blake3::hash(b"different"),
+        };
+        assert!(other.release_pending(&db).is_err());
+        key.release_pending(&db).unwrap();
         key.insert(&db, &result).unwrap();
+        assert!(key.release_pending(&db).is_err());
         assert!(!db.has_receipt("second", "operation").unwrap());
         assert!(key.complete(&db, &json!({})).is_err());
         assert!(

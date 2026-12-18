@@ -67,6 +67,15 @@ impl Db {
         self.conn.execute_batch(sql).unwrap();
     }
 
+    pub(crate) fn fail_receipt_completion(&self) {
+        self.conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER fail_completion BEFORE UPDATE ON receipts
+             BEGIN SELECT RAISE(ABORT, 'simulated receipt completion failure'); END;",
+            )
+            .unwrap();
+    }
+
     pub(crate) fn fail_task_run_writes(&self, fail: bool) {
         let sql = if fail {
             "CREATE TEMP TRIGGER fail_run BEFORE INSERT ON private
