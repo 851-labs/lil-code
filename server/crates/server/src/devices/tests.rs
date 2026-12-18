@@ -262,11 +262,17 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
         Ok(changed)
     };
 
-    // Four filtered records have advanced the peer's sequence. It can now
-    // report an idle terminal page, but it cannot make us loop in place.
-    let mut empty = replica::export_allowed(&sender, 0, &group.roster.authority()).unwrap();
-    assert!(!receive(0, empty.clone()).unwrap());
-    empty.through = 4;
+    let export =
+        |after| replica::export_allowed(&sender, after, &group.roster.authority()).unwrap();
+    assert!(!receive(0, export(0)).unwrap());
+
+    // A page of private rows can advance the cursor without a single
+    // shared record. An empty terminal page can then leave it in place.
+    for id in ["a", "b", "c", "d"] {
+        sender.put("private", id, &true).unwrap();
+    }
+    let mut empty = export(0);
+    assert_eq!(empty.through, 4);
     empty.more = true;
     assert!(!receive(0, empty.clone()).unwrap());
     let stalled = receive(4, empty.clone());
@@ -280,9 +286,9 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
             &json!({"key":"theme","value":"dark"}),
         )
         .unwrap();
-    let mut records = replica::export_allowed(&sender, 0, &group.roster.authority()).unwrap();
+    let mut records = export(4);
     records.through = 4;
-    let unsequenced = receive(4, records.clone());
+    let unsequenced = receive(4, records);
     assert!(
         stalled.is_err() && unsequenced.is_err(),
         "accepted stalled page {stalled:?} or unsequenced records {unsequenced:?}"
@@ -290,7 +296,26 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
     assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), Some(4));
     assert_eq!(db.revision().unwrap(), 0);
 
-    records.through = 5;
-    assert!(receive(4, records).unwrap());
-    assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), Some(5));
+    sender.put("private", "e", &true).unwrap();
+    sender.put("pin", "thread", &true).unwrap();
+    let pair = export(4);
+    assert_eq!(pair.through, 7); // Two signed records and one filtered row.
+    let mut invalid = pair.clone();
+    invalid.through = 5;
+    assert!(receive(4, invalid.clone()).is_err());
+    invalid.through = i64::MAX;
+    invalid.more = true;
+    assert!(receive(4, invalid.clone()).is_err());
+    assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), Some(4));
+    assert_eq!(db.revision().unwrap(), 0);
+
+    // The same two records fit exactly in the last two sequence slots.
+    invalid.more = false;
+    assert!(invalid.continues_from(i64::MAX - 2));
+    assert!(!invalid.continues_from(i64::MAX - 1));
+    assert!(export(i64::MAX).continues_from(i64::MAX));
+
+    assert!(receive(4, pair).unwrap());
+    assert_eq!(db.local::<i64>("cursor", &peer).unwrap(), Some(7));
+    assert_eq!(db.revision().unwrap(), 2);
 }

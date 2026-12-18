@@ -83,6 +83,78 @@ fn a_remote_approval_requires_a_complete_one_time_choice() {
 }
 
 #[test]
+fn known_remote_actions_need_a_complete_preview() {
+    let verify = |agent: &str, action: Value| {
+        let reply = json!({"ownerId":"owner","pending":[{
+            "threadId":"thread", "turnId":"turn", "approvalId":"action", "agent":agent,
+            "cwd":"/project", "action":action, "scope":"once", "choices":["allowOnce","deny"],
+            "expiresAt":crate::now() + 60_000
+        }]});
+        Expected::List("thread".into()).verify("owner", reply)
+    };
+    let command = json!({
+        "kind":"command", "command":"make test", "cwd":"/project/subdir", "scope":"once"
+    });
+    let patch = json!({
+        "kind":"fileChange", "cwd":"/project", "scope":"once",
+        "changes":[{"path":"README.md","kind":{"type":"update"},"diff":"+sample\n"}]
+    });
+    let edit = json!({
+        "kind":"fileChange", "cwd":"/project", "scope":"once", "toolCallId":"file-1",
+        "changes":[{"type":"diff","path":"/project/new.md","oldText":null,"newText":"hello"}]
+    });
+    for (agent, action) in [
+        (
+            "fake",
+            json!({"kind":"demo","description":"Record a simulated tool result"}),
+        ),
+        ("codex", command.clone()),
+        ("opencode", command.clone()),
+        ("codex", patch.clone()),
+        ("opencode", edit.clone()),
+    ] {
+        let expected = action.clone();
+        assert_eq!(
+            verify(agent, action).unwrap()["pending"][0]["action"],
+            expected
+        );
+    }
+    for (agent, action, field) in [
+        ("codex", &command, "command"),
+        ("opencode", &command, "cwd"),
+        ("codex", &patch, "cwd"),
+        ("opencode", &edit, "changes"),
+    ] {
+        for value in [None, Some(Value::Null), Some(json!("  ")), Some(json!([]))] {
+            let mut malformed = action.clone();
+            if let Some(value) = value {
+                malformed[field] = value;
+            } else {
+                malformed.as_object_mut().unwrap().remove(field);
+            }
+            assert_eq!(
+                verify(agent, malformed).unwrap_err().code,
+                "owner_unavailable",
+                "{field}"
+            );
+        }
+    }
+    for changes in [
+        json!([{}]),
+        json!([{"path":"README.md","kind":{"type":"update"}}]),
+        json!([{"type":"diff","path":"/project/new.md","oldText":null}]),
+        json!([patch["changes"][0], null]),
+    ] {
+        let mut malformed = patch.clone();
+        malformed["changes"] = changes;
+        assert_eq!(
+            verify("codex", malformed).unwrap_err().code,
+            "owner_unavailable"
+        );
+    }
+}
+
+#[test]
 fn mismatched_or_expired_action_is_never_shown_as_live() {
     let mut reply = json!({"ownerId":"a","pending":[{
         "threadId":"t","turnId":"u","approvalId":"action","agent":"fake","cwd":"/project",

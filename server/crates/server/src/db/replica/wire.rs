@@ -74,15 +74,20 @@ mod encoded_body {
 pub(super) type Writers<'a> = BTreeMap<(&'a str, &'a str), &'a str>;
 
 impl Batch {
-    /// Filtered rows can advance an empty page. Only an idle terminal page
-    /// may leave the sender's cursor in place.
+    /// Each record consumes one distinct SQL sequence number. Filtering
+    /// can leave gaps, even an empty page. Promising more requires progress
+    /// on this page and at least one possible sequence number after it.
     pub(crate) fn continues_from(&self, after: i64) -> bool {
-        self.through > after || (self.through == after && !self.more && self.records.is_empty())
+        if after < 0 || self.through < after {
+            return false;
+        }
+        let advance = self.through - after;
+        self.records.len() as i64 <= advance
+            && (!self.more || (advance > 0 && self.through < i64::MAX))
     }
 
     pub(super) fn authenticate(&self, allowed: &Authority<'_>) -> Result<Writers<'_>> {
-        if self.through < 0
-            || (self.more && self.through == 0)
+        if !self.continues_from(0)
             || self.records.len() > MAX_ROWS
             || self.records.iter().map(Record::footprint).sum::<usize>() > MAX_BATCH
         {

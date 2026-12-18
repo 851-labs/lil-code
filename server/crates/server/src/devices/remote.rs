@@ -101,6 +101,41 @@ fn valid_id(id: &str) -> bool {
     !id.trim().is_empty() && !id.chars().any(char::is_control)
 }
 
+fn nonblank(value: &Value) -> bool {
+    value.as_str().is_some_and(|text| !text.trim().is_empty())
+}
+
+// Check the actual preview without resolving paths on the controller.
+// Codex supplies a patch per file. OpenCode supplies the before/after text,
+// including a null oldText for a new file and an empty string for a clear.
+fn file_preview(change: &Value) -> bool {
+    if !nonblank(&change["path"]) {
+        return false;
+    }
+    if change["type"] == "diff" {
+        return matches!(change.get("oldText"), Some(Value::Null | Value::String(_)))
+            && change["newText"].is_string();
+    }
+    matches!(
+        change["kind"]["type"].as_str(),
+        Some("add" | "update" | "delete")
+    ) && change["diff"].is_string()
+}
+
+fn action_preview(action: &Value) -> bool {
+    match action["kind"].as_str() {
+        Some("command") => nonblank(&action["cwd"]) && nonblank(&action["command"]),
+        Some("fileChange") => {
+            nonblank(&action["cwd"])
+                && action["changes"]
+                    .as_array()
+                    .is_some_and(|changes| !changes.is_empty() && changes.iter().all(file_preview))
+        }
+        Some(kind) => valid_id(kind),
+        None => false,
+    }
+}
+
 fn one_time_action(approval: &Approval, thread: &str) -> bool {
     approval.thread_id == thread
         && valid_id(&approval.thread_id)
@@ -108,7 +143,7 @@ fn one_time_action(approval: &Approval, thread: &str) -> bool {
         && valid_id(&approval.approval_id)
         && valid_id(&approval.agent)
         && !approval.cwd.trim().is_empty()
-        && approval.action["kind"].as_str().is_some_and(valid_id)
+        && action_preview(&approval.action)
         && approval
             .action
             .get("scope")
