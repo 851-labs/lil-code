@@ -1,6 +1,7 @@
+mod receipts;
+
 use super::registry::{Handler, METHODS, method_by_name};
-use lil_code_store::testing::Faults;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 #[test]
@@ -46,51 +47,4 @@ fn registered_input_types_accept_all_sample_requests() {
         let m = method_by_name(name).unwrap();
         assert!((m.accepts)(thread[name].clone()));
     }
-}
-
-#[tokio::test]
-async fn a_failed_receipt_neither_publishes_nor_consumes_the_request_id() {
-    use crate::{Change, Providers, open};
-    use tokio::sync::broadcast::error::TryRecvError;
-
-    let root = tempfile::tempdir().unwrap();
-    let project = root.path().join("checkout");
-    std::fs::create_dir(&project).unwrap();
-    let (_runtime, _, control) = open(
-        &root.path().join("profile"),
-        "isolated dispatch profile",
-        Providers::default(),
-        None,
-        false,
-    )
-    .await
-    .unwrap();
-    let app = control.app();
-    let mut events = app.bus.subscribe();
-    let register = || {
-        app.execute(
-            app.owner,
-            "project.register",
-            json!({
-                "requestId": "same",
-                "path": project
-            }),
-        )
-    };
-
-    // Simulate failure after creating the project and before COMMIT.
-    app.lock().unwrap().fail_receipt_writes(true).unwrap();
-    assert_eq!(register().unwrap_err().code, "internal");
-    assert!(matches!(events.try_recv(), Err(TryRecvError::Empty)));
-    {
-        let db = app.lock().unwrap();
-        assert!(db.list::<Value>("project").unwrap().is_empty());
-        assert!(!db.has_receipt("owner", "same").unwrap());
-        db.fail_receipt_writes(false).unwrap();
-    }
-    let result = register().unwrap();
-    assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if result["projectId"] == id));
-    assert_eq!(register().unwrap(), result);
-    assert!(matches!(events.try_recv(), Err(TryRecvError::Empty)));
-    control.shutdown().await;
 }
