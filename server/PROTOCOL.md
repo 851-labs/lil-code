@@ -283,6 +283,18 @@ Use `extension.list` on a trusted project, then `extension.inspect` with the rel
 
 Approvals stay on this device. Treat skill instructions and declared components as untrusted content. Enabling a package grants no additional tools, installs no code and runs no hooks. See [supported directories and manifest fields](EXTENSIONS.md).
 
+## Run local tasks
+
+Only the owner can use the `task.*` methods. Dispatch starts disabled. Check `task.list`, then call `task.configure` with `{"requestId":"tasks-on","enabled":true}` to opt in on this profile. The server must be running. Task definitions, event IDs, opt-in and receipts stay local. The resulting threads sync normally.
+
+1. Call `task.create` with an explicit `agent`, a trusted `projectId`, a `prompt`, a `requestId` and a `trigger`. Set `paused:true` to review before launch. Up to 64 definitions can coexist. Use `fake` for testing. Codex and OpenCode require an explicit portable API-key account. OpenCode also needs an `openai/` model. A task cannot use native sign-ins or approve its own work.
+2. Use `task.pause` with `paused:false` to resume. Each attempt rechecks trust, the original checkout identity, availability and account access. It starts a new Local thread with read-only access by default. A busy checkout blocks launch.
+3. Use `task.runs` with `taskId` and optional `limit` (1–100) and `before` from the previous page. Runs identify their exact thread and turn, or a failure code if a scheduled attempt could not start. Use `task.cancel` with `taskId`, `runNumber` and a fresh `requestId` to stop one run. Disabling dispatch, pausing and `task.delete` affect future starts. Run history survives deletion.
+
+A schedule uses Unix milliseconds, for example `{"kind":"schedule","dueAt":2000000000000,"repeat":{"intervalSeconds":3600,"maxRuns":3}}`. Omit `repeat` to run once. Intervals range from 60 seconds to one year with 2–1,000 attempts. The latest missed slot runs once on resume. Blocked attempts count toward the cap.
+
+An event uses a literal name such as `{"kind":"event","eventType":"build.done"}`. Call `task.trigger` with `taskId`, `eventType`, a stable `eventId` and a `requestId`. Retrying an accepted event with the same event ID returns the original run. A rejected launch can be retried. This is an explicit owner API call with no webhook listener or payload interpolation.
+
 ## Client grants
 
 Call `client.current` with `{}` to see the current client ID, scopes and project and account restrictions. The response contains no token. An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.

@@ -137,6 +137,7 @@ fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
 pub enum Effect {
     Launch(Box<Job>),
     Cancel(Vec<String>),
+    Scheduler(String),
     Terminal(Box<crate::terminal::Effect>),
 }
 impl Effect {
@@ -144,6 +145,7 @@ impl Effect {
         match self {
             Self::Launch(job) => app.launch(*job),
             Self::Terminal(effect) => effect.run(app),
+            Self::Scheduler(generation) => app.start_scheduler(generation),
             Self::Cancel(ids) => {
                 for id in ids {
                     app.stop(&id)

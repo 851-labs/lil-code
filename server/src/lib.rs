@@ -113,6 +113,8 @@ pub async fn open(
         devices::init(&db, net.address()).map_err(|e| anyhow::anyhow!("{}", e.2))?;
         Some(net)
     };
+    let schedule =
+        tasks::enabled(&db).map_err(|_| anyhow::anyhow!("Cannot read local task settings"))?;
     let secret = token();
     let app = Arc::new(App {
         providers,
@@ -128,6 +130,9 @@ pub async fn open(
         bus: broadcast::channel(128).0,
     });
     app.start_network();
+    if let Some(generation) = schedule {
+        app.start_scheduler(generation);
+    }
     let control = Control(Arc::downgrade(&app));
     let lifetime = Arc::new(app.shutdown.clone().drop_guard());
     Ok((
@@ -144,6 +149,7 @@ mod remote;
 mod replica;
 mod restore;
 mod sandbox;
+mod tasks;
 mod transport;
 
 mod queue;

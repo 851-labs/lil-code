@@ -162,3 +162,5 @@ mod mcp;
 pub use mcp::*;
 mod terminal;
 pub use terminal::*;
+mod tasks;
+pub use tasks::*;

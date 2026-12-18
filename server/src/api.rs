@@ -183,6 +183,14 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("extension.inspect","extension",false,"Read a skill or inspect plugin requirements without executing code",(App::extension_inspect),ExtensionInspect=>ExtensionContent,{"projectId":"p1","path":".agents/skills/review/SKILL.md"}),
         method!("extension.enable","admin",true,"Expose a reviewed local extension version to this project's clients",extension_enable,ExtensionEnable=>Ack,{"requestId":"e1","projectId":"p1","path":".agents/skills/review/SKILL.md","digest":"reviewed-digest"}),
         method!("extension.revoke","admin",true,"Withdraw project access to one local extension",extension_revoke,ExtensionRevoke=>Ack,{"requestId":"e2","projectId":"p1","path":".agents/skills/review/SKILL.md"}),
+        method!("task.configure","admin",true,"Enable or disable task dispatch on this profile",configure_tasks,ConfigureTasks=>Ack,{"requestId":"config","enabled":false}),
+        method!("task.create","admin",true,"Define a local scheduled or event task",create_task,CreateTask=>TaskId,{"requestId":"create","projectId":"p1","agent":"fake","prompt":"Summarize","trigger":{"kind":"schedule","dueAt":2000000000000u64},"paused":true}),
+        method!("task.list","admin",false,"Inspect profile opt-in and local task definitions",list_tasks,Empty=>Tasks,{}),
+        method!("task.pause","admin",true,"Pause or resume future dispatches",pause_task,PauseTask=>Ack,{"requestId":"pause","taskId":"k1","paused":true}),
+        method!("task.delete","admin",true,"Delete a definition and retain its run history",delete_task,DeleteTask=>Ack,{"requestId":"delete","taskId":"k1"}),
+        method!("task.trigger","admin",true,"Send one named event to a local task",trigger_task,TriggerTask=>TaskReceipt,{"requestId":"event","taskId":"k1","eventType":"build.done","eventId":"build-20"}),
+        method!("task.runs","admin",false,"Read recent run status, newest first",task_runs,TaskRunsQuery=>TaskRuns,{"taskId":"k1"}),
+        method!("task.cancel","admin",true,"Cancel the exact turn started by a task run",cancel_task,CancelTask=>Ack,{"requestId":"cancel","taskId":"k1","runNumber":1}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
 });
@@ -396,6 +404,7 @@ impl Call<'_> {
             "turnSteer".into(),
             "attachments".into(),
             "interactions".into(),
+            "localTasks".into(),
         ];
         if self.app.net.is_some() {
             capabilities.push("directSync".into());
