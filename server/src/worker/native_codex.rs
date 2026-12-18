@@ -951,6 +951,7 @@ mod tests {
                 native_login: true,
                 key: Default::default(),
                 filter: Filter::default(),
+                metadata: Default::default(),
                 buffer: Vec::new(),
                 input: child.stdin.take().unwrap(),
                 reader,

@@ -134,6 +134,9 @@ static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
         method!("remote.turn.cancel","admin",true,"Stop the named turn on its owner",[Cancel],Remote<Cancel> =>Ack,{"ownerId":"device-b","requestId":"r-stop","threadId":"t1","turnId":"u1"}),
         method!("remote.approval.list","admin",false,"Read pending actions directly from the live thread owner",[List],Remote<ListApprovals> =>LiveApprovals,{"ownerId":"device-b","threadId":"t1"}),
         method!("remote.approval.respond","admin",true,"Answer one live approval on its owner",[Respond],Remote<Respond> =>Ack,{"ownerId":"device-b","requestId":"r-answer","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"deny"}),
+        method!("interaction.read","read",false,"Read a turn's plan, tool activity and current question",interactions,InteractionQuery=>InteractionSnapshot,{"threadId":"t1"}),
+        method!("question.dismiss","run",true,"Decline one live question without granting tool permission",dismiss_question,DismissQuestion=>Ack,{"requestId":"dismiss-1","threadId":"t1","turnId":"u1","questionId":"q1"}),
+        method!("question.respond","run",true,"Answer one pending question on the owner without granting tool access",respond_question,AnswerQuestion=>Ack,{"requestId":"question-1","threadId":"t1","turnId":"u1","questionId":"q1","answers":[{"fieldId":"1","value":"Brief"}]}),
         method!("changes.diff","read",false,"Read a saved patch after a turn",review,Review=>Patch,{"threadId":"t1"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
@@ -334,6 +337,7 @@ impl Call<'_> {
             "promptQueue".into(),
             "turnSteer".into(),
             "attachments".into(),
+            "interactions".into(),
         ];
         if self.app.net.is_some() {
             capabilities.push("directSync".into());

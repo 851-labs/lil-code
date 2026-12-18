@@ -177,6 +177,22 @@ fn copy_prefix(db: &Db, source: &Thread, branch: &Thread, origin: &HistoryOrigin
                 };
             turn.thread_id.clone_from(&branch.thread_id);
             db.put("turn", &turn.turn_id, &turn)?;
+            match db.get::<crate::interaction::History>("interaction", &old) {
+                Ok(mut log) => {
+                    if log.thread_id != source.thread_id
+                        || log.turn_id != old
+                        || log.owner_id != source.owner_id
+                    {
+                        return Err(incomplete());
+                    }
+                    log.thread_id.clone_from(&branch.thread_id);
+                    log.turn_id.clone_from(&turn.turn_id);
+                    log.validate()?;
+                    db.put("interaction", &turn.turn_id, &log)?;
+                }
+                Err(e) if e.1 == "not_found" => {}
+                Err(e) => return Err(e),
+            }
             match db.get::<Patch>("patch", &old) {
                 Ok(mut patch) => {
                     if patch.thread_id != source.thread_id

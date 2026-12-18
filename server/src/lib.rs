@@ -8,6 +8,7 @@ mod history;
 mod http;
 mod imports;
 mod inspect;
+mod interaction;
 mod threads;
 mod worker;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};

@@ -76,7 +76,7 @@ enum Event {
     Session(String),
 }
 #[derive(Debug)]
-struct Interrupted;
+pub(crate) struct Interrupted;
 impl std::fmt::Display for Interrupted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Provider interrupted")
@@ -85,13 +85,13 @@ impl std::fmt::Display for Interrupted {
 impl std::error::Error for Interrupted {}
 
 #[derive(Clone)]
-struct Sink {
-    app: Arc<App>,
+pub(crate) struct Sink {
+    pub(crate) app: Arc<App>,
     thread: Thread,
     folder: PathBuf,
 }
 impl Sink {
-    fn current(&self, db: &Db) -> Result<(Thread, Turn)> {
+    pub(crate) fn current(&self, db: &Db) -> Result<(Thread, Turn)> {
         let t: Thread = db.get("thread", &self.thread.thread_id)?;
         if t.turn_id != self.thread.turn_id || t.owner_id != db.id() || !t.status.active() {
             return Err(stale());
@@ -99,7 +99,10 @@ impl Sink {
         let turn = db.get("turn", &t.turn_id)?;
         Ok((t, turn))
     }
-    fn change(&self, op: impl FnOnce(&Db, &mut Thread, &mut Turn) -> Result<()>) -> Result<()> {
+    pub(crate) fn change(
+        &self,
+        op: impl FnOnce(&Db, &mut Thread, &mut Turn) -> Result<()>,
+    ) -> Result<()> {
         let db = self.app.lock()?;
         let tx = db.conn.unchecked_transaction()?;
         let (mut t, mut turn) = self.current(&db)?;
@@ -125,7 +128,7 @@ impl Sink {
         }
         db.put("patch", &turn.turn_id, patch)?;
         db.conn.execute(
-            "DELETE FROM private WHERE kind IN ('approval','decision') AND id=?",
+            "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",
             [&turn.turn_id],
         )?;
         set_status(&db, &mut t, &mut turn, state)?;
@@ -494,6 +497,41 @@ async fn run(job: Job, sink: Sink) -> anyhow::Result<()> {
                 output.steered(&delivery, true)?;
                 output.emit(Event::Text(delivery.prompt))?;
             }
+            "question" => {
+                let sink = &output.sink;
+                let plan = |status| InteractionEvent::PlanUpdated {
+                    explanation: None,
+                    steps: vec![PlanStep {
+                        step: "Prepare a summary".into(),
+                        status,
+                    }],
+                };
+                sink.activity(plan(PlanStatus::InProgress))?;
+                let mut tools = crate::interaction::Tools::default();
+                tools.start(sink, "demo", ToolKind::Read)?;
+                tools.update(sink, "demo", ToolProgress::Working)?;
+                let fields = vec![QuestionField {
+                    field_id: "1".into(),
+                    header: "Summary".into(),
+                    question: "Which format should I use?".into(),
+                    options: ["Brief", "Detailed"]
+                        .into_iter()
+                        .map(|label| QuestionOption {
+                            label: label.into(),
+                            description: format!("{label} summary"),
+                        })
+                        .collect(),
+                    allow_text: false,
+                }];
+                let answer = sink.clone().ask(fields, None, Default::default()).await?;
+                tools.end(sink, "demo", ToolOutcome::Completed)?;
+                sink.activity(plan(PlanStatus::Completed))?;
+                output.emit(Event::Tool("Read sample".into()))?;
+                output.emit(Event::Text(answer.map_or_else(
+                    || "No answer.".into(),
+                    |a| format!("{} summary.", a[0].value),
+                )))?;
+            }
             "ask" => {
                 let answer = output
                     .sink
@@ -622,9 +660,60 @@ fn contains_key(value: &Value, key: &str) -> bool {
         _ => false,
     }
 }
+// A client may concatenate visible fields in a plan, or interleave those
+// fields with transcript fragments. Track both orders without retaining key
+// bytes. Reject a whole question rather than silently altering its options.
+#[derive(Default)]
+struct MetadataGuard {
+    fields: usize,
+    mixed: usize,
+    from_field: bool,
+}
+impl MetadataGuard {
+    fn prefix(key: &str, text: &str) -> usize {
+        (1..=text.len().min(key.len().saturating_sub(1)))
+            .rev()
+            .find(|&n| text.ends_with(&key[..n]))
+            .unwrap_or(0)
+    }
+    fn allows(&mut self, key: &str, values: impl IntoIterator<Item = impl AsRef<str>>) -> bool {
+        let mut fields = Zeroizing::new(String::from(&key[..self.fields]));
+        for value in values {
+            fields.push_str(value.as_ref());
+        }
+        let mut mixed = Zeroizing::new(String::from(&key[..self.mixed]));
+        mixed.push_str(&fields[self.fields..]);
+        if fields.contains(key) || mixed.contains(key) {
+            return false;
+        }
+        self.fields = Self::prefix(key, &fields);
+        self.mixed = Self::prefix(key, &mixed);
+        self.from_field = self.mixed > 0;
+        true
+    }
+    fn output(&mut self, key: &str, text: &mut String) {
+        // Filter handles text-to-text and tool-to-text boundaries. Intercept
+        // only a match that began in a preceding plan or question.
+        let mut mixed = Zeroizing::new(String::from(&key[..self.mixed]));
+        mixed.push_str(text);
+        if self.from_field
+            && let Some(at) = mixed.find(key)
+            && at < self.mixed
+        {
+            text.replace_range(..at + key.len() - self.mixed, "[redacted]");
+            self.mixed = Self::prefix(key, text);
+            self.from_field = false;
+        } else {
+            self.mixed = Self::prefix(key, &mixed);
+            self.from_field &= self.mixed > text.len();
+        }
+    }
+}
+
 struct Peer {
     native_login: bool,
     filter: Filter,
+    metadata: MetadataGuard,
     input: ChildStdin,
     reader: BufReader<ChildStdout>,
     buffer: Vec<u8>,
@@ -632,6 +721,16 @@ struct Peer {
     key: Zeroizing<String>,
 }
 impl Peer {
+    fn plan(&mut self, explanation: Option<String>, steps: Vec<PlanStep>) -> anyhow::Result<()> {
+        let fields = explanation.iter().chain(steps.iter().map(|s| &s.step));
+        if !self.metadata.allows(&self.key, fields) {
+            return Ok(());
+        }
+        self.output
+            .sink
+            .activity(InteractionEvent::PlanUpdated { explanation, steps })
+    }
+
     async fn send(&mut self, value: Value) -> anyhow::Result<()> {
         let mut line = Zeroizing::new(serde_json::to_vec(&value)?);
         line.push(b'\n');
@@ -659,13 +758,21 @@ impl Peer {
             return self.output.emit(event);
         }
         let tool = matches!(event, Event::Tool(_));
-        let (Event::Text(text) | Event::Tool(text)) = event else {
+        let (Event::Text(mut text) | Event::Tool(mut text)) = event else {
             return self.output.emit(event);
         };
+        self.metadata.output(&self.key, &mut text);
         for value in self.filter.feed(&self.key, tool, &text) {
-            self.output.emit(value)?;
+            self.emit_filtered(value)?;
         }
         Ok(())
+    }
+    fn emit_filtered(&mut self, event: Event) -> anyhow::Result<()> {
+        let event = match event {
+            Event::Tool(body) => Event::Tool(format!("Tool\n{body}")),
+            other => other,
+        };
+        self.output.emit(event)
     }
     fn approve(
         &self,
@@ -822,6 +929,7 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
     let mut io = Peer {
         native_login: task.native_login,
         filter: Filter::default(),
+        metadata: MetadataGuard::default(),
         input: child.stdin.take().context("Missing worker stdin")?,
         reader: BufReader::new(child.stdout.take().context("Missing worker stdout")?),
         buffer: vec![],
@@ -833,8 +941,8 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
     } else {
         opencode::run(&mut io, &task).await?
     }
-    for end in io.filter.finish(&task.credential) {
-        io.output.emit(end)?
+    for end in std::mem::take(&mut io.filter).finish(&task.credential) {
+        io.emit_filtered(end)?
     }
     Ok(())
 }
@@ -842,6 +950,29 @@ async fn provider(job: Job, output: Transcript) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn metadata_and_text_cannot_complete_each_others_key_fragments() {
+        let key = "sample-only-key";
+        for first in 1..key.len() {
+            let (prefix, suffix) = key.split_at(first);
+            let mut guard = MetadataGuard::default();
+            assert!(!guard.allows(key, [prefix, suffix]));
+            assert!(guard.allows(key, [prefix]));
+            assert!(!guard.allows(key, [suffix]));
+            for next in 0..suffix.len() {
+                let mut guard = MetadataGuard::default();
+                assert!(guard.allows(key, [prefix]));
+                let (mut a, mut b) = (suffix[..next].to_owned(), suffix[next..].to_owned());
+                guard.output(key, &mut a);
+                guard.output(key, &mut b);
+                assert_eq!(b, "[redacted]");
+            }
+            let mut guard = MetadataGuard::default();
+            guard.output(key, &mut prefix.to_owned());
+            assert!(!guard.allows(key, [suffix]));
+        }
+    }
 
     #[test]
     fn redact_before_storage_across_every_chunk_boundary() {

@@ -41,7 +41,7 @@ Substitute the returned project ID for `p1`. `thread.start` creates the conversa
 
 - **Local** uses the bound directory. **New Worktree** uses `"location":{"kind":"newWorktree","base":"HEAD"}`. The server resolves a local Git ref or commit once and creates a detached worktree. Uncommitted changes remain in the original folder. Failed setup never runs in the original checkout.
 - Access defaults to `read`. Request `edit` explicitly. Each thread has one execution owner and at most one active turn. Overlapping directories cannot have concurrent edit turns. Independent worktrees can run concurrently. The server currently admits 16 local turns.
-- Prompts must be nonblank and at most 128 KiB. The fake agent echoes in chunks. Its special prompts are `ask` for a simulated approval, `wait` for a cancellable partial answer and `crash` for a predictable failure.
+- Prompts must be nonblank and at most 128 KiB. The fake agent echoes in chunks. Its special prompts are `ask` for a simulated approval, `question` for an interactive plan and tool example, `wait` for a cancellable partial answer and `crash` for a predictable failure.
 - `project.bind` sets the path and trust on this device. Rebinding or replacing a directory cannot silently move an existing session. `project.update` renames a project. `thread.list` accepts `projectId` and `includeArchived`. `thread.update` accepts `pinned` or `archived`. Archiving preserves history and files.
 
 A Rust caller can serialize the same [typed follow-up](protocol/src/threads.rs) after the previous turn finishes.
@@ -107,6 +107,19 @@ data: {}
 3. `thread.read` returns `thread`, `turns`, `items`, `pending`, `seq` and `before`. Items are ordered by turn and position. `seq` is a local sequence, unsuitable for comparing devices. Request 1–100 turns with `limit`, default 20. Pages target 8 MiB and keep a single turn intact. Pass the returned `before` as the exclusive upper bound for the next page until null.
 
 The [Python example](examples/watch.py) uses only the standard library. Run `python3 -I -B examples/watch.py THREAD_ID` with a read token. Add `--interactive` and an approve grant to decide individual requests. Its JSON output may contain private code and tool results.
+
+## Plans, tool activity and questions
+
+On SSE `ready` or a relevant `changed`, refresh `interaction.read` alongside `thread.read`. Omit `turnId` for the latest turn. Replace the [activity snapshot](protocol/src/interaction.rs) on each read. Replay its ordered `events` from the beginning. Each `planUpdated` replaces the checklist. Match `toolStarted`, `toolUpdated` and `toolEnded` by `toolId`. Progress is coalesced. Read filtered tool output in the transcript.
+
+The fake prompt `question` offers two formats. Substitute the actual IDs from `pending` before answering.
+
+```sh
+lil-code api call interaction.read '{"threadId":"t1"}'
+lil-code api call question.respond '{"requestId":"question-1","threadId":"t1","turnId":"u1","questionId":"q1","answers":[{"fieldId":"1","value":"Brief"}]}'
+```
+
+Only the owner device exposes a live question. Submit one exact option label per field, or up to 4096 UTF-8 bytes of nonblank text when `allowText` is true. To continue without answering, call `question.dismiss` with the same IDs, a fresh `requestId` and no answers. Questions expire after at most five minutes. Refresh on `stale_question`. Answers never grant tool permissions. Completed `questionAnswered` entries sync with turn history, so keep secrets out of answers. Codex with a portable key supports ordinary questions. Local sign-in sessions remain tool-free. Secret requests and app permission prompts are declined. OpenCode supports ACP plans and tool updates.
 
 ## Approve, continue or stop
 
@@ -180,8 +193,8 @@ An owner calls `client.issue` with `scopes` and optional `projectId`. Save the r
 | Grant | Operations |
 | --- | --- |
 | Any authenticated client | Discover version and methods |
-| `read` | Read accessible projects, threads, agents, reviews, attachments and SSE. Global account metadata and preferences require unrestricted read. |
-| `run` | Upload attachments. Start, update and stop accessible threads. To permit a provider, issue the grant with both `projectId` and `accountId`. |
+| `read` | Read accessible projects, threads, interactions, agents, reviews, attachments and SSE. Global account metadata and preferences require unrestricted read. |
+| `run` | Upload attachments. Start, update and stop accessible threads and answer questions. To permit a provider, issue the grant with both `projectId` and `accountId`. |
 | `approve` | Respond to one pending action on the owner device. Include read to inspect actions. |
 | Owner | Manage clients, project registration, trust, accounts, preferences and membership. This authority cannot be delegated by `client.issue`. |
 

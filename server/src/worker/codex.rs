@@ -3,12 +3,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Component, Path};
 
+use crate::interaction::Tools;
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::future::BoxFuture;
+use lil_code_protocol::{QuestionField, QuestionOption, ToolKind, ToolOutcome, ToolProgress};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Event, Interrupted, Peer, Task, native_codex};
 
+const QUESTION: &str = "item/tool/requestUserInput";
 const COMMAND: &str = "item/commandExecution/requestApproval";
 const FILE: &str = "item/fileChange/requestApproval";
 const MAX_PENDING: usize = 2 * 1024 * 1024;
@@ -218,7 +222,7 @@ fn refuse(frame: &Value) -> Value {
     let result = match frame["method"].as_str() {
         Some(COMMAND | FILE) => return decision(id, false),
         Some("item/permissions/requestApproval") => json!({"permissions":{},"scope":"turn"}),
-        Some("item/tool/requestUserInput") => json!({"answers":{}}),
+        Some(QUESTION) => json!({"answers":{}}),
         Some("item/tool/call") => json!({"success":false,"contentItems":[]}),
         Some("mcpServer/elicitation/request") => {
             json!({"action":"decline","content":null,"_meta":null})
@@ -376,6 +380,125 @@ fn item_id<'a>(method: &str, p: &'a Value) -> Result<Option<&'a str>> {
     Ok(nested.or(direct))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Input {
+    thread_id: String,
+    turn_id: String,
+    item_id: String,
+    questions: Vec<InputField>,
+    auto_resolution_ms: Option<u64>,
+    #[serde(rename = "isBlocking")]
+    _blocking: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct InputField {
+    id: String,
+    header: String,
+    question: String,
+    #[serde(default)]
+    is_other: bool,
+    #[serde(default)]
+    is_secret: bool,
+    options: Option<Vec<QuestionOption>>,
+}
+
+struct PendingQuestion {
+    id: Value,
+    item: String,
+    reply: BoxFuture<'static, Result<Value>>,
+}
+
+// Codex also routes some MCP permission requests through requestUserInput.
+// Reject both known approval namespaces and permission choices. Never convert
+// a permission request or a secret prompt into a general-purpose question.
+// See openai/codex 1009efd5 core/src/mcp_tool_call.rs:1755,2083,2555.
+fn ordinary(field: &InputField) -> bool {
+    !field.is_secret
+        && !field.id.starts_with("mcp_tool_call_approval")
+        && !field.id.starts_with("codex-mcp-conversation-grant-")
+        && !field
+            .header
+            .trim()
+            .eq_ignore_ascii_case("Approve app tool call?")
+        && !field.options.iter().flatten().any(|o| {
+            let label = o.label.trim().to_ascii_lowercase();
+            matches!(label.as_str(), "allow" | "accept" | "approve") || label.starts_with("allow ")
+        })
+}
+
+fn question(io: &mut Peer, request: &Value, params: &Value) -> Option<PendingQuestion> {
+    if params.to_string().len() > 64 * 1024 {
+        return None;
+    }
+    let input: Input = serde_json::from_value(params.clone()).ok()?;
+    if input.thread_id.is_empty()
+        || input.turn_id.is_empty()
+        || input.item_id.is_empty()
+        || input.item_id.len() > 256
+        || !(1..=3).contains(&input.questions.len())
+    {
+        return None;
+    }
+    let mut names = Vec::new();
+    let mut fields = Vec::new();
+    for q in input.questions {
+        if !ordinary(&q) || q.id.trim().is_empty() || q.id.len() > 256 || names.contains(&q.id) {
+            return None;
+        }
+        names.push(q.id);
+        fields.push(QuestionField {
+            field_id: names.len().to_string(),
+            header: q.header,
+            question: q.question,
+            allow_text: q.is_other || q.options.is_none(),
+            options: q.options.unwrap_or_default(),
+        });
+    }
+    let visible = fields.iter().flat_map(|field| {
+        [&field.header, &field.question].into_iter().chain(
+            field
+                .options
+                .iter()
+                .flat_map(|option| [&option.label, &option.description]),
+        )
+    });
+    if !io.metadata.allows(&io.key, visible) {
+        return None;
+    }
+    let future = io
+        .output
+        .sink
+        .clone()
+        .ask(fields, input.auto_resolution_ms, io.key.clone());
+    Some(PendingQuestion {
+        id: request.clone(),
+        item: input.item_id,
+        reply: Box::pin(async move {
+            let mut replies = serde_json::Map::new();
+            if let Some(answers) = future.await? {
+                for (name, answer) in names.into_iter().zip(answers) {
+                    replies.insert(name, json!({"answers":[answer.value]}));
+                }
+            }
+            Ok(json!({"answers":replies}))
+        }),
+    })
+}
+
+fn tool_kind(item: &Value) -> Option<ToolKind> {
+    Some(match item["type"].as_str()? {
+        "commandExecution" => ToolKind::Command,
+        "fileChange" => ToolKind::FileChange,
+        "mcpToolCall" => ToolKind::Mcp,
+        "dynamicToolCall" => ToolKind::Dynamic,
+        "webSearch" => ToolKind::Search,
+        _ => return None,
+    })
+}
+
 async fn consume(
     io: &mut Peer,
     task: &Task,
@@ -384,6 +507,8 @@ async fn consume(
     mut early: VecDeque<Value>,
 ) -> Result<()> {
     let mut pending: Option<Pending> = None;
+    let mut question_pending: Option<PendingQuestion> = None;
+    let mut tools = Tools::default();
     let mut requests = HashSet::new();
     let mut text = HashMap::new();
     let mut items = HashMap::new();
@@ -401,6 +526,16 @@ async fn consume(
                     let allow = answer? && valid_paths(&task.cwd, &ask.action);
                     io.send(decision(&ask.id, allow)).await?;
                     pending=None;
+                    continue
+                }
+            }
+        } else if let Some(ask) = &mut question_pending {
+            tokio::select! {
+                biased;
+                incoming=io.recv()=>incoming?,
+                result=&mut ask.reply=>{
+                    io.send(json!({"id":ask.id,"result":result?})).await?;
+                    question_pending=None;
                     continue
                 }
             }
@@ -456,9 +591,18 @@ async fn consume(
         // matching either shape of item ID consumes it, even an unknown one.
         let preview = if ours
             && p["turnId"] == turn
-            && task.edit
             && let Some(item) = item_id(method, p)?
         {
+            if question_pending.as_ref().is_some_and(|q| q.item == item)
+                && let Some(previous) = question_pending.take()
+            {
+                let request = previous.id.clone();
+                drop(previous);
+                if method != "item/completed" {
+                    io.send(json!({"id":request,"result":{"answers":{}}}))
+                        .await?;
+                }
+            }
             if let Some(decline) = invalidate(&mut pending, item)
                 && method != "item/completed"
             {
@@ -478,6 +622,16 @@ async fn consume(
                 "Duplicate or excessive Codex requests"
             );
             if pending.is_none()
+                && question_pending.is_none()
+                && method == QUESTION
+                && ours
+                && p["turnId"] == turn
+                && let Some(prompt) = question(io, request, p)
+            {
+                question_pending = Some(prompt);
+            } else if pending.is_none()
+                && question_pending.is_none()
+                && task.edit
                 && let Some(item) = preview
                 && let Some(action) = action(method, p, &task.cwd, &item)
             {
@@ -498,6 +652,13 @@ async fn consume(
         match method {
             "thread/closed" => bail!("Codex thread closed"),
             "serverRequest/resolved"
+                if question_pending
+                    .as_ref()
+                    .is_some_and(|q| q.id == p["requestId"]) =>
+            {
+                question_pending = None;
+            }
+            "serverRequest/resolved"
                 if pending.as_ref().is_some_and(|a| a.id == p["requestId"]) =>
             {
                 // Dropping the decision future withdraws the local request.
@@ -514,6 +675,21 @@ async fn consume(
                 };
             }
             _ if p["turnId"] != turn => continue,
+            "turn/plan/updated" => {
+                io.plan(
+                    serde_json::from_value(p["explanation"].clone())?,
+                    serde_json::from_value(p["plan"].clone())?,
+                )?;
+            }
+            "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+                tools.update(&io.output.sink, id(&p["itemId"])?, ToolProgress::Output)?;
+            }
+            "item/mcpToolCall/progress" => {
+                tools.update(&io.output.sink, id(&p["itemId"])?, ToolProgress::Working)?;
+            }
+            "item/fileChange/patchUpdated" => {
+                tools.update(&io.output.sink, id(&p["itemId"])?, ToolProgress::Changed)?;
+            }
             "item/agentMessage/delta" => {
                 let delta = p["delta"].as_str().context("Invalid text delta")?;
                 if !delta.is_empty() {
@@ -526,22 +702,36 @@ async fn consume(
                     io.event(Event::Text(delta.to_owned())).await?;
                 }
             }
-            "item/started"
+            "item/started" => {
+                let item = &p["item"];
+                let native = id(&item["id"])?;
+                if let Some(kind) = tool_kind(item) {
+                    tools.start(&io.output.sink, native, kind)?;
+                }
                 if task.edit
                     && matches!(
-                        p["item"]["type"].as_str(),
+                        item["type"].as_str(),
                         Some("fileChange" | "commandExecution")
-                    ) =>
-            {
-                let item = &p["item"];
-                ensure!(
-                    items.len() < 16 && item.to_string().len() <= MAX_PENDING,
-                    "Codex preview backlog exceeded"
-                );
-                items.insert(id(&item["id"])?.to_owned(), item.clone());
+                    )
+                {
+                    ensure!(
+                        items.len() < 16 && item.to_string().len() <= MAX_PENDING,
+                        "Codex preview backlog exceeded"
+                    );
+                    items.insert(native.to_owned(), item.clone());
+                }
             }
             "item/completed" => {
                 let item = &p["item"];
+                if tool_kind(item).is_some() {
+                    let outcome = match item["status"].as_str() {
+                        Some("completed") => ToolOutcome::Completed,
+                        Some("declined") => ToolOutcome::Declined,
+                        Some("failed") => ToolOutcome::Failed,
+                        _ => ToolOutcome::Interrupted,
+                    };
+                    tools.end(&io.output.sink, id(&item["id"])?, outcome)?;
+                }
                 match item["type"].as_str() {
                     Some("agentMessage") => {
                         let seen = text.remove(id(&item["id"])?).unwrap_or_default();
@@ -554,11 +744,11 @@ async fn consume(
                             io.event(Event::Text(tail.to_owned())).await?;
                         }
                     }
-                    Some(
-                        kind @ ("commandExecution" | "mcpToolCall" | "dynamicToolCall"
-                        | "fileChange"),
-                    ) => {
-                        io.event(Event::Tool(tool(kind, item))).await?;
+                    Some("commandExecution" | "mcpToolCall" | "dynamicToolCall" | "fileChange") => {
+                        let text = tool_text(item);
+                        if !text.is_empty() {
+                            io.event(Event::Tool(text)).await?;
+                        }
                     }
                     _ => {}
                 }
@@ -568,35 +758,27 @@ async fn consume(
     }
 }
 
-fn tool(kind: &str, item: &Value) -> String {
-    let name = item["command"]
+// Provider payloads include raw arguments, paths, arbitrary nested metadata
+// and sometimes an entire error object. Keep only explicit text output.
+fn tool_text(item: &Value) -> String {
+    let mut text = item["aggregatedOutput"]
         .as_str()
-        .or_else(|| item["tool"].as_str())
-        .unwrap_or(kind);
-    let status = item["status"].as_str().unwrap_or("unknown");
-    let mut summary = format!("{name} ({status})");
-    for field in [
-        "error",
-        "aggregatedOutput",
-        "result",
-        "contentItems",
-        "changes",
-    ] {
-        let value = &item[field];
-        if !value.is_null() {
-            summary.push('\n');
-            match value.as_str() {
-                Some(s) => summary.push_str(s),
-                None => summary.push_str(&value.to_string()),
+        .unwrap_or_default()
+        .to_owned();
+    for parts in [&item["result"]["content"], &item["contentItems"]] {
+        for part in parts.as_array().into_iter().flatten() {
+            if matches!(part["type"].as_str(), Some("text" | "inputText"))
+                && let Some(body) = part["text"].as_str()
+            {
+                text.push_str(body);
             }
-            break;
         }
     }
-    if summary.len() > 64 * 1024 {
-        summary.truncate(summary.floor_char_boundary(64 * 1024));
-        summary.push_str("\n[truncated]");
+    if text.len() > 64 * 1024 {
+        text.truncate(text.floor_char_boundary(64 * 1024));
+        text.push_str("\n[truncated]");
     }
-    summary
+    text
 }
 
 #[cfg(test)]

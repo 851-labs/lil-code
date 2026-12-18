@@ -62,6 +62,48 @@ function request() {
   }
 }
 
+function plan(status) {
+  notify("turn/plan/updated",{...context(),explanation:null,plan:[{step:"Check sample",status}]})
+}
+function question() {
+  const first = {id:"private-field",header:"Scope",question:"Choose a format",isOther:false,isSecret:false,
+    options:[{label:"Brief",description:"Short"},{label:"Detailed",description:"Long"}]}
+  const second = {id:"notes",header:"Notes",question:"Any notes?",isOther:true,isSecret:false,options:null}
+  const params = {...context(),itemId:"private-item",isBlocking:true,autoResolutionMs:null,questions:[first,second]}
+  if (prompt === "question-stale") params.turnId = "old"
+  if (prompt === "question-extra") first.extra = true
+  if (prompt === "question-secret") first.isSecret = true
+  if (prompt === "question-duplicate") second.id = first.id
+  if (prompt === "question-key") { first.header = "local-synthetic-"; first.question = "test-key" }
+  if (prompt === "question-mcp") first.id = "mcp_tool_call_approval_123"
+  if (prompt === "question-grant") first.id = "codex-mcp-conversation-grant-123"
+  if (prompt === "question-expire") params.autoResolutionMs = 100
+  if (prompt === "question") {
+    notify("turn/plan/updated",{...context(),turnId:"old",plan:[{step:"WRONG",status:"pending"}]})
+    notify("turn/plan/updated",{...context(),explanation:"local-synthetic-",plan:[{step:"test-key",status:"pending"}]})
+    plan("inProgress")
+    const item = {type:"commandExecution",id:"private-call",command:"local-synthetic-test-key",cwd,status:"inProgress"}
+    notify("item/started",{...context(),item})
+    for (const delta of ["local-synthetic-", "test-key"]) {
+      notify("item/commandExecution/outputDelta",{...context(),itemId:item.id,delta})
+    }
+    notify("item/completed",{...context(),item:{...item,status:"completed",aggregatedOutput:"before local-synthetic-"}})
+    delta("test-key after")
+  }
+  pending = "private-request"
+  write({id:pending,method:"item/tool/requestUserInput",params})
+  if (prompt === "question-withdrawn") {
+    awaitWithdrawal()
+  }
+}
+function awaitWithdrawal() {
+  setTimeout(() => {
+    notify("serverRequest/resolved",{threadId,requestId:pending})
+    pending = undefined
+    reply("withdrawn")
+  },100)
+}
+
 for await (const line of createInterface({input:process.stdin})) {
   const {id, method, params, result, error} = JSON.parse(line)
   const ok = (result={}) => write({id, result})
@@ -156,7 +198,8 @@ for await (const line of createInterface({input:process.stdin})) {
       notify("item/started",{...context(),item})
       notify("item/completed",{...context(),item:{...item,status:"completed",exitCode:0,aggregatedOutput:"sample tests passed"}})
       reply("done")
-    } else if (prompt.startsWith("ask")) request()
+    } else if (prompt.startsWith("question")) question()
+    else if (prompt.startsWith("ask")) request()
     else reply(prompt)
   } else if (method === "turn/steer") {
     assert.equal(prompt, "wait")
@@ -175,6 +218,16 @@ for await (const line of createInterface({input:process.stdin})) {
     finish()
   } else if (!method && pending !== undefined) {
     assert.equal(id,pending)
+    if (prompt.startsWith("question")) {
+      if (prompt === "question") {
+        assert.deepEqual(result, {answers:{"private-field":{answers:["Brief"]},notes:{answers:["Sample"]}}})
+        plan("completed")
+      } else assert.deepEqual(result, {answers:{}})
+      notify("serverRequest/resolved",{threadId,requestId:pending})
+      pending = undefined
+      reply(prompt === "question" ? "test-key after" : "declined")
+      continue
+    }
     if (prompt === "ask-broad") assert.deepEqual(result,{permissions:{},scope:"turn"})
     else if (prompt === "ask-unknown") assert.equal(error.code,-32601)
     else if (["ask","ask-file"].includes(prompt)) assert.ok(["accept","decline"].includes(result.decision))

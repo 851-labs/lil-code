@@ -47,7 +47,7 @@ pub fn recover(db: &Db) -> Result<()> {
         crate::queue::settle(db, &thread)?;
     }
     db.conn.execute(
-        "DELETE FROM private WHERE kind IN ('approval','decision')",
+        "DELETE FROM private WHERE kind IN ('approval','decision','question','answer')",
         [],
     )?;
     tx.commit()?;
@@ -60,6 +60,9 @@ pub fn set_status(db: &Db, thread: &mut Thread, turn: &mut Turn, status: Status)
         || turn.thread_id != thread.thread_id
     {
         return Err(Error::conflict("stale_turn", "Turn is no longer current"));
+    }
+    if !status.active() {
+        crate::interaction::finish(db, turn)?;
     }
     turn.status = status;
     thread.status = status;
@@ -516,7 +519,7 @@ impl Call<'_> {
         let mut turn = self.db.get::<Turn>("turn", &p.turn_id)?;
         set_status(self.db, &mut t, &mut turn, Status::Stopping)?;
         self.db.conn.execute(
-            "DELETE FROM private WHERE kind IN ('approval','decision') AND id=?",
+            "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",
             [&p.turn_id],
         )?;
         self.changed = Some(Change::Project(t.project_id));

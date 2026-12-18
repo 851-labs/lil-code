@@ -8,6 +8,8 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
 use super::{Event, Interrupted, Peer, Task};
+use crate::interaction::Tools;
+use lil_code_protocol::{PlanStatus, PlanStep, ToolKind, ToolOutcome, ToolProgress};
 
 /// OpenCode v2 applies ordered permissions. Turn off checkout-supplied
 /// configuration and limit tools to reading the project and once-only edits.
@@ -321,23 +323,69 @@ fn event(update: &Value) -> Result<Option<Event>> {
                 .to_owned(),
         ))),
         Some("tool_call" | "tool_call_update") => {
-            let id = update["toolCallId"].as_str().context("invalid_tool_call")?;
-            let title = update["title"].as_str().unwrap_or("Tool");
-            let status = update["status"].as_str().unwrap_or("pending");
-            let mut text = format!("{title} [{id}] {status}");
+            // Never interleave raw titles or IDs between text fragments.
+            // The credential filter must see uninterrupted output.
+            let mut text = String::new();
             for part in content.as_array().into_iter().flatten() {
                 if part["type"] == "content"
                     && part["content"]["type"] == "text"
                     && let Some(body) = part["content"]["text"].as_str()
                 {
-                    text.push('\n');
                     text.push_str(body);
                 }
             }
-            Ok(Some(Event::Tool(text)))
+            Ok((!text.is_empty()).then_some(Event::Tool(text)))
         }
         // Thoughts, replay metadata and unadvertised content never become agent text.
         _ => Ok(None),
+    }
+}
+
+fn activity(io: &mut Peer, tools: &mut Tools, update: &Value) -> Result<()> {
+    let kind = update["sessionUpdate"].as_str();
+    if kind == Some("plan") {
+        let mut steps = Vec::new();
+        for entry in update["entries"].as_array().context("invalid_plan")? {
+            let status = match entry["status"].as_str() {
+                Some("pending") => PlanStatus::Pending,
+                Some("in_progress") => PlanStatus::InProgress,
+                Some("completed") => PlanStatus::Completed,
+                _ => bail!("invalid_plan_step"),
+            };
+            steps.push(PlanStep {
+                step: entry["content"]
+                    .as_str()
+                    .context("invalid_plan_step")?
+                    .to_owned(),
+                status,
+            });
+        }
+        return io.plan(None, steps);
+    }
+    if !matches!(kind, Some("tool_call" | "tool_call_update")) {
+        return Ok(());
+    }
+    let id = update["toolCallId"].as_str().context("invalid_tool_call")?;
+    let sink = &io.output.sink;
+    if kind == Some("tool_call") {
+        let tool = match update["kind"].as_str() {
+            Some("execute") => ToolKind::Command,
+            Some("read") => ToolKind::Read,
+            Some("edit" | "delete" | "move") => ToolKind::FileChange,
+            Some("search" | "fetch") => ToolKind::Search,
+            _ => ToolKind::Other,
+        };
+        tools.start(sink, id, tool)?;
+    }
+    if update["content"].is_array() {
+        tools.update(sink, id, ToolProgress::Output)?;
+    } else if update["status"] == "in_progress" {
+        tools.update(sink, id, ToolProgress::Working)?;
+    }
+    match update["status"].as_str() {
+        Some("completed") => tools.end(sink, id, ToolOutcome::Completed),
+        Some("failed") => tools.end(sink, id, ToolOutcome::Failed),
+        _ => Ok(()),
     }
 }
 
@@ -369,6 +417,7 @@ async fn rpc(
     io.send(json!({"jsonrpc":"2.0","method":method,"id":id,"params":params}))
         .await?;
     let mut pending: Option<Pending> = None;
+    let mut tools = Tools::default();
     loop {
         let msg = match &mut pending {
             None => io.recv().await?,
@@ -453,6 +502,7 @@ async fn rpc(
             if let Some(rejection) = invalidate_tool(&mut pending, update) {
                 io.send(rejection).await?;
             }
+            activity(io, &mut tools, update)?;
             if let Some(event) = event(update)? {
                 io.event(event).await?;
             }

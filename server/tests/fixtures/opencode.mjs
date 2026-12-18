@@ -148,6 +148,20 @@ for await (const line of createInterface({input: process.stdin})) {
       }
       break
     }
+    case 'activity': {
+      const toolCallId = 'private-call'
+      update('plan', {entries:[{content:'Check sample',priority:'medium',status:'in_progress'}]})
+      update('tool_call', {...tool,toolCallId,title:'local-synthetic-test-key'})
+      for (const text of ['before local-synthetic-', 'test-key after']) {
+        update('tool_call_update', {toolCallId,status:'in_progress',title:'private-title',
+          content:[{type:'content',content:{type:'text',text}}]})
+      }
+      update('tool_call_update',{toolCallId,status:'completed',rawOutput:{private:'local-synthetic-test-key'}})
+      update('plan', {entries:[{content:'Check sample',priority:'medium',status:'completed'}]})
+      say('done')
+      finish()
+      break
+    }
     case 'tools':
       update('tool_call', tool)
       update('tool_call_update', {

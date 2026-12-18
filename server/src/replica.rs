@@ -93,6 +93,7 @@ fn shared(kind: &str) -> bool {
             | "turn"
             | "item"
             | "patch"
+            | "interaction"
             | "preference"
             | "account"
             | "pin"
@@ -101,7 +102,10 @@ fn shared(kind: &str) -> bool {
 }
 
 fn owned(kind: &str) -> bool {
-    matches!(kind, "thread" | "turn" | "item" | "patch" | "attachment")
+    matches!(
+        kind,
+        "thread" | "turn" | "item" | "patch" | "attachment" | "interaction"
+    )
 }
 
 fn valid_id(id: &str) -> bool {
@@ -233,6 +237,16 @@ impl Record {
                 let i: Item = self.parse()?;
                 crate::attachments::validate_item(&i)?;
                 (i.item_id, i.owner_id, Some(i.thread_id), Some(i.turn_id))
+            }
+            "interaction" => {
+                let log: crate::interaction::History = self.parse()?;
+                log.validate()?;
+                (
+                    log.turn_id.clone(),
+                    log.owner_id,
+                    Some(log.thread_id),
+                    Some(log.turn_id),
+                )
             }
             "patch" => {
                 let p: Patch = self.parse()?;
