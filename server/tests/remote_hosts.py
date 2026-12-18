@@ -82,6 +82,36 @@ def live(controller, owner, receipt):
     return action
 
 
+def finish_while_disconnected(controller, owner, create):
+    request = dict(create, requestId="while-away", prompt="wait")
+    receipt = call(controller, START, request)
+    tid = receipt["threadId"]
+    partial = controller.until(
+        "thread.read",
+        lambda s: [item["text"] for item in s["items"]] == ["wait", "waiting"],
+        threadId=tid,
+    )
+    assert partial["thread"]["status"] == "running"
+    controller.call("stop")
+
+    # The owner can keep working without the controller. Finish before the
+    # controller returns so it cannot have seen a live completion event.
+    owner.change("turn.steer", threadId=tid, turnId=receipt["turnId"], prompt="finish")
+    done = snapshot(owner, receipt, "completed")
+    assert [item["text"] for item in done["items"]] == ["wait", "waiting", "finish", "finish"]
+
+    controller.start()
+    assert call(controller, START, request) == receipt
+    copied = controller.until(
+        "thread.read",
+        lambda s: s["turns"] == done["turns"] and s["items"] == done["items"],
+        threadId=tid,
+    )
+    assert copied["thread"]["status"] == "completed" and copied["thread"]["path"] is None
+    assert len(copied["turns"]) == 1
+    assert len(owner.call("thread.list")["threads"]) == 2
+
+
 def scenario(controller, owner, decision):
     folder = start(owner)
     start(controller)
@@ -138,6 +168,8 @@ def scenario(controller, owner, decision):
     assert len(snapshot(owner, second, "cancelled")["turns"]) == 2
     assert call(controller, LIST, query)["pending"] == []
 
+    finish_while_disconnected(controller, owner, create)
+
     third = call(controller, FOLLOW, dict(follow, requestId="interrupt"))
     pending = live(controller, owner, third)
     interrupted = dict(answer, requestId="offline-decision", turnId=third["turnId"],
@@ -176,7 +208,7 @@ def main():
         with Peer(local, args.local) as here, Peer(remote, args.peer) as there:
             controller, owner = (here, there) if direction == "local to peer" else (there, here)
             scenario(controller, owner, decision)
-        print(f"{direction} passed: {decision}, cancel, durable retries, offline recovery, stale decisions, revocation",
+        print(f"{direction} passed: {decision}, cancel, durable retries, offline progress, restart recovery, stale decisions, revocation",
               flush=True)
 
 
