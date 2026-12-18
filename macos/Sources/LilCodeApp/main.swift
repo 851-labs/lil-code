@@ -1,3 +1,3 @@
-import LilCode
+import LilCodeClient
 
 try startLilCode()

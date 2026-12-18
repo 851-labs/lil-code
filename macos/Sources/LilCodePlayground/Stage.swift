@@ -1,5 +1,5 @@
 import AppKit
-import LilCode
+import LilCodeClient
 import LilCodeUI
 
 /// Component guides have one reading position. The stress test keeps one

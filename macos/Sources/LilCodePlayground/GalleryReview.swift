@@ -1,5 +1,5 @@
 import AppKit
-import LilCode
+import LilCodeClient
 
 /// Exercise the real controls offscreen, without activating the app or reading
 /// the user's screen. Optional IDs limit review to particular components.

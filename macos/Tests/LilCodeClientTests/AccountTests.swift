@@ -1,6 +1,6 @@
 import Testing
 
-@testable import LilCode
+@testable import LilCodeClient
 
 @MainActor
 struct AccountTests {

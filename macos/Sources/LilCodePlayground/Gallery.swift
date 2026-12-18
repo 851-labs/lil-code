@@ -1,5 +1,5 @@
 import AppKit
-import LilCode
+import LilCodeClient
 import LilCodeUI
 
 final class Gallery: Surface {

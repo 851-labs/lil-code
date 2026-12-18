@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import LilCode
+@testable import LilCodeClient
 
 @MainActor
 final class ControlledClient: ConversationClient {

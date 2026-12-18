@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 import Testing
 
-@testable import LilCode
+@testable import LilCodeClient
 @testable import LilCodePlayground
 
 @MainActor

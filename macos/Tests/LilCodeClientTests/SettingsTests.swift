@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 import Testing
 
-@testable import LilCode
+@testable import LilCodeClient
 
 @MainActor
 struct SettingsTests {
@@ -14,7 +14,7 @@ struct SettingsTests {
     }
 
     @Test func localPreferencesRoundTripOnlyWhenRequested() throws {
-        let name = "LilCodeTests.\(UUID().uuidString)"
+        let name = "LilCodeClientTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let settings = WindowPreferences(defaults: defaults)

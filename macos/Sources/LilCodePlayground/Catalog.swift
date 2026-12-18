@@ -1,5 +1,5 @@
 import AppKit
-import LilCode
+import LilCodeClient
 
 /// The same item can have a live preview and disclosure children. Filtering
 /// rebuilds only the navigation items and keeps the mounted example intact.
@@ -35,7 +35,7 @@ import LilCode
 }
 
 @MainActor enum Catalog {
-    // Define each ComponentStory in LilCode/Examples, then register it here.
+    // Define each ComponentStory in LilCodeClient/Examples, then register it here.
     // The catalog drives search, --list and the offscreen review command.
     static let sections: [CatalogItem] = [
         CatalogItem(

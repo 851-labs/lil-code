@@ -2,7 +2,7 @@ import AppKit
 import Darwin
 import Testing
 
-@testable import LilCode
+@testable import LilCodeClient
 
 /// An opt-in offscreen replay. Times include native text editing and view
 /// drawing, but exclude the display server, compositor and physical keyboard.

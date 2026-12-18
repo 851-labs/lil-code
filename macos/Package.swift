@@ -37,14 +37,15 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "LilCode",
+            name: "LilCodeClient",
             dependencies: [ui, .product(name: "SourceHighlights", package: "SourceHighlights")]),
-        .executableTarget(name: "LilCodeApp", dependencies: ["LilCode"], linkerSettings: appLinkerSettings),
+        .executableTarget(name: "LilCodeApp", dependencies: ["LilCodeClient"], linkerSettings: appLinkerSettings),
         .executableTarget(
-            name: "LilCodePlayground", dependencies: ["LilCode", ui, transcript], linkerSettings: appLinkerSettings
+            name: "LilCodePlayground", dependencies: ["LilCodeClient", ui, transcript],
+            linkerSettings: appLinkerSettings
         ),
-        .testTarget(name: "LilCodeTests", dependencies: ["LilCode", ui]),
+        .testTarget(name: "LilCodeClientTests", dependencies: ["LilCodeClient", ui]),
         .testTarget(
-            name: "LilCodePlaygroundTests", dependencies: ["LilCodePlayground", "LilCode", ui, transcript]),
+            name: "LilCodePlaygroundTests", dependencies: ["LilCodePlayground", "LilCodeClient", ui, transcript]),
     ]
 )

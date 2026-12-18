@@ -1,5 +1,5 @@
 import AppKit
-import LilCode
+import LilCodeClient
 
 let args = Array(CommandLine.arguments.dropFirst())
 let app = NSApplication.shared

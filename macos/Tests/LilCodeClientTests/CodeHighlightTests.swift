@@ -1,7 +1,7 @@
 import AppKit
 import Testing
 
-@testable import LilCode
+@testable import LilCodeClient
 
 // Parallel AppKit suites share the main actor. Observe real TextKit
 // edits so time spent in another window's layout cannot exhaust a poll.
