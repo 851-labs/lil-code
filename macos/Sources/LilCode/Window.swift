@@ -8,6 +8,7 @@ final class Content: Surface {
     let preferences: WindowPreferences
     let motion = PanelMotion()
     let historyButtons = HistoryButtons("Thread history")
+    private let historyView: NSView
     private(set) var history: NavigationHistory<Composer.DraftKey>
     private let center = Surface(.windowBackgroundColor)
     var openSettings: (SettingsSection) -> Void = { _ in }
@@ -31,7 +32,8 @@ final class Content: Surface {
     private var previous: Composer.DraftKey?
     private var pendingOutput: Task<Void, Never>?
 
-    init(model: ConversationModel, preferences: WindowPreferences = WindowPreferences()) {
+    init(model: ConversationModel, preferences: WindowPreferences = WindowPreferences(), embedded: Bool = false) {
+        historyView = embedded ? historyButtons.embeddedView() : historyButtons
         self.model = model
         history = NavigationHistory(Composer.DraftKey(project: model.project, thread: model.selected))
         sidebar = Sidebar(model: model)
@@ -42,7 +44,7 @@ final class Content: Surface {
         heading.alignment = .center
         add(
             center, sidebar, header, transcript, rule, heading, context, composer,
-            changes, divider, inspectorDivider, sidebar.toggle, historyButtons, changes.close, palette)
+            changes, divider, inspectorDivider, sidebar.toggle, historyView, changes.close, palette)
         historyButtons.navigate = { [weak self] in self?.navigate($0) }
         motion.changed = { [weak self] in
             guard let self else { return }
@@ -245,9 +247,9 @@ final class Content: Surface {
         inspectorDivider.place(w - right - 4, 0, 8, h)
         divider.place(left - 4, 0, 8, h)
         let bar = ToolbarLayout(in: window)
-        if historyButtons.superview === self {
+        if historyView.superview === self {
             bar.position(sidebar.toggle, x: 96)
-            bar.position(historyButtons, x: historyX, width: 74)
+            bar.position(historyView, x: historyX, width: 74)
         }
         bar.position(changes.close, x: w - 48)
         let fresh = model.selected == nil

@@ -25,6 +25,22 @@ public final class HistoryButtons: NSSegmentedControl {
     }
     public required init?(coder: NSCoder) { nil }
 
+    /// Outside NSToolbar, AppKit gives a segmented control a standard solid
+    /// bezel. Keep its native segment tracking and put one glass surface behind it.
+    public func embeddedView() -> NSView {
+        guard #available(macOS 26, *) else { return self }
+        cell?.isBordered = false
+        let glass = NSGlassEffectView(frame: bounds)
+        glass.cornerRadius = bounds.height / 2
+        let contents = NSView(frame: bounds)
+        let divider = NSBox(frame: CGRect(x: bounds.midX - 0.5, y: 8, width: 1, height: bounds.height - 16))
+        divider.boxType = .separator
+        divider.setAccessibilityElement(false)
+        contents.add(divider, self)
+        glass.contentView = contents
+        return glass
+    }
+
     public func update(back: Bool, forward: Bool) {
         setEnabled(back, forSegment: 0)
         setEnabled(forward, forSegment: 1)

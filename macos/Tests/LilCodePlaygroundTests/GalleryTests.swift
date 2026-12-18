@@ -413,6 +413,33 @@ extension NSView {
 }
 
 extension GalleryTests {
+    @Test func embeddedHistoryUsesGlassAndKeepsBothSegmentTargets() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        for story in [ComponentStory.toolbar, .settings, .panels] {
+            gallery.choose(story)
+            window.layoutIfNeeded()
+            let root = try #require(gallery.stage.sample?.view)
+            let history = try #require(root.find(HistoryButtons.self))
+            if #available(macOS 26, *) {
+                var ancestor = history.superview
+                while let view = ancestor, !(view is NSGlassEffectView) { ancestor = view.superview }
+                let glass = try #require(ancestor as? NSGlassEffectView)
+                #expect(glass.bounds.size == CGSize(width: 74, height: 36))
+                #expect(history.cell?.isBordered == false)
+                #expect(glass.contentView?.find(NSBox.self)?.boxType == .separator)
+            }
+            for x: CGFloat in [1, 18, 56, 73] {
+                let point = history.convert(CGPoint(x: x, y: 18), to: root.superview)
+                let hit = try #require(root.hitTest(point))
+                #expect(hit === history || hit.isDescendant(of: history))
+            }
+        }
+    }
+
     @Test func nativeWindowStoriesUseSharedControls() throws {
         let (window, gallery) = fixture()
         defer {

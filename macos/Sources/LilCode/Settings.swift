@@ -68,6 +68,7 @@ final class SettingsContent: Surface {
     private let edge = WindowSeparator(.vertical)
     private let heading = label("", 15, .labelColor, .semibold)
     fileprivate let navigationContainer = HistoryButtons("Settings history")
+    private let historyView: NSView
     let sidebar = NavigationList<SettingsSection>("Settings sections")
     private let preferences: WindowPreferences
     private let general: SettingsGeneral
@@ -79,7 +80,8 @@ final class SettingsContent: Surface {
     private(set) var section: SettingsSection = .general
     override var mouseDownCanMoveWindow: Bool { true }
 
-    init(model: ConversationModel, preferences: WindowPreferences) {
+    init(model: ConversationModel, preferences: WindowPreferences, embedded: Bool = false) {
+        historyView = embedded ? navigationContainer.embeddedView() : navigationContainer
         self.preferences = preferences
         general = SettingsGeneral(model: model, preferences: preferences)
         accounts = AccountsView(model: model)
@@ -89,7 +91,7 @@ final class SettingsContent: Surface {
         sidebar.hasVerticalScroller = false
         sidebar.onSelect = { [weak self] section, _ in self?.select(section) }
         material.content.addSubview(sidebar)
-        add(material, background, edge, heading, navigationContainer, scroll)
+        add(material, background, edge, heading, historyView, scroll)
         document.add(general, accounts, shortcuts)
         general.manage = { [weak self] in self?.select(.accounts) }
         displaySection()
@@ -181,10 +183,10 @@ final class SettingsContent: Surface {
         edge.place(left - 1, 0, 1, h)
         background.place(left, 0, w - left, h)
         sidebar.place(0, bar.height + 6, left, h - bar.height - 6)
-        if navigationContainer.superview === self {
-            bar.position(navigationContainer, x: left + 8, width: 74)
+        if historyView.superview === self {
+            bar.position(historyView, x: left + 8, width: 74)
         }
-        let titleX = navigationContainer.convert(navigationContainer.bounds, to: self).maxX + 10
+        let titleX = historyView.convert(historyView.bounds, to: self).maxX + 10
         let titleHeight = heading.fittingSize.height
         heading.frame = NSRect(
             x: titleX, y: bar.midY - titleHeight / 2, width: max(0, w - titleX - 20), height: titleHeight)

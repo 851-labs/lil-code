@@ -16,7 +16,8 @@ extension ComponentStory {
         let history = HistoryButtons("Thread history")
         history.update(back: variant == 0, forward: variant == 0)
         history.navigate = { [weak sample] step in sample?.didChange(step < 0 ? "Back" : "Forward") }
-        root.addSubview(history)
+        let historyView = history.embeddedView()
+        root.addSubview(historyView)
         for button in buttons {
             button.isEnabled = variant == 0
             button.invoke = { [weak sample, weak button] in sample?.didChange(button?.toolTip ?? "") }
@@ -24,7 +25,7 @@ extension ComponentStory {
         }
         root.arrange = { size in
             let bar = ToolbarLayout(in: history.window)
-            bar.position(history, x: 56, width: 74)
+            bar.position(historyView, x: 56, width: 74)
             for (i, button) in buttons.enumerated() {
                 bar.position(button, x: i == 0 ? 12 : size.width - 48)
             }
@@ -39,7 +40,7 @@ extension ComponentStory {
     ) { variant in
         let model = ConversationModel(client: MockClient())
         let prefs = WindowPreferences()
-        let view = SettingsContent(model: model, preferences: prefs)
+        let view = SettingsContent(model: model, preferences: prefs, embedded: true)
         view.select(SettingsSection.allCases[variant])
         let example = ComponentExample(view, widths: 700...980) { _, height in max(484, min(612, height)) }
         model.changed = { [weak view] in view?.refresh() }
@@ -56,7 +57,7 @@ extension ComponentStory {
         prefs.panelAnimations = variant != 2
         let model = ConversationModel(client: MockClient())
         model.perform(.select(model.threads[0].id))
-        let view = Content(model: model, preferences: prefs)
+        let view = Content(model: model, preferences: prefs, embedded: true)
         let settings = SettingsPresenter(model: model, preferences: prefs)
         view.openSettings = { [weak view] page in settings.open(page, from: view?.window) }
         view.onModelChange = { [weak settings] in settings?.content.refresh() }
