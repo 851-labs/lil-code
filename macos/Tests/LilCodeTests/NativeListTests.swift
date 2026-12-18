@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 import Testing
 
 @testable import LilCode
@@ -21,18 +22,20 @@ struct NativeListTests {
         window.makeFirstResponder(root.composer.editor)
         root.toggleCommands()
         let search = try #require(find(NSSearchField.self, in: root.palette))
-        let table = try #require(find(NSTableView.self, in: root.palette))
+        let list = try #require(find(NavigationList<Int>.self, in: root.palette))
         let field = try #require(search.currentEditor() as? NSTextView)
-        #expect(table.numberOfRows == root.palette.results.count)
-        #expect(table.selectedRow == 0)
+        #expect(list.items.count == root.palette.results.count)
+        #expect(list.selectedID == list.items.first?.id)
         root.palette.move(-1)
-        #expect(table.selectedRow == table.numberOfRows - 1)
-        #expect(table.visibleRect.intersects(table.rect(ofRow: table.selectedRow)))
+        #expect(list.selectedID == list.items.last?.id)
+        let last = try #require(list.items.last)
+        let lastFrame = try #require(list.rect(for: last.id))
+        #expect(list.documentVisibleRect.contains(lastFrame))
         field.insertText("account", replacementRange: NSRange(location: 0, length: 0))
-        #expect(table.numberOfRows == 1 && table.selectedRow == 0)
+        #expect(list.items.count == 1 && list.selectedID == list.items.first?.id)
         #expect(window.firstResponder === field)
         field.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
-        #expect(table.numberOfRows == 0 && root.palette.isHidden)
+        #expect(list.items.isEmpty && root.palette.isHidden)
         #expect(window.firstResponder === root.composer.editor)
         #expect(!window.isVisible)
     }

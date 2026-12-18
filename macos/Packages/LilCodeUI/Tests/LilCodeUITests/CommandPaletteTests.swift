@@ -1,0 +1,95 @@
+import AppKit
+import Testing
+
+@testable import LilCodeUI
+
+@MainActor
+struct CommandPaletteTests {
+    private func scene() -> (NSWindow, CommandPalette, NSSearchField) {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 820, height: 550),
+            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let root = Surface()
+        let other = NSSearchField()
+        let palette = CommandPalette()
+        window.contentView = root
+        root.add(other, palette)
+        other.place(12, 12, 180, other.fittingSize.height)
+        palette.frame = root.bounds
+        window.makeFirstResponder(other)
+        return (window, palette, other)
+    }
+
+    private func descendants(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap { descendants($0) }
+    }
+
+    @Test func concentricCornersAndStableSearchWhenFiltering() throws {
+        let (window, palette, other) = scene()
+        defer { window.close() }
+        let items = (0..<15).map { PaletteAction("Command \($0)", icon: "folder", hint: "⌘K") {} }
+        for size in [CGSize(width: 365, height: 330), CGSize(width: 820, height: 550)] {
+            palette.setFrameSize(size)
+            palette.present(items)
+            window.layoutIfNeeded()
+            let field = palette.field
+            let panel = palette.panel
+            let start = field.convert(field.bounds, to: palette)
+            let inset = field.frame.minX
+            #expect(inset > 0 && field.frame.minY == inset)
+            #expect(field.frame.maxX == panel.bounds.width - inset)
+            #expect(field.focusRingType == .none && other.focusRingType != .none)
+            #expect(field.currentEditor() === window.firstResponder)
+            #expect(palette.bounds.contains(panel.frame))
+            if #available(macOS 26, *) {
+                let glass = try #require(panel as? NSGlassEffectView)
+                #expect(glass.cornerRadius == inset + field.bounds.height / 2)
+            } else {
+                #expect(panel.layer?.cornerRadius == inset + field.bounds.height / 2)
+            }
+            for query in ["Command 14", "not found", ""] {
+                palette.filter(query)
+                window.layoutIfNeeded()
+                #expect(field.convert(field.bounds, to: palette) == start)
+                #expect((field.cell as? NSSearchFieldCell)?.cancelButtonCell == nil)
+                #expect(palette.results.count == (query.isEmpty ? items.count : query == "not found" ? 0 : 1))
+                #expect(!descendants(panel).contains { $0.toolTip?.contains("Dismiss commands") == true })
+                for row in palette.list.documentView?.subviews ?? [] {
+                    #expect(descendants(row).allSatisfy { $0.toolTip == nil })
+                    #expect(row.accessibilityLabel()?.isEmpty == false)
+                }
+            }
+            palette.dismiss()
+            #expect(other.currentEditor() === window.firstResponder)
+        }
+        #expect(!window.isVisible)
+    }
+
+    @Test func outsideClicksCancelAndResultsActOnTheirOriginalIndex() throws {
+        let (window, palette, other) = scene()
+        defer { window.close() }
+        var chosen = [Int]()
+        let actions = (0..<10).map { n in
+            PaletteAction("Command \(n)", icon: "folder", keywords: n == 6 ? "files" : "") {
+                chosen.append(n)
+            }
+        }
+        palette.present(actions)
+        let event = try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: palette.convert(.init(x: 5, y: 5), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1))
+        palette.mouseDown(with: event)
+        #expect(palette.isHidden && chosen.isEmpty)
+        #expect(other.currentEditor() === window.firstResponder)
+        palette.present(actions, query: "files")
+        #expect(palette.results.count == 1)
+        let row = try #require(palette.list.row(for: 6))
+        #expect(row.accessibilityPerformPress())
+        #expect(palette.isHidden && chosen == [6])
+        #expect(other.currentEditor() === window.firstResponder)
+    }
+}

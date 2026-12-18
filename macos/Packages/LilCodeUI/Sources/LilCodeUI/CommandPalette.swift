@@ -1,0 +1,186 @@
+import AppKit
+
+public struct PaletteAction {
+    public let title: String
+    public let icon: String
+    public let hint: String
+    public let keywords: String
+    public let run: @MainActor () -> Void
+
+    public init(
+        _ title: String, icon: String, hint: String = "", keywords: String = "",
+        run: @escaping @MainActor () -> Void
+    ) {
+        self.title = title
+        self.icon = icon
+        self.hint = hint
+        self.keywords = keywords
+        self.run = run
+    }
+}
+
+/// Mount over a flipped content view. Search, keyboard handling and results
+/// are shared by the app and previews. The owner supplies contextual actions.
+public final class CommandPalette: Surface, NSSearchFieldDelegate {
+    let panel: NSView
+    let field = NSSearchField()
+    let list = NavigationList<Int>("Commands")
+    private let contents = Surface()
+    private let noResults = NSTextField(labelWithString: "No matching commands")
+    private var actions: [PaletteAction] = []
+    private weak var original: NSResponder?
+    private var matches = [Int]()
+    public private(set) var results: [PaletteAction] = []
+    public private(set) var selected = 0
+
+    public init() {
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.contentView = contents
+            panel = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .popover
+            effect.blendingMode = .withinWindow
+            effect.wantsLayer = true
+            effect.layer?.masksToBounds = true
+            effect.addSubview(contents)
+            panel = effect
+        }
+        super.init()
+        isHidden = true
+        field.placeholderString = "Search commands and projects"
+        field.controlSize = .large
+        field.sendsSearchStringImmediately = true
+        field.delegate = self
+        field.setAccessibilityLabel("Search commands")
+        // Only the palette opts out. Keep the native field editor, insertion
+        // point, text selection, input methods and system focus elsewhere.
+        field.focusRingType = .none
+        field.cell?.focusRingType = .none
+        (field.cell as? NSSearchFieldCell)?.cancelButtonCell = nil
+        noResults.textColor = .secondaryLabelColor
+        noResults.alignment = .center
+
+        list.allowsKeyboardFocus = false
+        list.onSelect = { [weak self] id, _ in
+            guard let self, let index = matches.firstIndex(of: id) else { return }
+            execute(index)
+        }
+        contents.add(field, list, noResults)
+        addSubview(panel)
+    }
+    public required init?(coder: NSCoder) { nil }
+    public override var mouseDownCanMoveWindow: Bool { false }
+    public override func mouseDown(with event: NSEvent) {
+        if !panel.frame.contains(convert(event.locationInWindow, from: nil)) { dismiss() }
+    }
+
+    public func present(_ actions: [PaletteAction], query: String = "") {
+        if isHidden {
+            if let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor {
+                original = editor.delegate as? NSControl
+            } else {
+                original = window?.firstResponder
+            }
+        }
+        self.actions = actions
+        isHidden = false
+        filter(query)
+        window?.makeFirstResponder(field)
+    }
+
+    public func dismiss() {
+        guard !isHidden else { return }
+        isHidden = true
+        window?.makeFirstResponder(original)
+        original = nil
+        actions.removeAll()
+        matches.removeAll()
+        results.removeAll()
+        selected = 0
+        list.apply([], selected: nil, animated: false)
+    }
+
+    public func filter(_ query: String) {
+        if field.stringValue != query { field.stringValue = query }
+        let terms = query.split(whereSeparator: \.isWhitespace)
+        matches = actions.indices.filter { index in
+            let item = actions[index]
+            let text = item.title + " " + item.hint + " " + item.keywords
+            return terms.allSatisfy { text.localizedCaseInsensitiveContains(String($0)) }
+        }
+        results = matches.map { actions[$0] }
+        selected = 0
+        noResults.isHidden = !results.isEmpty
+        list.isHidden = results.isEmpty
+        let rows = matches.map { id in
+            let action = actions[id]
+            var row = NavigationItem(id, action.title, symbol: action.icon, height: 31)
+            row.detail = action.hint
+            row.accessibilityLabel = [action.title, action.hint].filter { !$0.isEmpty }.joined(separator: ", ")
+            return row
+        }
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        list.apply(rows, selected: matches.first, reveal: matches.first, animated: false)
+        updateHelp()
+    }
+
+    public func move(_ amount: Int) {
+        guard !results.isEmpty else { return }
+        selected = (selected + amount % results.count + results.count) % results.count
+        let id = matches[selected]
+        list.apply(list.items, selected: id, reveal: id, animated: false)
+        updateHelp()
+    }
+
+    private func updateHelp() {
+        field.setAccessibilityHelp(results.isEmpty ? noResults.stringValue : results[selected].title)
+        NSAccessibility.post(element: list, notification: .selectedChildrenChanged)
+    }
+
+    public func execute(_ index: Int? = nil) {
+        let i = index ?? selected
+        guard results.indices.contains(i) else { return }
+        let action = results[i]
+        dismiss()
+        action.run()
+    }
+
+    public func controlTextDidChange(_ obj: Notification) { filter(field.stringValue) }
+    public func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        guard !textView.hasMarkedText() else { return false }
+        switch command {
+        case #selector(NSResponder.moveUp(_:)): move(-1)
+        case #selector(NSResponder.moveDown(_:)): move(1)
+        case #selector(NSResponder.insertNewline(_:)): execute()
+        case #selector(NSResponder.cancelOperation(_:)): dismiss()
+        default: return false
+        }
+        return true
+    }
+
+    public override func layout() {
+        super.layout()
+        let inset: CGFloat = 10
+        let fieldHeight = ceil(field.fittingSize.height)
+        let radius = inset + fieldHeight / 2
+        if #available(macOS 26, *), let glass = panel as? NSGlassEffectView {
+            glass.cornerRadius = radius
+        } else {
+            panel.layer?.cornerRadius = radius
+        }
+        let width = min(552, max(1, bounds.width - 28))
+        let top = inset + fieldHeight + 8
+        // Filtering changes only the lower edge, even on a short canvas.
+        let y = max(12, min(bounds.height * 0.19, bounds.height - top - 8 * 31 - inset - 12))
+        let room = max(0, bounds.height - y.rounded() - top - inset * 2)
+        let height = min(room, results.isEmpty ? 52 : CGFloat(min(8, results.count)) * 31)
+        panel.place((bounds.width - width) / 2, y, width, height + top + inset)
+        contents.frame = panel.bounds
+        field.place(inset, inset, width - 2 * inset, fieldHeight)
+        noResults.place(inset, top + height / 2 - 11, width - 2 * inset, 22)
+        list.place(0, top, width, height)
+    }
+}
