@@ -52,6 +52,7 @@ public final class TranscriptRenderer {
         mounts.removeAll()
     }
 
+    public func replyMatches(_ expected: [TranscriptBlock]) -> Bool { layout.replyMatches(expected) }
     public func replaceReply(_ blocks: [TranscriptBlock]) { layout.replace(.reply, with: blocks) }
     public func replaceContinuation(_ blocks: [TranscriptBlock]) { layout.replace(.continuation, with: blocks) }
     public func toggle(_ id: String) { layout.toggle(id) }

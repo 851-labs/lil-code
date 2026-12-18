@@ -30,6 +30,8 @@ final class StressScene: Surface {
     let destinations = NSSegmentedControl(
         labels: ["History", "10k lines", "Latest"], trackingMode: .selectOne, target: nil, action: nil)
     let cacheSwitch = NSSwitch()
+    let scrollSwitch = NSSwitch()
+    private let scrollTitle = Chrome.label("Auto Scroll", 12, color: .secondaryLabelColor)
     private let cacheTitle = Chrome.label("Cache", 12, color: .secondaryLabelColor)
     private let status = Chrome.label("Preparing transcript…", 12, color: .secondaryLabelColor)
     private let rule = Chrome.separator()
@@ -41,7 +43,7 @@ final class StressScene: Surface {
     private var retired = false
     private var lastStatus: Double = 0
     private let measured: Bool
-    var onFrame: (PreparedTranscript) -> Void = { _ in }
+    var onFrameCost: ((Double, Double) -> Void)?
 
     init(agents: Int, measured: Bool = false, caching: Bool = true) {
         self.agents = agents
@@ -59,14 +61,19 @@ final class StressScene: Surface {
         cacheSwitch.setAccessibilityLabel("Reuse visible line layouts")
         cacheSwitch.target = self
         cacheSwitch.action = #selector(setCache)
-        for control in [startButton as NSControl, resetButton, destinations, cacheSwitch] {
+        scrollSwitch.setAccessibilityLabel("Automatically scroll with live output")
+        scrollSwitch.controlSize = .small
+        scrollSwitch.target = self
+        scrollSwitch.action = #selector(setScrolling)
+        canvas.onManual = { [weak self] in self?.endScrolling(holdPosition: true) }
+        for control in [startButton as NSControl, resetButton, destinations, cacheSwitch, scrollSwitch] {
             control.isEnabled = !measured
         }
         add(
-            canvas, rule, startButton, resetButton, destinations, cacheSwitch, cacheTitle, status,
+            canvas, rule, startButton, resetButton, destinations, cacheSwitch, cacheTitle, status, scrollTitle,
+            scrollSwitch,
             composer.sample.view)
         composer.sample.needsMeasurement = { [weak self] in self?.needsLayout = true }
-        canvas.presentExternally = measured
     }
     required init?(coder: NSCoder) { nil }
 
@@ -76,11 +83,13 @@ final class StressScene: Surface {
         let w = bounds.width
         let h = bounds.height
         startButton.place(12, 10, 77, 28)
-        resetButton.place(90, 10, 66, 28)
-        destinations.place(166, 10, min(260, w - 275), 28)
+        resetButton.place(95, 10, 65, 28)
+        destinations.place(170, 10, min(260, w - 278), 28)
         cacheSwitch.place(w - 53, 13, 36, 22)
         cacheTitle.place(w - 98, 15, 44, 18)
-        status.place(18, 42, w - 36, 18)
+        scrollSwitch.place(w - 53, 40, 36, 22)
+        scrollTitle.place(w - 128, 42, 72, 18)
+        status.place(18, 42, w - 155, 18)
         rule.place(0, 66, w, 1)
         let width = min(760, w - 28)
         let editorHeight = composer.sample.height(width: width, available: h - 120)
@@ -126,9 +135,11 @@ final class StressScene: Surface {
         }
         let scale = window?.backingScaleFactor ?? 2
         let next = RenderSettings(
-            size: canvas.bounds.size, scale: scale, overscan: measured ? 264 : 108,
+            size: canvas.bounds.size, scale: scale, overscan: scrollSwitch.state == .on ? 264 : 108,
             caching: cacheSwitch.state == .on)
-        if next.size != settings?.size || next.scale != settings?.scale || next.caching != settings?.caching {
+        if next.size != settings?.size || next.scale != settings?.scale || next.caching != settings?.caching
+            || next.overscan != settings?.overscan
+        {
             settings = next
             pipeline?.resize(next)
         }
@@ -136,6 +147,7 @@ final class StressScene: Surface {
 
     private func consume(_ prepared: PreparedTranscript) {
         guard !retired else { return }
+        let begin = CACurrentMediaTime()
         canvas.show(prepared)
         let zone = prepared.frame.following ? 2 : (prepared.frame.blocks.contains { $0.id == "fixture/1" } ? 1 : 0)
         if destinations.selectedSegment != zone { destinations.selectedSegment = zone }
@@ -152,7 +164,7 @@ final class StressScene: Surface {
             status.stringValue =
                 "\(agents) local \(plural)   ·   \(state)   ·   \(metrics.mountedBlocks) \(metrics.mountedBlocks == 1 ? "row" : "rows")   ·   \(metrics.drawnLines) lines   ·   \(syntax)"
         }
-        onFrame(prepared)
+        onFrameCost?(begin, CACurrentMediaTime())
     }
 
     @objc func toggleRun() {
@@ -173,8 +185,29 @@ final class StressScene: Surface {
         }
     }
 
+    func beginScrolling(at time: Double = CACurrentMediaTime()) {
+        scrollSwitch.state = .on
+        pipeline?.perform(.follow)
+        configure()
+        canvas.setAutomatic(true, epoch: time)
+    }
+
+    private func endScrolling(holdPosition: Bool) {
+        guard scrollSwitch.state == .on || canvas.presenter?.automatic == true else { return }
+        let adjustment = canvas.top - (canvas.prepared?.frame.top ?? canvas.top)
+        scrollSwitch.state = .off
+        canvas.setAutomatic(false)
+        if holdPosition { canvas.scroll(adjustment) }
+        configure()
+    }
+
+    @objc private func setScrolling() {
+        if scrollSwitch.state == .on { beginScrolling() } else { endScrolling(holdPosition: true) }
+    }
+
     func startMeasurement(at time: Double, ticks: Int) {
         precondition(measured)
+        beginScrolling(at: time)
         running = true
         startButton.title = "Running"
         source?.start(at: time, until: ticks)
@@ -182,6 +215,8 @@ final class StressScene: Surface {
 
     @objc func reset() {
         // Reset the generated data without changing the user's typed draft.
+        scrollSwitch.state = .off
+        canvas.setAutomatic(false)
         disposeSession()
         startButton.isEnabled = true
         startButton.title = "Start"
@@ -191,6 +226,7 @@ final class StressScene: Surface {
 
     @objc private func setCache() { configure() }
     @objc private func navigate() {
+        endScrolling(holdPosition: false)
         switch destinations.selectedSegment {
         case 0: pipeline?.perform(.jump(TextPosition("log/0", 0)))
         case 1: pipeline?.perform(.jump(MixedTranscript.middleOfFence))
@@ -212,8 +248,9 @@ final class StressScene: Surface {
 
     func tearDown() {
         retired = true
+        canvas.stopDisplay()
         disposeSession()
         composer.sample.stop()
-        onFrame = { _ in }
+        onFrameCost = nil
     }
 }

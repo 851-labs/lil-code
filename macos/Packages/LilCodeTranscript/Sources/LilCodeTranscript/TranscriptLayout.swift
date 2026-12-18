@@ -180,6 +180,14 @@ final class TranscriptLayout {
         }
     }
 
+    func replyMatches(_ expected: [TranscriptBlock]) -> Bool {
+        let leaf = leaves[Region.reply.rawValue]
+        return leaf.rows.count == expected.count
+            && zip(leaf.rows, expected).allSatisfy {
+                $0.node.id == $1.id && $0.node.body == $1.body && $0.node.plain.utf8.elementsEqual($1.plain.utf8)
+            }
+    }
+
     func replace(_ region: Region, with nodes: [TranscriptBlock]) {
         preservingAnchor { rebuild(region.rawValue, roots: nodes) }
     }

@@ -14,12 +14,40 @@ final class TranscriptCanvas: Surface {
     private var dragStart: TextPosition?
     private var dragPoint = CGPoint.zero
     private var autoScroll: Timer?
-    var presentExternally = false {
-        didSet {
-            bar.isHidden = presentExternally
+    private(set) var presenter: TranscriptPresenter?
+    private(set) var displayError: Error?
+    var onManual: () -> Void = {}
+    private var automatic = false
+    private var startTime: Double = 0
+
+    func attachDisplay() {
+        guard presenter == nil, displayError == nil, window?.isVisible == true,
+            bounds.width > 0, bounds.height > 0
+        else { return }
+        do {
+            let display = try TranscriptPresenter(canvas: self)
+            presenter = display
+            display.setAutomatic(automatic, epoch: startTime)
+            updatePosition()
+        } catch {
+            displayError = error
             needsDisplay = true
         }
     }
+
+    func setAutomatic(_ value: Bool, epoch: Double = CACurrentMediaTime()) {
+        automatic = value
+        startTime = epoch
+        presenter?.setAutomatic(value, epoch: epoch)
+    }
+
+    func didPresent(at position: CGFloat) { top = position }
+
+    func stopDisplay() {
+        presenter?.stop()
+        presenter = nil
+    }
+
     weak var pipeline: TranscriptPipeline? {
         didSet {
             prepared = nil
@@ -47,7 +75,7 @@ final class TranscriptCanvas: Surface {
 
     func show(_ value: PreparedTranscript) {
         prepared = value
-        guard !presentExternally else { return }
+        attachDisplay()
         updatePosition()
     }
 
@@ -58,18 +86,20 @@ final class TranscriptCanvas: Surface {
         bar.knobProportion = min(1, bounds.height / max(1, frame.documentHeight))
         bar.doubleValue = top / max(1, frame.documentHeight - bounds.height)
         bar.isEnabled = frame.documentHeight > bounds.height
-        needsDisplay = true
+        if let presenter { presenter.request(top) } else { needsDisplay = true }
     }
 
     override func layout() {
         super.layout()
         let width = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay)
         bar.place(bounds.width - width, 0, width, bounds.height)
+        attachDisplay()
+        presenter?.resize()
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard !presentExternally, let frame = prepared?.frame, let context = NSGraphicsContext.current?.cgContext
+        guard presenter == nil, let frame = prepared?.frame, let context = NSGraphicsContext.current?.cgContext
         else { return }
         let h = CGFloat(frame.image.height) / frame.scale
         context.saveGState()
@@ -80,11 +110,11 @@ final class TranscriptCanvas: Surface {
     }
 
     func scroll(_ amount: CGFloat) {
-        guard amount.isFinite, amount != 0, !presentExternally else { return }
+        guard amount.isFinite, amount != 0 else { return }
+        if automatic { onManual() }
         requestedScroll += amount
         pipeline?.perform(.scroll(amount))
         updatePosition()
-
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -107,6 +137,7 @@ final class TranscriptCanvas: Surface {
     override var mouseDownCanMoveWindow: Bool { false }
 
     func begin(at point: CGPoint) {
+        if automatic { onManual() }
         guard let frame = prepared?.frame else { return }
         let documentPoint = CGPoint(x: point.x, y: point.y + top)
         if let tool = frame.blocks.first(where: { $0.expandable && $0.rect.contains(documentPoint) }) {
@@ -165,6 +196,7 @@ final class TranscriptCanvas: Surface {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
+            stopDisplay()
             autoScroll?.invalidate()
             autoScroll = nil
         }

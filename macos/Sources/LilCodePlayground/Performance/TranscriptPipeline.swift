@@ -36,6 +36,7 @@ struct PipelineAudit: Sendable, Codable {
     var stale = 0
     var supersededFrames = 0
     var renderErrors = 0
+    var verifiedFinalReply = false
     var records = [RenderRecord]()
 }
 
@@ -242,6 +243,11 @@ final class TranscriptPipeline: @unchecked Sendable {
 
     /// Synchronous only for validation after the display link has stopped.
     func audit() -> (PipelineAudit, String) {
-        queue.sync { (lock.withLock { inbox.audit }, last?.source ?? "") }
+        queue.sync {
+            let text = last?.source ?? ""
+            var audit = lock.withLock { inbox.audit }
+            audit.verifiedFinalReply = renderer?.replyMatches(MixedTranscript.reply(text)) == true
+            return (audit, text)
+        }
     }
 }
