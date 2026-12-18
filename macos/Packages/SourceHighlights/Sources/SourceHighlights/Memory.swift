@@ -1,4 +1,4 @@
-// Checked accessors adapted from the one-shot Swift experiment and Rune rt.rs.
+// Checked memory accessors adapted from Rune rt.rs.
 // Copyright 2026 Anomaly. See Licenses/NOTICES.md.
 extension LexingState {
     @inline(__always) private func checked(_ address: Int32, _ offset: Int, _ size: Int) throws -> Int {

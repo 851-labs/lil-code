@@ -12,7 +12,6 @@ import urllib.request
 from Generation.emit import DISABLED, render
 from Generation.module import Pierre
 
-HERE = Path(__file__).resolve().parent
 INPUTS = {
     'pierre.tgz': ('https://registry.npmjs.org/@pierre/highlights/-/highlights-0.7.0.tgz',
                    'ffae26ddda9866eb03305b7a04f7cb6f0095cf52383f625cfdd124114c47a7df'),
@@ -20,7 +19,7 @@ INPUTS = {
                                   '24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08'),
 }
 NOTICE = """// Generated from @pierre/highlights 0.7.0. Modified for native Swift.
-// Copyright 2025 Pierre Computer Company. Apache-2.0. See V2/NOTICES.md.
+// Copyright 2025 Pierre Computer Company. Apache-2.0. See Licenses/NOTICES.md.
 """
 
 
@@ -60,7 +59,7 @@ def identifiers(data):
         packed = bytes(sum(page[b + i] << (i * 2) for i in range(4)) for b in range(0, 256, 4))
         offsets.append(pages.setdefault(packed, len(pages)))
     return '''// Generated from Unicode 17 DerivedCoreProperties.txt.
-// Copyright © 1991-2025 Unicode, Inc. See V2/NOTICES.md.
+// Copyright © 1991-2025 Unicode, Inc. See Licenses/NOTICES.md.
 import Foundation
 
 func identifierFlags(_ cp: Int) -> UInt8 {
@@ -126,7 +125,7 @@ def main():
         raise SystemExit('Use Python without -O so all structural checks run')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cache', type=Path, help='Scratch directory for verified developer inputs')
-    parser.add_argument('--output', type=Path, default=HERE / 'Sources/SourceHighlights')
+    parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
     package = verified(args.cache, 'pierre.tgz')

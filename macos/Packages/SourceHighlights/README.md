@@ -41,18 +41,20 @@ cache=$(mktemp -d)
 Scripts/regenerate --check "$cache"
 ```
 
-Only regeneration requires the full repository, Python 3.9+ and either a
-previous input cache or network access. The [generator](../../../experiments/swift-transcript/V2/Generation/README.md)
-checks the upstream digests and translates Pierre's binary instructions
-to Swift during development. The app needs no Rust toolchain, dynamic
-lexer library, JavaScript or WebAssembly runtime.
+The package includes its [generator](Scripts/prepare.py). Regeneration
+uses Python 3.9 or later and the standard library. The first run downloads
+the pinned Pierre archive and Unicode data. Subsequent runs work offline
+with the same cache. The generator verifies both inputs and the embedded
+WebAssembly module before translating the lexer instructions to Swift.
+Normal builds use the checked-in Swift files directly.
 
-Use `Scripts/regenerate --update "$cache"` to replace the three generated
-Swift files. The script adjusts the relative license references. Review
-changes to the pinned inputs and notices, run the tests and repeat the
-[reference comparison](../../../experiments/swift-transcript/V2/Bench/README.md)
-when changing language behavior. The [lab measurements](../../../experiments/swift-transcript/V2/results/README.md)
-cover scanning and display ranges. They exclude layout and drawing.
+Run `Scripts/regenerate --check "$cache"` to compare all three generated
+files without changing them. Use `Scripts/regenerate --update "$cache"` to
+replace them. The [decoder](Scripts/Generation/module.py) and
+[Swift emitter](Scripts/Generation/emit.py) target the pinned module.
+When updating Pierre, review the digests, instruction and memory layout,
+disabled languages and license notices. Compare capture names and UTF-16
+ranges with the new upstream version and rerun the tests.
 
 Redistribute the [notices and license texts](Licenses/NOTICES.md) with
 this package and the apps that link it.
