@@ -1,0 +1,416 @@
+import Foundation
+
+private typealias Line = ArraySlice<UInt8>
+
+public enum MarkdownParser {
+  public static func parse(_ source: String) -> MarkdownDocument {
+    let size = source.utf8.count
+    if size > 0 && size <= 16 * 1024 * 1024 {
+      var parser = Blocks()
+      var lines: [Line] = []
+      let bytes = Array(source.utf8)
+      var start = 0
+      while start < size {
+        var end = start
+        while end < size && bytes[end] != 10 && bytes[end] != 13 { end += 1 }
+        lines.append(bytes[start..<end])
+        start = end + 1
+        if start < size && bytes[end] == 13 && bytes[start] == 10 { start += 1 }
+        if lines.count > 1_048_576 { return plain(source) }
+      }
+      parser.read(lines, at: Context())
+      if let document = parser.render(size) { return document }
+    }
+    return plain(source)
+  }
+
+  private static func plain(_ source: String) -> MarkdownDocument {
+    let block = MarkdownBlock(
+      kind: .paragraph, range: NSRange(location: 0, length: source.utf16.count),
+      quoteDepth: 0, listDepth: 0, listMarker: nil, taskChecked: nil)
+    return MarkdownDocument(text: source, blocks: source.isEmpty ? [] : [block], inlines: [])
+  }
+}
+
+struct Output {
+  var text = ""
+  var offset = 0
+  var inlines: [MarkdownInline] = []
+  var nodesRemaining = 262_144
+  var linkBytesRemaining = 16 * 1024 * 1024
+
+  mutating func append(_ bytes: ArraySlice<UInt8>) {
+    if !bytes.isEmpty { append(String(decoding: bytes, as: UTF8.self)) }
+  }
+  mutating func append(_ value: String) {
+    text.append(value)
+    offset += value.utf16.count
+  }
+}
+
+private func blank(_ c: UInt8) -> Bool { c == 32 || c == 9 }
+extension ArraySlice where Element == UInt8 {
+  fileprivate var left: Self { drop(while: blank) }
+  fileprivate var right: Self {
+    var end = endIndex
+    while end > startIndex && blank(self[end - 1]) { end -= 1 }
+    return self[..<end]
+  }
+  fileprivate var indent: Int { indentation(from: 0) }
+  fileprivate func indentation(from base:Int) -> Int {
+    var n = 0
+    for c in self {
+      if c == 32 { n += 1 } else if c == 9 { n += 4 - (base+n) % 4 } else { break }
+    }
+    return n
+  }
+  fileprivate func strip(_ columns: Int, from base:Int = 0) -> Self {
+    var n = 0
+    var i = startIndex
+    while i < endIndex && n < columns && blank(self[i]) {
+      n += self[i] == 9 ? 4 - (base+n) % 4 : 1
+      i += 1
+    }
+    if n > columns {
+      while i < endIndex && blank(self[i]) {
+        n += self[i] == 9 ? 4 - (base+n) % 4 : 1
+        i += 1
+      }
+      return (Array(repeating: 32, count: n - columns) + self[i...])[...] }
+    return self[i...]
+  }
+  fileprivate var quoted: Self? {
+    guard indent < 4, left.first == 62 else { return nil }
+    return left.dropFirst().strip(1, from: indent+1)
+  }
+  fileprivate var rule: Bool {
+    guard let c = first, c == 45 || c == 42 || c == 95 else { return false }
+    var count = 0
+    for b in self {
+      if b == c { count += 1 } else if !blank(b) { return false }
+    }
+    return count >= 3
+  }
+  fileprivate var heading: (Int, Self)? {
+    guard first == 35 else { return nil }
+    let tail = drop(while: { $0 == 35 })
+    let level = count - tail.count
+    guard level <= 6, tail.isEmpty || blank(tail.first!) else { return nil }
+    let value = tail.right
+    var end = value.endIndex
+    while end > value.startIndex && value[end - 1] == 35 { end -= 1 }
+    if end > value.startIndex && blank(value[end - 1]) { return (level, value[..<end].left.right) }
+    return (level, value.left)
+  }
+  fileprivate var fence: (UInt8, Int, Self)? {
+    guard let c = first, c == 96 || c == 126 else { return nil }
+    let tail = drop(while: { $0 == c })
+    guard count - tail.count >= 3, c != 96 || !tail.contains(c) else { return nil }
+    return (c, count - tail.count, tail.left.right)
+  }
+  fileprivate var item: (delimiter: UInt8, number: Int?, width: Int, content: Self)? {
+    let spaces = indent
+    guard spaces < 4 else { return nil }
+    let value = left
+    guard let c = value.first else { return nil }
+    var n: Int?
+    var rest = value
+    if c >= 48 && c <= 57 {
+      var k = 0
+      while let d = rest.first, d >= 48 && d <= 57 {
+        if value.count - rest.count >= 9 { return nil }
+        k = k * 10 + Int(d - 48)
+        rest = rest.dropFirst()
+      }
+      guard rest.first == 46 || rest.first == 41 else { return nil }
+      n = k
+    } else if c != 45 && c != 43 && c != 42 {
+      return nil
+    }
+    let delimiter = rest.first!
+    let width = spaces + value.count - rest.count + 1
+    rest = rest.dropFirst()
+    guard rest.isEmpty || blank(rest.first!) else { return nil }
+    let padding = rest.indentation(from:width)
+    let extra = padding > 4 || rest.left.isEmpty ? 1 : padding
+    return (delimiter, n, width + extra, rest.strip(extra, from:width))
+  }
+  fileprivate var interrupts: Bool {
+    guard indent < 4 else { return false }
+    let s = left
+    if s.first == 62 || s.rule || s.heading != nil || s.fence != nil { return true }
+    if let m = item { return (m.number ?? 1) == 1 && (!m.content.isEmpty || last.map(blank) == true) }
+    return false
+  }
+}
+
+private struct Context {
+  var quote = 0, list = 0
+  var marker: String?
+  var checked: Bool?
+}
+
+private struct Leaf {
+  let kind: MarkdownBlock.Kind
+  let context: Context
+  let bytes: Line
+  let columns: [MarkdownCell.Alignment]
+}
+
+private struct Blocks {
+  var pending: [Leaf] = []
+  var refs: [String: String] = [:]
+  var budget = 262_144
+
+  mutating func emit(
+    _ kind: MarkdownBlock.Kind, _ bytes: Line, _ context: inout Context,
+    _ columns: [MarkdownCell.Alignment] = []
+  ) {
+    budget -= 1 + columns.count
+    pending.append(Leaf(kind: kind, context: context, bytes: bytes, columns: columns))
+    context.marker = nil
+    context.checked = nil
+  }
+
+  func render(_ size: Int) -> MarkdownDocument? {
+    guard budget >= 0 else { return nil }
+    var output = Output(nodesRemaining: budget)
+    output.text.reserveCapacity(size)
+    var blocks: [MarkdownBlock] = []
+    blocks.reserveCapacity(pending.count)
+    for leaf in pending {
+      if !blocks.isEmpty { output.append("\n") }
+      let start = output.offset
+      var kind = leaf.kind
+      switch kind {
+      case .code:
+        if leaf.bytes.contains(0) {
+          output.append(
+            String(decoding: leaf.bytes, as: UTF8.self).replacingOccurrences(of: "\0", with: "�"))
+        } else {
+          output.append(leaf.bytes)
+        }
+      case .tableRow(let header, _):
+        let parts = tableCells(leaf.bytes, columns: leaf.columns.count)
+        var cells: [MarkdownCell] = []
+        cells.reserveCapacity(parts.count)
+        for (index, part) in parts.enumerated() {
+          if index > 0 { output.append("\t") }
+          let pos = output.offset
+          output.inline(part, refs: refs)
+          cells.append(
+            MarkdownCell(
+              range: NSRange(location: pos, length: output.offset - pos),
+              alignment: leaf.columns[index]))
+        }
+        kind = .tableRow(header: header, cells: cells)
+      default: output.inline(leaf.bytes, refs: refs)
+      }
+      if output.nodesRemaining < 0 || output.linkBytesRemaining < 0 { return nil }
+      let c = leaf.context
+      blocks.append(
+        MarkdownBlock(
+          kind: kind, range: NSRange(location: start, length: output.offset - start),
+          quoteDepth: c.quote, listDepth: c.list, listMarker: c.marker, taskChecked: c.checked))
+    }
+    return MarkdownDocument(text: output.text, blocks: blocks, inlines: output.inlines)
+  }
+
+  mutating func read(_ lines: [Line], at initial: Context, lazyLines: Set<Int> = []) {
+    var context = initial
+    guard context.list + context.quote <= 64 else {
+      budget = -1
+      return
+    }
+    var i = 0
+    while i < lines.count && budget >= 0 {
+      let line = lines[i]
+      let value = line.left
+      if value.isEmpty {
+        i += 1
+        continue
+      }
+      let spaces = line.indent
+      if spaces >= 4 {
+        var body: [Line] = []
+        while i < lines.count && (lines[i].indent >= 4 || lines[i].left.isEmpty) {
+          body.append(lines[i].strip(4))
+          i += 1
+        }
+        while body.last?.left.isEmpty == true { body.removeLast() }
+        emit(.code(language: nil, info: ""), join(body), &context)
+      } else if let (c, length, metadata) = value.fence {
+        let info = attribute(metadata)
+        let lang = attribute(metadata.prefix(while: { !blank($0) }))
+        var body: [Line] = []
+        i += 1
+        while i < lines.count {
+          let part = lines[i]
+          i += 1
+          if part.indent < 4, part.left.first == c {
+            let tail = part.left.drop(while: { $0 == c })
+            if part.left.count - tail.count >= length && tail.left.isEmpty { break }
+          }
+          body.append(part.strip(spaces))
+        }
+        emit(.code(language: lang.isEmpty ? nil : lang, info: info), join(body), &context)
+      } else if let (level, text) = value.heading {
+        emit(.heading(level: level), text, &context)
+        i += 1
+      } else if value.rule {
+        emit(.thematicBreak, [], &context)
+        i += 1
+      } else if value.first == 62 {
+        var body: [Line] = []
+        var lazyRows: Set<Int> = []
+        while i < lines.count {
+          if let quoted = lines[i].quoted {
+            body.append(quoted)
+          } else if lines[i].item == nil && lazy(lines[i], after: body.last) {
+            lazyRows.insert(body.count)
+            body.append(lines[i])
+          } else {
+            break
+          }
+          i += 1
+        }
+        var inner = context
+        inner.quote += 1
+        let before = pending.count
+        read(body, at: inner, lazyLines: lazyRows)
+        if before != pending.count {
+          context.marker = nil
+          context.checked = nil
+        }
+      } else if let first = line.item {
+        if context.marker != nil { emit(.paragraph, [], &context) }
+        var ordinal = first.number
+        while i < lines.count, budget >= 0, let m = lines[i].item,
+          m.delimiter == first.delimiter, !lines[i].left.rule
+        {
+          var inner = context
+          inner.list += 1
+          if let n = ordinal {
+            inner.marker = String(n) + String(Unicode.Scalar(m.delimiter))
+            ordinal = n + 1
+          } else {
+            inner.marker = "•"
+          }
+          var content = m.content
+          if content.count >= 3, content.first == 91, content[content.startIndex + 2] == 93,
+            content.count == 3 || blank(content[content.startIndex + 3])
+          {
+            let box = content[content.startIndex + 1]
+            if box == 32 || box == 88 || box == 120 {
+              inner.checked = box != 32
+              content = content.dropFirst(3).left
+            }
+          }
+          var body = [content]
+          var lazyRows: Set<Int> = []
+          i += 1
+          while i < lines.count {
+            let next = lines[i]
+            if next.left.isEmpty {
+              if body.count == 1 && body[0].left.isEmpty { break }
+              body.append(next.indent >= m.width ? next.strip(m.width) : next)
+            } else if next.indent >= m.width {
+              body.append(next.strip(m.width))
+            } else if next.item == nil && lazy(next, after: body.last) {
+              lazyRows.insert(body.count)
+              body.append(next)
+            } else {
+              break
+            }
+            i += 1
+          }
+          let before = pending.count
+          read(body, at: inner, lazyLines: lazyRows)
+          if before == pending.count { emit(.paragraph, [], &inner) }
+        }
+      } else {
+        var parts = [value]
+        var level: Int?
+        i += 1
+        var columns: [MarkdownCell.Alignment]?
+        while i < lines.count {
+          let next = lines[i]
+          let trimmed = next.left.right
+          guard let c = trimmed.first else { break }
+          if next.indent < 4 && !lazyLines.contains(i) {
+            if (c == 45 || c == 61) && trimmed.allSatisfy({ $0 == c }) {
+              level = c == 45 ? 2 : 1
+              i += 1
+              break
+            }
+            if parts.count == 1 && (c == 124 || c == 58 || c == 45),
+              let alignments = tableAlignments(trimmed)
+            {
+              columns = alignments
+              i += 1
+              break
+            }
+            if next.interrupts { break }
+          }
+          parts.append(next.left)
+          i += 1
+        }
+        if let columns {
+          let start = i
+          var bytes = value.right.count + lines[i - 1].left.right.count
+          while i < lines.count {
+            let row = lines[i]
+            let trimmed = row.left
+            if trimmed.isEmpty
+              || row.indent < 4 && (trimmed.rule || row.item != nil || trimmed.first == 62)
+            {
+              break
+            }
+            bytes += trimmed.right.count
+            i += 1
+          }
+          if !tableIsSparse(columns: columns.count, lines: i - start + 2, bytes: bytes) {
+            emit(.tableRow(header: true, cells: []), value.right, &context, columns)
+            for row in lines[start..<i] where budget >= 0 {
+              emit(.tableRow(header: false, cells: []), row.left.right, &context, columns)
+            }
+            continue
+          }
+          parts.append(contentsOf: lines[(start - 1)..<i].map { $0.left })
+        }
+        var paragraph = join(parts).right
+        while paragraph.first == 91, let ref = definition(paragraph), ref.end > paragraph.startIndex
+        {
+          if refs[ref.key] == nil { refs[ref.key] = ref.destination }
+          paragraph = paragraph[ref.end...].dropFirst()
+        }
+        if !paragraph.isEmpty {
+          emit(level.map { .heading(level: $0) } ?? .paragraph, paragraph, &context)
+        } else if level != nil {
+          i -= 1
+        }
+      }
+    }
+  }
+
+  private func lazy(_ next: Line, after previous: Line?) -> Bool {
+    guard let previous, !previous.left.isEmpty, previous.indent < 4, !next.left.isEmpty,
+      !next.interrupts
+    else { return false }
+    let p = previous.left
+    return p.heading == nil && p.fence == nil && !p.rule
+  }
+
+  private func join(_ lines: [Line]) -> Line {
+    guard let first = lines.first else { return [] }
+    if lines.count == 1 { return first }
+    var result: [UInt8] = []
+    result.reserveCapacity(lines.reduce(lines.count - 1) { $0 + $1.count })
+    result.append(contentsOf: first)
+    for line in lines.dropFirst() {
+      result.append(10)
+      result.append(contentsOf: line)
+    }
+    return result[...]
+  }
+}

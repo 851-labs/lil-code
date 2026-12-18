@@ -1,0 +1,315 @@
+import Foundation
+
+// Delimiter precedence and flanking follow the pinned MD4C implementation.
+// Offsets in marks refer to source bytes; span ranges are assigned only while rendering.
+private typealias Bytes = ArraySlice<UInt8>
+
+private enum Action {
+    case replace(String)
+    case code(Bytes)
+    case link(String?)
+    case endLink
+    case auto(String, Range<Int>)
+    case literal
+    case delimiter
+}
+
+private struct Mark {
+    let start: Int
+    let end: Int
+    var action: Action
+    var closes = 0
+    var consumed = 0
+    var first = -1
+    var previous = -1
+}
+
+private struct Pair {
+    let width: Int
+    let next: Int
+}
+
+private func punctuation(_ c: UInt8) -> Bool {
+    switch c {
+    case 33...47, 58...64, 91...96, 123...126: true
+    default: false
+    }
+}
+
+private func level(_ bytes: Bytes, _ i: Int) -> Int {
+    guard i >= bytes.startIndex, i < bytes.endIndex else { return 0 }
+    let c = bytes[i]
+    if c < 128 { return c == 32 || (9...13).contains(c) ? 0 : (punctuation(c) ? 1 : 2) }
+    var p = i
+    while p > bytes.startIndex && bytes[p] & 192 == 128 { p -= 1 }
+    let count = bytes[p] < 224 ? 2 : (bytes[p] < 240 ? 3 : 4)
+    let scalar = String(decoding: bytes[p..<min(p + count, bytes.endIndex)], as: UTF8.self)
+        .unicodeScalars.first!
+    if scalar.properties.isWhitespace { return 0 }
+    switch scalar.properties.generalCategory {
+    case .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation,
+        .initialPunctuation, .finalPunctuation, .otherPunctuation,
+        .otherSymbol, .currencySymbol, .mathSymbol, .modifierSymbol:
+        return 1
+    default: return 2
+    }
+}
+
+private struct InlineScanner {
+    let bytes: Bytes
+    var marks: [Mark] = []
+    var pairs: [Pair] = []
+    private var ticks: [Int: Int] = [:]
+    private var exhausted = false
+    private var hasDelimiters = false
+
+    init(_ input: Bytes) { bytes = input }
+
+    // A failed search records the last occurrence of every other run length
+    // so unmatched runs in an unfinished reply don't rescan the same suffix.
+    private mutating func closer(_ start: Int, _ width: Int) -> Int? {
+        if exhausted && (ticks[width] ?? -1) < start { return nil }
+        var p = start
+        while p < bytes.endIndex {
+            if bytes[p] != 96 {
+                p += 1
+                continue
+            }
+            let begin = p
+            repeat { p += 1 } while p < bytes.endIndex && bytes[p] == 96
+            if p - begin == width { return begin }
+            if !exhausted { ticks[p - begin] = begin }
+        }
+        exhausted = true
+        return nil
+    }
+
+    mutating func scan(_ refs: [String: String]) -> Bool {
+        let email = bytes.contains(64)
+        var brackets: [(mark: Int, image: Bool)] = []
+        var lastLink = -1
+        var i = bytes.startIndex
+        let end = bytes.endIndex
+        while i < end {
+            guard marks.count < 524_288 else { return false }
+            let c = bytes[i]
+            let start = i
+            i += 1
+            if c == 60 || (email && c < 128)
+                || (i < end && ((c == 104 || c == 102) && bytes[i] == 116 || c == 119 && bytes[i] == 119))
+            {
+                if c == 60 || start == bytes.startIndex || level(bytes, start - 1) < 2,
+                    let match = autoLink(bytes, at: start)
+                {
+                    i = match.end + (c == 60 ? 1 : 0)
+                    if c == 60 { lastLink = marks.count }
+                    marks.append(
+                        Mark(start: start, end: i, action: .auto(match.destination, match.start..<match.end)))
+                    continue
+                }
+            }
+            switch c {
+            case 0:
+                marks.append(Mark(start: start, end: i, action: .replace("�")))
+            case 92 where i < end && (punctuation(bytes[i]) || bytes[i] == 10):
+                let newline = bytes[i] == 10
+                marks.append(
+                    Mark(start: start, end: newline ? i + 1 : i, action: .replace(newline ? "\n" : "")))
+                i += 1
+            case 10:
+                var p = start
+                while p > bytes.startIndex && (bytes[p - 1] == 32 || bytes[p - 1] == 9) { p -= 1 }
+                let hard = start - p >= 2 && bytes[start - 1] == 32 && bytes[start - 2] == 32
+                marks.append(Mark(start: p, end: i, action: .replace(hard ? "\n" : " ")))
+            case 38:
+                if let match = entity(bytes, at: start) {
+                    i = match.end
+                    marks.append(Mark(start: start, end: i, action: .replace(match.text)))
+                }
+            case 96:
+                while i < end && bytes[i] == c { i += 1 }
+                let width = i - start
+                if let stop = closer(i, width) {
+                    var code = bytes[i..<stop]
+                    if code.first == 32 || code.first == 10, code.last == 32 || code.last == 10,
+                        code.contains(where: { $0 != 32 && $0 != 10 })
+                    {
+                        code = code.dropFirst().dropLast()
+                    }
+                    i = stop + width
+                    marks.append(Mark(start: start, end: i, action: .code(code)))
+                }
+            case 42, 95, 126:
+                while i < end && bytes[i] == c { i += 1 }
+                if c != 126 || i - start <= 2 {
+                    hasDelimiters = true
+                    marks.append(Mark(start: start, end: i, action: .delimiter))
+                }
+            case 33 where i < end && bytes[i] == 91, 91:
+                if c == 33 { i += 1 }
+                brackets.append((marks.count, c == 33))
+                marks.append(Mark(start: start, end: i, action: .literal))
+            case 93:
+                guard let bracket = brackets.popLast(), bracket.image || bracket.mark > lastLink else {
+                    continue
+                }
+                let open = marks[bracket.mark].end - 1
+                guard let match = resolveLink(bytes, open: open, close: start, refs: refs) else { continue }
+                if !bracket.image { lastLink = bracket.mark }
+                marks[bracket.mark].action = .link(bracket.image ? nil : match.destination)
+                i = match.end
+                marks.append(Mark(start: start, end: i, action: .endLink))
+            default: break
+            }
+        }
+        return true
+    }
+
+    // Opener stacks by character, original width modulo three, and whether
+    // a run can also close. A match discards all intervening openers.
+    mutating func resolve() {
+        guard hasDelimiters else { return }
+        var heads = [Int](repeating: -1, count: 14)
+        var boundaries: [Int] = []
+        for n in marks.indices {
+            switch marks[n].action {
+            case .link:
+                boundaries.append(n)
+                continue
+            case .endLink:
+                let boundary = boundaries.removeLast()
+                for s in heads.indices {
+                    while heads[s] > boundary { heads[s] = marks[heads[s]].previous }
+                }
+                continue
+            case .delimiter: break
+            default: continue
+            }
+            let start = marks[n].start
+            let end = marks[n].end
+            let c = bytes[start]
+            let left = level(bytes, start - 1)
+            let right = level(bytes, end)
+            if c == 95 && left == 2 && right == 2 { continue }
+            let strike = c == 126
+            let open = strike ? left < 2 : right > 0 && right >= left
+            let close = strike ? right < 2 : left > 0 && left >= right
+            let width = end - start
+            let first = strike ? 11 + width : (c == 42 ? 0 : 6)
+            var remaining = width
+            while close && remaining > 0 {
+                var k = boundaries.last ?? -1
+                let floor = k
+                for s in first..<(first + (strike ? 1 : 6)) {
+                    if !strike && (open || s - first >= 3) && width % 3 != 0 && (width + s) % 3 == 0 {
+                        continue
+                    }
+                    k = max(k, heads[s])
+                }
+                if k == floor { break }
+                let available = marks[k].end - marks[k].start - marks[k].consumed
+                let used = min(available, remaining)
+                let cutoff = used == available ? k - 1 : k
+                for s in heads.indices {
+                    while heads[s] > cutoff { heads[s] = marks[heads[s]].previous }
+                }
+                pairs.append(Pair(width: used, next: marks[k].first))
+                marks[k].first = pairs.count - 1
+                marks[k].consumed += used
+                marks[n].closes += strike ? 1 : (used + 1) / 2
+                marks[n].consumed += used
+                remaining -= used
+            }
+            if open && remaining > 0 {
+                let slot = strike ? first : first + width % 3 + (close ? 3 : 0)
+                marks[n].previous = heads[slot]
+                heads[slot] = n
+            }
+        }
+    }
+}
+
+extension Output {
+    private mutating func beginInline(_ kind: MarkdownInline.Kind, _ stack: inout [Int]) {
+        nodesRemaining -= 1
+        if case .link(let url) = kind { linkBytesRemaining -= url.utf8.count }
+        stack.append(inlines.count)
+        inlines.append(MarkdownInline(kind: kind, range: NSRange(location: offset, length: 0)))
+    }
+
+    private mutating func endInline(_ stack: inout [Int]) {
+        let index = stack.removeLast()
+        let span = inlines[index]
+        let start = span.range.location
+        inlines[index] = MarkdownInline(
+            kind: span.kind, range: NSRange(location: start, length: offset - start))
+    }
+
+    mutating func inline(_ input: ArraySlice<UInt8>, refs: [String: String]) {
+        var scanner = InlineScanner(input)
+        guard scanner.scan(refs) else {
+            nodesRemaining = -1
+            return
+        }
+        if scanner.marks.isEmpty {
+            append(input)
+            return
+        }
+        scanner.resolve()
+        var cursor = input.startIndex
+        var stack: [Int] = []
+        var links: [Bool] = []
+        for mark in scanner.marks {
+            if nodesRemaining < 0 || linkBytesRemaining < 0 { return }
+            if case .literal = mark.action { continue }
+            if case .delimiter = mark.action, mark.consumed == 0 { continue }
+            if cursor < mark.start { append(input[cursor..<mark.start]) }
+            cursor = mark.end
+            switch mark.action {
+            case .literal: break
+            case .replace(let s): append(s)
+            case .code(let code):
+                beginInline(.code, &stack)
+                var start = code.startIndex
+                for i in code.indices where code[i] == 10 || code[i] == 0 {
+                    append(code[start..<i])
+                    append(code[i] == 0 ? "�" : " ")
+                    start = i + 1
+                }
+                append(code[start...])
+                endInline(&stack)
+            case .auto(let destination, let range):
+                if links.isEmpty || input[mark.start] == 60 {
+                    beginInline(.link(destination: destination), &stack)
+                    append(input[range])
+                    endInline(&stack)
+                } else {
+                    append(input[mark.start..<mark.end])
+                }
+            case .link(let destination):
+                links.append(destination != nil)
+                if let destination { beginInline(.link(destination: destination), &stack) }
+            case .endLink:
+                if links.removeLast() { endInline(&stack) }
+            case .delimiter:
+                for _ in 0..<mark.closes { endInline(&stack) }
+                append(input[(mark.start + mark.consumed)..<mark.end])
+                var index = mark.first
+                while index >= 0 {
+                    let pair = scanner.pairs[index]
+                    if input[mark.start] == 126 {
+                        beginInline(.strikethrough, &stack)
+                    } else {
+                        if pair.width % 2 == 1 { beginInline(.emphasis, &stack) }
+                        for _ in 0..<(pair.width / 2) {
+                            if nodesRemaining < 0 { return }
+                            beginInline(.strong, &stack)
+                        }
+                    }
+                    index = pair.next
+                }
+            }
+        }
+        append(input[cursor...])
+    }
+}
