@@ -320,7 +320,13 @@ fn bubblewrap(
             }
         }
     }
-    cmd.arg("--chdir").arg(cwd).arg("--");
+    // A symlink to a missing sibling of a bind mount must not create a
+    // shadow file in the namespace. Remount only the two synthetic parents.
+    // Nested binds keep their own permissions, including the worker TMPDIR.
+    cmd.args(["--remount-ro", "/tmp", "--remount-ro", "/"])
+        .arg("--chdir")
+        .arg(cwd)
+        .arg("--");
     Ok(())
 }
 
@@ -580,7 +586,14 @@ mod tests {
                             && a[1] == s.cwd
                             && a[2] == s.cwd)
                 );
-                assert!(!args.iter().any(|a| *a == "/"));
+                for parent in ["/tmp", "/"] {
+                    assert!(
+                        args.windows(2)
+                            .any(|a| a[0] == "--remount-ro" && a[1] == parent)
+                    );
+                }
+                // The host root is never a bind source or destination.
+                assert_eq!(args.iter().filter(|a| **a == "/").count(), 1);
             }
         }
     }
