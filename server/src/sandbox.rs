@@ -241,14 +241,22 @@ fn platform(
     home: &Path,
     edit: bool,
     network: bool,
-    _args: &[&str],
+    args: &[&str],
 ) -> Result<Command> {
     let program = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
         .find(|path| Path::new(path).is_file())
         .context("Bubblewrap is required for Linux providers")?;
     let mut cmd = Command::new(program);
-    bubblewrap(&mut cmd, executable, cwd, home, edit, network)?;
+    bubblewrap(
+        &mut cmd,
+        executable,
+        cwd,
+        home,
+        edit,
+        network,
+        args.first() == Some(&"app-server"),
+    )?;
     Ok(cmd)
 }
 
@@ -260,6 +268,7 @@ fn bubblewrap(
     home: &Path,
     edit: bool,
     network: bool,
+    codex: bool,
 ) -> Result<()> {
     // Start with an empty namespace. No host home, process tree or /run sockets.
     cmd.args([
@@ -267,7 +276,6 @@ fn bubblewrap(
         "--new-session",
         "--unshare-all",
         "--unshare-user",
-        "--disable-userns",
         "--cap-drop",
         "ALL",
         "--proc",
@@ -277,6 +285,23 @@ fn bubblewrap(
         "--tmpfs",
         "/tmp",
     ]);
+    if codex {
+        // Codex invokes its own bubblewrap inside ours for tool commands.
+        // It checks a fixed 0700 socket directory, even in stdio mode. Give
+        // it an empty directory on our private tmpfs, never a host socket.
+        // SAFETY: geteuid takes no arguments and has no preconditions.
+        let uid = unsafe { libc::geteuid() };
+        let reserved = std::path::PathBuf::from(format!("/tmp/codex-daemon-{uid}"));
+        for mount in [cwd, home, executable] {
+            ensure!(
+                !mount.starts_with(&reserved) && !reserved.starts_with(mount),
+                "Cannot mount over the private Codex runtime directory"
+            );
+        }
+        cmd.args(["--perms", "0700", "--dir"]).arg(reserved);
+    } else {
+        cmd.arg("--disable-userns");
+    }
     let mut mounted = executable.starts_with(cwd) || executable.starts_with(home);
     for path in [
         "/bin",
@@ -484,7 +509,16 @@ mod tests {
         fs::create_dir(s.cwd.join("sub")).unwrap();
         fs::write(&nested, "gitdir: ../.git/modules/sub").unwrap();
         let mut cmd = Command::new("/usr/bin/bwrap");
-        bubblewrap(&mut cmd, Path::new("/bin/sh"), &s.cwd, &s.home, true, false).unwrap();
+        bubblewrap(
+            &mut cmd,
+            Path::new("/bin/sh"),
+            &s.cwd,
+            &s.home,
+            true,
+            false,
+            false,
+        )
+        .unwrap();
         let args: Vec<_> = cmd.as_std().get_args().collect();
         let writable = args
             .windows(3)
@@ -603,6 +637,65 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn nested_codex_sandbox_preserves_outer_mount_permissions() {
+        if !Path::new("/usr/bin/bwrap").is_file() && !Path::new("/bin/bwrap").is_file() {
+            return;
+        }
+        let s = Setup::new();
+        fs::create_dir(s.cwd.join(".git")).unwrap();
+        fs::write(s.cwd.join(".git/config"), "original").unwrap();
+        fs::write(
+            s.cwd.join("app-server"),
+            r#"
+                set -eu
+                runtime="/tmp/codex-daemon-$(id -u)"
+                test "$(stat -c %a "$runtime")" = 700
+                test -z "$(ls -A "$runtime")"
+                bwrap --unshare-user --unshare-ipc --unshare-net --unshare-pid \
+                    --bind / / --proc /proc --cap-drop ALL -- /bin/sh -ec '
+                    test "$(cat fixture)" = data
+                    test ! -e outside
+                    if (echo changed > .git/config); then exit 1; fi
+                    if (echo changed > local-edit); then echo writable; else echo readonly; fi
+                '
+            "#,
+        )
+        .unwrap();
+        for edit in [false, true] {
+            let output = command(
+                Path::new("/bin/sh"),
+                &["app-server"],
+                &s.cwd,
+                &s.home,
+                edit,
+                false,
+            )
+            .unwrap()
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped())
+            .output()
+            .await
+            .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout).trim(),
+                if edit { "writable" } else { "readonly" }
+            );
+            assert_eq!(s.cwd.join("local-edit").exists(), edit);
+            assert_eq!(
+                fs::read_to_string(s.cwd.join(".git/config")).unwrap(),
+                "original"
+            );
+            assert_eq!(fs::read_to_string(&s.secret).unwrap(), "sentinel");
+        }
+    }
+
     #[test]
     fn linux_plan_keeps_host_network_and_writes_opt_in() {
         let s = Setup::new();
@@ -610,9 +703,10 @@ mod tests {
         for edit in [false, true] {
             for network in [false, true] {
                 let mut cmd = Command::new("/usr/bin/bwrap");
-                bubblewrap(&mut cmd, exe, &s.cwd, &s.home, edit, network).unwrap();
+                bubblewrap(&mut cmd, exe, &s.cwd, &s.home, edit, network, false).unwrap();
                 let args: Vec<_> = cmd.as_std().get_args().collect();
                 assert!(args.iter().any(|a| *a == "--unshare-all"));
+                assert!(args.iter().any(|a| *a == "--disable-userns"));
                 assert_eq!(args.iter().any(|a| *a == "--share-net"), network);
                 assert!(
                     args.windows(3)
