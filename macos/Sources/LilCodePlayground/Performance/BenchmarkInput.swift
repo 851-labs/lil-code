@@ -96,6 +96,11 @@ struct InputRecord: Codable, Sendable {
 
     func start(at origin: Double, count: Int) throws {
         guard isolated, view.composer.editor.string.isEmpty, view.composer.draft().isEmpty else {
+            print(
+                "Isolated window", view.window === panel && panel.contentView === view,
+                "ignores clicks", panel.ignoresMouseEvents, "owns editor", view.composer.editor.window === panel,
+                "active", NSApp.isActive, "key", panel.isKeyWindow, "empty",
+                view.composer.editor.string.isEmpty && view.composer.draft().isEmpty)
             throw BenchmarkError.unsafeInput
         }
         records.reserveCapacity(count)

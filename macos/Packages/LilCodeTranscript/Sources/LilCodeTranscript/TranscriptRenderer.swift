@@ -176,7 +176,16 @@ public final class TranscriptRenderer {
         return entries
     }
 
-    public func render(size: CGSize, scale: CGFloat = 2, overscan: CGFloat = 72) throws -> TranscriptFrame {
+    /// The optional consumer sees the finished pixels on the renderer's serial worker.
+    /// The rectangle uses bitmap pixel coordinates with an upper-left origin.
+    /// Copy any bytes needed for presentation before the consumer returns.
+    public func render(
+        size: CGSize, scale: CGFloat = 2, overscan: CGFloat = 72,
+        consumePixels: (
+            (_ pixels: UnsafeRawBufferPointer, _ width: Int, _ height: Int, _ stride: Int, _ liveLine: CGRect?) ->
+                Void
+        )? = nil
+    ) throws -> TranscriptFrame {
         guard size.width.isFinite, size.height.isFinite, scale.isFinite, overscan.isFinite,
             (120...4096).contains(size.width), (32...4096).contains(size.height),
             (1...3).contains(scale), (0...512).contains(overscan)
@@ -220,6 +229,12 @@ public final class TranscriptRenderer {
         // credit those lines as a presented revision of the live tail.
         if layout.replyEnd > bottom || layout.replyEnd <= origin { paint.liveInk = nil }
         stats.drawnLines = paint.lines.count
+        if let consumePixels, let bytes = context.data {
+            let pixels = UnsafeRawBufferPointer(start: bytes, count: context.bytesPerRow * height)
+            let ink = paint.liveInk?.offsetBy(dx: 0, dy: -origin).applying(
+                CGAffineTransform(scaleX: scale, y: scale))
+            consumePixels(pixels, width, height, context.bytesPerRow, ink)
+        }
         guard let image = context.makeImage() else { throw RenderError.bitmapUnavailable }
         return TranscriptFrame(
             image: image, scale: scale, origin: origin, top: layout.top, viewport: size,

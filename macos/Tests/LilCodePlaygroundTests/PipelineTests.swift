@@ -1,6 +1,7 @@
 import AppKit
 import LilCode
 import LilCodeTranscript
+import Metal
 import QuartzCore
 import Testing
 
@@ -85,4 +86,46 @@ private func waitForFrame(_ pipeline: TranscriptPipeline, revision: Int = 0) asy
     a.editor.insertText("a 🌊", replacementRange: a.editor.selectedRange())
     b.editor.insertText("b", replacementRange: b.editor.selectedRange())
     #expect(a.draft() == "a 🌊" && b.draft() == "b")
+}
+
+@Test @MainActor func preparedTextureContainsTheActualVisibleRaster() async throws {
+    guard let device = MTLCreateSystemDefaultDevice() else { return }
+    let pipeline = testPipeline()
+    defer { pipeline.stop() }
+    _ = try await waitForFrame(pipeline)
+    pipeline.stageForDisplay(TranscriptStager(device))
+    let initial = try await waitForFrame(pipeline)
+    let texture = try #require(initial.texture)
+    let image = initial.frame.image
+    let row = image.bytesPerRow
+    let size = row * image.height
+    let expected = try #require(image.dataProvider?.data)
+    #expect(texture.texture.width == image.width && texture.texture.height == image.height)
+    #expect(texture.ink != nil)
+    let time = CACurrentMediaTime()
+    pipeline.submit(
+        ReplyRevision(
+            receipt: StreamReceipt(revision: 1, scheduled: time, began: time, received: time),
+            source: "Different text"))
+    let next = try await waitForFrame(pipeline, revision: 1)
+    #expect(next.texture?.ink != texture.ink)
+    // Read the older upload *after* another frame. New work must not mutate a
+    // texture still owned by the GPU, even if both images have the same size.
+    var pixels = [UInt8](repeating: 0, count: size)
+    pixels.withUnsafeMutableBytes { bytes in
+        texture.texture.getBytes(
+            bytes.baseAddress!, bytesPerRow: row, from: MTLRegionMake2D(0, 0, image.width, image.height),
+            mipmapLevel: 0)
+    }
+    let original = try #require(CFDataGetBytePtr(expected))
+    #expect(CFDataGetLength(expected) == size)
+    let matches = pixels.withUnsafeBytes { bytes in
+        (0..<image.height).allSatisfy { y in
+            memcmp(original + y * row, bytes.baseAddress! + y * row, image.width * 4) == 0
+        }
+    }
+    #expect(matches)
+    pipeline.perform(.jump(MixedTranscript.middleOfFence))
+    let history = try await waitForFrame(pipeline, revision: 1)
+    #expect(history.texture != nil && history.texture?.ink == nil)
 }

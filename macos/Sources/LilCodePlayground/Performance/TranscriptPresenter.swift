@@ -31,6 +31,7 @@ private struct Submission: @unchecked Sendable {
     // Drawable acquisition never blocks AppKit event handling.
     let surface: CAMetalLayer
     let frame: TranscriptFrame
+    let staged: TranscriptTexture
     let top: CGFloat
     let index: Int
     let trace: PresentationTrace?
@@ -42,16 +43,13 @@ private final class TranscriptGPU: @unchecked Sendable {
     private let pipeline: any MTLRenderPipelineState
     private let queue = DispatchQueue(label: "playground.transcript.present", qos: .userInteractive)
     private let available = DispatchSemaphore(value: 1)
-    // Accessed only by queue. A newer image never mutates a texture that
-    // may still be referenced by an earlier command buffer.
-    private var previous: CGImage?
-    private var texture: (any MTLTexture)?
-    private var ink: UInt64?
+    let stager: TranscriptStager
 
     init() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue()
         else { throw PresentationError.deviceUnavailable }
         self.device = device
+        stager = TranscriptStager(device)
         self.commands = commands
         let library = try device.makeLibrary(source: transcriptShader, options: nil)
         let descriptor = MTLRenderPipelineDescriptor()
@@ -59,43 +57,6 @@ private final class TranscriptGPU: @unchecked Sendable {
         descriptor.fragmentFunction = library.makeFunction(name: "content")
         descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
         pipeline = try device.makeRenderPipelineState(descriptor: descriptor)
-    }
-
-    private func upload(_ frame: TranscriptFrame, sampling: Bool) throws -> any MTLTexture {
-        let image = frame.image
-        if previous === image, let texture { return texture }
-        let spec = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: image.width, height: image.height, mipmapped: false)
-        spec.usage = .shaderRead
-        spec.storageMode = .shared
-        guard let texture = device.makeTexture(descriptor: spec), let data = image.dataProvider?.data,
-            let bytes = CFDataGetBytePtr(data), CFDataGetLength(data) >= image.height * image.bytesPerRow
-        else { throw PresentationError.resourceUnavailable }
-        texture.replace(
-            region: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0,
-            withBytes: bytes, bytesPerRow: image.bytesPerRow)
-        ink = nil
-        if sampling, let rect = frame.liveInk {
-            let top = max(0, Int((rect.minY - frame.origin) * frame.scale))
-            let bottom = min(image.height, Int((rect.maxY - frame.origin) * frame.scale))
-            let x = max(0, Int(rect.minX * frame.scale))
-            let end = min(image.width, Int(ceil(rect.maxX * frame.scale)))
-            if top < bottom && x < end {
-                // Fingerprint pixels from the line actually submitted. Nothing
-                // is drawn on top of the transcript to obtain measurements.
-                var hash: UInt64 = 14_695_981_039_346_656_037
-                for y in stride(from: top, to: bottom, by: 2) {
-                    let row = bytes + image.bytesPerRow * y
-                    for column in stride(from: x, to: end, by: 2) {
-                        hash = (hash ^ UInt64(row[column * 4 + 1])) &* 1_099_511_628_211
-                    }
-                }
-                ink = hash
-            }
-        }
-        previous = image
-        self.texture = texture
-        return texture
     }
 
     func send(_ request: Submission) -> Bool {
@@ -116,7 +77,7 @@ private final class TranscriptGPU: @unchecked Sendable {
 
     private func encode(_ request: Submission) throws {
         let strip = request.frame
-        let texture = try upload(strip, sampling: request.trace != nil)
+        let texture = request.staged.texture
         guard let drawable = request.surface.nextDrawable() else {
             request.trace?.edit(request.index) { $0.skipped = "no drawable" }
             return
@@ -148,7 +109,7 @@ private final class TranscriptGPU: @unchecked Sendable {
                     item.gpuError = command.status == .error
                 }
             }
-            trace.committed(index, ink: ink)
+            trace.committed(index, ink: request.staged.ink)
         }
         command.present(drawable)
         command.commit()
@@ -164,6 +125,7 @@ private final class TranscriptGPU: @unchecked Sendable {
     private var link: CADisplayLink!
     private weak var canvas: TranscriptCanvas?
     private var motion = ScrollMotion()
+    var stager: TranscriptStager { gpu.stager }
     private var manual: CGFloat = 0
     private var stopped = false
     private var dirty = true
@@ -223,7 +185,8 @@ private final class TranscriptGPU: @unchecked Sendable {
 
     @objc private func tick(_ link: CADisplayLink) {
         let entry = CACurrentMediaTime()
-        guard let canvas, let window = canvas.window, let value = canvas.prepared else {
+        guard let canvas, let window = canvas.window, let value = canvas.prepared, let staged = value.texture
+        else {
             link.isPaused = true
             return
         }
@@ -240,7 +203,8 @@ private final class TranscriptGPU: @unchecked Sendable {
                 value, top: position, callback: entry, target: target,
                 visible: window.occlusionState.contains(.visible)) ?? 0
         dirty = !gpu.send(
-            Submission(surface: surface, frame: value.frame, top: position, index: index, trace: trace))
+            Submission(
+                surface: surface, frame: value.frame, staged: staged, top: position, index: index, trace: trace))
         trace?.edit(index) { $0.mainEnd = CACurrentMediaTime() }
     }
 

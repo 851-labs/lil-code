@@ -27,6 +27,7 @@ final class TranscriptCanvas: Surface {
         do {
             let display = try TranscriptPresenter(canvas: self)
             presenter = display
+            pipeline?.stageForDisplay(display.stager)
             display.setAutomatic(automatic, epoch: startTime)
             updatePosition()
         } catch {
@@ -44,6 +45,7 @@ final class TranscriptCanvas: Surface {
     func didPresent(at position: CGFloat) { top = position }
 
     func stopDisplay() {
+        pipeline?.stageForDisplay(nil)
         presenter?.stop()
         presenter = nil
     }
@@ -51,6 +53,7 @@ final class TranscriptCanvas: Surface {
     weak var pipeline: TranscriptPipeline? {
         didSet {
             prepared = nil
+            if let presenter { pipeline?.stageForDisplay(presenter.stager) }
             requestedScroll = 0
             selection = nil
             dragStart = nil

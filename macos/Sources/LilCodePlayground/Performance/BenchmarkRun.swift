@@ -37,8 +37,14 @@ import QuartzCore
         guard !FileManager.default.fileExists(atPath: output.path) else { throw BenchmarkError.outputExists }
         try FileManager.default.createDirectory(
             at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
-        NSApp.setActivationPolicy(.accessory)
+        // Suppress normal launch activation before creating the click-through panel.
+        // Prohibited also prevents ordering windows, so switch to accessory once launched.
+        NSApp.setActivationPolicy(.prohibited)
         NSApp.finishLaunching()
+        NSApp.setActivationPolicy(.accessory)
+        // Allow the previous policy’s deferred window hides to finish before ordering.
+        pump(until: CACurrentMediaTime() + 0.15) { false }
+        guard !NSApp.isActive else { throw BenchmarkError.unsafeInput }
         guard let screen = NSScreen.screens.max(by: { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond })
         else { throw BenchmarkError.missingDisplay }
         let visible = screen.visibleFrame
@@ -73,7 +79,14 @@ import QuartzCore
         if let error = view.canvas.displayError { throw error }
         guard let presenter = view.canvas.presenter, let source = view.source, let pipeline = view.pipeline,
             let ready = view.canvas.prepared, panel.isVisible, panel.occlusionState.contains(.visible)
-        else { throw BenchmarkError.missingPanel }
+        else {
+            print(
+                "Panel visible", panel.isVisible, "occluded", !panel.occlusionState.contains(.visible),
+                "active", NSApp.isActive, "display link", view.canvas.presenter != nil, "frame",
+                view.canvas.prepared != nil,
+                "icon", view.canvas.prepared?.imageLoaded == true)
+            throw BenchmarkError.missingPanel
+        }
         guard ready.nativeSyntax else { throw BenchmarkError.missingRune }
         guard ready.imageLoaded else { throw BenchmarkError.missingIcon }
         let input = BenchmarkInput(view: view, panel: panel)

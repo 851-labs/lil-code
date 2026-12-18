@@ -20,6 +20,7 @@ struct RenderRecord: Sendable, Codable {
 
 struct PreparedTranscript: Sendable {
     let frame: TranscriptFrame
+    let texture: TranscriptTexture?
     let record: RenderRecord
     let receipt: StreamReceipt?
     let consumedScroll: CGFloat
@@ -47,6 +48,7 @@ final class TranscriptPipeline: @unchecked Sendable {
         case scroll(CGFloat)
         case jump(TextPosition)
         case follow
+        case refresh
         case toggle(String)
         case select(TranscriptSelection?)
         case image(CGImage)
@@ -75,6 +77,7 @@ final class TranscriptPipeline: @unchecked Sendable {
     // Everything in Inbox is protected by the lock. Renderer, settings, last
     // and imageLoaded are exclusively owned by queue.
     private struct Inbox {
+        var stager: TranscriptStager?
         var pending = Batch()
         var latest = 0
         var rendering = false
@@ -105,6 +108,13 @@ final class TranscriptPipeline: @unchecked Sendable {
             guard let self, !lock.withLock({ inbox.stopped }), let image = MixedTranscript.loadIcon() ?? fallback
             else { return }
             perform(.image(image))
+        }
+    }
+
+    func stageForDisplay(_ stager: TranscriptStager?) {
+        enqueue { inbox in
+            inbox.stager = stager
+            if stager != nil { inbox.pending.events.append(.refresh) }
         }
     }
 
@@ -180,6 +190,7 @@ final class TranscriptPipeline: @unchecked Sendable {
         }
         for action in batch.events {
             switch action {
+            case .refresh: break
             case .appearance(let theme): renderer.updateTheme(theme)
             case .scroll(let delta):
                 consumedScroll += delta
@@ -196,12 +207,18 @@ final class TranscriptPipeline: @unchecked Sendable {
         let parsed = CACurrentMediaTime()
         guard let settings else { return nil }
         renderer.cachesEnabled = settings.caching
-        let frame = try renderer.render(size: settings.size, scale: settings.scale, overscan: settings.overscan)
+        let stager = lock.withLock { inbox.stager }
+        var texture: TranscriptTexture?
+        let frame = try renderer.render(size: settings.size, scale: settings.scale, overscan: settings.overscan) {
+            pixels, width, height, stride, line in
+            texture = stager?.prepare(pixels, width: width, height: height, stride: stride, line: line)
+        }
+        if stager != nil && texture == nil { throw PresentationError.resourceUnavailable }
         let record = RenderRecord(
             revision: last?.receipt.revision ?? 0, started: started, parsed: parsed,
             finished: CACurrentMediaTime(), metrics: frame.metrics)
         return PreparedTranscript(
-            frame: frame, record: record, receipt: last?.receipt,
+            frame: frame, texture: texture, record: record, receipt: last?.receipt,
             consumedScroll: consumedScroll, nativeSyntax: renderer.hasHighlighter, imageLoaded: imageLoaded)
     }
 
