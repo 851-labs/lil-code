@@ -44,6 +44,30 @@ impl Transport {
     /// into non-loopback traffic. Never open a wildcard or implicit IPv6 socket.
     pub async fn bind(key: SecretKey, address: SocketAddr) -> Result<Self> {
         ensure!(unicast(address), "Specify a single local IPv4 address");
+        // On a fast restart the old QUIC endpoint can still be draining.
+        // Retry only a transient port conflict, never change the signed address.
+        let mut delays = [20, 40, 80, 160, 320].into_iter();
+        loop {
+            match Self::bind_once(key.clone(), address).await {
+                Err(e)
+                    if address.port() != 0
+                        && matches!(
+                            e.downcast_ref::<iroh::endpoint::BindError>(),
+                            Some(iroh::endpoint::BindError::Sockets {source, ..})
+                                if source.kind() == std::io::ErrorKind::AddrInUse
+                        ) =>
+                {
+                    let Some(ms) = delays.next() else {
+                        return Err(e);
+                    };
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    async fn bind_once(key: SecretKey, address: SocketAddr) -> Result<Self> {
         // Limit iroh's own path selection as well as explicit application dials.
         let mut route = BindOpts::default();
         if address.ip().is_loopback() {
@@ -71,7 +95,9 @@ impl Transport {
             .await?;
         let addresses = endpoint.bound_sockets();
         ensure!(
-            addresses.len() == 1 && addresses[0].ip() == address.ip(),
+            addresses.len() == 1
+                && addresses[0].ip() == address.ip()
+                && (address.port() == 0 || addresses[0].port() == address.port()),
             "Unexpected peer bind address"
         );
         Ok(Self {
@@ -345,6 +371,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn restarting_waits_briefly_for_the_exact_peer_port() {
+        // Hold the previous port until the new listener has started to bind.
+        let old = std::net::UdpSocket::bind(local()).unwrap();
+        let addr = old.local_addr().unwrap();
+        let restart = Transport::bind(SecretKey::generate(), addr);
+        tokio::pin!(restart);
+        assert!(
+            timeout(Duration::from_millis(30), &mut restart)
+                .await
+                .is_err()
+        );
+        drop(old);
+        let endpoint = timeout(HANDSHAKE, restart).await.unwrap().unwrap();
+        assert_eq!(endpoint.address(), addr);
+        // Persistent contention must fail without choosing a different port.
+        let other = Transport::bind(SecretKey::generate(), addr);
+        assert!(timeout(HANDSHAKE, other).await.unwrap().is_err());
+        endpoint.close().await;
+    }
+
+    #[tokio::test]
     async fn pinned_device_can_reconnect_after_restart() {
         let key = SecretKey::generate();
         let peer = key.public();
@@ -353,26 +400,7 @@ mod tests {
             .unwrap();
         let mut addr = local();
         for nonce in [1, 2] {
-            // Unlike a process exit, in-process shutdown must wait for the
-            // last internal UDP handle to drop before the port can be reused.
-            let target = timeout(HANDSHAKE, async {
-                loop {
-                    match Transport::bind(key.clone(), addr).await {
-                        Ok(transport) => break transport,
-                        Err(e)
-                            if matches!(e.downcast_ref::<iroh::endpoint::BindError>(),
-                                Some(iroh::endpoint::BindError::Sockets {source, ..})
-                                    if source.kind() == std::io::ErrorKind::AddrInUse
-                            ) =>
-                        {
-                            tokio::time::sleep(Duration::from_millis(20)).await
-                        }
-                        Err(e) => panic!("{e}"),
-                    }
-                }
-            })
-            .await
-            .unwrap();
+            let target = Transport::bind(key.clone(), addr).await.unwrap();
             addr = target.address();
             let server = tokio::spawn(target.clone().serve(|_, data| Some(data)));
             assert_eq!(

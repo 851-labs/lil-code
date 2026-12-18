@@ -376,7 +376,7 @@ For an owner's trusted project, start the server with both `--gh /absolute/path/
 
 ## Pair and replicate
 
-The separate authenticated QUIC transport defaults to a persistent loopback UDP address. For distinct machines choose a stable, reachable unicast IPv4 address and port with `--peer-bind` on each device. HTTP stays on loopback. The profile remembers its peer binding. Use `--offline` to unlock an initialized profile without a peer listener. No relay, cloud storage, public discovery service or third-party sync account is involved.
+The separate authenticated QUIC transport defaults to a persistent loopback UDP address. For distinct machines choose a stable, reachable unicast IPv4 address and port with `--peer-bind` on each device. HTTP stays on loopback. The profile remembers its peer binding. A fast restart briefly retries a busy port. If it stays busy, startup fails without moving to a different address. Use `--offline` to unlock an initialized profile without a peer listener. No relay, cloud storage, public discovery service or third-party sync account is involved.
 
 1. On the founding device run `lil-code pair invite`, or call `device.invite`. Its QR SVG and high-entropy code carry identical private data. Keep them out of logs. The latest invitation replaces earlier ones and expires in five minutes.
 2. On a fresh profile run `lil-code pair join` and paste the code at the hidden prompt. A scanner can send the decoded code to `device.join`. Private launchers may use `pair invite --code-only` and `pair join --code-stdin`. The invitation pins the founder’s identity. Each participant has an independent device key.
