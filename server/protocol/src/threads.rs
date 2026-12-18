@@ -147,6 +147,9 @@ model!(Thread {
     pinned: bool,
     #[serde(default)]
     archived: bool,
+    /// Parent turn of a single-turn child. Authority stays on the owner.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    parent: Option<super::ListSubagents>,
     /// Present only on a non-destructive fork, rewind or retry.
     #[serde(default,skip_serializing_if="Option::is_none")]
     origin: Option<HistoryOrigin>,

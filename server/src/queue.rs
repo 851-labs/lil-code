@@ -179,6 +179,9 @@ impl Call<'_> {
 
     pub(crate) fn queue_add(&mut self, p: QueueAdd) -> Result<QueueReceipt> {
         let t = self.queue_thread(&p.thread_id)?;
+        if crate::delegation::is_child(self.db, &t.thread_id)? {
+            return Err(crate::delegation::single_turn());
+        }
         if t.turn_id != p.turn_id || !matches!(t.status, Status::Running | Status::Waiting) {
             return Err(stale_turn());
         }

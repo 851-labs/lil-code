@@ -136,13 +136,17 @@ fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
 
 pub enum Effect {
     Launch(Box<Job>),
-    Cancel(String),
+    Cancel(Vec<String>),
 }
 impl Effect {
     pub fn run(self, app: &Arc<App>) {
         match self {
             Self::Launch(job) => app.launch(*job),
-            Self::Cancel(id) => app.stop(&id),
+            Self::Cancel(ids) => {
+                for id in ids {
+                    app.stop(&id)
+                }
+            }
         }
     }
 }
@@ -186,6 +190,13 @@ impl Call<'_> {
         Ok(t)
     }
     pub(crate) fn start_thread(&mut self, p: StartThread) -> Result<Receipt> {
+        self.start_scoped(p, None)
+    }
+    pub(crate) fn start_scoped(
+        &mut self,
+        p: StartThread,
+        parent: Option<&Thread>,
+    ) -> Result<Receipt> {
         check_prompt(&p.prompt)?;
         if !self.grant.permits(&p.project_id) {
             return Err(Error::forbidden());
@@ -225,7 +236,7 @@ impl Call<'_> {
             model,
             effort: p.effort,
             location: p.location,
-            base_commit: None,
+            base_commit: parent.and_then(|t| t.base_commit.clone()),
             access: p.access,
             turn_id: uid(),
             status: Status::Running,
@@ -233,9 +244,16 @@ impl Call<'_> {
             pinned: false,
             archived: false,
             origin: None,
+            parent: parent.map(|t| ListSubagents {
+                parent_thread_id: t.thread_id.clone(),
+                parent_turn_id: t.turn_id.clone(),
+            }),
             imported: None,
             path: None,
         };
+        if let Some(parent) = parent {
+            crate::delegation::attach(self.db, parent, &thread)?;
+        }
         self.begin(thread, p.prompt, p.attachment_ids, 1)
     }
 
@@ -292,7 +310,11 @@ impl Call<'_> {
         // The branch inherits only the original checkout authority. Its first
         // execution always starts a fresh native provider session, even for
         // retry of turn one. Later turns must resume that branch's own session.
-        let creating = number == 1 && t.origin.is_none();
+        let delegated = crate::delegation::is_child(self.db, &t.thread_id)?;
+        if delegated && number != 1 {
+            return Err(crate::delegation::single_turn());
+        }
+        let creating = number == 1 && t.origin.is_none() && !delegated;
         let first_branch_run = t
             .origin
             .as_ref()
@@ -458,7 +480,7 @@ impl Call<'_> {
             }
             key
         };
-        let fresh = creating || first_branch_run;
+        let fresh = creating || first_branch_run || delegated;
         let session = if fresh {
             None
         } else {
@@ -511,19 +533,25 @@ impl Call<'_> {
     }
 
     pub(crate) fn cancel(&mut self, p: Cancel) -> Result<Ack> {
-        let mut t = self.thread(&p.thread_id)?;
+        let t = self.thread(&p.thread_id)?;
         require_owner(self.db, &t)?;
         if t.turn_id != p.turn_id || !t.status.active() {
             return Err(Error::conflict("stale_turn", "Turn has already ended"));
         }
-        let mut turn = self.db.get::<Turn>("turn", &p.turn_id)?;
-        set_status(self.db, &mut t, &mut turn, Status::Stopping)?;
-        self.db.conn.execute(
-            "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",
-            [&p.turn_id],
-        )?;
-        self.changed = Some(Change::Project(t.project_id));
-        self.effect = Some(Effect::Cancel(p.turn_id));
+        let mut targets = crate::delegation::active_children(self.db, &t)?;
+        self.changed = Some(Change::Project(t.project_id.clone()));
+        targets.push(t);
+        let mut ids = Vec::with_capacity(targets.len());
+        for mut target in targets {
+            let mut turn = self.db.get::<Turn>("turn", &target.turn_id)?;
+            set_status(self.db, &mut target, &mut turn, Status::Stopping)?;
+            self.db.conn.execute(
+                "DELETE FROM private WHERE kind IN ('approval','decision','question','answer') AND id=?",
+                [&target.turn_id],
+            )?;
+            ids.push(target.turn_id);
+        }
+        self.effect = Some(Effect::Cancel(ids));
         Ok(Ack { ok: true })
     }
     pub(crate) fn answer(&mut self, p: Respond) -> Result<Ack> {

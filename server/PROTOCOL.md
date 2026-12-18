@@ -186,6 +186,19 @@ lil-code api call session.import '{"requestId":"import","projectId":"p1","source
 
 Import shares up to 1,024 text messages and 512 KiB of text with every paired member. The thread has `imported.historyOnly:true` and no account, native session handle or local path. Identical content from the same session returns the existing thread. Changed content requires review and cannot overwrite the earlier import. Starting, retrying, forking or rewinding an imported thread returns `history_only`.
 
+## Delegate a read-only turn
+
+A local client with `run` can request up to four children while the parent turn is running. Use the same agent and any required account grant. Each child uses a fresh session on the parent's checkout with the same account, model and effort. It receives the supplied prompt. It cannot delegate, request edit access, branch or run a follow-up. Each provider invocation may incur charges.
+
+```sh
+lil-code api call subagent.start '{"requestId":"child","parentThreadId":"t1","parentTurnId":"u1","agent":"fake","prompt":"Review the tests"}'
+lil-code api call subagent.wait '{"parentThreadId":"t1","parentTurnId":"u1","timeoutMs":10000}'
+```
+
+`subagent.list` takes the same parent IDs and returns immediately. `subagent.wait` returns when all registered children finish or after up to 30 seconds. Check `complete`, each child's `status` and `truncated` before using its 8 KiB result preview. Read the full child transcript through `thread.read`. Each child records its `parent` reference in the shared history. The live list stays on the owner.
+
+To stop one child, call `subagent.cancel` with both parent IDs, the child's `threadId` and `turnId`, and a new `requestId`. Explicitly cancelling the parent turn also stops its active children. Natural completion lets them finish. Each child has separate approvals and questions.
+
 ## Client grants
 
 An owner calls `client.issue` with `scopes` and optional `projectId`. Save the returned `clientId` and protect the token as a password. Issued tokens survive restart on that device. `client.revoke` invalidates a token and ends its stream. Revocation prevents further commands. Explicitly cancel work already in flight when necessary.

@@ -48,6 +48,9 @@ impl Call<'_> {
         expected_head: Option<String>,
     ) -> Result<HistoryReceipt> {
         let source = self.thread(&thread_id)?;
+        if crate::delegation::is_child(self.db, &source.thread_id)? {
+            return Err(crate::delegation::single_turn());
+        }
         if source.imported.is_some() {
             return Err(Error::conflict(
                 "history_only",

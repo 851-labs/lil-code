@@ -3,6 +3,7 @@
 mod api;
 mod attachments;
 mod db;
+mod delegation;
 mod error;
 mod history;
 mod http;

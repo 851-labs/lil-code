@@ -709,6 +709,7 @@ impl Call<'_> {
             model: None,
             effort: None,
             origin: None,
+            parent: None,
             location: Location::Local,
             base_commit: None,
             access: Access::Read,

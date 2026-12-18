@@ -67,6 +67,9 @@ async fn call(
     if !input.is_object() {
         return Err(Error::invalid("Expected a JSON object"));
     }
+    if method == "subagent.wait" {
+        return Ok(Json(app.wait_for_subagents(hash, input).await?));
+    }
     let out = tokio::task::spawn_blocking(move || app.execute(hash, &method, input))
         .await
         .map_err(|_| Error::internal())??;

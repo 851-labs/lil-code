@@ -120,6 +120,8 @@ mod imports;
 pub use imports::*;
 mod threads;
 pub use threads::*;
+mod delegation;
+pub use delegation::*;
 mod devices;
 pub use devices::*;
 mod remote;
