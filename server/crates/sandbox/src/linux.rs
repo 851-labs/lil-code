@@ -70,6 +70,12 @@ fn bubblewrap(cmd: &mut Command, paths: &Paths, launch: Launch) -> Result<()> {
         cmd.args(["--ro-bind-try", path, path]);
         mounted |= executable.starts_with(path);
     }
+    if matches!(
+        launch,
+        Launch::Mcp | Launch::Codex { .. } | Launch::OpenCode { .. }
+    ) {
+        system_compilers(cmd);
+    }
     if launch.network() == Network::Enabled {
         cmd.arg("--share-net");
         for path in [
@@ -106,6 +112,25 @@ fn bubblewrap(cmd: &mut Command, paths: &Paths, launch: Launch) -> Result<()> {
         .arg(cwd)
         .arg("--");
     Ok(())
+}
+
+fn system_compilers(cmd: &mut Command) {
+    let headers = Path::new("/usr/include");
+    if headers.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        cmd.arg("--ro-bind").arg(headers).arg(headers);
+    }
+    // Debian points /usr/bin/cc and c++ through /etc/alternatives. Rebuild
+    // just those links to binaries already inside the namespace. Never bind
+    // the alternatives directory or grant access to a new compiler location.
+    for name in ["cc", "c++"] {
+        let link = Path::new("/etc/alternatives").join(name);
+        if let Ok(target) = link.canonicalize()
+            && (target.starts_with("/usr/bin") || target.starts_with("/usr/lib"))
+            && target.is_file()
+        {
+            cmd.arg("--symlink").arg(target).arg(link);
+        }
+    }
 }
 
 fn protect_git_metadata(cmd: &mut Command, cwd: &Path) -> Result<()> {
