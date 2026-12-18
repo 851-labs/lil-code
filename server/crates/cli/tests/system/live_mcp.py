@@ -1,6 +1,6 @@
 """Opt-in live build through a signed-in CLI and the Linux server's MCP bridge.
 
-Use a disposable Linux test host with Python 3, cc and the same server sources.
+Use a disposable Linux test host with Python 3, cc and the same repository checkout.
 Only the reviewed build fixture is approved. This tests an external MCP client,
 separately from the local sign-in and paired thread checks in live_linux.py.
 """
@@ -30,6 +30,9 @@ PROMPT = (
 def worker(binary):
     if sys.platform != "linux":
         raise RuntimeError("The test peer must be Linux")
+    bridge = hosts.WORKSPACE.parent / "site/public/examples/mcp_stdio.py"
+    if not bridge.is_file():
+        raise RuntimeError("Use a full repository checkout on the Linux host for the docs bridge")
     with tempfile.TemporaryDirectory(prefix="lil-check-") as folder:
         root = Path(folder)
         project = root / "demo"
@@ -38,7 +41,7 @@ def worker(binary):
         (project / "subtract.c").write_text(linux.BROKEN)
         (project / "compare.c").write_text(linux.BROKEN.replace("return left - right;", linux.FIX))
         exe = root / "linux_build.py"
-        shutil.copyfile(directory / "fixtures/linux_build.py", exe)
+        shutil.copyfile(hosts.FIXTURES / "linux_build.py", exe)
         exe.chmod(0o700)
         with live.service(binary, root, secrets.token_urlsafe(32).encode()) as (call, _, url):
             pid = call("project.register", path=str(project), requestId="register", trusted=True)["projectId"]
@@ -47,7 +50,7 @@ def worker(binary):
             assert [t["name"] for t in catalog["tools"]] == ["linux_check"]
             approved = call("mcp.register", requestId="approve", name="lilcheckout", **scope, **catalog)
             grant = call("client.issue", requestId="grant", projectId=pid, scopes=["mcp"])
-            subprocess.run([sys.executable, "-IB", directory.parent / "examples/mcp_stdio.py",
+            subprocess.run([sys.executable, "-ISB", bridge,
                             pid, approved["serverId"], "linux_check"], cwd=root, timeout=120, check=True,
                            env=dict(LIL_CODE_URL=url, LIL_CODE_MCP_TOKEN=grant["token"]))
 
@@ -56,7 +59,7 @@ def transport(args):
     if args.ssh_config:
         args.ssh_config = str(Path(args.ssh_config).resolve(strict=True))
     command = hosts.host_command(args, [
-        "python3", "-IB", str(args.peer_dir / "tests/live_mcp.py"), "worker",
+        "python3", "-IB", str(hosts.peer_path(args, __file__)), "worker",
         str(args.peer_dir / args.peer_binary),
     ])
     command[0] = shutil.which(command[0]) or sys.exit("Missing SSH or Lima executable")

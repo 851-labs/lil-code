@@ -146,6 +146,12 @@ impl Server {
             .await
     }
 
+    async fn example(&self, method: &str) -> Value {
+        let mut description = self.ok("api.describe", json!({"method":method})).await;
+        assert!(description["example"].is_object());
+        description["example"].take()
+    }
+
     async fn cli(&self, args: &[&str], stdin: Option<&str>) -> Value {
         let mut client = binary()
             .env("LIL_CODE_URL", &self.base)
@@ -646,8 +652,7 @@ async fn independent_clients_race_one_approval_and_follow_up() {
         .await;
     let a = server.grant(&project, "a", &["approve"]).await;
     let b = server.grant(&project, "b", &["approve"]).await;
-    let fixture: Value = serde_json::from_str(include_str!("../fixtures/thread.json")).unwrap();
-    let mut start = fixture["thread.start"].clone();
+    let mut start = server.example("thread.start").await;
     start["projectId"] = project.clone();
     let mut events = Events::open(&server, &reader).await;
     let (receipt, retry) = tokio::join!(
@@ -681,11 +686,8 @@ async fn independent_clients_race_one_approval_and_follow_up() {
     let pending = &waiting["pending"][0];
     assert_eq!(pending["turnId"], receipt["turnId"]);
     assert_eq!(pending["scope"], "once");
-    assert_eq!(
-        pending["choices"],
-        fixture["thread.read"]["pending"][0]["choices"]
-    );
-    let mut yes = fixture["approval.respond"].clone();
+    assert_eq!(pending["choices"], json!(["allowOnce", "deny"]));
+    let mut yes = server.example("approval.respond").await;
     yes["decision"] = json!("allowOnce");
     yes["threadId"] = receipt["threadId"].clone();
     yes["turnId"] = receipt["turnId"].clone();
@@ -823,8 +825,7 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
     let mut events = Events::open(&server, &server.token).await;
     let first = server.ok("thread.start", start).await;
     events.until(&server, &first, waiting_text).await;
-    let fixture: Value = serde_json::from_str(include_str!("../fixtures/thread.json")).unwrap();
-    let mut follow = fixture["turn.start"].clone();
+    let mut follow = server.example("turn.start").await;
     follow["threadId"] = first["threadId"].clone();
     let busy = server
         .request(
@@ -835,7 +836,7 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
         )
         .await;
     assert_eq!(busy["error"]["code"], "busy");
-    let mut cancel = fixture["turn.cancel"].clone();
+    let mut cancel = server.example("turn.cancel").await;
     cancel["threadId"] = first["threadId"].clone();
     cancel["turnId"] = first["turnId"].clone();
     server.ok("turn.cancel", cancel).await;
@@ -920,14 +921,14 @@ async fn cli_exits_python_reconnects_and_cli_reads_the_same_review() {
             json!({"requestId":"watch","scopes":["read","approve"],"projectId":project_id}),
         )
         .await;
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/watch.py");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/approval_client.py");
     let client = || {
         let mut cli = Command::new("python3");
         cli.env_clear()
             .env("PATH", "/usr/bin:/bin:/opt/homebrew/bin")
             .env("LIL_CODE_URL", &server.base)
             .env("LIL_CODE_TOKEN", issued["token"].as_str().unwrap())
-            .args(["-I", "-B"])
+            .args(["-I", "-S", "-B"])
             .arg(&script)
             .arg(thread_id)
             .stdin(Stdio::piped())
@@ -955,7 +956,7 @@ async fn cli_exits_python_reconnects_and_cli_reads_the_same_review() {
     .unwrap();
     observer.kill().await.unwrap();
     fs::write(folder.join("demo.txt"), "turn-local fixture edit\n").unwrap();
-    let mut reviewer = client().arg("--interactive").spawn().unwrap();
+    let mut reviewer = client().arg("review").spawn().unwrap();
     feed(&mut reviewer, "deny").await;
     let output = timeout(LIMIT, reviewer.wait_with_output())
         .await

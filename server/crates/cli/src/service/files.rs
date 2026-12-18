@@ -10,7 +10,7 @@ use std::{
 use tempfile::NamedTempFile;
 
 pub(super) const UNIT: &str = "lil-code.service";
-pub(super) const UNIT_TEXT: &str = include_str!("../../linux/lil-code.service");
+pub(super) const UNIT_TEXT: &str = include_str!("lil-code.service");
 
 pub(super) fn uid() -> u32 {
     rustix::process::geteuid().as_raw()

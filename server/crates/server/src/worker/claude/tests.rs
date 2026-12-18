@@ -21,7 +21,7 @@ use crate::sandbox;
 
 fn script_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/claude.mjs")
+        .join("tests/fixtures/claude.mjs")
         .canonicalize()
         .expect("missing scripted Claude fixture")
 }

@@ -49,9 +49,7 @@ def init_checkout(root):
 def worker(binary, address, fixture):
     # Every worker owns its own disposable checkout. Only the owner gets the
     # unmodified scripted executable. Provider networking stays disabled.
-    scratch = Path(__file__).resolve().parents[1] / "target"
-    scratch.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="remote-agent-", dir=scratch) as tmp:
+    with tempfile.TemporaryDirectory(prefix="remote-agent-", dir=remote.helpers["scratch"]()) as tmp:
         root = Path(tmp)
         tempfile.tempdir = tmp
         project = init_checkout(root)
@@ -159,13 +157,12 @@ def scenario(owner, controller):
 
 def main():
     args = remote.helpers["arguments"](__doc__, allow_local=True)
-    fixture = Path("tests/fixtures/codex.mjs")
-    local_fixture = str((Path(__file__).resolve().parents[1] / fixture).resolve(strict=True))
+    fixture = remote.helpers["FIXTURES"] / "codex.mjs"
     for local_owner in ([True, False] if args.host else [True]):
         here, there = remote.helpers["commands"](
             args, __file__,
-            [local_fixture if local_owner else "-"],
-            ["-" if local_owner else str(args.peer_dir / fixture)],
+            [str(fixture) if local_owner else "-"],
+            ["-" if local_owner else str(remote.helpers["peer_path"](args, fixture))],
         )
         with remote.Peer(here, args.local) as a, remote.Peer(there, args.peer) as b:
             owner, controller = (a, b) if local_owner else (b, a)

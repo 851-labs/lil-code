@@ -1,6 +1,6 @@
 """Exercise the interactive CLI using a real outer PTY and an isolated server.
 
-Run python3 tests/terminal_cli.py target/debug/lil-code after cargo build.
+Run python3 crates/cli/tests/system/terminal_cli.py target/debug/lil-code after cargo build.
 No server credentials, user shell settings or external network required.
 """
 

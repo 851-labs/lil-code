@@ -1,6 +1,12 @@
 [workspace]
-members = ["crates/*"]
-default-members = [".", "crates/*"]
+members = [
+    "crates/cli",
+    "crates/client",
+    "crates/protocol",
+    "crates/sandbox",
+    "crates/server",
+    "crates/transport",
+]
 resolver = "3"
 
 [workspace.package]
@@ -63,48 +69,6 @@ tokio-util = "0.7"
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
-
-[package]
-name = "lil-code"
-description = "Local Lil Code server and command line client"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-publish.workspace = true
-default-run = "lil-code"
-
-[lints]
-workspace = true
-
-[dependencies]
-lil-code-client.workspace = true
-lil-code-protocol.workspace = true
-lil-code-server.workspace = true
-
-anyhow.workspace = true
-axum.workspace = true
-base64.workspace = true
-clap.workspace = true
-libc.workspace = true
-qrcode.workspace = true
-rpassword.workspace = true
-rustix = { workspace = true, features = ["fs", "process", "termios"] }
-serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
-subtle.workspace = true
-tempfile.workspace = true
-tokio = { workspace = true, features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "time"] }
-uuid.workspace = true
-zeroize.workspace = true
-
-[dev-dependencies]
-futures-util.workspace = true
-png.workspace = true
-reqwest.workspace = true
-rqrr.workspace = true
-rusqlite.workspace = true
-tokio-util = { workspace = true, features = ["io"] }
 
 [profile.dev]
 debug = 0

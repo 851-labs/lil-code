@@ -10,7 +10,7 @@ use crate::{App, B64, Control, Providers};
 
 const FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../tests/fixtures/claude-replay.mjs"
+    "/tests/fixtures/claude-replay.mjs"
 );
 const FIRST: &str = "First request: café\n\"second line\" 🚀";
 

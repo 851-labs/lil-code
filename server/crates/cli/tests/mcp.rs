@@ -1,7 +1,8 @@
 //! Real MCP stdio, a synthetic peer, isolated temporary directories and local HTTP.
-#[path = "tooling/client.rs"]
-mod client;
-use client::Server;
+mod support;
+#[path = "support/tools.rs"]
+mod tools;
+
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -9,6 +10,7 @@ use std::{
     path::Path,
     time::Duration,
 };
+use support::Server;
 use tokio::time::{sleep, timeout};
 
 fn prerequisites() -> bool {
@@ -87,7 +89,7 @@ async fn owner_reviews_then_a_scoped_client_can_only_run_exact_approved_tools() 
         .await;
     let basic = register(&app, &project, &exe, "isolated").await;
     let read = register(&app, &project, &exe, "projectRead").await;
-    app.process.kill().await.unwrap();
+    app.child.kill().await.unwrap();
     let app = Server::new(&profile).await;
     let list = app.call(token, "mcp.list", args.clone(), 200).await;
     assert_eq!(list["servers"].as_array().unwrap().len(), 2);
@@ -264,6 +266,15 @@ async fn external_agent_uses_only_the_selected_tools_via_stdio() {
         io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
         process::Command,
     };
+    // Exercise the exact download from the docs. A standalone server checkout
+    // has no website, but a missing download in the full repo is a failure.
+    let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../site");
+    if !site.is_dir() {
+        eprintln!("Skipping the docs bridge check in a server-only checkout.");
+        return;
+    }
+    let bridge = site.join("public/examples/mcp_stdio.py");
+    assert!(bridge.is_file(), "Missing MCP download in the docs site");
     if !prerequisites()
         || Command::new("python3")
             .env_clear()
@@ -311,15 +322,9 @@ async fn external_agent_uses_only_the_selected_tools_via_stdio() {
             .env("LIL_CODE_URL", url)
             .env("LIL_CODE_MCP_TOKEN", token)
             .env("HTTP_PROXY", "http://127.0.0.1:1")
-            .args([
-                "-I",
-                "-S",
-                "-B",
-                "examples/mcp_stdio.py",
-                id,
-                server.as_str().unwrap(),
-                "echo",
-            ])
+            .args(["-I", "-S", "-B"])
+            .arg(&bridge)
+            .args([id, server.as_str().unwrap(), "echo"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -1,6 +1,6 @@
 """Opt-in paired remote execution check. Run from server/ with Python 3.9+.
 
-Put tests/hosts.py and this file on both machines. The local command
+Use the same server checkout on both machines. The local command
 uses SSH for the test helper only. All remote execution goes through the
 servers' authenticated device link. No provider, Git fixture or account.
 """
@@ -26,9 +26,7 @@ ANSWER = "remote.approval.respond"
 def worker(binary, address):
     # Keep both temporary directories local to this checkout, including on
     # the guest. The helper tears down its server before removing the profile.
-    scratch = Path(__file__).resolve().parents[1] / "target"
-    scratch.mkdir(exist_ok=True)
-    tempfile.tempdir = str(scratch)
+    tempfile.tempdir = str(helpers["scratch"]())
     with tempfile.TemporaryDirectory(prefix="remote-project-") as directory:
         print(json.dumps(directory), flush=True)
         helpers["worker"](binary, address)

@@ -94,7 +94,7 @@ impl Server {
             git(&root, &["fast-import", "--quiet", "--done"]);
             git(&root, &["reset", "--hard", "-q", "HEAD"]);
         }
-        let (router, token, _) = lil_code::open(
+        let (router, token, _) = lil_code_server::open(
             &dir.join("profile"),
             "temporary fixture profile",
             Default::default(),

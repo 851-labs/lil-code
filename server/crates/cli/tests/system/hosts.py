@@ -16,6 +16,22 @@ import time
 from urllib.parse import urlsplit
 import uuid
 
+# Local and peer paths are relative to the same Cargo workspace. Keep the
+# script and fixture locations together so SSH and Lima run the same checks.
+HERE = Path(__file__).resolve().parent
+WORKSPACE = HERE.parents[3]  # crates/cli/tests/system
+FIXTURES = HERE.parent / "fixtures"
+
+
+def peer_path(args, local):
+    return args.peer_dir / Path(local).resolve().relative_to(WORKSPACE)
+
+
+def scratch():
+    folder = WORKSPACE / "target"
+    folder.mkdir(exist_ok=True)
+    return folder
+
 
 def worker(binary, bind):
     # Only the authenticated QUIC endpoint leaves loopback. Keep profile secrets
@@ -251,7 +267,7 @@ def commands(args, script, local_extra=(), remote_extra=()):
     if not args.host:
         return local, [sys.executable, "-I", "-B", script, "worker",
                        str(args.binary.resolve(strict=True)), args.peer, *remote_extra]
-    command = ["python3", "-I", "-B", str(args.peer_dir / "tests" / Path(script).name), "worker",
+    command = ["python3", "-I", "-B", str(peer_path(args, script)), "worker",
                str(args.peer_dir / args.peer_binary), args.peer, *remote_extra]
     return local, host_command(args, command)
 

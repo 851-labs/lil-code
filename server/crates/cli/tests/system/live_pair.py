@@ -1,6 +1,6 @@
 """Opt-in live turn with two private hosts and disposable profiles.
 
-Only the local machine needs a provider. The peer runs tests/hosts.py over
+Only the local machine needs a provider. The peer runs hosts.py over
 SSH or Lima. Only a generated attachment and a fixed request reach the model.
 """
 

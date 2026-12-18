@@ -1,9 +1,11 @@
 //! Synthetic project manifests. No package is installed and no script is run.
-#[path = "tooling/client.rs"]
-mod client;
-use client::Server;
+mod support;
+#[path = "support/tools.rs"]
+mod tools;
+
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::symlink, path::Path};
+use support::Server;
 
 const SKILL: &str = ".agents/skills/review/SKILL.md";
 const PLUGIN: &str = ".lil-code/plugins/sample/plugin.json";
@@ -120,7 +122,7 @@ async fn approvals_are_local_versioned_and_separate_from_execution() {
     assert_eq!(plugin["instructions"], Value::Null);
     assert!(!plugin.to_string().contains("unreviewed"));
     assert!(!project.join("should-never-run").exists());
-    app.process.kill().await.unwrap();
+    app.child.kill().await.unwrap();
     let app = Server::new(&profile).await;
     assert_eq!(
         app.call(client, "extension.list", list.clone(), 200).await["entries"]

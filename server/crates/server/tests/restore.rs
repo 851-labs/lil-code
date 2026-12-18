@@ -1,6 +1,6 @@
 //! Owner-only checkout effects, exercised through the public API. All Git
 //! history, user identities, projects, profiles and requests are disposable.
-use lil_code::Control;
+use lil_code_server::Control;
 use reqwest::Client;
 use serde_json::{Value as V, json};
 use std::{
@@ -71,7 +71,7 @@ struct Api {
 }
 impl Api {
     async fn start(temp: &TempDir) -> Self {
-        let (router, token, control) = lil_code::open(
+        let (router, token, control) = lil_code_server::open(
             &temp.path().join("profile"),
             "isolated restore profile",
             Default::default(),
