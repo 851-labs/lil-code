@@ -1,5 +1,7 @@
 //! List and remove idle worktrees owned by this device. Revalidate the
 //! shared checkout, Git metadata and files for every removal request.
+mod bindings;
+
 use crate::{
     Change,
     commit::HostWrite,
@@ -76,23 +78,11 @@ impl checkout::Access<'_> {
         let reserved = plan.reserve(&request.expected_state)?;
         let authorized =
             checkout::trusted(self, &thread.project_id, Some(&thread.thread_id), true)?;
+        let path = self.managed_path(&thread);
         write.apply(Some(Change::Project(request.project_id)), || {
-            reserved.remove(&authorized)?;
-            // Clear every shared binding together. Keep this commit separate
-            // from the receipt so a lost confirmation cannot restore paths.
-            self.clear_bindings(&users)
-                .map_err(|_| ProjectError::WorktreeUncertain)?;
+            bindings::remove(self.db, &path, users, || reserved.remove(&authorized))?;
             Ok(Ack { ok: true })
         })
-    }
-
-    fn clear_bindings(&self, users: &[String]) -> Result<()> {
-        let tx = self.db.transaction()?;
-        for id in users {
-            self.db.forget_checkout(id)?;
-        }
-        tx.commit()?;
-        Ok(())
     }
 
     fn managed_path(&self, thread: &Thread) -> PathBuf {

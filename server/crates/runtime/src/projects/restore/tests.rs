@@ -284,3 +284,49 @@ async fn worktree_removal_keeps_an_uncertain_receipt_across_restart() {
     );
     control.shutdown().await;
 }
+
+#[tokio::test]
+async fn failed_detach_restores_all_aliases_before_git_can_remove_the_worktree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_runtime, app, control) = profile(tmp.path()).await;
+    let (mut request, path) = managed_worktree(&app, tmp.path()).await;
+    let call = |method, params| app.execute(app.owner, method, params).unwrap();
+    let owner = request["threadId"].clone();
+    let snapshot = |id: &Value| call("thread.read", json!({"threadId":id}));
+    let fork = call(
+        "thread.fork",
+        json!({"requestId":"fork","threadId":owner,"turnId":snapshot(&owner)["thread"]["turnId"]}),
+    );
+    let list = call("worktree.list", json!({"projectId":request["projectId"]}));
+    let tree = &list["worktrees"][0];
+    assert_eq!(tree["affectedThreadIds"].as_array().unwrap().len(), 2);
+    request["expectedState"] = tree["expectedState"].clone();
+    let remove = || app.execute(app.owner, "worktree.remove", request.clone());
+    let mut events = app.bus.subscribe();
+
+    // The first binding has been deleted in this transaction. Fail the
+    // second so the database must undo the first before releasing the ID.
+    app.lock().unwrap().fail_checkout_removal(true).unwrap();
+    let error = remove().unwrap_err();
+    assert!(path.is_dir(), "Git ran before all aliases were detached");
+    assert_eq!(error.code, "internal");
+    assert!(events.is_empty());
+    assert!(!app.lock().unwrap().has_receipt("owner", "remove").unwrap());
+    for thread in [&owner, &fork["threadId"]] {
+        assert_eq!(snapshot(thread)["thread"]["path"], json!(path));
+        let read = json!({
+            "projectId":request["projectId"],"threadId":thread,"path":"tracked.txt"
+        });
+        assert_eq!(call("file.read", read)["text"], "baseline\n");
+    }
+
+    app.lock().unwrap().fail_checkout_removal(false).unwrap();
+    assert_eq!(remove().unwrap(), json!({"ok":true}));
+    assert!(!path.exists());
+    for thread in [&owner, &fork["threadId"]] {
+        assert!(snapshot(thread)["thread"]["path"].is_null());
+    }
+    assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if id == request["projectId"]));
+    assert!(events.is_empty());
+    control.shutdown().await;
+}
