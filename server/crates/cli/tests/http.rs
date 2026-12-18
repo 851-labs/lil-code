@@ -177,6 +177,41 @@ impl Server {
 }
 
 #[tokio::test]
+async fn private_arguments_are_rejected_before_connecting() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    for (method, field) in [
+        ("account.save", "credential"),
+        ("device.join", "code"),
+        ("terminal.input", "dataBase64"),
+    ] {
+        let marker = "synthetic-private-argument";
+        let payload = json!({(field): marker}).to_string();
+        let output = timeout(
+            LIMIT,
+            binary()
+                .env("LIL_CODE_URL", &url)
+                .env("LIL_CODE_TOKEN", "test-client")
+                .args(["api", "call", method, &payload])
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(!output.status.success(), "{method}");
+        assert!(output.stdout.is_empty());
+        let message = String::from_utf8(output.stderr).unwrap();
+        assert!(message.contains("stdin"));
+        assert!(!message.contains(marker));
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[tokio::test]
 async fn cli_and_http_agree_across_a_crash_and_retries() {
     let temp = tempdir().unwrap();
     let profile = temp.path().join("profile");
