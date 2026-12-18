@@ -14,7 +14,7 @@ struct PaletteTests {
         let editor = content.composer.editor
         window.makeFirstResponder(editor)
         editor.insertText("retain", replacementRange: NSRange(location: 0, length: 0))
-        content.sidebar.commands.invoke()
+        content.toggleCommands()
         #expect(!palette.isHidden)
         #expect(window.firstResponder !== editor)
         palette.move(-1)
@@ -44,7 +44,6 @@ struct PaletteTests {
         palette.filter("worktree")
         #expect(palette.results.isEmpty)
         palette.dismiss()
-        #expect(content.sidebar.commands.toolTip?.contains("⌘K") == true)
         #expect(!window.isVisible)
     }
 }

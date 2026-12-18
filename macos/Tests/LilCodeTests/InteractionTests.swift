@@ -167,7 +167,7 @@ struct InteractionTests {
                 !$0.isHiddenOrHasHiddenAncestor && $0.isEnabled && !$0.visibleRect.isEmpty
                     && ($0 is Tool || $0 is GlassButton || $0.isDescendant(of: root.sidebar))
             }
-            #expect(buttons.count >= 2 * model.projects.count + 3)
+            #expect(buttons.count >= 2 * model.projects.count + 2)
             for button in buttons {
                 #expect(button.accessibilityLabel()?.isEmpty == false)
                 #expect(button.toolTip?.isEmpty == false)

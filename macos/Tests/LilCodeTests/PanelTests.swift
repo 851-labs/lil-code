@@ -7,7 +7,10 @@ import Testing
 struct PanelTests {
     private func verifyButtons(_ root: Content) throws {
         let frame = try #require(root.superview)
-        for button in [root.sidebar.toggle, root.sidebar.commands, root.changes.close] {
+        #expect(root.sidebar.toggle.frame.minX == 90)
+        #expect(root.changes.close.frame.maxX == root.bounds.maxX - 12)
+        #expect(root.subviews.compactMap { $0 as? GlassButton }.count == 2)
+        for button in [root.sidebar.toggle, root.changes.close] {
             #expect(button.frame.size == CGSize(width: 36, height: 36))
             #expect(button.image != nil && !button.isHiddenOrHasHiddenAncestor)
             #expect(button.toolTip?.isEmpty == false)

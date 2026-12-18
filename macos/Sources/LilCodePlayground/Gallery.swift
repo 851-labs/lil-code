@@ -8,8 +8,6 @@ final class Gallery: Panel {
     private let material = PanelBackdrop()
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
-    private let logo = NSImageView()
-    private let appName = Chrome.label("Playground", 14, weight: .semibold)
     private let separator = Chrome.separator()
     private let topRule = Chrome.separator()
     private let lowerRule = Chrome.separator()
@@ -39,9 +37,8 @@ final class Gallery: Panel {
     override init() {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
-        logo.image = Chrome.symbol("square.stack.3d.up.fill", 15, weight: .semibold)
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        side.mount(material, logo, appName, navigator)
+        side.mount(material, navigator)
         mount(
             main, side, separator, topRule, lowerRule, toggle, group, arrow, name, dots, reset,
             stage, exampleTitle, variants, widthTitle, width, measurement, fit, infoSymbol, info, splitter)
@@ -190,25 +187,22 @@ final class Gallery: Panel {
         }
         let left = motion.value.x.rounded()
         let widthAvailable = w - left
-        let origin = max(90, left + 10)
+        let origin = max(138, left + 14)
         let top: CGFloat = 53
         let footer = h - 87
         main.at(left, 0, widthAvailable, h)
         side.isHidden = left == 0 && sidebarHidden
         side.at(left - fullWidth, 0, fullWidth, h)
         material.frame = side.bounds
-        let center = max(87, (fullWidth - 108 + 62) / 2)
-        logo.at(center, 16, 20, 20)
-        appName.at(center + 25, 16, fullWidth - center - 28, 21)
         navigator.at(0, top, fullWidth, h - top)
         separator.isHidden = left == 0
         separator.at(left - 1, 0, 1, h)
         splitter.isHidden = left == 0
         splitter.at(left - 4, 0, 8, h)
-        toggle.at(origin, 8, 36, 36)
+        toggle.at(90, 8, 36, 36)
         let parentWidth =
             ceil((group.stringValue as NSString).size(withAttributes: [.font: group.font!]).width) + 9
-        group.at(origin + 46, 17, parentWidth, 20)
+        group.at(origin, 17, parentWidth, 20)
         arrow.at(group.frame.maxX + 4, 18, 12, 17)
         name.at(arrow.frame.maxX + 7, 16, max(0, w - arrow.frame.maxX - 117), 21)
         reset.at(w - 49, 8, 36, 36)

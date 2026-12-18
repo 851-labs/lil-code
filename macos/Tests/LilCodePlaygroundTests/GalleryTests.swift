@@ -249,9 +249,12 @@ struct GalleryTests {
             let p = control.convert(CGPoint(x: control.bounds.midX, y: control.bounds.midY), to: frame.superview)
             #expect(frame.hitTest(p) === control)
         }
+        let position = gallery.toggle.frame
+        #expect(position.minX == 90)
         gallery.toggleSidebar()
         gallery.layoutSubtreeIfNeeded()
         #expect(gallery.sidebarHidden)
+        #expect(gallery.toggle.frame == position)
         gallery.focusSearch()
         #expect(!gallery.sidebarHidden)
     }
@@ -278,7 +281,7 @@ extension GalleryTests {
         #expect(gallery.navigator.superview?.find(PanelBackdrop.self)?.blendingMode == .behindWindow)
         gallery.choose(.toolbar)
         let buttons = try #require(gallery.stage.sample?.view.subviews.compactMap { $0 as? GlassButton })
-        #expect(buttons.count == 3)
+        #expect(buttons.count == 2)
         for button in buttons {
             #expect(button.toolTip != nil && button.image != nil)
             button.invoke()
@@ -303,9 +306,11 @@ extension GalleryTests {
             let example = try #require(gallery.stage.sample?.view)
             let panel = try #require(example.find(MaterialPane.self))
             let toggle = try #require(example.subviews.compactMap { $0 as? GlassButton }.first)
+            let pinned = toggle.frame
             toggle.invoke()
             gallery.layoutSubtreeIfNeeded()
             #expect(panel.isHidden && !toggle.isHiddenOrHasHiddenAncestor)
+            #expect(toggle.frame == pinned)
             toggle.invoke()
             gallery.layoutSubtreeIfNeeded()
             #expect(!panel.isHidden)

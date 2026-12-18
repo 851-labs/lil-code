@@ -9,7 +9,6 @@ extension ComponentStory {
         let root = ExampleGroup()
         let sample = ComponentExample(root, widths: 180...470) { _, _ in 52 }
         let buttons = [
-            GlassButton("command", "Command palette  ⌘K"),
             GlassButton("sidebar.left", "Toggle sidebar  ⌃⌘S"),
             GlassButton("sidebar.right", "Toggle inspector  ⇧⌘D"),
         ]
@@ -20,7 +19,7 @@ extension ComponentStory {
         }
         root.arrange = { size in
             for (i, button) in buttons.enumerated() {
-                button.place(size.width / 2 - 66 + CGFloat(i) * 48, 8, 36, 36)
+                button.place(i == 0 ? 12 : size.width - 48, 8, 36, 36)
             }
         }
         return sample

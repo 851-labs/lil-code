@@ -154,13 +154,21 @@ final class ChangesView: MaterialPane, NSTableViewDataSource, NSTableViewDelegat
         return result
     }
 
+    // Keep both labels clear of the fixed toggle without relaying out the
+    // selected patch on every frame of a slide.
+    func positionHeader(visibleWidth: CGFloat) {
+        let end = visibleWidth - 60
+        note.isHidden = end < 200
+        title.place(16, 16, end - (note.isHidden ? 16 : 116), 22)
+        note.place(end - 94, 18, 94, 20)
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        title.place(52, 16, w - 174, 22)
-        note.place(w - 112, 18, 94, 20)
-        if close.superview === self { close.place(8, 8, 36, 36) }
+        positionHeader(visibleWidth: min(w, (superview?.bounds.maxX ?? frame.maxX) - frame.minX))
+        if close.superview === self { close.place(w - 48, 8, 36, 36) }
         separator.place(0, 51, w, 1)
         empty.place(12, h / 2 - 12, w - 24, 24)
         guard !rows.isEmpty else { return }

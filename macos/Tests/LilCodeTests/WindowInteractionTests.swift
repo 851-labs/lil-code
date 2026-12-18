@@ -70,7 +70,7 @@ struct WindowInteractionTests {
         #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 54)))
         let close = try #require(window.standardWindowButton(.closeButton))
         for view in [
-            root.sidebar.commands, root.sidebar.toggle, root.changes.close, close,
+            root.sidebar.toggle, root.changes.close, close,
             root.divider, root.inspectorDivider,
         ] as [NSView] {
             let event = try mouse(in: view, x: view.bounds.midX, y: min(26, view.bounds.midY))

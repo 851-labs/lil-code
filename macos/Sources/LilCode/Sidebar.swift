@@ -5,7 +5,6 @@ import AppKit
 final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
     static let defaultWidth: CGFloat = 254
     let toggle = GlassButton("sidebar.left", "Toggle sidebar  ⌃⌘S")
-    let commands = GlassButton("command", "Command palette  ⌘K")
     var showTimestamps = true {
         didSet { if oldValue != showTimestamps { update(force: true) } }
     }
@@ -54,7 +53,7 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
         list.dataSource = self
         list.target = self
         list.action = #selector(activate)
-        add(toggle, commands, scroll)
+        add(toggle, scroll)
         update(force: true)
     }
     required init?(coder: NSCoder) { nil }
@@ -181,8 +180,7 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
         case .newThread:
             cell.title.stringValue = "New thread"
             cell.leading.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
-            cell.detail.stringValue = "⌘N"
-            cell.toolTip = "New thread  ⌘N"
+            cell.toolTip = "New thread"
         case .project(let name, let count):
             let closed = collapsed.contains(name)
             cell.title.stringValue = name
@@ -233,8 +231,7 @@ final class Sidebar: MaterialPane, NSTableViewDataSource, NSTableViewDelegate {
     override func layout() {
         super.layout()
         let w = bounds.width
-        if toggle.superview === self { toggle.place(w - 44, 8, 36, 36) }
-        if commands.superview === self { commands.place(w - 86, 8, 36, 36) }
+        if toggle.superview === self { toggle.place(12, 8, 36, 36) }
         scroll.place(0, 58, w, bounds.height - 58)
         list.sizeLastColumnToFit()
     }

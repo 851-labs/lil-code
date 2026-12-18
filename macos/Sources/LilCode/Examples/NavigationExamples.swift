@@ -18,20 +18,7 @@ extension ComponentStory {
         }
         let sidebar = Sidebar(model: model)
         let root = PanelExample(sidebar, toggle: sidebar.toggle, leading: true)
-        let palette = CommandPalette()
-        root.addSubview(palette)
-        palette.frame = root.bounds
-        palette.autoresizingMask = [.width, .height]
         let result = ComponentExample(root, widths: 235...390) { _, height in max(390, height) }
-        sidebar.commands.invoke = { [weak palette, weak model] in
-            guard let model else { return }
-            palette?.present(
-                model.projects.map { project in
-                    PaletteAction("New thread in " + project, icon: "folder") { [weak model] in
-                        model?.perform(.new(project))
-                    }
-                })
-        }
         model.changed = { [weak model, weak result, weak sidebar] in
             guard let model else { return }
             sidebar?.update()
@@ -126,7 +113,7 @@ private final class PanelExample: Surface {
         let offset = bounds.width - motion.value.x.rounded()
         pane.isHidden = motion.value.x == 0
         pane.place(leading ? -offset : offset, 0, bounds.width, bounds.height)
-        let inset = min(bounds.width - 44, offset + 8)
-        toggle.place(leading ? bounds.width - inset - 36 : inset, 8, 36, 36)
+        (pane as? ChangesView)?.positionHeader(visibleWidth: bounds.width - offset)
+        toggle.place(leading ? 12 : bounds.width - 48, 8, 36, 36)
     }
 }

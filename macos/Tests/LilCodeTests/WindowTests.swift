@@ -15,7 +15,7 @@ struct WindowTests {
         #expect(root.transcript.isHidden)
         let home = root.composer.frame
         let frame = try #require(root.superview)
-        for control in [root.sidebar.toggle, root.sidebar.commands] {
+        for control in [root.sidebar.toggle, root.changes.close] {
             let middle = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
             let point = control.convert(middle, to: frame.superview)
             let hit = frame.hitTest(point)

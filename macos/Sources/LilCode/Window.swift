@@ -40,13 +40,12 @@ final class Content: Surface {
         simulation.alignment = .right
         add(
             center, sidebar, header, simulation, rule, transcript, heading, context, composer,
-            changes, divider, inspectorDivider, sidebar.commands, sidebar.toggle, changes.close, palette)
+            changes, divider, inspectorDivider, sidebar.toggle, changes.close, palette)
         motion.changed = { [weak self] in self?.needsLayout = true }
         changes.close.invoke = { [weak self] in self?.toggleChanges() }
         composer.openAccounts = { [weak self] in self?.openSettings(.accounts) }
         preferences.onChange = { [weak self] in self?.applyPreferences() }
         applyPreferences()
-        sidebar.commands.invoke = { [weak self] in self?.toggleCommands() }
         composer.heightChanged = { [weak self] in self?.needsLayout = true }
         divider.resize = { [weak self] width in
             guard let self else { return }
@@ -211,18 +210,17 @@ final class Content: Surface {
         sidebar.place(left - fullLeft, 0, fullLeft, h)
         changes.isHidden = right == 0
         changes.place(w - right, 0, fullRight, h)
+        changes.positionHeader(visibleWidth: right)
         divider.isHidden = left == 0
         inspectorDivider.isHidden = right == 0
         inspectorDivider.place(w - right - 4, 0, 8, h)
         divider.place(left - 4, 0, 8, h)
-        let controlsX = max(91, left - 86)
-        sidebar.commands.place(controlsX, 8, 36, 36)
-        sidebar.toggle.place(controlsX + 42, 8, 36, 36)
+        // The buttons belong to the window. Only the panes slide underneath them.
+        sidebar.toggle.place(90, 8, 36, 36)
+        changes.close.place(w - 48, 8, 36, 36)
         let fresh = model.selected == nil
-        let inspectorX = min(w - 44, w - right + 8)
-        changes.close.place(inspectorX, 8, 36, 36)
-        let offset = max(left + 14, controlsX + 92)
-        let end = min(w - right - 14, inspectorX - 10)
+        let offset = max(left + 14, sidebar.toggle.frame.maxX + 12)
+        let end = min(w - right - 14, changes.close.frame.minX - 12)
         header.place(offset, 16, end - offset - 90, 22)
         simulation.place(end - 86, 18, 86, 20)
         rule.place(left, 51, main, 1)
@@ -254,7 +252,7 @@ final class Content: Surface {
     window.minSize = CGSize(width: 760, height: 540)
     window.contentView = content
     window.toolbarControls = [
-        content.sidebar.commands, content.sidebar.toggle, content.changes.close,
+        content.sidebar.toggle, content.changes.close,
         content.divider, content.inspectorDivider, content.palette,
     ]
     window.initialFirstResponder = content.composer.editor
