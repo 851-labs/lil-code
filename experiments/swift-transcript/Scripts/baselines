@@ -1,0 +1,30 @@
+#!/bin/bash
+# Build the native reference outside the shared checkout.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+scratch=${1:?Pass a scratch directory}
+mkdir -p "$scratch"
+scratch=$(cd "$scratch" && pwd)
+markdown=7279ef5cf485a6db2b23dd687c962c42dccc4ad9
+rune=63288832c300281dd7a49135c2699e24137e579e
+for pair in "MarkdownBlocks $markdown" "RuneHighlights $rune"; do
+    read -r name rev <<< "$pair"
+    dir="macos/Packages/$name"
+    # Guard the SwiftPM path dependencies against drift or untracked additions.
+    git diff --quiet "$rev" -- "$dir" && [[ -z $(git ls-files -o --exclude-standard -- "$dir") ]] || {
+        echo "Check out $name at $rev before measuring." >&2
+        exit 1
+    }
+done
+
+ref="$scratch/reference"
+mkdir -p "$ref"
+git archive "$rune" macos/Packages/RuneHighlights | tar -x -C "$ref" --strip-components 2
+# Reuse just the archive if available. The pinned script verifies its SHA-256 on extraction.
+archive=ebedb253f7053833a1dc6d0c00513977654bf944.tar.gz
+native="$ref/RuneHighlights/.build/native"
+mkdir -p "$native"
+if [[ -f "macos/Packages/RuneHighlights/.build/native/$archive" ]]; then
+    cp "macos/Packages/RuneHighlights/.build/native/$archive" "$native/"
+fi
+"$ref/RuneHighlights/Scripts/build-native"
