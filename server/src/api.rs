@@ -1,4 +1,10 @@
-use std::sync::{Arc, LazyLock, MutexGuard};
+//! Authenticate each request before resolving its handler. Local writes and
+//! deduplication receipts commit together, then the server publishes effects.
+
+mod registry;
+
+use registry::{Handler, METHODS, Route, method_by_name};
+use std::sync::{Arc, MutexGuard};
 
 use crate::{
     App, Change,
@@ -6,12 +12,10 @@ use crate::{
     error::{Error, Result},
     token, uid,
 };
-use axum::http::StatusCode;
 use lil_code_protocol::*;
 use rusqlite::{OptionalExtension, params};
-use schemars::{JsonSchema, schema_for};
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde_json::Value;
 use subtle::ConstantTimeEq;
 
 pub const MAX_BODY: usize = 1024 * 1024;
@@ -32,25 +36,13 @@ pub fn api_reference() -> ApiReference {
     ApiReference {
         version: VERSION,
         methods: catalog().methods,
-        descriptions: METHODS.iter().map(Method::describe).collect(),
+        descriptions: METHODS.iter().map(Route::describe).collect(),
     }
 }
 
 fn catalog() -> Catalog {
     Catalog {
         methods: METHODS.iter().map(|method| method.info.clone()).collect(),
-    }
-}
-
-impl Method {
-    fn describe(&self) -> Description {
-        let (input_schema, result_schema) = (self.schemas)();
-        Description {
-            method: self.info.clone(),
-            input_schema,
-            result_schema,
-            example: self.example.clone(),
-        }
     }
 }
 
@@ -63,181 +55,9 @@ pub struct Call<'a> {
     pub changed: Option<Change>,
     pub effect: Option<crate::threads::Effect>,
 }
-struct Method {
-    info: Info,
-    example: Value,
-    #[cfg(test)]
-    accepts: fn(Value) -> bool,
-    schemas: fn() -> (Value, Value),
-    run: Handler,
-}
-/// Operations that manage their own short transactions and may wait on I/O.
-type External = fn(&Arc<App>, &Grant, Value, Option<blake3::Hash>) -> Result<Value>;
-enum Handler {
-    External(External),
-    Local(fn(&mut Call<'_>, Value) -> Result<Value>),
-    Remote(fn(Value) -> Result<(String, crate::remote::Command)>),
-}
 
-fn schemas<I: JsonSchema, O: JsonSchema>() -> (Value, Value) {
-    (schema_for!(I).to_value(), schema_for!(O).to_value())
-}
 fn decode<I: DeserializeOwned>(value: Value) -> Result<I> {
     serde_json::from_value(value).map_err(|_| Error::invalid("Request does not match input schema"))
-}
-fn encode<O: Serialize>(out: O) -> Result<Value> {
-    Ok(serde_json::to_value(out)?)
-}
-macro_rules! method {
-    (@run $handler:ident,$input:ty=>$output:ty) => {
-        Handler::Local(|ctx, params| {
-            let result: $output = ctx.$handler(decode::<$input>(params)?)?;
-            encode(result)
-        })
-    };
-    (@run (App::$run:ident),$input:ty=>$output:ty) => {
-        Handler::External(|app, grant, params, _| {
-            let result: $output = app.$run(grant, decode::<$input>(params)?)?;
-            encode(result)
-        })
-    };
-    (@run ($module:ident::$run:ident),$input:ty=>$output:ty) => {
-        Handler::External(|app, grant, params, hash| {
-            let result: $output = crate::$module::$run(app, grant, decode::<$input>(params)?, hash)?;
-            encode(result)
-        })
-    };
-    (@run [$variant:ident],$input:ty=>$output:ty) => {
-        Handler::Remote(|params| {
-            let remote = decode::<$input>(params)?;
-            Ok((remote.owner_id, crate::remote::Command::$variant(remote.command)))
-        })
-    };
-    ($name:literal,$grant:literal,$write:literal,$summary:literal,$handler:tt,$input:ty=>$output:ty,$example:tt) => {
-        Method {
-            info: Info {
-                name: $name.into(),
-                summary: $summary.into(),
-                grant: $grant.into(),
-                mutation: $write,
-            },
-            example: json!($example),
-            #[cfg(test)]
-            accepts: |value| decode::<$input>(value).is_ok(),
-            schemas: schemas::<$input, $output>,
-            run: method!(@run $handler,$input=>$output),
-        }
-    };
-}
-
-// Every callable method and its discovery schemas share one typed dispatch entry.
-static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
-    vec![
-        method!("server.hello","discover",false,"Get protocol version and limits",hello,Empty=>Hello,{}),
-        method!("api.list","discover",false,"List installed methods",catalog,Empty=>Catalog,{}),
-        method!("api.describe","discover",false,"Read one method's schemas and example",describe,Describe=>Description,{"method":"project.list"}),
-        method!("client.issue","admin",true,"Grant limited API access to a client",issue,Issue=>Issued,{"requestId":"r1","scopes":["read"]}),
-        method!("client.revoke","admin",true,"Invalidate a client token",revoke,Revoke=>Ack,{"requestId":"r2","clientId":"c1"}),
-        method!("project.register","admin",true,"Register an existing local folder",register,Register=>ProjectId,{"requestId":"r3","path":"/tmp/demo","trusted":true}),
-        method!("project.bind","admin",true,"Set this device's project path and trust",bind,Bind=>ProjectId,{"requestId":"r4","projectId":"p1","path":"/tmp/demo","trusted":true}),
-        method!("account.save","admin",true,"Create or update a named account and optional portable API key",save_account,SaveAccount=>Account,{"requestId":"as1","agent":"codex","name":"Work"}),
-        method!("account.bind","admin",true,"Use or disconnect the provider CLI login on this device",bind_account,BindAccount=>Account,{"requestId":"ab1","accountId":"a1","connected":true}),
-        method!("account.list","read",false,"List named accounts without credentials",accounts,Empty=>Accounts,{}),
-        method!("account.remove","admin",true,"Remove a named account and credential from the group",remove_account,RemoveAccount=>Ack,{"requestId":"ar1","accountId":"a1"}),
-        method!("preferences.read","read",false,"Read shared theme, defaults and shortcuts",preferences,Empty=>Preferences,{}),
-        method!("preferences.set","admin",true,"Update one shared preference or shortcut",set_preference,SetPreference=>Preferences,{"requestId":"ps1","key":"theme","value":"dark"}),
-        method!("device.invite","admin",true,"Create a single-use five minute invitation with a QR code",invite,Invite=>Invitation,{"requestId":"invite-1"}),
-        method!("device.join","admin",true,"Join a group as a full member",join,Join=>Ack,{"requestId":"join-1","code":"INVITATION"}),
-        method!("device.list","admin",false,"Inspect paired devices and last successful exchange",devices,Empty=>Devices,{}),
-        method!("device.revoke","admin",true,"Remove a paired device",revoke_device,RemoveDevice=>Ack,{"requestId":"remove-1","deviceId":"device-b"}),
-        method!("agent.inspect","admin",false,"Inspect a local agent and optional account without starting a turn",(inspect::inspect_agent),InspectAgent=>AgentInspection,{"agent":"codex"}),
-        method!("agent.list","read",false,"Discover configured agents",agents,Empty=>Agents,{}),
-        method!("project.update","admin",true,"Rename a project",rename,ProjectUpdate=>ProjectId,{"requestId":"r5","projectId":"p1","name":"Demo"}),
-        method!("attachment.upload","run",true,"Upload bounded UTF-8 text, PNG or JPEG to a project",upload_attachment,UploadAttachment=>AttachmentRef,{"requestId":"upload-1","projectId":"p1","name":"note.txt","mediaType":"text/plain","dataBase64":"SGVsbG8="}),
-        method!("attachment.read","read",false,"Read one attachment and its standard base64 data",read_attachment,ReadAttachment=>Attachment,{"attachmentId":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}),
-        method!("session.preview","admin",false,"Review the text of one selected native session before sharing",preview_session,PreviewSession=>SessionPreview,{"projectId":"p1","source":"codex","path":"2026/01/02/rollout-example.jsonl"}),
-        method!("session.import","admin",true,"Share reviewed text as a read-only thread",import_session,ImportSession=>SessionImported,{"requestId":"import-1","projectId":"p1","source":"codex","path":"2026/01/02/rollout-example.jsonl","previewDigest":"digest-from-preview","confirmShared":true}),
-        method!("thread.start","run",true,"Create a thread and send the first prompt",start_thread,StartThread=>Receipt,{"requestId":"start-1","projectId":"p1","agent":"fake","access":"edit","location":{"kind":"local"},"prompt":"ask"}),
-        method!("thread.list","read",false,"List thread summaries",threads,ThreadsQuery=>Threads,{}),
-        method!("thread.read","read",false,"Read a page of turns with items and pending decisions",snapshot,ThreadQuery=>Snapshot,{"threadId":"t1"}),
-        method!("thread.update","run",true,"Pin or archive a thread",update_thread,ThreadUpdate=>Ack,{"requestId":"pin-1","threadId":"t1","pinned":true}),
-        method!("turn.start","run",true,"Send a follow-up prompt",start_turn,StartTurn=>Receipt,{"requestId":"follow-1","threadId":"t1","prompt":"wait"}),
-        method!("queue.add","run",true,"Append a prompt after the current turn",queue_add,QueueAdd=>QueueReceipt,{"requestId":"q1","threadId":"t1","turnId":"u1","prompt":"Run checks"}),
-        method!("queue.list","read",false,"Read the local queue and steering status. Match named accounts with a run grant. Local sign-ins require the owner token",queue_list,QueueQuery=>QueueView,{"threadId":"t1"}),
-        method!("queue.update","run",true,"Edit or move a pending prompt",queue_update,QueueUpdate=>Ack,{"requestId":"q2","threadId":"t1","queueId":"j1","position":1,"prompt":"Run tests"}),
-        method!("queue.remove","run",true,"Remove a pending prompt",queue_remove,QueueRemove=>Ack,{"requestId":"q3","threadId":"t1","queueId":"j1"}),
-        method!("queue.resume","run",true,"Start the paused head after inspecting the last turn",queue_resume,QueueResume=>Receipt,{"requestId":"q4","threadId":"t1","turnId":"u1","queueId":"j1"}),
-        method!("turn.steer","run",true,"Submit input to a running fake or Codex turn",steer,SteerTurn=>SteerReceipt,{"requestId":"s1","threadId":"t1","turnId":"u1","prompt":"Focus on tests"}),
-        method!("turn.retry","run",true,"Retry a selected prompt once on a new thread with fresh provider context",retry_turn,RetryTurn=>HistoryReceipt,{"requestId":"retry-1","threadId":"t1","turnId":"u1"}),
-        method!("thread.fork","run",true,"Copy history through a turn without starting a run or restoring files",fork_thread,ForkThread=>HistoryReceipt,{"requestId":"fork-1","threadId":"t1","turnId":"u1"}),
-        method!("thread.rewind","run",true,"Fork through a turn and archive the source without restoring files",rewind_thread,RewindThread=>HistoryReceipt,{"requestId":"rewind-1","threadId":"t1","turnId":"u1","expectedHeadTurnId":"u2"}),
-        method!("subagent.start","run",true,"Start a read-only child using the running parent’s checkout, agent, account and model",start_subagent,StartSubagent=>Receipt,{"requestId":"child-1","parentThreadId":"t1","parentTurnId":"u1","agent":"fake","prompt":"Review the tests"}),
-        method!("subagent.list","read",false,"Read child statuses and terminal results for a parent turn on its owner",list_subagents,ListSubagents=>Subagents,{"parentThreadId":"t1","parentTurnId":"u1"}),
-        method!("subagent.wait","read",false,"Wait up to 30 seconds for child results, returning current statuses on timeout",wait_subagents,WaitSubagents=>Subagents,{"parentThreadId":"t1","parentTurnId":"u1","timeoutMs":10000}),
-        method!("subagent.cancel","run",true,"Stop one matching child of a parent turn",cancel_subagent,CancelSubagent=>Ack,{"requestId":"stop-child-1","parentThreadId":"t1","parentTurnId":"u1","threadId":"t2","turnId":"u2"}),
-        method!("turn.cancel","run",true,"Stop the named turn",cancel,Cancel=>Ack,{"requestId":"stop-1","threadId":"t1","turnId":"u2"}),
-        method!("approval.respond","approve",true,"Answer a pending request once",answer,Respond=>Ack,{"requestId":"answer-1","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"deny"}),
-        method!("remote.thread.start","admin",true,"Start on a paired device using its local project binding",[Thread],Remote<StartThread> =>Receipt,{"ownerId":"device-b","requestId":"r-start","projectId":"p1","agent":"fake","prompt":"ask"}),
-        method!("remote.turn.start","admin",true,"Send a follow-up to the live thread owner",[Turn],Remote<StartTurn> =>Receipt,{"ownerId":"device-b","requestId":"r-follow","threadId":"t1","prompt":"hello"}),
-        method!("remote.turn.cancel","admin",true,"Stop the named turn on its owner",[Cancel],Remote<Cancel> =>Ack,{"ownerId":"device-b","requestId":"r-stop","threadId":"t1","turnId":"u1"}),
-        method!("remote.approval.list","admin",false,"Read pending actions directly from the live thread owner",[List],Remote<ListApprovals> =>LiveApprovals,{"ownerId":"device-b","threadId":"t1"}),
-        method!("remote.approval.respond","admin",true,"Answer one live approval on its owner",[Respond],Remote<Respond> =>Ack,{"ownerId":"device-b","requestId":"r-answer","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"deny"}),
-        method!("interaction.read","read",false,"Read a turn's plan, tool activity and current question",interactions,InteractionQuery=>InteractionSnapshot,{"threadId":"t1"}),
-        method!("question.dismiss","run",true,"Decline one live question without granting tool permission",dismiss_question,DismissQuestion=>Ack,{"requestId":"dismiss-1","threadId":"t1","turnId":"u1","questionId":"q1"}),
-        method!("question.respond","run",true,"Answer one pending question on the owner without granting tool access",respond_question,AnswerQuestion=>Ack,{"requestId":"question-1","threadId":"t1","turnId":"u1","questionId":"q1","answers":[{"fieldId":"1","value":"Brief"}]}),
-        method!("git.status","git",false,"Inspect the local checkout and review its staged patch",git_status,GitQuery=>GitStatus,{"projectId":"p1"}),
-        method!("git.branch.list","git",false,"List local branches and tips",git_branches,GitQuery=>GitBranches,{"projectId":"p1"}),
-        method!("git.branch.create","git",true,"Create a local branch at HEAD without switching",git_create,GitBranchChange=>Ack,{"requestId":"gc1","projectId":"p1","expectedState":"STATE","name":"topic"}),
-        method!("git.branch.switch","git",true,"Switch a clean checkout to a local branch",git_switch,GitBranchChange=>Ack,{"requestId":"gs1","projectId":"p1","expectedState":"STATE","name":"topic"}),
-        method!("git.stage","git",true,"Stage only the selected paths",git_stage,GitSelection=>Ack,{"requestId":"gs2","projectId":"p1","expectedState":"STATE","paths":["README.md"]}),
-        method!("git.unstage","git",true,"Unstage selected paths without changing working files",git_unstage,GitSelection=>Ack,{"requestId":"gu1","projectId":"p1","expectedState":"STATE","paths":["README.md"]}),
-        method!("git.commit","git",true,"Commit the reviewed index locally with an explicit identity",git_commit,GitCommit=>GitCommitted,{"requestId":"gc2","projectId":"p1","expectedState":"STATE","message":"Update docs","authorName":"Example","authorEmail":"example@example.invalid"}),
-        method!("changes.diff","read",false,"Read a saved patch after a turn",review,Review=>Patch,{"threadId":"t1"}),
-        method!("file.list","fileRead",false,"List one checkout directory",list_files,ListFiles=>FileList,{"projectId":"p1","path":"src"}),
-        method!("file.read","fileRead",false,"Read a versioned UTF-8 file",read_file,ReadFile=>FileText,{"projectId":"p1","path":"src/lib.rs"}),
-        method!("file.search","fileRead",false,"Find lines containing literal text",search_files,SearchFiles=>FileMatches,{"projectId":"p1","query":"fn main"}),
-        method!("file.write","fileWrite",true,"Replace an existing text file at a known version",write_file,WriteFile=>FileSaved,{"requestId":"save-1","projectId":"p1","path":"src/lib.rs","version":"VERSION_FROM_READ","text":"pub mod api;\n"}),
-        method!("file.watch","fileRead",false,"Poll a text file for changes since a known version",watch_file,WatchFile=>FileState,{"projectId":"p1","path":"src/lib.rs","version":"VERSION_FROM_READ"}),
-        method!("changes.preview","git",false,"Preview reverting one reviewed file",preview_restore,PreviewRestore=>RestorePreview,{"projectId":"p1","threadId":"t1","turnId":"u1","path":"demo.txt"}),
-        method!("changes.restore","git",true,"Restore the reviewed working file after checking its state",restore_file,RestoreFile=>Ack,{"requestId":"restore-1","projectId":"p1","threadId":"t1","turnId":"u1","path":"demo.txt","expectedState":"s1"}),
-        method!("worktree.list","git",false,"Inspect managed worktrees on this host",managed_trees,ManagedQuery=>ManagedList,{"projectId":"p1"}),
-        method!("worktree.remove","git",true,"Remove one verified clean inactive worktree",remove_tree,RemoveTree=>Ack,{"requestId":"cleanup-1","projectId":"p1","threadId":"t1","expectedState":"s1"}),
-        method!("pull.list","admin",false,"List recent open GitHub pull requests",(pulls::list),ListPulls=>PullList,{"projectId":"p1","repository":"example/sample"}),
-        method!("pull.read","admin",false,"Inspect a GitHub pull request, checks and review comments",(pulls::read),ReadPull=>PullDetails,{"projectId":"p1","repository":"example/sample","number":42}),
-        method!("pull.create","admin",true,"Open a GitHub pull request from an already-pushed reviewed branch",(pulls::create),CreatePull=>PublishedPull,{"requestId":"pr1","projectId":"p1","repository":"example/sample","base":"main","head":"topic","expectedHead":"0123456789abcdef0123456789abcdef01234567","title":"Publish reviewed change","draft":true,"publish":true}),
-        method!("terminal.open","terminal",true,"Open a native shell with this host user's full permissions",terminal_open,OpenTerminal=>Terminal,{"requestId":"shell-1","projectId":"p1","columns":80,"rows":24}),
-        method!("terminal.list","terminal",false,"List accessible local shells and their exit status",terminal_list,ListTerminals=>Terminals,{}),
-        method!("terminal.read","terminal",false,"Read raw PTY bytes from an absolute byte cursor",terminal_read,ReadTerminal=>TerminalOutput,{"terminalId":"s1","cursor":0}),
-        method!("terminal.input","terminal",true,"Queue raw PTY input encoded as standard base64",terminal_input,TerminalInput=>Ack,{"requestId":"input-1","terminalId":"s1","dataBase64":"cHdkCg=="}),
-        method!("terminal.resize","terminal",true,"Resize the PTY in columns and rows",terminal_resize,ResizeTerminal=>Ack,{"requestId":"size-1","terminalId":"s1","columns":120,"rows":40}),
-        method!("terminal.close","terminal",true,"Terminate this shell group and forget its replay buffer",terminal_close,CloseTerminal=>Ack,{"requestId":"close-1","terminalId":"s1"}),
-        method!("client.current","discover",false,"Read this client's current grants",current,Empty=>Grant,{}),
-        method!("mcp.discover","admin",false,"Run a reviewed local MCP program in a temporary sandbox and inspect its tools",(App::mcp_discover),McpDiscover=>McpCatalog,{"projectId":"p1","executable":"/opt/tools/outline","access":"isolated"}),
-        method!("mcp.register","admin",true,"Pin a local MCP program and approve selected tools",mcp_register,McpRegister=>McpServer,{"requestId":"m1","projectId":"p1","name":"outline","executable":"/opt/tools/outline","access":"isolated","programDigest":"digest","tools":[{"name":"headings","version":"revision","inputSchema":{"type":"object"}}]}),
-        method!("mcp.list","mcp",false,"List locally approved tools in a trusted project",mcp_list,McpList=>McpServers,{"projectId":"p1"}),
-        method!("mcp.call","mcp",false,"Run an approved read-only MCP tool in a fresh sandbox",(App::mcp_call),McpCall=>McpResult,{"projectId":"p1","serverId":"s1","tool":"headings","arguments":{}}),
-        method!("mcp.revoke","admin",true,"Remove a local MCP registration or one approved tool",mcp_revoke,McpRevoke=>Ack,{"requestId":"m2","projectId":"p1","serverId":"s1"}),
-        method!("extension.list","extension",false,"List skills and plugin metadata in a trusted project",(App::extension_list),ExtensionList=>Extensions,{"projectId":"p1"}),
-        method!("extension.inspect","extension",false,"Read a skill or inspect plugin requirements without executing code",(App::extension_inspect),ExtensionInspect=>ExtensionContent,{"projectId":"p1","path":".agents/skills/review/SKILL.md"}),
-        method!("extension.enable","admin",true,"Expose a reviewed local extension version to this project's clients",extension_enable,ExtensionEnable=>Ack,{"requestId":"e1","projectId":"p1","path":".agents/skills/review/SKILL.md","digest":"reviewed-digest"}),
-        method!("extension.revoke","admin",true,"Withdraw project access to one local extension",extension_revoke,ExtensionRevoke=>Ack,{"requestId":"e2","projectId":"p1","path":".agents/skills/review/SKILL.md"}),
-        method!("task.configure","admin",true,"Enable or disable task dispatch on this profile",configure_tasks,ConfigureTasks=>Ack,{"requestId":"config","enabled":false}),
-        method!("task.create","admin",true,"Define a local scheduled or event task",create_task,CreateTask=>TaskId,{"requestId":"create","projectId":"p1","agent":"fake","prompt":"Summarize","trigger":{"kind":"schedule","dueAt":2000000000000u64},"paused":true}),
-        method!("task.list","admin",false,"Inspect profile opt-in and local task definitions",list_tasks,Empty=>Tasks,{}),
-        method!("task.pause","admin",true,"Pause or resume future dispatches",pause_task,PauseTask=>Ack,{"requestId":"pause","taskId":"k1","paused":true}),
-        method!("task.delete","admin",true,"Delete a definition and retain its run history",delete_task,DeleteTask=>Ack,{"requestId":"delete","taskId":"k1"}),
-        method!("task.trigger","admin",true,"Send one named event to a local task",trigger_task,TriggerTask=>TaskReceipt,{"requestId":"event","taskId":"k1","eventType":"build.done","eventId":"build-20"}),
-        method!("task.runs","admin",false,"Read recent run status, newest first",task_runs,TaskRunsQuery=>TaskRuns,{"taskId":"k1"}),
-        method!("task.cancel","admin",true,"Cancel the exact turn started by a task run",cancel_task,CancelTask=>Ack,{"requestId":"cancel","taskId":"k1","runNumber":1}),
-        method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
-    ]
-});
-fn method_by_name(name: &str) -> Result<&'static Method> {
-    METHODS.iter().find(|m| m.info.name == name).ok_or(Error(
-        StatusCode::NOT_FOUND,
-        "method_not_found",
-        "Unknown method",
-    ))
 }
 
 pub(crate) fn owner_grant() -> Grant {
@@ -256,6 +76,7 @@ pub fn authenticate(db: &Db, owner: &[u8; 32], hash: &[u8; 32]) -> Result<Grant>
     db.local::<Grant>("client", &blake3::Hash::from_bytes(*hash).to_string())?
         .ok_or_else(Error::auth)
 }
+
 impl App {
     pub fn execute(self: &Arc<Self>, auth: [u8; 32], name: &str, params: Value) -> Result<Value> {
         let db = self.lock()?;
@@ -296,7 +117,7 @@ impl App {
             None
         };
         if !method.info.mutation {
-            let run = match method.run {
+            let run = match &method.run {
                 Handler::Local(run) => run,
                 Handler::External(run) => {
                     drop(db);
@@ -357,7 +178,7 @@ impl App {
                 }
             }
         }
-        let run = match method.run {
+        let run = match &method.run {
             Handler::Local(run) => run,
             Handler::External(run) => {
                 drop(db);
@@ -639,6 +460,7 @@ impl Call<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::collections::BTreeSet;
 
     #[test]

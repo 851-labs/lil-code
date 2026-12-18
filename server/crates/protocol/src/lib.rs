@@ -29,6 +29,7 @@ mod imports;
 mod inspect;
 mod interaction;
 mod mcp;
+pub mod methods;
 mod projects;
 mod pulls;
 mod queue;
