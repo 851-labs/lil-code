@@ -118,7 +118,7 @@ def translate(name, body, guarded):
     if name == 'f254':
         return output[0] + '\n  try tick()\n  return try f757(a0, a1)\n}\n'
     # Inline small functions used on the common identifier / run path.
-    if name in {'f12', 'f16', 'f23', 'f25', 'f27', 'f65', 'f69', 'f70'}:
+    if name in {'f12', 'f16', 'f23', 'f25', 'f27', 'f65', 'f69'}:
         output.insert(0, '@inline(__always)')
     # Rust uses the same identifiers for labels and locals.
     instructions = re.sub(r"'l[0-9]+", "", '\n'.join(line for line in lines if 'let mut ' not in line))
