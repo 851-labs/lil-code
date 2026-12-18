@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import MarkdownBlocks
-import RuneHighlights
+import SourceHighlights
 
 public enum RenderError: Error { case invalidViewport, bitmapUnavailable }
 
@@ -16,7 +16,7 @@ public protocol TranscriptBitmapStorage: AnyObject, Sendable {
 public final class TranscriptRenderer {
     final class Mount {
         let row: Row
-        var tokens = [RuneToken]()
+        var tokens = [Highlight]()
         var pages = [Int: Page]()
         var raster: TextRaster?
 
@@ -24,7 +24,7 @@ public final class TranscriptRenderer {
     }
 
     let layout: TranscriptLayout
-    private let syntax: RuneHighlighter?
+    private let syntax = SourceHighlighter()
     private var activeMarkdown: (namespace: String, document: MarkdownDocument)?
     private(set) var theme: TranscriptTheme
     let renderers: [String: any AttachmentRenderer]
@@ -32,7 +32,6 @@ public final class TranscriptRenderer {
     private(set) var mounts: [String: Mount] = [:]
     public var selection: TranscriptSelection?
     public var cachesEnabled = true
-    public var hasHighlighter: Bool { syntax != nil }
     public var following: Bool { layout.following }
     public var anchor: TextPosition? { layout.anchor()?.position }
     public var offset: CGFloat { layout.top }
@@ -41,13 +40,8 @@ public final class TranscriptRenderer {
     public init(
         history: [TranscriptBlock], reply: [TranscriptBlock], continuation: [TranscriptBlock] = [],
         expanded: Set<String> = [], theme: TranscriptTheme,
-        renderers: [String: any AttachmentRenderer] = [:], libraryURL: URL? = nil
+        renderers: [String: any AttachmentRenderer] = [:]
     ) {
-        if let libraryURL {
-            syntax = try? RuneHighlighter(libraryURL: libraryURL)
-        } else {
-            syntax = try? RuneHighlighter()
-        }
         self.theme = theme
         self.renderers = renderers
         layout = TranscriptLayout(expanded: expanded, customKinds: Set(renderers.keys))
@@ -110,7 +104,7 @@ public final class TranscriptRenderer {
     private func mount(_ row: Row, stats: inout ViewportMetrics) -> Mount {
         if let prior = mounts[row.node.id], prior.row === row { return prior }
         let mounted = Mount(row)
-        if let body = row.text, let language = body.code, !language.isEmpty, let syntax {
+        if let body = row.text, let language = body.code, !language.isEmpty {
             do {
                 stats.syntaxScans += 1
                 mounted.tokens = try syntax.highlight(body.text, language: language)

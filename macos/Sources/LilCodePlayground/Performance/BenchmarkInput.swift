@@ -54,7 +54,7 @@ enum BenchmarkError: String, Error {
     case usage =
         "Usage: --benchmark output.json [--agents 1|5|500] [--duration 60...240] [--warmup 3...30] [--no-cache] [--smoke]"
     case missingDisplay = "Unable to find an attached display."
-    case missingRune = "Native Rune is required for timing. Use Scripts/build-app lil-code-playground."
+    case missingHighlights = "The preview must render highlighted code before timing starts."
     case missingPanel = "The transcript did not become visible."
     case missingIcon = "The local sample image did not load."
     case unsafeInput = "Could not isolate the benchmark editor."

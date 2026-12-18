@@ -168,7 +168,7 @@ final class StressScene: Surface {
             lastStatus = now
             let metrics = prepared.frame.metrics
             let plural = agents == 1 ? "stream" : "streams"
-            let syntax = prepared.nativeSyntax ? "Rune" : "Plain code"
+            let syntax = prepared.nativeSyntax ? "SourceHighlights" : "Plain text"
             let state =
                 running
                 ? "\(prepared.revision) updates"

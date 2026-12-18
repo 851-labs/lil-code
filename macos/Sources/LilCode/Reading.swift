@@ -1,5 +1,6 @@
 import AppKit
 import LilCodeUI
+import SourceHighlights
 
 /// TextKit handles mouse selection, keyboard copy and VoiceOver for the transcript.
 final class Reading: NSTextView {
@@ -25,10 +26,20 @@ final class Reading: NSTextView {
     required init?(coder: NSCoder) { nil }
 
     func display(_ text: NSAttributedString) {
-        if string == text.string, textStorage?.isEqual(to: text) == true { return }
+        if string.utf8.elementsEqual(text.string.utf8), textStorage?.isEqual(to: text) == true { return }
         let range = selectedRange()
         textStorage?.setAttributedString(text)
         if NSMaxRange(range) <= text.length { setSelectedRange(range) }
+    }
+}
+
+extension Block {
+    func matchesForDisplay(_ other: Block?) -> Bool {
+        // Canonically equivalent spellings can have different UTF-16 offsets.
+        if case .code(let file, let source) = self, case .code(let oldFile, let oldSource) = other {
+            return file.utf8.elementsEqual(oldFile.utf8) && source.utf8.elementsEqual(oldSource.utf8)
+        }
+        return self == other
     }
 }
 
@@ -44,26 +55,33 @@ enum Typeset {
             ])
     }
 
-    private static let syntax = [
-        #"\b(func|let|guard|else|return|in|var|if|struct|enum|case)\b"#,
-        #"\b[A-Z]\w*\b"#, #"\b[a-z]\w*(?=\()"#, #"//[^\n]*"#,
-    ].map { try! NSRegularExpression(pattern: $0) }
+    // A short preview never waits on a long background scan.
+    private static let preview = SourceHighlighter()
 
-    static func highlights(_ string: String) -> [[NSRange]] {
-        let range = NSRange(string.startIndex..., in: string)
-        return syntax.map { expression in
-            expression.matches(in: string, range: range).map(\.range)
+    static func code(
+        _ string: String, language: String, highlighter: SourceHighlighter = preview
+    ) -> NSAttributedString {
+        let base = text(string, mono: true)
+        guard let spans = try? highlighter.highlight(string, language: language), !spans.isEmpty else {
+            return base
         }
-    }
-
-    static func swift(_ string: String, spans: [[NSRange]]? = nil) -> NSAttributedString {
-        let result = NSMutableAttributedString(attributedString: text(string, mono: true))
-        let palette: [NSColor] = [.systemPurple, .systemTeal, .systemBlue, .secondaryLabelColor]
+        let result = NSMutableAttributedString(attributedString: base)
         result.beginEditing()
-        for (ink, matches) in zip(palette, spans ?? highlights(string)) {
-            for range in matches { result.addAttribute(.foregroundColor, value: ink, range: range) }
+        defer { result.endEditing() }
+        for (i, span) in spans.enumerated() {
+            if i.isMultiple(of: 512), Task.isCancelled { return base }
+            let color: NSColor
+            switch span.role {
+            case .plain: continue
+            case .keyword: color = .systemPink
+            case .string: color = .systemRed
+            case .number: color = .systemBlue
+            case .type: color = .systemTeal
+            case .call: color = .systemPurple
+            case .comment: color = .secondaryLabelColor
+            }
+            result.addAttribute(.foregroundColor, value: color, range: span.range)
         }
-        result.endEditing()
         return result
     }
 
@@ -72,6 +90,18 @@ enum Typeset {
             with: CGSize(width: max(1, width), height: CGFloat.greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading])
         return CGSize(width: ceil(rect.width) + 1, height: ceil(rect.height) + 3)
+    }
+}
+
+/// Large snapshots share a serial worker. The finished string transfers
+/// to the row once, with no view or text storage crossing the actor boundary.
+private actor CodeWorker {
+    static let shared = CodeWorker()
+    private let highlighter = SourceHighlighter()
+
+    func format(_ source: String, language: String) -> sending NSAttributedString? {
+        guard !Task.isCancelled else { return nil }
+        return Typeset.code(source, language: language, highlighter: highlighter)
     }
 }
 
@@ -144,10 +174,13 @@ final class BlockRow: Surface {
         }
     }
 
+    deinit { highlight?.cancel() }
+
     func show(_ block: Block, expanded: Bool) {
-        guard self.block != block || self.expanded != expanded else { return }
+        guard self.expanded != expanded || !block.matchesForDisplay(self.block) else { return }
         measurement = nil
         highlight?.cancel()
+        highlight = nil
         self.block = block
         self.expanded = expanded
         panel.isHidden = true
@@ -173,17 +206,20 @@ final class BlockRow: Surface {
         case .reply(let text):
             content = Typeset.text(text)
         case .code(let file, let source):
-            if file.hasSuffix(".swift") && source.utf8.count > 1024 {
-                content = Typeset.text(source, mono: true)
-                highlight = Task { [weak self] in
-                    guard self != nil, !Task.isCancelled else { return }
-                    let spans = await Task.detached(priority: .userInitiated) { Typeset.highlights(source) }.value
-                    guard let self, !Task.isCancelled else { return }
-                    content = Typeset.swift(source, spans: spans)
-                    body.display(content)
-                }
+            let language = SourceHighlighter.language(forFilename: file)
+            if let language, source.utf8.count <= 1024 {
+                content = Typeset.code(source, language: language)
             } else {
-                content = file.hasSuffix(".swift") ? Typeset.swift(source) : Typeset.text(source, mono: true)
+                content = Typeset.text(source, mono: true)
+                if let language, source.utf8.count <= SourceHighlighter.maximumSourceBytes {
+                    highlight = Task { [weak self] in
+                        guard let styled = await CodeWorker.shared.format(source, language: language),
+                            let self, !Task.isCancelled
+                        else { return }
+                        content = styled
+                        body.display(styled)
+                    }
+                }
             }
             panel.isHidden = false
             rule.isHidden = false

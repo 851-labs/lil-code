@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import SourceHighlights
 
 /// Resolve AppKit's dynamic values on the main thread. Workers only read the
 /// resulting immutable Core Graphics colors and Core Text fonts.
@@ -42,15 +43,15 @@ public struct TranscriptTheme: @unchecked Sendable {
         smallBold = NSFont.systemFont(ofSize: 12, weight: .semibold)
     }
 
-    func color(for capture: String) -> CGColor {
-        switch capture.prefix(while: { $0 != "." }) {
-        case "keyword", "boolean", "operator", "storage": keyword
-        case "string", "escape", "regexp", "character": string
-        case "number", "constant", "float": numeric
-        case "type", "tag", "class", "constructor", "namespace": type
-        case "function", "attribute", "method", "property", "decorator": call
-        case "comment", "punctuation": comment
-        default: label
+    func color(for role: HighlightRole) -> CGColor {
+        switch role {
+        case .keyword: keyword
+        case .string: string
+        case .number: numeric
+        case .type: type
+        case .call: call
+        case .comment: comment
+        case .plain: label
         }
     }
 

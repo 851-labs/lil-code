@@ -26,7 +26,7 @@ struct PreparedTranscript: Sendable {
     let record: RenderRecord
     let receipt: StreamReceipt?
     let consumedScroll: CGFloat
-    let nativeSyntax: Bool
+    var nativeSyntax: Bool { frame.metrics.coloredSpans > 0 && frame.metrics.syntaxFailures == 0 }
     let imageLoaded: Bool
     var revision: Int { record.revision }
 }
@@ -92,16 +92,14 @@ final class TranscriptPipeline: @unchecked Sendable {
     private var inbox = Inbox()
     private let available: @MainActor @Sendable () -> Void
     private let initialTheme: TranscriptTheme
-    private let libraryURL: URL?
     private var renderer: TranscriptRenderer?
     private var settings: RenderSettings?
     private var last: ReplyRevision?
     private var imageLoaded = false
     private var consumedScroll: CGFloat = 0
 
-    init(theme: TranscriptTheme, libraryURL: URL? = nil, available: @escaping @MainActor @Sendable () -> Void) {
+    init(theme: TranscriptTheme, available: @escaping @MainActor @Sendable () -> Void) {
         initialTheme = theme
-        self.libraryURL = libraryURL
         self.available = available
     }
 
@@ -183,7 +181,7 @@ final class TranscriptPipeline: @unchecked Sendable {
                 history: MixedTranscript.history, reply: MixedTranscript.reply(""),
                 continuation: MixedTranscript.continuation, expanded: MixedTranscript.expanded,
                 theme: initialTheme,
-                renderers: ["checks": CheckSummary()], libraryURL: libraryURL)
+                renderers: ["checks": CheckSummary()])
         }
         guard let renderer else { return nil }
         if let settings { renderer.cachesEnabled = settings.caching }
@@ -225,7 +223,7 @@ final class TranscriptPipeline: @unchecked Sendable {
             sharedBitmap: lease != nil)
         return PreparedTranscript(
             frame: frame, texture: texture, record: record, receipt: last?.receipt,
-            consumedScroll: consumedScroll, nativeSyntax: renderer.hasHighlighter, imageLoaded: imageLoaded)
+            consumedScroll: consumedScroll, imageLoaded: imageLoaded)
     }
 
     private func publish(_ frame: PreparedTranscript) {

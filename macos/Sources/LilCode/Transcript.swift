@@ -70,7 +70,7 @@ final class Transcript: Surface {
         var dirty = rebuilt || oldHeight != footer.height
         // Keep our own index so the model can append output in place without
         // copying a shared history array for each streamed word.
-        if let tail = entries.last, tail.block != next[entries.count - 1].block {
+        if let tail = entries.last, !tail.block.matchesForDisplay(next[entries.count - 1].block) {
             entries[entries.count - 1] = next[entries.count - 1]
             dirty = true
         }

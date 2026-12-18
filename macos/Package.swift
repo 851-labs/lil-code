@@ -30,9 +30,15 @@ let package = Package(
         .executable(name: "lil-code", targets: ["LilCodeApp"]),
         .executable(name: "lil-code-playground", targets: ["LilCodePlayground"]),
     ],
-    dependencies: [.package(path: "Packages/LilCodeUI"), .package(path: "Packages/LilCodeTranscript")],
+    dependencies: [
+        .package(path: "Packages/LilCodeUI"),
+        .package(path: "Packages/LilCodeTranscript"),
+        .package(path: "Packages/SourceHighlights"),
+    ],
     targets: [
-        .target(name: "LilCode", dependencies: [ui]),
+        .target(
+            name: "LilCode",
+            dependencies: [ui, .product(name: "SourceHighlights", package: "SourceHighlights")]),
         .executableTarget(name: "LilCodeApp", dependencies: ["LilCode"], linkerSettings: appLinkerSettings),
         .executableTarget(
             name: "LilCodePlayground", dependencies: ["LilCode", ui, transcript], linkerSettings: appLinkerSettings

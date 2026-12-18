@@ -3,8 +3,8 @@ import Foundation
 import ImageIO
 import LilCodeTranscript
 
-/// This fixture lives entirely in Playground. The app target has no dependency
-/// on the experimental renderer, the parser or the native syntax engine.
+/// The app and Playground share the syntax engine. The experimental
+/// renderer, Markdown parser and this fixture are specific to Playground.
 enum MixedTranscript {
     static let historyCount = 10_000
     static let fenceLines = 10_000

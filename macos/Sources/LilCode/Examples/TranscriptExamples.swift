@@ -128,6 +128,14 @@ extension ComponentStory {
                         source: "swift build --product lil-code\nswift test --filter NavigationTests")
                 ),
                 (
+                    "Python",
+                    .code(
+                        file: "greeting.py",
+                        source:
+                            "def greet(name: str) -> str:\n    # Keep the original spelling\n    return f\"Hello, {name}! 🌊\"\n\nprint(greet(\"東京\"))"
+                    )
+                ),
+                (
                     "Long lines",
                     .code(
                         file: "Selection.swift",

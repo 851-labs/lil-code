@@ -92,7 +92,7 @@ import QuartzCore
                 "icon", view.canvas.prepared?.imageLoaded == true)
             throw BenchmarkError.missingPanel
         }
-        guard ready.nativeSyntax else { throw BenchmarkError.missingRune }
+        guard ready.nativeSyntax else { throw BenchmarkError.missingHighlights }
         guard ready.imageLoaded else { throw BenchmarkError.missingIcon }
         let input = BenchmarkInput(view: view, panel: panel)
         defer { input.stop() }

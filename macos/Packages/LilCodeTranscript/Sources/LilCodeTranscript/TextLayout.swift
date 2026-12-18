@@ -2,7 +2,7 @@ import AppKit
 import CoreText
 import Foundation
 import MarkdownBlocks
-import RuneHighlights
+import SourceHighlights
 
 /// All Core Text layout objects stay on the renderer's serial worker.
 struct ShapedLine {
@@ -39,7 +39,7 @@ struct Page {
 struct TextLayout {
     let theme: TranscriptTheme
 
-    func prepare(_ body: TextBody, range: NSRange, width: CGFloat, tokens: [RuneToken]) -> Page {
+    func prepare(_ body: TextBody, range: NSRange, width: CGFloat, tokens: [Highlight]) -> Page {
         let string = (body.text as NSString).substring(with: range)
         let font: CTFont
         switch body.kind {
@@ -81,7 +81,7 @@ struct TextLayout {
             guard token.range.location < NSMaxRange(range) else { break }
             let clipped = NSIntersectionRange(range, token.range)
             let local = NSRange(location: clipped.location - range.location, length: clipped.length)
-            let tint = theme.color(for: token.name)
+            let tint = theme.color(for: token.role)
             if tint != theme.label { colored += 1 }
             value.addAttribute(.coreTextColor, value: tint, range: local)
         }

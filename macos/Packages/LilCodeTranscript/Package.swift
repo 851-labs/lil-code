@@ -7,10 +7,10 @@ let package = Package(
     products: [.library(name: "LilCodeTranscript", targets: ["LilCodeTranscript"])],
     dependencies: [
         .package(path: "../MarkdownBlocks"),
-        .package(path: "../RuneHighlights"),
+        .package(path: "../SourceHighlights"),
     ],
     targets: [
-        .target(name: "LilCodeTranscript", dependencies: ["MarkdownBlocks", "RuneHighlights"]),
+        .target(name: "LilCodeTranscript", dependencies: ["MarkdownBlocks", "SourceHighlights"]),
         .testTarget(name: "LilCodeTranscriptTests", dependencies: ["LilCodeTranscript"]),
     ]
 )

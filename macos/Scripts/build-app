@@ -7,7 +7,7 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
 Usage: Scripts/build-app [lil-code|lil-code-playground|both] [--developer-id]
 
 Build both macOS apps by default. Local builds are signed ad hoc in .build/.
-The Playground bundles Rune. Its first build needs Cargo and access to the pinned sources.
+Both apps link SourceHighlights directly from the local Swift package.
 For a Developer ID build, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
 Use the complete identity name or certificate fingerprint. Notarization is separate.
 HELP
@@ -97,16 +97,9 @@ bundle() {
     fi
     test -f "$resources/Assets.car"
     test -f "$resources/Harness-Licenses.txt"
+    ditto Packages/SourceHighlights/Licenses "$app/Contents/Resources/SourceHighlights"
     if [[ "$product" == lil-code-playground ]]; then
-        local native=Packages/RuneHighlights
-        local library="$app/Contents/Frameworks/libRuneHighlights.dylib"
-        "$native/Scripts/build-native"
-        mkdir -p "$app/Contents/Frameworks"
-        cp "$native/.build/native/libRuneHighlights.dylib" "$library"
-        ditto "$native/Licenses" "$app/Contents/Resources/RuneHighlights"
         cp Packages/MarkdownBlocks/Sources/CMD4C/LICENSE.md "$app/Contents/Resources/MD4C-LICENSE.md"
-        /usr/bin/codesign "${sign_args[@]}" "$library"
-        /usr/bin/codesign --verify --strict "$library"
     fi
     if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
     swift -swift-version 6 Scripts/AppIcon.swift "$icons" "$product"

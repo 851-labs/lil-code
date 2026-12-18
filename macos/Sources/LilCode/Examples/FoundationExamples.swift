@@ -60,7 +60,7 @@ extension ComponentStory {
                 "A small change in focus\n\nKeep the same editor when a new thread becomes a conversation. Test the position of the cursor and the range of selected text."
             ),
             Typeset.text("Sources/\n  LilCode/\n    Composer.swift\n    Transcript.swift", mono: true),
-            Typeset.swift("struct Selection {\n    let range: NSRange\n    let thread: UUID\n}"),
+            Typeset.code("struct Selection {\n    let range: NSRange\n    let thread: UUID\n}", language: "swift"),
         ]
         let view = Reading()
         let sample = samples[index]

@@ -5,10 +5,6 @@ import Testing
 
 @testable import LilCodeTranscript
 
-private var library: URL? {
-    ProcessInfo.processInfo.environment["RUNE_LIBRARY"].map { URL(fileURLWithPath: $0) }
-}
-
 private struct Sample: Encodable {
     let historyMessages: Int
     let fenceLines: Int
@@ -25,7 +21,7 @@ private struct Sample: Encodable {
         fenceLines = count
         scene = label
         metrics = frame.metrics
-        highlighted = library != nil
+        highlighted = metrics.coloredSpans > 0
     }
 }
 
@@ -42,9 +38,7 @@ private struct Sample: Encodable {
         let lines = (0..<count).map { "let number\($0) = \($0) // example" }
         let content = "## Result\n\n~~~swift\n" + lines.joined(separator: "\n")
         let renderer = TranscriptRenderer(
-            history: history, reply: TranscriptBlock.markdown("r", source: content), theme: theme,
-            libraryURL: library)
-        if library != nil { #expect(renderer.hasHighlighter) }
+            history: history, reply: TranscriptBlock.markdown("r", source: content), theme: theme)
         func frame(_ scene: String) throws -> TranscriptFrame {
             let frame = try renderer.render(size: CGSize(width: 680, height: 430), scale: 2, overscan: 60)
             let m = frame.metrics
@@ -60,7 +54,7 @@ private struct Sample: Encodable {
         }
         let tail = try frame("follow")
         #expect(tail.following && tail.liveInk != nil)
-        if library != nil { #expect(tail.metrics.coloredSpans > 15) }
+        #expect(tail.metrics.coloredSpans > 15)
         let middle = lines.prefix(count / 2).reduce(0) { $0 + $1.utf16.count + 1 }
         renderer.jump(TextPosition("r/1", middle))
         let fence = try frame("fence")
@@ -126,7 +120,7 @@ private struct TestAttachment: AttachmentRenderer {
     let tail = (0..<75).map { TranscriptBlock.paragraph("s\($0)", "Continuing…") }
     let renderer = TranscriptRenderer(
         history: history, reply: tail, expanded: ["parent", "child"], theme: theme(),
-        renderers: ["test": TestAttachment()], libraryURL: library)
+        renderers: ["test": TestAttachment()])
     let size = CGSize(width: 640, height: 400)
     renderer.jump(TextPosition("parent", 0))
     let initial = try renderer.render(size: size)
@@ -167,17 +161,16 @@ private struct TestAttachment: AttachmentRenderer {
 }
 
 @Test @MainActor func tokenColorsSurviveTruncatedMultilingualFences() throws {
-    guard let library else { return }
     let style = theme()
     let source = "~~~swift\nlet greeting = \"こんにちは 🌊\"\n// tail\nlet count = 42"
     let renderer = TranscriptRenderer(
-        history: [], reply: TranscriptBlock.markdown("r", source: source), theme: style, libraryURL: library)
+        history: [], reply: TranscriptBlock.markdown("r", source: source), theme: style)
     let frame = try renderer.render(size: CGSize(width: 640, height: 360))
     #expect(frame.metrics.syntaxScans == 1 && frame.metrics.coloredSpans > 4)
     let mount = try #require(renderer.mounts["r/0"])
     let text = mount.row.node.plain as NSString
     let number = try #require(mount.tokens.first { text.substring(with: $0.range).contains("42") })
-    #expect(style.color(for: number.name) == style.numeric)
+    #expect(style.color(for: number.role) == style.numeric)
     let visible = try #require(mount.pages[2]?.lines.first?.line)
     let runs = CTLineGetGlyphRuns(visible) as! [CTRun]
     let colors = runs.compactMap { (CTRunGetAttributes($0) as NSDictionary)[kCTForegroundColorAttributeName] }
@@ -201,4 +194,51 @@ private struct TestAttachment: AttachmentRenderer {
     let small = try renderer.render(size: frame.viewport)
     #expect(small.metrics.shapedLines == 1)
     #expect(renderer.mounts["r/0"]?.tokens.contains(where: { $0.name == number.name }) == false)
+}
+
+@Test @MainActor func growingCodeFencesKeepExactSelectionAndColoredRanges() throws {
+    let renderer = TranscriptRenderer(history: [], reply: [], theme: theme())
+    let size = CGSize(width: 640, height: 320)
+    for (language, code) in [
+        ("SWIFT demo", "let name = \"🌱\""),
+        ("rs", "let name = \"🌱\";"),
+        ("ts", "const name: string = \"🌱\";"),
+        ("js", "const name = \"🌱\";"),
+        ("python", "name = \"🌱\""),
+    ] {
+        let before = "🌍 e\u{301}\n\n~~~\(language)\n"
+        for suffix in ["", "\n", "\n~~~"] {
+            renderer.replaceMarkdownReply("reply", source: before + code + suffix)
+            let frame = try renderer.render(size: size)
+            #expect(frame.metrics.coloredSpans > 0 && frame.metrics.syntaxFailures == 0)
+            let id = "reply/1"
+            let mount = try #require(renderer.mounts[id])
+            let substring = try #require(mount.tokens.first { $0.name == "string" })
+            let literal = (mount.row.node.plain as NSString).substring(with: substring.range)
+            #expect(literal.contains("🌱"))
+            let selected = TranscriptSelection(TextPosition(id, 0), TextPosition(id, code.utf16.count))
+            #expect(renderer.copy(selected).utf8.elementsEqual(code.utf8))
+        }
+    }
+}
+
+@Test @MainActor func plainAndOversizedFencesStayReadableAndRecover() throws {
+    let renderer = TranscriptRenderer(history: [], reply: [], theme: theme())
+    let size = CGSize(width: 600, height: 260)
+    for tag in ["", "unknown", "text", "adoc", "rst", "marko", "imba"] {
+        renderer.replaceMarkdownReply("r", source: "~~~\(tag)\nlet x = 42")
+        let plain = try renderer.render(size: size)
+        #expect(plain.metrics.coloredSpans == 0 && plain.metrics.syntaxFailures == 0)
+        #expect(plain.lines.contains { $0.text == "let x = 42" })
+    }
+    let long = String(repeating: "x", count: (1 << 20) + 1) + "\nend"
+    renderer.replaceMarkdownReply("r", source: "~~~swift\n" + long)
+    let large = try renderer.render(size: size)
+    #expect(large.metrics.syntaxFailures == 1 && large.metrics.coloredSpans == 0)
+    #expect(large.lines.contains { $0.text == "end" })
+    let selection = TranscriptSelection(TextPosition("r/0", 0), TextPosition("r/0", long.utf16.count))
+    #expect(renderer.copy(selection).utf8.elementsEqual(long.utf8))
+    renderer.replaceMarkdownReply("r", source: "~~~swift\nlet recovered = 42")
+    let recovered = try renderer.render(size: size)
+    #expect(recovered.metrics.syntaxFailures == 0 && recovered.metrics.coloredSpans > 0)
 }

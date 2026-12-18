@@ -10,8 +10,7 @@ import Testing
 @MainActor private func testPipeline() -> TranscriptPipeline {
     _ = NSApplication.shared
     let theme = TranscriptTheme(appearance: NSAppearance(named: .darkAqua)!)
-    let url = ProcessInfo.processInfo.environment["RUNE_LIBRARY"].map { URL(fileURLWithPath: $0) }
-    let pipeline = TranscriptPipeline(theme: theme, libraryURL: url, available: {})
+    let pipeline = TranscriptPipeline(theme: theme, available: {})
     pipeline.resize(RenderSettings(size: CGSize(width: 700, height: 476), scale: 2, overscan: 92, caching: true))
     return pipeline
 }
@@ -44,19 +43,21 @@ private func waitForFrame(_ pipeline: TranscriptPipeline, revision: Int = 0) asy
     #expect(audit.highWaterRevisions == 1 && audit.coalesced > 0)
     #expect(audit.stale == 1 && audit.renderErrors == 0)
     #expect(text.utf8.elementsEqual(source.bytes))
-    if ProcessInfo.processInfo.environment["RUNE_LIBRARY"] != nil { #expect(final.nativeSyntax) }
+    #expect(final.frame.metrics.syntaxFailures == 0)
 }
 
 @Test @MainActor func mixedTranscriptRecyclesAndRestoresItsOwnSelection() async throws {
     let pipeline = testPipeline()
     defer { pipeline.stop() }
     let preview = try await waitForFrame(pipeline)
+    #expect(preview.nativeSyntax)
     #expect(Set(preview.frame.blocks.map(\.kind)).isSuperset(of: [.tool, .custom, .image, .markdown, .code]))
     pipeline.perform(.toggle("preview"))
     let closed = try await waitForFrame(pipeline)
     #expect(!closed.frame.blocks.contains { $0.kind == .image })
     pipeline.perform(.jump(MixedTranscript.middleOfFence))
     let large = try await waitForFrame(pipeline)
+    #expect(large.nativeSyntax)
     #expect(large.frame.metrics.mountedBlocks == 1 && large.frame.lines.count < 40)
     let start = MixedTranscript.middleOfFence
     let end = TextPosition(start.id, start.offset + MixedTranscript.fenceLine(5000).utf16.count)
