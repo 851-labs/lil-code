@@ -1,3 +1,5 @@
+//! Version 1 client messages. This crate performs no IO and has no
+//! dependency on a running daemon, SQLite or any provider binary.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -11,6 +13,33 @@ macro_rules! model {
 }
 
 model!(Empty {});
+model!(Failure { error: Problem });
+model!(Problem {
+    code: String,
+    message: String
+});
+model!(Refresh {
+    /// Omitted if the client should refresh all accessible state.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    project_id:Option<String>
+});
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum Scope {
+    Read,
+    Run,
+    Approve,
+}
+
+impl Scope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Run => "run",
+            Self::Approve => "approve",
+        }
+    }
+}
 model!(Describe { method: String });
 model!(Hello{version:u8,device_id:String,capabilities:Vec<String>,max_request_bytes:usize});
 model!(Info {
@@ -27,7 +56,16 @@ model!(Description {
     example: Value
 });
 model!(Grant{client_id:String,scopes:Vec<String>,project_id:Option<String>,account_id:Option<String>});
-model!(Issue{request_id:String,scopes:Vec<String>,project_id:Option<String>,account_id:Option<String>});
+model!(Issue {
+    request_id: String,
+    /// At least one permission. Owner authority cannot be delegated.
+    #[schemars(length(min=1))]
+    scopes: Vec<Scope>,
+    /// Omit for all projects. Restricted clients cannot read group settings.
+    project_id: Option<String>,
+    /// Explicitly allow runs with this named account. Requires run and projectId.
+    account_id: Option<String>
+});
 model!(Issued {
     client_id: String,
     token: String

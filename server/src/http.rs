@@ -13,7 +13,8 @@ use axum::{
     },
     routing::{get, post},
 };
-use serde_json::{Value, json};
+use lil_code_protocol::Refresh;
+use serde_json::Value;
 use std::{convert::Infallible, sync::Arc};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -48,9 +49,20 @@ async fn call(
     State(app): State<Arc<App>>,
     Path(method): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: std::result::Result<Bytes, axum::extract::rejection::BytesRejection>,
 ) -> Result<Json<Value>> {
     let hash = auth(&headers)?;
+    let body = body.map_err(|reason| {
+        if reason.status() == axum::http::StatusCode::PAYLOAD_TOO_LARGE {
+            Error(
+                reason.status(),
+                "request_too_large",
+                "Requests must fit within 1 MiB",
+            )
+        } else {
+            Error::invalid("Cannot read request body")
+        }
+    })?;
     let input: Value = serde_json::from_slice(&body).map_err(|_| Error::invalid("Invalid JSON"))?;
     if !input.is_object() {
         return Err(Error::invalid("Expected a JSON object"));
@@ -88,13 +100,14 @@ async fn events(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<impl 
                 event=rx.recv()=>event,
             };
             let Ok(grant)=check().await else{break};
-            let value=match event{
-                Ok(Change::Project(id)) if grant.permits(&id)=>json!({"projectId":id}),
-                Ok(Change::Refresh)|Err(RecvError::Lagged(_))=>json!({}),
+            let project_id=match event{
+                Ok(Change::Project(id)) if grant.permits(&id)=>Some(id),
+                Ok(Change::Refresh)|Err(RecvError::Lagged(_))=>None,
                 Err(RecvError::Closed)=>break,
                 _=>continue,
             };
-            yield Ok(Event::default().event("changed").data(value.to_string()));
+            let Ok(hint)=Event::default().event("changed").json_data(Refresh{project_id}) else{break};
+            yield Ok(hint);
         }
     };
     Ok(Sse::new(stream).keep_alive(KeepAlive::default()))

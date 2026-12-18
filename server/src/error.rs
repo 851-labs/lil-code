@@ -3,7 +3,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use serde_json::json;
+use lil_code_protocol::{Failure, Problem};
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -56,7 +56,12 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         (
             self.0,
-            Json(json!({"error":{"code":self.1,"message":self.2}})),
+            Json(Failure {
+                error: Problem {
+                    code: self.1.to_owned(),
+                    message: self.2.to_owned(),
+                },
+            }),
         )
             .into_response()
     }

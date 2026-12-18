@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use crate::{
     App, Change,
@@ -27,6 +27,8 @@ pub struct Call<'a> {
 struct Method {
     info: Info,
     example: Value,
+    #[cfg(test)]
+    accepts: fn(Value) -> bool,
     schemas: fn() -> (Value, Value),
     run: fn(&mut Call<'_>, Value) -> Result<Value>,
 }
@@ -50,6 +52,8 @@ macro_rules! method {
                 mutation: $write,
             },
             example: json!($example),
+            #[cfg(test)]
+            accepts: |value| decode::<$input>(value).is_ok(),
             schemas: schemas::<$input, $output>,
             run: |ctx, params| {
                 let result: $output = ctx.$handler(decode::<$input>(params)?)?;
@@ -60,7 +64,7 @@ macro_rules! method {
 }
 
 // Every callable method and its discovery schemas share one typed dispatch entry.
-fn methods() -> Vec<Method> {
+static METHODS: LazyLock<Vec<Method>> = LazyLock::new(|| {
     vec![
         method!("server.hello","discover",false,"Get protocol version and limits",hello,Empty=>Hello,{}),
         method!("api.list","discover",false,"List installed methods",catalog,Empty=>Catalog,{}),
@@ -90,16 +94,13 @@ fn methods() -> Vec<Method> {
         method!("changes.diff","read",false,"Read a saved patch after a turn",review,Review=>Patch,{"threadId":"t1"}),
         method!("project.list","read",false,"List projects with local paths and trust",projects,Empty=>Projects,{}),
     ]
-}
-fn method_by_name(name: &str) -> Result<Method> {
-    methods()
-        .into_iter()
-        .find(|m| m.info.name == name)
-        .ok_or(Error(
-            StatusCode::NOT_FOUND,
-            "method_not_found",
-            "Unknown method",
-        ))
+});
+fn method_by_name(name: &str) -> Result<&'static Method> {
+    METHODS.iter().find(|m| m.info.name == name).ok_or(Error(
+        StatusCode::NOT_FOUND,
+        "method_not_found",
+        "Unknown method",
+    ))
 }
 
 pub fn authenticate(db: &Db, owner: &[u8; 32], hash: &[u8; 32]) -> Result<Grant> {
@@ -246,33 +247,28 @@ impl Call<'_> {
     }
     fn catalog(&self, _: Empty) -> Result<Catalog> {
         Ok(Catalog {
-            methods: methods().into_iter().map(|m| m.info).collect(),
+            methods: METHODS.iter().map(|m| m.info.clone()).collect(),
         })
     }
     fn describe(&self, p: Describe) -> Result<Description> {
         let m = method_by_name(&p.method)?;
         let (input_schema, result_schema) = (m.schemas)();
         Ok(Description {
-            method: m.info,
+            method: m.info.clone(),
             input_schema,
             result_schema,
-            example: m.example,
+            example: m.example.clone(),
         })
     }
     fn issue(&mut self, p: Issue) -> Result<Issued> {
-        if p.scopes.is_empty()
-            || !p
-                .scopes
-                .iter()
-                .all(|s| matches!(s.as_str(), "read" | "run" | "approve"))
-        {
+        if p.scopes.is_empty() {
             return Err(Error::invalid("Choose read, run or approve"));
         }
         if let Some(id) = &p.project_id {
             self.db.get::<Project>("project", id)?;
         }
         if let Some(id) = &p.account_id {
-            if p.project_id.is_none() || !p.scopes.iter().any(|s| s == "run") {
+            if p.project_id.is_none() || !p.scopes.contains(&Scope::Run) {
                 return Err(Error::invalid(
                     "Provider execution requires a project and run scope",
                 ));
@@ -287,7 +283,11 @@ impl Call<'_> {
             &hash,
             &Grant {
                 client_id: client_id.clone(),
-                scopes: p.scopes,
+                scopes: p
+                    .scopes
+                    .into_iter()
+                    .map(|s| s.as_str().to_owned())
+                    .collect(),
                 project_id: p.project_id,
                 account_id: p.account_id,
             },
@@ -392,5 +392,62 @@ impl Call<'_> {
             });
         }
         Ok(Projects { projects })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn every_discovered_method_has_valid_schemas_and_a_typed_example() {
+        let mut names = BTreeSet::new();
+        for m in METHODS.iter() {
+            assert!(names.insert(&m.info.name));
+            let (input, result) = (m.schemas)();
+            assert_eq!(input["type"], "object", "{}", m.info.name);
+            assert_eq!(result["type"], "object", "{}", m.info.name);
+            assert!((m.accepts)(m.example.clone()), "{}", m.info.name);
+            assert_eq!(m.info.mutation, m.example.get("requestId").is_some());
+            assert_eq!(
+                m.info.mutation,
+                input["required"]
+                    .as_array()
+                    .is_some_and(|fields| fields.iter().any(|field| field == "requestId"))
+            );
+        }
+    }
+
+    #[test]
+    fn public_samples_match_serde_and_the_runtime_registry() {
+        let discovery: Value =
+            serde_json::from_str(include_str!("../fixtures/discovery.json")).unwrap();
+        let thread: Value = serde_json::from_str(include_str!("../fixtures/thread.json")).unwrap();
+        for request in discovery["requests"].as_array().unwrap() {
+            let method = method_by_name(request["method"].as_str().unwrap()).unwrap();
+            assert!((method.accepts)(request["params"].clone()));
+        }
+        for name in [
+            "thread.start",
+            "approval.respond",
+            "turn.start",
+            "turn.cancel",
+        ] {
+            let m = method_by_name(name).unwrap();
+            assert!((m.accepts)(thread[name].clone()));
+            assert_eq!(thread[name], m.example);
+        }
+        fn check<T: DeserializeOwned + Serialize>(value: &Value) {
+            let typed: T = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(&serde_json::to_value(typed).unwrap(), value);
+        }
+        check::<Failure>(&discovery["unauthorized"]);
+        check::<Projects>(&discovery["project.list"]);
+        check::<Receipt>(&thread["receipt"]);
+        check::<Snapshot>(&thread["thread.read"]);
+        check::<Patch>(&thread["changes.diff"]);
+        check::<Refresh>(&json!({}));
+        check::<Refresh>(&json!({"projectId":"p1"}));
     }
 }

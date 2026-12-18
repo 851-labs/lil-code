@@ -202,6 +202,24 @@ async fn cli_and_http_agree_across_a_crash_and_retries() {
     );
     assert!(describe["inputSchema"]["properties"]["requestId"].is_object());
     assert!(describe["resultSchema"]["properties"]["projectId"].is_object());
+    let follow = server.cli(&["describe", "turn.start"], None).await;
+    assert_eq!(follow["method"]["grant"], "run");
+    assert_eq!(follow["example"]["threadId"], "t1");
+    assert_eq!(
+        follow,
+        server
+            .ok("api.describe", json!({"method":"turn.start"}))
+            .await
+    );
+    for entry in list["methods"].as_array().unwrap() {
+        let info = server
+            .ok("api.describe", json!({"method":entry["name"]}))
+            .await;
+        assert_eq!(info["method"], *entry);
+        assert_eq!(info["inputSchema"]["type"], "object");
+        assert_eq!(info["resultSchema"]["type"], "object");
+        assert!(!info["example"].to_string().contains(&server.token));
+    }
 
     let name = "encrypted-project-marker-76882";
     let params = json!({"requestId":"first","path":folder,"name":name});
@@ -396,6 +414,10 @@ async fn reject_unauthorized_and_invalid_commands() {
         .await
         .unwrap();
     assert_eq!(too_large.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        too_large.json::<Value>().await.unwrap()["error"]["code"],
+        "request_too_large"
+    );
     server
         .request(
             &server.token,

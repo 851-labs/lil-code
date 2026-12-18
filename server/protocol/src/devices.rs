@@ -1,8 +1,11 @@
 use super::{Deserialize, JsonSchema, Serialize};
 model!(Invite { request_id: String });
 model!(Invitation {
+    /// Private five-minute bearer code. Do not log this or its QR.
     code: String,
+    /// SVG encoding exactly the same code.
     qr_svg: String,
+    /// Unix time in milliseconds.
     expires_at: u64
 });
 model!(Join {
