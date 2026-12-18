@@ -42,5 +42,22 @@ HTML are included here.
 and 400 code fences. `noise.py` uses two fixed Python random seeds to mix
 delimiters, malformed links, whitespace, emoji and NULs. Sections are reported
 separately. The structured cases and seed 100 helped refine the parser. Seed
-851 was left out of tuning. These tests measure behavior on constructed inputs.
+851 was left out of the original tuning. Both seeds informed the later fixes.
+These tests measure behavior on constructed inputs.
 The agreement rate does not estimate how often errors occur in conversations.
+
+## Corrected parser
+
+The differential [tests](../Bench/Tests/MarkdownParityTests) retain each of
+the 12 original differences as a reduced example and a nearby control, and
+cover related code spans, links, lists, fences, indentation and quotes.
+[links.py](links.py) and [multiline.py](multiline.py) add 25,000 development
+inputs each. All of these were available during tuning.
+
+For a separate evaluation we froze the code at 7e01af5 before running
+`python3 Specs/noise.py --seed 8514653 --count 25000`. This generates
+25,000 new draws from the same distribution. Repeated strings are possible.
+The JSON Lines file has SHA-256
+`5e24c8aa63efe5c9f8b54828982781bb26e199daac3a47d77c45c9d5c3c9a542`.
+The new seed gives evidence about this specific generator. It cannot
+establish general Markdown conformance.

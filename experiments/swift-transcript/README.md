@@ -82,6 +82,11 @@ which engine goes first for each pair across rounds. See [footprint](Footprint/R
 for the separate resource measurement.
 
 For the full comparison in one step use `Scripts/reproduce "$(mktemp -d)" 100`.
+Append `--swift-only` to run the Swift versus reference comparisons and
+skip the separate Rust versus C Markdown event probe. Both modes still
+prepare the native references. They run extra [differential tests](Bench/Tests/MarkdownParityTests)
+in a separate SwiftPM build, include the [additional Markdown inputs](Specs/README.md#corrected-parser)
+and measure a clean, non-testable Release build.
 The runner leaves all artifacts and reference builds in scratch except for the
 ignored generated Swift sources. Recompute group percentiles with
 `python3 Scripts/summarize.py results/pairs.csv.gz`, or add `--by-id` for each

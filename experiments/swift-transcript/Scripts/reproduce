@@ -6,6 +6,10 @@ scratch=${1:?Pass an empty scratch directory}
 mkdir -p "$scratch"
 scratch=$(cd "$scratch" && pwd)
 rounds=${2:-100}
+if [[ $# -gt 3 || ( $# == 3 && "$3" != --swift-only ) ]]; then
+    echo "Usage: Scripts/reproduce scratch-directory [rounds [--swift-only]]" >&2
+    exit 1
+fi
 results="$scratch/results"
 if [[ -e "$results" ]]; then
     echo "Choose a new scratch directory to avoid mixing runs." >&2
@@ -27,19 +31,28 @@ lib="$scratch/reference/RuneHighlights/.build/native/libRuneHighlights.dylib"
 python3 Specs/fetch.py > "$scratch/specs.jsonl"
 python3 Specs/noise.py > "$scratch/noise.jsonl"
 python3 Specs/structured.py > "$scratch/structured.jsonl"
+python3 Specs/multiline.py > "$scratch/multiline.jsonl"
+python3 Specs/links.py > "$scratch/links.jsonl"
+python3 Specs/noise.py --seed 8514653 --count 25000 > "$scratch/fresh.jsonl"
 python3 -B Generation/generate.py "$scratch/reference/RuneHighlights"
 guarded swift test -c release --scratch-path "$scratch/test"
+guarded swift test --package-path Bench -c release --scratch-path "$scratch/bench-tests"
+# A testable build has different code generation. Measure a clean Release build.
 guarded swift build --package-path Bench -c release --scratch-path "$scratch/bench"
 bin=$(swift build --package-path Bench -c release --scratch-path "$scratch/bench" --show-bin-path)
 mkdir -p "$results"
-cat "$scratch/specs.jsonl" "$scratch/noise.jsonl" "$scratch/structured.jsonl" | "$bin/CompareMarkdown" > "$results/markdown.json"
+cat "$scratch/"{specs,noise,structured,multiline,links,fresh}.jsonl > "$scratch/markdown.jsonl"
+# Reopen input on each retry so an interrupted reader cannot skip cases.
+guarded bash -c 'exec "$1" < "$2"' _ "$bin/CompareMarkdown" "$scratch/markdown.jsonl" > "$results/markdown.json"
 guarded "$bin/CheckRune" "$lib" > "$results/rune.json"
 guarded "$bin/Measure" "$lib" "$rounds" > "$scratch/pairs.csv"
 python3 Scripts/summarize.py "$scratch/pairs.csv" > "$results/summary.csv"
 gzip -n -c "$scratch/pairs.csv" > "$results/pairs.csv.gz"
 guarded python3 Footprint/run.py "$bin" "$lib" > "$results/footprint.csv"
 python3 Footprint/summarize.py "$results/footprint.csv" > "$results/footprint-summary.csv"
-guarded python3 ParserProbe/run.py "$scratch" --rounds "$rounds" > "$scratch/native.csv"
-python3 ParserProbe/summarize.py "$scratch/native.csv" > "$results/native-summary.csv"
-gzip -n -c "$scratch/native.csv" > "$results/native.csv.gz"
+if [[ "${3:-}" != --swift-only ]]; then
+    guarded python3 ParserProbe/run.py "$scratch" --rounds "$rounds" > "$scratch/native.csv"
+    python3 ParserProbe/summarize.py "$scratch/native.csv" > "$results/native-summary.csv"
+    gzip -n -c "$scratch/native.csv" > "$results/native.csv.gz"
+fi
 echo "Results in $results"
