@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 import Testing
 
 @testable import LilCode
@@ -31,7 +32,7 @@ struct ComposerTests {
         }
     }
 
-    @Test func nativeMenusKeepProjectDraftAndBindIdentity() throws {
+    @Test func searchablePickersKeepProjectDraftAndBindIdentity() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())
         let root = Content(model: model)
@@ -39,34 +40,40 @@ struct ComposerTests {
         defer { window.close() }
         let composer = root.composer
         let editor = composer.editor
-        let popups = (composer.controls.subviews + root.context.subviews).compactMap { $0 as? NSPopUpButton }
-        let project = try #require(popups.first { $0.accessibilityLabel() == "Project" })
-        let host = try #require(popups.first { $0.accessibilityLabel() == "Host" })
-        let access = try #require(popups.first { $0.accessibilityLabel() == "Access" })
-        let account = try #require(popups.first { $0.accessibilityLabel() == "Account" })
-        let engine = try #require(popups.first { $0.accessibilityLabel() == "Model" })
-        let location = try #require(root.context.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-        func choose(_ control: NSPopUpButton, _ title: String) throws {
-            control.selectItem(withTitle: title)
-            try #require(control.titleOfSelectedItem == title)
-            try #require(control.sendAction(control.action, to: control.target))
+        let popups = (composer.controls.subviews + root.context.subviews).compactMap { $0 as? ComboBox }
+        #expect(popups.count == 7)
+        let project = root.context.project
+        let host = root.context.host
+        let branch = root.context.branch
+        let location = root.context.location
+        let access = composer.access
+        let account = composer.identity
+        let engine = composer.engine
+        func choose(_ control: ComboBox, _ title: String) throws {
+            let option = try #require(control.options.first { $0.title == title })
+            control.choose(option.id)
             root.layoutSubtreeIfNeeded()
         }
+        try choose(branch, "feature/searchable-pickers")
+        #expect(model.draft.branch == "feature/searchable-pickers")
         window.makeFirstResponder(editor)
         editor.insertText("Unsent", replacementRange: editor.selectedRange())
         try choose(project, "lil-mux")
         #expect(editor.string.isEmpty && model.project == "lil-mux")
+        #expect(branch.selectedID == "main")
+        branch.choose("feature/searchable-pickers")
+        #expect(model.draft.branch == "main")
         try choose(project, "lil-code")
         #expect(editor.string == "Unsent")
-        location.selectedSegment = 1
-        #expect(location.sendAction(location.action, to: location.target))
+        #expect(branch.selectedID == "feature/searchable-pickers")
+        try choose(location, "New Worktree")
         #expect(model.draft.location == .worktree)
         try choose(host, "Mac mini")
         #expect(!model.available && composer.height == 132)
         var managed = false
         composer.openAccounts = { managed = true }
         try choose(account, "Manage Accounts…")
-        #expect(managed && account.titleOfSelectedItem == "Work")
+        #expect(managed && account.selectedID == "work")
         try choose(account, "Personal")
         try choose(engine, "Quick")
         try choose(access, "Read only")
@@ -76,7 +83,10 @@ struct ComposerTests {
             composer.controls.subviews.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Send" })
         #expect(submit.sendAction(submit.action, to: submit.target))
         #expect(model.current?.phase == .streaming && model.current?.draft.location == .worktree)
-        #expect(location.isHidden && host.isHidden && project.isHidden && !account.isEnabled)
+        #expect(location.isHidden && host.isHidden && project.isHidden && branch.isHidden && !account.isEnabled)
+        #expect(model.current?.submitted?.branch == "feature/searchable-pickers")
+        model.perform(.branch("main"))
+        #expect(model.draft.branch == "feature/searchable-pickers")
         #expect(submit.toolTip?.contains("⌃⌘.") == true)
         #expect(submit.sendAction(submit.action, to: submit.target))
         #expect(model.current?.phase == .idle)
@@ -91,6 +101,7 @@ struct ComposerTests {
         defer { window.close() }
         root.toggleChanges()
         model.perform(.host(.mini))
+        model.perform(.branch("feature/searchable-pickers"))
         model.perform(.account("personal"))
         model.perform(.access(.readOnly))
         model.perform(.location(.worktree))
@@ -98,9 +109,9 @@ struct ComposerTests {
         let frame = try #require(root.superview)
         for container in [root.composer.controls as NSView, root.context] {
             let controls = container.subviews.compactMap { $0 as? NSControl }.filter {
-                ($0 is NSButton || $0 is NSSegmentedControl) && !$0.isHiddenOrHasHiddenAncestor
+                ($0 is NSButton) && !$0.isHiddenOrHasHiddenAncestor
             }
-            #expect(controls.count >= 3)
+            #expect(controls.count >= 4)
             for (i, control) in controls.enumerated() {
                 #expect(container.bounds.contains(control.frame))
                 #expect(control.toolTip?.isEmpty == false)

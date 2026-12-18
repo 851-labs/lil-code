@@ -178,7 +178,7 @@ struct SidebarLayout {
             details.append(row.status.rawValue)
         }
         if properties.contains(.project), group != .project(thread.project) { details.append(thread.project) }
-        if properties.contains(.branch) { details.append(thread.draft.location == .local ? "main" : "demo") }
+        if properties.contains(.branch) { details.append(thread.draft.branch) }
         if properties.contains(.worktree), thread.draft.location == .worktree {
             details.append(thread.project + "-demo")
         }

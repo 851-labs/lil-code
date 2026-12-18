@@ -30,6 +30,35 @@ struct GalleryTests {
         #expect(heavy.size.width > first.size.width)
     }
 
+    @Test func comboVariantsUseTheLivePicker() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        gallery.choose(.combo)
+        let example = try #require(gallery.stage.sample)
+        let button = try #require(example.view.subviews.compactMap { $0 as? ComboBox }.first)
+        button.choose("release")
+        #expect(button.selectedID == "release" && button.title == "release")
+        for (index, query) in ["", "fix", "no matches"].enumerated() {
+            gallery.choose(.combo, variant: index + 1)
+            let root = try #require(gallery.stage.sample?.view)
+            let panel = try #require(root.subviews.flatMap(\.subviews).compactMap { $0 as? ComboPanel }.first)
+            #expect(panel.query == query)
+            panel.focusSearch()
+            let search = try #require(panel.subviews.compactMap { $0 as? NSSearchField }.first)
+            let editor = try #require(search.currentEditor() as? NSTextView)
+            editor.selectAll(nil)
+            editor.insertText("searchable", replacementRange: editor.selectedRange())
+            #expect(panel.query == "searchable")
+            var selected = ""
+            gallery.stage.sample?.didChange = { selected = $0 }
+            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            #expect(selected == "feature/searchable-pickers")
+        }
+    }
+
     @Test func completeCatalog() throws {
         let all = Catalog.all
         #expect(Set(all.map(\.id)).count == all.count)

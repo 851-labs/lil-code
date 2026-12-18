@@ -11,6 +11,19 @@ struct MockClient: ConversationClient {
             id: "studio", name: "Studio", provider: "Codex", models: ["Standard", "Fast"], connected: [.mini]),
     ]
     let projects = ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
+    func branches(in project: String) -> [String] {
+        let shared = ["main", "release", "fix/keyboard-focus"]
+        switch project {
+        case "lil-code":
+            return shared + [
+                "feature/sidebar-sections", "feature/inline-review", "feature/searchable-pickers",
+                "fix/editor-selection", "fix/window-restoration", "test/streaming-replay",
+            ]
+        case "lil-mux": return shared + ["feature/terminal-presets", "fix/split-panes"]
+        default: return shared
+        }
+    }
+
     static let review = Approval(action: "Update Tests/SidebarTests.swift", folder: "~/Projects/lil-code")
     static let snippet = """
         func orderedThreads(_ threads: [Thread]) -> [Thread] {

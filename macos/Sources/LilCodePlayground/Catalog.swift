@@ -57,7 +57,8 @@ import LilCode
         CatalogItem(
             "Controls",
             [
-                CatalogItem(.toolbar), CatalogItem(.buttons), CatalogItem(.tooltips), CatalogItem(.menu),
+                CatalogItem(.toolbar), CatalogItem(.buttons), CatalogItem(.tooltips), CatalogItem(.combo),
+                CatalogItem(.menu),
                 CatalogItem(.splitter),
             ]),
         CatalogItem(

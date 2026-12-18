@@ -1,23 +1,15 @@
 import AppKit
 import LilCodeUI
 
-/// The menu keeps the complete item names, even when a narrow composer needs a shorter title.
-extension NSPopUpButton {
-    fileprivate func displayValue(_ value: String) {
-        guard title != value else { return }
-        (cell as? NSPopUpButtonCell)?.menuItem = NSMenuItem(title: value, action: nil, keyEquivalent: "")
-    }
-}
-
 final class Composer: Surface, NSTextViewDelegate {
     let editor = NSTextView()
     private lazy var scroll = scrollView(editor)
     let material: NSView
     let controls = Surface()
     private let placeholder = NSTextField(labelWithString: "")
-    private let access = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let identity = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let engine = NSPopUpButton(frame: .zero, pullsDown: false)
+    let access = ComboBox("Access", placeholder: "Search access levels…")
+    let identity = ComboBox("Account", placeholder: "Search accounts…")
+    let engine = ComboBox("Model", placeholder: "Search models…")
     private let unavailable = NSButton(title: "", target: nil, action: nil)
     private let submit = NSButton(title: "", target: nil, action: nil)
     private let sendIcon = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: "Send")
@@ -77,16 +69,14 @@ final class Composer: Surface, NSTextViewDelegate {
         editor.textColor = .textColor
         editor.delegate = self
         editor.setAccessibilityLabel("Message")
-        for (button, name) in [(access, "Access"), (identity, "Account"), (engine, "Model")] {
-            button.usesItemFromMenu = false
-            button.target = self
-            button.action = #selector(choose(_:))
-            button.setAccessibilityLabel(name)
+        access.onSelect = { [weak model] value in
+            if let item = Access(rawValue: value) { model?.perform(.access(item)) }
         }
-        access.addItems(withTitles: Access.allCases.map(\.rawValue))
-        for account in model.accounts { identity.addItem(withTitle: account.name) }
-        identity.menu?.addItem(.separator())
-        identity.addItem(withTitle: "Manage Accounts…")
+        identity.onSelect = { [weak self] id in
+            guard let self, model.selected == nil else { return }
+            if id == Self.manageID { openAccounts() } else { model.perform(.account(id)) }
+        }
+        engine.onSelect = { [weak model] in model?.perform(.model($0)) }
         unavailable.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)
         unavailable.imagePosition = .imageLeading
         unavailable.target = self
@@ -104,35 +94,40 @@ final class Composer: Surface, NSTextViewDelegate {
     }
     required init?(coder: NSCoder) { nil }
 
-    @objc private func choose(_ sender: NSPopUpButton) {
-        let index = sender.indexOfSelectedItem
-        if sender === identity {
-            guard model.selected == nil else { return }
-            if model.accounts.indices.contains(index) {
-                model.perform(.account(model.accounts[index].id))
-            } else if index == identity.numberOfItems - 1 {
-                selectAccount()
-                openAccounts()
-            }
-        } else if sender === engine, let title = sender.titleOfSelectedItem {
-            model.perform(.model(title))
-        } else if sender === access, Access.allCases.indices.contains(index) {
-            model.perform(.access(Access.allCases[index]))
-        }
-    }
+    private static let manageID = "action:manage"
+
     @objc private func connect() { openAccounts() }
     @objc private func submitMessage() {
         if model.current?.phase == .streaming { model.perform(.stop) } else { send() }
     }
 
-    private func selectAccount() {
-        let value = model.draft.identity
-        for (i, account) in model.accounts.enumerated() {
-            let info = account.connected.contains(value.host) ? "" : " · Disconnected"
-            identity.item(at: i)?.subtitle = account.provider + info
+    private func refreshChoices(_ value: Draft) {
+        let host = value.identity.host
+        let accounts = model.accounts.map { account in
+            let info = account.provider + (account.connected.contains(host) ? "" : " · Disconnected")
+            return ComboOption(
+                account.id, account.name,
+                symbol: HarnessSymbol(provider: account.provider)?.rawValue ?? "person.crop.circle", detail: info,
+                section: "Accounts", keywords: host.rawValue)
         }
-        identity.selectItem(at: model.accounts.firstIndex { $0.id == value.accountID } ?? -1)
-        identity.displayValue(model.account?.name ?? "Unavailable")
+        let manage = ComboOption(
+            Self.manageID, "Manage Accounts…", symbol: "person.crop.circle", keywords: "settings connections")
+        identity.update(accounts + [manage], selected: value.identity.accountID)
+        identity.image = nil
+        identity.isEnabled = model.selected == nil
+        identity.toolTip = identity.isEnabled ? "Choose account" : "This thread uses \(identity.title)"
+        let provider = value.identity.provider
+        let icon = HarnessSymbol(provider: provider)?.rawValue ?? "cpu"
+        let options = (model.account?.models ?? []).map { ComboOption($0, $0, symbol: icon, section: provider) }
+        engine.update(options, selected: value.identity.model)
+        engine.toolTip = "Choose a \(provider) model"
+        access.update(
+            Access.allCases.map { item in
+                ComboOption(
+                    item.rawValue, item.rawValue, symbol: item == .ask ? "checkmark.shield" : "eye",
+                    section: "Access")
+            }, selected: value.access.rawValue)
+        access.toolTip = "Access for the next message — \(value.access.rawValue)"
     }
 
     func refresh() {
@@ -151,19 +146,7 @@ final class Composer: Surface, NSTextViewDelegate {
             updateHeight()
         }
         placeholder.stringValue = model.selected == nil ? "Describe a task or ask a question…" : "Ask a follow-up…"
-        selectAccount()
-        identity.isEnabled = model.selected == nil
-        identity.toolTip = identity.isEnabled ? "Choose account" : "This thread uses \(identity.title)"
-        let options = model.account?.models ?? []
-        if engine.itemTitles != options {
-            engine.removeAllItems()
-            engine.addItems(withTitles: options)
-            for item in engine.itemArray { item.subtitle = value.identity.provider }
-        }
-        engine.selectItem(withTitle: value.identity.model)
-        engine.toolTip = "Choose a \(value.identity.provider) model"
-        access.selectItem(withTitle: value.access.rawValue)
-        access.toolTip = "Access for the next message — \(value.access.rawValue)"
+        refreshChoices(value)
         unavailable.isHidden = model.available
         unavailable.title = "Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts"
         unavailable.toolTip = unavailable.title
@@ -261,158 +244,20 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         let value = model.draft
         let compact = w < 490
-        access.displayValue(w < 425 && value.access == .ask ? "Ask" : value.access.rawValue)
-        engine.displayValue(
-            compact ? value.identity.model : "\(value.identity.provider) · \(value.identity.model)")
+        let accessTitle = w < 465 && value.access == .ask ? "Ask" : value.access.rawValue
+        let modelTitle = compact ? value.identity.model : "\(value.identity.provider) · \(value.identity.model)"
+        if access.title != accessTitle { access.title = accessTitle }
+        if engine.title != modelTitle { engine.title = modelTitle }
         let center = h - 26
         submit.place(w - 42, center - 15, 30, 30)
-        let gap: CGFloat = compact ? 5 : 8
+        let gap: CGFloat = compact ? 3 : 8
+        let accountWidth = min(ceil(identity.fittingSize.width), w * 0.25)
+        let accessWidth = min(ceil(access.fittingSize.width), w * 0.32)
         let available = submit.frame.minX - 12 - 3 * gap
-        let modelSize = engine.fittingSize
-        let accountSize = identity.fittingSize
-        let accessSize = access.fittingSize
-        let accountWidth = ceil(accountSize.width)
-        let accessWidth = ceil(accessSize.width)
-        let modelWidth = min(ceil(modelSize.width), available - accountWidth - min(85, accessWidth))
-        engine.place(
-            submit.frame.minX - gap - modelWidth, center - modelSize.height / 2, modelWidth, modelSize.height)
-        identity.place(
-            engine.frame.minX - gap - accountWidth, center - accountSize.height / 2,
-            accountWidth, accountSize.height)
-        access.place(
-            12, center - accessSize.height / 2, min(identity.frame.minX - 12 - gap, accessWidth),
-            accessSize.height)
+        let modelWidth = min(ceil(engine.fittingSize.width), available - accountWidth - accessWidth)
+        engine.place(submit.frame.minX - gap - modelWidth, center - 13, modelWidth, 26)
+        identity.place(engine.frame.minX - gap - accountWidth, center - 13, accountWidth, 26)
+        access.place(12, center - 13, accessWidth, 26)
         updateHeight()
-    }
-}
-
-/// The location is a draft choice. Once sent it becomes a read-only part of the thread.
-final class ContextBar: Surface {
-    private let project = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let host = NSPopUpButton(frame: .zero, pullsDown: false)
-    private let location = NSSegmentedControl(
-        labels: Location.allCases.map(\.rawValue), trackingMode: .selectOne, target: nil, action: nil)
-    private let branch = ContextLabel("Branch")
-    private let fixedProject = ContextLabel("Project")
-    private let fixedLocation = ContextLabel("Location")
-    private let fixedHost = ContextLabel("Host")
-    private let model: ConversationModel
-
-    init(model: ConversationModel) {
-        self.model = model
-        super.init()
-        project.addItems(withTitles: model.projects)
-        host.addItems(withTitles: Host.allCases.map(\.rawValue))
-        for item in project.itemArray {
-            item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
-        }
-        for (choice, item) in zip(Host.allCases, host.itemArray) {
-            item.image = NSImage(
-                systemSymbolName: choice == .mac ? "laptopcomputer" : "macmini", accessibilityDescription: nil)
-        }
-        for (control, title) in [(project as NSControl, "Project"), (host, "Host"), (location, "Location")] {
-            control.target = self
-            control.action = #selector(choose(_:))
-            control.setAccessibilityLabel(title)
-        }
-        project.isBordered = false
-        host.isBordered = false
-        project.toolTip = "Choose a project"
-        host.toolTip = "Choose a host"
-        location.toolTip = "Choose Local or New Worktree"
-        location.setToolTip("Use the current checkout", forSegment: 0)
-        location.setToolTip("Start in a new worktree", forSegment: 1)
-        add(project, branch, location, host, fixedProject, fixedLocation, fixedHost)
-    }
-    required init?(coder: NSCoder) { nil }
-
-    @objc private func choose(_ sender: NSControl) {
-        guard model.selected == nil else { return }
-        if sender === project, let name = project.titleOfSelectedItem {
-            model.perform(.new(name))
-        } else if sender === host, Host.allCases.indices.contains(host.indexOfSelectedItem) {
-            model.perform(.host(Host.allCases[host.indexOfSelectedItem]))
-        } else if sender === location, Location.allCases.indices.contains(location.selectedSegment) {
-            model.perform(.location(Location.allCases[location.selectedSegment]))
-        }
-    }
-
-    func refresh() {
-        let active = model.current
-        let draft = model.draft
-        project.selectItem(withTitle: model.project)
-        host.selectItem(withTitle: draft.identity.host.rawValue)
-        location.selectedSegment = Location.allCases.firstIndex(of: draft.location) ?? -1
-        branch.show(
-            active != nil && draft.location == .worktree ? "demo" : "main", symbol: "arrow.triangle.branch")
-        for control in [project as NSControl, host, location] { control.isHidden = active != nil }
-        for label in [fixedProject, fixedHost, fixedLocation] { label.isHidden = active == nil }
-        if let active {
-            fixedProject.show(model.project, symbol: "folder")
-            fixedHost.show(
-                draft.identity.host.rawValue, symbol: draft.identity.host == .mac ? "laptopcomputer" : "macmini")
-            fixedLocation.show(
-                active.locationLabel, symbol: draft.location == .local ? "internaldrive" : "square.stack.3d.up")
-        }
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        let locked = model.selected != nil
-        let leading: NSView = locked ? fixedProject : project
-        let trailing: NSView = locked ? fixedHost : host
-        let choice: NSView = locked ? fixedLocation : location
-        let gap: CGFloat = locked ? 18 : 8
-        let w = bounds.width
-        let h = bounds.height
-        guard w > 0, h > 0 else { return }
-        let right = trailing.fittingSize
-        let middle = choice.fittingSize
-        let first = leading.fittingSize
-        let reference = branch.fittingSize
-        let hostWidth = ceil(right.width)
-        let locationWidth = ceil(middle.width)
-        trailing.place(w - hostWidth, (h - right.height) / 2, hostWidth, right.height)
-        let startWidth = min(ceil(first.width), trailing.frame.minX - 2 * gap - locationWidth)
-        leading.place(0, (h - first.height) / 2, startWidth, first.height)
-        var x = leading.frame.maxX + gap
-        branch.isHidden = x + ceil(reference.width) + 2 * gap + locationWidth > trailing.frame.minX
-        if !branch.isHidden {
-            branch.place(x, (h - reference.height) / 2, ceil(reference.width), reference.height)
-            x = branch.frame.maxX + gap
-        }
-        choice.place(x, (h - middle.height) / 2, locationWidth, middle.height)
-    }
-}
-
-/// Read-only metadata for the current thread.
-private final class ContextLabel: NSStackView {
-    private let icon = NSImageView()
-    private let field = NSTextField(labelWithString: "")
-    private let name: String
-
-    init(_ name: String) {
-        self.name = name
-        super.init(frame: .zero)
-        orientation = .horizontal
-        alignment = .centerY
-        spacing = 4
-        icon.contentTintColor = .secondaryLabelColor
-        icon.setAccessibilityElement(false)
-        field.textColor = .secondaryLabelColor
-        addArrangedSubview(icon)
-        addArrangedSubview(field)
-        // Hidden labels also participate in the stack's initial Auto Layout pass.
-        setFrameSize(fittingSize)
-    }
-    required init?(coder: NSCoder) { nil }
-
-    func show(_ value: String, symbol: String) {
-        guard field.stringValue != value else { return }
-        field.stringValue = value
-        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        toolTip = "\(name) — \(value)"
-        field.setAccessibilityLabel(toolTip)
     }
 }

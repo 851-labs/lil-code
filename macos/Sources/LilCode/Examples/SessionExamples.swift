@@ -119,7 +119,7 @@ extension ComponentStory {
 
     package static let location = ComponentStory(
         "context", "Project bar", "arrow.triangle.branch",
-        "Change the project, checkout or machine before sending.",
+        "Search projects, branches, locations and hosts before sending.",
         variants: ["Local", "Worktree", "Existing thread"]
     ) { variant in
         let model = ConversationModel(client: MockClient())

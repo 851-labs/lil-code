@@ -13,6 +13,7 @@ enum Access: String, CaseIterable {
 struct Draft {
     var text = ""
     var location = Location.local
+    var branch = "main"
     var access = Access.ask
     var identity = Identity(accountID: "work", provider: "Codex", host: .mac, model: "Standard")
 }
@@ -85,6 +86,7 @@ enum Event {
 
 @MainActor protocol ConversationClient {
     var projects: [String] { get }
+    func branches(in project: String) -> [String]
     var history: [Conversation] { get }
     var accounts: [Account] { get }
     func run(_ turn: Turn) -> AsyncStream<Event>
@@ -95,6 +97,7 @@ enum Command {
     case select(UUID)
     case organize(ThreadOrganization)
     case location(Location)
+    case branch(String)
     case host(Host)
     case account(String)
     case model(String)
@@ -117,6 +120,7 @@ enum Command {
     private(set) var selected: UUID?
     private(set) var project: String
     var projects: [String] { client.projects }
+    var branches: [String] { client.branches(in: project) }
     var current: Conversation? { threads.first { $0.id == selected } }
     var changed: () -> Void = {}
     var outputChanged: (UUID) -> Void = { _ in }
@@ -174,6 +178,9 @@ enum Command {
         case .model(let name):
             guard account?.models.contains(name) == true else { return }
             draft.identity.model = name
+        case .branch(let value):
+            guard selected == nil, branches.contains(value) else { return }
+            draft.branch = value
         case .location(let value):
             guard selected == nil else { return }
             draft.location = value

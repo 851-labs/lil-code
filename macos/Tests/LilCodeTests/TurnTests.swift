@@ -7,6 +7,7 @@ import Testing
 final class ControlledClient: ConversationClient {
     let fixture = MockClient()
     var projects: [String] { fixture.projects }
+    func branches(in project: String) -> [String] { fixture.branches(in: project) }
     var accounts: [Account] { fixture.accounts }
     var history: [Conversation] = []
     var calls: [Turn] = []
