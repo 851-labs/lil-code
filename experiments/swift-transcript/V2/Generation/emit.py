@@ -287,6 +287,11 @@ def render(module):
     assert nested[28:32] == [(65, 255), (75, None), (4, None), (2, None)]
     assert nested[112:115] == [(32, 2), (36, 0), (15, None)]
     nested[31:112] = [(65, 0), (32, 1), (32, 2), (16, 81)]
+    # No external language lookup is registered, so the hook returning
+    # zero always dispatches to the built-in alias resolver.
+    lookup = module.functions[254].body
+    assert lookup[4] == (16, 2) and lookup[11] == (16, 757)
+    lookup[:] = [(32, 0), (32, 1), (16, 757), (11, None)]
     selections = [(i, n) for i, n in enumerate(module.dispatch) if i not in DISABLED]
     used, visiting, guards = set(), set(), set()
 
