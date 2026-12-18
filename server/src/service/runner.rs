@@ -5,6 +5,7 @@ use super::{
     files::{Paths, check_dir, publish, read_private, uid},
 };
 use anyhow::{Context, Result, ensure};
+use lil_code::Control;
 use lil_code_client::Client;
 use lil_code_protocol::{Empty, methods::SERVER_HELLO};
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,7 @@ use subtle::ConstantTimeEq;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, UnixListener, UnixStream},
-    signal::unix::{SignalKind, signal},
+    signal::unix::{Signal, SignalKind, signal},
     time::{sleep, timeout},
 };
 use zeroize::Zeroizing;
@@ -120,7 +121,7 @@ impl Paths {
         .await?;
         drop(password);
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-        let mut terminate = signal(SignalKind::terminate())?;
+        let terminate = signal(SignalKind::terminate())?;
         let socket = self.runtime.join("stop.sock");
         let stop = UnixListener::bind(&socket)?;
         let path = self.runtime.join("ready.json");
@@ -134,30 +135,7 @@ impl Paths {
         publish(&path, data.as_slice(), 0o600)?;
         drop(data);
         eprintln!("{READY}");
-        let shutdown = async move {
-            loop {
-                tokio::select! {
-                    _ = terminate.recv() => break,
-                    _ = tokio::signal::ctrl_c() => break,
-                    result = stop.accept() => {
-                        // A transient accept error is never a shutdown request.
-                        let Ok((mut peer, _)) = result else {
-                            sleep(Duration::from_millis(100)).await;
-                            continue;
-                        };
-                        if !peer.peer_cred().is_ok_and(|cred|cred.uid()==uid()) { continue }
-                        let mut presented = Zeroizing::new(vec![0u8;ready.token.len()]);
-                        if !matches!(timeout(Duration::from_secs(2), peer.read_exact(&mut presented)).await, Ok(Ok(_)))
-                            || !bool::from(presented.ct_eq(ready.token.as_bytes())) { continue }
-                        let idle = control.stop_if_idle().unwrap_or(false);
-                        let _ = peer.write_u8(idle as u8).await;
-                        if idle { break }
-                        eprintln!("{BUSY}");
-                    }
-                }
-            }
-            control.shutdown().await;
-        };
+        let shutdown = wait_for_shutdown(terminate, stop, Zeroizing::new(ready.token), control);
         let result = axum::serve(listener, router)
             .with_graceful_shutdown(shutdown)
             .await;
@@ -167,20 +145,60 @@ impl Paths {
     }
 }
 
+// Ignore foreign clients, incomplete requests and incorrect tokens without
+// answering. A failed credential check must never signal a shutdown.
+async fn authenticated_stop(peer: &mut UnixStream, token: &[u8]) -> bool {
+    if !peer.peer_cred().is_ok_and(|cred| cred.uid() == uid()) {
+        return false;
+    }
+    let mut presented = Zeroizing::new(vec![0u8; token.len()]);
+    let read = timeout(Duration::from_secs(2), peer.read_exact(&mut presented)).await;
+    matches!(read, Ok(Ok(_))) && bool::from(presented.ct_eq(token))
+}
+
+async fn wait_for_shutdown(
+    mut terminate: Signal,
+    stop: UnixListener,
+    token: Zeroizing<String>,
+    control: Control,
+) {
+    loop {
+        let accepted = tokio::select! {
+            _ = terminate.recv() => break,
+            _ = tokio::signal::ctrl_c() => break,
+            result = stop.accept() => result,
+        };
+        // A transient accept error is never a shutdown request.
+        let Ok((mut peer, _)) = accepted else {
+            sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        if !authenticated_stop(&mut peer, token.as_bytes()).await {
+            continue;
+        }
+        let idle = control.stop_if_idle().unwrap_or(false);
+        let _ = peer.write_u8(u8::from(idle)).await;
+        if idle {
+            break;
+        }
+        eprintln!("{BUSY}");
+    }
+    control.shutdown().await;
+}
+
 impl Service {
+    async fn run_profile(&self) -> Result<()> {
+        check_dir(&self.paths.root, true)?;
+        let config =
+            serde_json::from_slice(&read_private(&self.paths.root.join("service.json"), 65536)?)?;
+        let password = self.decrypt().await?;
+        self.paths.serve(config, password).await
+    }
+
     pub async fn run(&self) -> Result<()> {
         eprintln!("{START}");
-        let result = async {
-            check_dir(&self.paths.root, true)?;
-            let config = serde_json::from_slice(&read_private(
-                &self.paths.root.join("service.json"),
-                65536,
-            )?)?;
-            let password = self.decrypt().await?;
-            self.paths.serve(config, password).await
-        }
-        .await;
-        if result.is_err() {
+        // Keep startup details out of the journal.
+        if self.run_profile().await.is_err() {
             eprintln!("{ERROR}");
             anyhow::bail!("Service failed")
         }

@@ -1,8 +1,21 @@
 //! No host service manager, user profile, shell environment or provider is used.
-use super::*;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
-use systemd::Tools;
+use super::{
+    Config,
+    files::{self, Paths, UNIT_TEXT},
+    systemd::{Service, Tools},
+    update,
+};
+use anyhow::{Context, Result, bail};
+use serde_json::json;
+use std::{
+    fs,
+    os::unix::fs::{MetadataExt, PermissionsExt, symlink},
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use tempfile::{TempDir, tempdir};
+use tokio::time::{sleep, timeout};
+use zeroize::Zeroizing;
 
 const SAMPLE: &str = "service-test-only-no-credential";
 
@@ -394,4 +407,36 @@ async fn service_health_uses_the_api_version_and_allows_new_fields() {
         server.abort();
         assert_eq!(result.is_ok(), healthy, "version {version}");
     }
+}
+
+#[tokio::test]
+async fn incomplete_and_incorrect_stop_requests_leave_the_fixture_running() {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::UnixStream,
+    };
+
+    let (_tmp, service) = setup();
+    let handle = running(&service).await;
+    let pid = std::process::id();
+    let socket = service.paths.runtime.join("stop.sock");
+
+    // Tokens are 43 URL-safe base64 characters. A short prefix and a full
+    // invalid token should both close silently, without stopping the API.
+    let invalid = [b'!'; 43];
+    for length in [1, invalid.len()] {
+        let mut peer = UnixStream::connect(&socket).await.unwrap();
+        peer.write_all(&invalid[..length]).await.unwrap();
+        peer.shutdown().await.unwrap();
+        let mut reply = [0];
+        let bytes = timeout(Duration::from_secs(3), peer.read(&mut reply))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes, 0);
+        assert!(service.paths.healthy(Some(pid)).await.is_ok());
+    }
+
+    service.paths.request_stop(pid).await.unwrap();
+    handle.await.unwrap().unwrap();
 }
