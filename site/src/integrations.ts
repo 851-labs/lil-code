@@ -154,13 +154,14 @@ const mcp: Guide = {
       id: 'connect-an-outside-agent-over-stdio',
       title: 'Connect an outside agent over stdio',
       blocks: [
-        'The [Python bridge](https://github.com/851-labs/lil-code/blob/main/server/examples/mcp_stdio.py) uses Python 3.9 or later and the standard library. It exposes selected tools from one registration without changing provider settings.',
+        'The Python bridge lets an outside agent use selected tools from one registration. It needs Python 3.9 or later and no extra packages. Download the script, review it and save it in a folder you control.',
+        { download: 'mcp_stdio.py' },
         'From a trusted launcher, use the owner connection to issue a project token with only the `mcp` scope. Capture the reply privately, keep the `clientId` for revocation and give the token only to the bridge process. Anyone who reads the token can bypass the bridge’s selection and call all approved tools in that project.',
         shell(call('client.issue', { requestId: 'mcp-bridge-1', projectId: 'p1', scopes: ['mcp'] })),
         'Set `LIL_CODE_MCP_TOKEN` privately for that process and `LIL_CODE_URL` to `http://127.0.0.1:PORT`. Keep tokens out of command lines, checked-in settings and logs. The bridge rejects an inherited `LIL_CODE_TOKEN` and verifies the exact project and scope with `client.current`.',
-        'Configure the agent’s stdio transport with the local script path, project ID, server ID and selected tool names. Pass each argument separately.',
-        shell('python3 -I -S -B /path/to/examples/mcp_stdio.py p1 s1 echo'),
-        'After initialization, `tools/list` refreshes approvals and `tools/call` invokes only a selected tool. The server checks every call. To disable this client, use [client.revoke](/access) with the saved client ID.',
+        'From the folder containing the download, the command below starts the bridge for project `p1`, registration `s1` and tool `echo`. Replace all three with your values. The process waits for MCP requests on standard input.',
+        shell('python3 -I -S -B ./mcp_stdio.py p1 s1 echo'),
+        'In the agent’s stdio settings, use the absolute path to the reviewed script and pass each argument separately. After initialization, `tools/list` refreshes approvals and `tools/call` invokes only a selected tool. The server checks every call. To disable this client, use [client.revoke](/access#revoke) with the saved client ID.',
       ],
     },
     {

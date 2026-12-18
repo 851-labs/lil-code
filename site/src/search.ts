@@ -36,6 +36,7 @@ const index = guides.map(guide => ({
     section,
     content: [section.title, ...section.blocks.map(block => {
       if (typeof block === 'string') return block
+      if ('download' in block) return 'Download ' + block.download
       return 'rows' in block ? block.rows.flat().join(' ') : block.code
     })].join(' '),
   })),
@@ -48,8 +49,9 @@ export function searchGuides(input: string): Result[] {
     const { path, title, icon } = guide
     const lower = title.toLowerCase()
     const score = lower === query ? 100 : lower.startsWith(query + ' ') ? 95 : lower.includes(query) ? 80 : 0
-    if (!query || score || includesWords(guide.lead, query)) {
-      results.push({ path, title, icon, score: score || 15 })
+    const download = guide.download && includesWords('Download ' + guide.download, query)
+    if (!query || score || download || includesWords(guide.lead, query)) {
+      results.push({ path, title, icon, score: score || (download ? 50 : 15) })
     }
     if (!query) continue
     for (const { section, content } of sections) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { guides } from '../src/guides.ts'
 import { searchGuides, filterReference } from '../src/search.ts'
@@ -79,7 +80,29 @@ test('wire examples have the correct content length and SSE frame boundaries', (
 })
 
 test('the downloadable client follows the same steps as the article', () => {
+  assert.equal(guides.find(guide => guide.path === '/build-a-client').download, 'watch.py')
+  const [result] = searchGuides('download watch.py')
+  assert.equal(result.path, '/build-a-client')
+  assert.equal(result.hash, undefined)
   assert.equal(examples.readClient.code.replace(/refresh\(\)$/, examples.watchClient.code) + '\n', clientSource)
+})
+
+test('each standalone download has a guide, a matching command and a searchable link', () => {
+  const downloads = []
+  for (const guide of guides) {
+    for (const { id, blocks } of guide.sections) {
+      for (const { download } of blocks) {
+        if (!download) continue
+        downloads.push(download)
+        assert.ok(blocks.some(block => block.language === 'Shell' && block.code.includes('./' + download)))
+        const [result] = searchGuides('download ' + download)
+        assert.equal(result.path, guide.path)
+        assert.equal(result.hash, id)
+      }
+    }
+  }
+  assert.ok(downloads.includes('mcp_stdio.py'))
+  assert.deepEqual(downloads.sort(), readdirSync(new URL('../public/examples/', import.meta.url)).sort())
 })
 
 test('all exported methods have one searchable and addressable reference entry', () => {

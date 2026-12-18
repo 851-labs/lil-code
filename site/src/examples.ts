@@ -5,6 +5,8 @@ export type Example = {
   testAgent?: boolean
 }
 
+export type PythonFile = 'watch.py' | 'mcp_stdio.py'
+
 const readClient = `from getpass import getpass
 from http.client import HTTPConnection
 import json

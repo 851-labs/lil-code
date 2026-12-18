@@ -1,4 +1,4 @@
-import { type Example, examples } from './examples.ts'
+import { type Example, type PythonFile, examples } from './examples.ts'
 import { BookOpen, Braces, FolderGit2, Laptop, RefreshCw, Terminal, type LucideIcon } from 'lucide-react'
 import { access, accounts, pairing, server } from './server.ts'
 import { operations } from './operations.ts'
@@ -21,10 +21,11 @@ export type Guide = {
   badge?: 'Simulated' | 'Design preview'
   icon: LucideIcon
   lead: string
+  download?: PythonFile
   sections: {
     id: string
     title: string
-    blocks: (string | Example | BehaviorTable)[]
+    blocks: (string | Example | BehaviorTable | { download: PythonFile })[]
     methods?: Method[]
   }[]
 }
@@ -281,6 +282,7 @@ export const guides: Guide[] = [
     group: 'Developers',
     icon: Braces,
     lead: 'Write a read-only Python client that lists projects and follows changes over HTTP. The example uses the Python 3.9+ standard library and the local v1 API.',
+    download: 'watch.py',
     sections: [
       {
         id: 'discover',

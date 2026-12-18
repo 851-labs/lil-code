@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { type LucideIcon, Check, CircleCheck, Copy, ChevronRight, Download, Link2, LockKeyhole, Monitor, Search, Terminal, X } from 'lucide-react'
 import type { BehaviorTable, Guide } from './guides'
 import { methodId, type Method } from './reference'
-import { clientSource, shell, type Example } from './examples'
+import { shell, type Example, type PythonFile } from './examples'
 
 const statusIcons: Partial<Record<string, LucideIcon>> = {
   Synced: CircleCheck,
@@ -54,6 +54,14 @@ function Behaviors({ table }: { table: BehaviorTable }) {
         </tbody>
       </table>
     </div>
+  )
+}
+
+function DownloadLink({ file }: { file: PythonFile }) {
+  return (
+    <a className="download" download={file} href={'/examples/' + file}>
+      <Download size={16} aria-hidden="true" /> Download {file}
+    </a>
   )
 }
 
@@ -144,11 +152,7 @@ export function Article({ guide, query, setQuery, hash }: ArticleProps) {
         </div>
       )}
       {guide.path === '/api' && !count && <p className="no-methods">No matching methods. Try “thread” or “projectId”.</p>}
-      {guide.path === '/build-a-client' && (
-        <a className="download" download="watch.py" href={`data:text/plain;charset=utf-8,${encodeURIComponent(clientSource)}`}>
-          <Download size={16} aria-hidden="true" /> Download watch.py
-        </a>
-      )}
+      {guide.download && <DownloadLink file={guide.download} />}
       {guide.path === '/' && <img className="meadow" src="/meadow.svg" alt="" width="320" height="72" />}
       {guide.sections.map(section => (
         <section key={section.id} id={section.id} tabIndex={-1} aria-label={section.title}>
@@ -157,6 +161,7 @@ export function Article({ guide, query, setQuery, hash }: ArticleProps) {
             if (typeof block === 'string') {
               return <Paragraph key={index} text={block} />
             }
+            if ('download' in block) return <DownloadLink key={index} file={block.download} />
             return 'rows' in block
               ? <Behaviors key={index} table={block} />
               : <Snippet key={index} example={block} />

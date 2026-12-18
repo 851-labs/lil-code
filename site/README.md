@@ -21,7 +21,7 @@ npm run build
 npm run preview
 ```
 
-Tests check routes, anchors, search, method coverage, example inputs, sync rows and the Python download without connecting to a server. Build runs the TypeScript checker, then writes static assets to the ignored `dist/` directory. Preview serves those files on loopback and falls back to the entry document for direct links. Stop either local server with Control-C.
+Tests check routes, anchors, search, method coverage, example inputs, sync rows and the Python downloads without connecting to a server. Build runs the TypeScript checker, then writes static assets to the ignored `dist/` directory. Preview serves those files on loopback and falls back to the entry document for direct links. Stop either local server with Control-C.
 
 Check direct loads and reloads, narrow navigation, keyboard search (Command-K or Control-K), code copying and section links. Resize to 320 CSS pixels and verify the behavior table wraps without clipping.
 
@@ -68,7 +68,8 @@ After a push, match the build’s commit with the GitHub commit and reload [What
 
 - `src/guides.ts` defines the guide types, reading order and introductory guides. Keep public paths and section IDs stable.
 - `src/server.ts`, `src/operations.ts`, `src/integrations.ts` and `src/protocol.ts` cover user-facing server workflows. Keep the server’s build and test internals in its own directory.
-- `src/examples.ts` provides typed snippet helpers and the downloadable Python client. Use `shell(call(...))` for example calls so tests can check method names, parameters and request IDs.
+- `src/examples.ts` provides typed snippet helpers. Vite serves [watch.py](https://code.lil.tech/examples/watch.py) from the same source as the read-only client walkthrough. Use `shell(call(...))` for example calls so tests can check method names, parameters and request IDs.
+- `public/examples/` holds standalone Python downloads, including the [MCP bridge](https://code.lil.tech/examples/mcp_stdio.py). Add a `download` block and a matching command to the relevant guide. Check the permission requirements before publishing a script.
 - `src/main.tsx` registers routes. `src/navigation.tsx` and `src/search.ts` use the same content to build navigation and search.
 - `src/article.tsx` renders text, accessible tables and copyable examples. Prefer short two-column behavior tables for comparisons. Use text labels alongside icons.
 - `src/style.css` provides the responsive layout, themes and print rules. Illustrations are in `public/`.
