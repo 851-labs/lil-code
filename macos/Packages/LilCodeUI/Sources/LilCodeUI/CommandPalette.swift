@@ -27,6 +27,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
     let list = NavigationList<Int>("Commands", style: .menu)
     private static let rowHeight: CGFloat = 31
     private static let visibleRows = 8
+    private let alignment = PanelMotion()
     private let contents = Surface()
     private let noResults = NSTextField(labelWithString: "No matching commands")
     private var actions: [PaletteAction] = []
@@ -65,6 +66,17 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         noResults.alignment = .center
 
         list.verticalLineScroll = Self.rowHeight
+        alignment.changed = { [weak self] in
+            guard let self, list.contentView.bounds.origin != alignment.value else { return }
+            list.contentView.scroll(to: alignment.value)
+            list.reflectScrolledClipView(list.contentView)
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(cancelAlignment(_:)), name: NSScrollView.willStartLiveScrollNotification,
+            object: list)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(alignRows(_:)), name: NSScrollView.didEndLiveScrollNotification, object: list
+        )
         list.onHighlight = { [weak self] id in
             guard let self, let index = matches.firstIndex(of: id) else { return }
             selected = index
@@ -83,6 +95,21 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         if !panel.frame.contains(convert(event.locationInWindow, from: nil)) { dismiss() }
     }
 
+    @objc private func cancelAlignment(_ notification: Notification? = nil) {
+        alignment.move(to: list.contentView.bounds.origin, in: list, animated: false)
+    }
+
+    // Let AppKit handle tracking and momentum. Only settle on a whole row at rest.
+    @objc private func alignRows(_ notification: Notification) {
+        guard !isHidden, !results.isEmpty, let document = list.documentView else { return }
+        let origin = list.contentView.bounds.origin
+        let limit = max(0, document.frame.height - list.contentSize.height)
+        guard origin.y >= 0, origin.y <= limit else { return }
+        let target = (origin.y / Self.rowHeight).rounded() * Self.rowHeight
+        cancelAlignment()
+        alignment.move(to: CGPoint(x: origin.x, y: min(limit, target)), in: list, animated: true)
+    }
+
     public func present(_ actions: [PaletteAction], query: String = "") {
         if isHidden {
             if let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor {
@@ -99,6 +126,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
 
     public func dismiss() {
         guard !isHidden else { return }
+        cancelAlignment()
         isHidden = true
         window?.makeFirstResponder(original)
         original = nil
@@ -110,6 +138,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
     }
 
     public func filter(_ query: String) {
+        cancelAlignment()
         if field.stringValue != query { field.stringValue = query }
         let terms = query.split(whereSeparator: \.isWhitespace)
         matches = actions.indices.filter { index in
@@ -136,6 +165,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
 
     public func move(_ amount: Int) {
         guard !results.isEmpty else { return }
+        cancelAlignment()
         selected = (selected + amount % results.count + results.count) % results.count
         let id = matches[selected]
         list.apply(list.items, selected: id, reveal: id, animated: false)
@@ -191,6 +221,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         contents.frame = panel.bounds
         field.place(inset, inset, width - 2 * inset, fieldHeight)
         noResults.place(inset, top + height / 2 - 11, width - 2 * inset, 22)
+        if list.frame.height != height + inset { cancelAlignment() }
         list.place(0, top, width, height + inset)
     }
 }

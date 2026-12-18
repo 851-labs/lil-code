@@ -101,6 +101,30 @@ struct CommandPaletteTests {
         #expect(list.selectedID == 0 && list.documentVisibleRect.minY == 0)
     }
 
+    @Test func scrollingSettlesOnWholeCommandsOnlyAfterTheGestureEnds() throws {
+        let (window, palette, _) = scene()
+        defer { window.close() }
+        palette.present((0..<24).map { PaletteAction("Command \($0)", icon: "folder") {} })
+        window.layoutIfNeeded()
+        let list = palette.list
+        let stride = try #require(list.items.first?.height)
+        for offset: CGFloat in [9, 19, 57, 125.5, 191, 493] {
+            NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: list)
+            list.contentView.scroll(to: CGPoint(x: 0, y: offset))
+            list.reflectScrolledClipView(list.contentView)
+            #expect(abs(list.documentVisibleRect.minY - offset) < 1)
+            NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: list)
+            let top = list.documentVisibleRect.minY
+            let bottom = list.documentVisibleRect.maxY - list.bottomPadding
+            #expect(top == (offset / stride).rounded() * stride)
+            #expect(bottom.truncatingRemainder(dividingBy: stride) == 0)
+            #expect(palette.selected == 0)
+        }
+        palette.filter("Command 23")
+        window.layoutIfNeeded()
+        #expect(list.documentVisibleRect.minY == 0 && list.selectedID == 23)
+    }
+
     @Test func pointingHighlightsWithTheSystemAccentWithoutStealingSearchOrCommitting() throws {
         let (window, palette, _) = scene()
         defer { window.close() }
