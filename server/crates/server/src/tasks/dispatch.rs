@@ -141,7 +141,7 @@ fn trusted_checkout(db: &Db, project: &str) -> Result<(u64, u64)> {
     if !binding.trusted {
         return Err(Error::conflict("untrusted", "Project requires local trust"));
     }
-    let source = threads::identity(Path::new(&binding.path))?;
+    let source = crate::projects::checkout::identity(Path::new(&binding.path))?;
     if db.local::<(u64, u64)>("bindingIdentity", project)? != Some(source) {
         return Err(missing());
     }

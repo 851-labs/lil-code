@@ -7,8 +7,8 @@ use crate::{
     Change,
     api::Call,
     db::Db,
+    devices::replica,
     error::{Error, Result},
-    replica,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use iroh::{PublicKey, Signature};

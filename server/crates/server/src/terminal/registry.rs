@@ -1,6 +1,6 @@
 //! Host-local sessions and their post-commit lifecycle.
 use super::{Session, unavailable};
-use crate::{App, Error, Result, threads};
+use crate::{App, Error, Result, projects::checkout};
 use lil_code_protocol::{Grant, Terminal};
 use std::{
     collections::BTreeMap,
@@ -69,7 +69,7 @@ pub(crate) fn overlaps(app: &App, folder: &Path) -> crate::Result<bool> {
             return Ok(true);
         }
         if folder.exists() {
-            if threads::identity(folder)? == session.identity {
+            if checkout::identity(folder)? == session.identity {
                 return Ok(true);
             }
             if session.cwd.exists()

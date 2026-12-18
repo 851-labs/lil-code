@@ -6,8 +6,8 @@ use super::{Call, decode};
 use crate::{
     App,
     db::ReceiptKey,
+    devices::remote::Command,
     error::{Error, Result},
-    remote::Command,
 };
 use lil_code_protocol::{Description, Grant, Info, Remote, methods::*};
 use schemars::{JsonSchema, schema_for};
@@ -166,7 +166,7 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         local(DEVICE_JOIN, |call, input| call.join(input)),
         local(DEVICE_LIST, |call, input| call.devices(input)),
         local(DEVICE_REVOKE, |call, input| call.revoke_device(input)),
-        external(AGENT_INSPECT, crate::inspect::inspect_agent),
+        external(AGENT_INSPECT, crate::accounts::inspect::inspect_agent),
         local(AGENT_LIST, |call, input| call.agents(input)),
         local(PROJECT_UPDATE, |call, input| call.rename(input)),
         local(ATTACHMENT_UPLOAD, |call, input| {
@@ -220,9 +220,9 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         local(CHANGES_RESTORE, |call, input| call.restore_file(input)),
         local(WORKTREE_LIST, |call, input| call.managed_trees(input)),
         local(WORKTREE_REMOVE, |call, input| call.remove_tree(input)),
-        external(PULL_LIST, crate::pulls::list),
-        external(PULL_READ, crate::pulls::read),
-        external_write(PULL_CREATE, crate::pulls::create),
+        external(PULL_LIST, crate::projects::pulls::list),
+        external(PULL_READ, crate::projects::pulls::read),
+        external_write(PULL_CREATE, crate::projects::pulls::create),
         local(TERMINAL_OPEN, |call, input| call.terminal_open(input)),
         local(TERMINAL_LIST, |call, input| call.terminal_list(input)),
         local(TERMINAL_READ, |call, input| call.terminal_read(input)),

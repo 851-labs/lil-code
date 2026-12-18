@@ -26,7 +26,7 @@ pub(super) fn identify<'a>(client: &'a str, name: &str, params: &Value) -> Resul
 pub(super) fn replay(db: &Db, key: &ReceiptKey<'_>, method: &str) -> Result<Option<Value>> {
     match key.lookup(db)? {
         Lookup::Replay(Value::Null) if method == "pull.create" => {
-            return Err(crate::pulls::uncertain());
+            return Err(crate::projects::pulls::uncertain());
         }
         Lookup::Replay(output) => return Ok(Some(output)),
         Lookup::Conflict => {

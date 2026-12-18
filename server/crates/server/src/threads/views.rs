@@ -78,7 +78,7 @@ impl Call<'_> {
             return Err(Error::invalid("Use a page size from 1 to 100 turns"));
         }
         let mut page = self.db.page(&thread, input.before, limit)?;
-        crate::attachments::resolve_history(self.db, &thread, &mut page.items)?;
+        super::attachments::resolve_history(self.db, &thread, &mut page.items)?;
         let pending = pending(self.db, &thread)?.into_iter().collect();
         Ok(Snapshot {
             seq: self.db.revision()?,
@@ -100,8 +100,8 @@ impl Call<'_> {
         {
             return Err(Error::missing());
         }
-        if !crate::protection::safe_patch(self.db, &patch)? {
-            return Ok(crate::protection::unavailable(&patch));
+        if !crate::projects::protection::safe_patch(self.db, &patch)? {
+            return Ok(crate::projects::protection::unavailable(&patch));
         }
         Ok(patch)
     }

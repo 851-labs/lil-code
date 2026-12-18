@@ -3,7 +3,7 @@ use anyhow::{Context, Result, bail};
 use lil_code_protocol::{PlanStatus, PlanStep, ToolKind, ToolOutcome, ToolProgress};
 use serde_json::Value;
 
-use crate::interaction::Tools;
+use crate::threads::interaction::Tools;
 use crate::worker::{Event, Peer};
 
 pub(super) async fn apply(io: &mut Peer, tools: &mut Tools, update: &Value) -> Result<()> {

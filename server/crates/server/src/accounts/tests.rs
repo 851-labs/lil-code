@@ -1,7 +1,7 @@
 use super::portable::{ApiKey, key_id};
 use super::preferences::{set, validate_preference};
 use super::*;
-use crate::replica;
+use crate::devices::replica;
 use serde_json::json;
 
 const PASSPHRASE: &str = "synthetic-test-profile";

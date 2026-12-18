@@ -12,8 +12,7 @@ use crate::{
     api::Call,
     db::Db,
     error::{Error, Result},
-    threads::now,
-    token,
+    now, token,
 };
 use lil_code_protocol::{Ack, Invitation, Invite, Join};
 use qrcode::{QrCode, render::svg};

@@ -5,7 +5,7 @@ use crate::{
     App, Change,
     db::Db,
     error::{Error, Result},
-    threads::now,
+    now,
 };
 use lil_code_protocol::{TaskInfo, TaskRepeat, TaskTrigger};
 use std::{sync::Arc, time::Duration};

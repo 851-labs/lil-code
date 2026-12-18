@@ -6,6 +6,8 @@
 //! normal API transaction. Pairing and sync use `peer_transaction` below.
 
 mod pairing;
+pub(crate) mod remote;
+pub(crate) mod replica;
 mod roster;
 mod sync;
 #[cfg(test)]

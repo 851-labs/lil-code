@@ -3,7 +3,8 @@
 
 use super::{Interrupted, Sink};
 use crate::{
-    threads::{now, set_status, stale},
+    now,
+    threads::{set_status, stale},
     uid,
 };
 use anyhow::{Result, ensure};

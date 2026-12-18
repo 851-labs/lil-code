@@ -1,0 +1,167 @@
+//! Resolve device-local checkout authority for both workers and public APIs.
+//! A replicated project or thread never carries a usable host path.
+use crate::{Error, Result, api::Call, db::Db, sandbox, threads::busy};
+use lil_code_protocol::{Binding, Location, Project, Thread};
+use std::{
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+
+type Identity = (u64, u64);
+
+pub(crate) fn absent() -> Error {
+    Error::conflict(
+        "checkout_unavailable",
+        "Restore or bind the project directory first",
+    )
+}
+
+// Path strings do not identify directories on case-insensitive volumes.
+// Keep the actual directory identity device-local and recheck it before use.
+pub(crate) fn identity(path: &Path) -> Result<Identity> {
+    let meta = path.symlink_metadata().map_err(|_| absent())?;
+    if !meta.is_dir() {
+        return Err(absent());
+    }
+    Ok((meta.dev(), meta.ino()))
+}
+
+pub(crate) fn directory(raw: &str) -> Result<PathBuf> {
+    let p = Path::new(raw);
+    if !p.is_dir() || p.canonicalize().ok().as_deref() != Some(p) {
+        return Err(absent());
+    }
+    Ok(p.to_path_buf())
+}
+
+pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
+    db.get::<Project>("project", project)?;
+    let binding = db
+        .local::<Binding>("binding", project)?
+        .ok_or_else(absent)?;
+    if !binding.trusted {
+        return Err(Error::conflict("untrusted", "Project requires local trust"));
+    }
+    let path = directory(&binding.path)?;
+    let key = identity(&path)?;
+    if db.local::<Identity>("bindingIdentity", project)? != Some(key)
+        || sandbox::overlaps(&path, &db.profile).unwrap_or(true)
+    {
+        return Err(absent());
+    }
+    if std::env::home_dir()
+        .and_then(|home| home.canonicalize().ok())
+        .is_some_and(|home| sandbox::contains(&path, &home).unwrap_or(true))
+        || path.iter().any(|part| {
+            matches!(
+                part.to_string_lossy().to_ascii_lowercase().as_str(),
+                ".git"
+                    | ".svn"
+                    | ".hg"
+                    | ".ssh"
+                    | ".gnupg"
+                    | ".aws"
+                    | ".kube"
+                    | ".codex"
+                    | ".claude"
+                    | ".opencode"
+                    | ".lil-code"
+                    | "keychains"
+            )
+        })
+    {
+        return Err(Error::forbidden());
+    }
+    Ok((path, key))
+}
+
+pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> {
+    let id = &thread.thread_id;
+    if thread.owner_id != db.id() || thread.imported.is_some() {
+        return Err(Error::forbidden());
+    }
+    let source = identity(root)?;
+    if db.local::<Identity>("source", id)? != Some(source) {
+        return Err(absent());
+    }
+    let path = directory(&db.local::<String>("checkout", id)?.ok_or_else(absent)?)?;
+    let key = identity(&path)?;
+    if db.local::<Identity>("checkoutIdentity", id)? != Some(key) {
+        return Err(absent());
+    }
+    match thread.location {
+        Location::Local if path == root && key == source => {}
+        Location::NewWorktree { .. } if thread.base_commit.is_some() => {
+            // A fork or read-only child can share the original thread's worktree.
+            let owner = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(absent)?;
+            if path.parent() != Some(&db.profile.join("worktrees"))
+                || !uuid::Uuid::parse_str(owner).is_ok_and(|v| v.to_string() == owner)
+            {
+                return Err(absent());
+            }
+            let original = db.get::<Thread>("thread", owner)?;
+            if original.project_id != thread.project_id
+                || original.owner_id != db.id()
+                || !matches!(original.location, Location::NewWorktree { .. })
+                || db.local::<String>("checkout", owner)?.as_deref() != path.to_str()
+                || db.local::<Identity>("checkoutIdentity", owner)? != Some(key)
+                || db.local::<Identity>("source", owner)? != Some(source)
+            {
+                return Err(absent());
+            }
+        }
+        _ => return Err(absent()),
+    }
+    Ok(path)
+}
+
+pub(crate) fn resolve(
+    call: &Call<'_>,
+    project: &str,
+    thread: Option<&str>,
+    write: bool,
+) -> Result<PathBuf> {
+    if !call.grant.permits(project)
+        || (!call.grant.allows("admin") && call.grant.project_id.as_deref() != Some(project))
+    {
+        return Err(Error::forbidden());
+    }
+    let (root, _) = root(call.db, project)?;
+    let path = if let Some(id) = thread {
+        let t = call.db.get::<Thread>("thread", id)?;
+        if t.project_id != project {
+            return Err(Error::forbidden());
+        }
+        current(call.db, &t, &root)?
+    } else {
+        root
+    };
+    if write {
+        if crate::terminal::overlaps(call.app, &path)? {
+            return Err(busy());
+        }
+        for other in call.db.list::<Thread>("thread")? {
+            if other.owner_id != call.db.id() || !other.status.active() {
+                continue;
+            }
+            let active = call
+                .db
+                .local::<String>("checkout", &other.thread_id)?
+                .ok_or_else(busy)?;
+            let dir = Path::new(&active);
+            // Setup can have an exclusive, reserved worktree name before
+            // there is a directory to compare. Its source Git metadata is busy.
+            if other.project_id == project
+                && other.base_commit.is_none()
+                && matches!(other.location, Location::NewWorktree { .. })
+                || sandbox::overlaps(&path, dir).unwrap_or(true)
+            {
+                return Err(busy());
+            }
+        }
+    }
+    Ok(path)
+}

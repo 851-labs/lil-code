@@ -12,7 +12,7 @@ use crate::{
     api::{Call, Effect},
     db::Db,
     error::{Error, Result},
-    threads::now,
+    now,
 };
 use lil_code_protocol::{
     Ack, Cancel, CancelTask, ConfigureTasks, CreateTask, DeleteTask, Empty, PauseTask, Receipt,

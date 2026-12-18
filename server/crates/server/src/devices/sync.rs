@@ -10,9 +10,9 @@ use super::{
 use crate::{
     App,
     db::Db,
+    devices::replica::{self, Batch},
     error::{Error, Result},
-    replica::{self, Batch},
-    threads::now,
+    now,
 };
 use std::{net::SocketAddr, sync::Arc};
 

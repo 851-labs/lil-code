@@ -1,6 +1,14 @@
 //! Project identity and names replicate. Directory bindings, trust and
 //! checkout permissions always belong to the local device.
 
+pub(crate) mod checkout;
+pub(crate) mod files;
+pub(crate) mod git;
+pub(crate) mod protection;
+pub(crate) mod pulls;
+pub(crate) mod restore;
+mod vcs;
+
 use crate::{
     Change,
     api::Call,
@@ -98,7 +106,7 @@ impl Call<'_> {
         path: String,
         trusted: bool,
     ) -> Result<ProjectId> {
-        let identity = crate::threads::identity(Path::new(&path))?;
+        let identity = checkout::identity(Path::new(&path))?;
         let previous = self.db.local::<Binding>("binding", &project_id)?;
         if previous.is_some_and(|b| b.trusted != trusted || b.path != path)
             || self

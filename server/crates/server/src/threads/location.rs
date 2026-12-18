@@ -1,9 +1,15 @@
 //! Resolve the local directory and exclude overlapping writers before
 //! admitting a turn. A new worktree is reserved before Git creates it.
 
-use super::{absent, busy};
+use super::busy;
 use crate::{
-    api::Call, checkout, db::Db, delegation, error::Result, sandbox, terminal, worker::Worktree,
+    api::Call,
+    db::Db,
+    error::Result,
+    projects::checkout::{self, absent},
+    sandbox, terminal,
+    threads::delegation,
+    worker::Worktree,
 };
 use lil_code_protocol::{Access, Location, Thread};
 use std::path::{Path, PathBuf};

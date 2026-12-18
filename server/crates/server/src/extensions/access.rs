@@ -4,7 +4,7 @@ use super::{
     Approvals, KIND, invalid,
     manifest::{ManifestPath, ROOTS, package_name},
 };
-use crate::{App, Error, Result, api::Call, checkout};
+use crate::{App, Error, Result, api::Call, projects::checkout};
 use lil_code_protocol::{Extension, ExtensionContent, Extensions, Grant};
 use rustix::fs::{Dir, Mode, OFlags, open, openat};
 use std::{fs::File, io::Read, os::unix::fs::MetadataExt, sync::Arc};
@@ -230,7 +230,7 @@ mod tests {
         fs::write(&file, source).unwrap();
         let mut local = Local {
             dir: File::open(root.path()).unwrap(),
-            identity: crate::threads::identity(root.path()).unwrap(),
+            identity: crate::projects::checkout::identity(root.path()).unwrap(),
             approved: Approvals::new(),
             owner: true,
         };

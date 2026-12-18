@@ -6,8 +6,8 @@ use crate::{
     App, Change,
     db::Db,
     error::Result,
-    queue,
-    threads::{absent, identity, set_status, stale},
+    projects::checkout::{absent, identity},
+    threads::{queue, set_status, stale},
 };
 use lil_code_protocol::{Location, Status, Thread, Turn};
 use std::{path::PathBuf, sync::Arc, time::Duration};

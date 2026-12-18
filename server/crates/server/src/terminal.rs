@@ -9,7 +9,7 @@ mod session;
 pub(crate) use registry::{Effect, Registry, overlaps};
 pub(crate) use session::Session;
 
-use crate::{Error, Result, api::Call, checkout, threads, uid};
+use crate::{Error, Result, api::Call, projects::checkout, threads, uid};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use lil_code_protocol::{
     Access, Ack, CloseTerminal, ListTerminals, OpenTerminal, ReadTerminal, ResizeTerminal,
@@ -101,7 +101,7 @@ impl Call<'_> {
             return Err(ended());
         }
         let cwd = checkout::resolve(self, &session.project, session.thread.as_deref(), false)?;
-        if threads::identity(&cwd)? != session.identity {
+        if checkout::identity(&cwd)? != session.identity {
             return Err(unavailable());
         }
         Ok(session)

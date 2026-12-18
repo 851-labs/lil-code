@@ -1,6 +1,6 @@
 use super::{Signed, init, pairing::admit};
 use crate::{Providers, open};
-use crate::{db::Db, threads::now, token};
+use crate::{db::Db, now, token};
 use std::{net::SocketAddr, time::Duration};
 
 #[test]

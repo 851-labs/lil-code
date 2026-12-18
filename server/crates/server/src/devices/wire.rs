@@ -10,9 +10,8 @@ use super::{
 use crate::{
     App,
     api::MAX_BODY,
+    devices::{remote, replica::Batch},
     error::{Error, Result},
-    remote,
-    replica::Batch,
 };
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, sync::Arc};

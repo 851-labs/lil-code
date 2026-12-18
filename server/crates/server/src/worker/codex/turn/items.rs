@@ -2,7 +2,7 @@
 //! contain the entire message, including all previously streamed deltas.
 use super::super::{MAX_PENDING, id};
 use crate::{
-    interaction::Tools,
+    threads::interaction::Tools,
     worker::{Event, Peer},
 };
 use anyhow::{Context, Result, ensure};

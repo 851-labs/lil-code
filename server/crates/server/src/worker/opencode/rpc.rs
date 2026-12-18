@@ -7,7 +7,7 @@ use super::{
     permissions::{Pending, action, decision, invalidate_tool},
     updates,
 };
-use crate::interaction::Tools;
+use crate::threads::interaction::Tools;
 use crate::worker::{Interrupted, Peer, Task};
 
 pub(super) async fn call(

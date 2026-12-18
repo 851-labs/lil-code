@@ -4,7 +4,7 @@
 //! No registration, arguments, runtime output or process travels to peers.
 mod stdio;
 
-use crate::{App, Change, Error, Result, api::Call, checkout, db::Db, threads, uid};
+use crate::{App, Change, Error, Result, api::Call, db::Db, projects::checkout, threads, uid};
 use lil_code_protocol::*;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -76,7 +76,7 @@ impl Call<'_> {
 
     pub(crate) fn mcp_register(&mut self, p: McpRegister) -> Result<McpServer> {
         let root = checkout::resolve(self, &p.project_id, None, false)?;
-        let identity = threads::identity(&root)?;
+        let identity = checkout::identity(&root)?;
         if !valid_symbol(&p.name)
             || !valid_digest(&p.program_digest)
             || !Path::new(&p.executable).is_absolute()
@@ -141,7 +141,7 @@ impl Call<'_> {
             });
         }
         let root = checkout::resolve(self, &p.project_id, None, false)?;
-        let identity = threads::identity(&root)?;
+        let identity = checkout::identity(&root)?;
         Ok(McpServers {
             servers: registrations(self.db, &p.project_id)?
                 .into_iter()
@@ -187,7 +187,7 @@ impl App {
         }
         let call = Call::new(self, &db, grant);
         let root = checkout::resolve(&call, project, None, false)?;
-        let identity = threads::identity(&root)?;
+        let identity = checkout::identity(&root)?;
         let registration = if let Some(p) = request {
             Some(
                 registrations(&db, project)?

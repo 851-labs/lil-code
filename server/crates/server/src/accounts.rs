@@ -1,6 +1,7 @@
 //! A shared profile can have an independently replicated portable key or a
 //! device-local CLI binding. Public responses contain only status and metadata.
 
+pub(crate) mod inspect;
 mod native;
 mod portable;
 mod preferences;

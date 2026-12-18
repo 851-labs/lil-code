@@ -213,9 +213,9 @@ async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
     let thread: Thread = db.get("thread", id).unwrap();
     assert!(thread.status == Status::Cancelled);
     assert_eq!(thread.base_commit.as_ref(), Some(&sha));
-    let (root, _) = crate::checkout::root(&db, &thread.project_id).unwrap();
+    let (root, _) = crate::projects::checkout::root(&db, &thread.project_id).unwrap();
     assert_eq!(
-        crate::checkout::current(&db, &thread, &root).unwrap(),
+        crate::projects::checkout::current(&db, &thread, &root).unwrap(),
         folder
     );
 }

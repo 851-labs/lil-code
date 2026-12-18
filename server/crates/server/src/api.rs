@@ -4,6 +4,7 @@
 mod access;
 mod discovery;
 mod effect;
+mod http;
 mod registry;
 mod retries;
 #[cfg(test)]
@@ -12,6 +13,7 @@ mod tests;
 pub(crate) use access::{authenticate, owner_grant};
 pub use discovery::{ApiReference, api_reference};
 pub(crate) use effect::Effect;
+pub(crate) use http::router;
 
 use crate::{
     App, Change,
@@ -31,7 +33,7 @@ pub(crate) struct Call<'a> {
     pub db: &'a Db,
     pub grant: &'a Grant,
     pub welcome: Option<crate::devices::Signed>,
-    pub session: Option<crate::imports::Draft>,
+    pub session: Option<crate::threads::imports::Draft>,
     pub changed: Option<Change>,
     pub effect: Option<Effect>,
 }
@@ -120,7 +122,7 @@ impl App {
 
         // Check the owner and project before reading a session. The import
         // handler verifies the binding again after we reacquire the lock.
-        let session = if let Some(source) = crate::imports::select(&db, name, &params)? {
+        let session = if let Some(source) = crate::threads::imports::select(&db, name, &params)? {
             drop(db);
             let draft = source.read()?;
             db = self.lock()?;

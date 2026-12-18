@@ -4,11 +4,11 @@
 mod maintenance;
 
 use crate::{
-    Providers,
+    Providers, api,
     db::Db,
     devices,
     error::{Error, Result},
-    http, tasks, terminal, threads, token,
+    tasks, terminal, threads, token,
 };
 use lil_code_transport::Transport;
 use std::{
@@ -170,7 +170,7 @@ pub async fn open(
     };
     let lifetime = Arc::new(app.shutdown.clone().drop_guard());
     Ok((
-        http::router(app).layer(axum::Extension(lifetime)),
+        api::router(app).layer(axum::Extension(lifetime)),
         secret,
         control,
     ))

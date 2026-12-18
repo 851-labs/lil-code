@@ -5,8 +5,10 @@ use super::{Job, Sink, Worktree, redaction::protect_patch};
 use crate::{
     db::Db,
     error::{Error, Result},
-    git, protection,
-    restore::{Checkpoint, Snapshot},
+    projects::{
+        git, protection,
+        restore::{Checkpoint, Snapshot},
+    },
 };
 use lil_code_protocol::{Access, Location, Patch, Thread};
 use tokio::task::spawn_blocking;

@@ -1,0 +1,215 @@
+//! Owner-to-owner operations over a single authenticated device connection.
+//! The sending profile reserves a fingerprint, never an executable queue.
+//! Only the execution owner stores the receipt, atomically with the change.
+use crate::{
+    App,
+    db::{Db, ReceiptKey},
+    devices,
+    error::{Error, Kind, Result},
+    threads,
+};
+use lil_code_protocol::{
+    Ack, Cancel, Grant, ListApprovals, LiveApprovals, Receipt, Respond, StartThread, StartTurn,
+    Thread,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, to_value};
+use std::sync::{Arc, MutexGuard};
+
+/// The only operations peers may send. No bearer, method string, client grant,
+/// execution path, or arbitrary destination is accepted from the network.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) enum Command {
+    Thread(StartThread),
+    Turn(StartTurn),
+    Cancel(Cancel),
+    List(ListApprovals),
+    Respond(Respond),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Packet {
+    owner: String,
+    roster: String,
+    command: Command,
+}
+
+// Only transmit a machine-readable error code. Never echo a provider's message.
+pub(crate) type Reply = std::result::Result<Value, String>;
+
+pub(crate) fn unavailable() -> Error {
+    Error::new(
+        Kind::Unavailable,
+        "owner_unavailable",
+        "Could not confirm the command with its owner. Retry with the same input",
+    )
+}
+
+fn stale_group() -> Error {
+    Error::conflict("stale_group", "Refresh group membership")
+}
+
+fn rejected(code: String) -> Error {
+    const CONFLICTS: &[&str] = &[
+        "stale_turn",
+        "wrong_owner",
+        "request_conflict",
+        "queue_paused",
+        "history_only",
+        "single_turn",
+        "checkout_unavailable",
+        "untrusted",
+        "agent_unavailable",
+        "account_mismatch",
+        "reauth_required",
+        "resume_unavailable",
+        "clock_exhausted",
+    ];
+    match code.as_str() {
+        "forbidden" => Error::forbidden(),
+        "stale_group" => stale_group(),
+        "stale_approval" => threads::stale(),
+        "busy" => threads::busy(),
+        "not_found" => Error::missing(),
+        "invalid_params" => Error::invalid("The owner rejected these parameters"),
+        "internal" => Error::internal(),
+        "stopping" => unavailable(),
+        _ => CONFLICTS
+            .iter()
+            .find(|&&known| known == code)
+            .map(|known| Error::conflict(known, "The execution owner rejected the command"))
+            .unwrap_or_else(unavailable),
+    }
+}
+
+// A valid device signature establishes identity, not the shape of a response.
+// A mismatched result could otherwise show an action for the wrong thread.
+enum Expected {
+    Start(Option<String>),
+    Ack,
+    List(String),
+}
+
+impl Expected {
+    fn verify(self, owner: &str, value: Value) -> Result<Value> {
+        match self {
+            Self::Start(thread) => {
+                let reply: Receipt = serde_json::from_value(value).map_err(|_| unavailable())?;
+                if thread.is_some_and(|id| id != reply.thread_id) {
+                    return Err(unavailable());
+                }
+                Ok(to_value(reply)?)
+            }
+            Self::Ack => {
+                let reply: Ack = serde_json::from_value(value).map_err(|_| unavailable())?;
+                if !reply.ok {
+                    return Err(unavailable());
+                }
+                Ok(to_value(reply)?)
+            }
+            Self::List(thread) => {
+                let reply: LiveApprovals =
+                    serde_json::from_value(value).map_err(|_| unavailable())?;
+                if reply.owner_id != owner
+                    || reply.pending.len() > 1
+                    || reply
+                        .pending
+                        .iter()
+                        .any(|a| a.thread_id != thread || a.scope != "once")
+                {
+                    return Err(unavailable());
+                }
+                if reply.pending.iter().any(|a| a.expires_at <= crate::now()) {
+                    return Err(threads::stale());
+                }
+                Ok(to_value(reply)?)
+            }
+        }
+    }
+}
+
+impl App {
+    /// Runs on the HTTP blocking pool. Never hold the profile lock across I/O.
+    pub(crate) fn forward(
+        self: &Arc<Self>,
+        db: MutexGuard<'_, Db>,
+        (owner, command): (String, Command),
+        reservation: Option<&ReceiptKey<'_>>,
+    ) -> Result<Value> {
+        if owner == db.id() {
+            return Err(Error::invalid("Choose a different paired device"));
+        }
+        let (address, roster) = devices::route(&db, &owner)?;
+        if let Some(key) = reservation {
+            db.remember("forwarded", &key.request, key.fingerprint.as_bytes())?;
+        }
+        drop(db);
+        let expected = match &command {
+            Command::Thread(_) => Expected::Start(None),
+            Command::Turn(input) => Expected::Start(Some(input.thread_id.clone())),
+            Command::Cancel(_) | Command::Respond(_) => Expected::Ack,
+            Command::List(input) => Expected::List(input.thread_id.clone()),
+        };
+        let packet = Packet {
+            owner: owner.clone(),
+            roster: roster.clone(),
+            command,
+        };
+        let result =
+            tokio::runtime::Handle::current().block_on(self.send_remote(&owner, address, packet));
+        // Revocation or another roster change can race the round trip. Even a
+        // successful response is unusable until the local membership is checked.
+        let db = self.lock()?;
+        if devices::route(&db, &owner)? != (address, roster) {
+            return Err(stale_group());
+        }
+        drop(db);
+        expected.verify(&owner, result?.map_err(rejected)?)
+    }
+
+    /// Called on the QUIC blocking pool. The sender comes exclusively from
+    /// remote_id(), never from a caller-controlled field or an API token.
+    pub(crate) fn receive_remote(self: &Arc<Self>, peer: &str, packet: Packet) -> Result<Value> {
+        let db = self.lock()?;
+        if self.shutdown.is_cancelled() {
+            return Err(unavailable());
+        }
+        if peer == db.id() || packet.owner != db.id() {
+            return Err(Error::forbidden());
+        }
+        if devices::route(&db, peer)?.1 != packet.roster {
+            return Err(stale_group());
+        }
+        let (name, params) = match packet.command {
+            Command::Thread(input) => ("thread.start", to_value(input)?),
+            Command::Turn(input) => ("turn.start", to_value(input)?),
+            Command::Cancel(input) => ("turn.cancel", to_value(input)?),
+            Command::Respond(input) => ("approval.respond", to_value(input)?),
+            Command::List(input) => return Ok(to_value(live(&db, input)?)?),
+        };
+        // The device identity namespaces retries independently of the local
+        // owner and issued clients. There is no administrative or relay grant.
+        let grant = Grant {
+            client_id: format!("device:{peer}"),
+            scopes: vec!["run".into(), "approve".into(), "pairedRun".into()],
+            project_id: None,
+            account_id: None,
+        };
+        self.dispatch(db, grant, name, params)
+    }
+}
+
+fn live(db: &Db, input: ListApprovals) -> Result<LiveApprovals> {
+    let thread: Thread = db.get("thread", &input.thread_id)?;
+    threads::require_owner(db, &thread)?;
+    let pending = threads::pending(db, &thread)?.into_iter().collect();
+    Ok(LiveApprovals {
+        owner_id: db.id(),
+        pending,
+    })
+}
+
+#[cfg(test)]
+mod tests;

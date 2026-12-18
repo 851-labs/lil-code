@@ -3,7 +3,7 @@
 mod items;
 
 use super::{Peer, Task, id, native_codex, requests::Requests};
-use crate::{queue::Delivery, worker::Interrupted};
+use crate::{threads::queue::Delivery, worker::Interrupted};
 use anyhow::{Context, Result, bail, ensure};
 use items::Items;
 use serde_json::{Value, json};

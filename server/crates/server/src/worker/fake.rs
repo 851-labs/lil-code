@@ -2,7 +2,7 @@
 //! question and steering paths as the external adapters.
 
 use super::{Event, Transcript};
-use crate::interaction::Tools;
+use crate::threads::interaction::Tools;
 use anyhow::Result;
 use lil_code_protocol::{
     InteractionEvent, PlanStatus, PlanStep, QuestionField, QuestionOption, ToolKind, ToolOutcome,

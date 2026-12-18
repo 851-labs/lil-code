@@ -11,6 +11,7 @@ cargo build --locked
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
 ```
 
 The tests use temporary profiles, disposable repositories and scripted providers. Install Python 3.9+ and Node.js for the external clients. Provider tests use `sandbox-exec` on macOS and Bubblewrap with unprivileged user namespaces on Linux. Use `--nocapture` to see skipped checks when a tool is missing.
@@ -25,6 +26,15 @@ The tests use temporary profiles, disposable repositories and scripted providers
 | [Server](crates/server/src/lib.rs) | HTTP, permissions, local execution and durable state |
 | [Sandbox](crates/sandbox/src/lib.rs) | Filesystem and process isolation for tools |
 | [Transport](crates/transport/src/lib.rs) | Direct authenticated device connections |
+
+## Follow a turn through the server
+
+1. [HTTP](crates/server/src/api/http.rs) extracts the bearer token. The [dispatcher](crates/server/src/api.rs) authenticates the caller, checks permissions and looks for a [previous result](crates/server/src/api/retries.rs).
+2. [Turn admission](crates/server/src/threads/start.rs) checks the [local directory](crates/server/src/threads/location.rs) and [account](crates/server/src/threads/authorize.rs). It records the turn and defers the worker launch.
+3. The dispatcher commits the turn and [receipt](crates/server/src/db/receipts.rs) together. Only then does it [launch the worker](crates/server/src/api/effect.rs) and notify clients.
+4. The [worker](crates/server/src/worker.rs) runs the selected adapter. Its [progress writes](crates/server/src/worker/sink.rs) check that the turn is still current. A reconnecting client reads a fresh [snapshot](crates/server/src/threads/views.rs).
+
+Find file and Git operations in [projects](crates/server/src/projects/), conversation state in [threads](crates/server/src/threads/) and pairing, replication and remote commands in [devices](crates/server/src/devices/). The [store](crates/server/src/db/) keeps device-local data separate from signed records.
 
 ## Change the API
 

@@ -52,7 +52,7 @@ impl Call<'_> {
                 .project_id
                 .as_deref()
                 .ok_or_else(|| Error::invalid("Checkout access requires projectId"))?;
-            crate::checkout::resolve(self, project, None, false)?;
+            crate::projects::checkout::resolve(self, project, None, false)?;
         }
         if p.scopes.contains(&Scope::Terminal) != p.allow_host_shell {
             return Err(Error::invalid(

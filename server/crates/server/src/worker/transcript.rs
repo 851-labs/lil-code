@@ -2,7 +2,7 @@
 //! one. An accepted steering prompt starts a new assistant text boundary.
 
 use super::{Interrupted, Sink};
-use crate::{queue, uid};
+use crate::{threads::queue, uid};
 use anyhow::{Context, Result, ensure};
 use lil_code_protocol::Item;
 

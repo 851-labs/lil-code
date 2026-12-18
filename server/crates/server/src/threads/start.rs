@@ -4,13 +4,13 @@
 use super::{
     busy, check_prompt,
     location::{Start, Target},
-    now, require_owner, set_status,
+    require_owner, set_status,
 };
 use crate::{
     Change, accounts,
     api::{Call, Effect},
     error::{Error, Result},
-    uid,
+    now, uid,
     worker::Job,
 };
 use lil_code_protocol::{
@@ -32,22 +32,16 @@ impl Call<'_> {
             return Err(Error::forbidden());
         }
         self.db.get::<Project>("project", &input.project_id)?;
-        let pref = accounts::read_preferences(self.db)?;
-        let use_defaults = input.agent.is_none();
-        let agent = input
-            .agent
-            .or(pref.default_agent)
-            .unwrap_or_else(|| "fake".into());
-        let account_id = input.account_id.or(if use_defaults {
-            pref.default_account_id
-        } else {
-            None
-        });
-        let model = input.model.or(if use_defaults {
-            pref.default_model
-        } else {
-            None
-        });
+        // An explicit agent must not inherit another agent's account or model.
+        let defaults = accounts::read_preferences(self.db)?;
+        let (agent, account_id, model) = match input.agent {
+            Some(agent) => (agent, input.account_id, input.model),
+            None => (
+                defaults.default_agent.unwrap_or_else(|| "fake".into()),
+                input.account_id.or(defaults.default_account_id),
+                input.model.or(defaults.default_model),
+            ),
+        };
         let thread = Thread {
             thread_id: uid(),
             project_id: input.project_id,
@@ -82,7 +76,7 @@ impl Call<'_> {
             path: None,
         };
         if let Some(parent) = parent {
-            crate::delegation::attach(self.db, parent, &thread)?;
+            super::delegation::attach(self.db, parent, &thread)?;
         }
         self.begin(thread, input.prompt, input.attachment_ids, 1)
     }
@@ -100,7 +94,7 @@ impl Call<'_> {
         if thread.status.active() {
             return Err(busy());
         }
-        crate::queue::ensure_empty(self.db, &input.thread_id)?;
+        super::queue::ensure_empty(self.db, &input.thread_id)?;
         self.follow_up(thread, input.prompt, input.attachment_ids, uid())
     }
 
@@ -141,7 +135,10 @@ impl Call<'_> {
             }
         };
 
-        let path = target.folder.to_str().ok_or_else(super::absent)?;
+        let path = target
+            .folder
+            .to_str()
+            .ok_or_else(crate::projects::checkout::absent)?;
         self.db.remember("checkout", &thread.thread_id, &path)?;
         let mut turn = Turn {
             thread_id: thread.thread_id.clone(),
