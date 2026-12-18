@@ -260,3 +260,24 @@ fn a_foreign_backup_must_not_be_used_for_rollback() {
     assert_eq!(fs::read_to_string(outside).unwrap(), "outside");
     assert_eq!(err.code, "restore_conflict");
 }
+
+#[test]
+fn a_substitute_before_the_first_backup_check_cannot_authorize_itself() {
+    for before in [Some(BEFORE), None] {
+        let f = Fixture::new(before, Some(AFTER));
+        let moved = f.prepare().exchange().unwrap();
+        let backup = f.root.path().join("src").join(&moved.temp);
+        let saved = f.root.path().join("saved");
+        fs::rename(&backup, &saved).unwrap();
+        fs::write(&backup, "another file").unwrap();
+        assert_eq!(moved.check_backup().unwrap_err().code, "restore_conflict");
+        assert_eq!(moved.rollback().unwrap_err().code, "restore_conflict");
+        assert_eq!(fs::read_to_string(saved).unwrap(), AFTER);
+        assert_eq!(fs::read_to_string(backup).unwrap(), "another file");
+        if let Some(expected) = before {
+            assert_eq!(fs::read_to_string(f.path()).unwrap(), expected);
+        } else {
+            assert!(!f.path().exists());
+        }
+    }
+}

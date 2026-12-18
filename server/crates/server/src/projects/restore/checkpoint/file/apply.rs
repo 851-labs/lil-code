@@ -152,7 +152,13 @@ impl Pending<'_> {
         Ok(())
     }
 
-    fn publish(mut self) -> Result<Self> {
+    fn publish(self) -> Result<Self> {
+        let moved = self.exchange()?;
+        moved.check_backup()?;
+        Ok(moved)
+    }
+
+    fn exchange(mut self) -> Result<Self> {
         let dir = &self.target.dir;
         let name = self.target.name.as_str();
         let temp = self.temp.as_str();
@@ -160,6 +166,19 @@ impl Pending<'_> {
             && !image(dir, temp, MAX_FILE).is_ok_and(|im| im.mark.as_ref() == Some(mark))
         {
             return Err(retained());
+        }
+        // Identify the live file before renaming. A substitute at the
+        // hidden name must never become its own proof of identity.
+        if self.entry.after.is_some() {
+            let Ok(current) = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW) else {
+                self.clean_stage()?;
+                return Err(stale());
+            };
+            if current.st_nlink != 1 || !fs::FileType::from_raw_mode(current.st_mode).is_file() {
+                self.clean_stage()?;
+                return Err(stale());
+            }
+            self.displaced = Some(current);
         }
         // Atomic no-clobber for a deleted path. Otherwise move the file we
         // displaced aside until we know it is still exactly the reviewed one.
@@ -171,9 +190,6 @@ impl Pending<'_> {
         if result.is_err() {
             self.clean_stage()?;
             return Err(stale());
-        }
-        if self.entry.after.is_some() {
-            self.displaced = Some(self.backup_metadata()?);
         }
         Ok(self)
     }
@@ -210,7 +226,7 @@ impl Pending<'_> {
         }
     }
 
-    fn rollback(&self) -> Result<()> {
+    fn check_backup(&self) -> Result<()> {
         // A writer with the displaced file still open can legitimately
         // change its contents. Never substitute a different recovery file.
         if let Some(previous) = &self.displaced {
@@ -223,6 +239,11 @@ impl Pending<'_> {
                 return Err(retained());
             }
         }
+        Ok(())
+    }
+
+    fn rollback(&self) -> Result<()> {
+        self.check_backup()?;
         // A second save may have landed while we examined the displaced file.
         self.check_live()?;
         let dir = &self.target.dir;
