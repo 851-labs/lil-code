@@ -2,7 +2,7 @@
 //! the stream as UTF-8. A PTY can emit arbitrary bytes, including NULs.
 use crate::{Error, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use lil_code_protocol::{ReadTerminal, Terminal, TerminalOutput};
+use lil_code_protocol::{Terminal, TerminalOutput};
 use zeroize::Zeroizing;
 
 const HISTORY: usize = 256 * 1024;
@@ -32,12 +32,12 @@ impl History {
         self.info.first_cursor = self.info.cursor.saturating_sub(HISTORY as u64);
     }
 
-    pub(super) fn read(&self, query: &ReadTerminal) -> Result<TerminalOutput> {
-        let limit = query.limit.unwrap_or(READ_LIMIT as u32) as usize;
-        if !(1..=READ_LIMIT).contains(&limit) || query.cursor > self.info.cursor {
-            return Err(Error::invalid("Invalid terminal cursor or read limit"));
+    pub(super) fn read(&self, cursor: u64, limit: Option<u32>) -> Result<TerminalOutput> {
+        let limit = limit.unwrap_or(READ_LIMIT as u32) as usize;
+        if !(1..=READ_LIMIT).contains(&limit) || cursor > self.info.cursor {
+            return Err(Error::InvalidRead);
         }
-        let start = query.cursor.max(self.info.first_cursor);
+        let start = cursor.max(self.info.first_cursor);
         let len = ((self.info.cursor - start) as usize).min(limit);
         let index = (start % HISTORY as u64) as usize;
         let first = len.min(HISTORY - index);
@@ -48,7 +48,7 @@ impl History {
             terminal: self.info.clone(),
             start_cursor: start,
             next_cursor: start + len as u64,
-            truncated: start != query.cursor,
+            truncated: start != cursor,
             data_base64: STANDARD.encode(&*chunk),
         })
     }
@@ -72,28 +72,18 @@ mod tests {
             first_cursor: 0,
             cursor: 0,
         });
-        let query = |cursor, limit| ReadTerminal {
-            terminal_id: "test".into(),
-            cursor,
-            limit,
-        };
         let data: Vec<u8> = (0..=255).cycle().take(HISTORY + 3).collect();
         history.append(&data);
-        let oldest = history.read(&query(0, Some(1)))?;
+        let oldest = history.read(0, Some(1))?;
         assert!(oldest.truncated);
         assert_eq!((oldest.start_cursor, oldest.next_cursor), (3, 4));
         assert_eq!(oldest.data_base64, STANDARD.encode(&data[3..4]));
-        let last = history.read(&query(HISTORY as u64 - 1, None))?;
+        let last = history.read(HISTORY as u64 - 1, None)?;
         assert!(!last.truncated);
         assert_eq!(last.data_base64, STANDARD.encode([255, 0, 1, 2]));
         assert_eq!(last.next_cursor, data.len() as u64);
-        assert!(
-            history
-                .read(&query(last.next_cursor, None))?
-                .data_base64
-                .is_empty()
-        );
-        assert!(history.read(&query(last.next_cursor + 1, None)).is_err());
+        assert!(history.read(last.next_cursor, None)?.data_base64.is_empty());
+        assert!(history.read(last.next_cursor + 1, None).is_err());
         Ok(())
     }
 }

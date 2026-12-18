@@ -114,7 +114,7 @@ impl Call<'_> {
                 .local::<(u64, u64)>("bindingIdentity", &project_id)?
                 != Some(identity)
         {
-            self.terminal_effect(crate::terminal::Effect::Rebind(project_id.clone()));
+            crate::terminal::Effect::Rebind(project_id.clone()).defer(self);
             self.db.revoke_checkout_grants(&project_id)?;
         }
         self.db

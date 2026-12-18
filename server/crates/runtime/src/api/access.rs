@@ -97,7 +97,7 @@ impl Call<'_> {
             .local::<String>("clientId", &p.client_id)?
             .ok_or_else(Error::missing)?;
         self.db.forget("client", &hash)?;
-        self.terminal_effect(crate::terminal::Effect::Revoke(p.client_id));
+        crate::terminal::Effect::Revoke(p.client_id).defer(self);
         self.changed = Some(Change::Access);
         Ok(Ack { ok: true })
     }

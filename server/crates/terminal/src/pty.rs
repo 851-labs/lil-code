@@ -1,13 +1,11 @@
 //! Unix PTY ownership and process cleanup. Only the I/O thread holds a
 //! long-lived master descriptor, so retained sessions cannot delay hangup.
-use super::{ended, unavailable};
 use crate::{Error, Result};
-pub(super) use rustix::termios::Winsize;
 use rustix::{
     fs::{Mode, OFlags, open},
     process::{self, Pid, Signal, WaitId, WaitIdOptions},
     pty,
-    termios::{tcgetpgrp, tcsetwinsize},
+    termios::{Winsize, tcgetpgrp, tcsetwinsize},
 };
 use std::{
     fs::File,
@@ -23,26 +21,35 @@ use std::{
     time::Duration,
 };
 
-pub(super) fn size(columns: u16, rows: u16) -> Result<Winsize> {
-    if !(1..=1000).contains(&columns) || !(1..=1000).contains(&rows) {
-        return Err(Error::invalid(
-            "Rows and columns must be between 1 and 1000",
-        ));
+/// A validated terminal size in character cells.
+#[derive(Clone, Copy)]
+pub struct Size(Winsize);
+
+impl Size {
+    /// Both dimensions must be between 1 and 1000, inclusive.
+    pub fn new(columns: u16, rows: u16) -> Result<Self> {
+        if !(1..=1000).contains(&columns) || !(1..=1000).contains(&rows) {
+            return Err(Error::InvalidSize);
+        }
+        Ok(Self(Winsize {
+            ws_col: columns,
+            ws_row: rows,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        }))
     }
-    Ok(Winsize {
-        ws_col: columns,
-        ws_row: rows,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    })
+
+    pub(super) fn cells(self) -> (u16, u16) {
+        (self.0.ws_col, self.0.ws_row)
+    }
 }
 
 pub(super) struct Window(Weak<File>);
 
 impl Window {
-    pub(super) fn resize(&self, dimensions: Winsize) -> Result<()> {
-        let master = self.0.upgrade().ok_or_else(ended)?;
-        tcsetwinsize(&*master, dimensions).map_err(|_| unavailable())
+    pub(super) fn resize(&self, dimensions: Size) -> Result<()> {
+        let master = self.0.upgrade().ok_or(Error::Exited)?;
+        tcsetwinsize(&*master, dimensions.0).map_err(|_| Error::Unavailable)
     }
 }
 
@@ -56,7 +63,7 @@ impl Shell {
     pub(super) fn spawn(
         cwd: &Path,
         expected: (u64, u64),
-        dimensions: Winsize,
+        dimensions: Size,
     ) -> io::Result<(Self, Window)> {
         // Pin the validated directory until the child switches into it.
         let dir = open(
@@ -77,7 +84,7 @@ impl Shell {
         pty::unlockpt(&master)?;
         let name = pty::ptsname(&master, Vec::new())?;
         let slave = open(name, flags | OFlags::NOFOLLOW, Mode::empty())?;
-        tcsetwinsize(&slave, dimensions)?;
+        tcsetwinsize(&slave, dimensions.0)?;
         rustix::io::ioctl_fionbio(&master, true)?;
         let mut shell = Command::new("/bin/sh");
         shell

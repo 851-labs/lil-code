@@ -293,24 +293,12 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         external(methods::PULL_LIST, crate::projects::pulls::list),
         external(methods::PULL_READ, crate::projects::pulls::read),
         external_write(methods::PULL_CREATE, crate::projects::pulls::create),
-        local(methods::TERMINAL_OPEN, |call, input| {
-            call.terminal_open(input)
-        }),
-        local(methods::TERMINAL_LIST, |call, input| {
-            call.terminal_list(input)
-        }),
-        local(methods::TERMINAL_READ, |call, input| {
-            call.terminal_read(input)
-        }),
-        local(methods::TERMINAL_INPUT, |call, input| {
-            call.terminal_input(input)
-        }),
-        local(methods::TERMINAL_RESIZE, |call, input| {
-            call.terminal_resize(input)
-        }),
-        local(methods::TERMINAL_CLOSE, |call, input| {
-            call.terminal_close(input)
-        }),
+        local(methods::TERMINAL_OPEN, crate::terminal::open),
+        local(methods::TERMINAL_LIST, crate::terminal::list),
+        local(methods::TERMINAL_READ, crate::terminal::read),
+        local(methods::TERMINAL_INPUT, crate::terminal::input),
+        local(methods::TERMINAL_RESIZE, crate::terminal::resize),
+        local(methods::TERMINAL_CLOSE, crate::terminal::close),
         local(methods::CLIENT_CURRENT, |call, input| call.current(input)),
         external(methods::MCP_DISCOVER, |app, grant, input| {
             app.mcp_discover(grant, input)

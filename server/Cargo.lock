@@ -1784,6 +1784,7 @@ dependencies = [
  "libc",
  "lil-code-protocol",
  "lil-code-sandbox",
+ "lil-code-terminal",
  "lil-code-transport",
  "png",
  "qrcode",
@@ -1830,6 +1831,18 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "lil-code-terminal"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "lil-code-protocol",
+ "rustix",
+ "tempfile",
+ "zeroize",
 ]
 
 [[package]]

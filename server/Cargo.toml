@@ -6,6 +6,7 @@ members = [
     "crates/runtime",
     "crates/sandbox",
     "crates/server",
+    "crates/terminal",
     "crates/transport",
 ]
 resolver = "3"
@@ -38,6 +39,7 @@ lil-code-protocol = { path = "crates/protocol" }
 lil-code-runtime = { path = "crates/runtime" }
 lil-code-sandbox = { path = "crates/sandbox" }
 lil-code-server = { path = "crates/server" }
+lil-code-terminal = { path = "crates/terminal" }
 lil-code-transport = { path = "crates/transport" }
 
 anyhow = "1"

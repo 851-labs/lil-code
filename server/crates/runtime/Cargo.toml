@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 lil-code-protocol.workspace = true
 lil-code-sandbox.workspace = true
+lil-code-terminal.workspace = true
 lil-code-transport.workspace = true
 
 anyhow.workspace = true
@@ -24,7 +25,7 @@ png.workspace = true
 qrcode.workspace = true
 rand.workspace = true
 rusqlite.workspace = true
-rustix = { workspace = true, features = ["fs", "process", "pty", "termios"] }
+rustix = { workspace = true, features = ["fs", "process"] }
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
