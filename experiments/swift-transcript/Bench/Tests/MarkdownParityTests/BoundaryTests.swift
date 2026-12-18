@@ -25,6 +25,8 @@ private struct Boundary: Sendable, CustomTestStringConvertible {
 private let resolved = [
     Boundary("851/120", "* -  \ntext", "\n\ntext", control: "* -\ntext"),
     Boundary("851/3245", "Heading\n- |\ntext", "Heading\n| text", control: "Heading\n|-|\ntext"),
+    Boundary("851/1586", "` x\n`y", "x y", control: "`x\n`y"),
+    Boundary("851/2269", "`\t\nx `", "x", control: "`\nx `"),
 ]
 
 private let outstanding = [
@@ -40,8 +42,6 @@ private let outstanding = [
              control: "[a](url) ~~`)`~~"),
     Boundary("851/233", "_see https://example.net_(", "see https://example.net(",
              control: "_see https://example.net_ ("),
-    Boundary("851/1586", "` x\n`y", "x y", control: "`x\n`y"),
-    Boundary("851/2269", "`\t\nx `", "x", control: "`\nx `"),
     Boundary("851/2600", "1. ```\n`# Title", "\nTitle", control: "1. ```\n   ```\n# Title"),
     Boundary("851/4809", "https://example.net#__[__", "https://example.net#[",
              control: "https://example.net# __[__"),

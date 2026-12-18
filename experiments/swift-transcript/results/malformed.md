@@ -47,6 +47,14 @@ the count of differences went from 96 to zero over 192 list and table
 cases and from 200 to zero over 480 empty item cases. The spec, prefix,
 structured and transcript comparisons remained unchanged.
 
+A second change kept whitespace at the boundaries of multiline inline
+code consistent with the surrounding paragraph. It resolved 851/1586 and
+851/2269. The differential suite covers 1,764 combinations of contents,
+padding, opener, closer and suffix. They now agree, up from 1,482. A
+[25,000-case development sweep](../Specs/multiline.py) went from 306
+differences to one. The remaining example contains a tab in an indented
+block fence. Run it through the same comparator as the original noise.
+
 ## Reproduce and inspect
 
 The [original counts and IDs](markdown.json) stay attached to the measured

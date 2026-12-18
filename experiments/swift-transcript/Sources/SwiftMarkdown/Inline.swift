@@ -75,6 +75,12 @@ private let inlineTrigger: [Bool] = {
     return table
 }()
 
+private func breakText(_ bytes: Bytes, from start: Int, to end: Int) -> String {
+    let hard = end < bytes.endIndex && bytes[end] == 10 && end - start >= 2
+        && bytes[end - 1] == 32 && bytes[end - 2] == 32
+    return hard ? "\n" : " "
+}
+
 private struct InlineScanner {
     let bytes: Bytes
     var marks: [Mark] = []
@@ -141,8 +147,8 @@ private struct InlineScanner {
             case 10:
                 var p = start
                 while p > bytes.startIndex && (bytes[p - 1] == 32 || bytes[p - 1] == 9) { p -= 1 }
-                let hard = start - p >= 2 && bytes[start - 1] == 32 && bytes[start - 2] == 32
-                marks.append(Mark(start: p, end: i, action: .replace(hard ? "\n" : " ")))
+                let text = breakText(bytes, from: p, to: start)
+                marks.append(Mark(start: p, end: i, action: .replace(text)))
             case 38:
                 if let match = entity(bytes, at: start) {
                     i = match.end
@@ -154,13 +160,32 @@ private struct InlineScanner {
                 // MD4C caps opener lengths to bound failed closing searches.
                 if width <= 32, let stop = closer(i, width) {
                     var code = bytes[i..<stop]
-                    if code.first == 32 || code.first == 10, code.last == 32 || code.last == 10,
-                        code.contains(where: { $0 != 32 && $0 != 10 })
-                    {
-                        code = code.dropFirst().dropLast()
+                    var breakAfterCode = false
+                    if code.last == 32 || code.last == 10 {
+                        // The block parser trims trailing horizontal whitespace
+                        // for delimiter recognition but preserves it inside code.
+                        // A line ending just after the opener consumes that padding.
+                        let content = code.drop(while: { $0 == 32 || $0 == 9 })
+                        let lineStart = content.first == 10
+                        let body = lineStart ? content : code
+                        if lineStart || code.first == 32,
+                           body.contains(where: { $0 != 32 && $0 != 10 })
+                        {
+                            breakAfterCode = code.last == 10 && code.count > 1
+                                && bytes[stop - 2] != 32 && bytes[stop - 2] != 9
+                            code = body.dropFirst().dropLast()
+                        }
                     }
                     i = stop + width
                     marks.append(Mark(start: start, end: i, action: .code(code.startIndex..<code.endIndex)))
+                    // MD4C can deliver this boundary as a break after the
+                    // span, outside its UTF-16 range.
+                    if breakAfterCode && i < end {
+                        let after = i
+                        while i < end && (bytes[i] == 32 || bytes[i] == 9) { i += 1 }
+                        let text = breakText(bytes, from: after, to: i)
+                        marks.append(Mark(start: after, end: i, action: .replace(text)))
+                    }
                 }
             case 42, 95, 126:
                 while i < end && bytes[i] == c { i += 1 }

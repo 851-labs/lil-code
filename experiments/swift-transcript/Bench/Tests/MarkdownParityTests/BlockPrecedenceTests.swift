@@ -35,3 +35,24 @@ private func compare(_ source: String) {
         }
     }
 }
+
+@Test func multilineCodeAndItsFollowingBreak() {
+    let padding = ["", " ", "\t", "\n", "\t\n", " \n", "  \n"]
+    for opener in ["Before `", "`", "``"] {
+        for leading in padding {
+            for contents in ["a", "🍏"] {
+                for trailing in padding {
+                    for closer in ["`", "``"] {
+                        for suffix in ["", "x", " x"] {
+                            let span = opener + leading + contents + trailing + closer
+                            compare(span + suffix)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for input in ["`\t\n`", "test ``\t \n``", "` x\n`  \nz", "` x\n`\t**y**"] {
+        compare(input)
+    }
+}
