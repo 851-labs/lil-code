@@ -32,9 +32,9 @@ if args.first == "--benchmark" {
     for story in Catalog.all { print("\(story.id)\t\(story.title)\t\(story.variants.joined(separator: ", "))") }
 } else if args.contains("--review") {
     app.setActivationPolicy(.prohibited)
-    try GalleryReview.render(ids: args.filter { $0 != "--review" })
+    try GalleryReview.render(ids: args.filter { $0 != "--review" }.map(Catalog.componentID))
 } else {
-    let start = args.first.flatMap { id in Catalog.all.first { $0.id == id } } ?? .transcript
+    let start = args.first.flatMap { id in Catalog.all.first { $0.id == Catalog.componentID(id) } } ?? .transcript
     app.setActivationPolicy(.regular)
     let delegate = PlaygroundApp(start: start)
     app.delegate = delegate

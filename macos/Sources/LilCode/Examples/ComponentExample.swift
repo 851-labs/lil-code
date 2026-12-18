@@ -36,11 +36,13 @@ package struct ComponentStory {
     package let symbol: String
     package let help: String
     package let variants: [String]
+    package let keywords: [String]
     private let build: @MainActor (Int) -> ComponentExample
 
     package init(
         _ id: String, _ title: String, _ symbol: String, _ help: String,
-        variants: [String] = ["Default"], build: @escaping @MainActor (Int) -> ComponentExample
+        variants: [String] = ["Default"], keywords: [String] = [],
+        build: @escaping @MainActor (Int) -> ComponentExample
     ) {
         precondition(!variants.isEmpty)
         self.id = id
@@ -48,6 +50,7 @@ package struct ComponentStory {
         self.symbol = symbol
         self.help = help
         self.variants = variants
+        self.keywords = keywords
         self.build = build
     }
 

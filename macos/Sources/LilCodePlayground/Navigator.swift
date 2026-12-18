@@ -129,7 +129,7 @@ final class Navigator: Surface, NSSearchFieldDelegate {
         // Pressing Return should open the matching story, including for variant searches.
         return choices.first { story in
             let names = Catalog.path(story.id, nodes: sections).map(\.title)
-            let text = (names + [story.id] + story.variants).joined(separator: " ")
+            let text = (names + [story.id] + story.variants + story.keywords).joined(separator: " ")
             return terms.allSatisfy { text.localizedCaseInsensitiveContains(String($0)) }
         } ?? choices.first
     }

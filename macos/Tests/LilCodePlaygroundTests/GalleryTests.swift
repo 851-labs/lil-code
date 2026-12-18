@@ -12,16 +12,20 @@ struct GalleryTests {
         return galleryWindow(size: CGSize(width: width, height: height), story: .transcript)
     }
 
-    @Test func harnessGalleryLoadsNativeWeightsAndIsSearchable() throws {
+    @Test func symbolsPageShowsAllResourcesAndSupportsNativeWeights() throws {
         let (window, gallery) = fixture()
         defer { window.close() }
+        #expect(Catalog.componentID("harness-symbols") == "symbols")
+        #expect(ComponentStory.symbols.title == "Symbols")
+        #expect(ComponentStory.symbols.variants == ["Harnesses"])
         for symbol in HarnessSymbol.allCases {
-            #expect(Catalog.matching(symbol.title).flatMap(\.leaves).contains { $0.id == "harness-symbols" })
+            #expect(Catalog.matching(symbol.title).flatMap(\.leaves).contains { $0.id == "symbols" })
         }
-        gallery.choose(.harnessSymbols)
+        gallery.choose(.symbols)
         let view = try #require(gallery.stage.sample?.view as? SymbolBrowser)
         let icons = view.subviews.compactMap { $0 as? NSImageView }
-        #expect(icons.count == 8 && icons.allSatisfy { $0.image?.isTemplate == true })
+        #expect(
+            icons.count == HarnessSymbol.allCases.count * 4 && icons.allSatisfy { $0.image?.isTemplate == true })
         let weight = try #require(view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
         let first = try #require(icons.last?.image)
         weight.selectedSegment = 3

@@ -24,7 +24,8 @@ import LilCode
 
     func filtered(by terms: [Substring], prefix: String = "") -> CatalogItem? {
         if terms.isEmpty { return self }
-        let text = prefix + " " + title + " " + id + " " + (story?.variants.joined(separator: " ") ?? "")
+        let termsForStory = (story?.variants ?? []) + (story?.keywords ?? [])
+        let text = ([prefix, title, id] + termsForStory).joined(separator: " ")
         if terms.allSatisfy({ text.localizedCaseInsensitiveContains(String($0)) }) { return self }
         let matches = children.compactMap { $0.filtered(by: terms, prefix: text) }
         if matches.isEmpty { return nil }
@@ -64,9 +65,13 @@ import LilCode
             ]),
         CatalogItem(
             "Foundations",
-            [CatalogItem(.harnessSymbols), CatalogItem(.colors), CatalogItem(.typography), CatalogItem(.surfaces)]),
+            [CatalogItem(.symbols), CatalogItem(.colors), CatalogItem(.typography), CatalogItem(.surfaces)]),
     ]
     static let all = sections.flatMap(\.leaves)
+
+    static func componentID(_ id: String) -> String {
+        id == "harness-symbols" ? "symbols" : id
+    }
 
     static func matching(_ text: String) -> [CatalogItem] {
         let terms = text.split(whereSeparator: \.isWhitespace)
