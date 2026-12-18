@@ -3,11 +3,11 @@
 This lab is separate from the app and Playground. The Mac packages remain the
 reference for structured display output. No default engine changes here.
 
-See the [M4 Max results and recommendations](results/README.md) for the
-paired Release samples, exact comparisons, known differences and resource use.
-The timings are frozen. Follow the [later Markdown checks](results/malformed.md#after-the-measurement)
-for changes since that run. To repeat the measured build, use commit b447c89
-in a separate checkout with the pinned reference packages.
+Start with the [corrected Release comparison](results/corrected/README.md)
+on Apple M4 Max. The [initial measurements](results/README.md) remain
+available, including the separate native Rune Markdown probe. See the
+[12 original Markdown differences and fixes](results/malformed.md).
+Both reports identify the exact source and runner revisions.
 
 ## Prepare the comparisons
 

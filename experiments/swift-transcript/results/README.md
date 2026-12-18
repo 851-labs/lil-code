@@ -1,5 +1,8 @@
 # Swift transcript results on Apple M4 Max
 
+These are the frozen 923e563 results. See the [separate follow-up](corrected/README.md)
+for the corrected parser, fresh malformed inputs and a new 100-round run.
+
 The two Swift candidates and the reference engines processed the same
 [266 snapshots](../Corpus.md). All 152 Markdown documents, all 114 standalone
 code inputs and the combined Markdown plus fenced code displays matched

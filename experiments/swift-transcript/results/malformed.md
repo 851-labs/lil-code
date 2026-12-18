@@ -74,7 +74,8 @@ multiline sweep difference. The
 cover 324 interruptions, 480 indentation combinations, 180 first and later
 quote lines, and 885 isolated quotes up to the configured depth. Both
 original malformed suites now pass in development. All 12 reduced examples
-and their controls are ordinary regression tests.
+and their controls are ordinary regression tests. The [separate follow-up](corrected/README.md)
+reports the three remaining differences on a fresh seed and includes new timings.
 
 ## Reproduce and inspect
 
