@@ -120,8 +120,8 @@ The values below use the same microsecond percentiles as above.
   HTML-disabled display model. It does not test HTML spec conformance.
 - All 3,838 structured combinations matched. Random malformed inputs found
   4 differences among 5,000 development cases and 8 among 5,000 held-out cases.
-  The failures include delimiters crossing URL tails and interrupted nested
-  fences. [Markdown.md](../Markdown.md) details budget and depth differences.
+  The [12 differences](malformed.md) include delimiters crossing URL tails
+  and interrupted nested fences. [Markdown.md](../Markdown.md) details budget and depth differences.
 - [Rune comparison](rune.json) matched all 69,938 cases across 186 active
   languages, including 68,063 nonempty results, 1,873 empty results and two
   expected size errors. All 1,427,177 named ranges matched in order. The suite

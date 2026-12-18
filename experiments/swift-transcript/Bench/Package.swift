@@ -20,6 +20,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "DisplayChecks", dependencies: markdown),
+        .testTarget(name: "MarkdownParityTests", dependencies: markdown + ["DisplayChecks"]),
         .executableTarget(name: "CompareMarkdown", dependencies: markdown + samples + ["DisplayChecks"]),
         .executableTarget(name: "CheckRune", dependencies: rune),
         .executableTarget(name: "Measure", dependencies: markdown + rune + samples + ["DisplayChecks"]),

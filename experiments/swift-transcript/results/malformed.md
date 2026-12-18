@@ -1,0 +1,57 @@
+# The 12 Markdown differences in the frozen comparison
+
+The [frozen parser](https://github.com/851-labs/lil-code/commit/923e563a8c0137becbe4b0ed0360a8e98448a7b5)
+matched 9,988 of 10,000 deliberately malformed inputs. Ten mismatches change
+visible text. One changes a paragraph's indentation and one drops a link.
+The tests found no invalid UTF-16 ranges. These cases did not enter the
+timing corpus. Their frequency in generated punctuation says little about
+their frequency in real replies.
+
+The IDs below give the random seed and the zero-based example number in
+[noise.py](../Specs/noise.py). Seed 100 was used for development. Seed 851
+was held out until the original parser was evaluated. The reference is the
+MarkdownBlocks display, including its handling of unfinished input. This is
+not a judgment about which rendering the Markdown specification requires.
+
+| ID | What triggers it | What changes in Swift |
+| --- | --- | --- |
+| 100/17 | An underscore opens emphasis just after the fragment marker in a URL. | The link takes the opening underscore and more text. Both underscores remain visible and emphasis disappears. |
+| 100/1979 | A possible web address after unmatched underscores ends with an escaped backtick. | Both parsers reject the link. Swift leaves a backslash visible before the backtick. |
+| 100/3193 | A list contains an open code fence. The next line starts a new fence with a language tag outside the list. | Swift starts another code block. MarkdownBlocks keeps the second fence and its tag as paragraph text. |
+| 100/3416 | Two asterisks closing bold text touch a web address and a hyphen. | Swift extends the link through the asterisks and hyphen. The bold markers stay visible. |
+| 851/32 | Inline code crosses the closing parenthesis of an apparent link destination. | Swift creates a link. MarkdownBlocks keeps the brackets and treats the parenthesis as code inside struck text. |
+| 851/120 | An empty nested bullet ends with extra spaces before an unindented line. | Text matches. The new paragraph remains one list level too deep. |
+| 851/233 | The underscore closing emphasis after a URL touches an opening parenthesis. | Text and emphasis match. Swift omits the link on the address. |
+| 851/1586 | Inline code starts with a space and the closing backtick starts a new line. | Swift joins the following text directly to the code, losing the intervening space. The NUL in the generated example is unnecessary to reproduce this. |
+| 851/2269 | An inline code opener is followed by a tab and a line break. There is a space before the closer. | Swift retains extra whitespace inside the code span. Later text starts at a different offset. |
+| 851/2600 | A short run of backticks followed by a heading interrupts an ordered list's open fence. | Swift shows the backtick and heading marker as paragraph text. MarkdownBlocks recognizes a heading. |
+| 851/3245 | A paragraph is followed by a dash, space and pipe. | Swift consumes the bullet as a table separator, changing the block structure and losing the visible pipe. |
+| 851/4809 | Double underscores enclose punctuation after a URL fragment marker. | Swift includes part of the bold text in the link and leaves the underscores visible. |
+
+A URL can have a different destination as well as different styling. Treat
+all destinations as untrusted. An interrupted fence can also change which
+text is sent to the highlighter. Empty list items and ambiguous table starts
+can arise while a perfectly ordinary reply is still streaming.
+
+## Reproduce and inspect
+
+The [original counts and IDs](markdown.json) stay attached to the measured
+revision. To inspect the exact source, reference and candidate for each
+difference, follow the [build instructions](../README.md) at the measured
+revision, then run the following command with its benchmark binary.
+
+```sh
+python3 Specs/noise.py | "$bin/CompareMarkdown" --debug
+```
+
+The [small differential tests](../Bench/Tests/MarkdownParityTests/BoundaryTests.swift)
+pair each reduced example with a nearby passing example. Run them in the
+benchmark package after generation with the command below. They exercise
+both parsers in the test target. The Swift candidate has no reference
+dependency. The tests mark discrepancies using Swift Testing's known issue
+support, so resolving a difference calls for removing the corresponding
+annotation. Reference text, control cases and valid ranges always have to pass.
+
+```sh
+swift test --package-path Bench -c release --scratch-path "$scratch/bench"
+```
