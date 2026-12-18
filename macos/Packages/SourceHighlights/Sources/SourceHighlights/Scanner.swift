@@ -4,7 +4,8 @@
 struct LexingState: ~Copyable, @unchecked Sendable {
     // The mutable input staging area includes the immutable keyword data and
     // per-language workspace described by this precise version of the module.
-    var mem = UnsafeMutableRawBufferPointer(start: nil, count: 0)
+    var storage = LexerStorage()
+    var mem: UnsafeMutableRawBufferPointer { storage.bytes }
     var g = Globals()
     var depth = 0
     var fuel = 0
@@ -12,17 +13,15 @@ struct LexingState: ~Copyable, @unchecked Sendable {
     var count = 0
 
     deinit {
-        mem.deallocate()
         runs.deallocate()
     }
 
     mutating func scan(_ source: UnsafeBufferPointer<UInt8>, _ id: UInt8) throws {
         let start = Int(inputBase)
         let bytes = start + source.count + 96
-        if bytes > mem.count {
+        if bytes > storage.count {
             let capacity = max(131072, (bytes + 65535) & ~65535)
-            mem.deallocate()
-            mem = .allocate(byteCount: capacity, alignment: 16)
+            storage = LexerStorage(count: capacity)
             mem.initializeMemory(as: UInt8.self, repeating: 0)
             initialMemory.withUnsafeBytes { mem.copyMemory(from: $0) }
         }
@@ -31,13 +30,13 @@ struct LexingState: ~Copyable, @unchecked Sendable {
         mem[start + source.count] = 0
         mem[0] = id
         mem[1] = 3
-        try st32(0, 2, Int32(source.count))
+        try store(Int32(source.count), at: 2)
 
         count = 0
         if runs.count < source.count / 3 {
             try reserve(source.count / 3)
         }
-        fuel = (1 << 22) + 32 * mem.count
+        fuel = (1 << 22) + 32 * storage.count
         g.g12 = inputBase
         g.g53 = inputBase
         g.g9 = 0
@@ -45,7 +44,7 @@ struct LexingState: ~Copyable, @unchecked Sendable {
         try f15()
         g.g0 = inputBase
         g.g19 = inputBase + Int32(source.count)
-        g.g1 = g.g19
+        setEnd(g.g19)
         try dispatch(Int32(id))
     }
 
@@ -92,10 +91,18 @@ struct LexingState: ~Copyable, @unchecked Sendable {
     }
 
     @inline(__always)
+    mutating func setEnd(_ end: Int32) {
+        g.g1 = end
+        storage.setEnd(end)
+    }
+
+    @inline(__always)
     mutating func peek(_ at: Int32) throws -> Int32 {
         try tick()
-        if UInt32(bitPattern: at) >= UInt32(bitPattern: g.g1) { return 0 }
-        return try ld8u(at, 0)
+        let address = UInt32(bitPattern: at)
+        if address < storage.readable { return Int32(mem[Int(address)]) }
+        guard address >= UInt32(bitPattern: g.g1) else { throw HighlightError.invalidOutput }
+        return 0
     }
 
     // Pierre scans letters, digits, underscore, non-ASCII bytes and one
@@ -108,7 +115,7 @@ struct LexingState: ~Copyable, @unchecked Sendable {
         guard UInt32(bitPattern: position) < UInt32(bitPattern: limit) else { return }
         repeat {
             try tick()
-            let stop = identifierLength(try ld128(position, 0), UInt8(truncatingIfNeeded: extra))
+            let stop = identifierLength(try load(SIMD16<UInt8>.self, at: position), UInt8(truncatingIfNeeded: extra))
             position &+= Int32(stop)
             if stop < 16 { break }
         } while UInt32(bitPattern: position) < UInt32(bitPattern: limit)
@@ -117,7 +124,7 @@ struct LexingState: ~Copyable, @unchecked Sendable {
 
     private func scalar(_ address: Int32, _ length: Int32) -> Int? {
         let p = Int(UInt32(bitPattern: address))
-        guard (1...4).contains(length), p + Int(length) <= mem.count else { return nil }
+        guard (1...4).contains(length), p + Int(length) <= storage.count else { return nil }
         let lead = Int(mem[p])
         if length == 1 { return lead < 128 ? lead : nil }
         let width = lead < 194 ? 0 : lead < 224 ? 2 : lead < 240 ? 3 : lead <= 244 ? 4 : 0

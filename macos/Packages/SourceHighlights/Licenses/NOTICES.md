@@ -15,11 +15,5 @@ payload. It reads individual data files. No npm scripts or JavaScript run.
 - Unicode Character Database, copyright © 1991–2025 Unicode, Inc.,
   [Unicode License v3](Unicode-3.0.txt). The generator
   packs ID_Start and ID_Continue into deduplicated pages.
-- The checked memory accessors adapt Rune’s `rt.rs`. Its guard design and
-  compatibility decisions also informed this implementation. Rune,
-  copyright 2026 Anomaly, [MIT](Rune-MIT.txt).
-  The [pinned native reference](https://github.com/anomalyco/rune/blob/ebedb253f7053833a1dc6d0c00513977654bf944/crates/rune-highlights/src/lib.rs#L94-L97)
-  disables four lexers that can hang. SourceHighlights does the same,
-  including in nested fences.
 
-Keep these notices and the three license texts with redistributed code and binaries.
+Keep these notices and both license texts with redistributed code and binaries.

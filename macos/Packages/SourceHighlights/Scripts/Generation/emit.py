@@ -5,10 +5,12 @@ import re
 I, L, V = 'Int32', 'Int64', 'SIMD16<UInt8>'
 NATIVE = {12: 'scanIdentifier', 65: 'peek', 81: 'emit', 82: 'extend'}
 DISABLED = {9, 80, 105, 143}
-LOADS = {0x28: ('ld32', I), 0x29: ('ld64', L), 0x2d: ('ld8u', I),
-         0x2e: ('ld16s', I), 0x2f: ('ld16u', I), 0xfd00: ('ld128', V)}
-STORES = {0x36: ('st32', I), 0x37: ('st64', L), 0x3a: ('st8', I),
-          0x3b: ('st16', I), 0xfd0b: ('st128', V)}
+# Storage type and operand stack type. Extension and truncation happen at
+# the instruction, so Swift can specialize each access to its natural width.
+LOADS = {0x28: (I, I), 0x29: (L, L), 0x2d: ('UInt8', I), 0x2e: ('Int16', I),
+         0x2f: ('UInt16', I), 0xfd00: (V, V)}
+STORES = {0x36: (I, I), 0x37: (L, L), 0x3a: ('UInt8', I), 0x3b: ('UInt16', I),
+          0xfd0b: (V, V)}
 OPERATORS = {0x6a: '&+', 0x6b: '&-', 0x6c: '&*', 0x71: '&', 0x72: '|',
              0x73: '^', 0x74: '&<<', 0x75: '&>>'}
 ZERO = {I: '0', L: '0', V: '.zero'}
@@ -185,7 +187,12 @@ class Lowering:
             else:
                 self.push(self.module.globals[arg][0], f'g.g{arg}')
         elif op in (33, 34, 36):
-            if op == 36:
+            # Global 1 is the current input limit, including nested lexers.
+            # Keep the fast lookahead bound synchronized with every write.
+            if op == 36 and arg == 1:
+                assert self.module.globals[arg][0] == I
+                self.line(f'setEnd({self.pop(I)})')
+            elif op == 36:
                 self.line(f'g.g{arg} = ' + self.pop(self.module.globals[arg][0]))
             else:
                 self.line(f'v{arg} = ' + self.pop(self.types[arg]))
@@ -194,16 +201,22 @@ class Lowering:
         elif op in (65, 66):
             self.push(I if op == 65 else L, str(arg))
         elif op in LOADS:
-            name, ty = LOADS[op]
-            self.push(ty, f'try {name}({self.pop(I)}, {arg})')
+            word, ty = LOADS[op]
+            read = f'try load({word}.self, at: {self.pop(I)}, offset: {arg})'
+            self.push(ty, read if word == ty else f'{ty}({read})')
         elif op in STORES:
-            name, ty = STORES[op]
+            word, ty = STORES[op]
             val = self.pop(ty)
-            self.line(f'try {name}({self.pop(I)}, {arg}, {val})')
+            if word != ty:
+                val = f'{word}(truncatingIfNeeded: {val})'
+            self.line(f'try store({val}, at: {self.pop(I)}, offset: {arg})')
         elif op in (0xfc0a, 0xfc0b):
             n, src, dst = self.pop(I), self.pop(I), self.pop(I)
-            name = 'copy' if op == 0xfc0a else 'fill'
-            self.line(f'try {name}({dst}, {src}, {n})')
+            if op == 0xfc0a:
+                self.line(f'try moveBytes(from: {src}, to: {dst}, count: {n})')
+            else:
+                byte = f'UInt8(truncatingIfNeeded: {src})'
+                self.line(f'try fillBytes(at: {dst}, with: {byte}, count: {n})')
         elif 0x45 <= op <= 0x5a:
             ty, code = (I, op - 0x45) if op < 0x50 else (L, op - 0x50)
             b = self.pop(ty) if code else '0'
@@ -260,7 +273,8 @@ class Lowering:
         args = ', '.join(f'_ a{i}: {t}' for i, t in enumerate(self.fn.args))
         result = ' -> ' + self.fn.result if self.fn.result else ''
         header = [f'mutating func f{self.index}({args}) throws{result} {{']
-        if self.index in (16, 23, 25, 27):
+        # Expose constant keyword table addresses to the Swift optimizer.
+        if self.index in (16, 23, 25, 27, 57, 58):
             header.insert(0, '@inline(__always)')
         if self.guarded:
             header.extend(['  guard depth < 32 else { throw HighlightError.exhausted }',

@@ -27,8 +27,8 @@ and returns named spans in document coordinates. A split surrogate pair
 is invalid. For a virtualized transcript, highlight only mounted blocks.
 
 There are 186 enabled lexers. Unrecognized and plain text tags produce
-no spans. AsciiDoc, Imba, Marko and reStructuredText stay disabled even
-inside other lexers because of [upstream hangs](Licenses/NOTICES.md).
+no spans. To avoid stalls, the pinned version treats AsciiDoc, Imba,
+Marko and reStructuredText as plain text, including in nested fences.
 The limit is 1 MiB of UTF-8 per source snapshot. A scan can throw on
 size, invalid offsets or exhausted work, storage and nesting limits.
 Keep the original text readable and selectable in these cases.
@@ -47,6 +47,12 @@ the pinned Pierre archive and Unicode data. Subsequent runs work offline
 with the same cache. The generator verifies both inputs and the embedded
 WebAssembly module before translating the lexer instructions to Swift.
 Normal builds use the checked-in Swift files directly.
+
+The generator selects Swift integer and SIMD types for the module’s
+[memory instructions](https://webassembly.github.io/spec/core/syntax/instructions.html#memory-instructions).
+[LinearMemory.swift](Sources/SourceHighlights/LinearMemory.swift) validates
+each byte range before access. The lexer supports unaligned words, signed
+and unsigned loads, and overlapping copies.
 
 Run `Scripts/regenerate --check "$cache"` to compare all three generated
 files without changing them. Use `Scripts/regenerate --update "$cache"` to

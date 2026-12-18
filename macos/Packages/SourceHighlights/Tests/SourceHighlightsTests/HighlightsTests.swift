@@ -52,7 +52,7 @@ import Testing
         Issue.record("A deeply nested lexer should stop")
     } catch HighlightError.exhausted {}
     do {
-        _ = try state.ld8u(-1, 0)
+        _ = try state.load(UInt8.self, at: -1)
         Issue.record("Addresses cannot wrap")
     } catch HighlightError.invalidOutput {}
 }
