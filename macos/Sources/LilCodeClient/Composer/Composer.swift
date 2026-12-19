@@ -8,6 +8,8 @@ final class Composer: Surface, NSTextViewDelegate {
     let controls = Surface()
     private let placeholder = NSTextField(labelWithString: "")
     let access = ComboBox("Access", placeholder: "Search access levels…", placement: .init(side: .above))
+    let subscriptionMode = label("", 12, .labelColor, .medium)
+    private let modeIcon = NSImageView()
     let identity = ComboBox(
         "Account", placeholder: "Search accounts…", placement: .init(side: .above, alignment: .trailing))
     let engine = ComboBox(
@@ -93,7 +95,10 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         submit.target = self
         submit.action = #selector(submitMessage)
-        controls.add(placeholder, scroll, access, identity, engine, unavailable, submit)
+        modeIcon.setAccessibilityElement(false)
+        modeIcon.contentTintColor = .secondaryLabelColor
+        controls.add(
+            placeholder, scroll, access, modeIcon, subscriptionMode, identity, engine, unavailable, submit)
     }
     required init?(coder: NSCoder) { nil }
 
@@ -137,6 +142,10 @@ final class Composer: Surface, NSTextViewDelegate {
                     section: "Access")
             }, selected: value.access.rawValue)
         access.toolTip = "Access for the next message — \(accessTitle(value.access))"
+        let fixedMode = model.connection?.state.subscription == true
+        access.isHidden = fixedMode
+        subscriptionMode.isHidden = !fixedMode
+        modeIcon.isHidden = !fixedMode
         if let live = model.connection?.state {
             engine.isEnabled = false
             engine.toolTip = "Model selected by \(live.provider)"
@@ -144,19 +153,22 @@ final class Composer: Surface, NSTextViewDelegate {
             identity.isEnabled = model.selected == nil && !live.locked
             if live.subscription {
                 let edits = value.access == .ask
-                access.title = edits ? "Project Coding" : "Local Chat"
-                access.setAccessibilityValue(access.title)
-                access.toolTip =
+                subscriptionMode.setAccessibilityLabel(accessTitle(value.access))
+                modeIcon.image = access.image
+                subscriptionMode.toolTip =
                     edits
                     ? "Read and edit the trusted project on this Mac with approval"
                     : "Isolated chat on this Mac, without project files or commands"
-                identity.toolTip = "\(live.provider) · \(live.accountName) subscription on this Mac"
+                identity.toolTip = "\(live.subscriptionName) subscription on this Mac"
             }
         }
     }
 
     private func accessTitle(_ value: Access) -> String {
-        model.connection != nil && value == .ask ? "Read and edit" : value.rawValue
+        if model.connection?.state.subscription == true {
+            return value == .ask ? "Project Coding" : "Local Chat"
+        }
+        return model.connection != nil && value == .ask ? "Read and edit" : value.rawValue
     }
 
     func refresh() {
@@ -289,7 +301,7 @@ final class Composer: Surface, NSTextViewDelegate {
         let value = model.draft
         let compact = w < 490
         let accessTitle =
-            w < 465 && value.access == .ask
+            !access.isHidden && w < 465 && value.access == .ask
             ? (model.connection == nil ? "Ask" : "Edit") : accessTitle(value.access)
         let modelTitle = compact ? value.identity.model : "\(value.identity.provider) · \(value.identity.model)"
         if access.title != accessTitle { access.title = accessTitle }
@@ -304,6 +316,19 @@ final class Composer: Surface, NSTextViewDelegate {
         engine.place(submit.frame.minX - gap - modelWidth, center - 13, modelWidth, 26)
         identity.place(engine.frame.minX - gap - accountWidth, center - 13, accountWidth, 26)
         access.place(12, center - 13, accessWidth, 26)
+        if !subscriptionMode.isHidden {
+            let space = max(0, identity.frame.minX - gap - 40)
+            let full =
+                ceil(
+                    (accessTitle as NSString).size(withAttributes: [
+                        .font: subscriptionMode.font ?? NSFont.systemFont(ofSize: 12)
+                    ]).width) + 4
+            let short = value.access == .ask ? "Coding" : "Chat"
+            let title = full <= space ? accessTitle : short
+            if subscriptionMode.stringValue != title { subscriptionMode.stringValue = title }
+            modeIcon.place(19, center - 8, 16, 16)
+            subscriptionMode.place(40, center - 8, min(space, ceil(subscriptionMode.fittingSize.width)), 17)
+        }
         updateHeight()
     }
 }

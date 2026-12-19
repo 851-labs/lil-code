@@ -6,6 +6,58 @@ import Testing
 
 @MainActor
 struct ComposerTests {
+    @Test func subscriptionAccessStaysVisibleAcrossLayoutAndApprovalChanges() throws {
+        _ = NSApplication.shared
+        for coding in [true, false] {
+            var state = ConnectedState(
+                project: "Sample", provider: "Claude Code", accountID: "a", accountName: "Claude Code",
+                coding: coding, subscription: true)
+            state.fresh.edit = coding
+            state.canSend = true
+            let live = ConnectedWindow(state: state)
+            defer { live.window.close() }
+            let root = try #require(live.window.contentView as? Content)
+            let composer = root.composer
+            let mode = composer.subscriptionMode
+            for width in [1180, 710, 960] {
+                live.window.setContentSize(.init(width: CGFloat(width), height: 590))
+                live.window.layoutIfNeeded()
+                #expect(!mode.isHidden && !mode.isEditable && !mode.isSelectable)
+                #expect(composer.access.isHidden && !composer.access.isEnabled)
+                #expect(mode.stringValue == (coding ? "Project Coding" : "Local Chat"))
+                #expect(mode.frame.width >= mode.fittingSize.width.rounded(.down))
+                #expect(mode.frame.maxX < composer.identity.frame.minX)
+            }
+            var row = ConnectedState.Row(id: "thread", title: "Review notes", model: "Default")
+            row.input = state.fresh
+            row.status = .approval(id: "once", summary: "Read notes", folder: "/project", details: "cat notes")
+            state.threads = [row]
+            state.selected = row.id
+            state.canDecide = true
+            live.render(state)
+            live.window.layoutIfNeeded()
+            let labels = root.transcript.footer.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
+            #expect(labels.contains("Claude Code on this Mac requests approval"))
+            #expect(composer.identity.toolTip == "Claude Code subscription on this Mac")
+            #expect(mode.stringValue == (coding ? "Project Coding" : "Local Chat"))
+        }
+    }
+
+    @Test func apiBillingKeepsItsAccessPicker() throws {
+        _ = NSApplication.shared
+        var state = ConnectedState(
+            project: "Sample", provider: "Codex", accountID: "a", accountName: "Example API",
+            coding: true, subscription: false)
+        state.fresh.edit = true
+        let live = ConnectedWindow(state: state)
+        defer { live.window.close() }
+        let root = try #require(live.window.contentView as? Content)
+        live.window.layoutIfNeeded()
+        #expect(root.composer.subscriptionMode.isHidden)
+        #expect(!root.composer.access.isHidden && root.composer.access.isEnabled)
+        #expect(root.composer.access.title == "Read and edit")
+    }
+
     @Test func materialHostsTheNativeEditorThroughThreadChanges() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())

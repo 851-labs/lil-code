@@ -10,6 +10,9 @@ package struct ConnectedState {
     package let coding: Bool
     package let subscription: Bool
     var canChooseAccess: Bool { coding && !subscription }
+    var subscriptionName: String {
+        provider == accountName ? provider : "\(provider) · \(accountName)"
+    }
     package var threads: [Row] = []
     package var selected: String?
     package var fresh = Input()

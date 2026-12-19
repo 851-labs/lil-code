@@ -188,7 +188,12 @@ final class Content: Surface {
     private func updateTranscript() {
         let identity = model.current?.submitted?.identity ?? model.draft.identity
         let account = model.account?.name ?? "Unknown account"
-        let agent = "\(identity.provider) · \(account) on \(identity.host.rawValue)"
+        let agent: String
+        if let live = model.connection?.state, live.subscription {
+            agent = "\(live.subscriptionName) on this Mac"
+        } else {
+            agent = "\(identity.provider) · \(account) on \(identity.host.rawValue)"
+        }
         let available = model.connection?.state.canDecide ?? model.available
         transcript.show(model.current, agent: agent, available: available)
     }
