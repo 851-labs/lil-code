@@ -79,18 +79,24 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
 test('subscription intent is explicit on local and paired starts and fixed for follow-ups', () => {
   const guide = guides.find(g => g.path === '/subscriptions')
   const { blocks } = guide.sections.find(s => s.id === 'client-checks')
-  const chat = JSON.parse(blocks.find(block => block.language === 'JSON').code)
+  const [chat, project] = blocks.filter(block => block.language === 'JSON').map(block => JSON.parse(block.code))
   assert.equal(chat.subscriptionMode, 'chat')
   assert.equal(chat.access, 'read')
   assert.deepEqual(chat.location, { kind: 'local' })
-  assert.ok(chat.agent === 'codex' && chat.accountId)
+  assert.equal(project.subscriptionMode, 'project')
+  assert.equal(project.access, 'edit')
+  assert.deepEqual(project.location, { kind: 'newWorktree', base: 'HEAD' })
+  assert.notEqual(chat.requestId, project.requestId)
   for (const prefix of ['', 'remote.']) {
     const start = catalog.find(method => method.name === prefix + 'thread.start')
     const follow = catalog.find(method => method.name === prefix + 'turn.start')
-    const input = prefix ? { ...chat, ownerId: 'device-b' } : chat
     assert.ok(start.optional.includes('subscriptionMode'))
-    assert.ok(start.required.every(key => input[key]))
-    assert.ok(Object.keys(input).every(key => [...start.required, ...start.optional].includes(key)))
+    for (const example of [chat, project]) {
+      const input = prefix ? { ...example, ownerId: 'device-b' } : example
+      assert.ok(input.agent === 'codex' && input.accountId)
+      assert.ok(start.required.every(key => input[key]))
+      assert.ok(Object.keys(input).every(key => [...start.required, ...start.optional].includes(key)))
+    }
     assert.ok(![...follow.required, ...follow.optional].includes('subscriptionMode'))
   }
   for (const flag of ['codexSubscriptionProjects', 'claudeSubscriptionProjects']) {

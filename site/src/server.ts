@@ -81,7 +81,7 @@ export const access: Guide = {
             ['discover', 'Any authenticated client can inspect its grant, API version, methods and schemas.'],
             ['read', 'Read accessible projects, threads, actions, agents, patches, attachments and events. Global account metadata and preferences need unrestricted read.'],
             ['run', 'Start and stop turns, update threads, upload files, queue prompts, steer and answer questions. Named accounts have additional restrictions.'],
-            ['approve', 'Answer one pending action on the execution owner. Include read to inspect the request.'],
+            ['approve', 'Answer one pending action on the execution owner. Include read to inspect it. Subscription actions require owner or full paired access.'],
             ['fileRead', 'List, search, read and watch files in one trusted project.'],
             ['fileWrite', 'Replace an existing file at a known version in one trusted project. Include fileRead to open it.'],
             ['git', 'Inspect and change branches or the index, commit, restore files and remove managed worktrees in one trusted project.'],
@@ -118,9 +118,9 @@ export const accounts: Guide = {
       id: 'accounts-and-preferences',
       title: 'Choose an agent',
       blocks: [
-        'With a [subscription sign-in](/subscriptions), you can chat and send attachments. Local Chat runs in an empty folder without access to the checkout. For project work with a portable key, choose Codex or OpenCode and a trusted project.',
+        'Use a [subscription sign-in](/subscriptions) for Local Chat, which runs in an empty folder without checkout access. For a trusted project, choose [Codex with ChatGPT](/subscriptions#project-access) or use a portable key with Codex or OpenCode.',
         'You can use [local files and Git](/project-tools) or a [terminal](/terminal) through the CLI with the right Lil Code permissions, independently of any model API key.',
-        'Start with `lil-code api call agent.list` to see which agents are configured locally. The `fake` agent runs without a key. For providers, give `serve` the trusted absolute path to each native executable and explicitly enable `--provider-network`. Network access extends to the provider’s tools. Real turns can incur charges.',
+        'Start with `lil-code api call agent.list` to see which agents are configured locally. The `fake` agent runs without a key. For providers, give `serve` the trusted absolute path to each native executable and explicitly enable `--provider-network`. Provider tools can use the network, but [subscription project commands](/subscriptions#review) run offline. Real turns can incur charges.',
         {
           caption: 'Supported provider authentication',
           columns: ['Agent', 'Authentication and capabilities'],
@@ -239,7 +239,7 @@ export const pairing: Guide = {
       title: 'Run on a paired machine',
       blocks: [
         'Only a local owner can send remote commands. Both servers must support `remoteCommands` and be connected. The destination needs its own trusted checkout. A full member may spend a shared account’s budget there.',
-        'A fully paired computer can also use the destination’s [Codex or Claude Code subscription](/subscriptions#client-checks). For Local Chat, request `subscriptionMode` of `chat` with the matching `agent`, `accountId` and read-only Local access. The sign-in stays on the computer running the turn. If you see `reauth_required`, reconnect the account there.',
+        'A fully paired computer can also use the destination’s [subscription](/subscriptions#client-checks). Specify the bound `agent` and `accountId`. Set `subscriptionMode` to `chat` for read-only Local Chat or `project` with edit access for [supported project work](/subscriptions#project-access). If you see `reauth_required`, reconnect the account on the destination.',
         'Replace `device-b` with the destination’s `deviceId` from `device.list`. This request starts a test turn there without sending an HTTP token or a local path.',
         shell(call('remote.thread.start', { ownerId: 'device-b', requestId: 'remote-start', projectId: 'p1', agent: 'fake', prompt: 'hello' })),
         'A receipt can arrive before the history. Follow `thread.read` and the [event stream](/protocol#events) on the controlling computer. Wait for completion, then use the returned thread ID with the same owner. To stop the example, supply the new turn ID.',

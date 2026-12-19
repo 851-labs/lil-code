@@ -10,6 +10,24 @@ export const subscriptions: Guide = {
   lead: 'Sign in through the provider’s own command-line tool on the computer that runs your thread. Your plan and workspace must allow that tool.',
   sections: [
     {
+      id: 'project-access',
+      title: 'Work in a trusted project',
+      blocks: [
+        'The development server on macOS and Linux supports project work with a **ChatGPT subscription** through Codex. Use the [server API](/subscriptions#client-checks). Claude Code and [Mac preview build 5](/subscriptions#build-five) still support subscription chat only.',
+        'On the computer that will run the turn, [sign in with ChatGPT](/subscriptions#chatgpt), [connect the account](/accounts#using-a-local-sign-in) and check that it’s ready. Start a new thread in a [trusted project](/cli#register). Choose [Local or New Worktree](/projects-and-threads#choose) and allow edits. An existing chat stays isolated.',
+        {
+          caption: 'What subscription project access allows',
+          columns: ['Action', 'What happens'],
+          rows: [
+            ['Read files', 'The agent can list, search and read visible project text without asking each time. File contents can go to the provider.'],
+            ['Edit a file', 'Review the full change. Each approval creates or replaces one text file in the selected checkout. A newer edit blocks a stale save.'],
+            ['Run a command', 'Review each command. It runs offline in a temporary copy of visible source files. The output can reach the provider. Changes in that copy disappear.'],
+          ],
+        },
+        'The sign-in stays with the isolated CLI. Lil Code handles the file and command requests. Usage counts toward the selected plan. Check limits and paid credits before sending.',
+      ],
+    },
+    {
       id: 'build-five',
       title: 'Local preview build 5',
       blocks: [
@@ -47,7 +65,7 @@ export const subscriptions: Guide = {
       id: 'execution-device',
       title: 'Which computer runs the turn?',
       blocks: [
-        'If you ask a [paired Mac mini](/pairing#run-on-a-paired-machine) to run a chat turn from your laptop, the mini must be online and signed in. The turn uses the mini’s subscription. The laptop can receive the reply without receiving the login.',
+        'If you ask a [paired Mac mini](/pairing#run-on-a-paired-machine) to run a turn from your laptop, the mini must be online and signed in. The turn uses the mini’s subscription and, for project work, its trusted checkout. Your laptop can review requests and receive the reply without receiving the login.',
         'The [account, thread and results sync](/what-syncs). The checkout and native sign-in stay on the computer running the provider. A [portable API key](/accounts#portable-key) goes to every current and future fully paired computer.',
       ],
     },
@@ -63,10 +81,11 @@ export const subscriptions: Guide = {
       id: 'client-checks',
       title: 'Request a subscription in a client',
       blocks: [
-        'As owner, [bind the sign-in](/accounts#using-a-local-sign-in) on the computer running the turn. An issued client token can’t use a subscription, even with a `run` grant for that account.',
+        'As owner, [bind the sign-in](/accounts#using-a-local-sign-in) on the computer running the turn. An issued client token can’t use a subscription or approve its actions, even with `run` and `approve` grants.',
         'Check the running server before sending a prompt. These commands only inspect support.',
         shell('lil-code api call server.hello', 'lil-code api describe thread.start --json'),
-        'Look for `subscriptionMode` in the input schema. Set it to `chat` for read-only Local Chat. Include the matching `agent` and `accountId` so a missing sign-in stops the request. This example shows the request body only. Sending it uses your plan.',
+        'Look for `subscriptionMode` in the input schema. Include the matching `agent` and `accountId` so a missing sign-in stops the request. These are example bodies for `thread.start`. Substitute your project and account IDs and use a fresh request ID for each new thread. Sending either request uses your plan.',
+        '**Local Chat** uses `chat` with read-only Local access. For Claude Code, use `claude` and its own bound account.',
         {
           language: 'JSON',
           code: JSON.stringify({
@@ -75,9 +94,26 @@ export const subscriptions: Guide = {
             prompt: 'Explain what a Git worktree is.',
           }, null, 2),
         },
-        'A server can recognize `project` and still reject it. Keep project coding disabled unless the execution computer lists `codexSubscriptionProjects` or `claudeSubscriptionProjects` for the chosen agent in `server.hello` capabilities.',
-        'For a [paired computer](/pairing#run-on-a-paired-machine), also check `remote.thread.start` on the controller and add the destination’s `ownerId`. If either side lacks support, keep the draft. Never retry by removing `subscriptionMode`. Older requests that omit it keep their original behavior.',
-        'Continue with `turn.start` or `remote.turn.start` using the thread ID. The sign-in method belongs to the thread.',
+        '**Project work** requires `project` with `edit` access. Check `server.hello` on the execution computer for the chosen provider’s capability, `codexSubscriptionProjects` or `claudeSubscriptionProjects`. A server can recognize the field without supporting that provider.',
+        'This Codex example uses a Git project with a committed `demo.txt`. It asks for a change in a separate worktree and a simple test.',
+        {
+          language: 'JSON',
+          code: JSON.stringify({
+            requestId: 'start-project', projectId: 'p1', agent: 'codex', accountId: 'a1',
+            subscriptionMode: 'project', location: { kind: 'newWorktree', base: 'HEAD' }, access: 'edit',
+            prompt: 'Replace demo.txt with the word fixed on one line. Check it with grep -qx fixed demo.txt.',
+          }, null, 2),
+        },
+        'For a [paired computer](/pairing#run-on-a-paired-machine), also check `remote.thread.start` on the controller and add the destination’s `ownerId`. If either side lacks support, keep the draft. Never retry by removing `subscriptionMode` or switching to a key. Older requests that omit the mode keep their original behavior.',
+      ],
+    },
+    {
+      id: 'review',
+      title: 'Review changes and tests',
+      blocks: [
+        'Check pending actions in `thread.read`. Review the path and contents of a `fileChange` or the exact `command`. [Approve once or decline](/turns#approve-continue-or-stop) each request. If a file changed while you were reviewing it, ask the agent to read it again.',
+        'A command has two minutes and a limited copy of the project. Git metadata, hidden files and directories such as `node_modules` and `target` are missing. If a test needs dependencies or network access, inspect the command and run it yourself in a trusted environment.',
+        'Check the [saved patch](/project-tools#review-a-saved-patch) after the turn. Stopping a turn leaves earlier saves in place. Continue with `turn.start` or `remote.turn.start` using the thread ID. If a reply is lost, [check before retrying](/compatibility#retry).',
       ],
     },
   ],
