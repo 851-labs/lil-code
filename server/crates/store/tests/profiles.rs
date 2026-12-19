@@ -9,6 +9,24 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 const PASSWORD: &str = "temporary profile fixture";
 
 #[test]
+fn a_brief_discovery_probe_does_not_prevent_owning_the_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = root.path().join("profile");
+    let id = Db::open(&profile, PASSWORD).unwrap().id();
+    let probe = fs::File::open(profile.join("server.lock")).unwrap();
+    probe.try_lock().unwrap();
+    // Simulate getting descheduled during the vacancy check. A live
+    // server, in contrast, keeps this lock throughout the attempts.
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(4));
+        probe.unlock().unwrap();
+    });
+    let opened = Db::open(&profile, PASSWORD);
+    release.join().unwrap();
+    assert_eq!(opened.unwrap().id(), id);
+}
+
+#[test]
 fn a_profile_stays_private_encrypted_and_exclusive_across_restart() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("profile");

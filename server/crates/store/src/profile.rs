@@ -7,7 +7,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use iroh_base::{PublicKey, SecretKey};
 use rusqlite::{Connection, OptionalExtension};
 use std::{
-    fs::{self, File},
+    fs::{self, File, TryLockError},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
@@ -85,6 +85,18 @@ fn lock_profile(path: &Path) -> anyhow::Result<(PathBuf, ProfileLock)> {
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
         .open(profile.join("server.lock"))?;
+    // A concurrent CLI checking vacancy briefly probes this same lock.
+    // Give it time to release the descriptor without waiting for a live
+    // server. No database is opened before we own the exclusive lock.
+    for delay in [2, 4, 8, 16] {
+        match lock.try_lock() {
+            Ok(()) => return Ok((profile, ProfileLock(lock))),
+            Err(TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(delay))
+            }
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
     lock.try_lock().context("Profile already in use")?;
     Ok((profile, ProfileLock(lock)))
 }
