@@ -89,7 +89,11 @@ python3 -IB crates/cli/tests/system/live_iroh.py owner --bind "$HOST_IP" --agent
 python3 -IB crates/cli/tests/system/live_iroh.py controller --bind "$CONTROLLER_IP" --agent codex --allow-inference
 ```
 
-Repeat with `claude` and its executable for Claude Code. Both services use disposable profiles. Each run checks a reply, a follow-up that needs the first answer, duplicate requests, cancellation and revocation.
+Repeat with `claude` and its executable for Claude Code. Both services use disposable profiles. The default chat check covers a reply, a follow-up that needs the first answer, duplicate requests, cancellation and revocation.
+
+For live Project Coding, add `--project` to **both** commands. The execution host needs Git, Node.js and a native subscription sign-in. The controller can use a packaged helper via `--binary "$APP/Contents/Helpers/lil-code"`. Use only the invitation from the temporary test owner.
+
+The controller starts one turn in a new worktree. It approves only the expected one-line edit and `node --test demo.test.mjs` in an offline copy. Both sides verify the test results and saved patch. The owner checks that the original checkout stayed clean and the test’s temporary write vanished. A repeated start or approval must return the same receipt. The revoked controller must receive an explicit refusal.
 
 For tests with SSH or Lima fixture setup, set `--peer-dir` to the peer’s absolute `server/` path. Use `--managed` to start detached servers on both machines in [live_pair.py](crates/cli/tests/system/live_pair.py) and [live_linux.py](crates/cli/tests/system/live_linux.py). The former sends a turn from the peer to a local provider. For Linux inference, pass `--linux-executable PATH` to the latter. The controller sends the turn over Iroh. The test helper runs the separate compiler checks. [live_mcp.py](crates/cli/tests/system/live_mcp.py) checks a direct CLI calling one approved Linux build tool. Use `--help` for connection options.
 

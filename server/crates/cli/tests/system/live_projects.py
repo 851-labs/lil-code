@@ -51,6 +51,52 @@ def repository(root, before):
     git(root, "-c", "user.name=Fixture", "-c", "user.email=qa@example.invalid", "commit", "-qm", "base")
 
 
+def check_preview(approval, receipt, agent, folder, original, step):
+    require(approval["scope"] == "once" and approval["agent"] == agent
+            and approval["cwd"] == folder and approval["turnId"] == receipt["turnId"]
+            and approval["threadId"] == receipt["threadId"], "wrong approval context")
+    if step == "test":
+        expected = dict(kind="command", cwd=folder, isolatedCopy=True, network=False, command=COMMAND)
+    else:
+        path, before, after = {
+            "edit": ("demo.txt", original, "fixed\n"),
+            "deny": ("denied.txt", None, "test"),
+            "interrupt": ("interrupted.txt", None, "test"),
+        }[step]
+        change = dict(type="diff", path=path, oldText=before, newText=after)
+        expected = dict(kind="fileChange", cwd=folder, changes=[change])
+    # Python equality alone cannot distinguish JSON true from 1.
+    require(json.dumps(approval["action"], sort_keys=True) == json.dumps(expected, sort_keys=True),
+            "unexpected approval preview")
+
+
+def check_completed(turn, expected="completed"):
+    if turn["status"] != expected:
+        code = turn.get("error")
+        if code not in ("reauth_required", "usage_limit", "rate_limited", "timeout",
+                        "worker_failed", "sandbox_unavailable", "model_unavailable"):
+            code = "unexpected terminal status"
+        raise Failure("provider turn " + code)
+
+
+def check_review(view, patch, original):
+    prefix = f"Test command\n{COMMAND}\n"
+    commands = [item["text"] for item in view["items"]
+                if item["role"] == "tool" and item["text"].startswith(prefix)]
+    require(len(commands) == 1, "expected one test command")
+    result = json.loads(commands[0][len(prefix):])
+    require(result["isolatedCopy"] is True and result["network"] is False
+            and result["writesPersist"] is False, "unexpected command isolation")
+    require(type(result["exitCode"]) is int and result["exitCode"] == 0
+            and "the approved change is visible" in result["stdout"]
+            and "test output stays in the scratch copy" in result["stdout"], "missing passing test result")
+    require(any(i["role"] == "assistant" and i["text"].strip() for i in view["items"]), "missing reply")
+    change, = patch["files"]
+    require(patch["available"] and not patch["preexisting"] and not patch.get("omitted")
+            and change["path"] == "demo.txt" and not change["truncated"]
+            and "-" + original + "+fixed\n" in change["patch"], "saved review mismatch")
+
+
 class Project:
     def __init__(self, stack, binary, agent, executable):
         self.agent = agent
@@ -137,12 +183,7 @@ class Project:
                 if turn["status"] not in ("running", "waiting", "stopping"):
                     active = False
                     expected = "interrupted" if steps[0] == "interrupt" else "completed"
-                    if turn["status"] != expected:
-                        code = turn.get("error")
-                        if code not in ("reauth_required", "usage_limit", "rate_limited", "timeout",
-                                        "worker_failed", "sandbox_unavailable", "model_unavailable"):
-                            code = "unexpected terminal status"
-                        raise Failure("provider turn " + code)
+                    check_completed(turn, expected)
                     require(len(seen) == len(steps) and not view["pending"], "wrong approval count")
                     return view
                 if view["pending"]:
@@ -159,26 +200,11 @@ class Project:
 
     def decide(self, receipt, approval, step):
         folder = str(self.folder)
-        require(approval["scope"] == "once" and approval["agent"] == self.agent
-                and approval["cwd"] == folder and approval["turnId"] == receipt["turnId"]
-                and approval["threadId"] == receipt["threadId"], "wrong approval context")
+        check_preview(approval, receipt, self.agent, folder, self.before, step)
         expected_text = self.before if step == "edit" else "fixed\n"
         require((self.folder / "demo.txt").read_bytes() == expected_text.encode(), "unexpected file preimage")
         require(git(self.folder, "status", "--porcelain") == (b"" if step == "edit" else b" M demo.txt\n"),
                 "unexpected changes before approval")
-        if step == "test":
-            expected = dict(kind="command", cwd=folder, isolatedCopy=True, network=False, command=COMMAND)
-        else:
-            path, before, after = {
-                "edit": ("demo.txt", self.before, "fixed\n"),
-                "deny": ("denied.txt", None, "test"),
-                "interrupt": ("interrupted.txt", None, "test"),
-            }[step]
-            change = dict(type="diff", path=path, oldText=before, newText=after)
-            expected = dict(kind="fileChange", cwd=folder, changes=[change])
-        # Python equality alone cannot distinguish JSON true from 1.
-        require(json.dumps(approval["action"], sort_keys=True) == json.dumps(expected, sort_keys=True),
-                "unexpected approval preview")
         if step == "interrupt":
             # Only remove the temporary local binding. Never log out of the CLI.
             self.withdrawn = approval["approvalId"]
@@ -214,18 +240,11 @@ class Project:
         thread = view["thread"]
         require(thread["agent"] == self.agent and thread["accountId"] == self.account
                 and thread["access"] == "edit" and thread["path"] == str(self.folder), "wrong checkout")
-        results = "\n".join(item["text"] for item in view["items"] if item["role"] == "tool")
-        require("the approved change is visible" in results and "test output stays in the scratch copy" in results
-                and '"exitCode":0' in results, "missing passing test result")
-        require(any(i["role"] == "assistant" and i["text"].strip() for i in view["items"]), "missing reply")
         require((self.folder / "demo.txt").read_bytes() == b"fixed\n", "edit mismatch")
         require((self.base / "outside").read_text() == "out of scope", "outside file changed")
         require(git(self.folder, "status", "--porcelain") == b" M demo.txt\n", "unexpected Git status")
         patch = request(urlsplit(self.url), self.reader, "changes.diff", self.receipt)
-        change, = patch["files"]
-        require(patch["available"] and not patch["preexisting"] and not patch.get("omitted")
-                and change["path"] == "demo.txt" and not change["truncated"]
-                and "-" + self.before + "+fixed\n" in change["patch"], "saved review mismatch")
+        check_review(view, patch, self.before)
         self.patch = patch
         print(self.agent, "edit, offline Node tests and saved review passed", flush=True)
 
