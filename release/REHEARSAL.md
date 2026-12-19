@@ -7,10 +7,10 @@ alone cannot establish who produced a package.
 
 **The rehearsal performs a local bundle swap.** The script waits for an
 authenticated idle stop, then moves the verified second app into the temporary
-installation path. It never asks Sparkle to install. In the
-[tested app entry point](https://github.com/851-labs/lil-code/blob/23ffd06d51a9e27edb65b691d735c564ef4e802d/macos/Sources/LilCodeApp/main.swift),
-review mode leaves the updater off. Regular launches defer installation
-until the app can confirm that replacing its local service is safe.
+installation path. It never asks Sparkle to install. The
+[app entry point](../macos/Sources/LilCodeApp/main.swift) leaves updates
+off in review mode. Regular launches check the live workspace before
+installing an update.
 
 ## Run two builds
 
@@ -95,11 +95,24 @@ Disposable profiles, in-memory credentials and local provider fixtures
 exercise service reuse, reconnect, cancellation, approvals, subscription
 chat and coding without a real account or provider request.
 
+The required `WindowFlowTests` drive offscreen AppKit windows against that
+service. They check four windows sharing server IDs, fast repeated sends,
+typing during submission, saved patch review and reopening a conversation
+with its unsent draft. `InstallSafetyTests` checks that turns, approvals
+and another client's terminal survive a refused update. It also checks
+idle shutdown, saving all four drafts, revoked access and keeping an
+externally managed service running. `ApplicationFlowTests` checks the
+update menu, shared reconnect and the last-window quit guard. It also
+selects a fixture account through setup, edits a disposable project and
+reopens the saved thread and draft without repeating the turn.
+
 `LilCodeUpdatesTests` runs separately with a fake updater. It covers busy
-and late vetoes, quit, cancellation and an explicit retry. The command
-checks Swift's XML reports for the required cases, since Swift can report
-success when an opt-in integration test was skipped. A missing case fails
-the rehearsal. Only summaries and failure names go to the log.
+and late vetoes, quit, releasing prepared windows after cancellation and
+an explicit retry.
+
+Swift can report success after skipping opt-in integration tests. The
+command checks Swift's XML reports and fails the rehearsal if any required
+case was skipped or missing. Only summaries and failure names go to the log.
 
 Offscreen `--review` renders a sample draft. For additional draft and menu
 coverage run the mock client tests on the same revision.

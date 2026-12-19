@@ -22,10 +22,18 @@ LIVE = {
     "LilCodeLiveTests.RustConversationTests.scopedTurnsApprovalsAndSavedReview()",
     "LilCodeLiveTests.NativeIntegrationTests.subscriptionRequiresSignInAndResumesTheOriginalThread()",
     "LilCodeLiveTests.NativeIntegrationTests.managedServerEditsOnlyWithAnExplicitCodingAccount()",
+    "LilCodeLiveTests.WindowFlowTests.editorSendsServerIDsAndRestoresSelectionAcrossRestart()",
+    "LilCodeLiveTests.WindowFlowTests.worktreeAndTypingDuringSubmissionKeepNewerInput()",
+    "LilCodeLiveTests.InstallSafetyTests.ordinaryQuitPreservesTurnsAndApprovalsWhileUpdatesWait()",
+    "LilCodeLiveTests.InstallSafetyTests.atomicStopRefusesAnotherClientsTerminalThenSavesAllWindows()",
+    "LilCodeLiveTests.InstallSafetyTests.externalSessionNeverStopsTheOwnerAndRevocationRetainsInput()",
+    "LilCodeLiveTests.ApplicationFlowTests.menuWindowsReconnectTogetherAndRespectLastWindowVeto()",
+    "LilCodeLiveTests.ApplicationFlowTests.codingSetupUsesChosenAccountAndReopensRealThreadAndDraft()",
 }
 UPDATES = {
     "LilCodeUpdatesTests.unconfiguredBuildsAndPixelbookStayOffline()",
     "LilCodeUpdatesTests.busyVetoCancelsReadyOrResumedInstallerAndAllowsExplicitRetry(reason:)",
+    "LilCodeUpdatesTests.abortedInstallReleasesEachPreparedWorkspaceExactlyOnce()",
 }
 
 
