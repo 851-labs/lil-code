@@ -85,7 +85,7 @@ const linux: Guide = {
       id: 'upgrade-or-roll-back',
       title: 'Upgrade or roll back',
       blocks: [
-        'Back up the profile and start a healthy, idle service. Set `LOCAL_BINARY` to a compatible local release and `TRUSTED_SHA256` to its independently verified digest. A checksum computed from an untrusted download alone cannot establish authenticity. The digest authorizes running that executable as your user.',
+        'Back up the profile and start a healthy, [idle service](/server-lifecycle#safe-stop). Set `LOCAL_BINARY` to a compatible local executable and `TRUSTED_SHA256` to its independently verified digest. A checksum computed from an untrusted download alone cannot establish authenticity. The digest authorizes running that executable as your user.',
         shell(
           'lil-code service upgrade --artifact "$LOCAL_BINARY" --sha256 "$TRUSTED_SHA256"',
           'lil-code service status',
@@ -93,7 +93,7 @@ const linux: Guide = {
         'The installer verifies a private copy and checks service, profile and API compatibility before stopping the old process. It retains one previous executable with its digest, replaces the active file atomically and verifies authenticated startup. There is no automatic download or background update.',
         'If startup fails, the installer tries to restore and start the retained copy. It reports the failed upgrade even if recovery succeeds. Check status before deciding whether to switch back manually.',
         shell('lil-code service rollback', 'lil-code service status'),
-        'Rollback changes the executable only. The profile, unit, encrypted credential and database changes remain in place. The retained copy depends on the security of your local account.',
+        'Rollback changes the executable only. The [profile and database changes](/server-lifecycle#profile), unit and encrypted credential remain in place. The retained copy depends on the security of your local account.',
       ],
     },
   ],

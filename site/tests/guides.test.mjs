@@ -48,6 +48,17 @@ test('the sync overview distinguishes portable credentials and local state', () 
   ])
 })
 
+test('the server update walkthrough reconnects without writing or approving work', () => {
+  const guide = guides.find(guide => guide.path === '/server-lifecycle')
+  assert.equal(searchGuides('server lifecycle')[0].path, guide.path)
+  const update = guide.sections.find(section => section.id === 'update-during-a-turn')
+  const commands = update.blocks.filter(block => block.language === 'Shell').map(block => block.code)
+  assert.deepEqual(commands, ['lil-code api call server.hello\n' + examples.read.code])
+  const planned = guide.sections.find(section => section.id === 'mac-helper')
+  assert.ok(planned.title.includes('Planned'))
+  assert.ok(planned.blocks.every(block => !block.language))
+})
+
 test('CLI calls have valid JSON and each mutation has its own request ID', () => {
   const requests = new Set()
   const blocks = guides.flatMap(guide => guide.sections.flatMap(section => section.blocks))

@@ -1,6 +1,7 @@
 import { type Example, type PythonFile, examples } from './examples.ts'
 import { BookOpen, Braces, FolderGit2, Laptop, RefreshCw, Terminal, type LucideIcon } from 'lucide-react'
 import { access, accounts, pairing, server } from './server.ts'
+import { lifecycle } from './lifecycle.ts'
 import { operations } from './operations.ts'
 import { integrations } from './integrations.ts'
 import { protocol } from './protocol.ts'
@@ -115,7 +116,7 @@ export const guides: Guide[] = [
     group: 'Guides',
     badge: 'Simulated',
     icon: Laptop,
-    lead: 'Try a simulated edit in the Mac prototype. The sample threads run in memory, so you can review an approval and inspect a patch without signing in or changing files.',
+    lead: 'Try a simulated edit in the Mac prototype. The app and Pixelbook use mock data. You can review an approval and inspect a patch without signing in, starting a server or changing files.',
     sections: [
       {
         id: 'start',
@@ -146,7 +147,7 @@ export const guides: Guide[] = [
         title: 'Retry a failed turn',
         blocks: [
           'Press **⇧⌘D** again to close the inspector. Open **Window restoration** under **lil-mux**. Choose **Retry** to replay the interrupted sample. Press **⌃⌘.** while the reply streams to stop it.',
-          'Press **⌘K** to find more commands, or **⌘,** to open Settings. The account connections in this prototype are simulated.',
+          'Press **⌘K** to find more commands, or **⌘,** to open Settings. The account connections in this prototype are simulated. See the [planned Mac helper](/server-lifecycle#mac-helper) for how the app could eventually connect to a server.',
         ],
       },
     ],
@@ -268,6 +269,7 @@ export const guides: Guide[] = [
       },
     ],
   },
+  lifecycle,
   ...integrations.filter(guide => guide.group === 'Server'),
   accounts,
   pairing,

@@ -15,7 +15,9 @@ export const server: Guide = {
       blocks: [
         'Start at the root of the [Lil Code repository](https://github.com/851-labs/lil-code). Install a recent stable Rust toolchain, a C compiler, OpenSSL development libraries and Git. These commands build the server and CLI as one executable.',
         examples.build,
-        'This changes the search path in the current shell only. To start automatically on Linux, use the [Linux service](/linux) instead of a foreground process.',
+        'This changes the search path in the current shell only. To install the executable for your user account, run the following optional command from `server/`.',
+        shell('cargo install --locked --path crates/cli'),
+        'Installing the executable leaves startup to you. To start automatically on Linux, use the [Linux service](/linux).',
       ],
     },
     {
@@ -43,9 +45,9 @@ export const server: Guide = {
       id: 'restart',
       title: 'Stop and reconnect',
       blocks: [
-        'Closing a client leaves the server and its work running. Use `unset LIL_CODE_TOKEN LIL_CODE_URL` in the client shell when finished. To stop the foreground server, press **Control-C** in the first terminal.',
+        'Closing a client leaves the server and its work running. Use `unset LIL_CODE_TOKEN LIL_CODE_URL` in the client shell when finished. Wait for active work to finish before pressing **Control-C** in the server terminal. See [Server lifecycle](/server-lifecycle) for safe updates.',
         'Start again with the same profile and passphrase. Reconnect with the new URL and owner token. The port may change and the owner token rotates on every start. Issued client tokens survive on this device until revoked.',
-        'A restart marks unfinished local work `interrupted` and drops pending approvals. Read the latest thread before deciding whether to retry. The server never resends the original prompt automatically.',
+        'On startup the server marks unfinished local turns as `interrupted` and drops pending approvals. Read the latest thread before deciding whether to retry. The server never resends the original prompt automatically.',
       ],
     },
   ],
