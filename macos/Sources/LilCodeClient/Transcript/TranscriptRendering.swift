@@ -15,7 +15,7 @@ extension Transcript {
                 guard key.turn == id.turn, key.entry == id.entry, case .fence(let i) = key.part else { return nil }
                 return i
             }
-            reply.show(text, assets: assets, wraps: Set(indices))
+            reply.show(text, assets: assets, wraps: Set(indices), streaming: streaming && rows.last?.id == id)
             return reply.arrange(width: width)
         case .message(let block):
             let view = mount(id) { BlockRow() }

@@ -13,11 +13,20 @@ struct MarkdownText {
     let document: MarkdownDocument
     let assets: TranscriptAssets
 
-    func parts() -> [Part] {
+    /// A code panel ends the preceding selectable prose. At this point
+    /// the next paragraph no longer depends on the previous one.
+    struct Boundary {
+        let block: Int
+        let inline: Int
+        let piece: Int
+    }
+
+    func parts(after start: Boundary?) -> (parts: [Part], boundary: Boundary?) {
         let text = document.text as NSString
         var result = [Part]()
         var prose = NSMutableAttributedString()
-        var inline = 0
+        var boundary = start
+        var inline = start?.inline ?? 0
         var previous: MarkdownBlock?
         func flush() {
             guard prose.length > 0 else { return }
@@ -25,9 +34,13 @@ struct MarkdownText {
             prose = NSMutableAttributedString()
             previous = nil
         }
-        for block in document.blocks {
+        for index in document.blocks.indices.dropFirst(start?.block ?? 0) {
+            let block = document.blocks[index]
             if case .code(let tag, _) = block.kind {
-                flush()
+                if prose.length > 0 {
+                    flush()
+                    boundary = Boundary(block: index, inline: inline, piece: (start?.piece ?? 0) + result.count)
+                }
                 result.append(.fence(tag: tag, source: text.substring(with: block.range)))
                 continue
             }
@@ -50,7 +63,7 @@ struct MarkdownText {
             previous = block
         }
         flush()
-        return result
+        return (result, boundary)
     }
 
     private func paragraph(

@@ -14,7 +14,7 @@ final class Transcript: Surface {
     private(set) var plan = TranscriptPlan()
     private var sourceCount = 0
     private var revision: UInt64 = 0
-    private var streaming = false
+    private(set) var streaming = false
     private var heights = RowHeights()
     private var measured: [ID: CGFloat] = [:]
     private var lastSize: CGSize = .zero

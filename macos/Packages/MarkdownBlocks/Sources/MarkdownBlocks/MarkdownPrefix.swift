@@ -1,19 +1,29 @@
 import Foundation
-import MarkdownBlocks
 
 extension MarkdownDocument {
     /// Compare exact display code units as well as all block and inline
     /// metadata. Swift string equality alone normalizes composed characters.
-    func sharedPrefix(with previous: MarkdownDocument) -> (blocks: Int, spans: Int) {
+    public func sharedPrefix(with previous: MarkdownDocument) -> (blocks: Int, spans: Int) {
         let end = sharedDisplayLength(text, previous.text)
         var blockIndex = 0
         var spanIndex = 0
         for (block, old) in zip(blocks, previous.blocks) {
             let upper = NSMaxRange(block.range)
-            guard block == old, upper <= end else { break }
+            guard upper <= end, block == old else { break }
+            if case .code(_, let info) = block.kind, case .code(_, let other) = old.kind,
+                !info.utf8.elementsEqual(other.utf8)
+            {
+                break
+            }
             var next = spanIndex
             while next < inlines.count, inlines[next].range.location < upper {
                 guard next < previous.inlines.count, inlines[next] == previous.inlines[next] else {
+                    return (blockIndex, spanIndex)
+                }
+                if case .link(let target) = inlines[next].kind,
+                    case .link(let oldTarget) = previous.inlines[next].kind,
+                    !target.utf8.elementsEqual(oldTarget.utf8)
+                {
                     return (blockIndex, spanIndex)
                 }
                 next += 1

@@ -1,10 +1,16 @@
 # MarkdownBlocks
 
-Pixelbook parses a complete snapshot of the active reply with
-`MarkdownParser.parse(source)`. Run it off the main thread. The result owns its
-text, blocks and inline spans. All ranges are UTF-16 offsets in the returned
-display text. Later input can change earlier blocks, including Setext headings,
-tables and reference links.
+Parse the complete reply with `MarkdownParser.parse(source)` after each update.
+For long replies, run the parser on a worker task. The result owns its text,
+blocks and inline spans. All ranges are UTF-16 offsets in the returned display
+text. Later input can change earlier blocks, including Setext headings, tables
+and reference links.
+
+Use `document.sharedPrefix(with: previous)` to count unchanged leading blocks
+and inline spans after parsing. It compares exact display text and formatting,
+including link destinations. A renderer must also check its own inputs, such
+as image availability. The Mac client reuses a selectable run of prose only
+when a code panel still separates it from the rest of the reply.
 
 The parser keeps HTML literal and images as alt text. Link destinations are
 untrusted strings. It decodes numeric and common named character references and

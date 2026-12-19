@@ -8,7 +8,9 @@ final class MarkdownReply: Surface {
     private var original: String?
     private var assetRevision: UUID?
     private var pending: Task<Void, Never>?
-    private var measured: (width: CGFloat, height: CGFloat)?
+    private var measured: (width: CGFloat, count: Int)?
+    private var streaming = false
+    private var formatted: (document: MarkdownDocument, boundary: MarkdownText.Boundary)?
     private(set) var pieces = [NSView]()
     private var wrapped = Set<Int>()
     var open: (String, Reading) -> Void = { _, _ in }
@@ -17,7 +19,15 @@ final class MarkdownReply: Surface {
 
     deinit { pending?.cancel() }
 
-    func show(_ source: String, assets: TranscriptAssets, wraps: Set<Int>) {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        formatted = nil
+        measured = nil
+    }
+
+    func show(_ source: String, assets: TranscriptAssets, wraps: Set<Int>, streaming: Bool = false) {
+        self.streaming = streaming
+        if !streaming || assetRevision != assets.revision { formatted = nil }
         if wraps != wrapped {
             wrapped = wraps
             measured = nil
@@ -45,10 +55,22 @@ final class MarkdownReply: Surface {
     }
 
     private func update(_ document: MarkdownDocument, assets: TranscriptAssets) {
-        let parts = MarkdownText(document: document, assets: assets).parts()
-        measured = nil
-        while pieces.count > parts.count { pieces.removeLast().removeFromSuperview() }
-        for (i, part) in parts.enumerated() {
+        // A late definition can restyle earlier text. Compare the parsed
+        // snapshots and require a fence to still end the same prose run.
+        var start: MarkdownText.Boundary?
+        if let formatted, document.blocks.indices.contains(formatted.boundary.block),
+            case .code = document.blocks[formatted.boundary.block].kind,
+            document.sharedPrefix(with: formatted.document).blocks >= formatted.boundary.block
+        {
+            start = formatted.boundary
+        }
+        let (parts, boundary) = MarkdownText(document: document, assets: assets).parts(after: start)
+        formatted = streaming ? boundary.map { (document, $0) } : nil
+        let kept = start?.piece ?? 0
+        if let prior = measured { measured = (prior.width, min(prior.count, kept)) }
+        while pieces.count > kept + parts.count { pieces.removeLast().removeFromSuperview() }
+        for (offset, part) in parts.enumerated() {
+            let i = kept + offset
             let old = i < pieces.count ? pieces[i] : nil
             let view: NSView
             switch part {
@@ -63,6 +85,9 @@ final class MarkdownReply: Surface {
                 view = reading
             case .fence(let tag, let source):
                 let panel = old as? BlockRow ?? BlockRow()
+                // All panel controls fit inside its bounds. Let AppKit skip
+                // redrawing offscreen buttons when the reply grows.
+                if old !== panel { panel.clipsToBounds = true }
                 panel.setWrapped(wrapped.contains(i))
                 panel.toggleWrap = { [weak self] in self?.wrap(i) }
                 let language = tag?.lowercased()
@@ -86,9 +111,9 @@ final class MarkdownReply: Surface {
     }
 
     func arrange(width: CGFloat) -> CGFloat {
-        if let measured, measured.width == width { return measured.height }
-        var y: CGFloat = 0
-        for piece in pieces {
+        let kept = measured?.width == width ? measured?.count ?? 0 : 0
+        var y: CGFloat = kept > 0 ? pieces[kept - 1].frame.maxY : 0
+        for piece in pieces.dropFirst(kept) {
             if y > 0 { y += 18 }
             let height: CGFloat
             if let panel = piece as? BlockRow {
@@ -101,7 +126,7 @@ final class MarkdownReply: Surface {
             piece.place(0, y, width, height)
             y += height
         }
-        measured = (width, max(23, y))
+        measured = (width, pieces.count)
         return max(23, y)
     }
 }
