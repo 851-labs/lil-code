@@ -23,6 +23,9 @@ struct Identity: Equatable {
 extension ConversationModel {
     var account: Account? { accounts.first { $0.id == draft.identity.accountID } }
     var available: Bool {
+        if let state = connection?.state {
+            return !state.locked && (state.canSend || state.canDecide)
+        }
         guard let account, account.provider == draft.identity.provider,
             account.models.contains(draft.identity.model)
         else { return false }

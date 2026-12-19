@@ -41,7 +41,11 @@ final class ChangesView: MaterialPane {
     required init?(coder: NSCoder) { nil }
 
     func show(_ item: Conversation?) {
+        empty.stringValue = item?.reviewNotice ?? "No changes to review"
+        empty.toolTip = item?.reviewNotice
         let changes = item?.changes ?? []
+        title.stringValue = changes.isEmpty ? "Changes" : item?.reviewNotice ?? "Changes"
+        title.toolTip = item?.reviewNotice
         guard item?.id != thread || changes != files else { return }
         if let id = item?.id, let added = changes.first(where: { !$0.preexisting && !files.contains($0) }),
             thread == id, currentFile?.preexisting == true

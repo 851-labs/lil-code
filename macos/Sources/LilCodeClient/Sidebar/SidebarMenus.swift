@@ -59,15 +59,17 @@ extension Sidebar {
             }
             menu.divide()
         case .thread(let id):
-            if let thread = model.threads.first(where: { $0.id == id }) {
+            if model.connection == nil, let thread = model.threads.first(where: { $0.id == id }) {
                 threadActions(thread, in: menu)
                 menu.divide()
             }
         case nil: break
         }
 
-        menu.item("New Section…", "folder.badge.plus") { [weak self] in self?.promptForSection() }
-        menu.divide()
+        if model.connection == nil {
+            menu.item("New Section…", "folder.badge.plus") { [weak self] in self?.promptForSection() }
+            menu.divide()
+        }
         let grouping = menu.submenu("Grouping", "rectangle.3.group")
         for mode in SidebarGrouping.allCases {
             let symbol =

@@ -48,7 +48,7 @@ final class TurnFooter: Surface {
     }
 
     @objc private func decline() {
-        if case .waiting(let request) = phase { onDecision(request, false) }
+        if secondary.isEnabled, case .waiting(let request) = phase { onDecision(request, false) }
     }
 
     func show(_ phase: Phase, agent: String, available: Bool = true) {
@@ -81,7 +81,9 @@ final class TurnFooter: Surface {
             folder.stringValue = request.folder
             folder.isHidden = false
             secondary.isHidden = false
-            primary.title = "Allow once"
+            secondary.isEnabled = request.serverID == nil || available
+            primary.title = request.serverID == nil ? "Allow once" : "Review and Allow…"
+            secondary.title = request.serverID == nil ? "Decline" : "Review and Decline…"
             primary.toolTip = available ? "Allow this edit once" : "Connect the account first"
         case .failed(let message):
             symbol.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)

@@ -9,6 +9,8 @@ import AppKit
 
 @MainActor final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSWindowDelegate {
     var updates: (any UpdateCommands)?
+    var requestClose: (() -> Bool)?
+    var didClose: (() -> Void)?
     let model: ConversationModel
     let preferences: WindowPreferences
     lazy var root = Content(model: model, preferences: preferences)
@@ -16,6 +18,12 @@ import AppKit
 
     init(defaults: UserDefaults? = nil, workspace: MockWorkspace = .shared, grant: String = "sample") {
         model = workspace.makeModel(grant: grant)
+        preferences = WindowPreferences(defaults: defaults)
+        super.init()
+    }
+
+    init(model: ConversationModel, defaults: UserDefaults?) {
+        self.model = model
         preferences = WindowPreferences(defaults: defaults)
         super.init()
     }
@@ -38,7 +46,15 @@ import AppKit
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        sender !== window || updates?.canTerminate() != false
+        guard sender === window else { return true }
+        if let requestClose { return requestClose() }
+        return updates?.canTerminate() != false
+    }
+
+    func windowDidBecomeMain(_ notification: Notification) {
+        if model.connection != nil, (notification.object as? NSWindow) === window {
+            NSApp.mainMenu = makeMenus()
+        }
     }
 
     func prepare(size: CGSize) {
@@ -46,19 +62,26 @@ import AppKit
         window.delegate = self
         model.observeUpdates()
         root.openSettings = { [weak self] page in self?.presentSettings(page) }
-        root.onModelChange = { [weak self] in self?.settings.content.refresh() }
+        if model.connection == nil {
+            root.onModelChange = { [weak self] in self?.settings.content.refresh() }
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
         if (notification.object as? NSWindow) === window {
             model.closeUpdates()
             root.motion.finish()
-            settings.close()
+            if model.connection == nil { settings.close() }
+            didClose?()
         }
     }
 
     private func presentSettings(_ page: SettingsSection? = nil) {
         root.palette.dismiss()
+        if let connection = model.connection {
+            connection.send(.recover(.setup))
+            return
+        }
         settings.open(page, from: window)
     }
 
@@ -78,6 +101,16 @@ import AppKit
         app.addItem(.separator())
         app.bind(.quit, #selector(NSApplication.terminate(_:)), title: "Quit Lil Code")
         let thread = menu("Thread")
+        if model.connection != nil {
+            let newWindow = thread.addItem(
+                withTitle: "New Window", action: #selector(openWindow), keyEquivalent: "n")
+            newWindow.keyEquivalentModifierMask = [.command, .shift]
+            newWindow.target = self
+            thread.addItem(withTitle: "Load Earlier Messages", action: #selector(loadOlder), keyEquivalent: "")
+                .target = self
+            thread.addItem(withTitle: "Refresh", action: #selector(refresh), keyEquivalent: "r").target = self
+            thread.addItem(.separator())
+        }
         thread.bind(.newThread, #selector(newThread), target: self)
         let projects = NSMenuItem()
         let choose = NSMenu(title: Shortcut.newInProject.definition.title)
@@ -119,10 +152,12 @@ import AppKit
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(showSettings) { return true }
-        guard settings.window?.isKeyWindow != true else { return false }
+        if model.connection == nil && settings.window?.isKeyWindow == true { return false }
+        if model.connection?.state.locked == true { return false }
         if menuItem.action == #selector(commandPalette) { return true }
         guard root.palette.isHidden else { return false }
         switch menuItem.action {
+        case #selector(loadOlder): return model.connection?.state.hasOlder == true
         case #selector(goBack): return root.history.canGoBack
         case #selector(goForward): return root.history.canGoForward
         case #selector(previousThread), #selector(nextThread): return !root.sidebar.visibleThreads.isEmpty
@@ -142,8 +177,10 @@ import AppKit
                 && !model.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         case #selector(allow), #selector(decline):
             guard case .waiting = model.current?.phase else { return false }
+            if let state = model.connection?.state { return state.canDecide }
             return menuItem.action == #selector(decline) || model.available
         case #selector(stop):
+            if let state = model.connection?.state { return state.canStop }
             return !(model.current?.phase ?? .idle).canSend
         case #selector(reviewRequest):
             guard case .waiting = model.current?.phase else { return false }
@@ -153,6 +190,13 @@ import AppKit
         }
     }
 
+    @objc private func openWindow() { model.connection?.send(.newWindow) }
+    @objc private func loadOlder() {
+        if let connection = model.connection, let id = connection.state.selected, connection.state.hasOlder {
+            connection.send(.loadOlder(id))
+        }
+    }
+    @objc private func refresh() { model.connection?.send(.recover(.refresh)) }
     @objc private func allow() { root.transcript.footer.primary.performClick(nil) }
     @objc private func decline() { root.transcript.footer.secondary.performClick(nil) }
     @objc private func toggleChanges() { root.toggleChanges() }

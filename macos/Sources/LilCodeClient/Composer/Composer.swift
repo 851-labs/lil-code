@@ -99,7 +99,13 @@ final class Composer: Surface, NSTextViewDelegate {
 
     private static let manageID = "action:manage"
 
-    @objc private func connect() { openAccounts() }
+    @objc private func connect() {
+        if let connection = model.connection {
+            if let action = connection.state.recovery { connection.send(.recover(action)) }
+        } else {
+            openAccounts()
+        }
+    }
     @objc private func submitMessage() {
         if model.current?.phase == .streaming { model.perform(.stop) } else { send() }
     }
@@ -127,10 +133,20 @@ final class Composer: Surface, NSTextViewDelegate {
         access.update(
             Access.allCases.map { item in
                 ComboOption(
-                    item.rawValue, item.rawValue, symbol: item == .ask ? "checkmark.shield" : "eye",
+                    item.rawValue, accessTitle(item), symbol: item == .ask ? "checkmark.shield" : "eye",
                     section: "Access")
             }, selected: value.access.rawValue)
-        access.toolTip = "Access for the next message — \(value.access.rawValue)"
+        access.toolTip = "Access for the next message — \(accessTitle(value.access))"
+        if let live = model.connection?.state {
+            engine.isEnabled = false
+            engine.toolTip = "Model selected by \(live.provider)"
+            access.isEnabled = live.coding && model.selected == nil && !live.locked
+            identity.isEnabled = model.selected == nil && !live.locked
+        }
+    }
+
+    private func accessTitle(_ value: Access) -> String {
+        model.connection != nil && value == .ask ? "Read and edit" : value.rawValue
     }
 
     func refresh() {
@@ -150,8 +166,19 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         placeholder.stringValue = model.selected == nil ? "Describe a task or ask a question…" : "Ask a follow-up…"
         refreshChoices(value)
-        unavailable.isHidden = model.available
-        unavailable.title = "Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts"
+        if let live = model.connection?.state {
+            editor.isEditable = !live.locked
+            unavailable.isHidden = live.notice == nil
+            unavailable.isEnabled = live.recovery != nil && !live.locked
+            unavailable.title = live.notice ?? ""
+            unavailable.lineBreakMode = .byTruncatingTail
+            if !live.coding && model.selected == nil {
+                placeholder.stringValue = "Ask a question in an isolated chat…"
+            }
+        } else {
+            unavailable.isHidden = model.available
+            unavailable.title = "Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts"
+        }
         unavailable.toolTip = unavailable.title
         unavailable.setAccessibilityLabel(unavailable.title)
         updateHeight()
@@ -166,7 +193,11 @@ final class Composer: Surface, NSTextViewDelegate {
         let ready =
             phase.canSend && model.available
             && !editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        submit.isEnabled = running || ready
+        if let live = model.connection?.state {
+            submit.isEnabled = !live.locked && (running ? live.canStop : (ready && live.canSend))
+        } else {
+            submit.isEnabled = running || ready
+        }
         let symbol = running ? stopIcon : sendIcon
         if submit.image !== symbol { submit.image = symbol }
         submit.toolTip =
@@ -223,7 +254,7 @@ final class Composer: Surface, NSTextViewDelegate {
         else { return }
         manager.ensureLayout(for: container)
         let used = max(manager.usedRect(for: container).height, manager.extraLineFragmentRect.maxY)
-        let next = max(104, min(212, ceil(used) + 66)) + (model.available ? 0 : 28)
+        let next = max(104, min(212, ceil(used) + 66)) + (unavailable.isHidden ? 0 : 28)
         if height != next {
             height = next
             heightChanged()
@@ -237,7 +268,7 @@ final class Composer: Surface, NSTextViewDelegate {
         material.frame = bounds
         controls.frame = material.bounds
         placeholder.place(14, 14, w - 28, 20)
-        scroll.place(16, 14, w - 32, h - 64 - (model.available ? 0 : 28))
+        scroll.place(16, 14, w - 32, h - 64 - (unavailable.isHidden ? 0 : 28))
         editor.minSize = NSSize(width: 0, height: scroll.contentSize.height)
         editor.setFrameSize(
             NSSize(width: scroll.contentSize.width, height: max(editor.frame.height, scroll.contentSize.height)))
@@ -247,7 +278,9 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         let value = model.draft
         let compact = w < 490
-        let accessTitle = w < 465 && value.access == .ask ? "Ask" : value.access.rawValue
+        let accessTitle =
+            w < 465 && value.access == .ask
+            ? (model.connection == nil ? "Ask" : "Edit") : accessTitle(value.access)
         let modelTitle = compact ? value.identity.model : "\(value.identity.provider) · \(value.identity.model)"
         if access.title != accessTitle { access.title = accessTitle }
         if engine.title != modelTitle { engine.title = modelTitle }

@@ -57,6 +57,7 @@ package struct LocalWorkspace: Sendable {
     package let selection: LocalSelection
     package let projectID: String
     package let accountID: String
+    package let accountName: String
     package let session: ServiceSession
 }
 

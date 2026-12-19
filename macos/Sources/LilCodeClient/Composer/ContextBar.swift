@@ -67,6 +67,16 @@ final class ContextBar: Surface {
             for box in [project, branch, location, host] {
                 box.toolTip = "Choose \(box.accessibilityLabel()?.lowercased() ?? "value") — \(box.title)"
             }
+            if let live = model.connection?.state {
+                project.isEnabled = false
+                host.isEnabled = false
+                location.isEnabled = live.coding && !live.locked
+                branch.isEnabled = draft.location == .worktree && live.branches.count > 1 && !live.locked
+                project.toolTip = model.project
+                host.toolTip = Host.mac.rawValue
+                branch.toolTip = live.coding ? "Base revision — \(draft.branch)" : "Isolated chat"
+                location.toolTip = live.coding ? draft.location.rawValue : "No project files or commands"
+            }
         }
         needsLayout = true
     }

@@ -62,13 +62,16 @@ package struct LocalSetup: Sendable {
         let owner = SetupOwner(service: service, instanceID: instanceID)
         let project = try await owner.project(at: folder.path, restoring: saved?.projectID)
         let accountID: String
+        let accountName: String
         if let keyID = selection.keyAccountID {
             guard saved == nil || saved?.accountID == keyID,
-                try await owner.keyAccounts().contains(where: { $0.id == keyID })
+                let account = try await owner.keyAccounts().first(where: { $0.id == keyID })
             else { throw LocalSetupError.keyAccountUnavailable }
             accountID = keyID
+            accountName = "API · " + account.name
         } else {
             accountID = try await owner.account(for: selection.provider, restoring: saved?.accountID)
+            accountName = "Subscription"
         }
         try await owner.inspect(selection.provider, accountID: accountID, usingKey: selection.keyAccountID != nil)
 
@@ -101,7 +104,9 @@ package struct LocalSetup: Sendable {
                     selection: selection, deviceID: endpoint.deviceID, projectID: projectID,
                     accountID: accountID, folder: folder.identity, tool: tool))
         }
-        return LocalWorkspace(selection: selection, projectID: projectID, accountID: accountID, session: session)
+        return LocalWorkspace(
+            selection: selection, projectID: projectID, accountID: accountID, accountName: accountName,
+            session: session)
     }
 }
 

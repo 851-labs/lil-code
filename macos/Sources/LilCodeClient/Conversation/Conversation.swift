@@ -19,9 +19,11 @@ struct Draft {
 }
 
 struct Approval: Equatable, Identifiable {
-    let id = UUID()
+    var id = UUID()
     let action: String
     let folder: String
+    var serverID: String?
+    var details: String?
 }
 
 enum Block: Equatable {
@@ -72,6 +74,7 @@ struct Conversation: Identifiable {
     var unread = false
     var submitted: Draft?
     var changes: [FileChange] = []
+    var reviewNotice: String?
 
     var locationLabel: String { draft.location == .local ? "Local" : "Worktree" }
 }
@@ -119,7 +122,8 @@ enum Command {
 /// One active task per conversation. Each run gets its own token so that
 /// cancellation followed by resubmission can't pass late events to another turn.
 @MainActor final class ConversationModel {
-    private let client: any ConversationClient
+    private let client: (any ConversationClient)?
+    let connection: WindowConnection?
     private(set) var updates: WindowUpdates?
     private var tasks: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
     private var drafts: [String: Draft] = [:]
@@ -128,18 +132,39 @@ enum Command {
     private(set) var accounts: [Account]
     private(set) var selected: UUID?
     private(set) var project: String
-    var projects: [String] { client.projects }
-    var branches: [String] { client.branches(in: project) }
+    var projects: [String] { client?.projects ?? [project] }
+    var branches: [String] { client?.branches(in: project) ?? connection?.state.branches ?? [] }
     var current: Conversation? { threads.first { $0.id == selected } }
     var changed: () -> Void = {}
     var outputChanged: (UUID) -> Void = { _ in }
 
     init(client: any ConversationClient, history: [Conversation]? = nil, updates: WindowUpdates? = nil) {
         self.client = client
+        connection = nil
         self.updates = updates
         threads = history ?? client.history
         accounts = client.accounts
         project = client.projects.first ?? ""
+    }
+
+    init(connection: WindowConnection) {
+        client = nil
+        self.connection = connection
+        project = connection.state.project
+        threads = []
+        accounts = []
+        apply(connection.state)
+    }
+
+    func apply(_ state: ConnectedState) {
+        guard let connection else { return }
+        connection.state = state
+        let projection = connection.projectWindow()
+        accounts = [projection.account]
+        drafts[project] = projection.fresh
+        threads = projection.threads
+        selected = projection.selected
+        changed()
     }
 
     var draft: Draft {
@@ -150,10 +175,15 @@ enum Command {
             } else {
                 drafts[project] = newValue
             }
+            connection?.edit(newValue)
         }
     }
 
     func perform(_ command: Command) {
+        if let connection {
+            connection.perform(command, model: self)
+            return
+        }
         switch command {
         case .new(let name):
             guard projects.contains(name) else { return }
@@ -300,6 +330,7 @@ enum Command {
             updates.publish(threads[i], turn: turn)
             return
         }
+        guard let client else { return }
         let stream = client.run(turn)
         let task = Task { [weak self] in
             for await event in stream {

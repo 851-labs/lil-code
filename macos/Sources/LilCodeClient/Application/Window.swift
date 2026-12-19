@@ -120,6 +120,9 @@ final class Content: Surface {
         }
         previous = key
         header.stringValue = thread?.title ?? "New Thread"
+        if model.connection == nil, CommandLine.arguments.contains("--simulate") {
+            header.stringValue += " · Simulation"
+        }
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
         window?.title = "\(header.stringValue) — Lil Code"
         heading.isHidden = thread != nil
@@ -186,7 +189,8 @@ final class Content: Surface {
         let identity = model.current?.submitted?.identity ?? model.draft.identity
         let account = model.account?.name ?? "Unknown account"
         let agent = "\(identity.provider) · \(account) on \(identity.host.rawValue)"
-        transcript.show(model.current, agent: agent, available: model.available)
+        let available = model.connection?.state.canDecide ?? model.available
+        transcript.show(model.current, agent: agent, available: available)
     }
 
     private func applyPreferences() {
