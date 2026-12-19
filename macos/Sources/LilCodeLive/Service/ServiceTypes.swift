@@ -40,6 +40,11 @@ package struct ServiceEndpoint: Equatable, Sendable {
     package let version: Int
     package let started: Bool
 
+    func sameInstance(as other: Self) -> Bool {
+        instanceID != nil && instanceID == other.instanceID && deviceID == other.deviceID
+            && url == other.url && version == other.version
+    }
+
     package init(url: URL, deviceID: String, instanceID: String?, version: Int, started: Bool) {
         self.url = url
         self.deviceID = deviceID

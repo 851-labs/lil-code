@@ -9,6 +9,27 @@ struct LocalSetupPanelTests {
     private let claude = URL(filePath: "/Example/bin/claude")
     private let project = URL(filePath: "/Example/Project")
 
+    @Test func newSelectionOrClosingSetupInvalidatesAnEarlierStopSheet() throws {
+        _ = NSApplication.shared
+        let panel = LocalSetupPanel(
+            detected: [.codex: codex], onLoadAccounts: { _ in }, onConnect: { _ in })
+        var reply: (@MainActor (Bool) -> Void)?
+        panel.presentStop = { _, _, answer in reply = answer }
+        let form = panel.form
+        panel.showError("Retry sign-in")
+        #expect(form.stop.isHidden && !form.stop.isEnabled)
+        panel.offerStop("Earlier version") { Issue.record("Stale approval") }
+        form.stop.performClick(nil)
+        let earlier = try #require(reply)
+        form.send(.mode(.coding))
+        #expect(form.stop.isHidden)
+        earlier(true)
+        panel.offerStop("Other options") { Issue.record("Closed panel") }
+        form.stop.performClick(nil)
+        panel.close()
+        reply?(true)
+    }
+
     @Test func explicitConsentFollowsEachChoice() throws {
         _ = NSApplication.shared
         var submissions = [LocalSelection]()

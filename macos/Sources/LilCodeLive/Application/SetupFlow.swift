@@ -61,7 +61,7 @@ extension LiveApplication {
                 guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                 opening = nil
                 panel?.showAccounts(accounts)
-            } catch { self?.failedSetup(error, id: id) }
+            } catch { await self?.failedSetup(error, id: id) }
         }
     }
 
@@ -81,7 +81,7 @@ extension LiveApplication {
                 opening = nil
                 panel?.close()
                 panel = nil
-            } catch { self?.failedSetup(error, id: id) }
+            } catch { await self?.failedSetup(error, id: id) }
         }
     }
 
@@ -115,15 +115,55 @@ extension LiveApplication {
                         }
                     }
                 }
-            } catch { self?.failedSetup(error, id: id) }
+            } catch { await self?.failedSetup(error, id: id) }
         }
     }
 
-    private func failedSetup(_ error: Error, id: UUID) {
+    private func failedSetup(_ error: Error, id: UUID) async {
+        guard id == openingID, !Task.isCancelled, !quitting else { return }
+        let owner = service
+        let request = await owner?.setupStop(after: error)
         guard id == openingID, !Task.isCancelled, !quitting else { return }
         opening = nil
-        panel?.showError(Self.reason(for: error))
+        if let owner, let request {
+            panel?.offerStop(Self.reason(for: error)) { [weak self] in
+                guard let self, openingID == id, self.service === owner else { return }
+                stopForSetup(request, using: owner)
+            }
+        } else {
+            switch error {
+            case ServiceFailure.configurationMismatch, LocalSetupError.projectsUnsupported:
+                panel?.showError(
+                    "Lil Code can’t verify this server for an idle stop. Ask its owner to stop it, then retry.")
+            default: panel?.showError(Self.reason(for: error))
+            }
+        }
         if presentWindows { panel?.show() }
+    }
+
+    private func stopForSetup(_ request: LocalService.SetupStop, using owner: LocalService) {
+        guard let panel, opening == nil, !quitting, !safety.frozen else { return }
+        let id = UUID()
+        let original = Set(windows.keys)
+        openingID = id
+        panel.beginStop()
+        opening = Task { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            let reason: String?
+            do {
+                reason = try await safety.stopForSetup(request, service: owner, windows: Array(windows.values)) {
+                    self.openingID == id && self.panel === panel && !self.quitting
+                        && self.closing.isEmpty && self.reconnecting.isEmpty && Set(self.windows.keys) == original
+                }
+            } catch { reason = Self.reason(for: error) }
+            guard openingID == id, !Task.isCancelled, !quitting else { return }
+            opening = nil
+            if let reason {
+                panel.showError(reason)
+            } else {
+                panel.stopped()
+            }
+        }
     }
 
     static func reason(for error: Error) -> String {

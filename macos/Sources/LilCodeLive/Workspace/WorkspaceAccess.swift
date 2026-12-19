@@ -52,7 +52,7 @@ struct WorkspaceAccess: Sendable {
         let provider = LocalProvider(rawValue: agent)
         let supported = provider.map { info.capabilities.contains($0.projectCapability) } ?? false
         if mode == .subscriptionProject, let provider, !supported {
-            throw LocalSetupError.projectsUnsupported(provider)
+            throw LocalSetupError.projectsUnsupported(provider, endpoint)
         }
         guard grant.clientID != "owner", grant.projectID == projectID, grant.accountID == accountID,
             session.clientID == nil || session.clientID == grant.clientID,
@@ -88,7 +88,7 @@ struct WorkspaceAccess: Sendable {
         if mode == .subscriptionProject, let provider = LocalProvider(rawValue: agent),
             !info.capabilities.contains(provider.projectCapability)
         {
-            throw LocalSetupError.projectsUnsupported(provider)
+            throw LocalSetupError.projectsUnsupported(provider, session.endpoint)
         }
         guard try await api.currentClient() == grant else { throw ServiceFailure.denied }
         try Task.checkCancellation()

@@ -40,6 +40,13 @@ authorized project share one event stream. **Reconnect** refreshes snapshots.
 An unconfirmed message requires an explicit retry with the same request ID.
 Use **Load Earlier Messages** for older turns.
 
+An earlier version of the local server can keep running after you quit.
+If setup reports different provider settings or missing Project Coding
+support, choose **Stop Local Server…** and confirm **Stop Local Server**.
+Lil Code offers this only for the exact instance it started. It saves open
+drafts and refuses to interrupt active work. Choose **Connect** to start
+the bundled server. For API billing, reload and select the account first.
+
 Quitting leaves the service and running agents alone. Drafts and selection
 are stored per window and grant in private files in Application Support.
 These files are checksummed and have owner-only permissions. They are not
@@ -234,6 +241,11 @@ edits, offline commands, reconnect and stop.
 unsigned Claude fixture before sign-in. A separate
 `claudeCodeProjectCodingWithScriptedServer` test exercises the successful
 Mac flow with scripted responses. Neither test uses a real Claude account.
+
+To rehearse setup recovery, set `LIL_CODE_TEST_PREVIOUS_HELPER` to the
+absolute path of a trusted pre-Project Coding helper alongside
+`LIL_CODE_TEST_HELPER` and run `--filter SetupRecoveryTests`. Without the
+older binary, the test removes the new capabilities from a fixture response.
 
 For Lil Code distribution follow the [release build](../release/README.md)
 and [Developer ID and notarization](../release/NOTARIZATION.md) instructions.

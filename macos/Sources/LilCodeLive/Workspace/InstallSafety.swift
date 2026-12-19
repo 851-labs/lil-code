@@ -1,8 +1,8 @@
 import Foundation
 import LilCodeSDK
 
-/// Only Sparkle's explicit install reply can enter preparation. Ordinary quits
-/// use saveForQuit, which never requests a server stop.
+/// Only an explicit install reply or a confirmed setup recovery may stop
+/// the server. Ordinary quits use saveForQuit and leave it running.
 @MainActor final class InstallSafety {
     private struct Stamp: Equatable {
         let revision: UInt64
@@ -13,9 +13,9 @@ import LilCodeSDK
     private(set) var preparing = false
     var frozen: Bool { preparing || prepared != nil }
 
-    private let pending = "Finish the active task or approval before installing."
+    private let pending = "Finish the active task or approval before continuing."
     private let unavailable = "Reconnect to the local server so Lil Code can check for active work."
-    private let changed = "The windows or local server changed while preparing the update."
+    private let changed = "The windows or local server changed while saving drafts."
     private let writing = "Lil Code couldn’t verify every saved draft. Check local storage before continuing."
 
     private func stamps(_ windows: [LiveWindow]) -> [UUID: Stamp] {
@@ -57,7 +57,7 @@ import LilCodeSDK
             }
             let saved = window.drafts.value
             if saved.fresh.requestID != nil || saved.threads.values.contains(where: { $0.requestID != nil }) {
-                return "Resolve the unconfirmed message before installing."
+                return "Resolve the unconfirmed message before continuing."
             }
         }
         return nil
@@ -71,6 +71,34 @@ import LilCodeSDK
         } catch { return writing }
         guard stamps(windows) == before else { return changed }
         return canPause(windows)
+    }
+
+    /// Setup may have no connected windows. All open windows must belong
+    /// to the exact helper the user agreed to stop. Keep their draft ledgers
+    /// and selections mounted, and never trigger a connection from here.
+    func stopForSetup(
+        _ request: LocalService.SetupStop, service: LocalService, windows: [LiveWindow],
+        unchanged: @MainActor () -> Bool
+    ) async throws -> String? {
+        guard !frozen, unchanged(),
+            windows.allSatisfy({
+                $0.access.session.endpoint.sameInstance(as: request.endpoint)
+            })
+        else { return changed }
+        if let reason = workBlocker(windows) { return reason }
+        let before = stamps(windows)
+        preparing = true
+        for window in windows { window.locked = true }
+        defer {
+            preparing = false
+            for window in windows { window.locked = false }
+        }
+        if let reason = await saveForQuit(windows) { return reason }
+        try Task.checkCancellation()
+        guard unchanged(), before == stamps(windows) else { return changed }
+        if let reason = workBlocker(windows) { return reason }
+        try await service.stopForSetup(request)
+        return nil
     }
 
     func prepare(
@@ -120,7 +148,7 @@ import LilCodeSDK
                 try await managed.service.stop(instanceID: instance)
             }
         } catch ServiceFailure.busy {
-            return "Finish active tasks, approvals and server terminals before installing."
+            return "Finish active tasks, approvals and server terminals before continuing."
         } catch ServiceFailure.denied {
             return "Lil Code cannot verify that it started this server. Leave it running and reconnect."
         } catch ServiceFailure.changed {

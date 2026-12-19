@@ -11,6 +11,16 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     private var closed = false
     private(set) var accountSheet: CodexAccountSheet?
     var onAddAccount: @MainActor (ServiceLaunch) -> Void = { _ in }
+    private var onStop: (@MainActor () -> Void)?
+    private var stopping = false {
+        didSet {
+            form.cancel.isEnabled = !stopping
+            window.standardWindowButton(.closeButton)?.isEnabled = !stopping
+        }
+    }
+    var presentStop: (NSAlert, NSWindow, @escaping @MainActor (Bool) -> Void) -> Void = { alert, window, reply in
+        alert.beginSheetModal(for: window) { reply($0 == .alertSecondButtonReturn) }
+    }
 
     package init(
         detected: [LocalProvider: URL], selection: LocalSelection? = nil,
@@ -36,6 +46,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         form.send = { [weak self] in self?.send($0) }
         form.pick = { [weak self] in self?.pick($0) }
         form.cancel.invoke = { [weak self] in self?.window.performClose(nil) }
+        form.stop.invoke = { [weak self] in self?.confirmStop() }
         form.render(state)
         window.center()
     }
@@ -53,6 +64,8 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         window.close()
     }
 
+    package func windowShouldClose(_ sender: NSWindow) -> Bool { !stopping }
+
     package func windowWillClose(_ notification: Notification) {
         guard !closed else { return }
         closed = true
@@ -62,7 +75,39 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
 
     package func setBusy(_ message: String) { send(.busy(message)) }
     package func showAccounts(_ accounts: [LocalKeyAccount]) { send(.accounts(accounts)) }
-    package func showError(_ message: String) { send(.error(message)) }
+    package func showError(_ message: String) {
+        stopping = false
+        send(.error(message))
+    }
+
+    func offerStop(_ message: String, action: @escaping @MainActor () -> Void) {
+        onStop = action
+        send(.error(message, canStop: true))
+    }
+
+    func beginStop() {
+        stopping = true
+        setBusy("Saving drafts and checking for active work…")
+    }
+
+    func stopped() {
+        stopping = false
+        send(.stopped)
+    }
+
+    private func confirmStop() {
+        guard !closed, state.canStop, window.attachedSheet == nil, let action = onStop else { return }
+        let alert = NSAlert()
+        alert.messageText = "Stop the local server?"
+        alert.informativeText =
+            "Lil Code will save your drafts and disconnect all windows using this server. It can stop only while idle. Choose Connect afterward to start the bundled server."
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Stop Local Server").hasDestructiveAction = true
+        presentStop(alert, window) { [weak self] confirmed in
+            guard let self, confirmed, !closed, state.canStop, onStop != nil else { return }
+            action()
+        }
+    }
 
     func askForKey(name: String, reply: @escaping @MainActor (Data?) -> Void) {
         guard !closed, accountSheet == nil else { return }
@@ -78,6 +123,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     private func send(_ action: LocalSetupState.Action) {
         guard !closed else { return }
         let effect = state.apply(action)
+        if !state.canStop { onStop = nil }
         form.render(state)
         switch effect {
         case .addAccount(let launch): onAddAccount(launch)

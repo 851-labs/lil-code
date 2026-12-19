@@ -14,7 +14,8 @@ struct ProjectAccessTests {
                 provider: provider, executable: base.executable, project: base.project, projectSubscription: true)
             for caps in [[], ["sse", other.projectCapability, "unknown"]] {
                 let old = SetupPeer(choice, capabilities: caps)
-                await #expect(throws: LocalSetupError.projectsUnsupported(provider)) {
+                let endpoint = await old.ensure()
+                await #expect(throws: LocalSetupError.projectsUnsupported(provider, endpoint)) {
                     try await fixture.setup.connect(choice, using: old, trustingProject: true)
                 }
                 #expect(await old.calls == ["server.hello"])

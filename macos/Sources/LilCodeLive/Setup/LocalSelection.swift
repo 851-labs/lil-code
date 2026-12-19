@@ -110,7 +110,7 @@ package enum LocalSetupError: Error, Equatable, LocalizedError {
     case missingTool(LocalProvider)
     case signInRequired(LocalProvider)
     case inspectionFailed(LocalProvider)
-    case projectsUnsupported(LocalProvider)
+    case projectsUnsupported(LocalProvider, ServiceEndpoint)
     case invalidProject, trustRequired, accountChanged, keyAccountUnavailable, settingsUnavailable
 
     package var errorDescription: String? {
@@ -123,7 +123,7 @@ package enum LocalSetupError: Error, Equatable, LocalizedError {
             "Sign in to Codex with ChatGPT using codex login in Terminal, then retry. Use the default private login file."
         case .signInRequired(.claude):
             "Sign in to Claude Code using claude auth login in Terminal, then retry."
-        case .projectsUnsupported(let provider):
+        case .projectsUnsupported(let provider, _):
             "Update the local server to use \(provider.loginTitle) for Project Coding. No other account will be used."
         case .inspectionFailed(let provider):
             "Couldn’t verify \(provider.title). Check the installed CLI and your sign-in, then retry."

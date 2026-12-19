@@ -18,7 +18,8 @@ struct LocalSetupState: Sendable {
         case allow(Bool)
         case connect
         case busy(String)
-        case error(String)
+        case error(String, canStop: Bool = false)
+        case stopped
     }
 
     enum Effect {
@@ -39,7 +40,14 @@ struct LocalSetupState: Sendable {
     private(set) var trustsProject = false
     private(set) var allowsProvider = false
     private(set) var progress: String?
-    private(set) var error: String?
+    private(set) var error: String? {
+        didSet {
+            canStop = false
+            notice = nil
+        }
+    }
+    private(set) var canStop = false
+    private(set) var notice: String?
 
     init(detected: [LocalProvider: URL], selection: LocalSelection?) {
         self.detected = detected
@@ -73,10 +81,21 @@ struct LocalSetupState: Sendable {
         case .busy(let message):
             progress = message
             error = nil
-        case .error(let message):
+        case .error(let message, let available):
             loadingAccounts = false
             progress = nil
             error = message
+            canStop = available
+        case .stopped:
+            loadingAccounts = false
+            progress = nil
+            error = nil
+            if usesAPI {
+                clearAccounts()
+                notice = "Server stopped. Load accounts again, then choose Connect."
+            } else {
+                notice = "Server stopped. Choose Connect to start the bundled server."
+            }
         case .accounts(let result):
             guard loadingAccounts else { return nil }
             loadingAccounts = false

@@ -29,7 +29,7 @@ struct SetupOwner {
             throw ServiceFailure.changed
         }
         guard hello.capabilities?.contains(provider.projectCapability) == true else {
-            throw LocalSetupError.projectsUnsupported(provider)
+            throw LocalSetupError.projectsUnsupported(provider, endpoint)
         }
     }
 

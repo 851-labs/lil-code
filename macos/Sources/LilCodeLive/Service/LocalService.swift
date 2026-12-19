@@ -14,6 +14,9 @@ package actor LocalService {
     private let opening = SharedServiceCall<ServiceEndpoint>()
     private var authorizations = [ServiceGrant: SharedServiceCall<ServiceSession>]()
     private var managed: ServiceEndpoint?
+    // A rejected ensure grants no API access. Keep only the instance we saw
+    // before that attempt, for a possible explicit stop of our own process.
+    private var mismatch: ServiceEndpoint?
     private var active = 0
     private var stopping = false
 
@@ -75,6 +78,7 @@ package actor LocalService {
     }
 
     private func connect() async throws -> ServiceEndpoint {
+        mismatch = nil
         let profile: ServiceProfile
         switch target {
         case .external(let host): return try await host.check(ensuring: true, helper: helper)
@@ -95,7 +99,14 @@ package actor LocalService {
         let auth = ServiceProfile.Credentials(
             controlKey: keys.controlKey, passphrase: launchAllowed ? keys.passphrase : nil)
         try Task.checkCancellation()
-        let data = try await helper.invoke(arguments, privateLine(auth))
+        let data: Data
+        do {
+            data = try await helper.invoke(arguments, privateLine(auth))
+        } catch ServiceFailure.configurationMismatch {
+            try Task.checkCancellation()
+            if case .ready(let before) = observed { mismatch = before }
+            throw ServiceFailure.configurationMismatch
+        }
         try Task.checkCancellation()
         let ready = try ServiceReport.read(data).endpoint(external: false, ensuring: true)
         if !launchAllowed && ready.started { throw ServiceFailure.changed }
@@ -133,16 +144,57 @@ package actor LocalService {
         return try grant.save(response, endpoint: endpoint, store: profile.store, key: key)
     }
 
-    /// Explicit idle stop, including preparation for an update. The server
-    /// rechecks both the instance and active work atomically at admission.
+    /// A fresh process may meet a helper that an earlier version launched.
+    /// Discovery alone gives no control. Check the persisted launch receipt
+    /// before offering the button and again before sending the stop.
+    struct SetupStop: Sendable {
+        let endpoint: ServiceEndpoint
+        fileprivate let configurationMismatch: Bool
+    }
+
+    func setupStop(after error: Error) async -> SetupStop? {
+        let candidate: ServiceEndpoint?
+        let differentOptions: Bool
+        switch error {
+        case ServiceFailure.configurationMismatch:
+            candidate = mismatch
+            differentOptions = true
+        case LocalSetupError.projectsUnsupported(_, let checked):
+            guard managed == checked else { return nil }
+            candidate = checked
+            differentOptions = false
+        default: return nil
+        }
+        guard !stopping, active == 0, case .profile(let profile) = target,
+            let candidate, candidate.instanceID != nil,
+            (try? profile.requireOwnership(candidate)) != nil,
+            case .ready(let current) = try? await discover(), current.sameInstance(as: candidate)
+        else { return nil }
+        return SetupStop(endpoint: candidate, configurationMismatch: differentOptions)
+    }
+
+    func stopForSetup(_ request: SetupStop) async throws {
+        guard case .profile(let profile) = target else { throw ServiceFailure.denied }
+        let candidate = request.configurationMismatch ? mismatch : managed
+        guard candidate == request.endpoint else { throw ServiceFailure.changed }
+        try await stop(profile: profile, endpoint: request.endpoint)
+    }
+
     package func stop(instanceID: String) async throws {
         try Task.checkCancellation()
         guard !stopping, active == 0 else { throw ServiceFailure.busy }
         let (profile, endpoint) = try owner(instanceID)
+        try await stop(profile: profile, endpoint: endpoint)
+    }
+
+    /// The server rechecks both the instance and active work atomically at admission.
+    private func stop(profile: ServiceProfile, endpoint: ServiceEndpoint) async throws {
+        try Task.checkCancellation()
+        guard !stopping, active == 0 else { throw ServiceFailure.busy }
+        guard let instanceID = endpoint.instanceID else { throw ServiceFailure.denied }
         stopping = true
         defer { stopping = false }
-        guard case .ready(let current) = try await discover(), current.instanceID == instanceID,
-            current.deviceID == endpoint.deviceID, current.url == endpoint.url
+        guard case .ready(let current) = try await discover(), current.sameInstance(as: endpoint)
         else { throw ServiceFailure.changed }
         try profile.requireOwnership(endpoint)
         let auth = try profile.controlLine()
@@ -151,6 +203,7 @@ package actor LocalService {
             ["stop", "--profile", profile.url.path, "--instance", instanceID], auth)
         guard try ServiceReport.read(data).state == "stopped" else { throw ServiceFailure.invalidResponse }
         managed = nil
+        mismatch = nil
     }
 
     private func begin() throws {

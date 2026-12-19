@@ -20,6 +20,7 @@ final class LocalSetupForm: Surface {
     let allow = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     let cancel = Tool("", "Cancel")
     let connect = Tool("", "Connect")
+    let stop = Tool("", "Stop Local Server…")
     let status = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
     private let indicator = NSImageView()
@@ -85,7 +86,7 @@ final class LocalSetupForm: Surface {
             modes, detail, providers, source, accounts, load, addAccount, box, trust, allow, network, indicator,
             spinner,
             status,
-            cancel, connect)
+            stop, cancel, connect)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -176,6 +177,8 @@ final class LocalSetupForm: Surface {
         allow.isEnabled = editing && state.canAllow
         allow.state = state.allowsProvider ? .on : .off
         connect.isEnabled = state.canConnect
+        stop.isHidden = !state.canStop
+        stop.isEnabled = editing && state.canStop
         connect.caption(state.error != nil && (!api || state.accountID != nil) ? "Retry" : "Connect")
         let hint: String
         if !api {
@@ -212,7 +215,8 @@ final class LocalSetupForm: Surface {
                 hint = "Project requests use this API account."
             }
         }
-        setStatus(state.progress ?? state.error ?? hint, busy: !editing, failed: state.error != nil)
+        setStatus(
+            state.progress ?? state.error ?? state.notice ?? hint, busy: !editing, failed: state.error != nil)
         needsLayout = true
     }
 
@@ -251,14 +255,19 @@ final class LocalSetupForm: Surface {
         trust.place(24, 299, w, 20)
         allow.place(24, 326, w, 20)
         network.place(44, 350, w - 20, 33)
-        let area = NSRect(x: 45, y: 393, width: w - 215, height: 48)
+        let area =
+            stop.isHidden
+            ? NSRect(x: 45, y: 393, width: w - 215, height: 48)
+            : NSRect(x: 45, y: 385, width: w - 21, height: 32)
         let h = min(area.height, status.cell?.cellSize(forBounds: area).height ?? area.height)
         let top = area.midY - h / 2
         indicator.place(24, top, 16, 16)
         spinner.place(24, top, 16, 16)
         status.place(area.minX, top, area.width, h)
-        align(cancel, x: w - 162, midpoint: area.midY, width: 86)
-        align(connect, x: w - 68, midpoint: area.midY, width: 92)
+        let middle = stop.isHidden ? area.midY : 434
+        align(stop, x: 24, midpoint: middle, width: 165)
+        align(cancel, x: w - 162, midpoint: middle, width: 86)
+        align(connect, x: w - 68, midpoint: middle, width: 92)
     }
 }
 
