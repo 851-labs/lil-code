@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import bundle
+import open_handoff
 import seal
 
 
@@ -40,6 +41,12 @@ class TransferTests(unittest.TestCase):
         subprocess.run(verify, input=self.password, capture_output=True, check=True)
         rejected = subprocess.run(verify, input=secrets.token_hex(32).encode(), capture_output=True)
         self.assertNotEqual(rejected.returncode, 0)
+        private = self.root / "private"
+        private.mkdir(mode=0o700)
+        open_handoff._extract(self.output, private, self.manifest["diskImage"], self.password)
+        self.assertEqual({p.name: p.read_bytes() for p in private.iterdir()},
+                         {p.name: p.read_bytes() for p in self.stage.iterdir()})
+        self.assertFalse((self.root / "volume").is_mount())
 
 
 if __name__ == "__main__":

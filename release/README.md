@@ -108,11 +108,12 @@ version, a build number and the previous published build number.
   requested build with updates disabled. It tests the live client against
   the embedded helper and checks Sparkle's installation guards. It uses no
   secrets or protected environment and uploads nothing.
-- **sign-and-stage** requests approval for Apple submission and feed signing.
-  The job runs on a new GitHub-hosted Apple silicon Mac after the checks
-  pass. Verify the requested commit, version and previous release record
-  before approval. Signing a preview submits its DMG to Apple. Only a
-  separately authorized handoff can make that download available.
+- **sign-and-stage** signs the app, submits the DMG to Apple for
+  notarization and signs the update feed. Check the commit, version and
+  previous release record before dispatch. Once the automated checks pass,
+  signing starts on a fresh GitHub-hosted Apple silicon Mac without a
+  reviewer step. The workflow stages a private artifact. The release
+  operator can publish after the technical checks below pass.
 
 ### Owner setup before signing
 
@@ -120,9 +121,9 @@ version, a build number and the previous published build number.
    tested direct push workflow. Allow GitHub-hosted macOS runners and the
    pinned checkout and upload-artifact actions with `contents: read`.
 2. Create the [protected environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments)
-   `mac-preview-signing`. Restrict deployments to `main`, require designated
-   reviewers and prevent self-review. The workflow sets `deployment: false`
-   to apply these rules without creating a deployment record.
+   `mac-preview-signing`. Restrict it to the `main` branch and leave required
+   reviewers unset. The workflow sets `deployment: false` to use the
+   environment without creating a deployment record.
 3. Set repository variables `APPLE_TEAM_ID`, `PREVIEW_FEED_URL`,
    `PREVIEW_DOWNLOAD_PREFIX` and `SPARKLE_PUBLIC_ED_KEY`. Provision the
    HTTPS feed and immutable downloads as described in [APPCAST.md](APPCAST.md).
@@ -133,7 +134,7 @@ version, a build number and the previous published build number.
    signing step receives its own credentials. Keep runner debug tracing off.
 5. Generate a random 32-byte handoff password in a secrets manager. Store its
    64 lowercase hex digits in the environment secret `PREVIEW_ARTIFACT_PASSWORD`.
-   Share it privately with the approved recipient. Never put credentials or
+   Give the release operator private access to it. Never put credentials or
    private keys in dispatch inputs.
 
 The signed job checks the current feed before building. It verifies the
@@ -149,11 +150,32 @@ public. Only the **encrypted** outer `Lil-Code-Handoff.dmg` is retained,
 for one day. The workflow verifies AES-256 disk image creation and checks
 that the password opens it. Keep the password private even after expiration.
 
-Download the encrypted artifact from the approved run. Open the outer image
-with the password prompt on a trusted Mac. It contains the signed inner
-download, `manifest.json` and `candidate.xml`. Check that the manifest
-matches the approved build. Keep the candidate private. After separate
-approval, place the **inner** DMG at the signed enclosure URL in the
-candidate. Follow the [HTTPS read-back and feed handoff](APPCAST.md#verify-the-download-before-releasing-the-feed)
+Download the encrypted artifact from the successful run. Verify the
+downloaded ZIP against the [Actions artifact digest](https://github.com/actions/upload-artifact#outputs)
+before extracting `Lil-Code-Handoff.dmg`. Use a private directory outside the checkout on a
+trusted Mac with Gatekeeper enabled. Supply the same public settings and
+revision, version and build numbers as the dispatch. Pipe the handoff
+password directly from the secret manager to standard input. The example
+uses [1Password CLI](https://developer.1password.com/docs/cli/reference/commands/read/)
+with a secret reference in `$handoff_reference`. Keep tracing
+off and never put the password in arguments, environment variables or logs.
+
+```sh
+set +x
+set -euo pipefail
+op read --no-newline "$handoff_reference" 2>/dev/null | \
+  python3 -B release/open_handoff.py --image "$encrypted" --output "$stage" \
+    --revision "$revision" --version "$version" --build "$build" \
+    --previous-build "$previous_build" --team-id "$APPLE_TEAM_ID" \
+    --feed-url "$PREVIEW_FEED_URL" --download-prefix "$PREVIEW_DOWNLOAD_PREFIX" \
+    --public-key "$SPARKLE_PUBLIC_ED_KEY"
+```
+
+The command requires piped input and a new output directory. It checks
+the encrypted image read-only, verifies both Sparkle signatures, then
+checks the Developer ID team, notarization ticket, Gatekeeper assessments,
+mounted app and manifest. A successful check writes the private
+`candidate.xml`, `manifest.json` and **inner** DMG. Only the inner DMG goes
+to the printed enclosure URL. Follow the [HTTPS read-back and feed handoff](APPCAST.md#verify-the-download-before-releasing-the-feed)
 before making the signed feed available. Archive the exact released bytes
 and records privately. Never publish the outer image.

@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Rehearse without secrets or request approval to sign, notarize and stage
+        description: Rehearse without secrets or sign, notarize and stage privately after automated checks
         type: choice
         options: [rehearse, sign-and-stage]
         default: rehearse
         required: true
       revision:
-        description: Reviewed 40-character commit ID at the tip of main
+        description: Exact 40-character commit ID at the tip of main
         type: string
         required: true
       version:

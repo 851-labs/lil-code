@@ -15,6 +15,7 @@ from unittest.mock import patch
 import appcast
 import bundle
 import notary
+import open_handoff
 
 BIN = os.environ.get("SPARKLE_BIN")
 FEED = "https://preview.invalid/appcast.xml"
@@ -167,6 +168,11 @@ class SigningTests(unittest.TestCase):
                         feed=feed, prefix=prefix)
             verify_dmg.assert_called()
             url = f"{prefix}{bundle.sha256(self.image)}/{self.image.name}"
+            inputs = argparse.Namespace(
+                feed_url=feed, download_prefix=prefix, public_key=self.key, team_id=self.app["teamID"],
+                revision=self.app["revision"], version=self.app["version"], build=str(build),
+                previous_build=str(build - 1))
+            self.assertEqual(open_handoff._verify(staged, inputs).url(inputs), url)
             live[url] = self.image.read_bytes()
             output = self.root / f"handoff-{build}"
             self.invoke("handoff", output, "--stage", staged, seed="", feed=feed, prefix=prefix)

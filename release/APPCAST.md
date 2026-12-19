@@ -45,7 +45,7 @@ with the independently configured public key and needs no signing material.
 ## Stage one reviewed build
 
 The manual preview workflow stages a signed candidate after notarization.
-The equivalent command below assumes an approved signing environment, an
+The equivalent command below assumes the protected signing environment, an
 extracted signed package in `$signed` containing `manifest.json` and the
 stapled DMG, and fresh output paths outside the repository.
 
@@ -61,7 +61,7 @@ printf '%s\n' "$SPARKLE_PRIVATE_ED_KEY" |
 For the first release alone, replace `--previous-live` with `--first`. This
 requires a previous build of zero and an HTTP 404 at the feed URL. Otherwise
 the signed live feed must exactly match the previous build recorded in the
-app. Compare that number with the release archive before approving the run.
+app. Compare that number with the release archive before dispatch.
 Never reset the sequence to recover from a missing feed.
 
 Staging validates the disk image, Developer ID team, mounted app and manifest.
@@ -69,14 +69,14 @@ The app must already contain the expected Sparkle public key, feed URL and
 strict update settings. It checks both signatures against that public key and
 writes the unchanged DMG, checked `manifest.json` and `candidate.xml` together
 only after success. Keep the workflow artifact encrypted until it is needed
-for the authorized handoff.
+for [local verification](README.md#retrieve-the-handoff).
 
 ## Verify the download before releasing the feed
 
-1. Keep `candidate.xml` private. After separate authorization, place only the
-   DMG at the exact URL printed by staging. Its path is
+1. Keep `candidate.xml` private. Once the local checks pass, the release
+   operator can place the inner DMG at the signed URL. Its path is
    `<prefix><sha256>/Lil-Code-<version>-<build>-arm64.dmg`. Refuse overwrites.
-2. Run the following read-only network check with the approved public settings.
+2. Run the following read-only network check with the configured public settings.
    It fetches the signed URL, verifies length, SHA-256 and Ed25519 signature,
    then checks the live feed again to catch concurrent releases.
 
@@ -87,8 +87,8 @@ for the authorized handoff.
      --output "$handoff"
    ```
 
-3. Only `$handoff/appcast.xml` is ready for a separately authorized feed
-   replacement. Preserve its exact bytes. Use a conditional write against the
+3. After the network check passes, publish `$handoff/appcast.xml`.
+   Preserve its exact bytes. Use a conditional write against the
    previous object version, or create-only for the initial release. If the
    object changed, stop and check the active build. Do not format the XML,
    inject release notes or let a CDN rewrite it.

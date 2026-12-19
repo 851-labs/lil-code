@@ -1,15 +1,16 @@
 # Developer ID signing for Lil Code
 
-Approving the signing job in the manual Mac preview workflow
-authorizes a submission to Apple. Use the [release instructions](README.md) for
-the protected branch, approval rules and review of the exact commit. Everyday
-builds and rehearsals need no Apple signing material.
+Dispatching `sign-and-stage` in the manual Mac preview workflow starts
+signing and submission to Apple once automated checks pass. There is no
+additional reviewer step. Follow the [release instructions](README.md)
+for branch protection, the signing environment and the exact commit.
+Everyday builds and rehearsals need no Apple signing material.
 
 The no-secret checks report the runner's Gatekeeper status. The signing job
 checks its own runner before building, before opening a signing keychain,
 and when assessing the disk image and app. Disabled or unknown status stops
 the release. Each assessment requests a fresh machine-readable verdict from
-`spctl`. An override, cached result or missing approval fails verification.
+`spctl`. An override, cached result or missing positive verdict fails verification.
 None of these checks change the Mac's security settings.
 
 ## Configure the protected environment
@@ -17,7 +18,7 @@ None of these checks change the Mac's security settings.
 Use a fresh GitHub-hosted Mac. Choose the [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates)
 for the team distributing Lil Code. Export that single identity with its private
 key as a password-protected PKCS#12 file. Verify its fingerprint independently
-in Keychain Access before approving the first build or rotating the identity.
+in Keychain Access before dispatching the first build or rotating the identity.
 
 | Variable | Scope | Value |
 | --- | --- | --- |
@@ -47,7 +48,7 @@ match the reviewed package. Signing rejects an unconfigured package and
 rehearsal domains. The signing, feed and encrypted handoff steps use the same
 protected environment. Pass the Sparkle private key only to the feed step.
 
-## What approval does
+## What the signing job does
 
 1. The job verifies the manual dispatch, protected main revision, package,
    feed and public key. It works on a copy of the app.
@@ -82,7 +83,7 @@ LIL_CODE_TEST_DMG=1 python3 -B release/test_notary.py -v
 
 This creates, verifies, signs ad hoc, mounts read-only and detaches a small
 local fixture. The credentialed operations use test doubles to exercise
-failures and cleanup. Only an approved run can prove the real certificate,
+failures and cleanup. Only a signing run can prove the real certificate,
 keychain access, timestamps, Apple acceptance, stapling and Gatekeeper
 assessments. Record a separate first-install and upgrade check using a
 quarantined download on a clean Mac before distributing the preview.
