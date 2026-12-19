@@ -221,11 +221,19 @@ LIL_CODE_TEST_HELPER="$PWD/.build/Lil Code.app/Contents/Helpers/lil-code" \
 swift test --package-path Packages/LilCodeUpdates --force-resolved-versions --no-parallel
 ```
 
-The integration tests run a real Rust server and compile a non-billable
-provider fixture. The subscription fixture uses a foreground server under a
-temporary home with synthetic lifecycle reports. The coding fixture uses
-the managed helper and an inert API account. For a packaged rehearsal,
-see [the release checks](../release/REHEARSAL.md).
+The tests run the bundled Rust helper and compile inert provider fixtures.
+Local Chat and subscription projects use a foreground server under a
+temporary home with synthetic lifecycle reports. The API account test uses
+the managed helper. For a packaged rehearsal, see
+[the release checks](../release/REHEARSAL.md).
+
+In `SubscriptionProjectTests`, `codexChatGPTProjectCodingWithBundledHelper`
+and `codexChatGPTNewWorktreeWithBundledHelper` drive the Mac controls through
+edits, offline commands, reconnect and stop.
+`claudeCodeProjectCodingWithBundledHelper` expects macOS to reject the
+unsigned Claude fixture before sign-in. A separate
+`claudeCodeProjectCodingWithScriptedServer` test exercises the successful
+Mac flow with scripted responses. Neither test uses a real Claude account.
 
 For Lil Code distribution follow the [release build](../release/README.md)
 and [Developer ID and notarization](../release/NOTARIZATION.md) instructions.

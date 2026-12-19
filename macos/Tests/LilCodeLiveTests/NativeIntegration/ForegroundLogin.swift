@@ -20,7 +20,8 @@ extension ProviderFixture {
         // selected here only speaks JSON over the inherited pipes.
         process.arguments = [
             "serve", "--profile", profile.url.path, "--peer-bind", "127.0.0.1:0",
-            "--print-token", "--passphrase-stdin", "--codex", selection.executable.path, "--provider-network",
+            "--print-token", "--passphrase-stdin", "--" + selection.provider.rawValue, selection.executable.path,
+            "--provider-network",
         ]
         process.environment = ["HOME": home.path, "TMPDIR": root.path]
         process.currentDirectoryURL = root

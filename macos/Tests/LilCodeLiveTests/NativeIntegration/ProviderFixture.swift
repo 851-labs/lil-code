@@ -15,7 +15,7 @@ struct ProviderFixture: Sendable {
     var login: URL { home.appending(path: ".codex/auth.json") }
     var marker: URL { selection.project.appending(path: "fixture.txt") }
 
-    init() throws {
+    init(provider: LocalProvider = .codex) throws {
         guard let path = ProcessInfo.processInfo.environment["LIL_CODE_TEST_HELPER"],
             path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path)
         else { throw ServiceFailure.missingHelper }
@@ -23,24 +23,27 @@ struct ProviderFixture: Sendable {
         root = try serviceTestDirectory()
         profile = ServiceProfile(url: root.appending(path: "profile"), store: MemoryServiceCredentials())
         selection = LocalSelection(
-            provider: .codex, executable: root.appending(path: "codex"), project: root.appending(path: "project"))
+            provider: provider, executable: root.appending(path: provider.rawValue),
+            project: root.appending(path: "project"))
         do {
             for url in [home, login.deletingLastPathComponent(), selection.project] {
                 try FileManager.default.createDirectory(
                     at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             }
             try Data("before\n".utf8).write(to: marker)
-            let source = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "CodexFixture.swift")
+            let source = URL(filePath: #filePath).deletingLastPathComponent()
+            let files =
+                provider == .codex
+                ? ["CodexFixture.swift", "ProjectScenario.swift"] : ["UnsignedClaudeFixture.swift"]
             let compiler = Process()
             compiler.executableURL = URL(filePath: "/usr/bin/xcrun")
             compiler.currentDirectoryURL = root
             compiler.environment = ["HOME": home.path, "TMPDIR": root.path, "PATH": "/usr/bin:/bin"]
-            compiler.arguments = [
-                "swiftc", "-parse-as-library", "-D", "LIL_CODE_FIXTURE", "-module-cache-path",
-                root.appending(path: "modules").path, source.path,
-                source.deletingLastPathComponent().appending(path: "ProjectScenario.swift").path,
-                "-o", selection.executable.path,
-            ]
+            compiler.arguments =
+                [
+                    "swiftc", "-parse-as-library", "-D", "LIL_CODE_FIXTURE", "-module-cache-path",
+                    root.appending(path: "modules").path,
+                ] + files.map { source.appending(path: $0).path } + ["-o", selection.executable.path]
             try compiler.run()
             compiler.waitUntilExit()
             try #require(compiler.terminationStatus == 0)
