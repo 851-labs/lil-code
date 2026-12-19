@@ -139,6 +139,7 @@ export const accounts: Guide = {
       title: 'Save or rotate a portable key',
       blocks: [
         '**Every fully paired computer receives portable keys**, including accounts added later. Use a key authorized on all those devices. Check membership with `device.list` before adding one. Even synthetic credentials saved for the test agent replicate.',
+        'On a Mac, you can [add a Codex API account](/mac-preview#add-codex-account) during Project Coding setup. To save or rotate a key with the CLI, follow the steps below.',
         'Send a JSON object to `lil-code api call account.save -` through private stdin. Keep the key out of shell history, arguments and logs. This example shows the input shape only.',
         { language: 'JSON', code: JSON.stringify({ requestId: 'save-key', name: 'Work', agent: 'codex', credential: 'EXAMPLE_ONLY' }, null, 2) },
         'Save the returned `accountId`. To rename or rotate the key, send that ID, the same agent, the desired name and a fresh request ID. Omitting `credential` preserves the key. `account.list` returns metadata and status only. A configured key can still fail at runtime.',

@@ -80,7 +80,10 @@ test('Mac setup, updates and recovery have distinct searchable sections', () => 
   for (const [query, hash] of [
     ['Mac preview', undefined], ['Pixelbook', 'try-it'], ['Mac setup', 'setup'],
     ['Apple silicon', 'build'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
-    ['Load Accounts', 'connect'], ['Check for updates', 'updates'], ['Sparkle', 'updates'],
+    ['Load Accounts', 'add-codex-account'], ['Add Codex Account', 'add-codex-account'],
+    ['OpenAI API key', 'add-codex-account'], ['Reload Accounts', 'add-codex-account'],
+    ['Save Account', 'add-codex-account'], ['Choose an account', 'connect'],
+    ['Check for updates', 'updates'], ['Sparkle', 'updates'],
     ['After a relaunch', 'relaunch'], ['Message unconfirmed', 'relaunch'],
     ['Missing helper', 'recovery'], ['expired sign-in', 'recovery'],
   ]) {
