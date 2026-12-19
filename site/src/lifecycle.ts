@@ -18,7 +18,7 @@ export const lifecycle: Guide = {
           caption: 'Who manages the server on this computer',
           columns: ['Setup', 'Who runs the server'],
           rows: [
-            ['Managed profile', 'Your launcher can find or start one background server for a dedicated test profile.'],
+            ['Managed profile', 'Your launcher can find or start one background server per private profile.'],
             ['Foreground', 'You run lil-code serve in one terminal and connect from another.'],
             ['Linux service', 'systemd manages a separate installed copy. Updating the CLI leaves that copy in place.'],
             ['Client only', 'Connect to a server somebody else started. They control its lifetime and updates.'],
@@ -31,7 +31,7 @@ export const lifecycle: Guide = {
       id: 'discover',
       title: 'Discover a managed profile',
       blocks: [
-        'Choose an absolute path for a new, private profile outside your projects. A managed launch uses only the `fake` test agent and loopback networking. It installs no login service. Keep profiles with scheduled provider tasks separate because this launch loads no provider executables.',
+        'Choose an absolute path for a new, private profile outside your projects. The examples below start a fresh profile with the built-in `fake` agent and loopback networking. They install no login service. For other agents or scheduled tasks that use them, see [optional providers](#providers).',
         '`lil-code service discover` checks the profile without starting a server or creating files.',
         serviceExamples.discover,
         {
@@ -52,12 +52,24 @@ export const lifecycle: Guide = {
       id: 'ensure',
       title: 'Start or reuse with ensure',
       blocks: [
-        'Run `lil-code service ensure --profile PATH` from a trusted launcher. Pipe one private JSON line to standard input. Send only `controlKey` to reuse a running instance. Add a separate `passphrase` to allow a start. Concurrent launchers using the same profile and key share one server.',
+        'Run `lil-code service ensure --profile PATH` from a trusted launcher. Pipe one private JSON line to standard input. Send only `controlKey` to reuse a running instance. Add a separate `passphrase` to allow a start. Concurrent launchers with the same profile, key and launch options share one server.',
         'For `controlKey`, generate 32 random bytes once per profile. Save them as unpadded base64url (43 characters) in your secret store. Use a different [profile passphrase](/server#profile). Keep both values out of command arguments, environment variables, logs and displayed output.',
         'The Python examples share this `service` function. It passes credentials through a pipe and captures the response privately.',
         serviceExamples.ensure,
         'Call `ready = ensure(profile, key, passphrase)` to allow a launch or `ready = ensure(profile, key)` to reconnect only. On success, `state` is `ready` and `started` is `true` for a new launch or `false` for reuse.',
         'The result includes the loopback `url`, API `version` and `deviceId`. Save the `instanceId` with the profile path. It identifies this particular run of the server.',
+      ],
+    },
+    {
+      id: 'providers',
+      title: 'Optional providers',
+      blocks: [
+        'When `lil-code service ensure --profile DIR` starts a server, it loads no external providers by default. For [agent accounts](/accounts#accounts-and-preferences), add `--codex PATH`, `--claude PATH` (Claude Code on macOS) or `--opencode PATH` (OpenCode v2). You can combine these flags.',
+        'Use an absolute path to each trusted executable. You or root must own the file. Only the owner may have write access.',
+        'Provider network access is off by default. Add `--provider-network` to let providers and their tools use the network, then [check agent readiness](/accounts#checking-agent-readiness). For [GitHub pull requests](/project-tools#github-pull-requests), include both `--gh PATH` and `--provider-network`.',
+        'For [device pairing](/pairing#pair-and-replicate), `--peer-bind ADDRESS:PORT` sets the peer address separately. The HTTP API stays on loopback.',
+        '**To reconnect**, send the control key as usual. Omit all launch options to keep the current settings, or supply the full matching set. The server compares resolved paths, so changing a symbolic link’s target counts as a change.',
+        'If you started with `--codex PATH --provider-network`, passing just `--codex PATH` returns `different launch options`. The server keeps running unchanged. To change settings, [stop the exact instance when idle](#safe-stop). Include the paths and network flag on every new launch that needs them.',
       ],
     },
     {
