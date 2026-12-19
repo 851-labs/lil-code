@@ -13,6 +13,9 @@ import helper
 REVISION = "a" * 40
 KEY = base64.b64encode(bytes(range(32))).decode()
 FEED = "https://updates.invalid/preview/appcast.xml"
+DISTRIBUTION = dict(CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="lil-code",
+                    CFBundleName="Lil Code", CFBundleDisplayName="Lil Code",
+                    CFBundlePackageType="APPL", LSMinimumSystemVersion=bundle.MINIMUM)
 
 
 class InputTests(unittest.TestCase):
@@ -52,18 +55,64 @@ class InputTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bundle.update_settings(url, key)
 
-    def test_update_policy_cannot_modify_pixelbook_or_override_local_settings(self):
+    def test_distribution_only_before_assembly_signing_verification_or_updates(self):
+        with tempfile.TemporaryDirectory() as directory, patch("subprocess.run") as run:
+            base = Path(directory)
+            keychain = base / "unused"
+            keychain.touch()
+            for name, changes in [
+                    ("Lil Code Dev.app", {}),
+                    (bundle.APP, dict(CFBundleIdentifier=bundle.BUNDLE_ID + ".dev")),
+                    (bundle.APP, dict(CFBundleIdentifier=bundle.BUNDLE_ID + ".pixelbook")),
+                    (bundle.APP, dict(CFBundleName="Lil Code Dev")),
+                    (bundle.APP, dict(CFBundleDisplayName="Lil Code Dev")),
+                    (bundle.APP, dict(CFBundleExecutable="lil-code-dev")),
+                    (bundle.APP, dict(CFBundlePackageType="BNDL")),
+                    (bundle.APP, dict(LSMinimumSystemVersion="16.0"))]:
+                app = base / name
+                path = app / "Contents/Info.plist"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                original = plistlib.dumps(dict(DISTRIBUTION, **changes))
+                path.write_bytes(original)
+                with self.subTest(name=name, changes=changes):
+                    with self.assertRaisesRegex(ValueError, "distribution"):
+                        bundle.assemble(app, base / "helper", "0.1.0", REVISION, "0.1.0", "7", "0")
+                    with self.assertRaisesRegex(ValueError, "distribution"):
+                        bundle.configure_updates(app, FEED, KEY)
+                    with self.assertRaisesRegex(ValueError, "distribution"):
+                        bundle.sign(app, "A" * 40, keychain)
+                    with self.assertRaisesRegex(ValueError, "distribution"):
+                        bundle.verify(app)
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertFalse((app / bundle.HELPER).exists())
+                    run.assert_not_called()
+
+    def test_updates_never_follow_links_into_another_product(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            app = base / bundle.APP
+            path = app / "Contents/Info.plist"
+            path.parent.mkdir(parents=True)
+            other = base / "other.plist"
+            other.write_bytes(plistlib.dumps(DISTRIBUTION))
+            for link in (os.link, os.symlink):
+                link(other, path)
+                with self.assertRaisesRegex(ValueError, "distribution"):
+                    bundle.configure_updates(app, FEED, KEY)
+                self.assertEqual(bundle.read_plist(other), DISTRIBUTION)
+                path.unlink()
+
+    def test_update_policy_cannot_override_local_settings(self):
         with tempfile.TemporaryDirectory() as directory:
             app = Path(directory) / bundle.APP
             path = app / "Contents/Info.plist"
             path.parent.mkdir(parents=True)
-            for info in [{"CFBundleIdentifier": bundle.BUNDLE_ID + ".pixelbook"},
-                         {"CFBundleIdentifier": bundle.BUNDLE_ID, "SUFeedURL": FEED}]:
-                path.write_bytes(plistlib.dumps(info))
-                with self.assertRaises(ValueError):
-                    bundle.configure_updates(app, FEED, KEY)
-                self.assertEqual(bundle.read_plist(path), info)
-            path.write_bytes(plistlib.dumps({"CFBundleIdentifier": bundle.BUNDLE_ID}))
+            info = dict(DISTRIBUTION, SUFeedURL=FEED)
+            path.write_bytes(plistlib.dumps(info))
+            with self.assertRaises(ValueError):
+                bundle.configure_updates(app, FEED, KEY)
+            self.assertEqual(bundle.read_plist(path), info)
+            path.write_bytes(plistlib.dumps(DISTRIBUTION))
             bundle.configure_updates(app, FEED, KEY)
             result = bundle.read_plist(path)
             self.assertIs(result["SURequireFeedBundleIdentifier"], True)

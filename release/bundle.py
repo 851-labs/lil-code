@@ -98,6 +98,24 @@ def read_plist(path: Path) -> dict:
     return data
 
 
+def distribution_info(app: Path) -> dict:
+    """Check the product before modifying its metadata or signing any nested code."""
+    contents = app / "Contents"
+    path = contents / "Info.plist"
+    require(app.name == APP and app.is_dir() and not app.is_symlink()
+            and not contents.is_symlink() and not path.is_symlink()
+            and path.is_file() and path.stat().st_nlink == 1,
+            "Expected a standalone Lil Code.app distribution bundle")
+    info = read_plist(path)
+    require(info.get("CFBundleIdentifier") == BUNDLE_ID
+            and info.get("CFBundleName") == info.get("CFBundleDisplayName") == "Lil Code"
+            and info.get("CFBundleExecutable") == "lil-code"
+            and info.get("CFBundlePackageType") == "APPL"
+            and info.get("LSMinimumSystemVersion") == MINIMUM,
+            "Expected the Lil Code distribution identity for macOS 15")
+    return info
+
+
 def update_settings(feed_url, public_key) -> dict:
     if feed_url is None and public_key is None:
         return {}
@@ -110,8 +128,7 @@ def update_settings(feed_url, public_key) -> dict:
 def configure_updates(app: Path, feed_url: str, public_key: str) -> None:
     """Configure only a disposable copy before signing. Never mutate development products."""
     path = app / "Contents/Info.plist"
-    info = read_plist(path)
-    require(info.get("CFBundleIdentifier") == BUNDLE_ID, "Unexpected bundle identifier")
+    info = distribution_info(app)
     require(not any(k.startswith("SU") for k in info), "Unexpected existing update settings")
     info.update(update_settings(feed_url, public_key))
     path.write_bytes(plistlib.dumps(info))
@@ -173,8 +190,8 @@ def components(app: Path):
     yield app, app / CLIENT, BUNDLE_ID
 
 
-def check_layout(app: Path) -> None:
-    require(app.is_dir() and not app.is_symlink(), "Missing app or unsafe app path")
+def check_layout(app: Path) -> dict:
+    info = distribution_info(app)
     framework = app / FRAMEWORK
     aliases = {framework / "Versions/Current": "B"}
     for name in ("Autoupdate", "Resources", "Sparkle", "Updater.app", "XPCServices",
@@ -198,6 +215,7 @@ def check_layout(app: Path) -> None:
     require(any(p.is_file() and sha256(p) == LICENSE_SHA256
                 for p in (app / "Contents/Resources").glob("Sparkle*")),
             "Missing Sparkle 2.11.0 license")
+    return info
 
 
 def copy_bundle(source: Path, destination: Path) -> None:
@@ -259,11 +277,7 @@ def verify_signature(item: Path, identifier: str, team_id: str = None) -> None:
 
 def verify(app: Path, team_id: str = None) -> dict:
     """Inspect code without executing it, including in the credentialed signing job."""
-    check_layout(app)
-    info = read_plist(app / "Contents/Info.plist")
-    require(info.get("CFBundleIdentifier") == BUNDLE_ID and info.get("CFBundleExecutable") == "lil-code"
-            and info.get("CFBundlePackageType") == "APPL" and info.get("LSMinimumSystemVersion") == MINIMUM,
-            "Wrong app identifier, executable, package type or minimum system version")
+    info = check_layout(app)
     revision = info.get("LilCodeSourceRevision")
     version = info.get("CFBundleShortVersionString")
     build = info.get("CFBundleVersion")
@@ -314,12 +328,8 @@ def assemble(app: Path, executable: Path, helper_version: str, revision: str,
     """Modify only a new copy after both products have built successfully."""
     validate_version(revision, version, build, previous_build)
     info_path = app / "Contents/Info.plist"
-    info = read_plist(info_path)
-    require(info.get("CFBundleIdentifier") == BUNDLE_ID
-            and info.get("CFBundleExecutable") == "lil-code"
-            and info.get("LSMinimumSystemVersion") == MINIMUM,
-            "Expected the macOS 15 Lil Code client")
-    require(not any(key.startswith("SU") for key in info), "Development app has update settings")
+    info = distribution_info(app)
+    require(not any(key.startswith("SU") for key in info), "Unexpected existing update settings")
     inspect_binary(app / CLIENT, client=True)
     helper_uuid = inspect_binary(executable)
     target = app / HELPER

@@ -73,7 +73,7 @@ class SignedBundle(unittest.TestCase):
             (app / "Contents/Frameworks").mkdir()
             bundle.copy_bundle(framework, app / bundle.FRAMEWORK)
             shutil.copyfile(distribution / "LICENSE", app / "Contents/Resources/Sparkle-LICENSE")
-            info = dict(CFBundleName="Lil Code", CFBundlePackageType="APPL",
+            info = dict(CFBundleName="Lil Code", CFBundleDisplayName="Lil Code", CFBundlePackageType="APPL",
                         CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="lil-code",
                         LSMinimumSystemVersion=bundle.MINIMUM)
             (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
