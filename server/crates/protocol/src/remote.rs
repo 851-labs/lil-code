@@ -50,3 +50,64 @@ pub struct LiveApprovals {
     /// Live, unexpired actions on this owner. Never cache these as grants.
     pub pending: Vec<Approval>,
 }
+
+/// Ask a paired Linux owner to start its official provider CLI login.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct StartLogin {
+    pub request_id: String,
+    /// A different, fully paired device.
+    pub owner_id: String,
+    /// The shared Codex or Claude account. A portable key is not allowed.
+    pub account_id: String,
+}
+
+/// Safe to persist as a write receipt. Also the request for remote.login.read.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct LoginId {
+    pub login_id: String,
+}
+
+/// Cancel a sign-in before its one-time browser return is sent to the owner.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct CancelLogin {
+    pub request_id: String,
+    pub login_id: String,
+}
+
+/// This state is transient. A lost controller cannot replay a callback.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(description = "")]
+pub enum LoginState {
+    Starting,
+    Waiting,
+    Verifying,
+    Connected,
+    Cancelled,
+    Expired,
+    Failed,
+}
+
+/// Read only from the initiating device. Never persist the launch URL.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[schemars(description = "")]
+pub struct LoginStatus {
+    pub login_id: String,
+    pub owner_id: String,
+    pub account_id: String,
+    pub agent: String,
+    pub state: LoginState,
+    /// One-use loopback URL on this controller while waiting for authorization.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch_url: Option<String>,
+    /// A stable failure code. Never contains provider output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}

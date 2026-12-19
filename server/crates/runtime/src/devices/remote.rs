@@ -1,6 +1,8 @@
 //! Owner-to-owner operations over a single authenticated device connection.
-//! The sending profile reserves a fingerprint, never an executable queue.
-//! Only the execution owner stores the receipt, atomically with the change.
+//! The execution owner stores turn receipts atomically with their changes.
+//! Sign-in receipts identify transient attempts on the initiating device.
+pub(crate) mod login;
+
 use crate::{
     App,
     db::{Db, ReceiptKey},
@@ -26,6 +28,7 @@ pub(crate) enum Command {
     Cancel(Cancel),
     List(ListApprovals),
     Respond(Respond),
+    Login(login::Request),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -240,6 +243,7 @@ impl App {
             Command::Turn(input) => Expected::Start(Some(input.thread_id.clone())),
             Command::Cancel(_) | Command::Respond(_) => Expected::Ack,
             Command::List(input) => Expected::List(input.thread_id.clone()),
+            Command::Login(_) => return Err(Error::forbidden()),
         };
         let packet = Packet {
             owner: owner.clone(),
@@ -278,6 +282,9 @@ impl App {
             Command::Cancel(input) => ("turn.cancel", to_value(input)?),
             Command::Respond(input) => ("approval.respond", to_value(input)?),
             Command::List(input) => return Ok(to_value(live(&db, input)?)?),
+            Command::Login(request) => {
+                return login::receive(self, db, peer, packet.roster, request);
+            }
         };
         // The device identity namespaces retries independently of the local
         // owner and issued clients. There is no administrative or relay grant.

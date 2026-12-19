@@ -9,7 +9,7 @@ mod systemd;
 mod tests;
 mod update;
 
-use crate::{api::Api, pair::Pair, terminal::TerminalCommand};
+use crate::{api::Api, login, pair::Pair, terminal::TerminalCommand};
 use anyhow::{Result, bail, ensure};
 use clap::{Args, Subcommand};
 use files::{Paths, uid};
@@ -115,8 +115,17 @@ pub(super) enum Action {
     },
     /// Pair a device using the service's private session
     Pair {
+        #[command(flatten)]
+        target: local::Target,
         #[command(subcommand)]
         command: Pair,
+    },
+    /// Open the browser here to authorize a paired Linux provider CLI
+    Login {
+        #[command(flatten)]
+        target: local::Target,
+        #[command(flatten)]
+        options: login::Options,
     },
     #[command(hide = true)]
     Run,
@@ -157,6 +166,12 @@ pub(super) async fn execute(action: Action) -> Result<()> {
         Action::Host => return local::host().await,
         Action::Stop(target) if target.explicit() => return target.stop().await,
         Action::Api { target, command } if target.explicit() => {
+            return command.execute(target.client().await?).await;
+        }
+        Action::Login { target, options } if target.explicit() => {
+            return options.execute(target.client().await?).await;
+        }
+        Action::Pair { target, command } if target.explicit() => {
             return command.execute(target.client().await?).await;
         }
         Action::Compatibility => {
@@ -213,7 +228,8 @@ pub(super) async fn execute(action: Action) -> Result<()> {
                 .execute(service.client().await?, "lil-code service")
                 .await?
         }
-        Action::Pair { command } => command.execute(service.client().await?).await?,
+        Action::Pair { command, .. } => command.execute(service.client().await?).await?,
+        Action::Login { options, .. } => options.execute(service.client().await?).await?,
         action => change(&service, action).await?,
     }
     Ok(())

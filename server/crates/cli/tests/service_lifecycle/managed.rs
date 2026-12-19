@@ -105,3 +105,40 @@ impl Managed {
         self.profile.wait_vacant().await;
     }
 }
+
+#[tokio::test]
+async fn managed_pairing_can_accept_a_private_invitation_at_provisioning_time() {
+    let founder = Managed::start().await;
+    let member = Managed::start().await;
+    let invite = founder
+        .api("device.invite", json!({"requestId":"managed-invite"}))
+        .await;
+    let secret = invite["code"].as_str().unwrap();
+    let input = format!("{}\n{secret}\n", member.profile.auth());
+    let stale = member
+        .profile
+        .run(
+            "pair",
+            &["--instance", "incorrect", "join", "--code-stdin"],
+            &input,
+        )
+        .await
+        .unwrap_err();
+    assert!(!stale.contains(secret));
+    let joined = member
+        .profile
+        .run(
+            "pair",
+            &["--instance", &member.id, "join", "--code-stdin"],
+            &input,
+        )
+        .await
+        .unwrap();
+    assert_eq!(joined, json!({"ok":true}));
+    let members = member.api("device.list", json!({})).await;
+    let owner = founder.api("device.list", json!({})).await;
+    assert_eq!(members["founderId"], owner["deviceId"]);
+    assert_eq!(members["devices"].as_array().unwrap().len(), 2);
+    assert!(member.stop().await);
+    assert!(founder.stop().await);
+}

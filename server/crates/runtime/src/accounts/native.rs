@@ -29,7 +29,12 @@ pub(super) fn unbind(db: &Db, profile: &Profile) -> Result<()> {
 }
 
 fn connect(db: &Db, p: &Profile) -> Result<()> {
-    if key_agent(db, &p.account_id)?.is_some() {
+    check_binding(db, &p.account_id, &p.agent)?;
+    db.remember(NATIVE_LOGIN, &p.agent, &p.account_id)
+}
+
+pub(crate) fn check_binding(db: &Db, account: &str, agent: &str) -> Result<()> {
+    if key_agent(db, account)?.is_some() {
         return Err(Error::conflict(
             "account_mismatch",
             "Use a separate named account without a portable key",
@@ -37,8 +42,8 @@ fn connect(db: &Db, p: &Profile) -> Result<()> {
     }
     // Replication can retire an account without touching this local binding.
     // A tombstoned profile no longer reserves the device's login.
-    if let Some(other) = db.local::<String>(NATIVE_LOGIN, &p.agent)?
-        && other != p.account_id
+    if let Some(other) = db.local::<String>(NATIVE_LOGIN, agent)?
+        && other != account
         && db.account_exists(&other)?
     {
         return Err(Error::conflict(
@@ -46,7 +51,7 @@ fn connect(db: &Db, p: &Profile) -> Result<()> {
             "Disconnect the previously bound account first",
         ));
     }
-    db.remember(NATIVE_LOGIN, &p.agent, &p.account_id)
+    Ok(())
 }
 
 pub(super) fn bind_login(db: &Db, input: BindAccount) -> Result<Account> {

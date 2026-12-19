@@ -9,7 +9,7 @@ use crate::{
     accounts,
     commit::Pending,
     devices,
-    devices::remote::Command,
+    devices::remote::{Command, login},
     error::{Error, Result},
     projects, tasks, terminal, threads,
 };
@@ -152,6 +152,15 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         remote(methods::REMOTE_TURN_CANCEL, Command::Cancel),
         remote(methods::REMOTE_APPROVAL_LIST, Command::List),
         remote(methods::REMOTE_APPROVAL_RESPOND, Command::Respond),
+        write(methods::REMOTE_LOGIN_START, |ctx, input| {
+            login::start(ctx.app, ctx.db, input)
+        }),
+        read(methods::REMOTE_LOGIN_READ, |ctx, input| {
+            login::read(ctx.app, ctx.db, input)
+        }),
+        write(methods::REMOTE_LOGIN_CANCEL, |ctx, input| {
+            login::cancel(ctx.app, input)
+        }),
         read(methods::INTERACTION_READ, |ctx, input| {
             ctx.scope().interactions(input)
         }),

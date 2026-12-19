@@ -24,6 +24,8 @@ use crate::{
     uid,
 };
 
+#[cfg(target_os = "linux")]
+pub(crate) use native::check_binding;
 pub(crate) use native::{native_bound, validate_native};
 pub(crate) use portable::{credential, key_agent};
 pub(crate) use preferences::read_preferences;

@@ -24,12 +24,12 @@ def instance(binary, path, password, flags=()):
     profile = path / "profile"
     control = {"controlKey": secrets.token_urlsafe(32)}
 
-    def invoke(action, *args, data=None, body=b""):
+    def invoke(action, *args, data=None, body=b"", timeout=65):
         # Each operation uses a new process. Launcher output and private input
         # must stay out of diagnostics, process arguments and inherited state.
         line = b"" if data is None else json.dumps(data).encode() + b"\n"
         return subprocess.run([binary, "service", action, "--profile", profile, *args],
-                              env={}, cwd=path, input=line + body, capture_output=True, timeout=65)
+                              env={}, cwd=path, input=line + body, capture_output=True, timeout=timeout)
 
     def result(action, *args, **kwargs):
         response = invoke(action, *args, **kwargs)
@@ -53,6 +53,15 @@ def instance(binary, path, password, flags=()):
                 raise Rejected(method, match.group(1).decode())
             raise RuntimeError("service api failed for " + method)
         return json.loads(response.stdout)
+
+    def login(device_id, account_id):
+        """Open the official provider CLI flow on the controller only."""
+        response = invoke("login", *target, "--owner", device_id, "--account", account_id,
+                          data=control, timeout=350)
+        if response.returncode or b"is connected on the paired Linux machine" not in response.stdout:
+            raise RuntimeError("Paired login failed")
+
+    owner.login = login
 
     def stop():
         response = invoke("stop", *target, data=control)

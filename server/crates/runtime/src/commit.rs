@@ -9,6 +9,7 @@ pub(crate) use host::HostWrite;
 use crate::{
     App, Change, Result,
     db::{Db, ReceiptKey},
+    devices::remote::login,
     terminal,
     threads::PreparedTurn,
     worker::Job,
@@ -92,6 +93,7 @@ pub(crate) fn apply(
 }
 
 pub(crate) enum Effect {
+    Login(Box<login::Action>),
     Launch(Box<Job>),
     Cancel(Vec<String>),
     Scheduler(String),
@@ -104,9 +106,16 @@ impl From<terminal::Effect> for Effect {
     }
 }
 
+impl From<login::Action> for Effect {
+    fn from(action: login::Action) -> Self {
+        Self::Login(Box::new(action))
+    }
+}
+
 impl Effect {
     fn run(self, app: &Arc<App>) {
         match self {
+            Self::Login(action) => action.run(app),
             Self::Launch(job) => app.launch(*job),
             Self::Terminal(effect) => effect.run(app),
             Self::Scheduler(generation) => app.start_scheduler(generation),

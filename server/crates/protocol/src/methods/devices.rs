@@ -2,8 +2,9 @@
 
 use super::{Method, Permission::Owner};
 use crate::{
-    Ack, Cancel, Devices, Empty, Invitation, Invite, Join, ListApprovals, LiveApprovals, Receipt,
-    Remote, RemoveDevice, Respond, StartThread, StartTurn,
+    Ack, Cancel, CancelLogin, Devices, Empty, Invitation, Invite, Join, ListApprovals,
+    LiveApprovals, LoginId, LoginStatus, Receipt, Remote, RemoveDevice, Respond, StartLogin,
+    StartThread, StartTurn,
 };
 use serde_json::json;
 
@@ -56,6 +57,27 @@ pub const REMOTE_APPROVAL_RESPOND: Method<Remote<Respond>, Ack> = Method::mutati
             "decision": "deny"
         })
     },
+);
+
+pub const REMOTE_LOGIN_START: Method<StartLogin, LoginId> = Method::mutation(
+    "remote.login.start",
+    Owner,
+    "Begin a five-minute Codex or Claude Code sign-in on a paired Linux device",
+    || json!({"requestId":"login-1","ownerId":"device-b","accountId":"a1"}),
+);
+
+pub const REMOTE_LOGIN_READ: Method<LoginId, LoginStatus> = Method::query(
+    "remote.login.read",
+    Owner,
+    "Check sign-in and open the one-use local URL on this controller",
+    || json!({"loginId":"l1"}),
+);
+
+pub const REMOTE_LOGIN_CANCEL: Method<CancelLogin, Ack> = Method::mutation(
+    "remote.login.cancel",
+    Owner,
+    "Cancel before the browser approval is sent to the other device",
+    || json!({"requestId":"cancel-login-1","loginId":"l1"}),
 );
 
 pub const REMOTE_THREAD_START: Method<Remote<StartThread>, Receipt> = Method::mutation(

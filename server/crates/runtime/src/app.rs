@@ -36,6 +36,7 @@ pub(crate) struct App {
     pub(crate) net: Option<Transport>,
     pub(crate) shutdown: CancellationToken,
     pub(crate) pairing: Mutex<()>,
+    pub(crate) logins: devices::remote::login::Registry,
     pub(crate) dispatches: RwLock<()>,
     pub(crate) terminals: terminal::Registry,
     pub(crate) mcp_slots: Semaphore,
@@ -59,6 +60,7 @@ impl App {
             owner,
             shutdown: CancellationToken::new(),
             pairing: Mutex::default(),
+            logins: Default::default(),
             dispatches: RwLock::default(),
             terminals: terminal::Registry::default(),
             mcp_slots: Semaphore::new(4),
@@ -115,7 +117,7 @@ impl Control {
         }
         let _ = tokio::time::timeout(Duration::from_secs(35), async {
             let _ = terminals.await;
-            while app.running.lock().is_ok_and(|jobs| !jobs.is_empty()) {
+            while app.logins.busy() || app.running.lock().is_ok_and(|jobs| !jobs.is_empty()) {
                 tokio::time::sleep(Duration::from_millis(30)).await;
             }
         })

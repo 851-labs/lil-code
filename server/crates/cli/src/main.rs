@@ -7,6 +7,7 @@
 
 mod api;
 mod input;
+mod login;
 mod pair;
 mod serve;
 mod service;
@@ -20,9 +21,9 @@ use lil_code_client::Client;
 #[command(
     version,
     about = "Local Lil Code server and public API client",
-    after_help = "A local Codex or Claude sign-in supports chat and attachments in an empty folder.
-To let a model read files, edit your project or run tests, use Codex or OpenCode
-with an API key. File, Git and terminal commands use Lil Code permissions.
+    after_help = "Use a Codex or Claude Code sign-in for Local Chat or Project Coding.
+Project Coding requires a trusted checkout and approval for each edit or test.
+Use login to authorize the provider CLI on a paired Linux device.
 
 https://code.lil.tech/accounts"
 )]
@@ -44,6 +45,8 @@ enum Command {
     /// Pair a full device using the current server's owner token
     #[command(subcommand)]
     Pair(pair::Pair),
+    /// Open the browser here to authorize a paired Linux provider CLI
+    Login(login::Options),
     /// Inspect the local API or connect using LIL_CODE_URL and LIL_CODE_TOKEN
     #[command(subcommand)]
     Api(api::Command),
@@ -67,6 +70,7 @@ async fn main() -> Result<()> {
         Command::Serve(options) => options.execute().await,
         Command::Terminal(command) => command.execute(connect()?, "lil-code").await,
         Command::Pair(command) => command.execute(connect()?).await,
+        Command::Login(options) => options.execute(connect()?).await,
         Command::Api(api::Command::Export) => api::export(),
         Command::Api(api::Command::OpenApi) => api::openapi(),
         Command::Api(api::Command::Online(command)) => command.execute(connect()?).await,

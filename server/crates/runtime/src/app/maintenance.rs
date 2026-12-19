@@ -26,6 +26,7 @@ impl Control {
             return Ok(false);
         };
         if app.terminals.running()
+            || app.logins.busy()
             || !app.running.lock().is_ok_and(|jobs| jobs.is_empty())
             || db
                 .list::<Thread>("thread")
