@@ -5,7 +5,7 @@ import LilCodeUI
 extension ComponentStory {
     static let segmented = ComponentStory(
         "segmented-controls", "Segmented controls", "rectangle.split.3x1",
-        "Pick one option, combine several, or run an action. Each example keeps its own selection.",
+        "Each example uses AppKit’s NSSegmentedControl. Try selecting one option, combining several, or running an action.",
         variants: SegmentSection.supported.map(\.rawValue),
         keywords: ["picker", "segments", "capsule", "separated", "rounded", "textured"]
     ) { index in
@@ -16,7 +16,7 @@ extension ComponentStory {
         switch section {
         case .glass:
             result.note =
-                "The Symbols page uses this picker for weight. On macOS 26 and later it uses Liquid Glass."
+                "GlassPicker wraps the native control in Liquid Glass on macOS 26 and later. Symbols uses it for weight."
             let labels = ["Day", "Week", "Month"]
             let picker = GlassPicker(labels, selected: 1, name: "Date range")
             picker.onChange = { [weak result] in result?.didChange(labels[$0]) }

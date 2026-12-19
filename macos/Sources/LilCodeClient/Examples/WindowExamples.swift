@@ -5,8 +5,23 @@ extension ComponentStory {
     package static let toolbar = ComponentStory(
         "toolbar", "Toolbar buttons", "circle.grid.2x2",
         "The sidebar toggle, thread actions and inspector use Liquid Glass on macOS 26 and later.",
-        variants: ["Enabled", "Disabled"]
+        variants: ["Enabled", "Disabled", "History"], keywords: ["back", "forward", "hover", "glass"]
     ) { variant in
+        if variant == 2 {
+            let buttons = HistoryButtons("Navigation", back: "Back", forward: "Forward")
+            let sample = ComponentExample(buttons.glassView(), widths: 74...74) { _, _ in 36 }
+            sample.note = "Move between three pages. At either end, only the available direction highlights."
+            let pages = ["General", "Accounts", "Shortcuts"]
+            var index = 1
+            buttons.update(back: true, forward: true)
+            buttons.navigate = { [weak buttons, weak sample] step in
+                guard pages.indices.contains(index + step) else { return }
+                index += step
+                buttons?.update(back: index > 0, forward: index < pages.count - 1)
+                sample?.didChange(pages[index])
+            }
+            return sample
+        }
         let root = ExampleGroup()
         let sample = ComponentExample(root, widths: 190...470) { _, _ in ToolbarLayout.standardHeight }
         sample.note =

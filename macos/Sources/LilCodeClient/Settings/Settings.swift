@@ -194,9 +194,9 @@ final class SettingsContent: Surface {
         let size = scroll.contentSize
         let pageHeight: CGFloat
         switch section {
-        case .general: pageHeight = 382
+        case .general: pageHeight = general.requiredHeight(width: size.width)
         case .accounts: pageHeight = 420
-        case .shortcuts: pageHeight = shortcuts.requiredHeight
+        case .shortcuts: pageHeight = shortcuts.requiredHeight(width: size.width)
         }
         document.place(0, 0, size.width, max(size.height, pageHeight))
         for page in [general, accounts, shortcuts] { page.frame = document.bounds }

@@ -114,7 +114,7 @@ struct SettingsTests {
         try press("\t", code: 48, flags: [.control])
         #expect(content.section == .shortcuts)
         let shortcuts = try #require(views(SettingsShortcuts.self, in: content).first)
-        #expect(shortcuts.frame.height >= shortcuts.requiredHeight)
+        #expect(shortcuts.frame.height >= shortcuts.requiredHeight(width: shortcuts.bounds.width))
         #expect(shortcuts.enclosingScrollView?.hasVerticalScroller == true)
         try press("[", code: 33)
         #expect(content.section == .accounts && sidebar.selectedID == .accounts)

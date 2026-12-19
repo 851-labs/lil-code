@@ -63,7 +63,8 @@ import LilCodeClient
             "Controls",
             [
                 CatalogItem(.toolbar), CatalogItem(.buttons), CatalogItem(.segmented),
-                CatalogItem(.tooltips), CatalogItem(.combo), CatalogItem(.menu), CatalogItem(.splitter),
+                CatalogItem(.tooltips), CatalogItem(.combo), CatalogItem(.popper), CatalogItem(.menu),
+                CatalogItem(.groupedForm), CatalogItem(.navigationList), CatalogItem(.splitter),
             ]),
         CatalogItem(
             "Foundations",

@@ -4,14 +4,10 @@ import LilCodeUI
 final class SettingsGeneral: Surface {
     private let preferences: WindowPreferences
     private let model: ConversationModel
-    private let appearanceTitle = label("Appearance", 13, .labelColor, .semibold)
-    private let appearanceBox = SettingsGroup(["Animate sidebar and inspector", "Show thread timestamps"])
     let animationSwitch = NSSwitch()
     let timestamps = NSSwitch()
-    private let motionHelp = label(
-        "Animations also follow the Reduce Motion setting in macOS.", 11.5, .secondaryLabelColor)
-    private let context = label("Current thread", 13, .labelColor, .semibold)
-    private let contextBox = SettingsGroup(["Project", "Host", "Account"])
+    private let context: GroupedForm.Section
+    private let form: GroupedForm
     private let project = label("", 13, .secondaryLabelColor)
     private let host = label("", 13, .secondaryLabelColor)
     private let account = NSButton(title: "", target: nil, action: nil)
@@ -20,6 +16,20 @@ final class SettingsGeneral: Surface {
     init(model: ConversationModel, preferences: WindowPreferences) {
         self.preferences = preferences
         self.model = model
+        let appearance = GroupedForm.Section(
+            "Appearance",
+            rows: [
+                .init("Animate sidebar and inspector", trailing: animationSwitch),
+                .init("Show thread timestamps", trailing: timestamps),
+            ], footer: "Animations also follow the Reduce Motion setting in macOS.")
+        context = GroupedForm.Section(
+            "Current thread",
+            rows: [
+                .init("Project", trailing: project),
+                .init("Host", trailing: host),
+                .init("Account", trailing: account),
+            ])
+        form = GroupedForm([appearance, context])
         super.init()
         for (control, name) in [
             (animationSwitch, "Animate sidebar and inspector"), (timestamps, "Show thread timestamps"),
@@ -37,11 +47,7 @@ final class SettingsGeneral: Surface {
         account.toolTip = "Manage accounts"
         account.target = self
         account.action = #selector(manageAccounts)
-        motionHelp.lineBreakMode = .byWordWrapping
-        motionHelp.maximumNumberOfLines = 2
-        add(appearanceTitle, appearanceBox, motionHelp, context, contextBox)
-        appearanceBox.add(animationSwitch, timestamps)
-        contextBox.add(project, host, account)
+        addSubview(form)
         refresh()
     }
     required init?(coder: NSCoder) { nil }
@@ -49,7 +55,7 @@ final class SettingsGeneral: Surface {
     func refresh() {
         animationSwitch.state = preferences.panelAnimations ? .on : .off
         timestamps.state = preferences.showTimestamps ? .on : .off
-        context.stringValue = model.selected == nil ? "New thread" : "Current thread"
+        context.header = model.selected == nil ? "New thread" : "Current thread"
         project.stringValue = model.project
         host.stringValue = model.draft.identity.host.rawValue
         let name = model.account?.name ?? "Unavailable"
@@ -64,86 +70,37 @@ final class SettingsGeneral: Surface {
         if sender === timestamps { preferences.showTimestamps = sender.state == .on }
     }
 
+    func requiredHeight(width: CGFloat) -> CGFloat {
+        40 + form.height(for: width - 40)
+    }
+
     override func layout() {
         super.layout()
-        let w = bounds.width - 40
-        appearanceTitle.place(28, 19, w - 20, 22)
-        appearanceBox.place(20, 46, w, 76)
-        for (i, control) in [animationSwitch, timestamps].enumerated() {
-            let size = control.fittingSize
-            control.place(w - 10 - size.width, CGFloat(i) * 38 + (38 - size.height) / 2, size.width, size.height)
-        }
-        motionHelp.place(28, 132, w - 20, 34)
-        context.place(28, 183, w - 20, 22)
-        contextBox.place(20, 210, w, 114)
-        for (i, value) in [project, host].enumerated() {
-            value.place(120, CGFloat(i) * 38 + 11, w - 128, 21)
-        }
-        let size = account.fittingSize
-        account.place(w - size.width - 8, 95 - size.height / 2, size.width, size.height)
+        form.place(20, 19, bounds.width - 40, requiredHeight(width: bounds.width) - 40)
+        form.needsLayout = true
     }
 }
 
 /// Sidebar and app menus own these actions. This page only describes keyboard equivalents.
 final class SettingsShortcuts: Surface {
-    private let sections: [(NSTextField, SettingsGroup)]
-    var requiredHeight: CGFloat {
-        sections.reduce(16) { $0 + 55 + $1.1.groupHeight }
-    }
+    private let form: GroupedForm
+
     init() {
-        let groups = Shortcut.groups
-        sections = groups.map { name, items in
-            let group = SettingsGroup(items.map(\.0), values: items.map(\.1))
-            return (label(name, 13, .labelColor, .semibold), group)
-        }
+        form = GroupedForm(
+            Shortcut.groups.map { name, items in
+                .init(name, rows: items.map { .init($0.0, value: $0.1) })
+            })
         super.init()
-        for (heading, group) in sections { add(heading, group) }
+        addSubview(form)
     }
     required init?(coder: NSCoder) { nil }
+
+    func requiredHeight(width: CGFloat) -> CGFloat {
+        40 + form.height(for: width - 40)
+    }
+
     override func layout() {
         super.layout()
-        var y: CGFloat = 19
-        for (heading, group) in sections {
-            heading.place(28, y, bounds.width - 56, 22)
-            group.place(20, y + 27, bounds.width - 40, group.groupHeight)
-            y += group.groupHeight + 55
-        }
-    }
-}
-
-private final class SettingsGroup: NSBox {
-    private let labels: [NSTextField]
-    private let values: [NSTextField]
-    private let separators: [NSBox]
-    var groupHeight: CGFloat { CGFloat(labels.count) * 38 }
-
-    init(_ text: [String], values: [String] = []) {
-        labels = text.map { NSTextField(labelWithString: $0) }
-        self.values = values.map { label($0, 13, .secondaryLabelColor) }
-        separators = text.dropFirst().map { _ in
-            let line = NSBox()
-            line.boxType = .separator
-            return line
-        }
-        super.init(frame: .zero)
-        titlePosition = .noTitle
-        contentViewMargins = .zero
-        contentView = Surface()
-        for name in labels { addSubview(name) }
-        for value in self.values {
-            value.alignment = .right
-            addSubview(value)
-        }
-        for line in separators { addSubview(line) }
-    }
-    required init?(coder: NSCoder) { nil }
-    override func layout() {
-        super.layout()
-        for (i, field) in labels.enumerated() {
-            let y = CGFloat(i) * 38
-            field.place(10, y + 10, bounds.width - 150, 20)
-            if i > 0 { separators[i - 1].place(10, y, bounds.width - 20, 1) }
-            if i < values.count { values[i].place(bounds.width - 150, y + 10, 139, 20) }
-        }
+        form.place(20, 19, bounds.width - 40, requiredHeight(width: bounds.width) - 40)
     }
 }

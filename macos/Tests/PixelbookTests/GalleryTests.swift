@@ -639,6 +639,57 @@ extension GalleryTests {
         }
     }
 
+    @Test func reusableControlsUseLiveInstancesAndResetIndependently() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        let stage = gallery.stage
+        for story in [ComponentStory.groupedForm, .navigationList, .popper] {
+            #expect(Catalog.path(story.id).map(\.id) == ["Controls", story.id])
+        }
+        gallery.choose(.groupedForm)
+        let first = try #require(stage.sections.first?.example.view as? GroupedForm)
+        let toggle = try #require(first.find(NSSwitch.self))
+        #expect(toggle.state == .on)
+        toggle.performClick(nil)
+        #expect(toggle.state == .off)
+        gallery.resetPreview()
+        #expect(stage.sections.first?.example.view.find(NSSwitch.self)?.state == .on)
+
+        gallery.choose(.navigationList)
+        let list = try #require(stage.sections.first?.example.view as? NavigationList<String>)
+        list.onSelect("Calendar", .keyboard)
+        #expect(list.selectedID == "Calendar")
+        list.onDisclosure("projects")
+        #expect(list.items.count == 2)
+        list.onDisclosure("projects")
+        #expect(list.items.count == 4 && list.selectedID == "Calendar")
+
+        gallery.choose(.toolbar)
+        let history = try #require(stage.sections.last?.example.view.find(HistoryButtons.self))
+        history.navigate(-1)
+        #expect(!history.isEnabled(forSegment: 0) && history.isEnabled(forSegment: 1))
+        history.navigate(1)
+        history.navigate(1)
+        #expect(history.isEnabled(forSegment: 0) && !history.isEnabled(forSegment: 1))
+
+        gallery.choose(.popper)
+        window.layoutIfNeeded()
+        let button = try #require(stage.sections.first?.example.view as? Tool)
+        button.invoke()
+        let popper = try #require(gallery.find(Popper.self))
+        let panel = try #require(popper.content as? ComboPanel)
+        #expect(popper.isPresented && popper.placement.side == .below)
+        panel.onSelect("Testing")
+        #expect(!popper.isPresented && button.title == "Testing")
+        button.invoke()
+        gallery.choose(.settings)
+        #expect(!popper.isPresented)
+        #expect(stage.sections.first?.example.view.find(GroupedForm.self) != nil)
+    }
+
     @Test func nativeWindowStoriesUseSharedControls() throws {
         let (window, gallery) = fixture()
         defer {
