@@ -200,6 +200,17 @@ def check_layout(app: Path) -> None:
             "Missing Sparkle 2.11.0 license")
 
 
+def copy_bundle(source: Path, destination: Path) -> None:
+    """Keep framework links, permissions and data, leaving Finder metadata at the source."""
+    require(source.is_dir() and not source.is_symlink(), "Missing bundle or unsafe bundle path")
+    require(not destination.exists() and not destination.is_symlink(), "Refusing to merge bundles")
+    subprocess.run(["/usr/bin/ditto", "--noextattr", "--norsrc", source, destination], check=True)
+    # Finder type/creator bytes can survive ditto even with --noextattr.
+    # Touch only the private copy and never follow a link to the original.
+    for name in ("com.apple.FinderInfo", "com.apple.ResourceFork"):
+        subprocess.run(["/usr/bin/xattr", "-drs", name, destination], check=True)
+
+
 def sign(app: Path, identity: str = "-", keychain: Path = None) -> None:
     """Use ad hoc signing unless an exact certificate and isolated keychain are supplied."""
     check_layout(app)
@@ -212,8 +223,14 @@ def sign(app: Path, identity: str = "-", keychain: Path = None) -> None:
         flags += ["--keychain", keychain, "--options", "runtime", "--timestamp"]
     for item, _, identifier in components(app):
         extra = ["--preserve-metadata=entitlements"] if item.name == "Downloader.xpc" else []
-        subprocess.run(["/usr/bin/codesign", *flags, "--identifier", identifier, *extra, item],
-                       check=True, capture_output=True)
+        try:
+            subprocess.run(["/usr/bin/codesign", *flags, "--identifier", identifier, *extra, item],
+                           check=True, capture_output=True)
+        except subprocess.CalledProcessError as error:
+            hint = ""
+            if b"resource fork" in error.stderr or b"Finder information" in error.stderr:
+                hint = " Use a private temporary directory outside synced folders."
+            raise ValueError(f"codesign failed on {item.name} (status {error.returncode}).{hint}") from None
 
 
 def verify_signature(item: Path, identifier: str, team_id: str = None) -> None:
@@ -307,7 +324,7 @@ def assemble(app: Path, executable: Path, helper_version: str, revision: str,
     helper_uuid = inspect_binary(executable)
     target = app / HELPER
     target.parent.mkdir()
-    shutil.copy2(executable, target)
+    shutil.copy(executable, target)
     require(sha256(target) == sha256(executable), "Helper copy differs from its build")
     info.update(CFBundleShortVersionString=version, CFBundleVersion=build,
                 LilCodeSourceRevision=revision, LilCodePreviousBuild=previous_build,

@@ -14,6 +14,23 @@ import bundle
 
 
 class SigningTests(unittest.TestCase):
+    def test_copy_preserves_links_but_excludes_finder_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "original"
+            source.mkdir()
+            payload = source / "payload"
+            payload.write_text("fixture")
+            (source / "alias").symlink_to("payload")
+            subprocess.run(["/usr/bin/xattr", "-wx", "com.apple.FinderInfo",
+                            (b"TEXTttxt" + bytes(24)).hex(), payload], check=True)
+            copy = source.with_name("copy")
+            bundle.copy_bundle(source, copy)
+            self.assertTrue((copy / "alias").is_symlink())
+            self.assertEqual((copy / "alias").read_text(), "fixture")
+            self.assertIn(b"com.apple.FinderInfo", subprocess.check_output(["/usr/bin/xattr", payload]))
+            self.assertNotIn(b"com.apple.FinderInfo",
+                             subprocess.check_output(["/usr/bin/xattr", copy / "payload"]))
+
     def test_developer_id_requires_explicit_identity_and_isolated_keychain(self):
         with patch("bundle.check_layout"), patch("subprocess.run") as run:
             for identity in ("", "Developer ID", "A" * 40):
@@ -54,7 +71,7 @@ class SignedBundle(unittest.TestCase):
             (app / bundle.CLIENT).parent.mkdir(parents=True)
             (app / "Contents/Resources").mkdir()
             (app / "Contents/Frameworks").mkdir()
-            subprocess.run(["/usr/bin/ditto", framework, app / bundle.FRAMEWORK], check=True)
+            bundle.copy_bundle(framework, app / bundle.FRAMEWORK)
             shutil.copyfile(distribution / "LICENSE", app / "Contents/Resources/Sparkle-LICENSE")
             info = dict(CFBundleName="Lil Code", CFBundlePackageType="APPL",
                         CFBundleIdentifier=bundle.BUNDLE_ID, CFBundleExecutable="lil-code",
