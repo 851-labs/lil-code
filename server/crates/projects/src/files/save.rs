@@ -19,15 +19,57 @@ fn recovery() -> Error {
     Error::FileRecovery
 }
 
+fn validate_text(text: &str) -> Result<()> {
+    if text.len() > MAX_TEXT {
+        return Err(too_large());
+    }
+    if text.contains('\0') {
+        return Err(text_only());
+    }
+    Ok(())
+}
+
 impl Checkout {
+    /// Publish new text in an existing visible directory. A file, directory
+    /// or link created since approval always wins. Never retry an uncertain save.
+    pub fn create_file(&self, path: &str, text: &str) -> Result<FileSaved> {
+        let target = Target::parse(path)?;
+        validate_text(text)?;
+        let dir = self.directory(target.folder)?;
+        let mut staged = Staged::new(&dir)?;
+        staged.file.write_all(text.as_bytes()).map_err(io)?;
+        staged.file.sync_all().map_err(io)?;
+        let version = revision(&staged.file.metadata().map_err(io)?, path, text);
+
+        self.verify(target.folder, &dir)?;
+        ensure_named(&dir, &staged.name, &staged.file)?;
+        renameat_with(
+            &dir,
+            &staged.name,
+            &dir,
+            target.name,
+            RenameFlags::NOREPLACE,
+        )
+        .map_err(|err| match err {
+            rustix::io::Errno::EXIST => stale(),
+            _ => unavailable(),
+        })?;
+        dir.sync_all().map_err(|_| Error::FileUncertain)?;
+        if self.verify(target.folder, &dir).is_err()
+            || ensure_named(&dir, target.name, &staged.file).is_err()
+            || !snapshot(&staged.file, path, MAX_TEXT).is_ok_and(|f| f.version == version)
+        {
+            return Err(Error::FileUncertain);
+        }
+        Ok(FileSaved {
+            path: path.into(),
+            version,
+        })
+    }
+
     pub(super) fn replace(&self, path: &str, expected: &str, text: &str) -> Result<FileSaved> {
         let target = Target::parse(path)?;
-        if text.len() > MAX_TEXT {
-            return Err(too_large());
-        }
-        if text.contains('\0') {
-            return Err(text_only());
-        }
+        validate_text(text)?;
         let (dir, old) = target.open(self)?;
         old.try_lock().map_err(|_| Error::Busy)?;
         if snapshot(&old, path, MAX_TEXT)?.version != expected {

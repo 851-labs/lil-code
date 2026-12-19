@@ -4,6 +4,43 @@ use lil_code_protocol::Patch;
 use std::{fs, os::unix::fs::symlink};
 
 #[test]
+fn create_never_displaces_a_newer_file_or_follows_a_link() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let dir = root.join("checkout");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    let checkout = Checkout::open(dir.clone(), identity(&dir).unwrap()).unwrap();
+    let saved = checkout.create_file("src/one.txt", "first").unwrap();
+    assert_eq!(
+        checkout.read_file(&saved.path).unwrap().version,
+        saved.version
+    );
+    assert!(matches!(
+        checkout.create_file(&saved.path, "second"),
+        Err(Error::FileChanged)
+    ));
+    symlink(&root, dir.join("alias")).unwrap();
+    symlink(root.join("outside"), dir.join("link")).unwrap();
+    for path in [
+        "alias/outside",
+        "../outside",
+        "link",
+        ".env",
+        "src/.git",
+        "auth.json",
+    ] {
+        assert!(checkout.create_file(path, "no").is_err());
+    }
+    assert!(checkout.create_file("bad.txt", "\0").is_err());
+    assert!(!root.join("outside").exists());
+    assert_eq!(
+        fs::read_to_string(dir.join("src/one.txt")).unwrap(),
+        "first"
+    );
+    assert_eq!(fs::read_dir(dir.join("src")).unwrap().count(), 1);
+}
+
+#[test]
 fn reader_search_and_writer_share_one_visible_tree() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
