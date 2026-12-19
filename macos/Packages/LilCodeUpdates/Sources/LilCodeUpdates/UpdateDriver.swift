@@ -53,7 +53,7 @@ import Sparkle
         }
         super.showUpdateFound(with: item, state: state) { [gate] choice in
             if state.stage == .installing {
-                gate.choose(choice)
+                gate.choose(choice, resuming: true)
             } else {
                 if choice == .install { gate.beginDownload() }
                 reply(choice)
@@ -63,7 +63,7 @@ import Sparkle
 
     override func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
         gate.ready(reply: reply)
-        super.showReady(toInstallAndRelaunch: gate.choose)
+        super.showReady { [gate] choice in gate.choose(choice) }
     }
 
     override func showInstallingUpdate(

@@ -55,6 +55,27 @@ import Testing
     #expect(session.attempts == 0)
 }
 
+@MainActor @Test func dismissedResumeExplainsCancellationOnlyOnceAfterTheCycleEnds() {
+    let session = Session()
+    session.stage()
+    session.gate.choose(.dismiss, resuming: true)
+    #expect(session.replies == [.skip])
+    #expect(session.messages.isEmpty)
+    session.gate.finishCycle()
+    #expect(session.gate.canTerminate())
+    #expect(session.attempts == 0)
+    #expect(session.messages.first?.contains("No update is scheduled") == true)
+    #expect(session.messages.first?.contains("Check for Updates…") == true)
+
+    session.stage()
+    session.gate.choose(.skip, resuming: true)
+    session.gate.finishCycle()
+    session.stage()
+    session.gate.choose(.dismiss)
+    session.gate.finishCycle()
+    #expect(session.messages.count == 1)
+}
+
 @MainActor @Test func quitAtReadyCancelsStagedInstallAndAllowsNextQuit() {
     let session = Session()
     session.stage()

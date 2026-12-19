@@ -8,6 +8,7 @@ import Sparkle
     private enum Phase { case idle, staging, ready, preparing, approved, cancelling, deferred }
     private var phase = Phase.idle
     private var pending: Reply?
+    private var dismissedResume = false
     private(set) var preparation: Task<Void, Never>?
     private let prepare: @MainActor () async -> String?
     private let blocker: @MainActor () -> String?
@@ -37,10 +38,12 @@ import Sparkle
         pending = reply
     }
 
-    func choose(_ choice: SPUUserUpdateChoice) {
+    func choose(_ choice: SPUUserUpdateChoice, resuming: Bool = false) {
         guard phase == .ready, let reply = pending else { return }
         pending = nil
         guard choice == .install else {
+            // Sparkle can label a resumed installer's dismiss button “Install on Quit”.
+            dismissedResume = resuming && choice == .dismiss
             cancel(reply)
             return
         }
@@ -108,5 +111,9 @@ import Sparkle
         preparation = nil
         pending = nil
         if phase != .deferred { phase = .idle }
+        if dismissedResume {
+            dismissedResume = false
+            explain("No update is scheduled to install when you quit. \(retry)")
+        }
     }
 }
