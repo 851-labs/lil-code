@@ -91,8 +91,8 @@ pub struct StartThread {
     /// Choose fake, codex, opencode or claude. Omit to use shared defaults.
     pub agent: Option<String>,
     /// Explicit agents require an explicit matching account for provider runs.
-    /// Remote provider runs require a portable API key. Subscription sign-ins
-    /// support local turns only on the signed-in machine.
+    /// A fully paired device can use the execution machine's bound Codex or
+    /// Claude subscription for read-only Local turns. The login stays there.
     pub account_id: Option<String>,
     /// OpenCode requires an advertised openai/ model.
     pub model: Option<String>,

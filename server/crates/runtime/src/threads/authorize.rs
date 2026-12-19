@@ -1,5 +1,5 @@
 //! Validate both the caller's authority and the provider's capabilities.
-//! A local subscription login stays owner-only on its original device.
+//! Subscription credentials and provider sessions stay on the execution host.
 
 use super::location::Start;
 use crate::{
@@ -76,8 +76,6 @@ impl Turns<'_> {
                 "Reconnect the original sign-in method for this thread",
             ));
         }
-        // An issued run grant or a remote device can use an explicitly
-        // portable account, never this machine's own interactive login.
         if native_login {
             return self.native_provider(thread);
         }
@@ -114,7 +112,9 @@ impl Turns<'_> {
     }
 
     fn native_provider(&self, thread: &Thread) -> Result<Provider> {
-        if self.scope.grant.client_id != "owner" || !self.scope.grant.allows("admin") {
+        // Even a project client with an explicit account grant cannot spend
+        // a subscription. Only the owner and authenticated members have pairedRun.
+        if !self.scope.grant.allows("pairedRun") {
             return Err(Error::forbidden());
         }
         if !self.providers.network {

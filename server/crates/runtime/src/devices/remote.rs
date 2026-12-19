@@ -159,18 +159,21 @@ impl Expected {
         match (self, code.as_str()) {
             (Self::Start(_), "reauth_required") => Error::conflict(
                 "reauth_required",
-                "Remote provider turns need a shared account with a portable API key. \
-                 To use a subscription, start the turn locally on the signed-in machine.",
+                "Reconnect the account on the execution machine. For a subscription, \
+                 sign in there and bind the account to that CLI.",
             ),
             (Self::Start(_), "agent_unavailable") => Error::conflict(
                 "agent_unavailable",
-                "This agent is unavailable on the other machine. Check agent.inspect there. \
-                 Subscription sign-ins support local turns only.",
+                "This agent is unavailable on the other machine. Check agent.inspect there.",
+            ),
+            (Self::Start(_), "network_disabled") => Error::conflict(
+                "network_disabled",
+                "Provider networking is disabled on the execution machine.",
             ),
             (Self::Start(_), "forbidden") => Error::new(
                 Kind::Forbidden,
                 "forbidden",
-                "The other machine denied this turn. Subscription sign-ins support local turns only.",
+                "The other machine denied this turn. Check pairing and permissions there.",
             ),
             _ => rejected(code),
         }

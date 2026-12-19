@@ -110,7 +110,7 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
         Ok(key) => key,
         Err(e) if e.code == "not_found" => {
             let message = if agent == "codex" {
-                "Connect this device's Codex sign-in for local chat. Direct project access and remote agent runs require an OpenAI API key."
+                "Connect the Codex sign-in on the execution machine for chat. Direct project access requires an OpenAI API key."
             } else {
                 "Supply an authorized OpenAI API key for this account. Provider sessions stay local."
             };

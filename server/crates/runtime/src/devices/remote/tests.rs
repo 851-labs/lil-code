@@ -22,9 +22,10 @@ fn remote_login_guidance_is_scoped_to_starting_provider_work() {
         Expected::Start(Some("thread".into())),
     ] {
         for (code, kind, hint) in [
-            ("reauth_required", Kind::Conflict, "portable API key"),
+            ("reauth_required", Kind::Conflict, "execution machine"),
             ("agent_unavailable", Kind::Conflict, "agent.inspect"),
-            ("forbidden", Kind::Forbidden, "local turns only"),
+            ("network_disabled", Kind::Conflict, "networking is disabled"),
+            ("forbidden", Kind::Forbidden, "pairing"),
         ] {
             let err = start.rejection(code.to_owned());
             assert_eq!((err.kind, err.code), (kind, code));

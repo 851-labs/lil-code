@@ -1,8 +1,8 @@
 """Opt-in subscription test with a Linux checkout, a C compiler and two private hosts.
 
 Use --executable for local inference or --managed --linux-executable for a
-native Linux turn. SSH or Lima runs the owner's CLI on Linux. Device pairing
-replicates the attachment and reply but cannot spend the owner's subscription.
+subscription turn sent over Iroh. SSH or Lima prepares the Linux fixture
+and runs the C checks. The Mac submits the turn to its own local server.
 Only a reviewed replacement line can be built. No model text reaches the shell.
 """
 
@@ -110,17 +110,8 @@ def verify_linux_owner(local, peer, result):
     copy = replicated(local, "thread.read", lambda r: r["items"] == result["items"]
                       and r["turns"] == result["turns"], threadId=thread["threadId"])
     assert copy["thread"]["path"] is None and not copy["pending"]
-    # A paired device can see the result, but only the Linux owner's CLI
-    # over the private SSH connection can spend this device's subscription.
-    try:
-        local("remote.turn.start", requestId="denied", ownerId=peer.identity,
-              threadId=thread["threadId"], prompt="Return OK. No tools.")
-    except RuntimeError as error:
-        if str(error) != "remote.turn.start returned forbidden":
-            raise
-    else:
-        raise RuntimeError("Unexpected remote access to a native sign-in")
-    print(thread["agent"], "verified Linux inference, replicated answer and denied paired use")
+    assert len(copy["turns"]) == 1
+    print(thread["agent"], "verified Iroh dispatch, Linux inference and replicated answer")
 
 
 def check(args, peer, path):
@@ -145,14 +136,14 @@ def check(args, peer, path):
         replicated(local, "attachment.read", lambda r: r["dataBase64"] == encoded, attachmentId=attachment)
         local("project.bind", projectId=project, path=str(demo), trusted=True, requestId="bind")
 
-        def call(method, **params):
+        def account(method, **params):
             if args.linux_executable:
                 return remote.call(peer, method, params)
             return local(method, **params)
 
-        aid = call("account.save", agent=args.agent, name="Live test", requestId="save")["accountId"]
-        call("account.bind", accountId=aid, connected=True, requestId="connect")
-        assert call("agent.inspect", agent=args.agent, accountId=aid)["ready"]
+        aid = account("account.save", agent=args.agent, name="Live test", requestId="save")["accountId"]
+        account("account.bind", accountId=aid, connected=True, requestId="connect")
+        assert account("agent.inspect", agent=args.agent, accountId=aid)["ready"]
         prompt = (
             "The attached C comparator fails at INT_MIN and INT_MAX. Fix it for all signed ints "
             "so it returns exactly -1, 0 or 1. Return only the corrected return statement. "
@@ -161,15 +152,20 @@ def check(args, peer, path):
         )
         request = dict(projectId=project, agent=args.agent, accountId=aid, access="read",
                        attachmentIds=[attachment], model=args.model, prompt=prompt, requestId="fix")
-        receipt = call("thread.start", **request)
-        assert call("thread.start", **request) == receipt
+        method = "thread.start"
+        if args.linux_executable:
+            method = "remote.thread.start"
+            request["ownerId"] = peer.identity
+        receipt = local(method, **request)
+        assert local(method, **request) == receipt
         if event is not None:
-            live.wait_for_reply(call, event, receipt, FIX)
+            live.wait_for_reply(local, event, receipt, FIX)
         result = remote.snapshot(peer, receipt, "completed")
         assert result["thread"]["agent"] == args.agent and result["thread"]["accountId"] == aid
         if args.linux_executable:
             verify_linux_owner(local, peer, result)
-        call("account.bind", accountId=aid, connected=False, requestId="disconnect")
+        account("account.bind", accountId=aid, connected=False, requestId="disconnect")
+        assert local(method, **request) == receipt
 
     # The controller is offline. Recover the answer from Linux alone.
     peer.call("stop")
@@ -177,9 +173,7 @@ def check(args, peer, path):
     saved = remote.snapshot(peer, receipt, "completed")
     assert saved["items"] == result["items"] and saved["turns"] == result["turns"]
     assert not saved["pending"]
-    if args.linux_executable:
-        assert remote.call(peer, "thread.start", request) == receipt
-    else:
+    if not args.linux_executable:
         assert saved["thread"]["path"] is None
     answer = "".join(i["text"] for i in saved["items"] if i["role"] == "assistant").strip()
     if answer != FIX:

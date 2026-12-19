@@ -14,7 +14,11 @@ async fn rejected(client: &Device, method: &str, input: &Value, status: StatusCo
 }
 
 async fn pair(root: &Path) -> (Device, Device, Value) {
-    let a = Device::start(root, "host").await;
+    pair_with(root, &[]).await
+}
+
+async fn pair_with(root: &Path, options: &[&str]) -> (Device, Device, Value) {
+    let a = Device::configured(root, "host", options).await;
     let b = Device::start(root, "controller").await;
     b.join(&a.invite("invite").await).await;
     let path = root.join("demo");
@@ -43,17 +47,144 @@ async fn an_unavailable_remote_agent_reports_where_to_check_without_starting() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"]["code"], "agent_unavailable");
     let message = body["error"]["message"].as_str().unwrap();
-    assert!(message.contains("agent.inspect") && message.contains("local turns only"));
+    assert!(message.contains("agent.inspect") && message.contains("other machine"));
     assert_eq!(
         owner.ok("thread.list", json!({})).await["threads"],
         json!([])
     );
 }
 
+async fn bind_subscription(host: &Device, agent: &str) -> Value {
+    let account = host
+        .ok(
+            "account.save",
+            json!({"requestId":format!("save-{agent}"), "agent":agent, "name":agent}),
+        )
+        .await;
+    let bind = json!({
+        "requestId":format!("bind-{agent}"), "accountId":account["accountId"], "connected":true
+    });
+    assert_eq!(
+        host.ok("account.bind", bind).await["credentialStatus"],
+        "localLogin"
+    );
+    account
+}
+
+#[tokio::test]
+async fn paired_subscriptions_respect_the_execution_hosts_network_setting() {
+    let root = tempdir().unwrap();
+    let options = ["--codex", "/usr/bin/false", "--claude", "/usr/bin/false"];
+    let (host, controller, project) = pair_with(root.path(), &options).await;
+    for agent in ["codex", "claude"] {
+        let account = bind_subscription(&host, agent).await;
+        let start = json!({
+            "requestId":format!("start-{agent}"), "projectId":project, "agent":agent,
+            "accountId":account["accountId"], "ownerId":host.id, "prompt":"hello"
+        });
+        rejected(
+            &controller,
+            START,
+            &start,
+            StatusCode::CONFLICT,
+            "network_disabled",
+        )
+        .await;
+    }
+    assert_eq!(
+        host.ok("thread.list", json!({})).await["threads"],
+        json!([])
+    );
+    host.stop().await;
+    controller.stop().await;
+}
+
+#[tokio::test]
+async fn only_full_members_can_request_the_hosts_subscription_and_retry() {
+    let root = tempdir().unwrap();
+    // No login exists in this private HOME. The host must admit the operation,
+    // then report a sign-in failure without using a real provider.
+    let options = ["--codex", "/usr/bin/false", "--provider-network"];
+    let (host, controller, project) = pair_with(root.path(), &options).await;
+    let account = bind_subscription(&host, "codex").await;
+    controller.received(&account).await;
+    let input = json!({
+        "requestId":"run", "projectId":project, "agent":"codex",
+        "accountId":account["accountId"], "ownerId":host.id, "prompt":"hello"
+    });
+    let mut edit = input.clone();
+    edit["access"] = json!("edit");
+    edit["requestId"] = json!("edit");
+    rejected(
+        &controller,
+        START,
+        &edit,
+        StatusCode::BAD_REQUEST,
+        "invalid_params",
+    )
+    .await;
+    let first = controller.ok(START, input.clone()).await;
+    assert_eq!(controller.ok(START, input.clone()).await, first);
+    let read = json!({"threadId":first["threadId"]});
+    let failed = host
+        .until("thread.read", read.clone(), |s| {
+            s["thread"]["status"] == "failed"
+        })
+        .await;
+    assert_eq!(failed["turns"][0]["error"], "reauth_required");
+    assert_eq!(failed["thread"]["ownerId"], host.id);
+
+    let next = json!({"requestId":"retry","threadId":first["threadId"],"prompt":"again"});
+    let issue = json!({
+        "requestId":"client", "accountId":account["accountId"],
+        "projectId":project, "scopes":["run"]
+    });
+    let client = host.ok("client.issue", issue).await;
+    let (status, _) = host
+        .request(client["token"].as_str().unwrap(), "turn.start", &next)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let mut follow = next;
+    follow["ownerId"] = json!(host.id);
+    let second = controller.ok(FOLLOW, follow.clone()).await;
+    assert_eq!(second["threadId"], first["threadId"]);
+    assert_ne!(second["turnId"], first["turnId"]);
+    let done = host
+        .until("thread.read", read, |s| s["thread"]["status"] == "failed")
+        .await;
+    assert_eq!(done["turns"].as_array().unwrap().len(), 2);
+
+    host.ok(
+        "device.revoke",
+        json!({"requestId":"remove","deviceId":controller.id}),
+    )
+    .await;
+    for (method, request) in [(START, input), (FOLLOW, follow)] {
+        rejected(
+            &controller,
+            method,
+            &request,
+            StatusCode::FORBIDDEN,
+            "forbidden",
+        )
+        .await;
+    }
+    controller.stop().await;
+    host.stop().await;
+}
+
 #[tokio::test]
 async fn live_commands_deduplicate_under_device_identity_and_expire_on_cancel() {
     let temp = tempdir().unwrap();
     let (a, b, project) = pair(temp.path()).await;
+    rejected(
+        &b,
+        "client.issue",
+        &json!({"requestId":"private-scope","scopes":["run","pairedRun"]}),
+        StatusCode::BAD_REQUEST,
+        "invalid_params",
+    )
+    .await;
     let token = b
         .ok(
             "client.issue",

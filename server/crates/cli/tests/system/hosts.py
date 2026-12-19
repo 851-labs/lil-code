@@ -240,7 +240,7 @@ def arguments(description, allow_local=False, *, provider=False, stdio_only=Fals
         executables.add_argument("--executable", type=Path, help="Use the local host's provider")
         if linux_provider:
             executables.add_argument("--linux-executable", type=Path,
-                                     help="Use the Linux owner's CLI over SSH or Lima with --managed")
+                                     help="Send an Iroh turn to this Linux provider with --managed")
         parser.add_argument("--model")
     parser.add_argument("host", nargs="?", help="SSH host or Lima instance")
     args = parser.parse_args()

@@ -560,7 +560,7 @@ async fn running_a_provider_requires_a_named_account_and_project_grant() {
 }
 
 #[tokio::test]
-async fn local_login_is_owner_only_and_cannot_fall_back_to_a_key() {
+async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
     let root = tempdir().unwrap();
     let cwd = root.path().join("demo");
     fs::create_dir(&cwd).unwrap();

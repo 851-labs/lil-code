@@ -72,11 +72,17 @@ struct Device {
 
 impl Device {
     async fn start(root: &Path, name: &str) -> Self {
+        Self::configured(root, name, &[]).await
+    }
+
+    async fn configured(root: &Path, name: &str, options: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lil-code"))
             .env_clear()
+            .env("HOME", root)
             .args(["serve", "--profile"])
             .arg(root.join(name))
             .args(["--port", "0", "--passphrase-stdin", "--print-token"])
+            .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())

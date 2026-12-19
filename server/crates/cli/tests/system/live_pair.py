@@ -1,7 +1,7 @@
 """Opt-in live turn with two private hosts and disposable profiles.
 
-Only the local machine needs a provider. The peer runs hosts.py over
-SSH or Lima. Only a generated attachment and a fixed request reach the model.
+Only the local machine needs a provider. SSH or Lima sets up the peer.
+The paired peer sends the turn over Iroh using a generated attachment.
 """
 
 from base64 import b64encode
@@ -48,8 +48,9 @@ def check(args, replica):
             data = dict(requestId="start", projectId=project["projectId"], access="read",
                         accountId=aid, agent=args.agent, model=args.model, attachmentIds=[file["attachmentId"]],
                         prompt="Reply with the exact contents of sample.txt. No tools or other text.")
-            receipt = call("thread.start", **data)
-            assert receipt == call("thread.start", **data)
+            receipt = replica.call("remote.thread.start", ownerId=owner, **data)
+            assert "threadId" in receipt, receipt.get("error", {}).get("code")
+            assert receipt == replica.call("remote.thread.start", ownerId=owner, **data)
             live.wait_for_reply(call, event, receipt, marker)
             tid = receipt["threadId"]
             complete = call("thread.read", threadId=tid)
@@ -60,12 +61,13 @@ def check(args, replica):
             mirrored = replica.until("attachment.read", lambda value: value["dataBase64"] == encoded,
                                      attachmentId=file["attachmentId"])
             assert mirrored["attachment"] == file
-            # Subscription use requires the owner's own client, even after pairing.
+            # Disconnecting the execution host's own login must take effect
+            # before another paired turn can start.
+            call("account.bind", requestId="detach", accountId=aid, connected=False)
             denied = replica.call("remote.turn.start", ownerId=owner, threadId=tid,
                                   requestId="denied", prompt="Reply with OK. No tools.")
-            assert denied.get("error", {}).get("code") == "forbidden"
+            assert denied.get("error", {}).get("code") == "reauth_required"
             assert len(call("thread.read", threadId=tid)["turns"]) == 1
-            call("account.bind", requestId="detach", accountId=aid, connected=False)
         # The owner is off. Restarting the replica must still load history and
         # its attachment from its own encrypted profile.
         replica.call("stop")
@@ -74,7 +76,7 @@ def check(args, replica):
         assert saved["items"] == complete["items"] and saved["turns"] == complete["turns"]
         assert replica.call("attachment.read", attachmentId=file["attachmentId"]) == mirrored
         assert not any((path / "profile").rglob("auth.json"))
-        print(args.agent, "live attachment, paired history, denied remote login use and offline restart passed")
+        print(args.agent, "paired start, attachment, history, disconnect and offline restart passed")
 
 
 def main():
