@@ -1,0 +1,219 @@
+//! Two real HTTP owners, a real Iroh connection and an offline CLI fixture.
+//! Only synthetic placeholders exist beneath each temporary HOME.
+use super::*;
+use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+
+fn fixture(root: &Path, agent: &str) -> PathBuf {
+    let path = root.join("provider");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subscription.rs");
+    assert!(
+        std::process::Command::new("rustc")
+            .args(["--edition=2024"])
+            .arg(source)
+            .arg("-o")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let login = match agent {
+        "codex" => root.join(".codex/auth.json"),
+        "claude" => root.join(".local/share/lil-code/claude/.credentials.json"),
+        _ => unreachable!(),
+    };
+    let dir = login.parent().unwrap();
+    fs::create_dir_all(dir).unwrap();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(&login, b"{}").unwrap();
+    fs::set_permissions(login, fs::Permissions::from_mode(0o600)).unwrap();
+    path
+}
+
+fn repository(path: &Path) {
+    fs::create_dir(path).unwrap();
+    fs::write(path.join("demo.txt"), "initial\n").unwrap();
+    for args in [
+        &["init", "-q", "--template=", "--initial-branch=main"][..],
+        &["add", "demo.txt"],
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "base",
+        ],
+    ] {
+        assert!(
+            std::process::Command::new("/usr/bin/git")
+                .current_dir(path)
+                .env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .args(["-c", "core.hooksPath=/dev/null"])
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+}
+
+async fn state(host: &Device, receipt: &Value, target: &str) -> Value {
+    let result = host
+        .until(
+            "thread.read",
+            json!({"threadId":receipt["threadId"]}),
+            |s| {
+                let status = s["thread"]["status"].as_str().unwrap();
+                s["thread"]["turnId"] == receipt["turnId"]
+                    && (status == target || !matches!(status, "waiting" | "running" | "stopping"))
+            },
+        )
+        .await;
+    assert_eq!(result["thread"]["status"], target, "{result}");
+    result
+}
+
+async fn exercise(agent: &str) {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let peer_home = tempdir().unwrap();
+    let binary = fixture(&root, agent);
+    let flag = format!("--{agent}");
+    let options = [
+        flag.as_str(),
+        binary.to_str().unwrap(),
+        "--provider-network",
+    ];
+    let host = Device::configured(&root, "host", &options).await;
+    let controller = Device::start(peer_home.path(), "controller").await;
+    controller.join(&host.invite("invite").await).await;
+    let project = root.join("project");
+    repository(&project);
+    let id = host
+        .ok(
+            "project.register",
+            json!({"requestId":"register","path":project,"trusted":true}),
+        )
+        .await["projectId"]
+        .clone();
+    let account = bind_subscription(&host, agent).await;
+    let account_id = &account["accountId"];
+    let input = json!({"requestId":"controller-start","ownerId":host.id,"projectId":id,"agent":agent,
+        "accountId":account_id,"prompt":"make change","access":"edit","subscriptionMode":"project",
+        "location":{"kind":"newWorktree","base":"HEAD"}});
+    let first = controller.ok(START, input.clone()).await;
+    assert_eq!(controller.ok(START, input.clone()).await, first);
+    let mut changed = input.clone();
+    changed["subscriptionMode"] = json!("chat");
+    rejected(
+        &controller,
+        START,
+        &changed,
+        StatusCode::CONFLICT,
+        "request_conflict",
+    )
+    .await;
+    let thread = &first["threadId"];
+    let list = json!({"ownerId":host.id,"threadId":thread});
+    let mut previous = Value::Null;
+    for (n, kind, decision) in [
+        (1, "fileChange", "deny"),
+        (2, "fileChange", "allowOnce"),
+        (3, "command", "allowOnce"),
+    ] {
+        let live = state(&host, &first, "waiting").await;
+        assert_eq!(live["items"][1]["text"], "Working ");
+        let action = &live["pending"][0];
+        assert_eq!(action["action"]["kind"], kind);
+        assert_eq!(action["scope"], "once");
+        assert_ne!(action["approvalId"], previous);
+        previous = action["approvalId"].clone();
+        assert_eq!(
+            controller.ok(LIST, list.clone()).await["pending"],
+            live["pending"]
+        );
+        let answer = json!({"ownerId":host.id,"threadId":thread,"turnId":first["turnId"],
+            "requestId":format!("answer-{n}"),"approvalId":previous,"decision":decision});
+        assert_eq!(controller.ok(ANSWER, answer.clone()).await["ok"], true);
+        assert_eq!(controller.ok(ANSWER, answer).await["ok"], true);
+    }
+    let finished = state(&host, &first, "completed").await;
+    assert!(finished["items"].to_string().contains("TEST_OK"));
+    assert!(finished["items"].to_string().contains("FIXTURE_DONE"));
+    let worktree = PathBuf::from(finished["thread"]["path"].as_str().unwrap());
+    assert_eq!(
+        fs::read_to_string(worktree.join("demo.txt")).unwrap(),
+        "fixed\n"
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("demo.txt")).unwrap(),
+        "initial\n"
+    );
+    assert!(!worktree.join("denied.txt").exists());
+    let patch = controller
+        .until("changes.diff", first.clone(), |patch| {
+            patch["available"] == true
+        })
+        .await;
+    assert!(
+        patch["files"][0]["patch"]
+            .as_str()
+            .unwrap()
+            .contains("+fixed")
+    );
+    host.stop().await;
+    let host = Device::configured(&root, "host", &options).await;
+    assert_eq!(controller.ok(START, input).await, first);
+    let next=controller.ok(FOLLOW,json!({"requestId":"continue","ownerId":host.id,"threadId":thread,"prompt":"follow up"})).await;
+    let resumed = state(&host, &next, "completed").await;
+    assert_eq!(resumed["thread"]["accountId"], *account_id);
+    assert_eq!(resumed["thread"]["access"], "edit");
+    assert!(resumed["items"].to_string().contains("FOLLOW_OK"));
+    assert_eq!(host.ok("changes.diff", first.clone()).await, patch);
+
+    // A local owner can continue the same thread. A paired caller can
+    // cancel the pending tool without having to take ownership.
+    let cancel = host
+        .ok(
+            "turn.start",
+            json!({"requestId":"cancel-me","threadId":thread,"prompt":"pending"}),
+        )
+        .await;
+    state(&host, &cancel, "waiting").await;
+    controller.ok(STOP,json!({"ownerId":host.id,"requestId":"cancel","threadId":thread,"turnId":cancel["turnId"]})).await;
+    state(&host, &cancel, "cancelled").await;
+    assert!(!worktree.join("pending.txt").exists());
+
+    let revoke = controller
+        .ok(
+            FOLLOW,
+            json!({"ownerId":host.id,"requestId":"revoke","threadId":thread,"prompt":"pending"}),
+        )
+        .await;
+    let wait = state(&host, &revoke, "waiting").await;
+    host.ok(
+        "device.revoke",
+        json!({"requestId":"remove","deviceId":controller.id}),
+    )
+    .await;
+    host.ok(
+        "approval.respond",
+        json!({"requestId":"too-late","threadId":thread,"turnId":revoke["turnId"],
+        "approvalId":wait["pending"][0]["approvalId"],"decision":"allowOnce"}),
+    )
+    .await;
+    state(&host, &revoke, "interrupted").await;
+    assert!(!worktree.join("pending.txt").exists());
+    controller.stop().await;
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn codex_subscription_project_across_paired_restart() {
+    exercise("codex").await;
+}

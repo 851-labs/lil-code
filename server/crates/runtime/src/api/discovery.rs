@@ -53,6 +53,8 @@ pub(super) fn hello(device_id: String, direct_sync: bool) -> Hello {
         capabilities.push("directSync".into());
         capabilities.push("remoteCommands".into());
     }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    capabilities.push("codexSubscriptionProjects".into());
     Hello {
         version: HTTP_VERSION,
         device_id,

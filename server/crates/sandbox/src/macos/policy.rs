@@ -15,6 +15,7 @@ pub(super) fn profile(launch: Launch) -> String {
             ..
         } => policy.push_str(ACP_LOOPBACK),
         Launch::Inspect
+        | Launch::ProjectCommand
         | Launch::Mcp
         | Launch::Claude(ClaudeLogin::Offline)
         | Launch::OpenCode {

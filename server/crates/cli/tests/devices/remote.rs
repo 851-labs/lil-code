@@ -769,5 +769,7 @@ async fn paused_queue_is_an_owner_conflict_until_resolved_locally() {
     host.stop().await;
 }
 
+#[path = "remote/project.rs"]
+mod project;
 #[path = "remote/recovery.rs"]
 mod recovery;

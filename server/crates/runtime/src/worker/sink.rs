@@ -15,6 +15,7 @@ use tokio::time::sleep;
 
 #[derive(Clone)]
 pub(crate) struct Sink {
+    pub(super) peer: Option<String>,
     pub(crate) app: Arc<App>,
     pub(super) thread: Thread,
     pub(super) folder: PathBuf,
@@ -23,6 +24,7 @@ pub(crate) struct Sink {
 impl Sink {
     pub(super) fn new(app: Arc<App>, job: &Job) -> Self {
         Self {
+            peer: job.peer.clone(),
             app,
             thread: job.thread.clone(),
             folder: job.folder.clone(),

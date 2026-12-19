@@ -48,6 +48,15 @@ pub trait Runtime: Send {
     /// Commit one event after rechecking ownership and turn identity.
     fn emit(&mut self, event: Event) -> Result<()>;
 
+    /// Request one host operation. Only an explicitly authorized project turn
+    /// may implement this, and each write or command needs its own approval.
+    fn project(
+        &self,
+        _tool: crate::ProjectTool,
+    ) -> BoxFuture<'static, Result<crate::ProjectResult>> {
+        Box::pin(async { anyhow::bail!("sandbox_unavailable") })
+    }
+
     /// Request a single decision on the validated public action preview.
     fn approve(&self, _action: Value) -> BoxFuture<'static, Result<bool>> {
         Box::pin(async { Ok(false) })

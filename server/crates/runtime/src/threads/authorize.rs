@@ -43,7 +43,9 @@ impl Turns<'_> {
             ));
         }
         accounts::validate_native(self.scope.db, id, agent)?;
-        if mode == SubscriptionMode::Project {
+        if mode == SubscriptionMode::Project
+            && (agent != "codex" || !cfg!(any(target_os = "linux", target_os = "macos")))
+        {
             return Err(Error::conflict(
                 "agent_unavailable",
                 "This host does not support subscription project tools",
@@ -116,8 +118,19 @@ impl Turns<'_> {
                 "Reconnect the original sign-in method for this thread",
             ));
         }
+        let mode = self
+            .scope
+            .db
+            .local::<SubscriptionMode>("subscriptionMode", &thread.thread_id)?;
         if native_login {
-            return self.native_provider(thread);
+            // Every subscription thread created before explicit modes was a chat.
+            return self.native_provider(thread, mode.unwrap_or(SubscriptionMode::Chat));
+        }
+        if mode.is_some() {
+            return Err(Error::conflict(
+                "reauth_required",
+                "Reconnect the original subscription",
+            ));
         }
         if thread.agent == "fake" {
             if let Some(id) = &thread.account_id
@@ -151,7 +164,7 @@ impl Turns<'_> {
         }
     }
 
-    fn native_provider(&self, thread: &Thread) -> Result<Provider> {
+    fn native_provider(&self, thread: &Thread, mode: SubscriptionMode) -> Result<Provider> {
         // Even a project client with an explicit account grant cannot spend
         // a subscription. Only the owner and authenticated members have pairedRun.
         if !self.scope.grant.allows("pairedRun") {
@@ -163,10 +176,18 @@ impl Turns<'_> {
                 "The local provider needs network access",
             ));
         }
-        if thread.access != Access::Read || !matches!(thread.location, Location::Local) {
-            return Err(Error::invalid(
-                "A local login requires a read-only Local thread",
-            ));
+        match mode {
+            SubscriptionMode::Chat
+                if thread.access != Access::Read || !matches!(thread.location, Location::Local) =>
+            {
+                return Err(Error::invalid(
+                    "A local chat requires a read-only Local thread",
+                ));
+            }
+            SubscriptionMode::Project if thread.access != Access::Edit => {
+                return Err(Error::forbidden());
+            }
+            _ => {}
         }
         let id = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
         accounts::validate_native(self.scope.db, id, &thread.agent)?;
@@ -174,9 +195,11 @@ impl Turns<'_> {
             .db
             .remember("nativeSession", &thread.thread_id, &true)?;
 
-        match thread.agent.as_str() {
-            "codex" => Ok(Provider::CodexLogin),
-            "claude" => Ok(Provider::ClaudeLogin),
+        match (thread.agent.as_str(), mode) {
+            ("codex", SubscriptionMode::Chat) => Ok(Provider::CodexLogin),
+            ("claude", SubscriptionMode::Chat) => Ok(Provider::ClaudeLogin),
+            ("codex", SubscriptionMode::Project) => Ok(Provider::CodexProject),
+            ("claude", SubscriptionMode::Project) => Ok(Provider::ClaudeProject),
             _ => Err(Error::forbidden()),
         }
     }

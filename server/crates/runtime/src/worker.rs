@@ -5,6 +5,7 @@
 //! Only the turn's fenced `Sink` may publish progress or advance the queue.
 
 mod approval;
+mod project;
 mod sink;
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ pub(crate) struct Worktree {
 
 /// An authorized turn with its local checkout and any provider session.
 pub(crate) struct Job {
+    pub peer: Option<String>,
     pub thread: Thread,
     pub prompt: String,
     pub image_urls: Vec<String>,
@@ -113,7 +115,7 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
     let Ok(profile) = sink.app.lock().map(|db| db.profile().to_owned()) else {
         return Outcome::Interrupted;
     };
-    let prompt = if matches!(job.provider, Provider::ClaudeLogin) {
+    let prompt = if job.provider.project() || matches!(job.provider, Provider::ClaudeLogin) {
         match replay_prompt(sink, &job.prompt) {
             Ok(prompt) => prompt,
             Err(error) => return error,
@@ -122,12 +124,15 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
         job.prompt
     };
     let output = Transcript::new(sink.clone(), job.provider.clone());
+    // A native project provider receives the same empty, read-only working
+    // directory as a chat. Only its typed host callbacks can request edits.
+    let edit = !job.provider.native() && job.thread.access == Access::Edit;
     let task = Task {
         prompt,
         cwd: job.folder,
         image_urls: job.image_urls,
         provider: job.provider,
-        edit: job.thread.access == Access::Edit,
+        edit,
         session: job.session,
         model: job.thread.model,
         effort: job.thread.effort,

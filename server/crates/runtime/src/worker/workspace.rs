@@ -1,5 +1,5 @@
 //! A workspace brackets the provider lifetime. Capture a baseline before
-//! execution and collect the diff afterwards. Native sign-in skips both.
+//! execution and collect the diff afterwards. Isolated chats skip both.
 
 use super::{Job, Provider, Sink, Worktree};
 use crate::{
@@ -30,7 +30,7 @@ pub(super) async fn prepare(
     if cancel.is_cancelled() {
         return Ok(Preparation::Interrupted);
     }
-    if job.provider.native() {
+    if job.provider.native() && !job.provider.project() {
         if !matches!(job.thread.agent.as_str(), "codex" | "claude")
             || job.thread.access != Access::Read
             || !matches!(job.thread.location, Location::Local)

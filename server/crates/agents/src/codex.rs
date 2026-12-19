@@ -1,5 +1,6 @@
 //! A dedicated Codex App Server v2 stdio connection per turn. Only the native
-//! thread ID survives the worker. No provider frame is a public API event.
+//! thread ID or a replay marker survives the worker. No provider frame is
+//! a public API event.
 
 mod requests;
 mod turn;
@@ -14,6 +15,9 @@ use std::{collections::VecDeque, path::Path};
 use super::{Event, Peer, Task, native_codex};
 
 const MAX_PENDING: usize = 2 * 1024 * 1024;
+// Isolated dynamic tools are deliberately ephemeral. This durable marker
+// identifies the replay policy and may never be used as a resume target.
+const PROJECT_REPLAY: &str = "codex-project-replay-v1";
 
 fn id(v: &Value) -> Result<&str> {
     v.as_str()
@@ -60,7 +64,7 @@ pub(super) async fn rpc(
     loop {
         let frame = io.recv().await?;
         if io.provider.native() {
-            native_codex::validate_frame(&frame, early.is_some())?;
+            native_codex::validate_frame(&frame, early.is_some(), io.provider.project())?;
         }
         if frame.get("method").is_none() {
             ensure!(frame["id"] == n, "Unexpected Codex request ID");
@@ -101,6 +105,14 @@ pub(super) async fn rpc(
 }
 
 pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
+    if task.provider.project() {
+        ensure!(
+            task.session
+                .as_deref()
+                .is_none_or(|id| id == PROJECT_REPLAY),
+            "resume_unavailable"
+        );
+    }
     let model = initialize(io, task).await?;
     let policy = if task.provider.native() {
         "never"
@@ -108,7 +120,12 @@ pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
         "on-request"
     };
     let thread = open_thread(io, task, model.as_deref(), policy).await?;
-    io.event(Event::Session(thread.clone())).await?;
+    let session = if task.provider.project() {
+        PROJECT_REPLAY.into()
+    } else {
+        thread.clone()
+    };
+    io.event(Event::Session(session)).await?;
 
     let params = turn_params(task, &thread, model.as_deref(), policy);
     let mut early = VecDeque::new();
@@ -185,7 +202,22 @@ async fn open_thread(
         "sandbox": if task.edit { "workspace-write" } else { "read-only" },
         "useSearchMcp": false
     });
-    let method = if let Some(saved) = &task.session {
+    let method = if task.provider.project() {
+        // openai/codex rust-v0.179.0, app-server/README.md, "Isolated
+        // dynamic tools". Older peers may ignore the experimental field.
+        options["allowProviderModelFallback"] = json!(false);
+        options["environments"] = json!([]);
+        options["ephemeral"] = json!(true);
+        options["isolatedDynamicTools"] = json!(true);
+        options["baseInstructions"] = json!("Help the user work in their selected project.");
+        options["developerInstructions"] = json!(crate::project::INSTRUCTIONS);
+        let mut tools = crate::project::definitions();
+        for tool in &mut tools {
+            tool["type"] = json!("function");
+        }
+        options["dynamicTools"] = json!(tools);
+        "thread/start"
+    } else if let Some(saved) = &task.session {
         options["threadId"] = json!(saved);
         if task.provider.native() {
             options["excludeTurns"] = json!(true);
@@ -202,10 +234,17 @@ async fn open_thread(
     };
     let opened = rpc(io, 4, method, options, None).await?;
     let thread = id(&opened["thread"]["id"])?;
-    ensure!(
-        task.session.as_deref().is_none_or(|s| s == thread),
-        "Codex resumed a different session"
-    );
+    if task.provider.project() {
+        ensure!(
+            opened["isolatedDynamicTools"] == true,
+            "sandbox_unavailable"
+        );
+    } else {
+        ensure!(
+            task.session.as_deref().is_none_or(|s| s == thread),
+            "Codex resumed a different session"
+        );
+    }
     ensure!(
         opened["modelProvider"] == "openai"
             && model.is_none_or(|model| opened["model"] == model)

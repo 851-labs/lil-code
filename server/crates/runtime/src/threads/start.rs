@@ -105,6 +105,13 @@ impl Turns<'_> {
         if let Some(parent) = parent {
             super::delegation::attach(self.scope.db, parent, &thread)?;
         }
+        // Billing intent belongs to the owner. Peers only replicate the
+        // immutable access level and route follow-ups to this same host.
+        if let Some(mode) = input.subscription_mode {
+            self.scope
+                .db
+                .remember("subscriptionMode", &thread.thread_id, &mode)?;
+        }
         self.begin(thread, input.prompt, input.attachment_ids, 1)
     }
 
@@ -186,6 +193,12 @@ impl Turns<'_> {
             turn_id: thread.turn_id.clone(),
         };
         let job = Box::new(Job {
+            peer: self
+                .scope
+                .grant
+                .client_id
+                .strip_prefix("device:")
+                .map(str::to_owned),
             thread,
             prompt: inputs.prompt,
             image_urls: inputs.image_urls,

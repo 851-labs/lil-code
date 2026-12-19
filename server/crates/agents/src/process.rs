@@ -21,8 +21,10 @@ pub(super) async fn run(
 ) -> Result<()> {
     let home = directories(profile, thread_id, &mut task)?;
     let adapter = match &task.provider {
-        Provider::ClaudeLogin => return claude::run(providers, task, output, &home).await,
-        Provider::CodexKey(_) | Provider::CodexLogin => Adapter::Codex,
+        Provider::ClaudeLogin | Provider::ClaudeProject => {
+            return claude::run(providers, task, output, &home).await;
+        }
+        Provider::CodexKey(_) | Provider::CodexLogin | Provider::CodexProject => Adapter::Codex,
         Provider::OpenCode(_) => Adapter::OpenCode,
         Provider::Fake => bail!("A test turn cannot launch a provider process"),
     };
@@ -110,7 +112,7 @@ impl Adapter {
             ensure!(
                 matches!(self, Self::Codex)
                     && !task.edit
-                    && matches!(task.provider, Provider::CodexLogin),
+                    && matches!(task.provider, Provider::CodexLogin | Provider::CodexProject),
                 "sandbox_unavailable"
             );
         }

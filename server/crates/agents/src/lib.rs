@@ -20,6 +20,7 @@ mod native_codex;
 mod opencode;
 mod peer;
 mod process;
+mod project;
 mod redaction;
 mod runtime;
 mod tools;
@@ -28,6 +29,7 @@ pub use claude::{MAX_HISTORY_TURNS as CLAUDE_HISTORY_LIMIT, with_history as clau
 #[cfg(target_os = "macos")]
 pub use group::Group;
 pub use native_codex::recover_logins as recover_codex_logins;
+pub use project::{ProjectResult, ProjectTool};
 pub use runtime::{Delivery, Event, Interrupted, Outcome, Runtime};
 
 use lil_code_protocol::{Patch, ReasoningEffort};
@@ -82,6 +84,10 @@ pub enum Provider {
     CodexLogin,
     /// Text-only native Claude Code sign-in.
     ClaudeLogin,
+    /// Restricted Codex with explicit tool callbacks to the execution owner.
+    CodexProject,
+    /// Restricted Claude Code with explicit tool callbacks to the execution owner.
+    ClaudeProject,
     /// Codex with an ephemeral OpenAI API key.
     CodexKey(Arc<Zeroizing<String>>),
     /// OpenCode with an OpenAI API key.
@@ -91,7 +97,12 @@ pub enum Provider {
 impl Provider {
     /// Whether this login requires a private empty directory and no checkout.
     pub fn native(&self) -> bool {
-        matches!(self, Self::CodexLogin | Self::ClaudeLogin)
+        matches!(self, Self::CodexLogin | Self::ClaudeLogin) || self.project()
+    }
+
+    /// The provider may request scoped operations, never mount the checkout.
+    pub fn project(&self) -> bool {
+        matches!(self, Self::CodexProject | Self::ClaudeProject)
     }
 
     /// Check a prompt or reply before storing or transmitting it.
@@ -108,7 +119,11 @@ impl Provider {
     fn redaction_key(&self) -> &str {
         match self {
             Self::CodexKey(key) | Self::OpenCode(key) => key.as_str(),
-            Self::Fake | Self::CodexLogin | Self::ClaudeLogin => "",
+            Self::Fake
+            | Self::CodexLogin
+            | Self::ClaudeLogin
+            | Self::CodexProject
+            | Self::ClaudeProject => "",
         }
     }
 }

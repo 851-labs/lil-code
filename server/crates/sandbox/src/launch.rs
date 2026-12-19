@@ -1,5 +1,5 @@
 //! The caller selects a purpose. Only account-backed Codex and OpenCode
-//! workers may ask for checkout writes or choose their network grant.
+//! workers may choose their network grant.
 
 /// Checkout access for a worker. The private provider home remains writable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,6 +41,8 @@ pub enum Launch {
     Inspect,
     /// Offline MCP stdio program. Its working directory is read-only.
     Mcp,
+    /// Offline test process. Supply a private disposable source copy as cwd.
+    ProjectCommand,
     /// Codex app server using ephemeral credentials.
     Codex {
         /// Permissions for the selected checkout.
@@ -63,6 +65,7 @@ impl Launch {
     pub(super) fn checkout(self) -> Checkout {
         match self {
             Self::Codex { checkout, .. } | Self::OpenCode { checkout, .. } => checkout,
+            Self::ProjectCommand => Checkout::Edit,
             Self::Inspect | Self::Mcp | Self::Claude(_) => Checkout::ReadOnly,
         }
     }
@@ -74,13 +77,16 @@ impl Launch {
             Self::Claude(ClaudeLogin::Keychain) => Network::Enabled,
             #[cfg(target_os = "linux")]
             Self::Claude(ClaudeLogin::Dedicated) => Network::Enabled,
-            Self::Inspect | Self::Mcp | Self::Claude(ClaudeLogin::Offline) => Network::Offline,
+            Self::Inspect
+            | Self::Mcp
+            | Self::ProjectCommand
+            | Self::Claude(ClaudeLogin::Offline) => Network::Offline,
         }
     }
 
     pub(super) fn arguments(self) -> &'static [&'static str] {
         match self {
-            Self::Inspect | Self::Mcp => &[],
+            Self::Inspect | Self::Mcp | Self::ProjectCommand => &[],
             Self::Codex { .. } => &[
                 "app-server",
                 "-c",

@@ -1,6 +1,7 @@
 //! Isolated turn lifecycle and credential boundary regression tests.
 #[cfg(target_os = "macos")]
 mod claude_replay;
+mod project;
 mod recovery;
 
 use super::{App, Outcome, Sink};
@@ -46,6 +47,7 @@ async fn withdrawing_an_answered_approval_preserves_the_next_request() {
     );
     let id = start["threadId"].as_str().unwrap();
     let sink = Sink {
+        peer: None,
         app: app.clone(),
         thread: app.lock().unwrap().get("thread", id).unwrap(),
         folder: temp.path().join("project"),
@@ -146,6 +148,7 @@ async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
     let sink = {
         let db = app.lock().unwrap();
         Sink {
+            peer: None,
             app: app.clone(),
             thread: db.get("thread", id).unwrap(),
             folder: db.profile().join("worktrees").join(id),

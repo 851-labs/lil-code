@@ -75,7 +75,7 @@ fn bubblewrap(cmd: &mut Command, paths: &Paths, launch: Launch) -> Result<()> {
     }
     if matches!(
         launch,
-        Launch::Mcp | Launch::Codex { .. } | Launch::OpenCode { .. }
+        Launch::Mcp | Launch::ProjectCommand | Launch::Codex { .. } | Launch::OpenCode { .. }
     ) {
         system_compilers(cmd);
     }

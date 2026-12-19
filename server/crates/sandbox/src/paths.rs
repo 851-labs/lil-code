@@ -70,6 +70,13 @@ impl Paths {
             "Provider paths must be absolute"
         );
         private_dir(home)?;
+        if launch == Launch::ProjectCommand {
+            private_dir(cwd)?;
+            ensure!(
+                executable == Path::new("/bin/sh"),
+                "Project commands require the system shell"
+            );
+        }
         if matches!(launch, Launch::Claude(_)) {
             private_dir(cwd)?;
             ensure!(

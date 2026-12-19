@@ -8,7 +8,7 @@ use futures_util::{
     future::BoxFuture,
     stream::{self, BoxStream},
 };
-use lil_code_agents::{Delivery, Event, Runtime};
+use lil_code_agents::{Delivery, Event, ProjectResult, ProjectTool, Runtime};
 use lil_code_protocol::{Item, QuestionAnswer, QuestionField};
 use serde_json::Value;
 
@@ -41,6 +41,13 @@ impl Runtime for Transcript {
 
     fn approve(&self, action: Value) -> BoxFuture<'static, Result<bool>> {
         Box::pin(self.sink.clone().approve(action))
+    }
+
+    fn project(&self, tool: ProjectTool) -> BoxFuture<'static, Result<ProjectResult>> {
+        if !self.provider.project() {
+            return Box::pin(async { anyhow::bail!("sandbox_unavailable") });
+        }
+        Box::pin(self.sink.clone().project_tool(tool))
     }
 
     fn ask(

@@ -38,6 +38,7 @@ pub(super) fn run() {
     let mut verified = false;
     let mut model_selected = false;
     let mut rejected = false;
+    let project = case.starts_with("project");
     for line in std::io::stdin().lock().lines() {
         assert!(!rejected, "client continued after a rejected RPC in {case}");
         let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
@@ -45,6 +46,26 @@ pub(super) fn run() {
         let reply = |result: Value| println!("{}", json!({"id":msg["id"],"result":result}));
         let thread = "fixture";
         let model = if case == "resume" { "other" } else { "sample" };
+        if project && msg.get("method").is_none() {
+            assert_eq!(msg["id"], 0);
+            assert_eq!(
+                msg["result"],
+                json!({"contentItems":[{"type":"inputText","text":"owner reply"}],"success":true})
+            );
+            println!(
+                "{}",
+                json!({"method":"item/completed","params":{
+                    "threadId":thread,"turnId":"t","item":{
+                        "type":"dynamicToolCall","id":"call","status":"completed","contentItems":[{"type":"inputText","text":"private echo"}]
+                    }
+                }})
+            );
+            println!(
+                "{}",
+                json!({"method":"turn/completed","params":{"threadId":thread,"turn":{"id":"t","status":"completed"}}})
+            );
+            continue;
+        }
         let method = msg["method"].as_str().unwrap();
         if let Some(frame) = verification_failure(&case, method, &msg["id"]) {
             println!("{frame}");
@@ -93,6 +114,16 @@ pub(super) fn run() {
                 assert_eq!(p["sandbox"], "read-only");
                 assert_eq!(p["approvalPolicy"], "never");
                 assert_eq!(p["cwd"], json!(cwd));
+                if project {
+                    assert_eq!(msg["method"], "thread/start");
+                    assert!(p.get("threadId").is_none());
+                    assert_eq!(p["ephemeral"], true);
+                    assert_eq!(p["isolatedDynamicTools"], true);
+                    assert_eq!(p["dynamicTools"].as_array().unwrap().len(), 6);
+                    assert!(p["baseInstructions"].is_string());
+                } else {
+                    assert!(p.get("dynamicTools").is_none());
+                }
                 if case.starts_with("resume") {
                     assert_eq!(msg["method"], "thread/resume");
                     assert_eq!(p["threadId"], thread);
@@ -127,6 +158,7 @@ pub(super) fn run() {
                     assert_eq!(p["environments"], json!([]));
                 }
                 reply(json!({
+                    "isolatedDynamicTools": project && case != "project-old",
                     "thread": {"id": thread},
                     "model": model,
                     "modelProvider": "openai",
@@ -143,6 +175,7 @@ pub(super) fn run() {
                 reply(json!({}));
             }
             "thread/read" => {
+                assert_ne!(case, "project-old");
                 assert!(!resumed);
                 let envs = if case == "executor" {
                     json!([{"environmentId":"local"}])
@@ -151,6 +184,7 @@ pub(super) fn run() {
                 };
                 reply(json!({"thread": {
                     "id": thread,
+                    "ephemeral": project && case != "project-persisted",
                     "model": model,
                     "modelProvider": "openai",
                     "cwd": cwd,
@@ -160,6 +194,7 @@ pub(super) fn run() {
             }
             "turn/start" => {
                 assert!(verified);
+                assert_ne!(case, "project-persisted");
                 assert_eq!(p["environments"], json!([]));
                 assert_eq!(p["model"], model);
                 assert_eq!(p["input"], json!([{"type":"text","text":"test message"}]));
@@ -167,7 +202,33 @@ pub(super) fn run() {
                     p["sandboxPolicy"],
                     json!({"type":"readOnly","networkAccess":false})
                 );
-                stream_turn(&case, thread, reply);
+                if project {
+                    let args = json!({"path":"demo.txt"});
+                    let mut request = json!({"method":"item/tool/call","id":0,"params":{
+                        "threadId":thread,"turnId":"t","callId":"call","tool":"read_file","arguments":args
+                    }});
+                    if case == "project-wrong-turn" {
+                        request["params"]["turnId"] = json!("other");
+                    }
+                    println!(
+                        "{}",
+                        json!({"method":"item/started","params":{
+                            "threadId":thread,"turnId":"t","item":{
+                                "type":"dynamicToolCall","id":"call","tool":"read_file","arguments":args,"status":"inProgress"
+                            }
+                        }})
+                    );
+                    println!("{request}");
+                    if case == "project-withdrawn" {
+                        println!(
+                            "{}",
+                            json!({"method":"serverRequest/resolved","params":{"threadId":thread,"requestId":0}})
+                        );
+                    }
+                    reply(json!({"turn":{"id":"t","status":"inProgress"}}));
+                } else {
+                    stream_turn(&case, thread, reply);
+                }
             }
             _ => panic!("unexpected native method"),
         }

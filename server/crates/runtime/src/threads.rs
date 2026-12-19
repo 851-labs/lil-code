@@ -146,6 +146,14 @@ impl Scope<'_> {
     pub(crate) fn answer(&self, input: Respond) -> Result<Pending<Ack>> {
         let mut thread = self.thread(&input.thread_id)?;
         require_owner(self.db, &thread)?;
+        if !self.grant.allows("pairedRun")
+            && self
+                .db
+                .local::<bool>("nativeSession", &thread.thread_id)?
+                .unwrap_or(false)
+        {
+            return Err(Error::forbidden());
+        }
         pending(self.db, &thread)?
             .filter(|a| a.turn_id == input.turn_id && a.approval_id == input.approval_id)
             .ok_or_else(stale)?;

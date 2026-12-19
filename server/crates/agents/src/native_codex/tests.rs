@@ -72,13 +72,13 @@ fn no_native_tools_callbacks_executor_drift_or_auth_mutation() {
         json!({"method":"turn/completed","params":{"turn":{"items":[{"type":"fileChange"}]}}}),
         json!({"id":5,"result":{"turn":{"items":[{"type":"commandExecution"}]}}}),
     ] {
-        assert!(validate_frame(&frame, true).is_err());
+        assert!(validate_frame(&frame, true, false).is_err());
     }
     let text = json!({
         "method": "turn/completed",
         "params": {"turn": {"items": [{"type": "agentMessage"}]}}
     });
-    assert!(validate_frame(&text, true).is_ok());
+    assert!(validate_frame(&text, true, false).is_ok());
 }
 
 #[test]

@@ -110,6 +110,7 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
         .put("turn", &thread.turn_id, &turn)
         .unwrap();
     let sink = Sink {
+        peer: None,
         app: app.clone(),
         thread: thread.clone(),
         folder: tmp.path().join("project"),

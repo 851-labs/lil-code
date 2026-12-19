@@ -75,7 +75,10 @@ fn requested_model<'a>(model: &'a Value, task: &Task) -> Option<&'a str> {
 pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> Result<String> {
     ensure!(
         !task.edit
-            && matches!(task.provider, super::Provider::CodexLogin)
+            && matches!(
+                task.provider,
+                super::Provider::CodexLogin | super::Provider::CodexProject
+            )
             && native_configuration_valid(config),
         "sandbox_unavailable"
     );
@@ -131,7 +134,7 @@ pub(super) async fn verify_thread(
     task: &Task,
     model: &str,
 ) -> Result<()> {
-    if task.session.is_some() {
+    if task.session.is_some() && !task.provider.project() {
         rpc(
             io,
             6,
@@ -162,22 +165,24 @@ pub(super) async fn verify_thread(
             && live["cwd"] == json!(task.cwd)
             && live["modelProvider"] == "openai"
             && live["model"] == model
-            && live["environments"] == json!([]),
+            && live["environments"] == json!([])
+            && (!task.provider.project() || live["ephemeral"] == true),
         "sandbox_unavailable"
     );
     Ok(())
 }
 
-fn text_item(item: &Value) -> bool {
+fn allowed_item(item: &Value, project: bool) -> bool {
     matches!(
         item["type"].as_str(),
         Some("agentMessage" | "userMessage" | "reasoning" | "contextCompaction")
-    )
+    ) || (project && item["type"] == "dynamicToolCall" && item["namespace"].is_null())
 }
 
-// User text is only released after verify_thread. A native worker never
-// accepts callback requests or returns tool output, even on early frames.
-pub(super) fn validate_frame(frame: &Value, active: bool) -> Result<()> {
+// User text is released only after verify_thread. Callback requests are
+// confined to the project tool protocol on an already verified turn.
+pub(super) fn validate_frame(frame: &Value, active: bool, project: bool) -> Result<()> {
+    let project = active && project;
     // Some peers include snapshots of items in the acknowledgement or
     // terminal frame, without separate item/started notifications.
     for turn in [&frame["result"]["turn"], &frame["params"]["turn"]] {
@@ -185,7 +190,7 @@ pub(super) fn validate_frame(frame: &Value, active: bool) -> Result<()> {
             ensure!(
                 items
                     .as_array()
-                    .is_some_and(|items| items.iter().all(text_item)),
+                    .is_some_and(|items| items.iter().all(|item| allowed_item(item, project))),
                 "sandbox_unavailable"
             );
         }
@@ -208,6 +213,13 @@ pub(super) fn validate_frame(frame: &Value, active: bool) -> Result<()> {
         // codex::turn match those IDs after the start acknowledgement.
         _ => {}
     }
+    if project && method == "item/tool/call" {
+        ensure!(
+            p["namespace"].is_null() && (frame["id"].is_string() || frame["id"].is_i64()),
+            "sandbox_unavailable"
+        );
+        return Ok(());
+    }
     ensure!(frame.get("id").is_none(), "sandbox_unavailable");
     match method {
         "thread/settings/updated" if active => {
@@ -221,7 +233,9 @@ pub(super) fn validate_frame(frame: &Value, active: bool) -> Result<()> {
                 "sandbox_unavailable"
             );
         }
-        "item/started" | "item/completed" => ensure!(text_item(&p["item"]), "sandbox_unavailable"),
+        "item/started" | "item/completed" => {
+            ensure!(allowed_item(&p["item"], project), "sandbox_unavailable")
+        }
         "item/agentMessage/delta"
         | "item/reasoning/summaryTextDelta"
         | "item/reasoning/summaryPartAdded"

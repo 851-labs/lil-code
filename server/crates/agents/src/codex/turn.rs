@@ -2,6 +2,7 @@
 //! provider notifications over local decisions and new steering instructions.
 mod failure;
 mod items;
+mod project;
 
 use super::{Peer, Task, check_account, id, native_codex, requests::Requests};
 use crate::Delivery;
@@ -19,6 +20,7 @@ pub(super) async fn consume(
     mut early: VecDeque<Value>,
 ) -> Result<()> {
     let mut requests = Requests::default();
+    let mut project = project::Project::default();
     let mut items = Items::default();
     let mut inbox = io.output.steering().fuse();
     let mut steering = None;
@@ -40,7 +42,7 @@ pub(super) async fn consume(
             }
         };
         if task.provider.native() {
-            native_codex::validate_frame(&frame, true)?;
+            native_codex::validate_frame(&frame, true, task.provider.project())?;
         }
         check_account(&frame, true)?;
         if frame.get("method").is_none()
@@ -58,6 +60,9 @@ pub(super) async fn consume(
         let p = &frame["params"];
         let ours = p["threadId"] == thread;
         let current = ours && p["turnId"] == turn;
+        if task.provider.project() && project.handle(io, &frame, current, &mut early).await? {
+            continue;
+        }
         // Even a callback for another thread needs a negative reply.
         let is_request = requests.handle(io, task, &frame, method, current).await?;
         if is_request || !ours {
@@ -70,7 +75,8 @@ pub(super) async fn consume(
                 if id(&p["turn"]["id"])? != turn {
                     continue;
                 }
-                return failure::outcome(&p["turn"], reported_error);
+                failure::outcome(&p["turn"], reported_error)?;
+                return project.finish();
             }
             _ if p["turnId"] != turn => continue,
             "error" => reported_error = failure::reported(p),

@@ -76,13 +76,26 @@ pub(super) async fn exercise() {
         "tool",
         "interrupt",
         "cancel",
+        "project",
+        "project-follow-up",
+        "project-old",
+        "project-persisted",
+        "project-wrong-turn",
+        "project-withdrawn",
     ] {
         let session = case.starts_with("resume").then(|| saved.clone().unwrap());
-        let task = seed_turn(&cwd, case, session);
+        let mut task = seed_turn(&cwd, case, session);
+        if case.starts_with("project") {
+            task.provider = Provider::CodexProject;
+            if case == "project-follow-up" {
+                task.session = Some("codex-project-replay-v1".into());
+            }
+        }
         let view = LoginView::for_home(&home).unwrap();
         let command = restricted(&exe, &home, &cwd, false, &login).unwrap();
         let capture = Capture::default();
         let (mut child, mut peer) = start_peer(command, case, capture.clone()).await;
+        peer.provider = task.provider.clone();
         let result = timeout(
             Duration::from_secs(4),
             run_turn(&capture, &mut peer, &task, case),
@@ -106,6 +119,22 @@ pub(super) async fn exercise() {
             "{case}"
         );
         assert_eq!(fs::read(&login).unwrap(), b"sentinel");
+        if case.starts_with("project") {
+            let allowed = matches!(case, "project" | "project-follow-up");
+            assert_eq!(result.is_ok(), allowed, "{case}: {result:?}");
+            assert_eq!(
+                capture.called.load(std::sync::atomic::Ordering::SeqCst),
+                allowed
+            );
+            if allowed {
+                assert_eq!(
+                    capture.session.lock().unwrap().as_deref(),
+                    Some("codex-project-replay-v1")
+                );
+            }
+            assert!(capture.text.lock().unwrap().is_empty());
+            continue;
+        }
         if case == "start" {
             saved = capture.session.lock().unwrap().clone();
             assert_eq!(saved.as_deref(), Some("fixture"));
@@ -118,6 +147,7 @@ pub(super) async fn exercise() {
 
 #[derive(Clone, Default)]
 struct Capture {
+    called: Arc<std::sync::atomic::AtomicBool>,
     text: Arc<Mutex<String>>,
     session: Arc<Mutex<Option<String>>>,
     visible: Arc<Notify>,
@@ -127,6 +157,8 @@ impl Runtime for Capture {
     fn emit(&mut self, event: Event) -> anyhow::Result<()> {
         match event {
             Event::Session(id) => *self.session.lock().unwrap() = Some(id),
+            Event::Tool(summary) => assert_eq!(summary, "Read demo.txt"),
+            Event::Activity(_) => {}
             Event::Text(text) => {
                 self.text.lock().unwrap().push_str(&text);
                 self.visible.notify_one();
@@ -134,6 +166,21 @@ impl Runtime for Capture {
             _ => panic!("Unexpected native output"),
         }
         Ok(())
+    }
+
+    fn project(
+        &self,
+        tool: crate::ProjectTool,
+    ) -> futures_util::future::BoxFuture<'static, anyhow::Result<crate::ProjectResult>> {
+        assert!(matches!(tool, crate::ProjectTool::ReadFile { path } if path == "demo.txt"));
+        assert!(!self.called.swap(true, std::sync::atomic::Ordering::SeqCst));
+        Box::pin(async {
+            Ok(crate::ProjectResult {
+                text: "owner reply".into(),
+                outcome: lil_code_protocol::ToolOutcome::Completed,
+                summary: "Read demo.txt".into(),
+            })
+        })
     }
 }
 
