@@ -120,9 +120,19 @@ bundle() {
     printf '%s linked with macOS SDK %s, minimum %s\n' "$product" "$linked_sdk" "$minimum"
     cp "$bin/$product" "$app/Contents/MacOS/"
     local ui="LilCodeUI_LilCodeUI.bundle"
-    ditto --noextattr --norsrc "$bin/$ui" "$app/Contents/Resources/$ui"
-    local resources="$app/Contents/Resources/$ui/Contents/Resources"
-    if [[ ! -d "$resources" ]]; then resources="$app/Contents/Resources/$ui"; fi
+    local contents="$app/Contents/Resources/$ui/Contents"
+    local resources="$contents/Resources"
+    if [[ -d "$bin/$ui/Contents/Resources" ]]; then
+        ditto --noextattr --norsrc "$bin/$ui" "$app/Contents/Resources/$ui"
+    else
+        # Older SwiftPM supplies a flat directory. AppKit needs a bundle
+        # identifier to load symbols from its compiled asset catalog.
+        mkdir -p "$contents"
+        ditto --noextattr --norsrc "$bin/$ui" "$resources"
+        plutil -create xml1 "$contents/Info.plist"
+        plutil -insert CFBundleIdentifier -string lilcodeui.LilCodeUI.resources "$contents/Info.plist"
+        plutil -insert CFBundlePackageType -string BNDL "$contents/Info.plist"
+    fi
     # Swift Build processes asset catalogs. Older SwiftPM toolchains only copy them.
     if [[ ! -f "$resources/Assets.car" ]]; then
         xcrun actool --platform macosx --minimum-deployment-target 15.0 --compile "$resources" \
@@ -130,6 +140,8 @@ bundle() {
     fi
     test -f "$resources/Assets.car"
     test -f "$resources/Harness-Licenses.txt"
+    swift -swift-version 6 Scripts/CheckArtwork.swift "$app/Contents/Resources/$ui" \
+        Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets/*.symbolset
     ditto Packages/SourceHighlights/Licenses "$app/Contents/Resources/SourceHighlights"
     cp Packages/MarkdownBlocks/Sources/CMD4C/LICENSE.md "$app/Contents/Resources/MD4C-LICENSE.md"
     if [[ $product == lil-code ]]; then

@@ -69,6 +69,17 @@ public enum HarnessSymbol: String, CaseIterable, Sendable {
         }
     }
 
+    // Some SwiftPM versions search the app root and then the original build
+    // directory, trapping if neither exists. Installed apps only use their
+    // own Contents/Resources, even when a damaged bundle is missing artwork.
+    static func resourceBundle(in host: Bundle) -> Bundle? {
+        guard host.bundleURL.pathExtension.lowercased() == "app" else { return .module }
+        return host.url(forResource: "LilCodeUI_LilCodeUI", withExtension: "bundle")
+            .flatMap(Bundle.init(url:))
+    }
+
+    fileprivate static let artwork = resourceBundle(in: .main)
+
     private static func key(_ name: String) -> String {
         name.lowercased().filter { $0 != " " && $0 != "-" && $0 != "_" }
     }
@@ -86,7 +97,7 @@ public enum HarnessSymbol: String, CaseIterable, Sendable {
 
 @MainActor public func symbolImage(named name: String) -> NSImage? {
     if let symbol = HarnessSymbol(rawValue: name) {
-        return Bundle.module.image(forResource: symbol.rawValue)
+        return HarnessSymbol.artwork?.image(forResource: symbol.rawValue)
     }
     return NSImage(systemSymbolName: name, accessibilityDescription: nil)
 }

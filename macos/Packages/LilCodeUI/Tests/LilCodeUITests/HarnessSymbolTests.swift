@@ -26,6 +26,27 @@ import Testing
         #expect(HarnessSymbol(provider: "unknown-acp") == nil)
     }
 
+    @Test(arguments: [true, false])
+    func relocatedAppsOnlySearchTheirOwnResources(hasArtwork: Bool) throws {
+        let app = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).APP")
+        let resources = app.appendingPathComponent("Contents/Resources")
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: app) }
+        let info = ["CFBundlePackageType": "APPL", "CFBundleIdentifier": "com.example.test"]
+        try PropertyListEncoder().encode(info).write(to: app.appendingPathComponent("Contents/Info.plist"))
+        let artwork = resources.appendingPathComponent("LilCodeUI_LilCodeUI.bundle", isDirectory: true)
+        if hasArtwork {
+            try FileManager.default.createDirectory(at: artwork, withIntermediateDirectories: false)
+        }
+        let host = try #require(Bundle(url: app))
+        let resolved = HarnessSymbol.resourceBundle(in: host)
+        if hasArtwork {
+            #expect(resolved?.bundleURL.resolvingSymlinksInPath() == artwork.resolvingSymlinksInPath())
+        } else {
+            #expect(resolved == nil)
+        }
+    }
+
     @Test(arguments: HarnessSymbol.allCases)
     func compiledGlyphsScaleAndInterpolate(_ symbol: HarnessSymbol) throws {
         _ = NSApplication.shared
