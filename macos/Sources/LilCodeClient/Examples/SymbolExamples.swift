@@ -10,9 +10,7 @@ extension ComponentStory {
     ) { _ in
         let items = HarnessSymbol.allCases.map { SymbolBrowser.Entry(name: $0.title, resource: $0.rawValue) }
         let view = SymbolBrowser(items)
-        let example = ComponentExample(view, widths: 460...ComponentExample.columnWidth) { _, _ in view.height }
-        example.hasResettableState = true
-        return example
+        return ComponentExample(view, widths: 460...ComponentExample.columnWidth) { _, _ in view.height }
     }
 }
 

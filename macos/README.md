@@ -72,9 +72,11 @@ Open **Transcript** and use **Jump to state** to explore all
 seven [Codex transcript examples](Docs/CodexTranscript.md). Expand **Worked
 for 45s**, open the nine searches, inspect a query, or jump to **Mixed calls**
 to open sample files and command details. Select a thumbnail to preview it.
-Escape returns to the strip. Each interactive example has its own reset
-button. **⌘R** resets the focused example, or the most visible one if no
-example has focus. Other examples and their code disclosures stay in place.
+Escape returns to the strip. Look for **Reset** on examples that keep
+state, such as an editable draft or an expanded activity. **⌘R** targets
+the focused example or the most visible one when no example has focus.
+If it has no Reset button, the shortcut is unavailable. Neighboring
+examples and their code disclosures stay in place.
 
 Choose **Playback** under Transcript for a streaming reply and a long history. Run
 `swift run pixelbook --review transcript` to render all seven states,
@@ -96,8 +98,8 @@ Select a row to copy its sRGB value, including alpha.
 
 **Foundations → Typography** lists the system text styles and the fonts
 used for replies, the composer, the sidebar and forms. Select a row to copy
-its Swift expression. The selectable prose and Swift block below the tables
-use the transcript renderer.
+its Swift expression. For selectable prose, inline code and Swift blocks,
+open **Markdown**.
 
 **Foundations → Markdown** compares selectable source with the transcript’s
 actual reply view. Resize the window to stack each pair, or press **⌘K** and

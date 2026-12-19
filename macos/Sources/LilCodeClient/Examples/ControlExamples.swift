@@ -53,7 +53,7 @@ extension ComponentStory {
         button.addItems(withTitles: choices)
         button.setAccessibilityLabel(["Access", "Host", "Project"][variant])
         root.addSubview(button)
-        let example = ComponentExample(root) { _, _ in 36 }
+        let example = ComponentExample(root, resettable: true) { _, _ in 36 }
         root.arrange = { size in
             let fit = button.fittingSize
             button.place((size.width - fit.width) / 2, (size.height - fit.height) / 2, fit.width, fit.height)
@@ -78,7 +78,7 @@ extension ComponentStory {
         var split = Sidebar.defaultWidth
         left.content.addSubview(a)
         root.add(left, b, divider)
-        let result = ComponentExample(root, widths: 360...820) { _, _ in 232 }
+        let result = ComponentExample(root, widths: 360...820, resettable: true) { _, _ in 232 }
         root.arrange = { size in
             let w = min(split, size.width - 84)
             left.place(0, 0, w, size.height)

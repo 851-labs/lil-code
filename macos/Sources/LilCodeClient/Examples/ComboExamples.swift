@@ -19,7 +19,7 @@ extension ComponentStory {
             let branch = bar.branch
             let host = bar.host
             root.add(branch, host)
-            let sample = ComponentExample(root, widths: 380...760) { _, _ in 30 }
+            let sample = ComponentExample(root, widths: 380...760, resettable: true) { _, _ in 30 }
             sample.note =
                 "Branch aligns to its leading edge and Host to its trailing edge. Scroll the page with a menu open."
             root.arrange = { size in
@@ -49,7 +49,9 @@ extension ComponentStory {
         root.addSubview(panel)
         root.arrange = { panel.frame = CGRect(origin: .zero, size: $0) }
         let size = panel.intrinsicContentSize
-        let sample = ComponentExample(root, widths: size.width...size.width) { _, _ in size.height }
+        let sample = ComponentExample(root, widths: size.width...size.width, resettable: true) { _, _ in
+            size.height
+        }
         sample.note =
             [
                 "Move the highlight to another branch. The checkmark stays on the current branch until you choose a new one.",
@@ -72,7 +74,7 @@ extension ComponentStory {
 
     private static func alignmentExample() -> ComponentExample {
         let root = ExampleGroup()
-        let sample = ComponentExample(root, widths: 340...590) { _, _ in 30 }
+        let sample = ComponentExample(root, widths: 340...590, resettable: true) { _, _ in 30 }
         sample.note =
             "Open each menu to compare its position. If there’s too little room below, the menu opens above."
         let choices = ContextBar.branchChoices(["main", "feature/searchable-pickers", "release"])

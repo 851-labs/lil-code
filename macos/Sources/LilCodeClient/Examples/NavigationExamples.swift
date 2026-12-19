@@ -52,7 +52,7 @@ extension ComponentStory {
     private static func sidebarExample(_ sidebar: Sidebar) -> ComponentExample {
         let model = sidebar.model
         let root = PanelExample(sidebar, toggle: sidebar.toggle, leading: true)
-        let result = ComponentExample(root, widths: 220...390) { _, height in max(390, height) }
+        let result = ComponentExample(root, widths: 220...390, resettable: true) { _, height in max(390, height) }
         model.changed = { [weak model, weak result, weak sidebar] in
             guard let model else { return }
             sidebar?.update()
@@ -76,7 +76,7 @@ extension ComponentStory {
             open.place((size.width - 194) / 2, (size.height - 36) / 2, 194, 36)
             palette.frame = CGRect(origin: .zero, size: size)
         }
-        let example = ComponentExample(root, widths: 365...820) { _, _ in 330 }
+        let example = ComponentExample(root, widths: 365...820, resettable: true) { _, _ in 330 }
         let model = ConversationModel(client: MockClient())
         let scene = Content(model: model)
         let reveal = { [weak example, weak palette, scene] in
@@ -111,7 +111,7 @@ extension ComponentStory {
         let view = ChangesView()
         let root = PanelExample(view, toggle: view.close, leading: false)
         view.show(item)
-        return ComponentExample(root, widths: 312...520) { _, height in max(height, 405) }
+        return ComponentExample(root, widths: 312...520, resettable: true) { _, height in max(height, 405) }
     }
 }
 

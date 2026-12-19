@@ -12,7 +12,9 @@ extension ComponentStory {
         let session = AccessSession(report, client: .sample(report, revokeOnDecision: sample == .revoked))
         let view = ServerAccessView()
         session.bind(view)
-        let example = ComponentExample(view, widths: 456...704) { _, _ in report.approval == nil ? 143 : 196 }
+        let example = ComponentExample(view, widths: 456...704, resettable: true) { _, _ in
+            report.approval == nil ? 143 : 196
+        }
         switch sample {
         case .revoked:
             example.note = "Try either decision. This sample loses access before the response arrives."

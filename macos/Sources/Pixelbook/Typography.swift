@@ -6,34 +6,14 @@ extension ComponentStory {
     static let typography = ComponentStory(
         "typography", "Typography", "textformat",
         "Each style name uses its own font. Click a row to copy the Swift expression for that font.",
-        variants: ["System text styles", "Lil Code", "Body and inline code", "Swift code"],
+        variants: ["System text styles", "Lil Code"],
         keywords: [
             "NSFont", "size", "weight", "font", "footer", "heading", "subheading", "caption", "title", "monospace",
         ]
     ) { index in
-        switch index {
-        case 0: return TypeTable.example("System text styles", rows: TypeRow.preferred)
-        case 1: return TypeTable.example("Lil Code", rows: TypeRow.application)
-        case 2:
-            return ReplyExample.make(
-                """
-                Keep the editor’s **selection** when switching threads. A range like `12..<19` points to the same passage when you come back.
-                """)
-        default:
-            return ReplyExample.make(
-                """
-                ```swift
-                struct Selection {
-                    let thread: UUID
-                    let range: NSRange
-
-                    func contains(_ index: Int) -> Bool {
-                        NSLocationInRange(index, range)
-                    }
-                }
-                ```
-                """)
-        }
+        index == 0
+            ? TypeTable.example("System text styles", rows: TypeRow.preferred)
+            : TypeTable.example("Lil Code", rows: TypeRow.application)
     }
 }
 

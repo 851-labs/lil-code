@@ -58,8 +58,7 @@ final class Stage: Surface {
             let name = story.variants[i]
             let section = GuideSection(
                 title: isStress || name == "Default" ? "" : name, example: example, framed: framed,
-                source: ControlSource.example(for: story, variant: i, live: example.view),
-                resettable: framed || isStress || example.hasResettableState)
+                source: ControlSource.example(for: story, variant: i, live: example.view))
             example.needsMeasurement = { [weak self] in self?.needsLayout = true }
             if let reset = section.resetButton {
                 if isStress { column.addSubview(reset) }
@@ -94,12 +93,13 @@ final class Stage: Surface {
         var best: Tool?
         var height: CGFloat = 0
         for section in sections {
-            guard let button = section.resetButton else { continue }
-            let visible = section.view.visibleRect.height
+            // Choose a section before checking whether it can reset. A static
+            // example must never pass the shortcut to one of its neighbors.
+            let visible = section.view.visibleRect.intersection(section.view.bounds).height
             guard visible > 0 else { continue }
-            if focus?.isDescendant(of: section.view) == true { return button }
+            if focus?.isDescendant(of: section.view) == true { return section.resetButton }
             if visible > height {
-                best = button
+                best = section.resetButton
                 height = visible
             }
         }

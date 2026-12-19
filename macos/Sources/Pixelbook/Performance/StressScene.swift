@@ -11,7 +11,7 @@ extension ComponentStory {
         variants: StressScene.counts.map { $0 == 1 ? "1 stream" : "\($0) streams" }
     ) { variant in
         let view = StressScene(agents: StressScene.counts[variant])
-        let sample = ComponentExample(view, widths: 480...1024) { _, available in
+        let sample = ComponentExample(view, widths: 480...1024, resettable: true) { _, available in
             min(850, max(416, available))
         }
         sample.stop = { [weak view] in view?.tearDown() }

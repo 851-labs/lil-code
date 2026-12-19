@@ -39,7 +39,7 @@ extension ComponentStory {
                     ])
             ])
         }
-        let sample = ComponentExample(form, widths: 260...510) { [weak form] width, _ in
+        let sample = ComponentExample(form, widths: 260...510, resettable: variant == 0) { [weak form] width, _ in
             form?.height(for: width) ?? 0
         }
         sample.note =
@@ -55,7 +55,7 @@ extension ComponentStory {
         variants: ["Disclosure and selection"], keywords: ["sidebar", "rows", "tree", "keyboard"]
     ) { _ in
         let list = NavigationList<String>("Folders")
-        let sample = ComponentExample(list, widths: 240...340) { _, _ in 118 }
+        let sample = ComponentExample(list, widths: 240...340, resettable: true) { _, _ in 118 }
         var expanded = true
         var selected = "Notes"
         let render = { [weak list] in
@@ -97,7 +97,7 @@ extension ComponentStory {
         panel.update(items, selected: nil)
         let position = Popper.Placement(side: index == 0 ? .below : .above, alignment: .center, gap: 6)
         let popper = Popper(content: panel, placement: position) { _ in panel.intrinsicContentSize }
-        let sample = ComponentExample(trigger, widths: 144...144) { _, _ in 32 }
+        let sample = ComponentExample(trigger, widths: 144...144, resettable: true) { _, _ in 32 }
         sample.note =
             index == 0
             ? "The panel prefers the space below the button. Press Esc to dismiss it."

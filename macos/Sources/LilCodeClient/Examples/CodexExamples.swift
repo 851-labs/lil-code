@@ -42,7 +42,7 @@ enum CodexExample: CaseIterable {
 
     func make() -> ComponentExample {
         let view = Transcript()
-        let example = ComponentExample(view, widths: 320...860) { _, height in max(300, height) }
+        let example = ComponentExample(view, widths: 320...860, resettable: true) { _, height in max(300, height) }
         example.note = note
         let chat: Conversation
         switch self {

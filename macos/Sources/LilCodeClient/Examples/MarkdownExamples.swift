@@ -9,7 +9,7 @@ extension ComponentStory {
         keywords: ["md", "formatting", "subheading", "checklist", "horizontal rule", "fences"]
     ) { index in
         let sample = MarkdownSample.all[index]
-        return ReplyExample.make(sample.source, comparing: true)
+        return MarkdownComparison.example(sample.source)
     }
 }
 
@@ -157,10 +157,9 @@ struct MarkdownSample {
     ]
 }
 
-/// Render directly through the message view, including its normal code
-/// controls. Only the example handles link activation and wrapping state.
-@MainActor package enum ReplyExample {
-    package static func make(_ source: String, comparing: Bool = false) -> ComponentExample {
+/// Render the same reply as the transcript, with a selectable source alongside it.
+final class MarkdownComparison: Surface {
+    static func example(_ source: String) -> ComponentExample {
         let reply = MarkdownReply()
         let assets = TranscriptAssets(
             images: ["map": { NSImage(systemSymbolName: "map", accessibilityDescription: "Trail map") }],
@@ -168,18 +167,8 @@ struct MarkdownSample {
         var wraps = Set<Int>()
         reply.show(source, assets: assets, wraps: wraps)
         reply.setAccessibilityLabel("Rendered reply")
-        let example: ComponentExample
-        if comparing {
-            let pair = MarkdownComparison(source: source, reply: reply)
-            example = ComponentExample(pair, widths: 280...ComponentExample.columnWidth) { width, _ in
-                pair.arrange(width: width)
-            }
-        } else {
-            example = ComponentExample(reply, widths: 280...ComponentExample.columnWidth) { width, _ in
-                reply.arrange(width: width)
-            }
-        }
-        example.hasResettableState = reply.pieces.contains { $0 is BlockRow }
+        let pair = MarkdownComparison(source: source, reply: reply)
+        let example = ComponentExample(pair) { width, _ in pair.arrange(width: width) }
         reply.wrap = { [weak reply, weak example] index in
             if !wraps.insert(index).inserted { wraps.remove(index) }
             reply?.show(source, assets: assets, wraps: wraps)
@@ -196,9 +185,7 @@ struct MarkdownSample {
         }
         return example
     }
-}
 
-final class MarkdownComparison: Surface {
     let markup = Reading()
     let reply: MarkdownReply
     private let divider = NSBox()

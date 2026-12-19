@@ -16,8 +16,9 @@ import LilCodeUI
     private let wide: HorizontalPreview?
     private var timeout: Task<Void, Never>?
 
-    init(title: String, example: ComponentExample, framed: Bool, source: String?, resettable: Bool) {
-        let reset: Tool? = resettable ? .circular("arrow.counterclockwise", tip: "Reset example") : nil
+    init(title: String, example: ComponentExample, framed: Bool, source: String?) {
+        let reset: Tool? =
+            example.hasResettableState ? .circular("arrow.counterclockwise", tip: "Reset example") : nil
         if !title.isEmpty { reset?.setAccessibilityLabel("Reset \(title)") }
         resetButton = reset
         code = source.map { SourcePreview($0, name: title, reset: reset) }

@@ -34,7 +34,7 @@ package enum ButtonSection: String, CaseIterable {
 
     @MainActor private func confirmation() -> ComponentExample {
         let root = ExampleGroup()
-        let sample = ComponentExample(root, widths: 204...760) { _, _ in 36 }
+        let sample = ComponentExample(root, widths: 204...760, resettable: true) { _, _ in 36 }
         let destructive = self == .destructive
         sample.note =
             destructive
@@ -85,7 +85,7 @@ package enum ButtonSection: String, CaseIterable {
     @available(macOS 26, *)
     @MainActor private func glassButtons() -> ComponentExample {
         let root = ExampleGroup()
-        let result = ComponentExample(root, widths: 156...760) { _, _ in 36 }
+        let result = ComponentExample(root, widths: 156...760, resettable: true) { _, _ in 36 }
         result.note = "Try a capsule and a circular button with AppKit’s glass bezel."
         let follow = Tool("", "Follow")
         let pin = Tool.circular("pin", tip: "Pin")
@@ -122,7 +122,7 @@ package enum ButtonSection: String, CaseIterable {
         let more = Tool.circular("ellipsis", tip: "More options")
         let items = [run, pin, more]
         let root = ExampleGroup()
-        let result = ComponentExample(root, widths: 212...760) { _, _ in 36 }
+        let result = ComponentExample(root, widths: 212...760, resettable: self != .disabled) { _, _ in 36 }
         if self == .disabled {
             result.note = "The buttons keep their labels and spacing while their actions are unavailable."
         } else if icons {

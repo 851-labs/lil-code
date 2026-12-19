@@ -16,6 +16,8 @@ struct TypographyTests {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         let sections = gallery.stage.sections
+        #expect(sections.map { $0.heading.stringValue } == ["System text styles", "Lil Code"])
+        #expect(sections.allSatisfy { $0.resetButton == nil })
         let system = try #require(sections[0].example.view as? TypeTable)
         let client = try #require(sections[1].example.view as? TypeTable)
         let styles: [NSFont.TextStyle] = [
@@ -61,25 +63,5 @@ struct TypographyTests {
                 }
             }
         }
-    }
-
-    @Test func typographyUsesInteractiveReplyViews() throws {
-        _ = NSApplication.shared
-        let story = ComponentStory.typography
-        let prose = story.make(2)
-        let reply = try #require(prose.view as? MarkdownReply)
-        let reading = try #require(reply.pieces.first as? Reading)
-        #expect(reading.isSelectable && !reading.isEditable)
-        #expect(reading.hasChips && reading.string.contains("12..<19"))
-        let sample = story.make(3)
-        let code = try #require(sample.view as? MarkdownReply)
-        let panel = try #require(code.pieces.first as? BlockRow)
-        #expect(panel.body.string.contains("struct Selection"))
-        #expect(panel.body.isSelectable && !panel.body.isEditable)
-        #expect(!prose.hasResettableState && sample.hasResettableState)
-        let initial = sample.height(width: 300, available: 420)
-        panel.toggleWrap()
-        #expect(panel.wrapped)
-        #expect(sample.height(width: 300, available: 420) > initial)
     }
 }

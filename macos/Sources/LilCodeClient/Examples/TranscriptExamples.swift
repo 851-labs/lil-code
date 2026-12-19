@@ -26,7 +26,7 @@ extension ComponentStory {
     private static func buildTranscript(_ variant: Int) -> ComponentExample {
         let view = Transcript()
         var thread = MockClient().history[0]
-        let example = ComponentExample(view, widths: 340...860) { _, height in max(280, height) }
+        let example = ComponentExample(view, widths: 340...860, resettable: true) { _, height in max(280, height) }
         switch variant {
         case 1:
             thread.entries = [
@@ -81,7 +81,10 @@ extension ComponentStory {
             let row = BlockRow()
             let block = choices[index].1
             var open = expanded.contains(index)
-            let example = ComponentExample(row, widths: 256...760) { width, _ in row.arrange(width: width) }
+            let resettable = if case .activity = block { true } else { false }
+            let example = ComponentExample(row, widths: 256...760, resettable: resettable) { width, _ in
+                row.arrange(width: width)
+            }
             row.toggle = { [weak row, weak example] in
                 open.toggle()
                 row?.show(block, expanded: open)

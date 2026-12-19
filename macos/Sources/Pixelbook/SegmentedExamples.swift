@@ -11,7 +11,7 @@ extension ComponentStory {
     ) { index in
         let section = SegmentSection.supported[index]
         let view = SegmentExamples()
-        let result = ComponentExample(view, widths: 360...760) { _, _ in view.height }
+        let result = ComponentExample(view, widths: 360...760, resettable: true) { _, _ in view.height }
         view.report = { [weak result] in result?.didChange($0) }
         switch section {
         case .pane:

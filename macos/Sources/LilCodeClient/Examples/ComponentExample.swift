@@ -13,8 +13,9 @@ package final class ComponentExample {
     package var didChange: (String) -> Void = { _ in }
     package var needsMeasurement: () -> Void = {}
     package var note = ""
-    /// An unframed example can opt into the per-section reset action.
-    package var hasResettableState = false
+    /// Only opt in if rebuilding this example restores meaningful state.
+    /// Selection, copy feedback and code disclosure have their own controls.
+    package let hasResettableState: Bool
     package var onFirstDisplay: (() -> Void)?
     package var activate: () -> Void = {}
     package var stop: () -> Void = {}
@@ -22,10 +23,11 @@ package final class ComponentExample {
 
     package init(
         _ view: NSView, widths: ClosedRange<CGFloat> = 280...ComponentExample.columnWidth,
-        measure: @escaping (CGFloat, CGFloat) -> CGFloat
+        resettable: Bool = false, measure: @escaping (CGFloat, CGFloat) -> CGFloat
     ) {
         self.view = view
         self.widths = widths
+        hasResettableState = resettable
         self.measure = measure
     }
 

@@ -9,8 +9,9 @@ extension ComponentStory {
     ) { variant in
         if variant == 2 {
             let buttons = HistoryButtons("Navigation", back: "Back", forward: "Forward")
-            let sample = ComponentExample(buttons.glassView(), widths: HistoryButtons.width...HistoryButtons.width)
-            { _, _ in 36 }
+            let sample = ComponentExample(
+                buttons.glassView(), widths: HistoryButtons.width...HistoryButtons.width, resettable: true
+            ) { _, _ in 36 }
             sample.note = "Move between three pages. At either end, only the available direction highlights."
             let pages = ["General", "Accounts", "Shortcuts"]
             var index = 1
@@ -65,7 +66,9 @@ extension ComponentStory {
         let prefs = WindowPreferences()
         let view = SettingsContent(model: model, preferences: prefs)
         view.select(SettingsSection.allCases[variant])
-        let example = ComponentExample(view, widths: 700...980) { _, height in max(484, min(612, height)) }
+        let example = ComponentExample(view, widths: 700...980, resettable: true) { _, height in
+            max(484, min(612, height))
+        }
         model.changed = { [weak view] in view?.refresh() }
         prefs.onChange = { [weak example] in example?.didChange("Example preferences changed") }
         return example
@@ -85,7 +88,7 @@ extension ComponentStory {
         view.openSettings = { [weak view] page in settings.open(page, from: view?.window) }
         view.onModelChange = { [weak settings] in settings?.content.refresh() }
         if variant == 1 { view.toggleChanges() }
-        let sample = ComponentExample(view, widths: 760...1300) { _, height in max(540, height) }
+        let sample = ComponentExample(view, widths: 760...1300, resettable: true) { _, height in max(540, height) }
         sample.stop = { [weak model, weak view, weak settings] in
             settings?.close()
             view?.motion.finish()

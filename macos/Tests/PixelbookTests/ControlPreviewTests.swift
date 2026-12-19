@@ -21,8 +21,7 @@ struct ControlPreviewTests {
                 let code = try #require(section.code, "Missing source for \(story.id)")
                 #expect(!code.expanded)
                 #expect(!code.example.text.isSelectable)
-                let reset = try #require(section.resetButton)
-                #expect(reset.superview === code)
+                if let reset = section.resetButton { #expect(reset.superview === code) }
                 #expect(
                     !code.excerpt.isHidden
                         && code.excerpt.convert(code.excerpt.bounds, to: code).maxY == code.bounds.maxY)
@@ -31,7 +30,7 @@ struct ControlPreviewTests {
                 let fullWidth = SwiftExample(code.example.text.string).height(for: 724)
                 #expect(fullWidth > code.excerpt.bounds.height, "Short source for \(story.id)")
                 #expect(code.excerpt.hitTest(code.excerpt.frame.origin) == nil)
-                for button in [code.copyButton, reset] {
+                for button in [code.copyButton, section.resetButton].compactMap({ $0 }) {
                     #expect(button.frame.size == CGSize(width: 34, height: 34))
                     if #available(macOS 26, *) { #expect(button.borderShape == .circle) }
                     #expect(button.bezelStyle != .accessoryBarAction)
@@ -66,6 +65,50 @@ struct ControlPreviewTests {
         }
         stage.mount(.colors, section: 0)
         #expect(stage.sections.allSatisfy { $0.code == nil })
+    }
+
+    @Test func resetIsOnlyAvailableForExamplesWithState() throws {
+        let (window, gallery) = galleryWindow(size: CGSize(width: 1050, height: 800), story: .symbols)
+        let stage = gallery.stage
+        defer {
+            stage.clear()
+            window.close()
+        }
+        let staticPages: [ComponentStory] = [
+            .symbols, .markdown, .typography, .working, .tooltips, .colors, .surfaces,
+        ]
+        for story in staticPages + ComponentStory.transcriptBlocks.filter({ $0.id != "activity" }) {
+            gallery.choose(story)
+            window.layoutIfNeeded()
+            #expect(stage.sections.allSatisfy { $0.resetButton == nil }, "\(story.title) shows Reset")
+            #expect(stage.resetTarget == nil)
+        }
+        func availability(_ story: ComponentStory) -> [Bool] {
+            gallery.choose(story)
+            window.layoutIfNeeded()
+            return stage.sections.map { $0.resetButton != nil }
+        }
+        #expect(availability(.toolbar) == [false, false, true])
+        #expect(availability(.approval) == [true, false, true])
+        #expect(availability(.failure) == [true, false])
+        #expect(availability(.buttons) == ButtonSection.supported.map { $0 != .disabled })
+        let activity = try #require(ComponentStory.transcriptBlocks.first { $0.id == "activity" })
+        #expect(availability(activity).allSatisfy { $0 })
+        #expect(availability(.groupedForm) == [true, false])
+
+        let first = stage.sections[0]
+        let second = stage.sections[1]
+        #expect(stage.resetTarget === first.resetButton)
+        let source = try #require(second.code)
+        source.toggle.invoke()
+        window.layoutIfNeeded()
+        let editor = source.example.text
+        #expect(window.makeFirstResponder(editor))
+        #expect(!first.view.visibleRect.isEmpty)
+        #expect(stage.resetTarget == nil)
+        window.makeFirstResponder(nil)
+        stage.reveal(1)
+        #expect(stage.resetTarget == nil)
     }
 
     @Test func collapsedSourceFadesCompletelyBeforeTheCardEdge() throws {

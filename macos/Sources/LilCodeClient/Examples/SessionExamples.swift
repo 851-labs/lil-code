@@ -39,7 +39,12 @@ extension ComponentStory {
         footer.show(phase, agent: agent, available: connected)
         root.add(footer, status)
         status.isHidden = true
-        let example = ComponentExample(root, widths: 300...730) { width, _ in
+        let resettable =
+            switch phase {
+            case .failed, .waiting: connected
+            case .streaming, .idle: false
+            }
+        let example = ComponentExample(root, widths: 300...730, resettable: resettable) { width, _ in
             footer.isHidden ? status.arrange(width: width) : footer.height
         }
         root.arrange = { size in
@@ -85,7 +90,7 @@ extension ComponentStory {
         let settings = SettingsPresenter(model: model, preferences: WindowPreferences())
         composer.openAccounts = { [weak composer] in settings.open(.accounts, from: composer?.window) }
         group.add(composer, footer)
-        let example = ComponentExample(group, widths: 440...760) { _, _ in
+        let example = ComponentExample(group, widths: 440...760, resettable: true) { _, _ in
             return composer.height + (footer.isHidden ? 0 : footer.height + 16)
         }
         group.arrange = { size in
@@ -133,7 +138,7 @@ extension ComponentStory {
         let model = ConversationModel(client: MockClient())
         if variant == 1 { model.perform(.location(.worktree)) }
         let bar = ContextBar(model: model)
-        let example = ComponentExample(bar, widths: 380...760) { _, _ in 30 }
+        let example = ComponentExample(bar, widths: 380...760, resettable: true) { _, _ in 30 }
         model.changed = { [weak bar, weak example, weak model] in
             bar?.refresh()
             guard let model else { return }
@@ -151,7 +156,7 @@ extension ComponentStory {
         let model = ConversationModel(client: MockClient())
         if variant == 1 { model.perform(.host(.mini)) }
         let view = AccountsView(model: model)
-        let example = ComponentExample(view, widths: 456...720) { _, _ in 421 }
+        let example = ComponentExample(view, widths: 456...720, resettable: true) { _, _ in 421 }
         model.changed = { [weak view, weak example] in
             view?.refresh(opening: false)
             example?.didChange("Connection changed")

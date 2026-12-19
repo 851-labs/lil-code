@@ -599,13 +599,15 @@ struct GalleryTests {
             let released = gallery.stage.sections.map { section in
                 { [weak sample = section.example] in sample == nil }
             }
-            if item.id == ComponentStory.stress.id || gallery.stage.sections.first?.resetButton == nil {
-                // Resetting the live scene keeps the user's editor. Static
-                // reference pages have no reset. Leaving releases both.
-                gallery.choose(.buttons)
-            } else {
-                for section in gallery.stage.sections { section.resetButton?.invoke() }
+            if item.id != ComponentStory.stress.id {
+                for (index, section) in gallery.stage.sections.enumerated() {
+                    section.resetButton?.invoke()
+                    #expect(released[index]() == (section.resetButton != nil), "Unexpected reset in \(item.title)")
+                }
             }
+            // A single page can contain both interactive and static samples.
+            // Navigating away must release all of them, including the live scene.
+            gallery.choose(item.id == ComponentStory.buttons.id ? .menu : .buttons)
             #expect(released.allSatisfy { $0() }, "The gallery retained the previous \(item.title) example")
         }
         #expect(stopped == 1)

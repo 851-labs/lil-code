@@ -74,7 +74,7 @@ struct MarkdownGuideTests {
         }
     }
 
-    @Test func sampleLinksStayInTheGuideAndCodeWrappingResetsLocally() throws {
+    @Test func sampleLinksStayInTheGuideAndCodeWrappingIsIndependent() throws {
         let (window, gallery) = galleryWindow(size: CGSize(width: 1050, height: 780), story: .markdown)
         defer {
             gallery.stage.clear()
@@ -108,10 +108,11 @@ struct MarkdownGuideTests {
         code.toggleWrap()
         plain.toggleWrap()
         #expect(code.wrapped && plain.wrapped)
-        let reset = try #require(fenced.resetButton)
-        reset.invoke()
-        let fresh = try panel(fenced)
-        #expect(fresh !== code && !fresh.wrapped)
+        #expect(fenced.resetButton == nil && indented.resetButton == nil)
+        #expect(gallery.stage.resetTarget == nil)
+        code.toggleWrap()
+        #expect(try panel(fenced) === code && !code.wrapped)
+        #expect(code.body.isSelectable && !code.body.isEditable)
         #expect(try panel(indented) === plain && plain.wrapped)
     }
 }
