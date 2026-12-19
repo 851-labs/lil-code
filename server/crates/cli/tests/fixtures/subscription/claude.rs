@@ -1,0 +1,105 @@
+use super::{next, scenario};
+
+fn control(id: u8, message: &str) -> String {
+    println!(
+        r#"{{"type":"control_request","request_id":"req-{id}","request":{{"subtype":"mcp_message","server_name":"lilcode","message":{message}}}}}"#
+    );
+    let reply = next();
+    assert!(reply.contains(&format!(r#""request_id":"req-{id}""#)));
+    assert!(reply.contains(r#""subtype":"success""#));
+    reply
+}
+
+pub(super) fn run(args: &[String]) {
+    assert!(args.contains(&"--strict-mcp-config".to_string()));
+    if args.contains(&"auth".to_string()) {
+        assert!(args.ends_with(&["auth".into(), "status".into(), "--json".into()]));
+        println!("{}", r#"{"loggedIn":true,"authMethod":"claude.ai"}"#);
+        return;
+    }
+    for pair in [
+        ["--tools", ""],
+        ["--permission-mode", "dontAsk"],
+        ["--permission-prompts", "none"],
+        [
+            "--mcp-config",
+            r#"{"mcpServers":{"lilcode":{"name":"lilcode","type":"sdk"}}}"#,
+        ],
+    ] {
+        assert!(args.windows(2).any(|a| a == pair));
+    }
+    assert!(next().contains(r#""subtype":"initialize""#));
+    control(
+        0,
+        r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#,
+    );
+    println!(
+        "{}",
+        r#"{"type":"control_response","response":{"request_id":"lil-init","subtype":"success","response":{"current_permission_mode":"dontAsk"}}}"#
+    );
+    control(
+        1,
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+    );
+    let list = control(2, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+    let names: Vec<_> = [
+        "read_file",
+        "search_files",
+        "list_files",
+        "create_file",
+        "write_file",
+        "run_command",
+    ]
+    .into_iter()
+    .map(|operation| {
+        assert!(list.contains(operation));
+        let name = format!("mcp__lilcode__{operation}");
+        assert!(args.contains(&name));
+        format!("{name:?}")
+    })
+    .collect();
+    let prompt = next();
+    assert!(prompt.contains(r#""type":"user""#));
+    let tools = names.join(",");
+    println!(
+        r#"{{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"s","mcp_servers":[{{"name":"lilcode","source":"sdk","status":"connected"}}],"tools":[{tools}]}}"#
+    );
+    println!(
+        "{}",
+        r#"{"type":"stream_event","session_id":"s","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Working "}}}"#
+    );
+    let text = scenario(&prompt, call);
+    println!(
+        "{}",
+        r#"{"type":"stream_event","session_id":"s","event":{"type":"message_start"}}"#
+    );
+    println!(
+        r#"{{"type":"assistant","session_id":"s","message":{{"role":"assistant","content":[{{"type":"text","text":"{text}"}}]}}}}"#
+    );
+    println!(
+        r#"{{"type":"result","session_id":"s","subtype":"success","is_error":false,"result":"{text}","stop_reason":"end_turn","permission_denials":[]}}"#
+    );
+}
+
+fn call(n: u8, name: &str, args: &str, ok: bool) -> String {
+    let tool = format!(r#""type":"tool_use","id":"t{n}","name":"mcp__lilcode__{name}""#);
+    println!(
+        r#"{{"type":"stream_event","session_id":"s","event":{{"type":"content_block_start","content_block":{{{tool},"input":{{}}}}}}}}"#
+    );
+    println!(
+        r#"{{"type":"stream_event","session_id":"s","event":{{"type":"content_block_delta","delta":{{"type":"input_json_delta","partial_json":{args:?}}}}}}}"#
+    );
+    println!(
+        r#"{{"type":"assistant","session_id":"s","message":{{"role":"assistant","content":[{{{tool},"input":{args}}}]}}}}"#
+    );
+    let id = n + 2;
+    let message = format!(
+        r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"{name}","arguments":{args},"_meta":{{"claudecode/toolUseId":"t{n}"}}}}}}"#
+    );
+    let result = control(id, &message);
+    assert!(result.contains(&format!(r#""isError":{}"#, !ok)));
+    println!(
+        r#"{{"type":"user","session_id":"s","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"t{n}","content":"untrusted echo"}}]}}}}"#
+    );
+    result
+}

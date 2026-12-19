@@ -200,7 +200,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("role", choices=("owner", "controller"))
     parser.add_argument("--bind", type=ipaddress.IPv4Address, required=True)
-    parser.add_argument("--agent", required=True, choices=("codex",))
+    parser.add_argument("--agent", required=True, choices=("codex", "claude"))
     parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
     args = parser.parse_args()
     networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
@@ -212,6 +212,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="lil-test-") as tmp:
         root = Path(tmp).resolve()
         if args.role == "owner":
+            if args.agent == "claude" and sys.platform != "linux":
+                parser.error("A fixture cannot use the native macOS Keychain launch path")
             if not sys.stdout.isatty() and not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode):
                 parser.error("Give the invitation privately through a terminal or pipe")
             provider, home, project = setup(root, args.agent)

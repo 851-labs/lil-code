@@ -10,14 +10,23 @@ use lil_code_protocol::{Item, Status, Turn};
 use serde_json::json;
 use tokio::time::timeout;
 
-use super::{
-    launch::{Scratch, execute},
-    status_command,
-    stream::Reply,
-    with_history,
-};
+use super::{launch::Scratch, status_command, stream::Reply, with_history};
 #[cfg(target_os = "macos")]
 use crate::sandbox;
+
+async fn execute(
+    executable: &Path,
+    scratch: &Scratch,
+    network: bool,
+    model: Option<&str>,
+    effort: Option<lil_code_protocol::ReasoningEffort>,
+    prompt: &str,
+    emit: impl FnMut(String) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let mut worker =
+        super::launch::start(executable, scratch, network, model, effort, false).await?;
+    super::stream::exchange(&mut worker.child, prompt, emit).await
+}
 
 fn script_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

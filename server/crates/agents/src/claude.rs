@@ -2,6 +2,7 @@
 //! No login material or native session is requested, imported or exported.
 
 mod launch;
+mod project;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ pub(crate) const NATIVE_LOGIN_SUPPORTED: bool = cfg!(any(target_os = "macos", ta
 // Only this local marker is persisted, never a Claude session identifier.
 // One stdin message per turn avoids billing or re-running old prompts.
 const REPLAY: &str = "claude-replay-v1";
+const PROJECT_REPLAY: &str = "claude-project-replay-v1";
 /// Maximum number of completed branch-local turns to read for a replay.
 pub const MAX_HISTORY_TURNS: usize = 32;
 const MAX_HISTORY_BYTES: usize = 96 * 1024;
@@ -32,30 +34,41 @@ pub(super) async fn run(
     base: &Path,
 ) -> Result<()> {
     ensure!(NATIVE_LOGIN_SUPPORTED, "sandbox_unavailable");
-    ensure!(
-        matches!(task.provider, super::Provider::ClaudeLogin),
-        "reauth_required"
-    );
+    let replay = match task.provider {
+        super::Provider::ClaudeLogin => REPLAY,
+        super::Provider::ClaudeProject => PROJECT_REPLAY,
+        _ => anyhow::bail!("reauth_required"),
+    };
     ensure!(!task.edit, "sandbox_unavailable");
     ensure!(
-        task.session.as_deref().is_none_or(|s| s == REPLAY),
+        task.session.as_deref().is_none_or(|s| s == replay),
         "resume_unavailable"
     );
     let path = providers.claude.as_deref().context("sandbox_unavailable")?;
     let network = providers.network && !cfg!(test);
-    output.emit(Event::Session(REPLAY.into()))?;
+    output.emit(Event::Session(replay.into()))?;
     let scratch = launch::Scratch::new(base).context("sandbox_unavailable")?;
-    let model = task.model.as_deref();
-    launch::execute(
+    let mut worker = launch::start(
         path,
         &scratch,
         network,
-        model,
+        task.model.as_deref(),
         task.effort,
-        &task.prompt,
-        |chunk| output.emit(Event::Text(chunk)),
+        task.provider.project(),
     )
-    .await
+    .await?;
+    if task.provider.project() {
+        let mut io = crate::Peer::connect(&mut worker.child, output, &task)?;
+        project::exchange(&mut io, &task.prompt).await?;
+        // End stream-json input after the last result, before waiting for exit.
+        drop(io);
+        stream::wait(&mut worker.child).await
+    } else {
+        stream::exchange(&mut worker.child, &task.prompt, |chunk| {
+            output.emit(Event::Text(chunk))
+        })
+        .await
+    }
 }
 
 /// Package completed branch-local history in one bounded, text-only prompt.

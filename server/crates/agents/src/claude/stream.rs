@@ -9,6 +9,8 @@ use tokio::{
     time::timeout,
 };
 
+use super::project::Tools;
+
 const MAX_FRAME_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -57,6 +59,10 @@ pub(super) async fn exchange(
             break;
         }
     }
+    wait(child).await
+}
+
+pub(super) async fn wait(child: &mut Child) -> Result<()> {
     let exit = timeout(EXIT_TIMEOUT, child.wait())
         .await
         .context("timeout")??;
@@ -68,6 +74,7 @@ pub(super) async fn exchange(
 pub(super) struct Reply {
     session: Option<String>,
     text: String,
+    bytes: usize,
     rejected_window: bool,
     awaiting_error_status: bool,
 }
@@ -78,13 +85,22 @@ impl Reply {
         frame: &Value,
         emit: &mut impl FnMut(String) -> Result<()>,
     ) -> Result<bool> {
+        self.receive(frame, emit, None)
+    }
+
+    pub(super) fn receive(
+        &mut self,
+        frame: &Value,
+        emit: &mut impl FnMut(String) -> Result<()>,
+        project: Option<&mut Tools>,
+    ) -> Result<bool> {
         let kind = frame["type"].as_str().context("Missing Claude event")?;
         ensure!(
             frame["parent_tool_use_id"].is_null() && frame["agent_id"].is_null(),
             "Unexpected Claude session"
         );
         if kind == "system" && frame["subtype"] == "init" {
-            self.initialize(frame)?;
+            self.initialize(frame, project)?;
             return Ok(false);
         }
         if kind == "system" && frame["subtype"] != "permission_denied" {
@@ -98,6 +114,16 @@ impl Reply {
             !self.awaiting_error_status || matches!(kind, "result" | "rate_limit_event"),
             "Claude request failed"
         );
+        if let Some(tools) = project {
+            if kind == "stream_event" && frame["event"]["type"] == "message_start" {
+                // The CLI emits a fresh sequence of text after each tool result.
+                // The output budget still spans the entire turn.
+                self.text.clear();
+            }
+            if tools.observe(frame)? {
+                return Ok(false);
+            }
+        }
         match kind {
             "rate_limit_event" => {
                 self.rejected_window = rejected_usage_window(&frame["rate_limit_info"]);
@@ -169,14 +195,19 @@ impl Reply {
             .context("Empty Claude result")
     }
 
-    fn initialize(&mut self, frame: &Value) -> Result<()> {
+    fn initialize(&mut self, frame: &Value, project: Option<&mut Tools>) -> Result<()> {
         ensure!(
-            self.session.is_none()
-                && frame["tools"] == json!([])
-                && frame["mcp_servers"] == json!([])
-                && frame["permissionMode"] == "dontAsk",
+            self.session.is_none() && frame["permissionMode"] == "dontAsk",
             "sandbox_unavailable"
         );
+        if let Some(tools) = project {
+            tools.initialize(frame)?;
+        } else {
+            ensure!(
+                frame["tools"] == json!([]) && frame["mcp_servers"] == json!([]),
+                "sandbox_unavailable"
+            );
+        }
         let id = frame["session_id"]
             .as_str()
             .filter(|id| !id.is_empty() && id.len() <= 128)
@@ -214,10 +245,8 @@ impl Reply {
 
     fn append(&mut self, text: &str, emit: &mut impl FnMut(String) -> Result<()>) -> Result<()> {
         if !text.is_empty() {
-            ensure!(
-                self.text.len() + text.len() <= MAX_TEXT_BYTES,
-                "Claude output too large"
-            );
+            self.bytes += text.len();
+            ensure!(self.bytes <= MAX_TEXT_BYTES, "Claude output too large");
             self.text.push_str(text);
             emit(text.to_owned())?;
         }

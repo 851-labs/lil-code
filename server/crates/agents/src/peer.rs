@@ -1,4 +1,4 @@
-//! Bounded newline-delimited JSON transport for Codex and OpenCode.
+//! Bounded newline-delimited JSON transport for bidirectional CLI adapters.
 //! Keep partial frames and redaction state alive across adapter select loops.
 
 use super::{

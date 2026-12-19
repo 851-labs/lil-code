@@ -152,6 +152,12 @@ impl Calls {
         Ok(())
     }
 
+    pub(crate) fn take(&mut self, id: &str, name: &str, args: &Value) -> Result<ProjectTool> {
+        let call = self.pending.remove(id).context("Unknown project call")?;
+        ensure!(parse(name, args)? == call, "Changed project call");
+        Ok(call)
+    }
+
     pub(crate) fn start(
         &mut self,
         output: &mut dyn Runtime,
@@ -159,8 +165,24 @@ impl Calls {
         name: &str,
         args: &Value,
     ) -> Result<Active> {
-        let call = self.pending.remove(id).context("Unknown project call")?;
-        ensure!(parse(name, args)? == call, "Changed project call");
+        Active::new(output, self.take(id, name, args)?)
+    }
+
+    pub(crate) fn finish(&self) -> Result<()> {
+        ensure!(self.pending.is_empty(), "Incomplete project calls");
+        Ok(())
+    }
+}
+
+/// Keep the future separate from the stream reader. Closing the CLI or
+/// withdrawing a call must drop any pending approval before it can be used.
+pub(crate) struct Active {
+    tool_id: String,
+    pub(crate) work: BoxFuture<'static, Result<ProjectResult>>,
+}
+
+impl Active {
+    pub(crate) fn new(output: &mut dyn Runtime, call: ProjectTool) -> Result<Self> {
         let tool = match call {
             ProjectTool::ListFiles { .. } | ProjectTool::ReadFile { .. } => ToolKind::Read,
             ProjectTool::SearchFiles { .. } => ToolKind::Search,
@@ -178,20 +200,6 @@ impl Calls {
         })
     }
 
-    pub(crate) fn finish(&self) -> Result<()> {
-        ensure!(self.pending.is_empty(), "Incomplete project calls");
-        Ok(())
-    }
-}
-
-/// Keep the future separate from the stream reader. Closing the CLI or
-/// withdrawing a call must drop any pending approval before it can be used.
-pub(crate) struct Active {
-    tool_id: String,
-    pub(crate) work: BoxFuture<'static, Result<ProjectResult>>,
-}
-
-impl Active {
     pub(crate) fn finish(self, output: &mut dyn Runtime, reply: &ProjectResult) -> Result<()> {
         output.emit(Event::Tool(reply.summary.clone()))?;
         output.emit(Event::Activity(InteractionEvent::ToolEnded {

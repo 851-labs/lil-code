@@ -1,5 +1,5 @@
-//! Exercise real admission, the host tool boundary and decisions with no CLI
-//! installed or started. The test acts as the already isolated provider.
+//! Exercise real admission, the host tool boundary and decisions. Only the
+//! compiled offline fixture ever runs. It cannot access a native login.
 use super::{App, Providers, Sink, register};
 use crate::{api::owner_grant, threads::pending, uid, worker::Transcript};
 use lil_code_agents::{Interrupted, ProjectResult, ProjectTool, Provider, Runtime};
@@ -15,8 +15,13 @@ struct Fixture {
 
 impl Fixture {
     async fn new(parent: &Path) -> Self {
+        Self::with_agent(parent, "codex").await
+    }
+
+    async fn with_agent(parent: &Path, agent: &str) -> Self {
         let providers = Providers {
             codex: Some(parent.join("never-launched")),
+            claude: Some(parent.join("never-launched")),
             network: true,
             ..Default::default()
         };
@@ -34,14 +39,14 @@ impl Fixture {
         let call = |name, input| app.execute(app.owner, name, input).unwrap();
         let account = call(
             "account.save",
-            json!({"requestId":"save","agent":"codex","name":"Test"}),
+            json!({"requestId":"save","agent":agent,"name":"Test"}),
         );
         call(
             "account.bind",
             json!({"requestId":"bind","accountId":account["accountId"],"connected":true}),
         );
         let input = json!({
-            "requestId":"start","agent":"codex","accountId":account["accountId"],"projectId":project,
+            "requestId":"start","agent":agent,"accountId":account["accountId"],"projectId":project,
             "access":"edit","subscriptionMode":"project","prompt":"Test"
         });
         let job = {
@@ -54,7 +59,10 @@ impl Fixture {
             tx.commit().unwrap();
             turn.job
         };
-        assert!(matches!(job.provider, Provider::CodexProject));
+        assert!(matches!(
+            (agent, &job.provider),
+            ("codex", Provider::CodexProject) | ("claude", Provider::ClaudeProject)
+        ));
         Self {
             sink: Sink::new(app, &job),
             _runtime: runtime,
@@ -102,6 +110,77 @@ impl Fixture {
             )
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn claude_project_runs_node_tests_without_a_network_or_login_grant() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let test = Fixture::with_agent(&root, "claude").await;
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../cli/tests/fixtures");
+    let binary = root.join("offline");
+    assert!(
+        std::process::Command::new("rustc")
+            .arg("--edition=2024")
+            .arg(fixtures.join("subscription.rs"))
+            .arg("-o")
+            .arg(&binary)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let folder = &test.sink.folder;
+    fs::write(folder.join("demo.txt"), "initial\n").unwrap();
+    fs::copy(fixtures.join("demo.test.mjs"), folder.join("demo.test.mjs")).unwrap();
+    let task = lil_code_agents::Task {
+        provider: Provider::ClaudeProject,
+        prompt: "make change".into(),
+        image_urls: vec![],
+        cwd: folder.clone(),
+        edit: false,
+        model: None,
+        effort: None,
+        session: None,
+    };
+    let providers = Providers {
+        claude: Some(binary),
+        network: false,
+        ..Default::default()
+    };
+    let transcript = Transcript::new(test.sink.clone(), task.provider.clone());
+    let profile = root.join("profile");
+    let id = &test.sink.thread.thread_id;
+    let worker = lil_code_agents::run(&providers, &profile, id, task, transcript);
+    let decisions = async {
+        for (kind, decision) in [
+            ("fileChange", "deny"),
+            ("fileChange", "allowOnce"),
+            ("command", "allowOnce"),
+        ] {
+            let proposal = test.preview().await;
+            assert_eq!(proposal.action["kind"], kind);
+            test.answer(&proposal, decision);
+        }
+    };
+    let (outcome, ()) = timeout(Duration::from_secs(18), async {
+        tokio::join!(worker, decisions)
+    })
+    .await
+    .unwrap();
+    assert!(matches!(outcome, lil_code_agents::Outcome::Completed));
+    assert_eq!(
+        fs::read_to_string(folder.join("demo.txt")).unwrap(),
+        "fixed\n"
+    );
+    assert!(!folder.join("denied.txt").exists());
+    let view = test
+        .app()
+        .execute(test.app().owner, "thread.read", json!({"threadId":id}))
+        .unwrap();
+    let items = view["items"].to_string();
+    assert!(items.contains("the approved change is visible"));
+    assert!(items.contains("FIXTURE_DONE"));
+    assert!(!items.contains("untrusted echo"));
 }
 
 #[tokio::test]

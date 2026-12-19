@@ -43,8 +43,7 @@ impl Turns<'_> {
             ));
         }
         accounts::validate_native(self.scope.db, id, agent)?;
-        if mode == SubscriptionMode::Project
-            && (agent != "codex" || !cfg!(any(target_os = "linux", target_os = "macos")))
+        if mode == SubscriptionMode::Project && !cfg!(any(target_os = "linux", target_os = "macos"))
         {
             return Err(Error::conflict(
                 "agent_unavailable",

@@ -1,9 +1,15 @@
 //! Two real HTTP owners, a real Iroh connection and an offline CLI fixture.
 //! Only synthetic placeholders exist beneath each temporary HOME.
 use super::*;
-use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+use std::{
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::PathBuf,
+};
 
 fn fixture(root: &Path, agent: &str) -> PathBuf {
+    // Linux checks all ancestors of the native login up to and including
+    // the synthetic home. Some build environments use a group-writable umask.
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
     let path = root.join("provider");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/subscription.rs");
     assert!(
@@ -23,8 +29,11 @@ fn fixture(root: &Path, agent: &str) -> PathBuf {
         _ => unreachable!(),
     };
     let dir = login.parent().unwrap();
-    fs::create_dir_all(dir).unwrap();
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .unwrap();
     fs::write(&login, b"{}").unwrap();
     fs::set_permissions(login, fs::Permissions::from_mode(0o600)).unwrap();
     path
@@ -96,6 +105,14 @@ async fn exercise(agent: &str) {
     ];
     let host = Device::configured(&root, "host", &options).await;
     let controller = Device::start(peer_home.path(), "controller").await;
+    let capability = format!("{agent}SubscriptionProjects");
+    let hello = host.ok("server.hello", json!({})).await;
+    assert!(
+        hello["capabilities"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(capability))
+    );
     controller.join(&host.invite("invite").await).await;
     let project = root.join("project");
     repository(&project);
@@ -108,6 +125,16 @@ async fn exercise(agent: &str) {
         .clone();
     let account = bind_subscription(&host, agent).await;
     let account_id = &account["accountId"];
+    for (mode, access) in [("chat", "edit"), ("project", "read")] {
+        let input = json!({"requestId":mode,"ownerId":host.id,"projectId":id,"agent":agent,
+            "accountId":account_id,"prompt":"must not start","access":access,"subscriptionMode":mode});
+        let (status, _) = controller.request(&controller.token, START, &input).await;
+        assert!(status.is_client_error());
+    }
+    assert_eq!(
+        host.ok("thread.list", json!({})).await["threads"],
+        json!([])
+    );
     let input = json!({"requestId":"controller-start","ownerId":host.id,"projectId":id,"agent":agent,
         "accountId":account_id,"prompt":"make change","access":"edit","subscriptionMode":"project",
         "location":{"kind":"newWorktree","base":"HEAD"}});
@@ -154,6 +181,7 @@ async fn exercise(agent: &str) {
             .contains("the approved change is visible")
     );
     assert!(finished["items"].to_string().contains("FIXTURE_DONE"));
+    assert!(!finished["items"].to_string().contains("untrusted echo"));
     let worktree = PathBuf::from(finished["thread"]["path"].as_str().unwrap());
     assert_eq!(
         fs::read_to_string(worktree.join("demo.txt")).unwrap(),
@@ -218,6 +246,27 @@ async fn exercise(agent: &str) {
     .await;
     state(&host, &revoke, "interrupted").await;
     assert!(!worktree.join("pending.txt").exists());
+    host.ok(
+        "account.bind",
+        json!({"requestId":"disconnect","accountId":account_id,"connected":false}),
+    )
+    .await;
+    if agent == "codex" {
+        host.ok(
+            "account.save",
+            json!({"requestId":"new-method","name":agent,"agent":agent,
+            "accountId":account_id,"credential":SAMPLE}),
+        )
+        .await;
+    }
+    rejected(
+        &host,
+        "turn.start",
+        &json!({"requestId":"no-fallback","threadId":thread,"prompt":"follow up"}),
+        StatusCode::CONFLICT,
+        "reauth_required",
+    )
+    .await;
     controller.stop().await;
     host.stop().await;
 }
@@ -225,4 +274,12 @@ async fn exercise(agent: &str) {
 #[tokio::test]
 async fn codex_subscription_project_across_paired_restart() {
     exercise("codex").await;
+}
+
+// The macOS login policy only allows the signed official Claude executable.
+// The offline runtime test exercises its adapter without a Keychain grant.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn claude_subscription_project_across_paired_restart() {
+    exercise("claude").await;
 }

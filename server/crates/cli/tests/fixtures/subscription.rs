@@ -2,6 +2,11 @@
 //! No network, checkout access, reading of credentials or process execution.
 use std::{env, io};
 
+#[path = "subscription/claude.rs"]
+mod claude;
+#[path = "subscription/codex.rs"]
+mod codex;
+
 fn next() -> String {
     let mut line = String::new();
     if io::stdin().read_line(&mut line).unwrap() == 0 {
@@ -23,6 +28,9 @@ fn main() {
             .is_none()
     );
     let args: Vec<_> = env::args().skip(1).collect();
+    if args[0] == "--restricted" {
+        return claude::run(&args);
+    }
     assert_eq!(args[0], "app-server");
     let prompt = codex::start();
     let answer = scenario(&prompt, codex::call);
@@ -45,6 +53,8 @@ fn scenario(prompt: &str, mut call: impl FnMut(u8, &str, &str, bool) -> String) 
         );
         panic!("cancelled or revoked tool should not return")
     }
+    assert!(call(5, "list_files", r#"{"path":""}"#, true).contains("demo.txt"));
+    assert!(call(6, "search_files", r#"{"query":"initial"}"#, true).contains("demo.txt"));
     let read = call(1, "read_file", r#"{"path":"demo.txt"}"#, true);
     assert!(read.contains("initial"));
     let version = read
@@ -66,98 +76,4 @@ fn scenario(prompt: &str, mut call: impl FnMut(u8, &str, &str, bool) -> String) 
     let command = r#"{"command":"node --test demo.test.mjs"}"#;
     assert!(call(4, "run_command", command, true).contains("the approved change is visible"));
     "FIXTURE_DONE"
-}
-
-mod codex {
-    use super::next;
-
-    fn request(n: u8, method: &str, result: &str) -> String {
-        let line = next();
-        assert!(line.contains(&format!(r#""method":"{method}""#)));
-        assert!(line.contains(&format!(r#""id":{n}"#)));
-        println!(r#"{{"id":{n},"result":{result}}}"#);
-        line
-    }
-
-    pub(super) fn start() -> String {
-        request(1, "initialize", "{}");
-        assert!(next().contains("initialized"));
-        request(
-            2,
-            "config/read",
-            r#"{"config":{"cli_auth_credentials_store":"file","sandbox_mode":"read-only","approval_policy":"never","web_search":"disabled","model_provider":"openai","features":{"hooks":false,"shell_tool":false,"unified_exec":false,"view_image":false,"apps":false,"plugins":false,"multi_agent":false,"code_mode":false,"js_repl":false,"memories":false,"image_generation":false,"browser_use":false,"computer_use":false}}}"#,
-        );
-        request(
-            3,
-            "account/read",
-            r#"{"account":{"type":"chatgpt"},"requiresOpenaiAuth":true}"#,
-        );
-        request(
-            20,
-            "model/list",
-            r#"{"data":[{"model":"sample","isDefault":true,"hidden":false,"inputModalities":["text"]}],"nextCursor":null}"#,
-        );
-        let cwd = std::env::current_dir().unwrap();
-        let thread = format!(
-            r#"{{"id":"fixture-thread","model":"sample","modelProvider":"openai","ephemeral":true,"environments":[],"cwd":{cwd:?}}}"#
-        );
-        let start = request(
-            4,
-            "thread/start",
-            &format!(
-                r#"{{"isolatedDynamicTools":true,"thread":{thread},"cwd":{cwd:?},"model":"sample","modelProvider":"openai","approvalPolicy":"never","approvalsReviewer":"user","sandbox":{{"type":"readOnly","networkAccess":false}}}}"#
-            ),
-        );
-        for field in [
-            r#""isolatedDynamicTools":true"#,
-            r#""ephemeral":true"#,
-            r#""environments":[]"#,
-            r#""sandbox":"read-only""#,
-            "run_command",
-            "write_file",
-            "create_file",
-            "read_file",
-        ] {
-            assert!(start.contains(field));
-        }
-        request(7, "thread/read", &format!(r#"{{"thread":{thread}}}"#));
-        let prompt = request(
-            5,
-            "turn/start",
-            r#"{"turn":{"id":"t","status":"inProgress"}}"#,
-        );
-        assert!(prompt.contains(r#""environments":[]"#));
-        println!(
-            "{}",
-            r#"{"method":"item/agentMessage/delta","params":{"threadId":"fixture-thread","turnId":"t","itemId":"m","delta":"Working "}}"#
-        );
-        prompt
-    }
-
-    pub(super) fn call(n: u8, tool: &str, args: &str, ok: bool) -> String {
-        let ids = r#""threadId":"fixture-thread","turnId":"t""#;
-        let fields = format!(r#""tool":"{tool}","arguments":{args}"#);
-        println!(
-            r#"{{"method":"item/started","params":{{{ids},"item":{{"type":"dynamicToolCall","id":"c{n}","status":"inProgress",{fields}}}}}}}"#
-        );
-        println!(
-            r#"{{"method":"item/tool/call","id":{n},"params":{{{ids},"callId":"c{n}",{fields}}}}}"#
-        );
-        let response = next();
-        assert!(response.contains(&format!(r#""success":{ok}"#)));
-        println!(
-            r#"{{"method":"item/completed","params":{{{ids},"item":{{"type":"dynamicToolCall","id":"c{n}","status":"completed",{fields}}}}}}}"#
-        );
-        response
-    }
-
-    pub(super) fn finish(text: &str) {
-        println!(
-            r#"{{"method":"item/completed","params":{{"threadId":"fixture-thread","turnId":"t","item":{{"id":"m","type":"agentMessage","text":"Working {text}"}}}}}}"#
-        );
-        println!(
-            "{}",
-            r#"{"method":"turn/completed","params":{"threadId":"fixture-thread","turn":{"id":"t","status":"completed"}}}"#
-        );
-    }
 }
