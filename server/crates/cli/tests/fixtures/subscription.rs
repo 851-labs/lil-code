@@ -44,6 +44,15 @@ fn scenario(prompt: &str, mut call: impl FnMut(u8, &str, &str, bool) -> String) 
         assert!(call(1, "read_file", r#"{"path":"demo.txt"}"#, true).contains("fixed"));
         return "FOLLOW_OK";
     }
+    if current.contains("interrupt a test") {
+        call(
+            1,
+            "run_command",
+            r#"{"command":"node --test demo.test.mjs"}"#,
+            true,
+        );
+        panic!("an interrupted test should not return")
+    }
     if current.contains("pending") {
         call(
             1,

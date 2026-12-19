@@ -138,7 +138,7 @@ Display the exact command with its source checkout. An isolated command preview 
 {"kind":"command","cwd":"/project","command":"node --test","isolatedCopy":true,"network":false}
 ```
 
-Only the result carries the copy counts in `sources` with `files`, `bytes`, `dependencyFiles` and `omittedEntries`. Hidden and protected files never enter the listing. An omitted directory counts as one entry.
+The server prepares the copy in a private profile directory before asking for approval. It removes the copy on denial, cancellation or completion. After a crash, the next successful profile unlock checks for abandoned copies and removes them. Only the result carries the copy counts in `sources` with `files`, `bytes`, `dependencyFiles` and `omittedEntries`. Hidden and protected files never enter the listing. An omitted directory counts as one entry.
 
 The owner copies visible text and small PNG, JPEG, GIF and WebP files, preserving the owner execute bit on scripts. The budget is 8,192 entries and 32 MiB with a 256 KiB file limit. Local `node_modules` can supply regular JS, CJS, MJS and JSON files up to 2 MiB each within a separate 8,192-entry, 16 MiB budget. Exceeding that budget leaves those dependencies out. No links, native add-ons, Git metadata, home directory caches or project build products in `target` are mounted. A fresh worktree needs its own dependencies. Use a system-installed runner. A command has 120 seconds and 32 KiB each for stdout and stderr.
 

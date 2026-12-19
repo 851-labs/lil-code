@@ -6,6 +6,7 @@
 
 mod approval;
 mod project;
+pub(crate) mod scratch;
 mod sink;
 #[cfg(test)]
 mod tests;

@@ -203,8 +203,41 @@ async fn exercise(agent: &str) {
             .unwrap()
             .contains("+fixed")
     );
+    // A killed server cannot drop its temporary test copy. The next
+    // authenticated owner must retire it without touching the worktree.
+    let crash = host
+        .ok(
+            "turn.start",
+            json!({
+                "requestId":"test-before-crash","threadId":thread,"prompt":"interrupt a test"
+            }),
+        )
+        .await;
+    let waiting = state(&host, &crash, "waiting").await;
+    assert_eq!(waiting["pending"][0]["action"]["kind"], "command");
+    let copies: Vec<_> = fs::read_dir(root.join("host"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.join("project/demo.txt").is_file())
+        .collect();
+    assert_eq!(copies.len(), 1);
+    let copy = &copies[0];
+    assert_eq!(
+        fs::read_to_string(copy.join("project/demo.txt")).unwrap(),
+        "fixed\n"
+    );
     host.stop().await;
+    assert!(copy.exists());
     let host = Device::configured(&root, "host", &options).await;
+    assert!(!copy.exists(), "abandoned command copy survived restart");
+    assert_eq!(
+        fs::read_to_string(worktree.join("demo.txt")).unwrap(),
+        "fixed\n"
+    );
+    assert_eq!(
+        state(&host, &crash, "interrupted").await["pending"],
+        json!([])
+    );
     assert_eq!(controller.ok(START, input).await, first);
     let next=controller.ok(FOLLOW,json!({"requestId":"continue","ownerId":host.id,"threadId":thread,"prompt":"follow up"})).await;
     let resumed = state(&host, &next, "completed").await;

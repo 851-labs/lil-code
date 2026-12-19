@@ -143,6 +143,7 @@ pub async fn open(
     );
     let db = Db::open(profile, passphrase)?;
     lil_code_agents::recover_codex_logins(db.profile())?;
+    crate::worker::scratch::recover(db.profile())?;
     threads::recover(&db).map_err(|_| anyhow::anyhow!("Profile recovery failed"))?;
     let address = devices::address(&db, peer_bind)
         .map_err(|_| anyhow::anyhow!("Cannot load device address"))?;

@@ -1,6 +1,7 @@
 //! An approved test runs in a disposable copy of visible sources. No
 //! provider home, host environment, Git directory or real checkout is mounted.
 use super::{Sink, declined, failure};
+use crate::worker::scratch;
 use anyhow::{Context, Result, ensure};
 use lil_code_agents::{Interrupted, ProjectResult};
 use lil_code_projects::{Checkout, CommandSources};
@@ -91,9 +92,7 @@ struct Scratch {
 
 impl Scratch {
     fn prepare(checkout: &Checkout, profile: &Path) -> Result<Self> {
-        let root = tempfile::Builder::new()
-            .prefix("command-")
-            .tempdir_in(profile)?;
+        let root = scratch::create(profile)?;
         let cwd = root.path().join("project");
         let home = root.path().join("home");
         DirBuilder::new().mode(0o700).create(&home)?;

@@ -6,6 +6,50 @@ use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 use tokio::time;
 
+#[tokio::test]
+async fn only_an_unlocked_profile_reclaims_its_own_private_test_copies() {
+    use crate::worker::scratch;
+    use std::{fs, os::unix::fs::symlink};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let profile = tmp.path().join("profile");
+    let owner = offline(tmp.path()).await;
+    let abandoned = scratch::create(&profile).unwrap().keep();
+    let other = scratch::create(tmp.path()).unwrap().keep();
+    fs::write(other.join("keep"), "outside").unwrap();
+    symlink(&other, abandoned.join("project")).unwrap();
+    let alias = profile.join(format!("command-{}", crate::uid()));
+    symlink(&other, &alias).unwrap();
+    let unmarked = scratch::create(&profile).unwrap().keep();
+    fs::remove_file(unmarked.join(".lil-code-command")).unwrap();
+    let forged = scratch::create(&profile).unwrap().keep();
+    fs::remove_file(forged.join(".lil-code-command")).unwrap();
+    symlink(
+        other.join(".lil-code-command"),
+        forged.join(".lil-code-command"),
+    )
+    .unwrap();
+
+    let open = |key| {
+        crate::open(
+            &profile,
+            key,
+            Default::default(),
+            Some(([127, 0, 0, 1], 8765).into()),
+            true,
+        )
+    };
+    assert!(open("isolated preparation test").await.is_err());
+    assert!(abandoned.exists());
+    drop(owner);
+    assert!(open("wrong test passphrase").await.is_err());
+    assert!(abandoned.exists());
+    let _reopened = offline(tmp.path()).await;
+    assert!(!abandoned.exists());
+    assert!(alias.is_symlink() && unmarked.exists() && forged.exists());
+    assert_eq!(fs::read_to_string(other.join("keep")).unwrap(), "outside");
+}
+
 async fn observe(app: &Arc<App>, id: &Value, status: &str) -> Value {
     let mut events = app.bus.subscribe();
     time::timeout(Duration::from_secs(10), async {
