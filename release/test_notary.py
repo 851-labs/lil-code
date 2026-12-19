@@ -1,0 +1,242 @@
+"""No Developer ID, keychain or Apple network calls, even on a signing machine."""
+
+import base64
+import json
+import os
+import shlex
+import subprocess
+import sys
+import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import bundle
+import notary
+
+
+def encoded(data):
+    return base64.b64encode(data).decode()
+
+
+TEAM = "TESTTEAM01"
+IDENTITY = "AB" * 20
+REVISION = "01" * 20
+FEED = "https://updates.example.org/preview.xml"
+KEY = encoded(b"x" * 32)
+SUBMISSION = "aaaaaaaa-abcd-1234-5678-000000000000"
+PASSWORD = 'test with "quotes" and a \\ slash'
+CERT = b"disposable certificate fixture"
+API_KEY = b"-----BEGIN PRIVATE KEY-----\nfixture only\n-----END PRIVATE KEY-----"
+
+
+class SigningTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.package = self.root / "source"
+        (self.package / bundle.APP).mkdir(parents=True)
+        self.output = self.root / "signed"
+        self.env = dict(
+            GITHUB_ACTIONS="true", GITHUB_EVENT_NAME="workflow_dispatch",
+            GITHUB_REPOSITORY="851-labs/lil-code", GITHUB_REF="refs/heads/main",
+            GITHUB_REF_PROTECTED="true", GITHUB_SHA=REVISION, GITHUB_WORKFLOW_SHA=REVISION,
+            GITHUB_WORKFLOW_REF="851-labs/lil-code/.github/workflows/mac-preview.yml@refs/heads/main",
+            RUNNER_ENVIRONMENT="github-hosted",
+            APPLE_CERTIFICATE_BASE64=encoded(CERT), APPLE_CERTIFICATE_PASSWORD=PASSWORD,
+            APPLE_API_KEY_BASE64=encoded(API_KEY), APPLE_API_KEY_ID="TESTKEY001",
+            APPLE_API_ISSUER_ID="11111111-2222-3333-4444-555555555555",
+        )
+        self.before = dict(revision=REVISION, version="1.2.3", build=4, previousBuild=3,
+                           feedURL=FEED, publicEDKey=KEY, appSHA256="ad hoc")
+        self.copied = self.before.copy()
+        self.signed = dict(self.before, appSHA256="signed")
+        self.mounted = self.signed.copy()
+        self.listing = f'  1) {IDENTITY} "Developer ID Application: Fixture ({TEAM})"\n'
+        self.actions = []
+        self.private = []
+        self.failure = None
+        self.status = "Accepted"
+
+    def sign(self, app, identity, keychain):
+        self.assertEqual((app.name, identity, keychain), (bundle.APP, IDENTITY, self.private[0]))
+        self.assertNotEqual(app, self.package / bundle.APP)
+        self.actions.append("bundle.sign")
+        if self.failure == "bundle.sign":
+            raise subprocess.CalledProcessError(1, ["codesign"])
+
+    def fake_run(self, args, *, check, text, capture_output, input):
+        self.assertTrue(check and text and capture_output)
+        self.assertFalse(set(os.environ).intersection(notary.SECRET_NAMES))
+        for value in (PASSWORD, encoded(CERT), encoded(API_KEY)):
+            self.assertNotIn(value, str(args))
+        action = args[1]
+        stdout = stderr = ""
+        if action == "-i":
+            self.assertEqual(args[0], "/usr/bin/security")
+            words = shlex.split(input)
+            action = words[0]
+            if action == "create-keychain":
+                keychain = Path(words[-1])
+                keychain.touch()
+                self.private.append(keychain)
+            if action == "import":
+                self.assertEqual(words[-1], PASSWORD)
+                self.assertNotIn("-A", words)
+                self.assertIn("/usr/bin/codesign", words)
+                self.assert_private(Path(words[1]), CERT)
+        elif action == "find-identity":
+            self.assertEqual(args[-1], self.private[0])
+            stdout = self.listing
+        elif action == "delete-keychain":
+            self.assertEqual(args[-1], self.private[0])
+        elif action == "create":
+            self.assertIn("UDZO", args)
+            args[-1].write_bytes(b"image")
+        elif action == "--sign":
+            self.assertEqual(args[2], IDENTITY)
+            self.assertIn("--timestamp", args)
+            self.assertEqual(args[args.index("--keychain") + 1], self.private[0])
+        elif action == "--display" and self.failure != "timestamp":
+            stderr = "Timestamp=fixture"
+        elif action == "notarytool":
+            self.assertIn("delete-keychain", self.actions)
+            self.assertTrue(all(not path.exists() for path in self.private))
+            self.assertIn("--wait", args)
+            self.assert_private(args[args.index("--key") + 1], API_KEY)
+            stdout = json.dumps({"id": SUBMISSION, "status": self.status})
+        elif action == "stapler":
+            action = args[2]
+            if action == "staple":
+                args[-1].write_bytes(b"stapled")
+        self.actions.append(action)
+        if action == self.failure:
+            raise subprocess.CalledProcessError(1, args, stderr="private diagnostic")
+        return subprocess.CompletedProcess(args, 0, stdout, stderr)
+
+    def assert_private(self, path, contents):
+        self.private.append(path)
+        self.assertEqual(path.read_bytes(), contents)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+
+    def stage(self, **env):
+        self.actions.clear()
+        self.private.clear()
+        with patch.dict(os.environ, {**self.env, **env}, clear=True), \
+                patch.object(bundle, "verify_package", return_value=self.before), \
+                patch.object(bundle, "copy_bundle", side_effect=lambda _, app: app.mkdir()), \
+                patch.object(bundle, "sign", self.sign), \
+                patch.object(bundle, "verify", side_effect=[self.copied, self.signed, self.mounted]), \
+                patch.object(notary, "mounted", return_value=nullcontext(self.package)), \
+                patch.object(subprocess, "run", self.fake_run):
+            notary.stage(self.package, self.output, TEAM, IDENTITY, REVISION, FEED, KEY)
+
+    def test_dispatch_and_secrets_checked_before_running_tools(self):
+        for env in [
+            {"GITHUB_REF": "refs/heads/feature"}, {"GITHUB_REF_PROTECTED": "false"},
+            {"GITHUB_REPOSITORY": "fork/lil-code"}, {"GITHUB_SHA": "f" * 40},
+            {"GITHUB_EVENT_NAME": "push"}, {"GITHUB_EVENT_NAME": "pull_request"},
+            {"GITHUB_WORKFLOW_REF": "another-workflow"}, {"GITHUB_WORKFLOW_SHA": "f" * 40},
+            {"RUNNER_ENVIRONMENT": "self-hosted"},
+            {"APPLE_CERTIFICATE_PASSWORD": "line\nbreak"}, {"APPLE_API_KEY_BASE64": "bad!"},
+            *[{name: ""} for name in notary.SECRET_NAMES],
+        ]:
+            with self.subTest(env=env), self.assertRaises(ValueError):
+                self.stage(**env)
+            self.assertEqual(self.actions, [])
+
+    def test_reject_unreviewed_or_unconfigured_input(self):
+        for change in [dict(revision="f" * 40), dict(feedURL=None), dict(publicEDKey=None),
+                       dict(feedURL="https://rehearsal.invalid/feed.xml"),
+                       dict(publicEDKey=encoded(b"y" * 32))]:
+            with self.subTest(change=change), patch.dict(self.before, change), self.assertRaises(ValueError):
+                self.stage()
+            self.assertEqual(self.actions, [])
+
+    def test_changed_content_at_any_step_stops_handoff(self):
+        for manifest, change in [(self.copied, dict(appSHA256="changed")),
+                                 (self.signed, dict(build=5)),
+                                 (self.mounted, dict(appSHA256="changed"))]:
+            with self.subTest(change=change), patch.dict(manifest, change), self.assertRaises(ValueError):
+                self.stage()
+            self.assertFalse(self.output.exists())
+            if manifest is self.copied:
+                self.assertNotIn("create-keychain", self.actions)
+            elif manifest is self.signed:
+                self.assertNotIn("notarytool", self.actions)
+
+    def test_identity_must_be_unique_and_match_team_certificate_and_type(self):
+        original = self.listing
+        for listing in [original.replace(TEAM, "OTHER00001"), original.replace(IDENTITY, "FF" * 20),
+                        original.replace("Application", "Installer"), original * 2, ""]:
+            self.listing = listing
+            with self.subTest(listing=listing), self.assertRaisesRegex(ValueError, "Developer ID"):
+                self.stage()
+            self.assertNotIn("bundle.sign", self.actions)
+            self.assert_clean()
+
+    def assert_clean(self):
+        self.assertIn("delete-keychain", self.actions)
+        self.assertTrue(all(not path.parent.exists() for path in self.private))
+        self.assertEqual(list(self.root.iterdir()), [self.package])
+
+    def test_failures_clean_up_and_never_expose_output(self):
+        errors = (ValueError, subprocess.CalledProcessError)
+        for self.failure in ["import", "bundle.sign", "--sign", "timestamp", "notarytool",
+                             "staple", "validate", "--assess"]:
+            with self.subTest(action=self.failure), self.assertRaises(errors):
+                self.stage()
+            self.assert_clean()
+            if self.failure in ["import", "bundle.sign", "--sign", "timestamp"]:
+                self.assertNotIn("notarytool", self.actions)
+
+    def test_rejected_or_pending_is_never_stapled(self):
+        for self.status in ["Invalid", "In Progress", None]:
+            with self.subTest(status=self.status), self.assertRaisesRegex(ValueError, SUBMISSION):
+                self.stage()
+            self.assertNotIn("staple", self.actions)
+            self.assert_clean()
+
+    def test_artifacts_bound_to_final_stapled_image(self):
+        self.stage()
+        manifest = json.loads((self.output / "manifest.json").read_text())
+        image = self.output / "Lil-Code-1.2.3-4-arm64.dmg"
+        self.assertEqual(set(self.output.iterdir()), {image, self.output / "manifest.json"})
+        self.assertEqual(image.read_bytes(), b"stapled")
+        self.assertEqual(manifest, dict(self.signed, teamID=TEAM, diskImage=image.name,
+                                        diskImageSHA256=bundle.sha256(image), notarizationID=SUBMISSION))
+        self.assertEqual(self.actions.count("--assess"), 2)
+        self.assertTrue(all(not path.parent.exists() for path in self.private))
+
+
+@unittest.skipUnless(sys.platform == "darwin" and os.getenv("LIL_CODE_TEST_DMG") == "1",
+                     "Set LIL_CODE_TEST_DMG=1 on macOS for a real local image")
+class ImageTests(unittest.TestCase):
+    def test_real_ad_hoc_image_and_read_only_mount(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            app = root / "volume" / bundle.APP
+            app.mkdir(parents=True)
+            (app / "fixture").write_text("local only")
+            (app.parent / "Applications").symlink_to("/Applications")
+            image = root / "test image.dmg"
+            notary.create_dmg(app.parent, image)
+            subprocess.run(["/usr/bin/codesign", "-s", "-", "-i", notary.DMG_ID, image], check=True)
+            subprocess.run(["/usr/bin/codesign", "--verify", "--strict", image], check=True)
+            with self.assertRaises(subprocess.CalledProcessError):
+                notary._verify_image_signature(image, TEAM)
+            with self.assertRaises(ValueError):
+                notary.create_dmg(app.parent, image)
+            with self.assertRaisesRegex(RuntimeError, "exercise cleanup"), notary.mounted(image) as volume:
+                self.assertTrue(os.statvfs(volume).f_flag & os.ST_RDONLY)
+                self.assertEqual((volume / bundle.APP / "fixture").read_text(), "local only")
+                self.assertEqual(os.readlink(volume / "Applications"), "/Applications")
+                raise RuntimeError("exercise cleanup")
+            self.assertFalse(volume.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,81 @@
+# Developer ID signing for Lil Code
+
+Approving the signing job in the manual Mac preview workflow
+authorizes a submission to Apple. Use the [release instructions](README.md) for
+the protected branch, approval rules and review of the exact commit. Everyday
+builds and rehearsals need no Apple signing material.
+
+## Configure the protected environment
+
+Use a fresh GitHub-hosted Mac. Choose the [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates)
+for the team distributing Lil Code. Export that single identity with its private
+key as a password-protected PKCS#12 file. Verify its fingerprint independently
+in Keychain Access before approving the first build or rotating the identity.
+
+| Variable | Scope | Value |
+| --- | --- | --- |
+| `APPLE_TEAM_ID` | Repository | Ten-character team ID used for signing and feed verification |
+| `APPLE_CODESIGN_IDENTITY` | `mac-preview-signing` | Certificate SHA-1 fingerprint, 40 hexadecimal digits without separators |
+
+Store the following secrets **only** in the `mac-preview-signing` environment.
+
+| Environment secret | Value |
+| --- | --- |
+| `APPLE_CERTIFICATE_BASE64` | Single-line base64 of the encrypted `.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | Nonempty single-line password for that export |
+| `APPLE_API_KEY_BASE64` | Single-line base64 of the App Store Connect team key `.p8` |
+| `APPLE_API_KEY_ID` | Matching App Store Connect key ID |
+| `APPLE_API_ISSUER_ID` | Matching team issuer UUID |
+
+Choose the least privileged [team API key](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api/)
+that can notarize for this team. Team keys cover all apps in the account.
+Store the original export and one-time key download in your organization's
+secret manager. Base64 is reversible. Keep both files and their encodings out of
+Git, logs, build artifacts and dispatch inputs. Revoke a compromised API key
+immediately and follow Apple's [certificate guidance](https://developer.apple.com/help/account/certificates/certificates-overview/)
+for a compromised Developer ID identity.
+
+The repository variables `PREVIEW_FEED_URL` and `SPARKLE_PUBLIC_ED_KEY` must
+match the reviewed package. Signing rejects an unconfigured package and
+rehearsal domains. The signing, feed and encrypted handoff steps use the same
+protected environment. Pass the Sparkle private key only to the feed step.
+
+## What approval does
+
+1. The job verifies the manual dispatch, protected main revision, package,
+   feed and public key. It works on a copy of the app.
+2. A temporary keychain holds the selected identity. The script checks the
+   fingerprint, certificate type and team, then signs the nested Sparkle code,
+   helper and app from the inside out with hardened runtime and timestamps.
+   It signs the read-only UDZO disk image with a distinct identifier and
+   removes the keychain before submitting to Apple.
+3. Following [Apple's packaging guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution),
+   only the outer DMG is submitted. An accepted result is required for
+   stapling. The job validates the ticket, image integrity, Developer ID and
+   Gatekeeper assessments of the DMG and its mounted app. It compares that
+   app with the signed copy.
+4. A successful stage writes the final DMG and `manifest.json` with the
+   submission UUID, team and SHA-256 of the **stapled** download. Preserve
+   those exact bytes for the feed stage. This step publishes nothing.
+
+If signing or verification fails, the job leaves no staged release. The runner
+needs network access to Apple timestamping, [notarization and stapling services](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
+After a timeout, Apple may still be processing the upload. Check the team's
+`xcrun notarytool history`, `info` and `log` using authorized credentials
+before retrying. Keep diagnostics private. A timeout or rejection never
+qualifies an image for handoff.
+
+## Rehearse without credentials
+
+Run from the repository root on macOS with Xcode selected.
+
+```sh
+LIL_CODE_TEST_DMG=1 python3 -B release/test_notary.py -v
+```
+
+This creates, verifies, signs ad hoc, mounts read-only and detaches a small
+local fixture. The credentialed operations use test doubles to exercise
+failures and cleanup. Only an approved run can prove the real certificate,
+keychain access, timestamps, Apple acceptance, stapling and Gatekeeper
+assessments. Record a separate first-install and upgrade check using a
+quarantined download on a clean Mac before distributing the preview.
