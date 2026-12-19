@@ -655,7 +655,7 @@ extension GalleryTests {
                 control = try #require(root.find(SidebarActions.self))
                 #expect(root.find(HistoryButtons.self) == nil)
             }
-            let width: CGFloat = settings ? 74 : SidebarActions.width
+            let width: CGFloat = settings ? HistoryButtons.width : SidebarActions.width
             if #available(macOS 26, *) {
                 var ancestor = control.superview
                 while let view = ancestor, !(view is NSGlassEffectView) { ancestor = view.superview }

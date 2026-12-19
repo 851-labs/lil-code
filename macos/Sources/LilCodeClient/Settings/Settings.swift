@@ -184,7 +184,7 @@ final class SettingsContent: Surface {
         background.place(left, 0, w - left, h)
         material.layoutSidebar(sidebar, below: bar.height + 6)
         if historyView.superview === self {
-            bar.position(historyView, x: left + 8, width: 74)
+            bar.position(historyView, x: left + 8, width: HistoryButtons.width)
         }
         let titleX = historyView.convert(historyView.bounds, to: self).maxX + 10
         let titleHeight = heading.fittingSize.height

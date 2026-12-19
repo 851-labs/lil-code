@@ -6,6 +6,7 @@ import AppKit
 open class ToolbarSegments: NSSegmentedControl {
     public var onPress: (Int) -> Void = { _ in }
     let feedback = Surface(.labelColor)
+    var divider: Surface? { nil }
     private var pointer: CGPoint?
     private var pressing = false
 
@@ -45,6 +46,13 @@ open class ToolbarSegments: NSSegmentedControl {
         action = #selector(activate)
     }
     public required init?(coder: NSCoder) { nil }
+
+    // AppKit changes the cell's alignment insets when the same view moves
+    // into an NSToolbar. A borderless control fills the glass exactly.
+    public override var alignmentRectInsets: NSEdgeInsets {
+        if cell?.isBordered == false { return NSEdgeInsets() }
+        return super.alignmentRectInsets
+    }
 
     @objc private func activate() {
         guard isEnabled, selectedSegment >= 0, isEnabled(forSegment: selectedSegment) else { return }
@@ -97,7 +105,16 @@ open class ToolbarSegments: NSSegmentedControl {
         updateFeedback()
     }
 
+    func feedbackFrame(column: Int, width: CGFloat) -> CGRect {
+        let diameter = min(bounds.height - 6, width - 2)
+        let center = (CGFloat(column) + 0.5) * width
+        return NSRect(
+            x: center - diameter / 2, y: bounds.midY - diameter / 2,
+            width: diameter, height: diameter)
+    }
+
     private func updateFeedback() {
+        defer { divider?.isHidden = feedback.alphaValue > 0 }
         feedback.layer?.removeAnimation(forKey: "release")
         guard feedback.superview != nil, isEnabled, let pointer, bounds.contains(pointer), segmentCount > 0 else {
             feedback.alphaValue = 0
@@ -110,12 +127,8 @@ open class ToolbarSegments: NSSegmentedControl {
             feedback.alphaValue = 0
             return
         }
-        let diameter = min(bounds.height - 6, width - 2)
-        let center = (CGFloat(column) + 0.5) * width
-        feedback.frame = NSRect(
-            x: center - diameter / 2, y: bounds.midY - diameter / 2,
-            width: diameter, height: diameter)
-        feedback.layer?.cornerRadius = diameter / 2
+        feedback.frame = feedbackFrame(column: column, width: width)
+        feedback.layer?.cornerRadius = feedback.frame.height / 2
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         feedback.alphaValue = pressing ? (dark ? 0.30 : 0.17) : (dark ? 0.13 : 0.08)
     }

@@ -18,6 +18,11 @@ struct ToolbarSegmentsTests {
         window.contentView?.addSubview(glass)
         window.layoutIfNeeded()
         let light = group.feedback
+        let divider = try #require(group.divider)
+        #expect(glass.bounds.size == CGSize(width: 73, height: 36))
+        #expect(divider.frame == CGRect(x: 36, y: 8, width: 1, height: 20))
+        #expect(divider.isDescendant(of: glass) && !divider.isAccessibilityElement())
+        #expect(group.controlSize == .regular && !divider.isHidden)
         #expect(light.isDescendant(of: glass) && !light.isAccessibilityElement())
         #expect(group.trackingMode == .momentary && group.segmentCount == 2)
         func event(_ type: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
@@ -28,13 +33,24 @@ struct ToolbarSegmentsTests {
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         }
         group.mouseMoved(with: try event(.mouseMoved, 10))
-        #expect(light.alphaValue == 0)
+        #expect(light.alphaValue == 0 && !divider.isHidden)
         group.update(back: true, forward: false)
-        #expect(light.alphaValue > 0 && light.frame.midX == 18.5)
+        #expect(light.alphaValue > 0 && light.frame == CGRect(x: 4, y: 4, width: 30, height: 28))
+        #expect(divider.isHidden)
         group.mouseMoved(with: try event(.mouseMoved, 52))
-        #expect(light.alphaValue == 0)
+        #expect(light.alphaValue == 0 && !divider.isHidden)
         group.update(back: true, forward: true)
-        #expect(light.alphaValue > 0 && light.frame.midX == 55.5)
+        #expect(light.alphaValue > 0 && light.frame == CGRect(x: 39, y: 4, width: 30, height: 28))
+        #expect(divider.isHidden)
+        let exit = try #require(
+            NSEvent.enterExitEvent(
+                with: .mouseExited, location: group.convert(CGPoint(x: 80, y: 18), to: nil),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                trackingNumber: 0, userData: nil))
+        group.mouseExited(with: exit)
+        #expect(!divider.isHidden && light.alphaValue == 0)
+        group.mouseMoved(with: try event(.mouseMoved, 52))
         let hover = light.alphaValue
         var invoked = [Int]()
         group.navigate = { direction in
@@ -53,7 +69,7 @@ struct ToolbarSegmentsTests {
         #expect(invoked == [-1, 1])
         group.mouseMoved(with: try event(.mouseMoved, 20))
         group.isEnabled = false
-        #expect(light.alphaValue == 0)
+        #expect(light.alphaValue == 0 && !divider.isHidden)
         #expect(!window.isVisible)
     }
 }

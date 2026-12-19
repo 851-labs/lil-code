@@ -102,6 +102,8 @@ struct SettingsTests {
         let position = history.convert(history.bounds, to: content)
         if #available(macOS 26, *) {
             #expect(position.minX == sidebar.frame.width + 8)
+            #expect(position.size == CGSize(width: 73, height: 36))
+            #expect(history.frame == history.superview?.bounds)
         }
         #expect(position.midY == ToolbarLayout(in: window).midY)
         let heading = try #require(content.subviews.compactMap { $0 as? NSTextField }.first)

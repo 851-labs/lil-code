@@ -9,7 +9,8 @@ extension ComponentStory {
     ) { variant in
         if variant == 2 {
             let buttons = HistoryButtons("Navigation", back: "Back", forward: "Forward")
-            let sample = ComponentExample(buttons.glassView(), widths: 74...74) { _, _ in 36 }
+            let sample = ComponentExample(buttons.glassView(), widths: HistoryButtons.width...HistoryButtons.width)
+            { _, _ in 36 }
             sample.note = "Move between three pages. At either end, only the available direction highlights."
             let pages = ["General", "Accounts", "Shortcuts"]
             var index = 1
