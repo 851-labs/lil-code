@@ -76,7 +76,7 @@ export const macPreview: Guide = {
       title: 'Review a proposed action',
       blocks: [
         'Choose **Review and Allow…** or **Review and Decline…** to inspect the request. Check the folder and exact change or command. Confirm with **Allow Once** or **Decline**. Each decision applies to one request.',
-        'With a [subscription](/subscriptions#project-access), approved file edits persist in your checkout. Commands run in a temporary offline copy. Check [what a test can use](/subscriptions#review) if it fails to find dependencies.',
+        'With a [subscription](/subscriptions#project-access), approved file edits persist in your checkout. Commands run in a temporary offline copy. Check [what a test can use](/subscriptions#offline-tests) if it fails to find dependencies.',
         'To continue an existing conversation, use its original account and mode. Open **Local Chat** to return to an isolated chat. Switching to **Project Coding** never grants that chat access to files.',
       ],
     },

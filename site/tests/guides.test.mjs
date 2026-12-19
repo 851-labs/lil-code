@@ -72,6 +72,7 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
     ['codex login', 'chatgpt'], ['claude auth login', 'claude'],
     ['isolated dynamic tools', 'chatgpt'], ['Review changes and tests', 'review'],
     ['restricted mode', 'claude'], ['Work in a trusted project', 'project-access'],
+    ['offline test', 'offline-tests'], ['dependencyFiles', 'offline-tests'],
     ['Which computer runs', 'execution-device'],
   ]) {
     const [result] = searchGuides(query)
@@ -111,6 +112,19 @@ test('subscription intent is explicit on local and paired starts and fixed for f
     const [result] = searchGuides(flag)
     assert.equal(result.path, guide.path)
     assert.equal(result.hash, 'client-checks')
+  }
+})
+
+test('offline command previews and results describe different stages', () => {
+  const sections = guides.find(g => g.path === '/subscriptions').sections
+  const review = sections.find(s => s.id === 'review').blocks.join('\n')
+  const copy = sections.find(s => s.id === 'offline-tests').blocks
+  const limits = copy.find(b => b.rows).rows
+  assert.ok(review.includes('isolatedCopy: true') && review.includes('network: false'))
+  assert.ok(review.includes('](/subscriptions#offline-tests)'))
+  assert.deepEqual(limits.map(([item]) => item), ['Project files', 'Installed packages', 'Paths', 'Command'])
+  for (const count of ['files', 'bytes', 'dependencyFiles', 'omittedEntries']) {
+    assert.ok(copy.some(b => typeof b === 'string' && b.includes('`' + count + '`')))
   }
 })
 

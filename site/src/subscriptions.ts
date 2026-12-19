@@ -23,7 +23,7 @@ export const subscriptions: Guide = {
           rows: [
             ['Read files', 'The agent can list, search and read visible project text without asking each time. File contents can go to the provider.'],
             ['Edit a file', 'Review the full change. Each approval covers one new or updated text file in the selected checkout. A newer edit blocks a stale save.'],
-            ['Run a command', 'Review each command. It runs offline in a temporary copy of visible source files. The output can reach the provider. Changes in that copy disappear.'],
+            ['Run a command', 'Review each command. It runs offline in a temporary project copy. The output can reach the provider. Changes in that copy disappear.'],
           ],
         },
         'The sign-in stays with the isolated CLI. Lil Code handles [file and command requests](/mac-preview#approvals). Usage counts toward the selected plan. Check limits and paid credits before sending.',
@@ -117,9 +117,29 @@ export const subscriptions: Guide = {
       title: 'Review changes and tests',
       blocks: [
         'Check pending actions in `thread.read`. Review the path and contents of a `fileChange` or the exact `command`. [Approve once or decline](/turns#approve-continue-or-stop) each request. If a file changed while you were reviewing it, ask the agent to read it again.',
-        'A command has two minutes and a limited copy of the project. Git metadata, hidden files and directories such as `node_modules` and `target` are missing. If a test needs dependencies or network access, inspect the command and run it yourself in a trusted environment.',
+        'For a command, `cwd` identifies the source checkout. Look for `isolatedCopy: true` and `network: false`. Check [what’s in the test copy](/subscriptions#offline-tests) before relying on the result.',
+        'If the controlling device is revoked or the account is disconnected in Lil Code, the project turn is interrupted. Pending approvals disappear. Refresh the thread before deciding what to do next.',
         'Check the [saved patch](/project-tools#review-a-saved-patch) after the turn. Stopping a turn leaves earlier saves in place. If a reply is lost, [check before retrying](/compatibility#retry).',
         'Continue with `turn.start` or `remote.turn.start` using the thread ID. Project follow-ups include text from up to 32 completed turns in this branch, limited to 96 KiB of history. Restate important details from older messages.',
+      ],
+    },
+    {
+      id: 'offline-tests',
+      title: 'What an offline test can use',
+      blocks: [
+        'Each approved command runs in a fresh copy. Use a system-installed runner such as `node --test` or a project script such as `./check`. Text scripts keep the owner’s execute permission. A New Worktree needs its own installed dependencies.',
+        {
+          caption: 'Limits for subscription project commands',
+          columns: ['Item', 'Limit'],
+          rows: [
+            ['Project files', 'Visible UTF-8 text and PNG, JPEG, GIF or WebP images up to 256 KiB each. The copy allows 8,192 entries and 32 MiB.'],
+            ['Installed packages', 'In node_modules, regular .js, .cjs, .mjs and .json files up to 2 MiB each. Packages share a separate limit of 8,192 entries and 16 MiB.'],
+            ['Paths', 'Up to 16 parts and 1,024 bytes per relative path. Hidden and protected files, links, Git metadata, target and __pycache__ stay out.'],
+            ['Command', 'One line of up to 4,096 bytes. The command times out after 120 seconds. Standard output and standard error are each limited to 32 KiB.'],
+          ],
+        },
+        'If the project exceeds its limit, the command can’t start. If installed packages exceed their limit, the command runs without them. Native add-ons and linked executables are excluded. A test that needs these files or network access may need to run separately in a trusted environment.',
+        'In the command result, `sources` reports `files`, `bytes`, `dependencyFiles` and `omittedEntries`. A skipped directory counts once. These counts appear after the command runs.',
       ],
     },
   ],

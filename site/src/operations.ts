@@ -56,7 +56,7 @@ export const operations: Guide[] = [
         title: 'Approve, continue or stop',
         blocks: [
           'Check the agent, directory, exact command or file preview, choices and expiry in `thread.read`. With `approve`, call `approval.respond` using the pending thread, turn and approval IDs. Send `deny` to decline. Only send `allowOnce` with explicit consent for a known action scoped to `once`.',
-          'For a [subscription project](/subscriptions#review), only the owner or a fully paired computer can answer. Approved edits affect the selected checkout. Commands run in a temporary copy.',
+          'For a [subscription project](/subscriptions#review), only the owner or a fully paired computer can answer. Approved edits affect the selected checkout. Commands run in a [temporary offline copy](/subscriptions#offline-tests).',
           'One decision wins. Disconnecting leaves the request pending. It expires after five minutes or on cancellation, withdrawal, replacement or worker loss. Refresh on a stale reply. See [pairing](/pairing) for remote decisions.',
           'With `run`, send the thread and turn IDs to `turn.cancel`. Running, waiting and stopping are active. Call `turn.start` only after completion, cancellation, failure or interruption. Inspect history after a restart.',
         ],
