@@ -6,7 +6,14 @@ export type MacRelease = Readonly<{
   sha256: string
 }>
 
-export const macReleases: readonly MacRelease[] = []
+export const macReleases: readonly MacRelease[] = [
+  {
+    version: '0.1.0',
+    build: 8,
+    size: 18_232_924,
+    sha256: '33077edd698892ebca8e89edacbff171806e64b3eaa251b7760b628cbacfff04',
+  },
+]
 
 // Advance separately, only after verifying the image at its public URL.
 export type SignedFeed = Pick<MacRelease, 'build' | 'size' | 'sha256'>
