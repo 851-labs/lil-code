@@ -5,6 +5,9 @@ import LilCodeUI
 /// fixture state is needed, even if a developer opens two Pixelbook windows.
 @MainActor
 package final class ComponentExample {
+    /// Page geometry stays fixed as the user moves between stories. A demo
+    /// can cap its own width inside the column, or fill it like a reference table.
+    package static let columnWidth: CGFloat = 820
     package let view: NSView
     package let widths: ClosedRange<CGFloat>
     package var didChange: (String) -> Void = { _ in }
@@ -18,7 +21,7 @@ package final class ComponentExample {
     private let measure: (CGFloat, CGFloat) -> CGFloat
 
     package init(
-        _ view: NSView, widths: ClosedRange<CGFloat> = 280...850,
+        _ view: NSView, widths: ClosedRange<CGFloat> = 280...ComponentExample.columnWidth,
         measure: @escaping (CGFloat, CGFloat) -> CGFloat
     ) {
         self.view = view

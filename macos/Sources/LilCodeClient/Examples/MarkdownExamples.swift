@@ -171,9 +171,13 @@ struct MarkdownSample {
         let example: ComponentExample
         if comparing {
             let pair = MarkdownComparison(source: source, reply: reply)
-            example = ComponentExample(pair, widths: 280...760) { width, _ in pair.arrange(width: width) }
+            example = ComponentExample(pair, widths: 280...ComponentExample.columnWidth) { width, _ in
+                pair.arrange(width: width)
+            }
         } else {
-            example = ComponentExample(reply, widths: 280...760) { width, _ in reply.arrange(width: width) }
+            example = ComponentExample(reply, widths: 280...ComponentExample.columnWidth) { width, _ in
+                reply.arrange(width: width)
+            }
         }
         example.hasResettableState = reply.pieces.contains { $0 is BlockRow }
         reply.wrap = { [weak reply, weak example] index in

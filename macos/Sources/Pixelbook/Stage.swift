@@ -163,9 +163,8 @@ final class Stage: Surface {
         scroll.frame = bounds
         let viewport = scroll.contentSize
         guard viewport.width > 0, viewport.height > 0, !sections.isEmpty else { return }
-        let margin: CGFloat = isStress ? 14 : viewport.width < 640 ? 22 : 44
-        let preferred = max(760, sections.map { $0.example.widths.upperBound }.max() ?? 0)
-        let width = min(floor(viewport.width - 2 * margin), preferred)
+        let margin = min(44, max(22, floor(viewport.width * 0.045)))
+        let width = min(ComponentExample.columnWidth, max(1, floor(viewport.width - 2 * margin)))
         let left = floor((viewport.width - width) / 2)
         var y: CGFloat = 0
         if isStress {
@@ -180,11 +179,11 @@ final class Stage: Surface {
             y += Chrome.placeParagraph(introduction, at: y, width: width)
             y += 34
         }
-        let available = isStress ? viewport.height - y - margin : min(540, max(320, viewport.height - 210))
+        let available = isStress ? viewport.height - y - 14 : min(540, max(320, viewport.height - 210))
         for section in sections {
             let height = section.arrange(width: width, available: available)
             section.view.place(0, y, width, height)
-            y += height + (isStress ? margin : 32)
+            y += height + (isStress ? 14 : 32)
         }
         // Give the last transcript state the same landing position as the others.
         let end = hasStateMenu ? (sections.last?.view.frame.minY ?? 0) + viewport.height - 20 : 0

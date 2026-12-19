@@ -9,7 +9,9 @@ extension ComponentStory {
         keywords: ["NSColor", "appearance", "hex", "table"]
     ) { _ in
         let table = SystemColorTable()
-        let example = ComponentExample(table, widths: 280...760) { [weak table] _, _ in table?.height ?? 0 }
+        let example = ComponentExample(table, widths: 280...ComponentExample.columnWidth) { [weak table] _, _ in
+            table?.height ?? 0
+        }
         table.copied = { [weak example] in example?.didChange("Copied " + $0) }
         return example
     }

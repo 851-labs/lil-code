@@ -27,6 +27,6 @@ extension ComponentStory {
                 pair.1.place(0, (size.height - 18) / 2, w, 18)
             }
         }
-        return ComponentExample(root, widths: 310...610) { _, _ in 132 }
+        return ComponentExample(root, widths: 310...ComponentExample.columnWidth) { _, _ in 132 }
     }
 }

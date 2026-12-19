@@ -99,7 +99,7 @@ final class TypeTable: ReferenceTable, NSTableViewDelegate {
 
     static func example(_ title: String, rows: [TypeRow]) -> ComponentExample {
         let table = TypeTable(title, rows: rows)
-        let example = ComponentExample(table, widths: 300...760) { _, _ in table.height }
+        let example = ComponentExample(table, widths: 300...ComponentExample.columnWidth) { _, _ in table.height }
         table.copied = { [weak example] _ in example?.didChange("Copied Swift") }
         return example
     }

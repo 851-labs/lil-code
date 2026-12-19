@@ -271,6 +271,7 @@ struct GalleryTests {
         let stage = gallery.stage
         for size in [CGSize(width: 1220, height: 870), CGSize(width: 820, height: 550)] {
             window.setContentSize(size)
+            var commonColumn: CGRect?
             for story in Catalog.all {
                 gallery.choose(story)
                 window.layoutIfNeeded()
@@ -281,6 +282,15 @@ struct GalleryTests {
                 let page = try #require(stage.scroll.documentView)
                 #expect(page.frame.width <= stage.scroll.contentSize.width)
                 #expect(stage.scroll.documentVisibleRect.minY == 0)
+                let column = try #require(stage.sections.first?.view.superview)
+                if let commonColumn {
+                    #expect(column.frame.minX == commonColumn.minX, "Shifted \(story.id)")
+                    #expect(column.frame.width == commonColumn.width, "Different width for \(story.id)")
+                } else {
+                    commonColumn = column.frame
+                    #expect(abs(column.frame.midX - page.bounds.midX) <= 0.5)
+                    if size.width == 1220 { #expect(column.frame.width == ComponentExample.columnWidth) }
+                }
                 var last: CGFloat = 0
                 for (index, section) in stage.sections.enumerated() {
                     let key = "\(story.id) / \(story.variants[index]) at \(size.width)"
@@ -297,6 +307,10 @@ struct GalleryTests {
                     let foundation = Catalog.path(story.id).first?.id == "Foundations"
                     #expect(frame.framed == (!stress && !foundation))
                     #expect(frame.frame.width == section.view.bounds.width)
+                    #expect(section.view.frame.minX == 0 && section.view.frame.width == column.frame.width)
+                    if foundation {
+                        #expect(view.frame.minX == 0 && view.frame.width == column.frame.width)
+                    }
                     #expect(view.isDescendant(of: frame))
                     if frame.framed {
                         let content = view.convert(view.visibleRect, to: frame)
