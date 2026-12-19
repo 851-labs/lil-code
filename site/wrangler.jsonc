@@ -1,12 +1,15 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "lil-code-docs",
+  "main": "src/updates.ts",
   "compatibility_date": "2026-12-16",
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "code.lil.tech", "custom_domain": true }],
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/updates/macos/preview/*"],
     "not_found_handling": "single-page-application"
   }
 }

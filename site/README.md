@@ -50,7 +50,7 @@ Every push to `main` triggers [Cloudflare Workers Builds](https://developers.clo
 
 Run `npm run deploy:check` from `site/` to run the same checks and inspect Wrangler’s upload without publishing anything.
 
-The `lil-code-docs` Worker serves only `dist/` at `code.lil.tech`. The single-page fallback in `wrangler.jsonc` lets readers open a guide directly. `public/_headers` keeps HTML unmodified and lets browsers cache files with content hashes.
+The `lil-code-docs` Worker serves `dist/` at `code.lil.tech`. The single-page fallback in `wrangler.jsonc` lets readers open a guide directly. `public/_headers` keeps HTML unmodified and lets browsers cache files with content hashes.
 
 Cloudflare stores the Git connection and deployment credentials. To review the configuration, open **Workers & Pages → lil-code-docs → Settings → Builds**.
 
@@ -65,6 +65,14 @@ Cloudflare stores the Git connection and deployment credentials. To review the c
 | Branch previews | Off |
 
 After a push, match the build’s commit with the GitHub commit and reload [What syncs](https://code.lil.tech/what-syncs) directly.
+
+### Reserved Mac preview paths
+
+Only `/updates/macos/preview/*` runs [the Worker first](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/). Missing objects return HTTP 404. To check this locally after building, run `npx wrangler dev --local` and request `/updates/macos/preview/appcast.xml` on the printed loopback URL. Vite preview skips the Worker.
+
+`src/updates.ts` accepts only `appcast.xml` and `downloads/<sha256>/Lil-Code-<version>-<build>-arm64.dmg`. It preserves the bytes, revalidates the XML and marks each content-addressed image immutable. Signing and approval belong to the release process.
+
+The site ships without update files. Every deployment replaces its assets. Future publishing must include the approved feed and all retained images under `dist/updates/macos/preview/` on every build. [Cloudflare limits each static file to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). Keep private handoffs, candidate feeds and test files out of the site.
 
 ## Edit the guides
 
