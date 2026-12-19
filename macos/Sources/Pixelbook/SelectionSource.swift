@@ -19,8 +19,10 @@ extension ControlSource {
             let titles = filter ? ["All", "Unread", "Archived"] : ["This Mac", "Remote", "Cloud"]
             return """
                 let control = NSSegmentedControl(
-                    labels: \(titles), trackingMode: .selectOne,
-                    target: nil, action: nil)
+                    labels: \(titles),
+                    trackingMode: .selectOne,
+                    target: nil,
+                    action: nil)
                 control.setAccessibilityLabel("\(filter ? "Thread filter" : "Destination")")
                 control.selectedSegment = 0
                 """ + (filter ? "" : "\ncontrol.setEnabled(false, forSegment: 1)")

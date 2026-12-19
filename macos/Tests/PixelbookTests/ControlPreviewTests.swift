@@ -27,6 +27,9 @@ struct ControlPreviewTests {
                     !code.excerpt.isHidden
                         && code.excerpt.convert(code.excerpt.bounds, to: code).maxY == code.bounds.maxY)
                 #expect(code.example.text.convert(code.example.text.bounds, to: code).maxY > code.bounds.maxY)
+                // A tall text view can still have empty space below its final line.
+                let fullWidth = SwiftExample(code.example.text.string).height(for: 724)
+                #expect(fullWidth > code.excerpt.bounds.height, "Short source for \(story.id)")
                 #expect(code.excerpt.hitTest(code.excerpt.frame.origin) == nil)
                 for button in [code.copyButton, reset] {
                     #expect(button.frame.size == CGSize(width: 34, height: 34))
