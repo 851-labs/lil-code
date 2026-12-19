@@ -8,13 +8,41 @@ export const macPreview: Guide = {
   group: 'Guides',
   badge: 'Development build',
   icon: AppWindowMac,
-  lead: 'There’s no public Mac download yet. Build Lil Code from source to connect a real project, or try the app with sample data and no provider account.',
+  lead: 'There’s no public Mac download yet. You can build Lil Code from source or try the app with sample data and no provider account.',
   sections: [
+    {
+      id: 'build-seven',
+      title: 'Preview notes for 0.1.0 (7)',
+      blocks: [
+        '**Planned for build 7.** These notes cover the first Mac preview. You can try these features now in a [local build](/mac-preview#build).',
+        {
+          caption: 'What to try in Lil Code for Mac',
+          columns: ['Task', 'How it works'],
+          rows: [
+            ['Ask a question', 'Use Codex with ChatGPT or Claude Code with Claude.ai. In chat, the model gets your messages without access to project files.'],
+            ['Work in a project', 'Trust a folder and start a thread in your checkout or a new worktree. The agent can read files. Review each proposed edit and command.'],
+            ['Return to a thread', 'Open a second window with its own draft. The local server keeps active turns running when you quit the app.'],
+          ],
+        },
+        '**Known limits.** Both [subscription sign-ins](/subscriptions#project-access) still need a release check with real accounts. Approved edits change your files. Commands run in a [temporary offline copy](/subscriptions#offline-tests). A Codex API key uses separate billing.',
+      ],
+    },
+    {
+      id: 'install',
+      title: 'Install the Mac preview',
+      blocks: [
+        'Check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. The packaged app includes its Rust server. You’ll need to install [Codex](/subscriptions#chatgpt) or [Claude Code](/subscriptions#claude) separately.',
+        'If you already use a local copy, [check its app identity](/mac-preview#build) before installing. Once the signed preview is available, open its disk image and drag **Lil Code.app** to **Applications**. Eject the image, then open **Lil Code** from Applications.',
+        'On first launch, [choose a mode and provider](/mac-preview#setup), check the project folder and [connect](/mac-preview#connect). Start a thread and send a message when you’re ready.',
+        'Install the first preview manually. A local build can’t fetch it. Later, use [Check for Updates…](/mac-preview#updates) in the installed preview and confirm before installing.',
+      ],
+    },
     {
       id: 'build',
       title: 'Build a local copy',
       blocks: [
-        'Check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. To build, you’ll need the macOS 26 SDK or later, Swift 6 and the [Rust build tools](/server#run-locally).',
+        'For a source build, you’ll also need Swift 6, Xcode with the macOS 26 SDK or later and the [Rust build tools](/server#run-locally).',
+        '**Check for an older copy first.** A local build made with `Scripts/build-app lil-code` uses the production identity, `com.dylanplayer.lil-code`. It shares the same settings, drafts and server profile even if you rename the app.',
         'From the root of the [Lil Code repository](https://github.com/851-labs/lil-code), build the Rust server and bundle it inside the app.',
         shell(
           'cargo build --locked -p lil-code \\',

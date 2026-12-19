@@ -156,11 +156,26 @@ test('the Mac preview builds a local helper and keeps the update exercise offlin
   assert.ok(prose.includes('](/compatibility#versions)'))
 })
 
+test('planned build 7 notes separate first installation from later updates', () => {
+  const { sections, lead } = guides.find(g => g.path === '/mac-preview')
+  const prose = id => sections.find(s => s.id === id).blocks.join('\n')
+  assert.match(lead, /no public Mac download yet/)
+  assert.match(prose('build-seven'), /Planned for build 7/)
+  assert.match(prose('build-seven'), /real accounts.*offline copy/)
+  assert.match(prose('install'), /Apple silicon and macOS 15 or later/)
+  assert.match(prose('install'), /Once the signed preview is available.*disk image.*Applications/)
+  for (const target of ['setup', 'connect', 'updates']) {
+    assert.ok(prose('install').includes('](/mac-preview#' + target + ')'))
+  }
+  assert.match(prose('install'), /first preview manually/)
+})
+
 test('Mac setup, updates and recovery have distinct searchable sections', () => {
   assert.equal(searchGuides('Mac app')[0].path, '/mac-app')
   for (const [query, hash] of [
     ['Mac preview', undefined], ['Pixelbook', 'try-it'], ['Mac setup', 'setup'],
-    ['Apple silicon', 'build'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
+    ['0.1.0 (7)', 'build-seven'], ['build 7', 'build-seven'], ['Install the Mac preview', 'install'],
+    ['Apple silicon', 'install'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
     ['Codex · ChatGPT', 'setup'], ['Review and Allow', 'approvals'],
     ['Load Accounts', 'add-codex-account'], ['Add Codex Account', 'add-codex-account'],
     ['OpenAI API key', 'add-codex-account'], ['Reload Accounts', 'add-codex-account'],
