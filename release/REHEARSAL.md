@@ -1,0 +1,137 @@
+# Rehearse a Lil Code upgrade
+
+Run from the repository root on Apple silicon with an active macOS session.
+Use the [packaging prerequisites](README.md) and reviewed source revisions.
+The script executes both installed apps and their helpers. An ad hoc signature
+alone cannot establish who produced a package.
+
+**The rehearsal performs a local bundle swap.** The script waits for an
+authenticated idle stop, then moves the verified second app into the temporary
+installation path. It never asks Sparkle to install. In the
+[tested app entry point](https://github.com/851-labs/lil-code/blob/23ffd06d51a9e27edb65b691d735c564ef4e802d/macos/Sources/LilCodeApp/main.swift),
+review mode leaves the updater off. Regular launches defer installation
+until the app can confirm that replacing its local service is safe.
+
+## Run two builds
+
+The commands below package one commit twice to isolate the build-number
+change. For a cross-revision upgrade, set `next` to the reviewed second commit.
+The two temporary packages must have no feed URL or public key. No signing
+credentials are needed.
+
+```sh
+(
+    set -eu
+    first=$(git rev-parse HEAD)
+    next=$first
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    python3 -B release/tools.py --output "$work/sparkle"
+    export SPARKLE_BIN="$work/sparkle/bin"
+    LIL_CODE_TEST_DMG=1 python3 -B -m unittest discover -s release
+    python3 -B release/Probe/check.py --sparkle-bin "$SPARKLE_BIN"
+    python3 -B release/package.py --revision "$first" --version 0.1.0 \
+        --build 1 --previous-build 0 --output "$work/one"
+    python3 -B release/package.py --revision "$next" --version 0.1.0 \
+        --build 2 --previous-build 1 --output "$work/two"
+    python3 -B release/rehearse.py --first "$work/one" --second "$work/two" \
+        --sparkle-bin "$SPARKLE_BIN"
+    older="$work/one/Lil Code.app/Contents/Helpers/lil-code"
+    current="$work/two/Lil Code.app/Contents/Helpers/lil-code"
+    if ! cmp -s "$older" "$current"
+    then
+        python3 -IB server/crates/cli/tests/system/mac_upgrade.py \
+            --older "$older" --current "$current"
+    fi
+)
+```
+
+The build and tool downloads can use the network. The rehearsal uses local
+disk images, an in-memory test key, an `.invalid` feed and a disposable
+loopback profile. Only temporary app copies receive that key's public half.
+The appcast stage receives the private seed through a pipe. No feed is published.
+
+1. Check both manifests and ad hoc signatures. Copy each app into its own disk
+   image. Verify the first signed feed and image, mount read-only and copy into
+   a temporary Applications directory. Launch the installed app in offscreen
+   `--review` mode. The sandbox blocks outbound IP and writes under the
+   real home directory during this app check.
+2. Start the installed helper from `Contents/Helpers/lil-code`. Compare
+   `service discover`, authenticated reuse and `server.hello`. While this
+   instance is running, flip one byte in a copy of the new download. The
+   upstream Sparkle verifier must accept the signed feed and intact image,
+   then reject the damaged signature. The handoff must reject the changed
+   digest and preserve the previous feed. Verify the intact image before
+   proceeding.
+3. Run the deterministic agent. An active turn, a pending approval and a live
+   terminal must each block shutdown and survive reattachment. Cancel the
+   active turn, deny the demo request and confirm the shell still answers
+   before closing it.
+4. Stop the idle instance and wait for the profile lock to clear. Install and
+   launch the second app at the same path. Require a new instance on the same
+   device. The previous instance ID must fail to stop it. Compare project and
+   thread snapshots before and after replaying the exact original request IDs.
+   Both receipts and history must be unchanged.
+
+If the helper bytes differ, the final command also runs the
+[server upgrade test](../server/crates/cli/tests/system/mac_upgrade.py).
+It checks scoped HTTP readers and event streams across a planned install
+and an unexpected helper replacement during active work.
+
+## Check the app separately
+
+Offscreen review renders the app with a sample draft. The controller above
+exercises the real helper through its CLI. Run the companion Mac tests on the
+same revision to check that a disconnect, approval or cancellation preserves
+unsent text and that retry uses the submitted prompt. The app tests use a
+mock client. The update package tests exercise the Sparkle install and quit
+guards, including cancellation, a late draft and an explicit retry.
+
+```sh
+swift test --package-path macos --no-parallel \
+    --filter 'TurnTests|MockHelperTests|WorkspaceTests|UpdateMenuTests'
+swift test --package-path macos/Packages/LilCodeUpdates --no-parallel
+```
+
+The [Sparkle probe](Probe/README.md) builds an isolated AppKit host alongside
+five local feed fixtures. On a Mac reserved for UI testing, add `--ui` to
+the probe command to exercise update discovery, skipping a version, manual
+recheck and rejection of unsafe feeds. This check never installs an archive.
+
+## Recorded local run
+
+On an Apple silicon Mac with macOS 27.2.1 and Xcode 27.3, the commands
+above passed for Lil Code 0.1.0 builds 1 and 2 at
+[`23ffd06`](https://github.com/851-labs/lil-code/commit/23ffd06d51a9e27edb65b691d735c564ef4e802d).
+To repeat that run from a newer checkout, set `first` and `next` above to
+`23ffd06d51a9e27edb65b691d735c564ef4e802d` and run the companion app tests
+on a separate clean checkout of that commit.
+
+Both copies launched offscreen from their mounted-image installs. The two
+helpers were byte-identical, so this run exercised the same-source path.
+
+Sparkle rejected the modified image and the prior feed stayed intact. All
+three busy states blocked shutdown. After cancellation, denial and closing
+the shell, the idle swap preserved the device, project, two transcripts and
+five request receipts. Replaying those requests left history unchanged.
+The 21 selected client tests and 14 updater tests also passed.
+
+## Evidence still required on a clean Mac
+
+Keep the release-readiness check open until the following results are recorded
+for a reviewed pair of Developer ID builds on a clean test account.
+
+- Download the first notarized DMG through a browser, preserving quarantine.
+  Check the expected team, stapled ticket and Gatekeeper assessment. Install
+  normally and confirm the app starts its own helper on a fresh profile.
+- Use an isolated HTTPS feed and the real Sparkle UI. A damaged update must
+  leave the installed version and profile usable. Cancel an offered update
+  and confirm that reopening the app does not install it silently.
+- With a draft present, exercise each busy condition separately. Check the
+  refusal, reconnect, retained text and selection. Cancel or finish the turn,
+  answer the approval, then close the terminal. Confirm an explicit idle
+  retry installs once, relaunches and restores the same device, transcript
+  and unsent draft without a second submission or approval.
+- Record both source commit IDs, build numbers, macOS version, commands and
+  pass or fail results. Keep private profiles, credentials, terminal output
+  and signing material out of the record.

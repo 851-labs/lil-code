@@ -41,6 +41,14 @@ and requires a signed feed identifying `com.dylanplayer.lil-code`. An
 unconfigured app cannot enter the signing stage. See [Developer ID and
 notarization](NOTARIZATION.md) and [signed update handoff](APPCAST.md).
 
+## Rehearse an upgrade
+
+Run the [two-build rehearsal](REHEARSAL.md) for offscreen app launches,
+signed local disk images, a damaged download and a safe helper replacement.
+The [optional AppKit probe](Probe/README.md) checks Sparkle's actual manual
+update prompt and its rejection of unsafe feeds. Both use disposable keys.
+Complete the separate clean-Mac checks before distributing the preview.
+
 ## Check the helper in isolation
 
 ```sh
