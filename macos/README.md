@@ -105,6 +105,13 @@ checks. They cover 500 updates to one thread and a burst across 500 threads,
 including a visible pinned row. These checks measure work counts. A frame
 rate claim still requires measuring scrolling, typing and streaming on hardware.
 
+## Standalone SDK
+
+[Packages/LilCodeSDK](Packages/LilCodeSDK) checks the offline HTTP registry
+with Apple Swift OpenAPI Generator and an in-memory transport. It has its own
+build and tests. Neither Lil Code nor Pixelbook depends on this package.
+Both apps use the mock workspace.
+
 ## Testing and bundling
 
 Run `swift test` for the client and Pixelbook. Run a package’s tests from

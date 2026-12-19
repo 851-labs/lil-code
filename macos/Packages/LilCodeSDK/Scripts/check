@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -ne 1 ]; then
+    echo "Usage: Scripts/check <offline-openapi.json>" >&2
+    exit 2
+fi
+case "$1" in
+    /*) document=$1 ;;
+    *) document=$PWD/$1 ;;
+esac
+cd "$(dirname "$0")/.."
+python3 Scripts/project.py "$document"
+LIL_CODE_OPENAPI="$document" swift test --jobs 4 --force-resolved-versions --no-parallel --disable-xctest
