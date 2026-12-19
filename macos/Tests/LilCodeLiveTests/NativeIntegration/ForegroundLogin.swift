@@ -8,7 +8,9 @@ extension ProviderFixture {
     /// A native turn must see only the synthetic login in this temporary HOME.
     /// Use the actual foreground Rust server for this test, including restarts.
     /// Adapt its private owner connection to LocalService's injected helper.
-    func foreground<Result: Sendable>(_ operation: (LocalService) async throws -> Result) async throws -> Result {
+    func foreground<Result: Sendable>(
+        isolation: isolated (any Actor)? = #isolation, _ operation: (LocalService) async throws -> Result
+    ) async throws -> Result {
         guard let password = try profile.load(allowCreation: true).passphrase else {
             throw ServiceFailure.credentials
         }
