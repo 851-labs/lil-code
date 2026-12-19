@@ -1,4 +1,4 @@
-import { type Example, type PythonFile, examples } from './examples.ts'
+import { type Example, type PythonFile, examples, shell } from './examples.ts'
 import { BookOpen, Braces, FolderGit2, Laptop, RefreshCw, Terminal, type LucideIcon } from 'lucide-react'
 import { access, accounts, pairing, server } from './server.ts'
 import { lifecycle } from './lifecycle.ts'
@@ -118,14 +118,16 @@ export const guides: Guide[] = [
     group: 'Guides',
     badge: 'Simulated',
     icon: Laptop,
-    lead: 'Try a simulated edit in the Mac prototype. The app and Pixelbook use mock data. You can review an approval and inspect a patch without signing in, starting a server or changing files.',
+    lead: 'Try a simulated edit with sample projects and threads. You can review an approval and inspect a patch without signing in, starting a server or changing project files.',
     sections: [
       {
         id: 'start',
         title: 'Try a prompt',
         blocks: [
+          'On macOS 15 or later with Swift 6, run this from the root of the [Lil Code repository](https://github.com/851-labs/lil-code). The `--simulate` flag opens the app with sample data.',
+          shell('cd macos', 'swift run lil-code --simulate'),
           'In Lil Code, press **⌘N** and select the **lil-code** project. Leave the location on **Local**. Choose **Read only**, type “Which test covers the new thread shortcut?” and press Return.',
-          'Let the sample reply finish. Type a follow-up without sending it. Switch to another thread with **⌘]** and back with **⌘[**. Your draft stays in the thread while the app is open.',
+          'Let the sample reply finish. Type a follow-up without sending it. Select another thread in the sidebar, then press **⌘[** to return. Your draft stays in the thread while the app is open.',
         ],
       },
       {
@@ -149,7 +151,7 @@ export const guides: Guide[] = [
         title: 'Retry a failed turn',
         blocks: [
           'Press **⇧⌘D** again to close the inspector. Open **Window restoration** under **lil-mux**. Choose **Retry** to replay the interrupted sample. Press **⌃⌘.** while the reply streams to stop it.',
-          'Press **⌘K** to find more commands, or **⌘,** to open Settings. The account connections in this prototype are simulated. [Try a server update](/mac-preview#try-it) to see why an approval can delay a restart.',
+          'Press **⌘K** to find more commands, or **⌘,** to open Settings. In this mode, all account connections are simulated. [Try a server update](/mac-preview#try-it) to see why an approval can delay a restart.',
         ],
       },
     ],
@@ -166,7 +168,7 @@ export const guides: Guide[] = [
         id: 'choose',
         title: 'Choose where edits go',
         blocks: [
-          'Start a new thread in your project. Pick a location before sending the first prompt. In the [Mac prototype](/mac-app) these choices use sample files.',
+          'Start a new thread in your project. Pick a location before sending the first prompt. In the [Mac app tour](/mac-app) these choices use sample files.',
           {
             caption: 'Where a new thread will run',
             columns: ['Location', 'Files the agent sees'],

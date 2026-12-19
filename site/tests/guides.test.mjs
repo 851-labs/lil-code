@@ -48,6 +48,13 @@ test('the sync overview distinguishes portable credentials and local state', () 
   ])
 })
 
+test('the Mac tour starts in simulation even in a build with live accounts', () => {
+  const tour = guides.find(g => g.path === '/mac-app')
+  assert.equal(tour.badge, 'Simulated')
+  const commands = tour.sections.flatMap(s => s.blocks).filter(block => block.language === 'Shell')
+  assert.deepEqual(commands.map(block => block.code), ['cd macos\nswift run lil-code --simulate'])
+})
+
 test('the Mac preview separates the offline exercise from planned distribution', () => {
   const guide = guides.find(g => g.path === '/mac-preview')
   assert.equal(guide.badge, 'Design preview')
