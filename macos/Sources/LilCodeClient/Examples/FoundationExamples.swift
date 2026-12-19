@@ -2,55 +2,6 @@ import AppKit
 import LilCodeUI
 
 extension ComponentStory {
-    package static let colors = ComponentStory(
-        "colors", "Colors", "paintpalette", "Click a system color to copy its current sRGB value."
-    ) { _ in
-        let entries: [(String, NSColor)] = [
-            ("Window", .windowBackgroundColor), ("Control", .controlBackgroundColor),
-            ("Text field", .textBackgroundColor), ("Selection", .systemFill),
-            ("Primary", .labelColor), ("Secondary", .secondaryLabelColor),
-            ("Tertiary", .tertiaryLabelColor), ("Separator", .separatorColor),
-            ("Accent", .controlAccentColor), ("Orange", .systemOrange),
-            ("Green", .systemGreen), ("Red", .systemRed),
-        ]
-        let root = ExampleGroup()
-        let columns: (CGFloat) -> Int = { $0 >= 560 ? 4 : $0 >= 400 ? 3 : 2 }
-        let example = ComponentExample(root, widths: 280...680) { w, _ in CGFloat(12 / columns(w)) * 116 - 20 }
-        let swatches = entries.map { name, color in
-            let caption = label(name, 13, .labelColor, .regular)
-            let swatch = Tool("rectangle.fill", tip: "Copy " + name)
-            swatch.isBordered = false
-            swatch.imageScaling = .scaleProportionallyUpOrDown
-            swatch.symbolConfiguration = NSImage.SymbolConfiguration(paletteColors: [color])
-            swatch.invoke = { [weak example, weak swatch] in
-                swatch?.effectiveAppearance.performAsCurrentDrawingAppearance {
-                    guard let value = color.usingColorSpace(.sRGB) else { return }
-                    let channels =
-                        [value.redComponent, value.greenComponent, value.blueComponent]
-                        + (value.alphaComponent < 1 ? [value.alphaComponent] : [])
-                    let hex = "#" + channels.map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(hex, forType: .string)
-                    example?.didChange("Copied " + hex)
-                }
-            }
-            caption.alignment = .center
-            root.add(swatch, caption)
-            return (swatch, caption)
-        }
-        root.arrange = { size in
-            let count = columns(size.width)
-            let step = (size.width + 16) / CGFloat(count)
-            for (i, group) in swatches.enumerated() {
-                let x = CGFloat(i % count) * step
-                let y = CGFloat(i / count) * 116
-                group.0.place(x, y, step - 16, 53)
-                group.1.place(x - 1, y + 60, step - 16, 18)
-            }
-        }
-        return example
-    }
-
     package static let typography = ComponentStory(
         "typography", "Typography", "textformat", "Inspect selectable body text, code and syntax highlighting.",
         variants: ["Text", "Code", "Swift"]

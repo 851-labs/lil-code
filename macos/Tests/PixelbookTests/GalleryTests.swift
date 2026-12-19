@@ -12,6 +12,47 @@ struct GalleryTests {
         return galleryWindow(size: CGSize(width: width, height: height), story: .transcript)
     }
 
+    @Test func colorRowsShowAndCopyTheActiveAppearanceIncludingAlpha() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        gallery.choose(.colors)
+        window.layoutIfNeeded()
+        let section = try #require(gallery.stage.sections.first)
+        #expect(!section.preview.framed)
+        let palette = try #require(section.example.view as? SystemColorTable)
+        #expect(palette.table.numberOfRows == palette.entries.count)
+        #expect(palette.table.tableColumns.count == 3)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        var backgrounds = Set<String>()
+        for mode in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: mode)
+            window.layoutIfNeeded()
+            backgrounds.insert(try #require(palette.hex(0)))
+            for index in palette.entries.indices {
+                let hex = try #require(palette.hex(index))
+                #expect(hex.hasPrefix("#") && [7, 9].contains(hex.count))
+                palette.copy(index, to: board)
+                #expect(board.string(forType: .string) == hex)
+                let cell = try #require(
+                    palette.table.view(atColumn: 2, row: index, makeIfNecessary: true) as? NSTableCellView)
+                #expect(cell.textField?.stringValue == hex)
+                #expect(abs((cell.textField?.frame.midY ?? 0) - cell.bounds.midY) < 1)
+            }
+            #expect(palette.entries.indices.contains { palette.hex($0)?.count == 9 })
+        }
+        #expect(backgrounds.count == 2)
+        for width: CGFloat in [340, 760] {
+            palette.setFrameSize(.init(width: width, height: palette.height))
+            palette.layoutSubtreeIfNeeded()
+            #expect(palette.table.tableColumns[1].isHidden == (width == 340))
+            #expect(palette.table.tableColumns.filter { !$0.isHidden }.reduce(0) { $0 + $1.width } == width)
+        }
+    }
+
     @Test func symbolsPageShowsAllResourcesAndSupportsNativeWeights() throws {
         let (window, gallery) = fixture()
         defer { window.close() }
@@ -230,10 +271,11 @@ struct GalleryTests {
                     #expect(view.frame.width <= sample.widths.upperBound, "Excess width for \(key)")
                     #expect(view.frame.height.isFinite && view.frame.height > 0, "Invalid height for \(key)")
                     let frame = section.preview
-                    #expect(frame.framed == !stress)
+                    let foundation = Catalog.path(story.id).first?.id == "Foundations"
+                    #expect(frame.framed == (!stress && !foundation))
                     #expect(frame.frame.width == section.view.bounds.width)
                     #expect(view.isDescendant(of: frame))
-                    if !stress {
+                    if frame.framed {
                         let content = view.convert(view.visibleRect, to: frame)
                         let padding: CGFloat = frame.frame.width < 580 ? 16 : 24
                         let inner = frame.bounds.insetBy(dx: padding, dy: padding)

@@ -38,6 +38,7 @@ final class Stage: Surface {
         clear()
         isStress = story.id == ComponentStory.stress.id
         hasStateMenu = story.id == ComponentStory.transcript.id
+        let framed = !isStress && Catalog.path(story.id).first?.id != "Foundations"
         scroll.setAccessibilityLabel(story.title)
         title.stringValue = story.title
         title.isHidden = isStress
@@ -57,7 +58,7 @@ final class Stage: Surface {
             let example = story.make(i)
             let name = story.variants[i]
             let section = GuideSection(
-                title: isStress || name == "Default" ? "" : name, example: example, framed: !isStress)
+                title: isStress || name == "Default" ? "" : name, example: example, framed: framed)
             example.needsMeasurement = { [weak self] in self?.needsLayout = true }
             sections.append(section)
             column.addSubview(section.view)
