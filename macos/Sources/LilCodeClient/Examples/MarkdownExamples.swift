@@ -159,8 +159,8 @@ struct MarkdownSample {
 
 /// Render directly through the message view, including its normal code
 /// controls. Only the example handles link activation and wrapping state.
-@MainActor enum ReplyExample {
-    static func make(_ source: String, comparing: Bool = false) -> ComponentExample {
+@MainActor package enum ReplyExample {
+    package static func make(_ source: String, comparing: Bool = false) -> ComponentExample {
         let reply = MarkdownReply()
         let assets = TranscriptAssets(
             images: ["map": { NSImage(systemSymbolName: "map", accessibilityDescription: "Trail map") }],

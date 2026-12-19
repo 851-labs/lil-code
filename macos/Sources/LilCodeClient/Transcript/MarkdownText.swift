@@ -91,15 +91,15 @@ struct MarkdownText {
         } else if (previous?.listDepth ?? 0) > 0 {
             style.paragraphSpacingBefore = 9
         }
-        var font = NSFont.systemFont(ofSize: 14)
+        var font = ReplyFont.body
         var color = block.quoteDepth > 0 ? NSColor.secondaryLabelColor : .textColor
         var value = text.substring(with: block.range)
         switch block.kind {
         case .heading(let level):
-            font = .systemFont(ofSize: level == 1 ? 18 : 16, weight: .semibold)
+            font = level == 1 ? ReplyFont.heading : ReplyFont.subheading
             if previous != nil { style.paragraphSpacingBefore = 16 }
         case .tableRow(let header, _):
-            if header { font = .systemFont(ofSize: 14, weight: .semibold) }
+            if header { font = ReplyFont.tableHeading }
             style.tabStops = []
             style.defaultTabInterval = 100
             if let previous, case .tableRow = previous.kind { style.paragraphSpacingBefore = 0 }
@@ -126,7 +126,7 @@ struct MarkdownText {
                 line.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
             case .code:
                 line.addAttributes(
-                    [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular), Reading.chip: true],
+                    [.font: ReplyFont.code, Reading.chip: true],
                     range: range)
             case .link(let destination):
                 guard let target = assets.destination(destination) else { continue }

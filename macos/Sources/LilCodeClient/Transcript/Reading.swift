@@ -147,12 +147,22 @@ private enum CodeTarget: Sendable {
     }
 }
 
+/// Text styles shared by the message renderer and its typography guide.
+package enum ReplyFont {
+    package static var heading: NSFont { NSFont.systemFont(ofSize: 18, weight: .semibold) }
+    package static var subheading: NSFont { NSFont.systemFont(ofSize: 16, weight: .semibold) }
+    package static var body: NSFont { NSFont.systemFont(ofSize: 14) }
+    package static var tableHeading: NSFont { NSFont.systemFont(ofSize: 14, weight: .semibold) }
+    package static var code: NSFont { NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) }
+    package static var filename: NSFont { NSFont.systemFont(ofSize: 13, weight: .medium) }
+}
+
 enum Typeset {
     static func text(_ string: String, mono: Bool = false, color: NSColor = .textColor) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = mono ? 20 : 23
         style.maximumLineHeight = style.minimumLineHeight
-        let face: NSFont = mono ? .monospacedSystemFont(ofSize: 13, weight: .regular) : .systemFont(ofSize: 14)
+        let face = mono ? ReplyFont.code : ReplyFont.body
         return NSAttributedString(
             string: string,
             attributes: [
@@ -260,7 +270,7 @@ final class BlockRow: Surface {
             systemSymbolName: "chevron.left.forwardslash.chevron.right", accessibilityDescription: nil)
         codeIcon.contentTintColor = .labelColor
         codeIcon.setAccessibilityElement(false)
-        filename.font = .systemFont(ofSize: 13, weight: .medium)
+        filename.font = ReplyFont.filename
         filename.lineBreakMode = .byTruncatingMiddle
         summary.isBordered = false
         summary.imagePosition = .imageLeading

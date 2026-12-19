@@ -2,25 +2,6 @@ import AppKit
 import LilCodeUI
 
 extension ComponentStory {
-    package static let typography = ComponentStory(
-        "typography", "Typography", "textformat", "Inspect selectable body text, code and syntax highlighting.",
-        variants: ["Text", "Code", "Swift"]
-    ) { index in
-        let samples = [
-            Typeset.text(
-                "A small change in focus\n\nKeep the same editor when a new thread becomes a conversation. Test the position of the cursor and the range of selected text."
-            ),
-            Typeset.text(
-                "Sources/\n  LilCodeClient/\n    Composer/Composer.swift\n    Transcript/Transcript.swift",
-                mono: true),
-            Typeset.code("struct Selection {\n    let range: NSRange\n    let thread: UUID\n}", language: "swift"),
-        ]
-        let view = Reading()
-        let sample = samples[index]
-        view.display(sample)
-        return ComponentExample(view, widths: 248...760) { width, _ in Typeset.size(sample, width: width).height }
-    }
-
     package static let surfaces = ComponentStory(
         "surfaces", "Surfaces", "square.on.square", "Compare AppKit materials in the current appearance.",
         variants: ["Behind window", "Within window"]

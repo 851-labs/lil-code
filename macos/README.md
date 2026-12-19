@@ -94,6 +94,11 @@ same sections, headers, footers and trailing controls used in Settings.
 **Foundations → Colors** shows the system colors for the current appearance.
 Select a row to copy its sRGB value, including alpha.
 
+**Foundations → Typography** lists the system text styles and the fonts
+used for replies, the composer, the sidebar and forms. Select a row to copy
+its Swift expression. The selectable prose and Swift block below the tables
+use the transcript renderer.
+
 **Foundations → Markdown** compares selectable source with the transcript’s
 actual reply view. Resize the window to stack each pair, or press **⌘K** and
 search for a block such as **Nested lists** or **Fenced code**. Link examples

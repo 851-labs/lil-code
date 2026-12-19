@@ -15,7 +15,7 @@ extension ComponentStory {
     }
 }
 
-final class SystemColorTable: Surface, NSTableViewDataSource, NSTableViewDelegate {
+final class SystemColorTable: ReferenceTable, NSTableViewDelegate {
     struct Entry {
         let name: String
         let token: String
@@ -44,41 +44,14 @@ final class SystemColorTable: Surface, NSTableViewDataSource, NSTableViewDelegat
         .init("Red", "systemRed", .systemRed),
     ]
 
-    let table = NSTableView()
-    var copied: (String) -> Void = { _ in }
-    private let titles = ["Color", "NSColor", "sRGB"].map {
-        Chrome.label($0, 12, color: .secondaryLabelColor, weight: .medium)
-    }
-    private let rule = Chrome.separator()
-    private let headingHeight: CGFloat = 28
-    var height: CGFloat { headingHeight + CGFloat(entries.count) * table.rowHeight }
-
     init() {
-        super.init()
-        table.style = .plain
-        table.backgroundColor = .clear
-        table.rowHeight = 39
-        table.intercellSpacing = .zero
-        table.headerView = nil
-        table.gridStyleMask = [.solidHorizontalGridLineMask]
-        table.gridColor = .separatorColor
-        table.columnAutoresizingStyle = .noColumnAutoresizing
-        table.setAccessibilityLabel("System colors")
-        for title in titles {
-            let column = NSTableColumn(identifier: .init(title.stringValue))
-            column.title = title.stringValue
-            column.minWidth = 0
-            column.resizingMask = []
-            table.addTableColumn(column)
-            addSubview(title)
+        super.init("System colors", titles: ["Color", "NSColor", "sRGB"], rows: entries.count) { width in
+            let compact = width < 520
+            let name = compact ? width - 106 : min(230, floor(width * 0.34))
+            return [name, compact ? 0 : width - name - 110, compact ? 106 : 110]
         }
-        titles.last?.alignment = .right
         table.delegate = self
-        table.dataSource = self
-        table.target = self
-        table.action = #selector(copyRow)
-        table.doubleAction = #selector(copyRow)
-        add(table, rule)
+        copyValue = { [weak self] in self?.hex($0) }
         NotificationCenter.default.addObserver(
             self, selector: #selector(refresh), name: NSColor.systemColorsDidChangeNotification, object: nil)
     }
@@ -103,21 +76,8 @@ final class SystemColorTable: Surface, NSTableViewDataSource, NSTableViewDelegat
         return result
     }
 
-    func copy(_ row: Int, to board: NSPasteboard) {
-        guard let value = hex(row) else { return }
-        board.clearContents()
-        if board.setString(value, forType: .string) { copied(value) }
-    }
-
-    @objc func copy(_ sender: Any?) { copy(table.selectedRow, to: .general) }
-
-    @objc private func copyRow() {
-        copy(table.clickedRow >= 0 ? table.clickedRow : table.selectedRow, to: .general)
-    }
-
-    func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
-
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+        guard let column else { return nil }
         let item = entries[row]
         if column === table.tableColumns[0] {
             let cell = NSTableCellView()
@@ -136,33 +96,7 @@ final class SystemColorTable: Surface, NSTableViewDataSource, NSTableViewDelegat
         value.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         value.alignment = isHex ? .right : .left
         value.toolTip = "NSColor." + item.token
-        let cell = NSTableCellView(frame: NSRect(x: 0, y: 0, width: column?.width ?? 0, height: table.rowHeight))
-        let h = ceil(value.fittingSize.height)
-        value.place(0, (table.rowHeight - h) / 2, cell.bounds.width, h)
-        value.autoresizingMask = [.width, .minYMargin, .maxYMargin]
-        cell.textField = value
-        cell.addSubview(value)
-        return cell
-    }
-
-    override func layout() {
-        super.layout()
-        let w = bounds.width
-        let compact = w < 520
-        let name = compact ? w - 106 : min(230, floor(w * 0.34))
-        let widths = [name, compact ? 0 : w - name - 110, compact ? 106 : 110]
-        table.place(0, headingHeight, w, height - headingHeight)
-        rule.place(0, headingHeight - 1, w, 1)
-        var x: CGFloat = 0
-        for (index, column) in table.tableColumns.enumerated() {
-            let width = widths[index]
-            if column.isHidden != (width == 0) { column.isHidden = width == 0 }
-            if width > 0 && column.width != width { column.width = width }
-            let inset: CGFloat = index == 0 ? 4 : 0
-            titles[index].isHidden = width == 0
-            titles[index].place(x + inset, 0, width - inset, 18)
-            x += width
-        }
+        return cell(value, in: column)
     }
 }
 
