@@ -252,8 +252,10 @@ final class BlockRow: Surface {
         super.init()
         panel.titlePosition = .noTitle
         panel.boxType = .custom
-        panel.fillColor = NSColor.labelColor.withAlphaComponent(0.05)
-        panel.borderColor = NSColor.labelColor.withAlphaComponent(0.06)
+        // Applying an alpha resolves labelColor immediately. Defer it so a
+        // reused row also follows the appearance of its destination window.
+        panel.fillColor = NSColor(name: nil) { _ in NSColor.labelColor.withAlphaComponent(0.05) }
+        panel.borderColor = NSColor(name: nil) { _ in NSColor.labelColor.withAlphaComponent(0.06) }
         codeIcon.image = NSImage(
             systemSymbolName: "chevron.left.forwardslash.chevron.right", accessibilityDescription: nil)
         codeIcon.contentTintColor = .labelColor

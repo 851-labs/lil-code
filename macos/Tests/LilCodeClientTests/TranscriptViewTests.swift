@@ -15,6 +15,24 @@ struct TranscriptViewTests {
         return host
     }
 
+    @Test func promptAndFenceResolveTheirPanelColorsInBothAppearances() throws {
+        _ = NSApplication.shared
+        let row = BlockRow()
+        for block in [Block.prompt("Choose a route"), .code(file: "Plain text", source: "Lake")] {
+            row.show(block, expanded: false)
+            #expect(!row.panel.isHidden)
+            for name in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
+                let appearance = try #require(NSAppearance(named: name))
+                appearance.performAsCurrentDrawingAppearance {
+                    let fill = row.panel.fillColor.usingColorSpace(.sRGB)
+                    let border = row.panel.borderColor.usingColorSpace(.sRGB)
+                    #expect(fill == NSColor.labelColor.withAlphaComponent(0.05).usingColorSpace(.sRGB))
+                    #expect(border == NSColor.labelColor.withAlphaComponent(0.06).usingColorSpace(.sRGB))
+                }
+            }
+        }
+    }
+
     @Test func disclosureMovesTheAnswerByTwoLinesAndNineCalls() throws {
         _ = NSApplication.shared
         let prompt = Entry(.prompt("Compare the routes."), turn: .init(outcome: .completed, elapsed: 45))
