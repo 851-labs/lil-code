@@ -33,7 +33,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Manage the per-user Linux systemd service
+    /// Find a local server or manage the per-user Linux systemd service
     #[command(subcommand)]
     Service(service::Action),
     /// Unlock and serve a private local profile

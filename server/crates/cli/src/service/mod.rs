@@ -1,7 +1,8 @@
-//! CLI for the Linux user service. Foreground servers bypass this module.
+//! Explicit connections bypass the installed Linux service entirely.
 mod diagnostics;
 mod files;
 mod lifecycle;
+mod local;
 mod runner;
 mod systemd;
 #[cfg(test)]
@@ -46,6 +47,10 @@ pub(super) struct Config {
 
 #[derive(Subcommand)]
 pub(super) enum Action {
+    /// Check a running server without starting anything
+    Discover(local::Location),
+    /// Reuse an authenticated server
+    Ensure(local::Location),
     /// Install, enable and start using systemd user credentials
     Install {
         #[command(flatten)]
@@ -133,6 +138,9 @@ fn passphrase(from_pipe: bool) -> Result<Zeroizing<String>> {
 }
 
 pub(super) async fn execute(action: Action) -> Result<()> {
+    if let Action::Discover(location) | Action::Ensure(location) = action {
+        return location.external().await;
+    }
     if matches!(action, Action::Compatibility) {
         println!("{}", update::COMPATIBILITY);
         return Ok(());

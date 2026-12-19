@@ -1,7 +1,8 @@
 """Opt-in v1 compatibility check with trusted local builds and temporary profiles.
 
-Each earlier server seeds a disposable schema 1 profile. After a clean stop,
-the current build reopens a copy offline and retries the original requests.
+The current CLI discovers and reuses each earlier server during a fake approval.
+After a clean stop it reopens a disposable schema 1 copy offline and retries
+the original requests.
 A separate fixture models an additive entry in a future discovery catalog.
 """
 
@@ -92,7 +93,35 @@ def wait(call, receipt, status):
     raise RuntimeError(f"Fake turn never reached {status}")
 
 
-def seed(call, project, methods, fields):
+def external_reuse(binary, url, reader, device, other_device):
+    """Use only a scoped grant and a private stdin pipe. No managed instance."""
+    assert other_device and device != other_device
+    connection = dict(url=url, token=reader, deviceId=device)
+    expected = dict(state="external", version=1, deviceId=device, url=url)
+    wrong_device = dict(connection, deviceId=other_device)
+    bad_bearer = dict(connection, token=secrets.token_urlsafe(32))
+    with tempfile.TemporaryDirectory() as home:
+        for action in ("discover", "ensure"):
+            for request, valid in ((wrong_device, False), (bad_bearer, False), (connection, True)):
+                result = subprocess.run(
+                    [binary, "service", action, "--external"],
+                    env={"HOME": home, "XDG_RUNTIME_DIR": home},
+                    cwd=home,
+                    input=json.dumps(request).encode(),
+                    capture_output=True,
+                    timeout=20,
+                )
+                for token in (reader, request["token"]):
+                    assert token.encode() not in result.stdout + result.stderr
+                if valid:
+                    assert result.returncode == 0, action
+                    assert json.loads(result.stdout) == expected, action
+                else:
+                    assert result.returncode > 0, action
+            assert not any(Path(home).iterdir()), "External reuse wrote local service state"
+
+
+def seed(call, project, methods, fields, while_waiting=None):
     register = dict(requestId="register", path=str(project), trusted=True)
     call("project.register", **register, futureFlag=True, reject="invalid_params")
     assert not call("project.list")["projects"]
@@ -119,9 +148,14 @@ def seed(call, project, methods, fields):
     assert [item["text"] for item in done["items"]] == ["echo", "echo"]
 
     second = call("thread.start", **ask)
-    pending, = wait(call, second, "waiting")["pending"]
+    waiting = wait(call, second, "waiting")
+    pending, = waiting["pending"]
     assert pending["threadId"] == second["threadId"] and pending["turnId"] == second["turnId"]
     assert pending["scope"] == "once" and pending["action"]["kind"] == "demo"
+    if while_waiting:
+        while_waiting(reader)
+        # The same owner session and pending decision must survive every probe.
+        assert call("thread.read", threadId=second["threadId"]) == waiting
     deny = dict(**second, requestId="deny", approvalId=pending["approvalId"], decision="deny")
     call("approval.respond", reader, **deny, reject="forbidden")
     reply = call("approval.respond", **deny)
@@ -164,7 +198,7 @@ def replay(call, reader, requests):
             call(method, **dict(params, decision="allowOnce"), reject="request_conflict")
 
 
-def pair(client, server, revision=None):
+def pair(client, server, revision=None, other_device=None):
     """A historical server is always paired with the current client."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
@@ -194,7 +228,12 @@ def pair(client, server, revision=None):
             call("future.missing", reject="method_not_found")
             call("server.hello", token="invalid-fixture", reject="unauthorized")
 
-            project_id, reader, requests = seed(call, project, methods, fields)
+            def check_reuse(reader):
+                external_reuse(client, url, reader, hello["deviceId"], other_device)
+
+            project_id, reader, requests = seed(
+                call, project, methods, fields, while_waiting=check_reuse if revision else None
+            )
             original = history(call, reader, project_id)
             assert original["device"] == hello["deviceId"]
             assert original["project"]["path"] == str(project) and original["project"]["trusted"]
@@ -210,7 +249,8 @@ def pair(client, server, revision=None):
                 assert history(call, reader, project_id) == original, "Profile changed on reopen"
                 replay(call, reader, requests)
                 assert history(call, reader, project_id) == original, "Replay changed history"
-        return {(m["name"], m["grant"], m["mutation"]) for m in methods.values()}
+        catalog = {(m["name"], m["grant"], m["mutation"]) for m in methods.values()}
+        return catalog, hello["deviceId"]
 
 
 def future_catalog(older, current):
@@ -298,10 +338,11 @@ def main():
     if not __debug__ or any(a.samefile(b) for a, b in pairs):
         parser.error("Use distinct builds and enable Python assertions")
     for revision, earlier in builds.items():
-        current_methods = pair(earlier, current)
-        old_methods = pair(current, earlier, revision)
+        # Reuse a real, distinct device ID for the mismatched identity check.
+        current_methods, other_device = pair(earlier, current)
+        old_methods, _ = pair(current, earlier, revision, other_device)
         assert old_methods <= current_methods, "Missing method or changed grant or mutation flag"
-        print(f"{revision} passed HTTP in both directions, profile reopen and receipt replay")
+        print(f"{revision} passed two-way HTTP, external reuse, profile reopen and receipt replay")
         if revision != FIRST:
             device_pair(earlier, current)
             device_pair(current, earlier)
