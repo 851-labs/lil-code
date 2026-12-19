@@ -12,17 +12,20 @@ import Sparkle
     private(set) var preparation: Task<Void, Never>?
     private let prepare: @MainActor () async -> String?
     private let blocker: @MainActor () -> String?
+    private let ended: @MainActor () -> Void
     private let explain: (String) -> Void
     private let retry = "Choose Check for Updates… to try again."
 
     init(
         prepare: @escaping @MainActor () async -> String?,
         blocker: @escaping @MainActor () -> String?,
-        explain: @escaping (String) -> Void
+        explain: @escaping (String) -> Void,
+        ended: @escaping @MainActor () -> Void = {}
     ) {
         self.prepare = prepare
         self.blocker = blocker
         self.explain = explain
+        self.ended = ended
     }
 
     /// A fresh feed fetch (as opposed to resuming a staged installer) follows Sparkle's
@@ -64,6 +67,7 @@ import Sparkle
             guard !Task.isCancelled else { return }
             preparation = nil
             if let reason = reason ?? blocker() {
+                ended()
                 if let reply { cancel(reply) } else { phase = .deferred }
                 explain("\(reason) \(retry)")
                 return
@@ -85,6 +89,7 @@ import Sparkle
         if let reason = blocker() {
             // The installer can still be waiting for quit. Do not let a later ordinary quit bypass it.
             phase = .deferred
+            ended()
             explain("\(reason) \(retry)")
             return false
         }
@@ -107,10 +112,12 @@ import Sparkle
     }
 
     func finishCycle() {
+        let interrupted = phase == .preparing || phase == .approved
         preparation?.cancel()
         preparation = nil
         pending = nil
         if phase != .deferred { phase = .idle }
+        if interrupted { ended() }
         if dismissedResume {
             dismissedResume = false
             explain("No update is scheduled to install when you quit. \(retry)")

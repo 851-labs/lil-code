@@ -7,6 +7,7 @@ import Testing
     var work: String?
     var changed: String?
     var attempts = 0
+    var ends = 0
     var replies: [SPUUserUpdateChoice] = []
     var messages: [String] = []
 
@@ -20,7 +21,8 @@ import Testing
                 return work
             },
             blocker: { [unowned self] in changed },
-            explain: { [unowned self] in messages.append($0) })
+            explain: { [unowned self] in messages.append($0) },
+            ended: { [unowned self] in ends += 1 })
 
     }
 
@@ -158,4 +160,25 @@ func busyVetoCancelsReadyOrResumedInstallerAndAllowsExplicitRetry(reason: String
     #expect(session.replies.isEmpty)
     #expect(!session.gate.canRelaunch())
     #expect(session.gate.canTerminate())
+    #expect(session.ends == 1)
+}
+
+@MainActor @Test func abortedInstallReleasesEachPreparedWorkspaceExactlyOnce() async {
+    let session = Session()
+    session.stage()
+    session.gate.choose(.dismiss)
+    session.gate.finishCycle()
+    #expect(session.ends == 0)
+    await session.install()
+    #expect(session.gate.canRelaunch())
+    #expect(session.ends == 0)
+    session.gate.finishCycle()
+    session.gate.finishCycle()
+    #expect(session.ends == 1)
+    await session.install()
+    session.changed = "An active task appeared."
+    #expect(!session.gate.canRelaunch())
+    session.gate.finishCycle()
+    #expect(session.ends == 2)
+    #expect(!session.gate.canTerminate())
 }

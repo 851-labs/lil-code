@@ -21,10 +21,12 @@ extension SPUUpdater: UpdateChecking {}
     /// The final blocker must be a quick, synchronous check of the prepared state.
     public convenience init(
         prepareForInstall: @escaping @MainActor () async -> String?,
-        installationBlocker: @escaping @MainActor () -> String?
+        installationBlocker: @escaping @MainActor () -> String?,
+        installationEnded: @escaping @MainActor () -> Void = {}
     ) {
         let gate = InstallationGate(
-            prepare: prepareForInstall, blocker: installationBlocker, explain: Self.explain)
+            prepare: prepareForInstall, blocker: installationBlocker, explain: Self.explain,
+            ended: installationEnded)
         self.init(gate: gate, info: Bundle.main.infoDictionary ?? [:]) { configuration in
             let driver = UpdateDriver(configuration: configuration, gate: gate)
             return SPUUpdater(

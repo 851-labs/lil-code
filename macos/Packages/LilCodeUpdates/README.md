@@ -10,7 +10,8 @@ mode should never create a controller.
 ```swift
 let updates = UpdateController(
     prepareForInstall: { await lifecycle.prepareForInstall() },
-    installationBlocker: { lifecycle.installationBlocker() })
+    installationBlocker: { lifecycle.installationBlocker() },
+    installationEnded: { lifecycle.endInstallationAttempt() })
 updates.start()
 applicationMenu.addItem(updates.makeMenuItem())
 ```
@@ -21,7 +22,7 @@ check uses Sparkle’s standard progress, result and error windows. Sparkle asks
 for permission to check periodically on the second launch. Its default interval
 is one day. Users must approve installation.
 
-Both hooks run on the main actor. Each returns a short user-facing reason
+All hooks run on the main actor. The first two return a short user-facing reason
 to defer, or `nil` for success. A missing or uncertain service must return a
 reason. Keep network and process work asynchronous.
 
@@ -33,6 +34,8 @@ reason. Keep network and process work asynchronous.
 - `installationBlocker` rechecks the prepared state synchronously before
   releasing the install reply, at relaunch and on quit. Reject stale approval,
   a new draft, ongoing work or any loss of certainty.
+- `installationEnded` releases the prepared windows when the update fails,
+  is canceled or receives a late veto. It never approves a subsequent retry.
 - Call `updates.canTerminate()` in `applicationShouldTerminate` and before
   closing the last window, while the models are still available. Return
   `.terminateCancel` or `false` if it refuses. Call this only for real quit or
