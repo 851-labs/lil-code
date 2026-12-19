@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:lil="urn:com.dylanplayer.lil-code:preview">
+  <channel>
+    <title>Lil Code Preview</title>
+    <link>https://code.lil.tech/updates/macos/preview/appcast.xml</link>
+    <sparkle:bundleIdentifier>com.dylanplayer.lil-code</sparkle:bundleIdentifier>
+    <item>
+      <title>Lil Code 0.1.0 (8)</title>
+      <sparkle:version>8</sparkle:version>
+      <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <lil:previousBuild>0</lil:previousBuild>
+      <enclosure url="https://code.lil.tech/updates/macos/preview/downloads/33077edd698892ebca8e89edacbff171806e64b3eaa251b7760b628cbacfff04/Lil-Code-0.1.0-8-arm64.dmg" length="18232924" type="application/octet-stream"
+                 sparkle:edSignature="MlFXsjkB6NwvLmfyhNq9UeZUy3jZ6F5qjoqERnw5OrlFoEzwUKbGimqYGzfgKJ4hpNH/I4dWGM7+s1MFZJC1CA==" />
+    </item>
+  </channel>
+</rss>
+<!-- sparkle-signatures:
+edSignature: g5UsDCYJb8V+d2BTZRyIqITPuv0biYxpRRgHwGsK6MRWwv02PYHnzfu2sdYBWFAKwWRwZDPpPsk2+paJc7+RCQ==
+length: 1116
+-->
