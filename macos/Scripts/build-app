@@ -4,17 +4,19 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
-Usage: Scripts/build-app [lil-code|pixelbook|both] [--developer-id]
+Usage: Scripts/build-app [lil-code|pixelbook|both]
+       Scripts/build-app pixelbook --developer-id
 
 Build both macOS apps by default. Local builds are signed ad hoc in .build/.
 Both apps link SourceHighlights and MarkdownBlocks from local Swift packages.
-For a Developer ID build, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
+For Lil Code distribution see release/README.md and release/NOTARIZATION.md.
+For Pixelbook Developer ID builds, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
 Use the complete identity name or certificate fingerprint. Notarization is separate.
 HELP
     exit 0
 fi
 usage() {
-    echo 'Usage: Scripts/build-app [lil-code|pixelbook|both] [--developer-id]' >&2
+    echo 'Usage: Scripts/build-app [lil-code|pixelbook|both] or Scripts/build-app pixelbook --developer-id' >&2
     exit 64
 }
 [[ $# -le 2 ]] || usage
@@ -26,6 +28,12 @@ case "$mode" in local|--developer-id) ;; *) usage ;; esac
 base_id=com.dylanplayer.lil-code
 sign_args=(--force --sign -)
 if [[ $mode == --developer-id ]]; then
+    if [[ $target != pixelbook ]]; then
+        echo "Lil Code requires inside-out signing of Sparkle, its services and the bundled helper." >&2
+        echo "Use the release pipeline in release/README.md and release/NOTARIZATION.md." >&2
+        echo "To sign Pixelbook separately, run Scripts/build-app pixelbook --developer-id." >&2
+        exit 64
+    fi
     : "${APPLE_TEAM_ID:?Set the Apple team ID in the signing environment}"
     team=$APPLE_TEAM_ID
     if [[ ! $team =~ ^[A-Z0-9]{10}$ ]]; then

@@ -148,3 +148,12 @@ its directory or use `swift test --package-path Packages/LilCodeUI`.
 [Scripts/build-app](Scripts/build-app) builds both app bundles in `.build/`
 with ad hoc signatures by default. It links against the macOS 26 SDK or
 later and targets macOS 15 and later.
+
+For Lil Code distribution follow the [release build](../release/README.md)
+and [Developer ID and notarization](../release/NOTARIZATION.md) instructions.
+The release pipeline signs the nested Sparkle components, framework and
+service before signing the outer bundle. The local script refuses
+`--developer-id` for `lil-code` and `both` to avoid producing an incomplete
+signature. Pixelbook can still be signed separately with
+`Scripts/build-app pixelbook --developer-id` using the team and identity
+variables listed in `Scripts/build-app --help`.
