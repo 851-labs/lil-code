@@ -7,9 +7,10 @@ simulation and review modes use sample data and never start the server.
 
 ## Set up one Mac
 
-Open the bundled **Lil Code.app**. Choose a mode, verify the detected native
-executable and select a trusted project folder. Review the provider and
-account before choosing **Connect**. Open **Settings…** to change the setup.
+Open **Lil Code.app** or your helper-bundled **Lil Code Dev.app**.
+Choose a mode, verify the detected native executable and select a trusted
+project folder. Review the provider and account before choosing **Connect**.
+Open **Settings…** to change the setup.
 
 - **Local Chat** uses a Codex or Claude Code subscription signed in on this
   Mac. The provider gets your messages in an isolated, read-only session
@@ -53,8 +54,8 @@ These files are checksummed and have owner-only permissions. They are not
 encrypted by the app. On launch, Lil Code reopens the last verified setup.
 Configured builds require explicit approval before installing updates.
 Lil Code saves drafts and checks for busy turns, approvals and terminals
-before requesting an idle stop of its own instance. Local builds have no
-feed, so **Check for Updates…** is disabled.
+before requesting an idle stop of its own instance. Dev never starts the
+updater or shows the update command, even if a feed is present.
 
 ## Explore with sample data
 
@@ -190,7 +191,8 @@ wait for another check. Stop requires separate management authority and
 rechecks the instance and idle state together. The sample has no live process
 control or service credentials.
 
-After building both apps, run `Scripts/check-helper-layout`. It checks the
+After building Dev and Pixelbook without a helper, run
+`Scripts/check-helper-layout`. It checks the
 signed products, stages inert markers at `Contents/Helpers/lil-code` in two
 temporary copies and verifies that each client resolves its own marker.
 Run this on default ad hoc builds before staging a development helper.
@@ -211,9 +213,21 @@ Run `swift test --no-parallel` for the client, local logic and Pixelbook. The Ap
 share the application event loop. Run a package’s tests from
 its directory or use `swift test --package-path Packages/LilCodeUI`.
 
-[Scripts/build-app](Scripts/build-app) builds both app bundles in `.build/`
-with ad hoc signatures by default. It links against the macOS 26 SDK or
+[Scripts/build-app](Scripts/build-app) builds **Lil Code Dev.app** and
+**Pixelbook.app** in `.build/` with ad hoc signatures by default.
+It links against the macOS 26 SDK or
 later and targets macOS 15 and later.
+
+The mint **DEV** badge identifies the development app. Both
+`Scripts/build-app lil-code-dev` and `Scripts/build-app lil-code` build only
+Dev. The two editions can run at the same time. They use separate defaults,
+Keychain services, server profiles and endpoints. Each keeps its own setup,
+thread selection and drafts under Application Support.
+
+| Edition | Bundle identifier | Application Support folder |
+| --- | --- | --- |
+| Lil Code | `com.dylanplayer.lil-code` | `Lil Code` |
+| Lil Code Dev | `com.dylanplayer.lil-code.dev` | `Lil Code Dev` |
 
 For local development, build the Rust CLI from this checkout. Pass its
 absolute path to stage it in an ad hoc bundle. The build only copies the
@@ -222,8 +236,8 @@ credentials and inert agents. No existing provider session is needed.
 
 ```sh
 (cd ../server && cargo build --locked -p lil-code)
-Scripts/build-app lil-code --local-helper "$PWD/../server/target/debug/lil-code"
-LIL_CODE_TEST_HELPER="$PWD/.build/Lil Code.app/Contents/Helpers/lil-code" \
+Scripts/build-app lil-code-dev --local-helper "$PWD/../server/target/debug/lil-code"
+LIL_CODE_TEST_HELPER="$PWD/.build/Lil Code Dev.app/Contents/Helpers/lil-code" \
     swift test --force-resolved-versions --no-parallel --filter LilCodeLiveTests
 swift test --package-path Packages/LilCodeUpdates --force-resolved-versions --no-parallel
 ```
@@ -247,11 +261,12 @@ absolute path of a trusted pre-Project Coding helper alongside
 `LIL_CODE_TEST_HELPER` and run `--filter SetupRecoveryTests`. Without the
 older binary, the test removes the new capabilities from a fixture response.
 
-For Lil Code distribution follow the [release build](../release/README.md)
+Only `Scripts/build-app lil-code --distribution` creates the ad hoc
+**Lil Code.app** for packaging. For distribution follow the [release build](../release/README.md)
 and [Developer ID and notarization](../release/NOTARIZATION.md) instructions.
 The release pipeline signs the nested Sparkle components, framework and
 service before signing the outer bundle. The local script refuses
-`--developer-id` for `lil-code` and `both` to avoid producing an incomplete
+`--developer-id` for either Lil Code target and `both` to avoid an incomplete
 signature. Pixelbook can still be signed separately with
 `Scripts/build-app pixelbook --developer-id` using the team and identity
 variables listed in `Scripts/build-app --help`.

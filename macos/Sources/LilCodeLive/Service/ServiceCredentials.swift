@@ -11,14 +11,16 @@ package protocol ServiceCredentialsStore: Sendable {
 }
 
 package struct KeychainServiceCredentials: ServiceCredentialsStore {
-    package init() {}
+    let service: String
+
+    package init() { service = LocalInstallation.current.keychainService }
 
     // Use the local login Keychain. Ad hoc builds have no application
     // identifier entitlement for the data-protection Keychain.
     private func query(_ key: String) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: "com.dylanplayer.lil-code.local-service",
+            kSecAttrService: service,
             kSecAttrAccount: key,
         ]
     }

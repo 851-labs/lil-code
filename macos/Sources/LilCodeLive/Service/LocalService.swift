@@ -5,8 +5,7 @@ import LilCodeSDK
 /// closing a window nor cancellation of a CLI call requests a server stop.
 package actor LocalService {
     package static let bundledHelper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/lil-code")
-    package static let defaultProfileURL = URL.applicationSupportDirectory.appending(
-        path: "Lil Code/Local Service", directoryHint: .isDirectory)
+    package static let defaultProfileURL = LocalInstallation.current.profile
 
     package nonisolated let launch: ServiceLaunch
     private let helper: ServiceHelper

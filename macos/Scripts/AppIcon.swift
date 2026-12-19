@@ -1,7 +1,7 @@
 // Generate the icon from native vector paths at each required output scale.
 import AppKit
 
-@MainActor func drawMark(_ size: CGFloat, pixelbook: Bool) {
+@MainActor func drawMark(_ size: CGFloat, product: String) {
     let transform = NSAffineTransform()
     transform.scale(by: size / 1024)
     transform.concat()
@@ -21,7 +21,7 @@ import AppKit
     back.fill()
     NSGraphicsContext.restoreGraphicsState()
     NSGradient(starting: color(66, 65, 85), ending: color(27, 26, 36))?.draw(in: back, angle: -90)
-    if !pixelbook {
+    if product != "pixelbook" {
         let glyph = NSBezierPath()
         for side: CGFloat in [-1, 1] {
             glyph.move(to: CGPoint(x: 512 + 144 * side, y: 637))
@@ -40,6 +40,26 @@ import AppKit
         slash.lineWidth = 78
         color(165, 143, 255).setStroke()
         slash.stroke()
+        if product == "lil-code-dev" {
+            // Keep the badge distinct even at small Dock and Finder sizes.
+            let badge = NSRect(x: 270, y: 91, width: 484, height: 188)
+            let pill = NSBezierPath(roundedRect: badge, xRadius: 82, yRadius: 82)
+            pill.lineWidth = 20
+            color(29, 28, 41).setStroke()
+            pill.stroke()
+            color(110, 239, 201).setFill()
+            pill.fill()
+            if size >= 32 {
+                let letters = NSAttributedString(
+                    string: "DEV",
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 150, weight: .black),
+                        .foregroundColor: color(29, 28, 41),
+                    ])
+                let metrics = letters.size()
+                letters.draw(at: NSPoint(x: badge.midX - metrics.width / 2, y: badge.midY - metrics.height / 2))
+            }
+        }
         return
     }
     for (i, ink) in [color(118, 95, 230), color(167, 148, 255), color(221, 217, 255)].enumerated() {
@@ -79,7 +99,7 @@ for side in [16, 32, 128, 256, 512] {
             bytesPerRow: 0, bitsPerPixel: 0)!
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        drawMark(CGFloat(size), pixelbook: CommandLine.arguments[2] == "pixelbook")
+        drawMark(CGFloat(size), product: CommandLine.arguments[2])
         NSGraphicsContext.restoreGraphicsState()
         let filename = "icon_\(side)x\(side)" + (scale == 2 ? "@2x" : "") + ".png"
         try bitmap.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent(filename))

@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeClient
 
 @MainActor
 package final class LocalSetupPanel: NSObject, NSWindowDelegate {
@@ -36,7 +37,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
             contentRect: NSRect(origin: .zero, size: LocalSetupForm.size),
             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init()
-        window.title = "Set Up Lil Code"
+        window.title = "Set Up \(AppEdition.current.name)"
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.autorecalculatesKeyViewLoop = true
@@ -100,7 +101,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         let alert = NSAlert()
         alert.messageText = "Stop the local server?"
         alert.informativeText =
-            "Lil Code will save your drafts and disconnect all windows using this server. It can stop only while idle. Choose Connect afterward to start the bundled server."
+            "\(AppEdition.current.name) will save your drafts and disconnect all windows using this server. It can stop only while idle. Choose Connect afterward to start the bundled server."
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: "Stop Local Server").hasDestructiveAction = true
         presentStop(alert, window) { [weak self] confirmed in

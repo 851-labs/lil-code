@@ -39,7 +39,7 @@ private func configured() -> [String: Any] {
 
 @Test func malformedOrInsecureConfigurationDisablesUpdater() {
     let invalid: [String: [Any]] = [
-        "CFBundleIdentifier": ["com.dylanplayer.lil-code.pixelbook", "other"],
+        "CFBundleIdentifier": ["com.dylanplayer.lil-code.dev", "com.dylanplayer.lil-code.pixelbook", "other"],
         "CFBundleExecutable": ["pixelbook"],
         "CFBundlePackageType": ["BNDL"],
         "CFBundleVersion": ["", 1],
@@ -102,10 +102,12 @@ private func configured() -> [String: Any] {
     return UpdateController(gate: gate, info: info) { _ in updater }
 }
 
-@MainActor @Test func unconfiguredBuildsAndPixelbookStayOffline() {
+@MainActor @Test func unconfiguredBuildsDevAndPixelbookStayOffline() {
     var pixelbook = configured()
     pixelbook["CFBundleIdentifier"] = "com.dylanplayer.lil-code.pixelbook"
-    for info in [[:], pixelbook, ["SUFeedURL": "https://example.org/feed.xml"]] {
+    var dev = configured()
+    dev["CFBundleIdentifier"] = "com.dylanplayer.lil-code.dev"
+    for info in [[:], pixelbook, dev, ["SUFeedURL": "https://example.org/feed.xml"]] {
         let updater = FakeUpdater()
         let updates = controller(info, updater: updater)
         updates.start()

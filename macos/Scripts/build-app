@@ -4,17 +4,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
-Usage: Scripts/build-app [lil-code|pixelbook|both]
+Usage: Scripts/build-app [lil-code-dev|lil-code|pixelbook|both]
+       Scripts/build-app lil-code-dev --local-helper /absolute/path/to/lil-code
        Scripts/build-app lil-code --distribution
-       Scripts/build-app lil-code --local-helper /absolute/path/to/lil-code
        Scripts/build-app pixelbook --developer-id
 
-Build both macOS apps by default. Local builds are signed ad hoc in .build/.
-The optional local helper must be a trusted arm64 binary built from this checkout.
-It is staged only in the ad hoc Lil Code bundle. Building never launches it.
-Both apps link SourceHighlights and MarkdownBlocks from local Swift packages.
-The --distribution option stages an ad hoc Lil Code.app for release packaging.
-For Lil Code distribution see release/README.md and release/NOTARIZATION.md.
+The default builds Lil Code Dev.app and Pixelbook.app, signed ad hoc in .build/.
+Both lil-code and lil-code-dev select Dev for local builds. The optional helper
+must be a trusted arm64 binary built from this checkout. Only Dev can stage it.
+Building an app never launches it. Only lil-code --distribution produces the
+ad hoc Lil Code.app for release/README.md and release/NOTARIZATION.md.
 For Pixelbook Developer ID builds, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
 Use the complete identity name or certificate fingerprint. Notarization is separate.
 HELP
@@ -25,12 +24,13 @@ usage() {
     exit 64
 }
 [[ $# -le 3 ]] || usage
+if [[ ${1:-} == --local-helper ]]; then set -- lil-code-dev "$@"; fi
 target=${1:-both}
 mode=${2:-local}
-case "$target" in lil-code|pixelbook|both) ;; *) usage ;; esac
+case "$target" in lil-code|lil-code-dev|pixelbook|both) ;; *) usage ;; esac
 helper=
 if [[ $mode == --local-helper ]]; then
-    [[ $target == lil-code && $# == 3 ]] || usage
+    [[ ( $target == lil-code || $target == lil-code-dev ) && $# == 3 ]] || usage
     helper=$3
     if [[ $helper != /* || ! -f $helper || -L $helper || ! -x $helper ]] ||
         [[ $(stat -f %u "$helper") != "$UID" ]] || (( (8#$(stat -f %Lp "$helper") & 022) != 0 )) ||
@@ -104,7 +104,7 @@ verify() {
 }
 
 bundle() {
-    local product=$1 name=$2 bundle_id=$3
+    local product=$1 name=$2 bundle_id=$3 icon=$4
     local app="$scratch/$name.app" icons="$scratch/$product.iconset"
     swift build --configuration release --product "$product"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
@@ -147,7 +147,7 @@ bundle() {
         fi
     fi
     if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
-    swift -swift-version 6 Scripts/AppIcon.swift "$icons" "$product"
+    swift -swift-version 6 Scripts/AppIcon.swift "$icons" "$icon"
     iconutil --convert icns "$icons" --output "$app/Contents/Resources/AppIcon.icns"
     cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -176,5 +176,11 @@ PLIST
     printf '%s\n' "$PWD/.build/$name.app"
 }
 
-if [[ $target != pixelbook ]]; then bundle lil-code "Lil Code" "$base_id"; fi
-if [[ $target != lil-code ]]; then bundle pixelbook "Pixelbook" "$base_id.pixelbook"; fi
+if [[ $mode == --distribution ]]; then
+    bundle lil-code "Lil Code" "$base_id" lil-code
+elif [[ $target != pixelbook ]]; then
+    bundle lil-code "Lil Code Dev" "$base_id.dev" lil-code-dev
+fi
+if [[ $target == pixelbook || $target == both ]]; then
+    bundle pixelbook "Pixelbook" "$base_id.pixelbook" pixelbook
+fi

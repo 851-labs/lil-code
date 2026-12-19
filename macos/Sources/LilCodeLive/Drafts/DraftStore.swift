@@ -9,7 +9,7 @@ package actor DraftStore {
     }
 
     package static var defaultDirectory: URL {
-        URL.applicationSupportDirectory.appending(path: "Lil Code/Drafts", directoryHint: .isDirectory)
+        LocalInstallation.current.drafts
     }
 
     private let directory: URL

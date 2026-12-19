@@ -7,7 +7,7 @@ trap 'rm -rf "$scratch"' EXIT
 
 verify_products() {
     local bundle
-    for bundle in "$base/Lil Code.app" "$base/Pixelbook.app"; do
+    for bundle in "$base/Lil Code Dev.app" "$base/Pixelbook.app"; do
         codesign --verify --strict --deep "$bundle"
         test ! -e "$bundle/Contents/Helpers"
         test ! -L "$bundle/Contents/Helpers"
@@ -16,9 +16,9 @@ verify_products() {
 
 verify_products
 for version in previous current; do
-    bundle="$scratch/$version/Lil Code.app"
+    bundle="$scratch/$version/Lil Code Dev.app"
     mkdir -p "$scratch/$version"
-    ditto "$base/Lil Code.app" "$bundle"
+    ditto --noextattr --norsrc "$base/Lil Code Dev.app" "$bundle"
     client=$(plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")
     test "$client" = lil-code
     binary="$bundle/Contents/MacOS/$client"
@@ -31,11 +31,11 @@ done
 
 # Resolve from each client after both versions exist, independent of the working directory.
 for version in previous current; do
-    binary="$scratch/$version/Lil Code.app/Contents/MacOS/lil-code"
+    binary="$scratch/$version/Lil Code Dev.app/Contents/MacOS/lil-code"
     helper="$(dirname "$binary")/../Helpers/lil-code"
     test ! -x "$helper"
     test "$(cat "$helper")" = "$version"
-    cmp "$binary" "$base/Lil Code.app/Contents/MacOS/lil-code"
+    cmp "$binary" "$base/Lil Code Dev.app/Contents/MacOS/lil-code"
 done
 verify_products
 echo "Both copies resolved their own inert marker. Both signed products remain helper-free."

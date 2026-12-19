@@ -22,7 +22,7 @@ import LilCodeSDK
     var presentWindows = true
     var report: (String) -> Void = { message in
         let alert = NSAlert()
-        alert.messageText = "Lil Code needs your attention"
+        alert.messageText = "\(AppEdition.current.name) needs your attention"
         alert.informativeText = message
         alert.runModal()
     }
@@ -39,8 +39,8 @@ import LilCodeSDK
         super.init()
     }
 
-    package func run(updates: any UpdateCommands) {
-        self.updates = updates
+    package func run(makeUpdates: () -> any UpdateCommands) {
+        updates = AppEdition.current.updater(makeUpdates)
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         app.delegate = self
@@ -65,15 +65,19 @@ import LilCodeSDK
 
     func setupMenus() -> NSMenu {
         let bar = NSMenu()
-        let app = NSMenu(title: "Lil Code")
+        let app = NSMenu(title: AppEdition.current.name)
         let item = NSMenuItem()
         item.submenu = app
         bar.addItem(item)
         app.bind(.settings, #selector(settings), target: self)
         if let updates { app.addItem(updates.makeMenuItem()) }
         app.addItem(.separator())
-        app.addItem(withTitle: "Hide Lil Code", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: "Quit Lil Code", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(
+            withTitle: "Hide \(AppEdition.current.name)", action: #selector(NSApplication.hide(_:)),
+            keyEquivalent: "h")
+        app.addItem(
+            withTitle: "Quit \(AppEdition.current.name)", action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q")
         let edit = NSMenu(title: "Edit")
         let editing = NSMenuItem()
         editing.submenu = edit

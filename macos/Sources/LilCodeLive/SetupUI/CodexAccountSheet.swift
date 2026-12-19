@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeClient
 import LilCodeUI
 
 /// The secure field is the only editor for a portable key. Nothing is bound
@@ -35,7 +36,7 @@ import LilCodeUI
         let title = label("Add Codex Account", 18, .labelColor, .semibold)
         let detail = NSTextField(
             wrappingLabelWithString:
-                "Save \(name) on this Mac’s Lil Code server. Saving the key won’t contact OpenAI, verify the key or start a task."
+                "Save \(name) on this Mac’s \(AppEdition.current.name) server. Saving the key won’t contact OpenAI, verify the key or start a task."
         )
         detail.textColor = .secondaryLabelColor
         let caption = label("OpenAI API key", 13, .labelColor, .medium)

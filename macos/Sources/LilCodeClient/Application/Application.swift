@@ -93,13 +93,13 @@ import AppKit
             bar.addItem(item)
             return item.submenu!
         }
-        let app = menu("Lil Code")
+        let app = menu(AppEdition.current.name)
         app.bind(.settings, #selector(showSettings), target: self)
         if let updates { app.addItem(updates.makeMenuItem()) }
         app.addItem(.separator())
-        app.bind(.hide, #selector(NSApplication.hide(_:)), title: "Hide Lil Code")
+        app.bind(.hide, #selector(NSApplication.hide(_:)), title: "Hide \(AppEdition.current.name)")
         app.addItem(.separator())
-        app.bind(.quit, #selector(NSApplication.terminate(_:)), title: "Quit Lil Code")
+        app.bind(.quit, #selector(NSApplication.terminate(_:)), title: "Quit \(AppEdition.current.name)")
         let thread = menu("Thread")
         if model.connection != nil {
             let newWindow = thread.addItem(

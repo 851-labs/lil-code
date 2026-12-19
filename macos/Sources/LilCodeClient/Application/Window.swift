@@ -124,7 +124,7 @@ final class Content: Surface {
             header.stringValue += " · Simulation"
         }
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
-        window?.title = "\(header.stringValue) — Lil Code"
+        window?.title = "\(header.stringValue) — \(AppEdition.current.name)"
         heading.isHidden = thread != nil
         rule.isHidden = thread == nil
         transcript.isHidden = thread == nil
@@ -297,7 +297,7 @@ final class Content: Surface {
         contentRect: NSRect(origin: .zero, size: size),
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
         backing: .buffered, defer: false)
-    window.title = "Lil Code"
+    window.title = AppEdition.current.name
     window.configureToolbar("LilCode", navigation: (content.actionView, .toggle(content.sidebar.toggle)))
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 760, height: 540)

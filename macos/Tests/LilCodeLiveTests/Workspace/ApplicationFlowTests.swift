@@ -18,6 +18,19 @@ import Testing
     }
 }
 
+@MainActor @Test func devNeverConstructsTheUpdateController() {
+    let updater = TestUpdates()
+    var starts = 0
+    func make() -> any UpdateCommands {
+        starts += 1
+        return updater
+    }
+    #expect(AppEdition.development.updater(make) == nil)
+    #expect(starts == 0)
+    #expect(AppEdition.production.updater(make) === updater)
+    #expect(starts == 1)
+}
+
 extension LiveApplication {
     @MainActor static func hidden(
         root: URL, service: LocalService, setup: LocalSetup? = nil

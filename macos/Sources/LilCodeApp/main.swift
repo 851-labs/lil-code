@@ -9,15 +9,16 @@ if CommandLine.arguments.contains("--simulate") || CommandLine.arguments.contain
 } else {
     let application = LiveApplication()
     let unavailable = "Reopen Lil Code before trying to install this update."
-    let updates = UpdateController(
-        prepareForInstall: { [weak application] in
-            guard let application else { return unavailable }
-            return await application.prepareForInstall()
-        },
-        installationBlocker: { [weak application] in
-            guard let application else { return unavailable }
-            return application.installationBlocker()
-        },
-        installationEnded: { [weak application] in application?.endInstallationAttempt() })
-    application.run(updates: updates)
+    application.run {
+        UpdateController(
+            prepareForInstall: { [weak application] in
+                guard let application else { return unavailable }
+                return await application.prepareForInstall()
+            },
+            installationBlocker: { [weak application] in
+                guard let application else { return unavailable }
+                return application.installationBlocker()
+            },
+            installationEnded: { [weak application] in application?.endInstallationAttempt() })
+    }
 }

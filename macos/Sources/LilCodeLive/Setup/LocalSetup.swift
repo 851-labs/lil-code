@@ -8,7 +8,7 @@ package struct LocalSetup: Sendable {
     }
 
     package static var defaultSettingsURL: URL {
-        URL.applicationSupportDirectory.appending(path: "Lil Code/Workspace.json")
+        LocalInstallation.current.settings
     }
 
     /// Discovery never starts an executable or queries login state.
