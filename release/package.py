@@ -35,9 +35,11 @@ def package(revision: str, version: str, build: str, previous_build: str, output
         verify_pin(macos)
         env = helper.build_env(root)
         executable, helper_version = helper.build(root, env)
-        subprocess.run([macos / "Scripts/build-app", "lil-code"], cwd=macos, env=env, check=True)
+        subprocess.run([macos / "Scripts/build-app", "lil-code", "--distribution"],
+                       cwd=macos, env=env, check=True)
         verify_pin(macos)
         source = macos / ".build" / bundle.APP
+        bundle.distribution_info(source)
         subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", source], check=True)
         # Keep a failed package invisible. Moving the completed directory on the same
         # volume preserves framework symlinks and all signed executables.

@@ -1,6 +1,7 @@
 """Reject stale, unsafe or unpinned package inputs before building."""
 
 import json
+import plistlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,25 @@ import tools
 
 
 class PackageInputs(unittest.TestCase):
+    def test_build_requires_distribution_and_rejects_renamed_dev_before_copying(self):
+        def build_app(command, *, cwd, env, check):
+            self.assertEqual(command, [cwd / "Scripts/build-app", "lil-code", "--distribution"])
+            self.assertTrue(check)
+            path = cwd / ".build" / bundle.APP / "Contents/Info.plist"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(plistlib.dumps(dict(CFBundleIdentifier=bundle.BUNDLE_ID + ".dev")))
+
+        with tempfile.TemporaryDirectory() as directory, patch("helper.export_source"), \
+                patch("package.verify_pin"), patch("helper.build_env", return_value={}), \
+                patch("helper.build", return_value=(Path("helper"), "0.1.0")), \
+                patch("subprocess.run", side_effect=build_app) as run, patch("bundle.copy_bundle") as copy:
+            output = Path(directory) / "result"
+            with self.assertRaisesRegex(ValueError, "distribution"):
+                package.package("a" * 40, "0.1.0", "7", "0", output)
+            run.assert_called_once()
+            copy.assert_not_called()
+            self.assertFalse(output.exists())
+
     def test_bad_release_inputs_stop_before_build(self):
         with tempfile.TemporaryDirectory() as directory, patch("helper.export_source") as export:
             inputs = dict(revision="a" * 40, version="0.1.0", build="1", previous_build="0",

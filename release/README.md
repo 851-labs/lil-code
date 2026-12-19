@@ -21,12 +21,17 @@ temporary directory above. Do not distribute this app. Remove the temporary
 directory once you've finished testing.
 
 The command exports the named Git commit once. It uses that snapshot's
-`server/Cargo.lock`, `macos/Package.resolved` and `macos/Scripts/build-app`.
+`server/Cargo.lock`, `macos/Package.resolved` and `macos/Scripts/build-app lil-code --distribution`.
 It builds only Lil Code, checks for Sparkle 2.11.0 at the expected revision,
 embeds the Rust helper at `Contents/Helpers/lil-code`, and starts that exact
 helper against a disposable profile. Pixelbook stays independent. The final
 command runs the [live client and updater tests](REHEARSAL.md#check-the-live-client)
 against the same revision with the packaged executable.
+
+Only `Lil Code.app` with the distribution identity `com.dylanplayer.lil-code`
+can be packaged, signed or configured for updates. The build command has no
+fallback to the local Dev target. To reproduce an older commit that predates
+`--distribution`, use its own release scripts in a separate checkout.
 
 Use three decimal components for the [marketing version](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring).
 For the preview, use an [integer build number](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleversion)
