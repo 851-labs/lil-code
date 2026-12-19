@@ -4,7 +4,7 @@ import LilCodeUI
 
 extension ComponentStory {
     static let segmented = ComponentStory(
-        "segmented-controls", "Segmented controls", "rectangle.split.3x1",
+        "segmented-controls", "Segmented Controls", "rectangle.split.3x1",
         "Each example uses AppKit’s NSSegmentedControl. Try selecting one option, combining several, or running an action.",
         variants: SegmentSection.supported.map(\.rawValue),
         keywords: ["picker", "segments", "capsule", "separated", "rounded", "textured"]

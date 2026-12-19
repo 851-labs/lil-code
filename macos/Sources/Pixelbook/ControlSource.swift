@@ -8,6 +8,7 @@ import LilCodeUI
 enum ControlSource {
     static func example(for story: ComponentStory, variant i: Int, live: NSView) -> String? {
         switch story.id {
+        case "palette": palette(i)
         case "toolbar": toolbar(i)
         case "buttons": buttons(i)
         case "segmented-controls": segments(SegmentSection.supported[i])
@@ -20,6 +21,22 @@ enum ControlSource {
         case "divider": divider
         default: nil
         }
+    }
+
+    private static func palette(_ i: Int) -> String {
+        let query = ["", "lil", "no-matches"][i]
+        return """
+            let palette = CommandPalette()
+            let host = Surface()
+            host.addSubview(palette)
+            palette.frame = host.bounds
+            palette.autoresizingMask = [.width, .height]
+            let actions = [
+                PaletteAction("New Thread", icon: "square.and.pencil") { print("New") },
+                PaletteAction("lil-code", icon: "folder", hint: "Project") { print("Open") },
+            ]
+            palette.present(actions, query: "\(query)")
+            """
     }
 
     private static func toolbar(_ i: Int) -> String {

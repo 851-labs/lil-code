@@ -3,7 +3,7 @@ import LilCodeUI
 
 extension ComponentStory {
     package static let toolbar = ComponentStory(
-        "toolbar", "Toolbar buttons", "circle.grid.2x2",
+        "toolbar", "Toolbar Buttons", "circle.grid.2x2",
         "The sidebar toggle, thread actions and inspector use Liquid Glass on macOS 26 and later.",
         variants: ["Enabled", "Disabled", "History"], keywords: ["back", "forward", "hover", "glass"]
     ) { variant in
@@ -72,7 +72,7 @@ extension ComponentStory {
     }
 
     package static let panels = ComponentStory(
-        "panels", "Window panels", "rectangle.split.3x1",
+        "panels", "Window Panels", "rectangle.split.3x1",
         "Drag either divider to resize, double-click to reset, or toggle the panels while they slide.",
         variants: ["Sidebar", "Inspector", "No motion"]
     ) { variant in

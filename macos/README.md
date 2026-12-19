@@ -64,7 +64,11 @@ swift run lil-code --simulate
 swift run pixelbook transcript
 ```
 
-In Pixelbook, open **Transcript** and use **Jump to state** to explore all
+In Pixelbook, press **⌘K** to search every page, including pages inside
+collapsed groups. Return opens the selected page or matching example.
+Escape returns to your previous view. **⌘F** filters just the sidebar.
+
+Open **Transcript** and use **Jump to state** to explore all
 seven [Codex transcript examples](Docs/CodexTranscript.md). Expand **Worked
 for 45s**, open the nine searches, inspect a query, or jump to **Mixed calls**
 to open sample files and command details. Select a thumbnail to preview it.
@@ -75,15 +79,15 @@ Choose **Playback** under Transcript for a streaming reply and a long history. R
 a dark appearance and a compact window under `.build/pixelbook-review/`.
 
 Open **Settings → Accounts** in simulation to compare hosts. In Pixelbook,
-choose **Accounts → Server access** or run `swift run pixelbook server-access`.
+choose **Accounts → Server Access** or run `swift run pixelbook server-access`.
 Use **Jump to state** to check older and newer API responses, unknown grants,
 offline access, pending updates and simulated approvals. **Access changed**
 withdraws permission during a decision. Reset restores the original samples.
 
-In **Controls**, choose **Show code** to expand a Swift usage example below
+In **Primitives**, choose **Show code** to expand a Swift usage example below
 the running control. The copy button copies the entire snippet even when
 collapsed. The snippets use AppKit and LilCodeUI on the main actor. They
-omit gallery layout and sample feedback. Try **Grouped form** for the
+omit gallery layout and sample feedback. Try **Grouped Form** for the
 same sections, headers, footers and trailing controls used in Settings.
 **Foundations → Colors** shows the system colors for the current appearance.
 Select a row to copy its sRGB value, including alpha.
@@ -179,7 +183,7 @@ rate claim still requires measuring scrolling, typing and streaming on hardware.
 
 ## Mock helper lifecycle
 
-In Pixelbook, open **Accounts → Server access** and jump to **Update
+In Pixelbook, open **Accounts → Server Access** and jump to **Update
 available**. Choose **Try update** to simulate replacing the local instance.
 Work in progress and pending approvals prevent an update. Resolving a request
 never starts an update by itself.

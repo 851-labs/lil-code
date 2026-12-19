@@ -24,7 +24,7 @@ extension ComponentStory {
     }
 
     package static let working = ComponentStory(
-        "working", "Working indicator", "waveform",
+        "working", "Working Indicator", "waveform",
         "The native progress indicator runs while a reply is streaming.",
         variants: ["This Mac", "Mac mini"]
     ) { turn(.streaming, agent: $0 == 0 ? "Codex · Work on This Mac" : "Claude · Personal on Mac mini") }
@@ -126,7 +126,7 @@ extension ComponentStory {
     }
 
     package static let location = ComponentStory(
-        "context", "Project bar", "arrow.triangle.branch",
+        "context", "Project Bar", "arrow.triangle.branch",
         "Choose a project, branch, location and host for a new thread.",
         variants: ["Local", "Worktree"]
     ) { variant in

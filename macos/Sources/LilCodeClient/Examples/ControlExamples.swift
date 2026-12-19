@@ -127,7 +127,7 @@ extension ComponentStory {
     }
 
     package static let splitter = ComponentStory(
-        "divider", "Split divider", "rectangle.split.2x1",
+        "divider", "Split Divider", "rectangle.split.2x1",
         "Drag the divider or double-click to restore the default width."
     ) { _ in
         let root = ExampleGroup(.windowBackgroundColor)

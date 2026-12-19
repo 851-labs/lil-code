@@ -593,13 +593,63 @@ struct GalleryTests {
         }
     }
 
+    @Test func pagePaletteIncludesFoldedAndFilteredPagesWithoutDisturbingCurrentExample() throws {
+        let (window, gallery) = fixture(width: 820, height: 550)
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        let tree = gallery.navigator
+        let palette = gallery.palette
+        gallery.choose(.buttons)
+        let first = try #require(gallery.stage.sections.first)
+        tree.list.disclose("transcript")
+        tree.filter("buttons")
+        gallery.focusSearch()
+        gallery.openPalette()
+        #expect(!palette.isHidden && gallery.story.id == "buttons")
+        #expect(palette.results.map(\.title) == Catalog.all.map(\.title))
+        #expect(Catalog.path("palette").map(\.title) == ["Primitives", "Command Palette"])
+        for page in Catalog.all {
+            #expect(page.title.split(separator: " ").allSatisfy { $0.first?.isLowercase != true })
+        }
+        palette.filter("no matching results")
+        palette.execute()
+        #expect(palette.results.isEmpty && !palette.isHidden)
+        palette.dismiss()
+        #expect(tree.search.stringValue == "buttons")
+        #expect(window.firstResponder === tree.search.currentEditor())
+        #expect(gallery.stage.sections.first === first)
+        gallery.openPalette()
+        palette.filter("code")
+        #expect(palette.results.first?.title == "Code Block")
+        palette.execute()
+        #expect(palette.isHidden && tree.search.stringValue.isEmpty)
+        #expect(tree.list.selectedID == "code" && tree.list.row(for: "code") != nil)
+        #expect(gallery.story.id == "code")
+        gallery.openPalette()
+        palette.filter("Primitives")
+        #expect(palette.results.map(\.title) == Catalog.path("Primitives").first?.leaves.map(\.title))
+        palette.move(1)
+        let match = try #require(palette.results.dropFirst().first)
+        palette.execute()
+        #expect(gallery.story.title == match.title)
+        gallery.openPalette()
+        palette.filter("command palette no results")
+        palette.execute()
+        #expect(gallery.story.id == "palette")
+        #expect(gallery.stage.sections.count == 3)
+        #expect(gallery.stage.scroll.contentView.bounds.origin.y > 0)
+        #expect(palette.isHidden)
+    }
+
     @Test func keyboardPaletteAndHitTargets() throws {
         let (window, gallery) = fixture()
         defer {
             gallery.stage.clear()
             window.close()
         }
-        gallery.openPalette()
+        gallery.choose(.palette)
         let palette = try #require(gallery.stage.sections.first?.example.view.find(CommandPalette.self))
         #expect(!palette.results.isEmpty)
         palette.filter("new thread")
@@ -609,7 +659,9 @@ struct GalleryTests {
         #expect(gallery.stage.sections[0].feedback.stringValue == title)
         #expect(palette.isHidden)
         gallery.openPalette()
-        #expect(!palette.isHidden)
+        #expect(!gallery.palette.isHidden && palette.isHidden)
+        gallery.openPalette()
+        #expect(gallery.palette.isHidden)
         let frame = try #require(gallery.superview)
         for control in [gallery.reset, gallery.toggle] {
             let p = control.convert(CGPoint(x: control.bounds.midX, y: control.bounds.midY), to: frame.superview)
@@ -688,7 +740,7 @@ extension GalleryTests {
         }
         let stage = gallery.stage
         for story in [ComponentStory.groupedForm, .navigationList, .popper] {
-            #expect(Catalog.path(story.id).map(\.id) == ["Controls", story.id])
+            #expect(Catalog.path(story.id).map(\.id) == ["Primitives", story.id])
         }
         gallery.choose(.groupedForm)
         let first = try #require(stage.sections.first?.example.view as? GroupedForm)

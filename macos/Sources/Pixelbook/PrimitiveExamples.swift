@@ -4,7 +4,7 @@ import LilCodeUI
 
 extension ComponentStory {
     static let groupedForm = ComponentStory(
-        "grouped-form", "Grouped form", "list.bullet.rectangle",
+        "grouped-form", "Grouped Form", "list.bullet.rectangle",
         "Combine switches, actions and values in the same sections used by Settings.",
         variants: ["Sections", "Read-only rows"], keywords: ["grouped list", "header", "footer", "switch", "form"]
     ) { variant in
@@ -50,7 +50,7 @@ extension ComponentStory {
     }
 
     static let navigationList = ComponentStory(
-        "navigation-list", "Navigation list", "list.bullet.indent",
+        "navigation-list", "Navigation List", "list.bullet.indent",
         "Select a row or collapse the group. The arrow keys move between visible items.",
         variants: ["Disclosure and selection"], keywords: ["sidebar", "rows", "tree", "keyboard"]
     ) { _ in

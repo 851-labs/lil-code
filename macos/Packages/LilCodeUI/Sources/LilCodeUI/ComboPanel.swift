@@ -18,7 +18,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     }
 
     let surface = SearchSurface()
-    let field = NSSearchField()
+    var field: NSSearchField { surface.field }
     let list = NavigationList<Row>("Options", style: .menu)
     private let empty = label("No results", NSFont.systemFontSize, .secondaryLabelColor)
     private var options = [ComboOption]()
@@ -33,14 +33,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     public init(placeholder: String) {
         super.init()
         addSubview(surface.panel)
-        field.controlSize = .large
-        field.focusRingType = .none
-        field.cell?.focusRingType = .none
-        field.placeholderString = placeholder
-        field.sendsSearchStringImmediately = true
-        field.delegate = self
-        field.setAccessibilityLabel(placeholder)
-        field.setAccessibilityLinkedUIElements([list])
+        surface.setUpSearch(placeholder: placeholder, label: placeholder, results: list, delegate: self)
         list.verticalLineScroll = Self.rowHeight
         empty.alignment = .center
         list.onHighlight = { [weak self] row in
@@ -136,16 +129,10 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
 
     public func controlTextDidChange(_ obj: Notification) { filter() }
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        guard !textView.hasMarkedText() else { return false }
-        switch command {
-        case #selector(NSResponder.moveUp(_:)): move(-1)
-        case #selector(NSResponder.moveDown(_:)): move(1)
-        case #selector(NSResponder.insertNewline(_:)):
-            if matches.indices.contains(index) { onSelect(matches[index].id) }
-        case #selector(NSResponder.cancelOperation(_:)): onDismiss()
-        default: return false
-        }
-        return true
+        surface.handle(
+            command, in: textView, move: move,
+            choose: { if matches.indices.contains(index) { onSelect(matches[index].id) } },
+            dismiss: onDismiss)
     }
 
     // Size from the complete menu. Filtering and moving the checkmark must

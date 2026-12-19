@@ -5,6 +5,8 @@ import LilCodeUI
 final class Gallery: Surface {
     let navigator = Navigator()
     let stage = Stage()
+    let palette = CommandPalette(
+        placeholder: "Search Pixelbook", label: "Pages", emptyMessage: "No matching pages")
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
     let topRule = WindowSeparator(.horizontal)
@@ -25,7 +27,9 @@ final class Gallery: Surface {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        add(main, navigator, toggle, group, arrow, name, jump, reset, stage, topRule, splitter)
+        add(main, navigator, toggle, group, arrow, name, jump, reset, stage, topRule, splitter, palette)
+        palette.prioritizesTitles = true
+        palette.fill = .black.withAlphaComponent(0.20)
         reset.invoke = { [weak self] in self?.resetPreview() }
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
         splitter.reset = { [weak self] in self?.splitter.resize(255) }
@@ -64,6 +68,7 @@ final class Gallery: Surface {
 
     func choose(_ next: ComponentStory, section index: Int = 0) {
         guard next.variants.indices.contains(index) else { return }
+        palette.dismiss()
         let samePage = next.id == story.id && !stage.sections.isEmpty
         story = next
         if !samePage { updateJumpMenu() }
@@ -94,6 +99,7 @@ final class Gallery: Surface {
         needsLayout = true
     }
     func focusSearch() {
+        palette.dismiss()
         if sidebarHidden { toggleSidebar() }
         navigator.isHidden = false
         navigator.focusSearch()
@@ -105,8 +111,23 @@ final class Gallery: Surface {
         choose(items[(i + step + items.count) % items.count])
     }
     func openPalette() {
-        choose(.palette)
-        stage.sections.first?.example.activate()
+        guard palette.isHidden else {
+            palette.dismiss()
+            return
+        }
+        for case let popper as Popper in subviews { popper.dismiss() }
+        let pages = Catalog.all.map { page in
+            let path = Catalog.path(page.id).dropLast().map(\.title)
+            let keywords = ([page.id] + page.variants + page.keywords).joined(separator: " ")
+            return PaletteAction(
+                page.title, icon: page.symbol, hint: path.joined(separator: " › "), keywords: keywords
+            ) { [weak self] in
+                guard let self else { return }
+                navigator.filter("")
+                choose(page, section: page.matchingSection(for: palette.query))
+            }
+        }
+        palette.present(pages)
     }
 
     private var sidebarTarget: CGPoint {
@@ -145,6 +166,7 @@ final class Gallery: Surface {
         name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, end - arrow.frame.maxX - 20), 21)
         bar.position(reset, x: w - 49)
         stage.place(left, top, widthAvailable, h - top)
+        palette.place(0, top, w, h - top)
         topRule.place(left, top, widthAvailable, 1)
     }
 }

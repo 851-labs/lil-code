@@ -9,7 +9,7 @@ import Testing
 struct ControlPreviewTests {
     @Test func everyControlVariantHasIndependentSwiftSource() throws {
         _ = NSApplication.shared
-        let controls = try #require(Catalog.sections.first { $0.id == "Controls" })
+        let controls = try #require(Catalog.sections.first { $0.id == "Primitives" })
         let stage = Stage()
         stage.place(0, 0, 452, 620)
         defer { stage.clear() }

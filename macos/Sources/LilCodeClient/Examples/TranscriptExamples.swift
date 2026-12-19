@@ -100,7 +100,7 @@ extension ComponentStory {
 
     package static let transcriptBlocks: [ComponentStory] = [
         block(
-            "User message", "person.bubble", "Check the bubble width, line breaks and text selection.",
+            "User Message", "person.bubble", "Check the bubble width, line breaks and text selection.",
             [
                 ("Short", .prompt("Can we keep the sidebar open?")),
                 (
@@ -117,7 +117,7 @@ extension ComponentStory {
                 ),
             ]),
         block(
-            "Assistant message", "text.alignleft",
+            "Assistant Message", "text.alignleft",
             "Select a passage, then resize the window to see how the text wraps.",
             [
                 ("Short", .reply("The selected thread stays open when the sidebar closes.")),
@@ -135,7 +135,7 @@ extension ComponentStory {
                 ),
             ]),
         block(
-            "Code block", "chevron.left.forwardslash.chevron.right",
+            "Code Block", "chevron.left.forwardslash.chevron.right",
             "Select a range or copy the complete snippet.",
             [
                 ("Swift", .code(file: "ThreadList.swift", source: MockClient.snippet)),
@@ -163,7 +163,7 @@ extension ComponentStory {
                 ),
             ]),
         block(
-            "Tool activity", "wrench.and.screwdriver", "Click the summary to expand or collapse the output.",
+            "Tool Activity", "wrench.and.screwdriver", "Click the summary to expand or collapse the output.",
             [
                 (
                     "Collapsed",

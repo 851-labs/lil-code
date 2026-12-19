@@ -6,7 +6,7 @@ import QuartzCore
 
 extension ComponentStory {
     static let stress = ComponentStory(
-        "transcript-stress", "Transcript stress test", "speedometer",
+        "transcript-stress", "Transcript Stress Test", "speedometer",
         "Start the streams, type a draft and scroll. Click a tool to expand it. Latest returns to live output.",
         variants: StressScene.counts.map { $0 == 1 ? "1 stream" : "\($0) streams" }
     ) { variant in

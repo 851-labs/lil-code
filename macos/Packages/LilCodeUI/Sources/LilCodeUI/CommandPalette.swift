@@ -24,30 +24,30 @@ public struct PaletteAction {
 public final class CommandPalette: Surface, NSSearchFieldDelegate {
     private let surface = SearchSurface()
     var panel: NSView { surface.panel }
-    let field = NSSearchField()
-    let list = NavigationList<Int>("Commands", style: .menu)
+    var field: NSSearchField { surface.field }
+    let list: NavigationList<Int>
+    public var query: String { field.stringValue }
+    public var prioritizesTitles = false
     private static let rowHeight: CGFloat = 31
     private static let visibleRows = 8
     private let alignment = PanelMotion()
-    private let noResults = NSTextField(labelWithString: "No matching commands")
+    private let noResults: NSTextField
     private var actions: [PaletteAction] = []
     private weak var original: NSResponder?
     private var matches = [Int]()
     public private(set) var results: [PaletteAction] = []
     public private(set) var selected = 0
 
-    public init() {
+    public init(
+        placeholder: String = "Search commands and projects", label: String = "Commands",
+        emptyMessage: String = "No matching commands"
+    ) {
+        list = NavigationList(label, style: .menu)
+        noResults = NSTextField(labelWithString: emptyMessage)
         super.init()
         isHidden = true
-        field.placeholderString = "Search commands and projects"
-        field.controlSize = .large
-        field.sendsSearchStringImmediately = true
-        field.delegate = self
-        field.setAccessibilityLabel("Search commands")
-        // Only the palette opts out. Keep the native field editor, insertion
-        // point, text selection, input methods and system focus elsewhere.
-        field.focusRingType = .none
-        field.cell?.focusRingType = .none
+        surface.setUpSearch(
+            placeholder: placeholder, label: "Search " + label.lowercased(), results: list, delegate: self)
         (field.cell as? NSSearchFieldCell)?.cancelButtonCell = nil
         noResults.textColor = .secondaryLabelColor
         noResults.alignment = .center
@@ -133,6 +133,16 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
             let text = item.title + " " + item.hint + " " + item.keywords
             return terms.allSatisfy { text.localizedCaseInsensitiveContains(String($0)) }
         }
+        if prioritizesTitles, !terms.isEmpty {
+            let name = terms.joined(separator: " ")
+            func rank(_ index: Int) -> Int {
+                let title = actions[index].title
+                if title.localizedCaseInsensitiveCompare(name) == .orderedSame { return 0 }
+                if title.range(of: name, options: [.anchored, .caseInsensitive]) != nil { return 1 }
+                return title.localizedCaseInsensitiveContains(name) ? 2 : 3
+            }
+            matches.sort { rank($0) < rank($1) }
+        }
         results = matches.map { actions[$0] }
         selected = 0
         noResults.isHidden = !results.isEmpty
@@ -174,15 +184,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
 
     public func controlTextDidChange(_ obj: Notification) { filter(field.stringValue) }
     public func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
-        guard !textView.hasMarkedText() else { return false }
-        switch command {
-        case #selector(NSResponder.moveUp(_:)): move(-1)
-        case #selector(NSResponder.moveDown(_:)): move(1)
-        case #selector(NSResponder.insertNewline(_:)): execute()
-        case #selector(NSResponder.cancelOperation(_:)): dismiss()
-        default: return false
-        }
-        return true
+        surface.handle(command, in: textView, move: move, choose: { execute() }, dismiss: dismiss)
     }
 
     public override func layout() {

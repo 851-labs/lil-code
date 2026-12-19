@@ -64,12 +64,12 @@ extension ComponentStory {
     }
 
     package static let palette = ComponentStory(
-        "palette", "Command palette", "command",
-        "Type to filter. Use ↑ and ↓ to choose, Return to run, or Esc to dismiss.",
+        "palette", "Command Palette", "command",
+        "Search the sample commands below. Use ↑ and ↓ to choose, Return to run, or Esc to dismiss. Press ⌘K to find a Pixelbook page.",
         variants: ["All commands", "Filtered", "No results"]
     ) { variant in
         let root = ExampleGroup()
-        let open = Tool("command", "Open command palette", tip: Shortcut.palette.help("Open command palette"))
+        let open = Tool("command", "Open command palette", tip: "Open this example")
         let palette = CommandPalette()
         root.add(open, palette)
         root.arrange = { size in
@@ -101,7 +101,7 @@ extension ComponentStory {
 
 extension ComponentStory {
     package static let changes = ComponentStory(
-        "changes", "Changes inspector", "sidebar.right",
+        "changes", "Changes Inspector", "sidebar.right",
         "Pick a file to inspect its patch. The files are sample data.",
         variants: ["Mixed edits", "Approved", "Empty"]
     ) { variant in

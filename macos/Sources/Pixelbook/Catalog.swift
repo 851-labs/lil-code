@@ -55,16 +55,17 @@ import LilCodeClient
         CatalogItem(
             "Navigation",
             [
-                CatalogItem(.panels), CatalogItem(.palette),
+                CatalogItem(.panels),
                 CatalogItem(.sidebar, children: [CatalogItem(.sections)]), CatalogItem(.changes),
                 CatalogItem(.settings), CatalogItem(.accounts, children: [CatalogItem(.serverAccess)]),
             ]),
         CatalogItem(
-            "Controls",
+            "Primitives",
             [
                 CatalogItem(.toolbar), CatalogItem(.buttons), CatalogItem(.segmented),
                 CatalogItem(.tooltips), CatalogItem(.combo), CatalogItem(.popper), CatalogItem(.menu),
-                CatalogItem(.groupedForm), CatalogItem(.navigationList), CatalogItem(.splitter),
+                CatalogItem(.palette), CatalogItem(.groupedForm), CatalogItem(.navigationList),
+                CatalogItem(.splitter),
             ]),
         CatalogItem(
             "Foundations",
@@ -97,5 +98,16 @@ import LilCodeClient
 }
 
 extension ComponentStory {
+    func matchingSection(for query: String) -> Int {
+        let path = Catalog.path(id).map(\.title)
+        let common = (path + [id] + keywords).joined(separator: " ")
+        let terms = query.split(whereSeparator: \.isWhitespace)
+            .filter { !common.localizedCaseInsensitiveContains(String($0)) }
+        guard !terms.isEmpty else { return 0 }
+        return variants.firstIndex { name in
+            terms.allSatisfy { name.localizedCaseInsensitiveContains(String($0)) }
+        } ?? 0
+    }
+
     var hasStateMenu: Bool { id == Self.transcript.id || id == Self.serverAccess.id }
 }

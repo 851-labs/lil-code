@@ -63,7 +63,7 @@ struct SegmentedExamplesTests {
             window.close()
         }
         let stage = gallery.stage
-        #expect(Catalog.path("segmented-controls").map(\.id) == ["Controls", "segmented-controls"])
+        #expect(Catalog.path("segmented-controls").map(\.id) == ["Primitives", "segmented-controls"])
         gallery.navigator.filter("segmented sizes")
         let story = try #require(gallery.navigator.firstResult)
         #expect(story.id == "segmented-controls")

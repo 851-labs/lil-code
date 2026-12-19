@@ -2,7 +2,7 @@ import AppKit
 
 extension ComponentStory {
     package static let serverAccess = ComponentStory(
-        "server-access", "Server access", "server.rack",
+        "server-access", "Server Access", "server.rack",
         "Compare sample servers, try an update or answer a pending approval. All actions stay in this example.",
         variants: AccessSample.allCases.map(\.rawValue),
         keywords: ["compatibility", "API", "grants", "updates", "approvals", "discovery"]
