@@ -205,6 +205,7 @@ impl super::Turns<'_> {
                 project_id: parent.project_id.clone(),
                 agent: Some(p.agent),
                 account_id: parent.account_id.clone(),
+                subscription_mode: None,
                 model: parent.model.clone(),
                 effort: parent.effort,
                 attachment_ids: vec![],

@@ -26,6 +26,16 @@ pub enum Access {
     Edit,
 }
 
+/// Require the execution host's own provider login. An explicit mode must
+/// never fall back to an API key or a different account.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(description = "")]
+pub enum SubscriptionMode {
+    Chat,
+    Project,
+}
+
 /// Execution state of a turn or its thread.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -91,9 +101,16 @@ pub struct StartThread {
     /// Choose fake, codex, opencode or claude. Omit to use shared defaults.
     pub agent: Option<String>,
     /// Explicit agents require an explicit matching account for provider runs.
-    /// A fully paired device can use the execution machine's bound Codex or
-    /// Claude subscription for read-only Local turns. The login stays there.
     pub account_id: Option<String>,
+    /// Require a bound Codex or Claude login on the execution host. Choose
+    /// chat for isolated read-only Local chat or project with explicit edit
+    /// access for a trusted Local checkout or New Worktree. Check the host's
+    /// codexSubscriptionProjects or claudeSubscriptionProjects capability.
+    /// Omit for legacy behavior. Never retry by removing this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "crate::input::present_name")]
+    #[schemars(with = "SubscriptionMode")]
+    pub subscription_mode: Option<SubscriptionMode>,
     /// OpenCode requires an advertised openai/ model.
     pub model: Option<String>,
     /// Optional Codex or Claude reasoning effort from agent.inspect.

@@ -58,6 +58,7 @@ impl Turns<'_> {
             return Err(Error::forbidden());
         }
         self.scope.db.get::<Project>("project", &input.project_id)?;
+        self.check_subscription(&input)?;
         // An explicit agent must not inherit another agent's account or model.
         let defaults = accounts::read_preferences(self.scope.db)?;
         let (agent, account_id, model) = match input.agent {

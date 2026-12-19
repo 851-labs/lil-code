@@ -80,6 +80,7 @@ fn thread_input(task: &TaskInfo) -> StartThread {
         project_id: task.project_id.clone(),
         agent: Some(task.agent.clone()),
         account_id: task.account_id.clone(),
+        subscription_mode: None,
         model: task.model.clone(),
         effort: None,
         attachment_ids: vec![],

@@ -606,11 +606,23 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
     server
         .request("thread.start", start.clone(), StatusCode::BAD_REQUEST)
         .await;
-    start["access"] = json!("read");
+    start["subscriptionMode"] = json!("chat");
+    server
+        .request("thread.start", start.clone(), StatusCode::BAD_REQUEST)
+        .await;
+    start["subscriptionMode"] = json!("project");
     server
         .request_as(token, "thread.start", start.clone(), StatusCode::FORBIDDEN)
         .await;
-    let receipt = server.ok("thread.start", start).await;
+    start["access"] = json!("read");
+    server
+        .request("thread.start", start.clone(), StatusCode::BAD_REQUEST)
+        .await;
+    start["subscriptionMode"] = json!("chat");
+    server
+        .request_as(token, "thread.start", start.clone(), StatusCode::FORBIDDEN)
+        .await;
+    let receipt = server.ok("thread.start", start.clone()).await;
     server
         .request_as(
             token,
@@ -637,6 +649,14 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
         .ok("account.bind", json!({"accountId":id,"connected":false}))
         .await;
     server.ok("account.save", rotate).await;
+    for (mode, access) in [("chat", "read"), ("project", "edit")] {
+        start["subscriptionMode"] = json!(mode);
+        start["access"] = json!(access);
+        let error = server
+            .request("thread.start", start.clone(), StatusCode::CONFLICT)
+            .await;
+        assert_eq!(error["error"]["code"], "reauth_required");
+    }
     let error = server
         .request(
             "turn.start",

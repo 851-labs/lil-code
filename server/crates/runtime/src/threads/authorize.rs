@@ -8,10 +8,50 @@ use crate::{
     threads::Turns,
     worker::Provider,
 };
-use lil_code_protocol::{Access, Location, ReasoningEffort, Thread};
+use lil_code_protocol::{Access, Location, ReasoningEffort, StartThread, SubscriptionMode, Thread};
 use std::sync::Arc;
 
 impl Turns<'_> {
+    /// Resolve explicit billing intent before selecting any shared defaults.
+    pub(super) fn check_subscription(&self, input: &StartThread) -> Result<()> {
+        let Some(mode) = input.subscription_mode else {
+            return Ok(());
+        };
+        if !self.scope.grant.allows("pairedRun") {
+            return Err(Error::forbidden());
+        }
+        let (Some(agent @ ("codex" | "claude")), Some(id)) =
+            (input.agent.as_deref(), input.account_id.as_deref())
+        else {
+            return Err(Error::invalid("Select a subscription agent and account"));
+        };
+        match mode {
+            SubscriptionMode::Chat
+                if input.access != Access::Read || !matches!(input.location, Location::Local) =>
+            {
+                return Err(Error::invalid("Chat requires read-only Local access"));
+            }
+            SubscriptionMode::Project if input.access != Access::Edit => {
+                return Err(Error::invalid("Project coding requires edit access"));
+            }
+            _ => {}
+        }
+        if !accounts::native_bound(self.scope.db, id, agent)? {
+            return Err(Error::conflict(
+                "reauth_required",
+                "Connect the selected subscription on the execution machine",
+            ));
+        }
+        accounts::validate_native(self.scope.db, id, agent)?;
+        if mode == SubscriptionMode::Project {
+            return Err(Error::conflict(
+                "agent_unavailable",
+                "This host does not support subscription project tools",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn authorize_account(&self, thread: &Thread) -> Result<()> {
         // A run grant alone must never spend an account's budget or expose
         // the selected provider key to tools on another client's behalf.

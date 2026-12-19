@@ -48,6 +48,34 @@ fn thread_start_defaults_to_local_read_only_and_requires_an_explicit_worktree_ba
 }
 
 #[test]
+fn explicit_subscription_mode_is_strict_and_absent_on_legacy_writes() {
+    let mut request = json!({"requestId":"r","projectId":"p","prompt":"Review"});
+    let legacy: StartThread = from_value(request.clone()).unwrap();
+    assert!(to_value(legacy).unwrap().get("subscriptionMode").is_none());
+    for mode in ["chat", "project"] {
+        request["subscriptionMode"] = json!(mode);
+        let start: StartThread = from_value(request.clone()).unwrap();
+        assert_eq!(to_value(&start).unwrap()["subscriptionMode"], mode);
+        let mut paired = request.clone();
+        paired["ownerId"] = json!("host");
+        let remote: Remote<StartThread> = from_value(paired).unwrap();
+        assert_eq!(to_value(remote.command).unwrap(), to_value(start).unwrap());
+    }
+    for invalid in [
+        json!(null),
+        json!("auto"),
+        json!({"project":null}),
+        json!(true),
+    ] {
+        request["subscriptionMode"] = invalid;
+        assert!(from_value::<StartThread>(request.clone()).is_err());
+        let mut paired = request.clone();
+        paired["ownerId"] = json!("host");
+        assert!(from_value::<Remote<StartThread>>(paired).is_err());
+    }
+}
+
+#[test]
 fn follow_up_omits_empty_attachments_and_preserves_explicit_ids() {
     let mut request = json!({"requestId":"r2", "threadId":"t1", "prompt":"Continue"});
     let mut turn: StartTurn = from_value(request.clone()).unwrap();

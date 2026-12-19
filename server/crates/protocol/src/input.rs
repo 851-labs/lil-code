@@ -14,6 +14,14 @@ pub(crate) fn name<'de, D: Deserializer<'de>, T: DeserializeOwned>(d: D) -> Resu
     T::deserialize(String::deserialize(d)?.into_deserializer())
 }
 
+// Omission preserves an older request. An explicit null must never drop
+// a billing or authorization constraint during decoding.
+pub(crate) fn present_name<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    name(d).map(Some)
+}
+
 pub(crate) fn optional_name<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
