@@ -491,4 +491,20 @@ extension OperationCase {
             try await $0.worktreeRemove(body: .json($1)).ok.body.json
         },
     ]
+
+    static func checkReferences() throws {
+        try roundTrip(S.AgentInspectResult.self, #"{"agent":"example","available":true,"cliReasoningEfforts":[],"limits":[],"models":[],"ready":true,"status":"notConfigured","usage":{}}"#)
+        try roundTrip(S.InteractionReadResult.self, #"{"events":[],"ownerId":"example","pending":{"expiresAt":1,"fields":[],"questionId":"example","threadId":"example","turnId":"example"},"seq":1,"threadId":"example","turnId":"example"}"#)
+        try roundTrip(S.QueueListResult.self, #"{"items":[],"steering":{"status":"pending","steerId":"example","turnId":"example"},"threadId":"example","turnId":"example"}"#)
+        try roundTrip(S.RemoteThreadStartInput.self, #"{"effort":"none","ownerId":"example","projectId":"example","prompt":"example","requestId":"example"}"#)
+        try roundTrip(S.ThreadListResultThread.self, #"{"access":"read","agent":"example","effort":"none","location":{"kind":"local"},"ownerId":"example","projectId":"example","status":"running","threadId":"example","title":"example","turnId":"example","updatedAt":1}"#)
+        try roundTrip(S.ThreadListResultThread.self, #"{"access":"read","agent":"example","imported":{"fingerprint":"example","historyOnly":true,"previewDigest":"example","source":"codex"},"location":{"kind":"local"},"ownerId":"example","projectId":"example","status":"running","threadId":"example","title":"example","turnId":"example","updatedAt":1}"#)
+        try roundTrip(S.ThreadListResultThread.self, #"{"access":"read","agent":"example","location":{"kind":"local"},"origin":{"filesRestored":true,"inheritedTurns":1,"operation":"retry","providerContext":"fresh","sourceThreadId":"example","sourceTurnId":"example"},"ownerId":"example","projectId":"example","status":"running","threadId":"example","title":"example","turnId":"example","updatedAt":1}"#)
+        try roundTrip(S.ThreadListResultThread.self, #"{"access":"read","agent":"example","location":{"kind":"local"},"ownerId":"example","parent":{"parentThreadId":"example","parentTurnId":"example"},"projectId":"example","status":"running","threadId":"example","title":"example","turnId":"example","updatedAt":1}"#)
+        try roundTrip(S.ThreadReadResultThread.self, #"{"access":"read","agent":"example","effort":"none","location":{"kind":"local"},"ownerId":"example","projectId":"example","status":"running","threadId":"example","title":"example","turnId":"example","updatedAt":1}"#)
+        try roundTrip(S.ThreadReadResultThread.self, #"{"access":"read","agent":"example","imported":{"fingerprint":"example","historyOnly":true,"previewDigest":"example","source":"codex"},"location":{"kind":"local"},"ownerId":"example","projectId":"example","status":"running","threadId":"example","title":"example","turnId":"example","updatedAt":1}"#)
+        try roundTrip(S.ThreadReadResultThread.self, #"{"access":"read","agent":"example","location":{"kind":"local"},"origin":{"filesRestored":true,"inheritedTurns":1,"operation":"retry","providerContext":"fresh","sourceThreadId":"example","sourceTurnId":"example"},"ownerId":"example","projectId":"example","status":"running","threadId":"example","title":"example","turnId":"example","updatedAt":1}"#)
+        try roundTrip(S.ThreadReadResultThread.self, #"{"access":"read","agent":"example","location":{"kind":"local"},"ownerId":"example","parent":{"parentThreadId":"example","parentTurnId":"example"},"projectId":"example","status":"running","threadId":"example","title":"example","turnId":"example","updatedAt":1}"#)
+        try roundTrip(S.ThreadStartInput.self, #"{"effort":"none","projectId":"example","prompt":"example","requestId":"example"}"#)
+    }
 }

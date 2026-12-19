@@ -11,4 +11,15 @@ case "$1" in
 esac
 cd "$(dirname "$0")/.."
 python3 Scripts/project.py "$document"
-LIL_CODE_OPENAPI="$document" swift test --jobs 4 --force-resolved-versions --no-parallel --disable-xctest
+# The generator can skip an unsupported field and still exit successfully.
+log=$(mktemp -t lil-code-sdk.XXXXXXXX)
+trap 'rm -f "$log"' EXIT
+if ! LIL_CODE_OPENAPI="$document" swift test --jobs 4 --force-resolved-versions --no-parallel --disable-xctest >"$log" 2>&1; then
+    cat "$log" >&2
+    exit 1
+fi
+cat "$log"
+if grep -qi 'warning:' "$log"; then
+    echo "Review generation and build warnings before accepting this export." >&2
+    exit 1
+fi

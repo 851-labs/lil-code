@@ -11,7 +11,9 @@ Neither Lil Code nor Pixelbook imports it.
 Run `swift test --force-resolved-versions` here. Once SwiftPM has downloaded
 the pinned dependencies, generation uses only the checked-in files. The tests
 use a recording transport with synthetic JSON for every POST and an in-memory
-event stream for `GET /v1/events`.
+event stream for `GET /v1/events`. Every operation also rejects an extra
+request field and accepts a new response field. Separate fixtures exercise
+all populated nullable references that minimal examples would omit.
 
 ## Check a new export
 
@@ -31,6 +33,25 @@ To adopt an intentional change, review the server contract first, run
 `python3 Scripts/project.py .build/api.json --write`, review the two generated
 files and run the check again. When methods change, update the expected count
 in `OperationTests`. Keep raw exports and generated Swift client code out of Git.
+
+## Public operations
+
+`hello()` returns identity, major version, capabilities and request size.
+`readThread(id:before:limit:)` returns a summary with opaque string IDs, a
+full-width cursor and the original status. Check `knownStatus` before making
+decisions. Unknown values do not imply that work is finished.
+
+Use `prepareThreadStart(json:)` with the original UTF-8 input. It validates
+the input and binds it to this client. The resulting value distinguishes
+omitted, null and explicit effort. Its `send()` method makes one attempt.
+If a reply is lost, reconcile the outcome first. For a genuine retry under
+the same authorization, reuse the same prepared value. It transmits the
+original bytes and request ID on every attempt. A new prompt or option
+requires a new request ID. Keep prepared values in memory and out of logs.
+
+A server failure includes the HTTP status and any decoded code and message.
+Treat unfamiliar codes conservatively. Neither a lost reply nor a conflict
+triggers an automatic retry.
 
 ## Swift adaptations
 

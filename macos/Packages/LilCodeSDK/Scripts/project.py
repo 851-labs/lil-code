@@ -165,8 +165,8 @@ def example(schema, source):
 def operation_cases(document):
     source = document["components"]["schemas"]
 
-    def literal(schema):
-        body = json.dumps(example(schema, source), sort_keys=True, separators=(",", ":"))
+    def literal(value):
+        body = json.dumps(value, sort_keys=True, separators=(",", ":"))
         if '"#' in body or "\\#" in body:
             raise ValueError("Review raw Swift fixture escaping")
         return '#"' + body + '"#'
@@ -193,12 +193,24 @@ def operation_cases(document):
         response = operation["responses"]["200"]["content"]["application/json"]["schema"]
         lines.extend([
             f'        .init("{route}", "{name}", S.{prefix}Input.self,',
-            f'            {literal(request)}, {literal(response)}',
+            f'            {literal(example(request, source))}, {literal(example(response, source))}',
             '        ) {',
             f'            try await $0.{name}(body: .json($1)).ok.body.json',
             '        },',
         ])
-    return "\n".join(lines + ["    ]", "}", ""])
+    # A minimal example omits nullable fields. Exercise every populated
+    # optional reference too, so a skipped property cannot pass silently.
+    lines.extend(["    ]", "", "    static func checkReferences() throws {"])
+    for name, schema in sorted(source.items()):
+        for key, field in sorted(schema.get("properties", {}).items()):
+            if "anyOf" not in field:
+                continue
+            if not re.fullmatch("[A-Za-z][A-Za-z0-9]*", name):
+                raise ValueError("Review Swift reference type name")
+            value = example(schema, source)
+            value[key] = example(field, source)
+            lines.append(f"        try roundTrip(S.{name}.self, {literal(value)})")
+    return "\n".join(lines + ["    }", "}", ""])
 
 
 def main():

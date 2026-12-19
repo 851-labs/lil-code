@@ -13,6 +13,12 @@ struct OperationCase: Sendable, CustomStringConvertible {
     let invoke: @Sendable (Client, Data) async throws -> Data
     var description: String { route }
 
+    static func roundTrip<Value: Codable>(_ type: Value.Type, _ fixture: String) throws {
+        let bytes = Data(fixture.utf8)
+        let value = try JSONDecoder().decode(type, from: bytes)
+        #expect(try object(JSONEncoder().encode(value)) == object(bytes))
+    }
+
     init<Input: Decodable & Sendable, Output: Encodable & Sendable>(
         _ route: String, _ id: String, _: Input.Type, _ sample: String, _ response: String,
         request: @escaping @Sendable (Client, Input) async throws -> Output
@@ -114,6 +120,28 @@ struct OperationTests {
         let sent = try #require(call.body)
         #expect(try object(sent) == object(bytes))
         #expect(try object(result) == object(Data(operation.response.utf8)))
+    }
+
+    @Test(arguments: OperationCase.all)
+    func closedRequestsAndOpenReplies(_ operation: OperationCase) async throws {
+        func withExtraField(_ sample: String) throws -> Data {
+            var fields = try #require(try object(Data(sample.utf8)) as? [String: Any])
+            fields["futureField"] = true
+            return try JSONSerialization.data(withJSONObject: fields)
+        }
+        let response = try withExtraField(operation.response)
+        let transport = RecordingTransport(String(decoding: response, as: UTF8.self))
+        let client = try fixtureAPI(transport).client
+        let original = Data(operation.sample.utf8)
+        let invalid = try withExtraField(operation.sample)
+        await #expect(throws: DecodingError.self) { try await operation.invoke(client, invalid) }
+        #expect(await transport.requests.isEmpty)
+        let result = try await operation.invoke(client, original)
+        #expect(try object(result) == object(Data(operation.response.utf8)))
+    }
+
+    @Test func populatedOptionalReferencesSurviveGeneration() throws {
+        try OperationCase.checkReferences()
     }
 
     @Test func eventStreamUsesTheSeparateGetRoute() async throws {
