@@ -238,19 +238,37 @@ async fn exercise(agent: &str) {
         json!({"requestId":"remove","deviceId":controller.id}),
     )
     .await;
-    host.ok(
+    // The prompt is withdrawn without waiting for an answer or the five
+    // minute approval deadline. Even the owner can no longer act on it.
+    let lost = state(&host, &revoke, "interrupted").await;
+    assert_eq!(lost["pending"], json!([]));
+    rejected(
+        &host,
         "approval.respond",
-        json!({"requestId":"too-late","threadId":thread,"turnId":revoke["turnId"],
+        &json!({"requestId":"too-late","threadId":thread,"turnId":revoke["turnId"],
         "approvalId":wait["pending"][0]["approvalId"],"decision":"allowOnce"}),
+        StatusCode::CONFLICT,
+        "stale_approval",
     )
     .await;
-    state(&host, &revoke, "interrupted").await;
     assert!(!worktree.join("pending.txt").exists());
+    let unbind = host
+        .ok(
+            "turn.start",
+            json!({
+                "requestId":"unbind","threadId":thread,"prompt":"pending"
+            }),
+        )
+        .await;
+    state(&host, &unbind, "waiting").await;
     host.ok(
         "account.bind",
         json!({"requestId":"disconnect","accountId":account_id,"connected":false}),
     )
     .await;
+    let stopped = state(&host, &unbind, "interrupted").await;
+    assert_eq!(stopped["pending"], json!([]));
+    assert!(!worktree.join("pending.txt").exists());
     if agent == "codex" {
         host.ok(
             "account.save",

@@ -101,7 +101,10 @@ def host(call, project, agent):
     thread, = call("thread.list")["threads"]
     view = call("thread.read", threadId=thread["threadId"])
     assert view["thread"]["accountId"] == account and view["thread"]["agent"] == agent
-    assert [t["status"] for t in view["turns"]] == ["completed", "completed", "cancelled"]
+    assert [t["status"] for t in view["turns"]] == ["completed", "completed", "cancelled", "waiting"]
+    waiting, = view["pending"]
+    assert waiting["action"] == dict(kind="fileChange", cwd=waiting["cwd"], changes=[
+        dict(type="diff", path="pending.txt", oldText=None, newText="unwanted")])
     tree = Path(view["thread"]["path"])
     assert (project / "demo.txt").read_text() == "initial\n"
     assert (tree / "demo.txt").read_text() == "fixed\n"
@@ -109,7 +112,17 @@ def host(call, project, agent):
     group = call("device.list")
     peer, = (d["deviceId"] for d in group["devices"] if d["deviceId"] != group["deviceId"])
     call("device.revoke", requestId="revoke", deviceId=peer)
-    print(agent, "owner verified worktree and unchanged original", file=sys.stderr)
+    stopped = wait_for(call, "thread.read", lambda v: v["turns"][-1]["status"] == "interrupted",
+                       threadId=thread["threadId"], timeout=15)
+    assert not stopped["pending"] and not (tree / "pending.txt").exists()
+    try:
+        call("approval.respond", requestId="stale", threadId=thread["threadId"],
+             turnId=waiting["turnId"], approvalId=waiting["approvalId"], decision="allowOnce")
+    except lab["Rejected"] as error:
+        assert error.code == "stale_approval"
+    else:
+        raise RuntimeError("The owner accepted a revoked approval")
+    print(agent, "owner verified worktree, unchanged original and withdrawn approval", file=sys.stderr)
     # Keep the transport alive until the controller can observe the revocation.
     time.sleep(4)
 
@@ -181,6 +194,8 @@ def control(call, agent):
     pending(last)
     assert call("remote.turn.cancel", **target, requestId="cancel", turnId=last["turnId"])["ok"]
     finished(call, last, "cancelled")
+    revoked = call("remote.turn.start", **target, requestId="withdraw", prompt="pending")
+    pending(revoked)
     call("project.update", requestId="done", projectId=project["projectId"], name="verified")
     # Let the update replicate before exiting. Only replay the original receipt.
     deadline = time.monotonic() + 20

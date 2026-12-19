@@ -3,14 +3,14 @@
 mod command;
 
 use super::Sink;
-use crate::{accounts, db::Db, devices, projects::checkout};
+use crate::{Change, accounts, db::Db, devices, projects::checkout};
 use anyhow::{Result, ensure};
 use lil_code_agents::{Interrupted, ProjectResult, ProjectTool};
 use lil_code_projects::{Checkout, Error as FileError};
-use lil_code_protocol::{Access, Status, SubscriptionMode, ToolOutcome};
+use lil_code_protocol::{Access, Status, SubscriptionMode, Thread, ToolOutcome};
 use serde::Serialize;
 use serde_json::json;
-use tokio::task::spawn_blocking;
+use tokio::{sync::broadcast::error::RecvError, task::spawn_blocking};
 
 const MAX_REPLY: usize = 256 * 1024;
 const MAX_PREVIEW: usize = 128 * 1024;
@@ -46,11 +46,31 @@ fn result<T: Serialize>(value: lil_code_projects::Result<T>, summary: String) ->
 }
 
 impl Sink {
-    fn authorized(&self, db: &Db) -> crate::Result<Checkout> {
+    // A worker can wait minutes for a decision or be inside a test when a
+    // device is revoked. The next file operation must not be the first time
+    // we notice. Subscribe before checking and re-read after missed events.
+    pub(super) async fn project_access_lost(&self) {
+        let mut changes = self.app.bus.subscribe();
+        while self
+            .app
+            .lock()
+            .is_ok_and(|db| self.project_identity(&db).is_ok())
+        {
+            loop {
+                match changes.recv().await {
+                    Ok(Change::Project(_)) => continue,
+                    Ok(Change::Access | Change::Refresh) | Err(RecvError::Lagged(_)) => break,
+                    Err(RecvError::Closed) => return,
+                }
+            }
+        }
+    }
+
+    fn project_identity(&self, db: &Db) -> crate::Result<Thread> {
         let (thread, turn) = self.current(db)?;
         let id = &thread.thread_id;
-        if thread.status != Status::Running
-            || turn.status != Status::Running
+        if !matches!(thread.status, Status::Running | Status::Waiting)
+            || turn.status != thread.status
             || thread.access != Access::Edit
             || thread.project_id != self.thread.project_id
             || thread.agent != self.thread.agent
@@ -69,12 +89,20 @@ impl Sink {
             .as_deref()
             .ok_or_else(crate::Error::forbidden)?;
         accounts::validate_native(db, account, &thread.agent)?;
+        Ok(thread)
+    }
+
+    fn authorized(&self, db: &Db) -> crate::Result<Checkout> {
+        let thread = self.project_identity(db)?;
+        if thread.status != Status::Running {
+            return Err(crate::Error::forbidden());
+        }
         let (root, _) = checkout::root(db, &thread.project_id)?;
         let path = checkout::current(db, &thread, &root)?;
         if path != self.folder {
             return Err(checkout::absent());
         }
-        checkout::bound(db, path, &thread.project_id, Some(id))
+        checkout::bound(db, path, &thread.project_id, Some(&thread.thread_id))
     }
 
     fn checkout(&self) -> Result<Checkout> {

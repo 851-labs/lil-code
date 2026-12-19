@@ -145,7 +145,12 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
         network: false,
         ..providers.clone()
     };
-    lil_code_agents::run(providers, &profile, &job.thread.thread_id, task, output).await
+    let project = task.provider.project();
+    tokio::select! {
+        biased;
+        _ = sink.project_access_lost(), if project => Outcome::Interrupted,
+        result = lil_code_agents::run(providers, &profile, &job.thread.thread_id, task, output) => result,
+    }
 }
 
 // The owner fences the current turn before reading completed, branch-local
