@@ -1813,6 +1813,7 @@ dependencies = [
  "base64 0.22.1",
  "blake3",
  "futures-util",
+ "iroh",
  "iroh-base",
  "libc",
  "lil-code-agents",

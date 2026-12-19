@@ -150,6 +150,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_newer_schema_is_never_reinitialized_or_downgraded() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("profile");
+        let password = "future profile fixture";
+        let db = Db::open(&path, password).unwrap();
+        db.conn.pragma_update(None, "user_version", 2).unwrap();
+        drop(db);
+
+        let database = path.join("state.sqlite");
+        let before = fs::read(&database).unwrap();
+        for _ in 0..2 {
+            let error = Db::open(&path, password).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "This profile needs a newer version of Lil Code"
+            );
+            assert_eq!(fs::read(&database).unwrap(), before);
+        }
+    }
+
+    #[test]
     fn restart_does_not_wait_for_unrelated_descriptor_copies() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("device");

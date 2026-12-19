@@ -1,17 +1,20 @@
 """Opt-in v1 compatibility check with trusted local builds and temporary profiles.
 
-Every CLI process connects only to the server started by this test. A separate
-one-response fixture models an additive entry in a future discovery catalog.
+Each earlier server seeds a disposable schema 1 profile. After a clean stop,
+the current build reopens a copy offline and retries the original requests.
+A separate fixture models an additive entry in a future discovery catalog.
 """
 
 import argparse
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from itertools import combinations
 import json
 from pathlib import Path
 import runpy
 import secrets
 import select
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,18 +23,26 @@ import time
 from urllib.parse import urlsplit
 
 
+FIRST = "50882560"
+PRE_STEER = "7f48b8cc"
+OLDER = "5662e7ba"
+
+
 @contextmanager
-def isolated_server(executable, profile):
+def isolated_server(executable, profile, passphrase, *, offline=False):
     command = [executable, "serve", "--profile", profile, "--passphrase-stdin", "--print-token"]
-    with subprocess.Popen(command, env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+    command.extend(["--offline"] if offline else ["--peer-bind", "127.0.0.1:0"])
+    with subprocess.Popen(
+        command, env={}, cwd=profile.parent, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as child:
         try:
-            child.stdin.write(secrets.token_urlsafe(32).encode() + b"\n")
+            child.stdin.write(passphrase + b"\n")
             child.stdin.close()
             if not select.select([child.stdout], [], [], 30)[0]:
                 raise RuntimeError("Isolated server startup timed out")
             ready = json.loads(child.stdout.readline())
             endpoint = urlsplit(ready["url"])
-            assert endpoint.hostname == "127.0.0.1" and endpoint.port
+            assert endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1" and endpoint.port
             yield ready["url"], ready["token"]
         finally:
             # Own only this child. Never look up a PID or use a machine's service manager.
@@ -61,22 +72,119 @@ def api(binary, url, token, *arguments, reject=None, body=None):
     return json.loads(result.stdout)
 
 
-def pair(client, server, *, before_steering=False):
+def commands(client, url, owner):
+    def call(method, token=owner, reject=None, **params):
+        return api(client, url, token, "call", method, "-", reject=reject, body=params)
+
+    return call
+
+
+def wait(call, receipt, status):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        state = call("thread.read", threadId=receipt["threadId"])
+        if state["thread"]["status"] == status:
+            assert len(state["turns"]) == 1
+            turn = state["turns"][0]
+            assert turn["turnId"] == receipt["turnId"] and turn["status"] == status
+            return state
+        time.sleep(0.05)
+    raise RuntimeError(f"Fake turn never reached {status}")
+
+
+def seed(call, project, methods, fields):
+    register = dict(requestId="register", path=str(project), trusted=True)
+    call("project.register", **register, futureFlag=True, reject="invalid_params")
+    assert not call("project.list")["projects"]
+    project_id = call("project.register", **register)["projectId"]
+    grant = call("client.issue", requestId="grant", scopes=["read"], projectId=project_id)
+    reader = grant["token"]
+    if "client.current" in methods:
+        assert methods["thread.start"]["grant"] not in call("client.current", reader)["scopes"]
+    start = dict(requestId="start", projectId=project_id, agent="fake", prompt="echo")
+    call("thread.start", reader, reject="forbidden", **start)
+    ask = dict(start, requestId="ask", prompt="ask", access="edit")
+    for field, value in (("effort", None), ("attachmentIds", [])):
+        if field in fields:
+            ask[field] = value
+        else:
+            call("thread.start", **start, **{field: value}, reject="invalid_params")
+    assert not call("thread.list")["threads"]
+
+    # Each command is a new CLI process. A disconnect must not cancel the turn.
+    first = call("thread.start", **start)
+    assert call("thread.start", **start) == first
+    call("thread.start", **dict(start, prompt="changed"), reject="request_conflict")
+    done = wait(call, first, "completed")
+    assert [item["text"] for item in done["items"]] == ["echo", "echo"]
+
+    second = call("thread.start", **ask)
+    pending, = wait(call, second, "waiting")["pending"]
+    assert pending["threadId"] == second["threadId"] and pending["turnId"] == second["turnId"]
+    assert pending["scope"] == "once" and pending["action"]["kind"] == "demo"
+    deny = dict(**second, requestId="deny", approvalId=pending["approvalId"], decision="deny")
+    call("approval.respond", reader, **deny, reject="forbidden")
+    reply = call("approval.respond", **deny)
+    assert reply["ok"] and call("approval.respond", **deny) == reply
+    done = wait(call, second, "completed")
+    assert not done["pending"]
+    assert [item["text"] for item in done["items"] if item["role"] == "tool"] == ["denied"]
+
+    requests = [
+        ("thread.start", start, first),
+        ("thread.start", ask, second),
+        ("approval.respond", deny, reply),
+    ]
+    return project_id, reader, requests
+
+
+def history(call, reader, project_id):
+    hello = call("server.hello")
+    assert hello["version"] == 1
+    projects = call("project.list")["projects"]
+    assert len(projects) == 1 and projects[0]["projectId"] == project_id
+    threads = call("thread.list", projectId=project_id)["threads"]
+    assert len(threads) == 2
+    threads.sort(key=lambda thread: thread["threadId"])
+    # Reuse the original scoped grant, even across a change of server executable.
+    snapshots = [call("thread.read", reader, threadId=t["threadId"]) for t in threads]
+    return dict(device=hello["deviceId"], project=projects[0], threads=threads, snapshots=snapshots)
+
+
+def replay(call, reader, requests):
+    for method, params, receipt in requests:
+        call(method, reader, **params, reject="forbidden")
+        assert call(method, **params) == receipt, method
+        if "effort" in params:
+            # Explicit null and omission decode alike but have different fingerprints.
+            omitted = params.copy()
+            del omitted["effort"]
+            call(method, **omitted, reject="request_conflict")
+        if method == "approval.respond":
+            call(method, **dict(params, decision="allowOnce"), reject="request_conflict")
+
+
+def pair(client, server, revision=None):
+    """A historical server is always paired with the current client."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
         project = root / "project"
         project.mkdir()
-        with isolated_server(server, root / "profile") as (url, owner):
-            def call(method, token=owner, reject=None, **params):
-                return api(client, url, token, "call", method, "-", reject=reject, body=params)
-
+        profile = root / "profile"
+        passphrase = secrets.token_urlsafe(32).encode()
+        with isolated_server(server, profile, passphrase) as (url, owner):
+            call = commands(client, url, owner)
             hello = call("server.hello")
             assert hello["version"] == 1
             catalog = api(client, url, owner, "list", "--json")
             methods = {entry["name"]: entry for entry in catalog["methods"]}
             description = api(client, url, owner, "describe", "thread.start", "--json")
             assert description["method"] == methods["thread.start"]
-            if before_steering:
+            fields = description["inputSchema"]["properties"]
+            if revision == FIRST:
+                assert len(methods) == 27 and "remote.thread.start" not in methods
+                assert "effort" not in fields and "attachmentIds" not in fields
+            if revision in (FIRST, PRE_STEER):
                 assert "turnSteer" not in hello["capabilities"] and "turn.steer" not in methods
                 assert "client.current" not in methods
                 call("turn.steer", reject="method_not_found")
@@ -86,30 +194,23 @@ def pair(client, server, *, before_steering=False):
             call("future.missing", reject="method_not_found")
             call("server.hello", token="invalid-fixture", reject="unauthorized")
 
-            register = dict(requestId="register", path=str(project), trusted=True)
-            call("project.register", **register, futureFlag=True, reject="invalid_params")
-            assert not call("project.list")["projects"]
-            project_id = call("project.register", **register)["projectId"]
-            grant = call("client.issue", requestId="grant", scopes=["read"], projectId=project_id)
-            reader = grant["token"]
-            if "client.current" in methods:
-                assert methods["thread.start"]["grant"] not in call("client.current", reader)["scopes"]
-            start = dict(requestId="start", projectId=project_id, agent="fake", prompt="echo")
-            call("thread.start", reader, reject="forbidden", **start)
-            assert not call("thread.list")["threads"]
+            project_id, reader, requests = seed(call, project, methods, fields)
+            original = history(call, reader, project_id)
+            assert original["device"] == hello["deviceId"]
+            assert original["project"]["path"] == str(project) and original["project"]["trusted"]
+            starts = {r["threadId"]: r["turnId"] for m, _, r in requests if m == "thread.start"}
+            assert {t["threadId"]: t["turnId"] for t in original["threads"]} == starts
 
-            # Each command is a new CLI process. A disconnect must not cancel the turn.
-            receipt = call("thread.start", **start)
-            assert call("thread.start", **start) == receipt
-            call("thread.start", **{**start, "prompt": "changed"}, reject="request_conflict")
-            deadline = time.monotonic() + 15
-            while time.monotonic() < deadline:
-                state = call("thread.read", reader, threadId=receipt["threadId"])
-                if state["thread"]["status"] == "completed":
-                    assert len(state["turns"]) == 1 and state["turns"][0]["turnId"] == receipt["turnId"]
-                    return
-                time.sleep(0.05)
-            raise RuntimeError("Fake turn never finished")
+        if revision:
+            # Copy only after the old process has exited. Never run two active replicas
+            # with the same identity or let an older build open a migrated profile.
+            copy = shutil.copytree(profile, root / "reopened")
+            with isolated_server(client, copy, passphrase, offline=True) as (url, owner):
+                call = commands(client, url, owner)
+                assert history(call, reader, project_id) == original, "Profile changed on reopen"
+                replay(call, reader, requests)
+                assert history(call, reader, project_id) == original, "Replay changed history"
+        return {(m["name"], m["grant"], m["mutation"]) for m in methods.values()}
 
 
 def future_catalog(older, current):
@@ -185,30 +286,27 @@ def device_pair(controller_binary, owner_binary):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--older", type=Path, required=True, help="Build from 5662e7ba")
+    parser.add_argument("--older", type=Path, required=True, help=f"Build from {OLDER}")
     parser.add_argument("--current", type=Path, default=Path("target/debug/lil-code"))
-    parser.add_argument("--before-steering", type=Path, help="Additional v1 build from 7f48b8cc")
+    parser.add_argument("--before-steering", type=Path, help=f"Additional v1 build from {PRE_STEER}")
+    parser.add_argument("--first", type=Path, help=f"Original 27-method v1 build from {FIRST}")
     args = parser.parse_args()
-    older, current = args.older.resolve(strict=True), args.current.resolve(strict=True)
-    if not __debug__ or older.samefile(current):
-        parser.error("Use two distinct builds and enable Python assertions")
-    pair(older, current)
-    print("Earlier CLI → current server passed")
-    pair(current, older)
-    print("Current CLI → earlier server passed")
-    if args.before_steering:
-        early = args.before_steering.resolve(strict=True)
-        if early.samefile(older) or early.samefile(current):
-            parser.error("Provide a distinct build from before turn.steer")
-        pair(current, early, before_steering=True)
-        pair(early, current)
-        device_pair(early, current)
-        device_pair(current, early)
-        print("Pre-steering build passed in both directions over HTTP and the device link")
-    device_pair(older, current)
-    device_pair(current, older)
-    print("Mixed device peers passed in both directions, including revocation")
-    future_catalog(older, current)
+    current = args.current.resolve(strict=True)
+    versions = [(FIRST, args.first), (PRE_STEER, args.before_steering), (OLDER, args.older)]
+    builds = {rev: path.resolve(strict=True) for rev, path in versions if path}
+    pairs = combinations([current, *builds.values()], 2)
+    if not __debug__ or any(a.samefile(b) for a, b in pairs):
+        parser.error("Use distinct builds and enable Python assertions")
+    for revision, earlier in builds.items():
+        current_methods = pair(earlier, current)
+        old_methods = pair(current, earlier, revision)
+        assert old_methods <= current_methods, "Missing method or changed grant or mutation flag"
+        print(f"{revision} passed HTTP in both directions, profile reopen and receipt replay")
+        if revision != FIRST:
+            device_pair(earlier, current)
+            device_pair(current, earlier)
+            print(f"{revision} passed in both directions over the device link, including revocation")
+    future_catalog(builds[OLDER], current)
     print("Simulated future catalog rejected by earlier typed client and preserved by current CLI")
 
 

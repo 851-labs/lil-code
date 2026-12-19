@@ -41,6 +41,7 @@ zeroize.workspace = true
 zune-jpeg.workspace = true
 
 [dev-dependencies]
+iroh.workspace = true
 iroh-base.workspace = true
 lil-code-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }

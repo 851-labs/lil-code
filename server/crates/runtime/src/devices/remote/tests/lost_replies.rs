@@ -1,16 +1,10 @@
 //! Drop a successful response between the execution owner's commit and the
 //! QUIC write. Both endpoints use real device identities and encrypted stores.
 
-use crate::{
-    App, Providers,
-    db::Db,
-    devices::{self, wire::Reply},
-    error::Result,
-    transport::Transport,
-};
+use super::paired::{call, device, paired_start_request, snapshot};
+use crate::{App, devices::wire::Reply};
 use serde_json::{Value, json};
 use std::{
-    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -21,71 +15,6 @@ use tokio::{
     sync::{mpsc, oneshot},
     time::timeout,
 };
-
-async fn device(path: &Path) -> Arc<App> {
-    let db = Db::open(path, "isolated retry test profile").unwrap();
-    let net = Transport::bind(db.transport_key(), ([127, 0, 0, 1], 0).into())
-        .await
-        .unwrap();
-    devices::init(&db, net.address()).unwrap();
-    let owner = *blake3::hash(crate::token().as_bytes()).as_bytes();
-    App::new(db, Providers::default(), Some(net), owner)
-}
-
-async fn call(app: &Arc<App>, name: &'static str, input: Value) -> Result<Value> {
-    let app = app.clone();
-    tokio::task::spawn_blocking(move || app.execute(app.owner, name, input))
-        .await
-        .unwrap()
-}
-
-async fn snapshot(host: &Arc<App>, receipt: &Value, status: &str) -> Value {
-    let mut changes = host.bus.subscribe();
-    let query = json!({"threadId":receipt["threadId"]});
-    timeout(Duration::from_secs(10), async {
-        loop {
-            let state = host
-                .execute(host.owner, "thread.read", query.clone())
-                .unwrap();
-            assert_eq!(state["thread"]["turnId"], receipt["turnId"]);
-            if state["thread"]["status"] == status {
-                return state;
-            }
-            changes.recv().await.unwrap();
-        }
-    })
-    .await
-    .expect("no committed progress")
-}
-
-async fn paired_start_request(host: &Arc<App>, controller: &Arc<App>, root: &Path) -> Value {
-    let invite = call(host, "device.invite", json!({"requestId":"invite"}))
-        .await
-        .unwrap();
-    call(
-        controller,
-        "device.join",
-        json!({"requestId":"join","code":invite["code"]}),
-    )
-    .await
-    .unwrap();
-    let folder = root.join("project");
-    std::fs::create_dir(&folder).unwrap();
-    let project = call(
-        host,
-        "project.register",
-        json!({"requestId":"register","path":folder,"trusted":true}),
-    )
-    .await
-    .unwrap();
-    json!({
-        "requestId": "start",
-        "ownerId": host.lock().unwrap().id(),
-        "projectId": project["projectId"],
-        "agent": "fake",
-        "prompt": "ask"
-    })
-}
 
 fn check_retry_guidance(message: &str) {
     for part in ["same controller", "same requestId", "input"] {

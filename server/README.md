@@ -56,26 +56,30 @@ The [CLI integration tests](crates/cli/tests/) run the executable with temporary
 
 Run the [Linux service test](crates/cli/tests/system/linux_service.py) only in a disposable VM with systemd and Python 3.11+. It installs, upgrades and removes the background service for the current user.
 
-### Compatibility experiment
+### Compatibility checks
 
-Run these checks from `server/` in a checkout with Git history. The [version test](crates/cli/tests/system/versions.py) builds its sessions in temporary profiles with the fake agent. It runs each earlier CLI against the current server and the reverse. Both earlier builds speak HTTP v1. The first predates steering. The second predates the CLI change that preserved extra discovery fields.
+Run these checks from `server/` in a checkout with Git history. The [version test](crates/cli/tests/system/versions.py) runs each earlier CLI against the current server and the reverse with temporary profiles and the fake agent. The three HTTP v1 builds cover the first 27 methods, a build before steering and a build with strict catalog decoding.
 
 ```sh
 cargo build --locked
 cargo test --locked -p lil-code-client --test compatibility
 cargo test --locked -p lil-code-transport unknown_device_protocol
+cargo test --locked -p lil-code-runtime incompatible_device
+cargo test --locked -p lil-code-store newer_schema
 cargo test --locked -p lil-code --test service_lifecycle
 lab=$(mktemp -d)
-for rev in 7f48b8cc 5662e7ba; do
+for rev in 50882560 7f48b8cc 5662e7ba; do
   mkdir "$lab/$rev"
   git -C .. archive "${rev}:server" | tar -x -C "$lab/$rev"
   cargo build --locked --manifest-path "$lab/$rev/Cargo.toml" --target-dir "$lab/$rev/target"
 done
 python3 -IB crates/cli/tests/system/versions.py \
+  --first "$lab/50882560/target/debug/lil-code" \
   --before-steering "$lab/7f48b8cc/target/debug/lil-code" \
   --older "$lab/5662e7ba/target/debug/lil-code"
 ```
 
 - **HTTP clients** should check the version, capabilities, advertised methods and available grants before enabling a command. The server still checks access. JSON discovery can preserve added fields that strict typed responses reject. Keep request validation strict. A decoding error after HTTP 200 can mean the write committed. Read back state before retrying and reuse the same request ID and payload for supported retries.
-- **Paired servers** use a separate `lil-code/device/1` connection. The same pairs test replication, remote start, approval and revocation in both directions. A real handshake rejects a simulated `lil-code/device/2` offer. Future HTTP responses also use fixtures. These checks cover only the exercised operations.
+- **Profiles** are reopened offline from copies made after a clean shutdown. The checks cover identity, project trust, scoped reads, history and replay of two starts and a denial under schema 1. The store refuses a higher schema number. Migrations, interrupted upgrades and downgrades need separate tests.
+- **Paired servers** use a separate `lil-code/device/1` connection. Both later builds test replication, remote start, approval and revocation in both directions. A real handshake rejects a simulated `lil-code/device/2` offer before a write reaches the owner. The first build lacks remote commands.
 - **Local service reuse** is a [test model](crates/cli/tests/service_lifecycle.rs). Discover without writing. Recheck under an exclusive lock and start only when the supervisor proves vacancy. Disconnect leaves work running. Stop requires explicit ownership of the same authenticated, idle instance. The model simulates process state and authority. It provides no operating system integration.

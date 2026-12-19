@@ -339,3 +339,5 @@ async fn reject_stale_roster_and_discard_a_reply_after_in_flight_revocation() {
 }
 
 mod lost_replies;
+mod negotiation;
+mod paired;
