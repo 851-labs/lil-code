@@ -9,7 +9,8 @@ public final class Popper: NSView {
         didSet { if placement != oldValue { reposition() } }
     }
     public var onDismiss: () -> Void = {}
-    public var isPresented: Bool { superview != nil }
+    public private(set) var isPresented = false
+    private var presentation = 0
 
     private let measure: (CGSize) -> CGSize
     private weak var anchor: NSView?
@@ -26,6 +27,7 @@ public final class Popper: NSView {
         self.placement = placement
         measure = sizeThatFits ?? { _ in content.fittingSize }
         super.init(frame: .zero)
+        wantsLayer = true
         setAccessibilityElement(false)
         addSubview(content)
     }
@@ -37,8 +39,12 @@ public final class Popper: NSView {
         guard let window = trigger.window, let root = window.contentView,
             let rect = position(of: trigger, in: window, root: root)
         else { return false }
-        if isPresented { dismiss() }
-        for case let other as Popper in root.subviews { other.dismiss() }
+        if superview != nil { dismiss(animated: false) }
+        for case let other as Popper in root.subviews { other.dismiss(animated: false) }
+        presentation += 1
+        isPresented = true
+        alphaValue = 1
+        setAccessibilityChildren(nil)
         anchor = trigger
         original = focusOwner(in: window)
         frame = rect
@@ -95,9 +101,9 @@ public final class Popper: NSView {
 
     /// Re-evaluate after the content's preferred size changes.
     public func reposition() {
-        guard let root = superview, let window else { return }
+        guard isPresented, let root = superview, let window else { return }
         guard let anchor, let rect = position(of: anchor, in: window, root: root) else {
-            dismiss()
+            dismiss(animated: false)
             return
         }
         if frame != rect { frame = rect }
@@ -117,7 +123,7 @@ public final class Popper: NSView {
 
     // Return the event for normal dispatch unless the menu consumed it.
     func handle(_ event: NSEvent) -> NSEvent? {
-        guard let window else { return event }
+        guard isPresented, let window else { return event }
         if event.type == .keyDown {
             guard event.window === window, event.keyCode == 53,
                 (window.firstResponder as? NSTextView)?.hasMarkedText() != true
@@ -141,14 +147,55 @@ public final class Popper: NSView {
         return event
     }
 
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        isPresented ? super.hitTest(point) : nil
+    }
+
     public func dismiss() {
-        guard isPresented else { return }
-        if let window, let original, let focused = focusOwner(in: window) as? NSView,
-            focused.isDescendant(of: self), (original as? NSView)?.window === window
-        {
-            window.makeFirstResponder(original)
+        dismiss(animated: window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    /// Release input, focus and accessibility immediately, even while the
+    /// material finishes fading. Reopening supersedes any pending removal.
+    func dismiss(animated: Bool) {
+        guard isPresented else {
+            if !animated { removeFromSuperview() }
+            return
         }
-        removeFromSuperview()
+        let restore = original
+        stopTracking()
+        if let window, let focused = focusOwner(in: window) as? NSView, focused.isDescendant(of: self) {
+            window.makeFirstResponder((restore as? NSView)?.window === window ? restore : nil)
+        }
+        if animated, let layer {
+            setAccessibilityChildren([])
+            fadeOut(layer)
+        } else {
+            removeFromSuperview()
+        }
+        onDismiss()
+    }
+
+    private func fadeOut(_ layer: CALayer) {
+        // A local NSMenu appears at full opacity, passes half opacity
+        // about 65 ms after cancellation and disappears around 240 ms.
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.24
+        fade.timingFunction = CAMediaTimingFunction(name: .default)
+        let current = presentation
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            Task { @MainActor in
+                guard let self, self.presentation == current, !self.isPresented else { return }
+                self.removeFromSuperview()
+            }
+        }
+        alphaValue = 0
+        layer.add(fade, forKey: "dismiss")
+        CATransaction.commit()
     }
 
     @objc private func geometryChanged(_ notification: Notification) { reposition() }
@@ -163,19 +210,27 @@ public final class Popper: NSView {
             reposition()
         }
     }
-    @objc private func windowDismissed(_ notification: Notification) { dismiss() }
+    @objc private func windowDismissed(_ notification: Notification) { dismiss(animated: false) }
+
+    private func stopTracking() {
+        isPresented = false
+        let center = NotificationCenter.default
+        if let window { center.removeObserver(self, name: nil, object: window) }
+        center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        anchor = nil
+        original = nil
+    }
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
         if let window, window !== newWindow {
-            let center = NotificationCenter.default
-            center.removeObserver(self, name: nil, object: window)
-            center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
-            center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-            anchor = nil
-            original = nil
-            onDismiss()
+            layer?.removeAnimation(forKey: "dismiss")
+            if isPresented {
+                stopTracking()
+                onDismiss()
+            }
         }
         super.viewWillMove(toWindow: newWindow)
     }

@@ -98,6 +98,43 @@ struct PopperTests {
         }
     }
 
+    @Test func instantOpenAndInterruptibleFadeReleaseInputBeforeRemoval() async throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let trigger = NSButton()
+        let editor = NSSearchField()
+        let original = NSTextField()
+        root.add(trigger, original)
+        trigger.place(80, 62, 90, 28)
+        original.place(180, 62, 96, 28)
+        host.makeFirstResponder(original)
+        let menu = Popper(content: editor, sizeThatFits: { _ in .init(width: 204, height: 56) })
+        var closes = 0
+        menu.onDismiss = { closes += 1 }
+        #expect(menu.present(relativeTo: trigger))
+        #expect(menu.alphaValue == 1 && menu.layer?.animation(forKey: "dismiss") == nil)
+        host.makeFirstResponder(editor)
+        menu.dismiss(animated: true)
+        let fade = try #require(menu.layer?.animation(forKey: "dismiss") as? CABasicAnimation)
+        #expect(fade.duration == 0.24 && fade.keyPath == "opacity")
+        #expect(!menu.isPresented && closes == 1)
+        #expect(menu.hitTest(CGPoint(x: menu.frame.midX, y: menu.frame.midY)) == nil)
+        #expect(original.currentEditor() === host.firstResponder)
+        #expect(menu.accessibilityChildren()?.isEmpty == true)
+        #expect(menu.present(relativeTo: trigger))
+        #expect(menu.alphaValue == 1 && menu.layer?.animation(forKey: "dismiss") == nil)
+        try await Task.sleep(for: .milliseconds(320))
+        #expect(menu.isPresented && menu.window === host && closes == 1)
+        menu.dismiss(animated: true)
+        try await Task.sleep(for: .milliseconds(360))
+        #expect(menu.window == nil && closes == 2)
+        #expect(menu.present(relativeTo: trigger))
+        menu.dismiss(animated: false)
+        #expect(menu.superview == nil && closes == 3)
+    }
+
     @Test func comboFiltersInPlaceAndRestoresThePriorEditorOnEscapeOrSelection() throws {
         _ = NSApplication.shared
         let root = Surface()
