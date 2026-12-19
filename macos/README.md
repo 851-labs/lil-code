@@ -129,25 +129,39 @@ control or service credentials.
 After building both apps, run `Scripts/check-helper-layout`. It checks the
 signed products, stages inert markers at `Contents/Helpers/lil-code` in two
 temporary copies and verifies that each client resolves its own marker.
-The normal bundles contain no helper. A future integration still needs a
-trusted distribution and signing path, protected credentials and an explicit
-connection to the server’s lifecycle operations.
+Run this on default ad hoc builds before staging a development helper.
+The [local service controller](Sources/LilCodeLive/Service) resolves the
+bundled executable, checks the profile and service identity, and stores
+controller keys separately from project and account grants in Keychain.
 
 ## Standalone SDK
 
 [Packages/LilCodeSDK](Packages/LilCodeSDK) checks the offline HTTP registry
-with Apple Swift OpenAPI Generator and an in-memory transport. It has its own
-build and tests. Neither Lil Code nor Pixelbook depends on this package.
-Both apps use the mock workspace.
+with Apple Swift OpenAPI Generator. Lil Code uses its loopback transport.
+The SDK has its own build and tests. Pixelbook uses the mock workspace
+and does not link the SDK, local service controller or Sparkle.
 
 ## Testing and bundling
 
-Run `swift test` for the client and Pixelbook. Run a package’s tests from
+Run `swift test --no-parallel` for the client and Pixelbook. The AppKit tests
+share the application event loop. Run a package’s tests from
 its directory or use `swift test --package-path Packages/LilCodeUI`.
 
 [Scripts/build-app](Scripts/build-app) builds both app bundles in `.build/`
 with ad hoc signatures by default. It links against the macOS 26 SDK or
 later and targets macOS 15 and later.
+
+For local development, build the Rust CLI from this checkout. Pass its
+absolute path to stage it in an ad hoc bundle. The build only copies the
+executable. The tests below start disposable servers with in-memory
+credentials and inert agents. No existing provider session is needed.
+
+```sh
+(cd ../server && cargo build --locked -p lil-code)
+Scripts/build-app lil-code --local-helper "$PWD/../server/target/debug/lil-code"
+LIL_CODE_TEST_HELPER="$PWD/.build/Lil Code.app/Contents/Helpers/lil-code" \
+    swift test --no-parallel --filter LilCodeLiveTests
+```
 
 For Lil Code distribution follow the [release build](../release/README.md)
 and [Developer ID and notarization](../release/NOTARIZATION.md) instructions.

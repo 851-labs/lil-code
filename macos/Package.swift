@@ -20,6 +20,7 @@ let appLinkerSettings: [LinkerSetting] = {
 }()
 
 let ui = Target.Dependency.product(name: "LilCodeUI", package: "LilCodeUI")
+let sdk = Target.Dependency.product(name: "LilCodeSDK", package: "LilCodeSDK")
 
 let transcript = Target.Dependency.product(name: "LilCodeTranscript", package: "LilCodeTranscript")
 
@@ -36,6 +37,7 @@ let package = Package(
         .package(path: "Packages/MarkdownBlocks"),
         .package(path: "Packages/SourceHighlights"),
         .package(path: "Packages/LilCodeUpdates"),
+        .package(path: "Packages/LilCodeSDK"),
     ],
     targets: [
         .target(
@@ -44,9 +46,12 @@ let package = Package(
                 ui, .product(name: "MarkdownBlocks", package: "MarkdownBlocks"),
                 .product(name: "SourceHighlights", package: "SourceHighlights"),
             ]),
+        .target(name: "LilCodeLive", dependencies: ["LilCodeClient", ui, sdk]),
         .executableTarget(
             name: "LilCodeApp",
-            dependencies: ["LilCodeClient", .product(name: "LilCodeUpdates", package: "LilCodeUpdates")],
+            dependencies: [
+                "LilCodeClient", "LilCodeLive", .product(name: "LilCodeUpdates", package: "LilCodeUpdates"),
+            ],
             linkerSettings: appLinkerSettings + [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]),
@@ -55,6 +60,7 @@ let package = Package(
             linkerSettings: appLinkerSettings
         ),
         .testTarget(name: "LilCodeClientTests", dependencies: ["LilCodeClient", ui]),
+        .testTarget(name: "LilCodeLiveTests", dependencies: ["LilCodeLive", "LilCodeClient", ui, sdk]),
         .testTarget(
             name: "PixelbookTests", dependencies: ["Pixelbook", "LilCodeClient", ui, transcript]),
     ]

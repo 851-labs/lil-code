@@ -5,9 +5,12 @@ cd "$(dirname "$0")/.."
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
 Usage: Scripts/build-app [lil-code|pixelbook|both]
+       Scripts/build-app lil-code --local-helper /absolute/path/to/lil-code
        Scripts/build-app pixelbook --developer-id
 
 Build both macOS apps by default. Local builds are signed ad hoc in .build/.
+The optional local helper must be a trusted arm64 binary built from this checkout.
+It is staged only in the ad hoc Lil Code bundle. Building never launches it.
 Both apps link SourceHighlights and MarkdownBlocks from local Swift packages.
 For Lil Code distribution see release/README.md and release/NOTARIZATION.md.
 For Pixelbook Developer ID builds, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
@@ -16,13 +19,27 @@ HELP
     exit 0
 fi
 usage() {
-    echo 'Usage: Scripts/build-app [lil-code|pixelbook|both] or Scripts/build-app pixelbook --developer-id' >&2
+    echo 'Run Scripts/build-app --help for local helper and signing options.' >&2
     exit 64
 }
-[[ $# -le 2 ]] || usage
+[[ $# -le 3 ]] || usage
 target=${1:-both}
 mode=${2:-local}
 case "$target" in lil-code|pixelbook|both) ;; *) usage ;; esac
+helper=
+if [[ $mode == --local-helper ]]; then
+    [[ $target == lil-code && $# == 3 ]] || usage
+    helper=$3
+    if [[ $helper != /* || ! -f $helper || -L $helper || ! -x $helper ]] ||
+        [[ $(stat -f %u "$helper") != "$UID" ]] || (( (8#$(stat -f %Lp "$helper") & 022) != 0 )) ||
+        ! lipo -verify_arch arm64 "$helper" || ! codesign --verify --strict "$helper"; then
+        echo "Use an absolute path to a private, executable arm64 helper built by this user." >&2
+        exit 64
+    fi
+    mode=local
+else
+    [[ $# -le 2 ]] || usage
+fi
 case "$mode" in local|--developer-id) ;; *) usage ;; esac
 
 base_id=com.dylanplayer.lil-code
@@ -114,6 +131,12 @@ bundle() {
         test -L "$framework/Versions/Current"
         test -L "$framework/Sparkle"
         cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
+        if [[ -n $helper ]]; then
+            mkdir -p "$app/Contents/Helpers"
+            /usr/bin/install -m 755 "$helper" "$app/Contents/Helpers/lil-code"
+            codesign --verify --strict "$app/Contents/Helpers/lil-code"
+            cmp "$helper" "$app/Contents/Helpers/lil-code"
+        fi
     fi
     if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
     swift -swift-version 6 Scripts/AppIcon.swift "$icons" "$product"
