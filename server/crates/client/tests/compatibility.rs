@@ -1,13 +1,16 @@
-//! Scripted loopback responses exercise the current public client. These are
-//! simulated peers, not historical server binaries or live authorization tests.
+//! Scripted loopback peers exercise the current public client. Historical
+//! binaries and live authorization have separate integration tests.
 #![forbid(unsafe_code)]
 
 mod support;
 
 use lil_code_client::{Client, Error};
 use lil_code_protocol::{
-    Empty, StartTurn,
-    methods::{API_LIST, CLIENT_CURRENT, SERVER_HELLO, TURN_START, TURN_STEER},
+    Catalog, Empty, Location, Respond, StartTurn, Status, ThreadQuery,
+    methods::{
+        API_LIST, APPROVAL_RESPOND, CLIENT_CURRENT, PREFERENCES_READ, SERVER_HELLO, THREAD_READ,
+        TURN_START, TURN_STEER,
+    },
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -57,17 +60,18 @@ async fn scripted(steps: Vec<Step>, exercise: impl AsyncFnOnce(&Client)) {
 }
 
 #[tokio::test]
-async fn nested_catalog_additions_break_typed_decoding_but_survive_json_discovery() {
+async fn typed_discovery_ignores_additions_while_json_preserves_them() {
     let mut info = json!(TURN_STEER.info());
     info["futureHint"] = json!({"limit": 3});
-    let catalog = json!({"methods": [info]});
+    let catalog = json!({"methods": [info], "futureCatalog": true});
+    // The shared decoder used outside HTTP remains strict.
+    assert!(serde_json::from_value::<Catalog>(catalog.clone()).is_err());
     let step = query("api.list", catalog.clone());
     // Comparing two reads is safe. A failed mutation decode needs reconciliation.
     scripted(vec![step.clone(), step], async |client| {
-        assert!(matches!(
-            client.request(API_LIST, &Empty {}).await,
-            Err(Error::InvalidResponse(200))
-        ));
+        let typed = client.request(API_LIST, &Empty {}).await.unwrap();
+        assert_eq!(typed.methods[0].name, "turn.steer");
+        assert_eq!(typed.methods[0].grant, "run");
         let full = client.request_json(API_LIST, &Empty {}).await.unwrap();
         assert_eq!(full, catalog);
     })
@@ -78,6 +82,7 @@ async fn nested_catalog_additions_break_typed_decoding_but_survive_json_discover
 enum Steering {
     IncompatibleVersion,
     Unsupported,
+    UnknownGrant,
     MissingGrant,
     Advertised,
 }
@@ -85,23 +90,17 @@ enum Steering {
 // Example caller policy for showing a control. The client does not negotiate
 // automatically. Only the server authorizes the specific project and turn.
 async fn steering(client: &Client) -> Steering {
-    let hello = client.request(SERVER_HELLO, &Empty {}).await.unwrap();
-    if hello.version != 1 {
-        return Steering::IncompatibleVersion;
-    }
-    if !hello.capabilities.iter().any(|c| c == "turnSteer") {
+    let discovery = match client.discover().await {
+        Err(Error::UnsupportedVersion(_)) => return Steering::IncompatibleVersion,
+        response => response.unwrap(),
+    };
+    if !discovery.has_capability("turnSteer") || !discovery.supports(TURN_STEER) {
         return Steering::Unsupported;
     }
-    let catalog = client.request_json(API_LIST, &Empty {}).await.unwrap();
-    let required = TURN_STEER.info();
-    let advertised = catalog["methods"].as_array().unwrap().iter().any(|m| {
-        m["name"] == required.name && m["grant"] == required.grant && m["mutation"] == true
-    });
-    if !advertised {
-        return Steering::Unsupported;
-    }
-    let grant = client.request(CLIENT_CURRENT, &Empty {}).await.unwrap();
-    if grant.allows(&required.grant) {
+    let Some(grant) = discovery.grant else {
+        return Steering::UnknownGrant;
+    };
+    if grant.allows(&TURN_STEER.info().grant) {
         Steering::Advertised
     } else {
         Steering::MissingGrant
@@ -115,25 +114,51 @@ async fn caller_can_distinguish_version_feature_and_scope_without_sending_a_comm
             "server.hello",
             json!({
                 "version":version, "deviceId":"test", "maxRequestBytes":4096,
-                "capabilities":capabilities
+                "capabilities":capabilities, "futureLimit": 64
             }),
         )
     };
     let v1 = hello(1, json!(["turnSteer", "futureFeature"]));
-    let list = query("api.list", json!({"methods":[TURN_STEER.info()]}));
+    let earlier = query("api.list", json!({"methods":[TURN_STEER.info()]}));
+    let list = query(
+        "api.list",
+        json!({"methods":[TURN_STEER.info(), CLIENT_CURRENT.info()]}),
+    );
+    let mut changed_scope = json!(TURN_STEER.info());
+    changed_scope["grant"] = json!("read");
+    let mut changed_effect = json!(TURN_STEER.info());
+    changed_effect["mutation"] = json!(false);
     let grant = |scope: &str| {
         query(
             "client.current",
             json!({"clientId":"test", "scopes":[scope]}),
         )
     };
-    // A shape-compatible version 2 hello decodes as Hello. The caller stops.
+    // Only the explicit typed hello checks the major. There is no hidden probe.
     for (steps, expected) in [
         (
             vec![hello(2, json!(["turnSteer"]))],
             Steering::IncompatibleVersion,
         ),
-        (vec![hello(1, json!(["sse"]))], Steering::Unsupported),
+        (
+            vec![hello(1, json!(["sse"])), earlier.clone()],
+            Steering::Unsupported,
+        ),
+        (vec![v1.clone(), earlier], Steering::UnknownGrant),
+        (
+            vec![
+                v1.clone(),
+                query("api.list", json!({"methods":[changed_scope]})),
+            ],
+            Steering::Unsupported,
+        ),
+        (
+            vec![
+                v1.clone(),
+                query("api.list", json!({"methods":[changed_effect]})),
+            ],
+            Steering::Unsupported,
+        ),
         (
             vec![
                 v1.clone(),
@@ -142,7 +167,7 @@ async fn caller_can_distinguish_version_feature_and_scope_without_sending_a_comm
             Steering::Unsupported,
         ),
         (
-            vec![v1.clone(), list.clone(), grant("read")],
+            vec![v1.clone(), list.clone(), grant("futureRun")],
             Steering::MissingGrant,
         ),
         (vec![v1, list, grant("run")], Steering::Advertised),
@@ -155,25 +180,195 @@ async fn caller_can_distinguish_version_feature_and_scope_without_sending_a_comm
 }
 
 #[tokio::test]
-async fn strict_input_and_unknown_receipt_fields_have_different_failure_modes() {
+async fn writes_stay_strict_and_additive_or_unreadable_receipts_never_trigger_a_retry() {
     let mut extended = TURN_START.example();
     extended["futureOption"] = json!(true);
     assert!(serde_json::from_value::<StartTurn>(extended.clone()).is_err());
     // Raw calls forward the original JSON. The peer simulates a strict server.
-    let rejected = json!({"error":{"code":"invalid_params","message":"Unknown option"}});
+    let rejected =
+        json!({"error":{"code":"invalid_params","message":"Unknown option","futureHint":3}});
     let invalid = ("turn.start", extended.clone(), "400 Bad Request", rejected);
     let input = json!({"requestId":"other","threadId":"t1","prompt":"Different command"});
     let turn: StartTurn = serde_json::from_value(input.clone()).unwrap();
     let receipt = json!({"threadId":"t1","turnId":"u1","futureField":true});
     let accepted = ("turn.start", input, "200 OK", receipt);
-    scripted(vec![invalid, accepted], async |client| {
+    let mut last = turn.clone();
+    last.request_id = "last".into();
+    let malformed = (
+        "turn.start",
+        json!(last),
+        "200 OK",
+        json!({"threadId":"t1"}),
+    );
+    scripted(vec![invalid, accepted, malformed], async |client| {
         assert!(matches!(
             client.call(TURN_START.name(), &extended).await,
             Err(Error::Rejected { status: 400, code, .. }) if code == "invalid_params"
         ));
-        // This command may have committed. Never retry to get a JSON response.
+        let receipt = client.request(TURN_START, &turn).await.unwrap();
+        assert_eq!(receipt.turn_id, "u1");
+        // A malformed success can still follow a committed command.
         assert!(matches!(
-            client.request(TURN_START, &turn).await,
+            client.request(TURN_START, &last).await,
+            Err(Error::InvalidResponse(200))
+        ));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn changed_hello_shape_still_identifies_the_wrong_api_major() {
+    let future = json!({"version":2,"differentIdentity":"host"});
+    let step = query("server.hello", future.clone());
+    let malformed = query("server.hello", json!({"version":"1"}));
+    scripted(vec![step.clone(), step, malformed], async |client| {
+        assert!(matches!(
+            client.request(SERVER_HELLO, &Empty {}).await,
+            Err(Error::UnsupportedVersion(2))
+        ));
+        assert_eq!(
+            client.request_json(SERVER_HELLO, &Empty {}).await.unwrap(),
+            future
+        );
+        assert!(matches!(
+            client.request(SERVER_HELLO, &Empty {}).await,
+            Err(Error::InvalidResponse(200))
+        ));
+    })
+    .await;
+}
+
+fn thread_read(snapshot: Value) -> Step {
+    (
+        "thread.read",
+        json!({"threadId":"t1","before":null,"limit":null}),
+        "200 OK",
+        snapshot,
+    )
+}
+
+#[tokio::test]
+async fn nested_additions_keep_history_and_the_entire_pending_action() {
+    let input = ThreadQuery {
+        thread_id: "t1".into(),
+        before: None,
+        limit: None,
+    };
+    let action = json!({"kind":"futureAction","parameters":{"command":["fake"],"mode":"new"}});
+    let snapshot = json!({
+        "seq":4,"futureSnapshot":{},
+        "thread":{
+            "threadId":"t1","projectId":"p1","ownerId":"d1","title":"Demo","agent":"fake",
+            "turnId":"u1","status":"waiting","updatedAt":4,"access":"read","futureThread":true,
+            "location":{"kind":"newWorktree","base":"main"},
+            "origin":{
+                "operation":"fork","sourceThreadId":"t0","sourceTurnId":"u0","inheritedTurns":1,
+                "providerContext":"fresh","filesRestored":false,"futureOrigin":4
+            }
+        },
+        "turns":[{
+            "threadId":"t1","ownerId":"d1","turnId":"u1","number":1,"status":"waiting","futureTurn":[2]
+        }],
+        "items":[],
+        "pending":[{
+            "threadId":"t1","turnId":"u1","approvalId":"a1","agent":"fake","cwd":".",
+            "action":action,"scope":"future","choices":["futureChoice"],"expiresAt":100,"futureApproval":true
+        }]
+    });
+    let mut unknown_status = snapshot.clone();
+    unknown_status["turns"][0]["status"] = json!("futureStatus");
+    let mut malformed_status = snapshot.clone();
+    malformed_status["turns"][0]["status"] = json!({"completed":null});
+    let mut unknown_location = snapshot.clone();
+    unknown_location["thread"]["location"] = json!({"kind":"futureLocation"});
+    let steps = vec![
+        thread_read(snapshot),
+        thread_read(unknown_status.clone()),
+        thread_read(unknown_status.clone()),
+        thread_read(unknown_location),
+        thread_read(malformed_status),
+    ];
+    scripted(steps, async |client| {
+        let page = client.request(THREAD_READ, &input).await.unwrap();
+        assert!(matches!(page.thread.location, Location::NewWorktree { base } if base == "main"));
+        assert_eq!(page.thread.origin.unwrap().source_thread_id, "t0");
+        assert!(matches!(page.turns[0].status, Status::Waiting));
+        assert_eq!(page.pending[0].action, action);
+        assert_eq!(page.pending[0].choices, ["futureChoice"]);
+
+        // A new state has no safe conversion to a known enum. Raw reads
+        // preserve it for clients that can display unfamiliar data.
+        assert!(matches!(
+            client.request(THREAD_READ, &input).await,
+            Err(Error::InvalidResponse(200))
+        ));
+        assert_eq!(
+            client.request_json(THREAD_READ, &input).await.unwrap(),
+            unknown_status
+        );
+        // Reject the unknown location and the object masquerading as a
+        // completed state.
+        for _ in 0..2 {
+            assert!(matches!(
+                client.request(THREAD_READ, &input).await,
+                Err(Error::InvalidResponse(200))
+            ));
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn map_keys_survive_and_unrecognized_permissions_do_not_confer_access() {
+    let preferences = json!({"theme":"dark","shortcuts":{"future.command":"F1"},"future":{}});
+    let grant = json!({"clientId":"c1","scopes":["futureScope"],"admin":true});
+    let steps = vec![
+        query("preferences.read", preferences),
+        query("client.current", grant),
+    ];
+    scripted(steps, async |client| {
+        let prefs = client.request(PREFERENCES_READ, &Empty {}).await.unwrap();
+        assert_eq!(prefs.shortcuts["future.command"], "F1");
+        let grant = client.request(CLIENT_CURRENT, &Empty {}).await.unwrap();
+        for scope in ["admin", "run", "approve"] {
+            assert!(!grant.allows(scope));
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_unfamiliar_approval_result_cannot_acknowledge_a_decision() {
+    let input = APPROVAL_RESPOND.example();
+    let deny: Respond = serde_json::from_value(input.clone()).unwrap();
+    let reply = json!({"approved":true,"ok":"accepted"});
+    let step = ("approval.respond", input, "200 OK", reply);
+    scripted(vec![step], async |client| {
+        assert!(matches!(
+            client.request(APPROVAL_RESPOND, &deny).await,
+            Err(Error::InvalidResponse(200))
+        ));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn conflicting_catalog_entries_never_trigger_a_privileged_probe() {
+    let hello = query(
+        "server.hello",
+        json!({
+            "version":1, "deviceId":"test", "maxRequestBytes":4096, "capabilities":[]
+        }),
+    );
+    let mut conflict = json!(CLIENT_CURRENT.info());
+    conflict["mutation"] = json!(true);
+    let list = query(
+        "api.list",
+        json!({"methods":[CLIENT_CURRENT.info(), conflict]}),
+    );
+    scripted(vec![hello, list], async |client| {
+        assert!(matches!(
+            client.discover().await,
             Err(Error::InvalidResponse(200))
         ));
     })

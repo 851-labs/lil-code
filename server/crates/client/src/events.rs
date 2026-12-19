@@ -118,7 +118,7 @@ fn decode(frame: &[u8]) -> Result<Option<Event>> {
     match kind {
         "ready" => Ok(Some(Event::Ready)),
         "changed" => {
-            let hint = serde_json::from_str(&data).map_err(|_| Error::InvalidEvent)?;
+            let hint = super::response::decode(data.as_bytes()).map_err(|_| Error::InvalidEvent)?;
             Ok(Some(Event::Changed(hint)))
         }
         _ => Ok(None),

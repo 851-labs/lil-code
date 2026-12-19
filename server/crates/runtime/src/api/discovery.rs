@@ -6,10 +6,8 @@ use super::{
     route::Route,
 };
 use crate::error::Result;
-use lil_code_protocol::{Catalog, Describe, Description, Hello, Info};
+use lil_code_protocol::{Catalog, Describe, Description, HTTP_VERSION, Hello, Info};
 use serde::Serialize;
-
-const VERSION: u8 = 1;
 
 /// Offline reference for the methods compiled into this server binary.
 /// The entries in both arrays share the order returned by `api.list`.
@@ -27,7 +25,7 @@ pub struct ApiReference {
 /// unlocking a profile, opening a listener or contacting a provider.
 pub fn api_reference() -> ApiReference {
     ApiReference {
-        version: VERSION,
+        version: HTTP_VERSION,
         methods: catalog().methods,
         descriptions: METHODS.iter().map(Route::describe).collect(),
     }
@@ -56,7 +54,7 @@ pub(super) fn hello(device_id: String, direct_sync: bool) -> Hello {
         capabilities.push("remoteCommands".into());
     }
     Hello {
-        version: VERSION,
+        version: HTTP_VERSION,
         device_id,
         max_request_bytes: MAX_BODY,
         capabilities,

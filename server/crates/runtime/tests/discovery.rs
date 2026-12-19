@@ -44,3 +44,78 @@ fn public_response_fixtures_round_trip_without_losing_fields() {
     check::<Refresh>(&json!({}));
     check::<Refresh>(&json!({"projectId":"p1"}));
 }
+
+/// This is the small v1 baseline. A server can add optional fields and new
+/// methods. It cannot silently change a grant or require a new input here.
+#[test]
+fn v1_conversation_methods_retain_access_inputs_and_result_fields() {
+    use std::collections::BTreeSet;
+
+    let contract = api_reference();
+    let baseline = [
+        (
+            "server.hello",
+            "discover",
+            "",
+            "version deviceId capabilities maxRequestBytes",
+        ),
+        ("api.list", "discover", "", "methods"),
+        (
+            "api.describe",
+            "discover",
+            "method",
+            "method inputSchema resultSchema example",
+        ),
+        ("project.list", "read", "", "projects"),
+        ("thread.list", "read", "", "threads"),
+        (
+            "thread.read",
+            "read",
+            "threadId",
+            "seq thread turns items pending",
+        ),
+        (
+            "thread.start",
+            "run",
+            "requestId projectId prompt",
+            "threadId turnId",
+        ),
+        (
+            "turn.start",
+            "run",
+            "requestId threadId prompt",
+            "threadId turnId",
+        ),
+        ("turn.cancel", "run", "requestId threadId turnId", "ok"),
+        (
+            "approval.respond",
+            "approve",
+            "requestId threadId turnId approvalId decision",
+            "ok",
+        ),
+    ];
+    fn required(schema: &Value) -> BTreeSet<&str> {
+        schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|key| key.as_str().unwrap())
+            .collect()
+    }
+    for (name, grant, inputs, results) in baseline {
+        let row = contract
+            .descriptions
+            .iter()
+            .find(|d| d.method.name == name)
+            .unwrap_or_else(|| panic!("missing {name}"));
+        assert_eq!(row.method.grant, grant, "{name}");
+        let fields = required(&row.input_schema);
+        assert_eq!(fields, inputs.split_whitespace().collect(), "{name}");
+        assert_eq!(row.method.mutation, fields.contains("requestId"), "{name}");
+        assert_eq!(row.input_schema["additionalProperties"], false, "{name}");
+        let available = required(&row.result_schema);
+        for key in results.split_whitespace() {
+            assert!(available.contains(key), "{name} must return {key}");
+        }
+    }
+}

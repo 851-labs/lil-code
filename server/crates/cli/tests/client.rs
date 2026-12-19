@@ -1,6 +1,8 @@
 //! Verify the public Rust client against a separate server process.
 
 mod support;
+#[path = "client/v1.rs"]
+mod v1;
 
 use lil_code::protocol::{
     Empty, Register,

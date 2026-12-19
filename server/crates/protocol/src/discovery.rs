@@ -4,6 +4,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Major version of the local HTTP API. Paired devices negotiate separately.
+pub const HTTP_VERSION: u8 = 1;
+
 /// Protocol version, host identity and capabilities of the running server.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

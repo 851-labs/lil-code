@@ -138,7 +138,7 @@ async fn events_handle_comments_multiple_frames_and_eof() {
         ": heartbeat\n\n",
         "event: ready\r\ndata: {}\r\n\r\n",
         "event: future\ndata: {}\n\n",
-        "event: changed\ndata: {\ndata: \"projectId\":\"π\"}\n\n",
+        "event: changed\ndata: {\ndata: \"projectId\":\"π\",\"future\":[1]}\n\n",
         "event: changed\ndata: {}\n\n",
         "event: changed\ndata: {\"projectId\":\"unfinished\"}",
     );
@@ -230,6 +230,22 @@ async fn stream_rejections_report_safe_errors_and_hide_unsafe_diagnostics() {
         assert!(matches!(
             client.events().await,
             Err(Error::InvalidResponse(403))
+        ));
+        server.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn ignoring_additions_preserves_duplicate_field_and_trailing_data_checks() {
+    use lil_code_protocol::methods::CLIENT_CURRENT;
+    for body in [
+        r#"{"clientId":"c","extra":0,"scopes":["read"],"sco\u0070es":["admin"]}"#,
+        r#"{"clientId":"c","scopes":["read"],"extra":1} {}"#,
+    ] {
+        let (client, server) = peer("200 OK", "", body).await;
+        assert!(matches!(
+            client.request(CLIENT_CURRENT, &Empty {}).await,
+            Err(Error::InvalidResponse(200))
         ));
         server.await.unwrap();
     }

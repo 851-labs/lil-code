@@ -28,15 +28,21 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
+mod discovery;
 mod error;
 mod events;
+mod response;
 
+pub use discovery::Discovery;
 pub use error::{Error, Result};
 pub use events::{Event, EventBytes, Events};
 
-use lil_code_protocol::{Failure, methods::Method};
+use lil_code_protocol::{
+    Failure, HTTP_VERSION,
+    methods::{Method, SERVER_HELLO},
+};
 use reqwest::{RequestBuilder, Response, redirect::Policy};
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{net::SocketAddr, time::Duration};
 use zeroize::Zeroizing;
@@ -98,28 +104,53 @@ impl Client {
             && !id.contains(self.token.as_str())
     }
 
-    /// Send a typed request. The method fixes the successful response type.
+    /// Send a typed request. The client skips extra fields on response
+    /// structs. Tagged enum payloads such as `newWorktree` retain their own
+    /// validation. Unknown enum states and missing required fields return
+    /// [`Error::InvalidResponse`]. Choose [`Self::request_json`] up front to
+    /// preserve unfamiliar data without repeating a mutation.
+    ///
+    /// Check [`SERVER_HELLO`] before enabling commands. A different API major
+    /// returns [`Error::UnsupportedVersion`]. There is no implicit handshake.
     pub async fn request<I, O>(&self, method: Method<I, O>, input: &I) -> Result<O>
     where
         I: Serialize,
         O: DeserializeOwned,
     {
-        self.send(method.name(), input).await
+        let (status, bytes) = self.send(method.name(), input).await?;
+        if method.name() == SERVER_HELLO.name() {
+            #[derive(Deserialize)]
+            struct Version {
+                version: u64,
+            }
+            let Version { version } =
+                response::decode(&bytes).map_err(|_| Error::InvalidResponse(status))?;
+            if version != u64::from(HTTP_VERSION) {
+                return Err(Error::UnsupportedVersion(version));
+            }
+        }
+        response::decode(&bytes).map_err(|_| Error::InvalidResponse(status))
     }
 
     /// Send a typed request and keep the complete response as JSON, including
     /// any fields added by a newer server. Useful for discovery and proxies.
+    /// A raw hello preserves the reported version for the caller to check.
     pub async fn request_json<I: Serialize, O>(
         &self,
         method: Method<I, O>,
         input: &I,
     ) -> Result<Value> {
-        self.send(method.name(), input).await
+        self.json(method.name(), input).await
     }
 
     /// Invoke a method discovered at runtime using JSON.
     pub async fn call(&self, method: &str, input: &Value) -> Result<Value> {
-        self.send(method, input).await
+        self.json(method, input).await
+    }
+
+    async fn json<I: Serialize>(&self, method: &str, input: &I) -> Result<Value> {
+        let (status, bytes) = self.send(method, input).await?;
+        serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse(status))
     }
 
     fn endpoint(&self, verb: reqwest::Method, name: &str) -> RequestBuilder {
@@ -128,7 +159,11 @@ impl Client {
             .bearer_auth(self.token.as_str())
     }
 
-    async fn send<I: Serialize, O: DeserializeOwned>(&self, method: &str, input: &I) -> Result<O> {
+    async fn send<I: Serialize>(
+        &self,
+        method: &str,
+        input: &I,
+    ) -> Result<(u16, Zeroizing<Vec<u8>>)> {
         if !method
             .split('.')
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
@@ -151,13 +186,13 @@ impl Client {
         if !status.is_success() {
             return Err(self.rejection(status.as_u16(), &bytes));
         }
-        serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse(status.as_u16()))
+        Ok((status.as_u16(), bytes))
     }
 
     // Never put an arbitrary HTTP error page, redirected location or echoed
     // session token into diagnostics. Only render the v1 error envelope.
     fn rejection(&self, status: u16, body: &[u8]) -> Error {
-        let Ok(Failure { error }) = serde_json::from_slice(body) else {
+        let Ok(Failure { error }) = response::decode(body) else {
             return Error::InvalidResponse(status);
         };
         if !self.is_displayable_id(&error.code)

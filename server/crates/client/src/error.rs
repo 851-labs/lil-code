@@ -29,6 +29,9 @@ pub enum Error {
         /// Explanation from the local server.
         message: String,
     },
+    /// A typed server.hello probe returned an incompatible protocol major.
+    #[error("Unsupported server API version {0} (expected 1)")]
+    UnsupportedVersion(u64),
     /// The response was malformed or had an unexpected status or media type.
     #[error("Invalid local API response (HTTP {0})")]
     InvalidResponse(u16),
