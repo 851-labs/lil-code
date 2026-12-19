@@ -128,7 +128,7 @@ export const lifecycle: Guide = {
       id: 'mac-helper',
       title: 'Bundled Mac helper',
       blocks: [
-        'The [Mac development build](/mac-preview#build) includes the Rust server. During [setup](/mac-preview#setup), the app starts or reuses a compatible local server. Windows share it. The [Mac app tour](/mac-app) and Pixelbook use sample data and skip startup.',
+        'The packaged Mac app includes the Rust server. For a [local build](/mac-preview#build), [bundle a separate helper in Dev](/mac-dev#build). During [setup](/mac-preview#setup), each app starts or reuses a compatible server for its own profile. Windows in the same app share it. The [Mac app tour](/mac-app) and Pixelbook use sample data and skip startup.',
         'Closing a window or quitting Lil Code leaves the server running. An [update](/mac-preview#updates) can stop the specific server the app manages after it verifies that the server is idle. It leaves external and remote servers running.',
       ],
     },

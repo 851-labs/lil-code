@@ -63,6 +63,9 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
   const access = guide.sections.find(s => s.id === 'project-access').blocks
   assert.deepEqual(access.find(b => b.rows).rows.map(([action]) => action), ['Read files', 'Edit a file', 'Run a command'])
   for (const provider of ['chatgpt', 'claude']) assert.ok(access.join(' ').includes(`](/subscriptions#${provider})`))
+  assert.match(access.join(' '), /local build 6.*approved edit.*offline Node test/)
+  const reconnect = guide.sections.find(s => s.id === 'reconnect').blocks.join(' ')
+  assert.match(reconnect, /Claude Code.*reauth_required.*text-only request.*new turn in Lil Code/)
   const billing = guide.sections.find(s => s.id === 'build-five').blocks.find(block => block.rows)
   assert.deepEqual(billing.rows.map(([mode]) => mode), ['Local Chat', 'Project Coding'])
   assert.match(billing.rows[0][1], /can’t read your checkout/)
@@ -136,7 +139,7 @@ test('the Mac tour starts in simulation even in a build with live accounts', () 
   assert.deepEqual(commands.map(block => block.code), ['cd macos\nswift run lil-code --simulate'])
 })
 
-test('the Mac preview builds a local helper and keeps the update exercise offline', () => {
+test('the Mac preview links to the Dev build and keeps the update exercise offline', () => {
   const guide = guides.find(g => g.path === '/mac-preview')
   assert.equal(guide.badge, 'Development build')
   assert.equal(guide.download, undefined)
@@ -144,16 +147,51 @@ test('the Mac preview builds a local helper and keeps the update exercise offlin
   assert.ok(!blocks.some(block => block.download))
   const command = id => guide.sections.find(section => section.id === id)
     .blocks.find(block => block.language === 'Shell').code
-  const build = command('build')
-  assert.match(build, /cargo build --locked -p lil-code/)
-  assert.match(build, /macos\/Scripts\/build-app lil-code/)
-  assert.ok(build.includes('--local-helper') && build.includes('"$PWD/server/target/debug/lil-code"'))
-  assert.doesNotMatch(build, /--developer-id|--release|publish|deploy/)
   assert.equal(command('try-it'), 'cd macos\nswift run pixelbook server-access')
   const prose = blocks.filter(block => typeof block === 'string').join('\n')
   assert.doesNotMatch(prose, /\.(dmg|pkg|zip)\b|appcast\.xml|\/releases\/download\//i)
   assert.ok(prose.includes('](/server-lifecycle#safe-stop)'))
   assert.ok(prose.includes('](/compatibility#versions)'))
+  for (const anchor of ['side-by-side', 'build', 'older-builds']) {
+    assert.ok(prose.includes('](/mac-dev#' + anchor + ')'))
+  }
+})
+
+test('the Dev guide checks app identity and keeps the build separate from distribution', () => {
+  const guide = guides.find(g => g.path === '/mac-dev')
+  assert.equal(guide.badge, 'Development build')
+  const blocks = id => guide.sections.find(s => s.id === id).blocks
+  const command = id => blocks(id).find(b => b.language === 'Shell').code
+  const joined = id => command(id).replace(/ \\\n +/g, ' ')
+  assert.equal(joined('build'), [
+    'cd macos &&',
+    'cargo build --locked -p lil-code --manifest-path ../server/Cargo.toml &&',
+    'Scripts/build-app lil-code-dev --local-helper "$PWD/../server/target/debug/lil-code"',
+  ].join('\n'))
+  assert.match(blocks('build').join(' '), /`Scripts\/build-app lil-code` also builds \*\*Lil Code Dev\.app/)
+  assert.match(blocks('side-by-side').join(' '), /\*\*DEV\*\* badge.*Set Up Lil Code Dev/)
+  assert.match(blocks('older-builds').join(' '), /production identifier shares.*even if its name/)
+  assert.equal(joined('older-builds'), [
+    'app="/Applications/Lil Code.app"',
+    'plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist"',
+  ].join('\n'))
+  assert.deepEqual(blocks('older-builds').find(b => b.rows).rows, [
+    ['Lil Code.app', 'com.dylanplayer.lil-code'],
+    ['Lil Code Dev.app', 'com.dylanplayer.lil-code.dev'],
+  ])
+  const separate = blocks('side-by-side').find(b => b.rows).rows.flat().join(' ')
+  for (const term of ['Application Support', 'Keychain', 'separate profile', 'Rebuild']) {
+    assert.ok(separate.includes(term), term)
+  }
+  assert.match(blocks('shared-projects').join(' '), /same checkout.*same subscription/)
+  for (const [query, hash] of [
+    ['Lil Code Dev', undefined], ['side by side', 'side-by-side'],
+    ['lil-code-dev', 'build'], ['bundle identifier', 'older-builds'],
+  ]) {
+    const [first] = searchGuides(query)
+    assert.equal(first.path, '/mac-dev', query)
+    assert.equal(first.hash, hash, query)
+  }
 })
 
 test('planned build 7 notes separate first installation from later updates', () => {
@@ -161,13 +199,16 @@ test('planned build 7 notes separate first installation from later updates', () 
   const prose = id => sections.find(s => s.id === id).blocks.join('\n')
   assert.match(lead, /no public Mac download yet/)
   assert.match(prose('build-seven'), /Planned for build 7/)
-  assert.match(prose('build-seven'), /real accounts.*offline copy/)
+  assert.match(prose('build-seven'), /temporary offline copy/)
+  assert.match(prose('build-seven'), /Before public distribution.*both.*subscription sign-ins/)
   assert.match(prose('install'), /Apple silicon and macOS 15 or later/)
   assert.match(prose('install'), /Once the signed preview is available.*disk image.*Applications/)
   for (const target of ['setup', 'connect', 'updates']) {
     assert.ok(prose('install').includes('](/mac-preview#' + target + ')'))
   }
   assert.match(prose('install'), /first preview manually/)
+  assert.match(prose('updates'), /Lil Code Dev.*omits \*\*Check for Updates…/)
+  assert.match(prose('updates'), /Lil Code → Check for Updates….*Install and Relaunch/s)
 })
 
 test('Mac setup, updates and recovery have distinct searchable sections', () => {

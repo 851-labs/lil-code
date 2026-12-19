@@ -15,7 +15,7 @@ export const subscriptions: Guide = {
       title: 'Work in a trusted project',
       blocks: [
         'Sign in with [ChatGPT for Codex](/subscriptions#chatgpt) or [Claude.ai for Claude Code](/subscriptions#claude). In [Mac setup](/mac-preview#setup), choose **Project Coding** and the matching subscription. For a standalone server on macOS or Linux, [connect the account](/accounts#using-a-local-sign-in) and [check support](/subscriptions#client-checks).',
-        '**Preview limits.** Project tools have been tested with simulated provider responses. Both providers still need a release check with real signed-in accounts. [Mac preview build 5](/subscriptions#build-five) supports subscription chat only.',
+        '**Tested on Mac.** With the helper from local build 6, Codex 0.179.0 and Claude Code 2.1.352 each used a subscription to make an approved edit and run an offline Node test. [Mac preview build 5](/subscriptions#build-five) supports subscription chat only.',
         'Start a new thread in a trusted project. Choose [Local or New Worktree](/projects-and-threads#choose) and allow edits. An existing chat stays isolated.',
         {
           caption: 'What subscription project access allows',
@@ -60,7 +60,7 @@ export const subscriptions: Guide = {
       title: 'Sign in with Claude.ai',
       blocks: [
         'Install the official Claude Code CLI. On macOS, use the signed native executable and unlock the login Keychain. On Linux, first set the [dedicated configuration directory](/linux#providers-and-pairing) as the service user.',
-        'For project work, the CLI must support [restricted mode](https://code.claude.com/docs/en/cli-reference) and accept tools from Lil Code. The built-in shell and file tools stay disabled. Claude Code 2.1.352 was checked with simulated responses.',
+        'For project work, the CLI must support [restricted mode](https://code.claude.com/docs/en/cli-reference) and accept tools from Lil Code. The built-in shell and file tools stay disabled.',
         'Run `claude auth login --claudeai` and complete [Anthropic’s sign-in](https://code.claude.com/docs/en/authentication) in the browser. Check the account with `claude auth status --text`. A Console login uses API billing.',
         'Choose **Claude Code** in [Mac setup](/mac-preview#setup). For a standalone server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `claude`. Use [your own account with the unmodified CLI](https://code.claude.com/docs/en/legal-and-compliance). Never paste session tokens into Lil Code.',
       ],
@@ -78,7 +78,8 @@ export const subscriptions: Guide = {
       title: 'Reconnect a sign-in',
       blocks: [
         'If Mac setup asks you to update the server for Project Coding, an older server may still be running. [Restart it from setup](/mac-preview#stop-local-server) when idle. You can keep using the same subscription.',
-        'If the server reports `reauth_required`, sign in again through the same CLI on the computer running the thread. Confirm the intended account and [check readiness](/accounts#checking-agent-readiness) there. A binding follows the current CLI login, even if you switch users.',
+        '**Claude Code shows you’re signed in.** If Lil Code still reports `reauth_required`, try a short text-only request in the official Claude Code CLI on the same computer. For example, ask “Reply with OK.” This uses your plan. Once it replies, start a new turn in Lil Code. This worked in our Mac test.',
+        'If the error persists or your sign-in expired, sign in again through the same CLI on the computer running the thread. Confirm the intended account and [check readiness](/accounts#checking-agent-readiness) there. A binding follows the current CLI login, even if you switch users.',
         'An existing thread keeps its sign-in method. To change access or billing, start a new thread and choose the account explicitly. Check the last reply before [retrying a message](/mac-preview#relaunch).',
       ],
     },

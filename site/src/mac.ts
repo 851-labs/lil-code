@@ -24,7 +24,8 @@ export const macPreview: Guide = {
             ['Return to a thread', 'Open a second window with its own draft. The local server keeps active turns running when you quit the app.'],
           ],
         },
-        '**Known limits.** Both [subscription sign-ins](/subscriptions#project-access) still need a release check with real accounts. Approved edits change your files. Commands run in a [temporary offline copy](/subscriptions#offline-tests). A Codex API key uses separate billing.',
+        '**Known limits.** Approved edits change your files. Subscription commands run in a [temporary offline copy](/subscriptions#offline-tests). A Codex API key uses separate billing.',
+        'Before public distribution, we check the bundled helper with both [subscription sign-ins](/subscriptions#project-access).',
       ],
     },
     {
@@ -32,7 +33,7 @@ export const macPreview: Guide = {
       title: 'Install the Mac preview',
       blocks: [
         'Check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. The packaged app includes its Rust server. You’ll need to install [Codex](/subscriptions#chatgpt) or [Claude Code](/subscriptions#claude) separately.',
-        'If you already use a local copy, [check its app identity](/mac-preview#build) before installing. Once the signed preview is available, open its disk image and drag **Lil Code.app** to **Applications**. Eject the image, then open **Lil Code** from Applications.',
+        'If you already use a local copy, [check its app identity](/mac-dev#older-builds) before installing. Once the signed preview is available, open its disk image and drag **Lil Code.app** to **Applications**. Eject the image, then open **Lil Code** from Applications.',
         'On first launch, [choose a mode and provider](/mac-preview#setup), check the project folder and [connect](/mac-preview#connect). Start a thread and send a message when you’re ready.',
         'Install the first preview manually. A local build can’t fetch it. Later, use [Check for Updates…](/mac-preview#updates) in the installed preview and confirm before installing.',
       ],
@@ -41,24 +42,15 @@ export const macPreview: Guide = {
       id: 'build',
       title: 'Build a local copy',
       blocks: [
-        'For a source build, you’ll also need Swift 6, Xcode with the macOS 26 SDK or later and the [Rust build tools](/server#run-locally).',
-        '**Check for an older copy first.** A local build made with `Scripts/build-app lil-code` uses the production identity, `com.dylanplayer.lil-code`. It shares the same settings, drafts and server profile even if you rename the app.',
-        'From the root of the [Lil Code repository](https://github.com/851-labs/lil-code), build the Rust server and bundle it inside the app.',
-        shell(
-          'cargo build --locked -p lil-code \\',
-          '  --manifest-path server/Cargo.toml &&',
-          'macos/Scripts/build-app lil-code \\',
-          '  --local-helper \\',
-          '  "$PWD/server/target/debug/lil-code"',
-        ),
-        'From the repository root, run `open macos/.build` to reveal the hidden build folder in Finder. Open **Lil Code.app** there. The app starts or reuses a compatible server on this Mac. To try it without a provider, follow the [simulated app tour](/mac-app).',
+        'To try source changes, [build Lil Code Dev with its helper](/mac-dev#build). You can [run both apps side by side](/mac-dev#side-by-side) with separate settings and drafts. Check the folder and account if you use the same project in both.',
+        'To look around without a provider account or a live project, follow the [simulated app tour](/mac-app).',
       ],
     },
     {
       id: 'setup',
       title: 'Mac setup and first launch',
       blocks: [
-        'Install the provider’s command-line tool separately. In **Set Up Lil Code**, choose how you want to work. Use **Lil Code → Settings…** to change your choice later.',
+        'Install the provider’s command-line tool separately. Choose how you want to work in **Set Up Lil Code** or **Set Up Lil Code Dev**. You can change your choice later in **Settings…** in the app menu.',
         {
           caption: 'Choose how to work',
           columns: ['Mode', 'Account and access'],
@@ -69,7 +61,7 @@ export const macPreview: Guide = {
         },
         'For a subscription, choose **Codex · ChatGPT** or **Claude Code**. Check the detected tool. If it’s missing, click **Choose…** and select the native Codex or signed Claude Code executable for Apple silicon.',
         'Sign in with [ChatGPT](/subscriptions#chatgpt) or [Claude.ai](/subscriptions#claude) on this Mac. Even in Local Chat, messages go to your provider and count toward your plan.',
-        'Both subscriptions support **Project Coding** in the development build. [Project tools](/subscriptions#project-access) have been tested with simulated responses. Checks with real signed-in accounts are still pending. [Local preview build 5](/subscriptions#build-five) only supports subscriptions for Local Chat.',
+        'Both subscriptions support [project work](/subscriptions#project-access) in the development build. [Local preview build 5](/subscriptions#build-five) only supports subscriptions for Local Chat.',
         'To use your sign-in, skip API setup and [connect a project](/mac-preview#connect). To pay for API use separately, choose **Codex API key** and [select or add an account](/mac-preview#add-codex-account).',
         'Sign in separately on each computer that runs the provider. A [fully paired device](/pairing#run-on-a-paired-machine) can use your subscription by asking this Mac to run a turn. Your sign-in stays here.',
       ],
@@ -112,8 +104,8 @@ export const macPreview: Guide = {
       id: 'updates',
       title: 'Check for updates',
       blocks: [
-        '**Local builds.** The **Lil Code → Check for Updates…** command is disabled because the development build has no update feed. Pixelbook and the app’s simulation and review modes omit the command.',
-        '**Configured builds.** You can check while you work or give Sparkle permission to check one signed preview feed periodically. Review the update and choose **Install and Relaunch** to confirm. Lil Code saves your drafts and checks for unfinished work first.',
+        '**Local builds.** [Lil Code Dev](/mac-dev#side-by-side) has no update feed and omits **Check for Updates…**. Older local copies of **Lil Code.app** can show the command disabled. Pixelbook and the app’s simulation and review modes skip updates.',
+        '**Configured builds.** Choose **Lil Code → Check for Updates…** while you work or give Sparkle permission to check one signed preview feed periodically. Review the update and choose **Install and Relaunch** to confirm. Lil Code saves your drafts and checks for unfinished work first.',
         {
           caption: 'Why an installation may wait',
           columns: ['What’s happening', 'What to do'],
@@ -145,7 +137,7 @@ export const macPreview: Guide = {
       title: 'Recover a connection',
       blocks: [
         '**Connect is unavailable.** Check the selected tool, folder and account. Changing folders clears your trust choice. Changing providers, tools or accounts requires you to confirm provider access again.',
-        '**Missing helper.** Rebuild the app with `--local-helper` and open the resulting app bundle. Running the Swift executable alone leaves out the server.',
+        '**Missing helper.** For a local build, [rebuild Dev with its helper](/mac-dev#build) using `--local-helper` and open the resulting app bundle. Running the Swift executable alone leaves out the server.',
         '**Missing tool or expired sign-in.** Check the provider’s CLI and renew the login there, then choose **Retry**. If needed, [check readiness](/accounts#checking-agent-readiness). Never copy a login file or paste a token into a thread.',
         '**Server update required.** Keep your draft and [check project support](/subscriptions#client-checks) for the selected provider. If an older server is still running, [restart it from setup](/mac-preview#stop-local-server). Lil Code won’t switch to a paid API account for you.',
         '**Sign-in method changed.** An existing thread needs its original sign-in method. [Reconnect a subscription](/subscriptions#reconnect) on the computer that runs the turn. To switch to an API key, use a separate account and start a new thread.',
@@ -169,7 +161,7 @@ export const macPreview: Guide = {
       id: 'try-it',
       title: 'Simulate an update in Pixelbook',
       blocks: [
-        'To see why an update can wait, open the **Server access** example in Pixelbook. Run this from the repository root with Swift 6 on macOS 15 or later.',
+        'To see why an update can wait, open the **Server Access** example in Pixelbook. Run this from the repository root with Swift 6 on macOS 15 or later.',
         shell('cd macos', 'swift run pixelbook server-access'),
         'Choose **Jump to state → Pending approval**. Review the proposed edit to `SidebarTests.swift` and choose **Deny**. Now click **Try update** to simulate restarting the idle server. Look for **Updated**.',
         'Switch to **Work in progress** and try again. Pixelbook uses sample data. It never starts or replaces your server.',

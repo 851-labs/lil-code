@@ -4,6 +4,7 @@ import { access, accounts, pairing, server } from './server.ts'
 import { lifecycle } from './lifecycle.ts'
 import { subscriptions } from './subscriptions.ts'
 import { macPreview } from './mac.ts'
+import { macDev } from './mac-dev.ts'
 import { operations } from './operations.ts'
 import { integrations } from './integrations.ts'
 import { protocol } from './protocol.ts'
@@ -158,6 +159,7 @@ export const guides: Guide[] = [
     ],
   },
   macPreview,
+  macDev,
   {
     path: '/projects-and-threads',
     title: 'Projects and threads',
