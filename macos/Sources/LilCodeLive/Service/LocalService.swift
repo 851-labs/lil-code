@@ -244,12 +244,14 @@ extension LocalService {
     /// A device-local CLI login cannot be delegated to an issued run grant.
     /// Recheck the current account and the original thread on the exact host.
     package func nativeStart(
-        method: String, body: Data, instanceID: String, projectID: String, accountID: String, agent: String
+        method: String, body: Data, instanceID: String, projectID: String, accountID: String, agent: String,
+        projectSubscription: Bool = false
     ) async throws -> Data {
         try begin()
         defer { finish() }
         let (_, endpoint) = try owner(instanceID)
-        let scope = NativeScope(projectID: projectID, accountID: accountID, agent: agent)
+        let scope = NativeScope(
+            projectID: projectID, accountID: accountID, agent: agent, projectSubscription: projectSubscription)
         if let threadID = try scope.followUp(method: method, body: body) {
             let request = try JSONEncoder().encode(["threadId": threadID])
             let snapshot = try await api("thread.read", body: request, instanceID: instanceID)

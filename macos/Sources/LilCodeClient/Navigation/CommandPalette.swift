@@ -82,7 +82,7 @@ extension Content {
                 })
         }
         let allowsAccess =
-            model.connection == nil || (model.selected == nil && model.connection?.state.coding == true)
+            model.connection == nil || (model.selected == nil && model.connection?.state.canChooseAccess == true)
         for access in Access.allCases where allowsAccess && model.draft.access != access {
             let title = model.connection != nil && access == .ask ? "Read and edit" : access.rawValue
             items.append(

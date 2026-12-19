@@ -4,7 +4,7 @@ enum ServiceSetup {
     static func validate(_ method: String, body: Data) throws {
         let input = try object(body)
         switch method {
-        case "project.list", "account.list":
+        case "project.list", "account.list", "server.hello":
             guard input.isEmpty else { throw ServiceFailure.denied }
         case "project.register", "project.bind":
             var fields: Set<String> = ["requestId", "path", "trusted"]
@@ -36,6 +36,7 @@ struct NativeScope {
     let projectID: String
     let accountID: String
     let agent: String
+    var projectSubscription = false
 
     func followUp(method: String, body: Data) throws -> String? {
         let input = try object(body)
@@ -44,10 +45,18 @@ struct NativeScope {
         }
         switch method {
         case "thread.start":
+            let intent = input["subscriptionMode"]
             guard matches(input) else { throw ServiceFailure.denied }
+            if projectSubscription {
+                guard intent as? String == "project" else { throw ServiceFailure.denied }
+            } else if intent != nil && intent as? String != "chat" {
+                throw ServiceFailure.denied
+            }
             return nil
         case "turn.start":
-            guard let id = input["threadId"] as? String, !id.isEmpty else { throw ServiceFailure.invalidRequest }
+            guard let id = input["threadId"] as? String, !id.isEmpty,
+                Set(input.keys).isSubset(of: ["threadId", "requestId", "prompt", "attachmentIds"])
+            else { throw ServiceFailure.invalidRequest }
             return id
         default:
             throw ServiceFailure.denied
@@ -62,9 +71,14 @@ struct NativeScope {
     }
 
     private func matches(_ thread: [String: Any]) -> Bool {
-        thread["projectId"] as? String == projectID && thread["accountId"] as? String == accountID
-            && thread["agent"] as? String == agent && thread["access"] as? String == "read"
-            && thread["location"] as? [String: String] == ["kind": "local"]
+        guard thread["projectId"] as? String == projectID, thread["accountId"] as? String == accountID,
+            thread["agent"] as? String == agent,
+            thread["access"] as? String == (projectSubscription ? "edit" : "read"),
+            let location = thread["location"] as? [String: String]
+        else { return false }
+        if location == ["kind": "local"] { return true }
+        return projectSubscription && location.count == 2 && location["kind"] == "newWorktree"
+            && location["base"]?.isEmpty == false
     }
 
     func checkAccount(_ data: Data) throws {

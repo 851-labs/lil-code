@@ -43,13 +43,14 @@ actor SetupPeer: LocalSetupService {
     let trusted: Bool?
     let accountID: String
     let projectID: String
+    let capabilities: [String]
     var calls: [String] = []
     private var requestIDs = Set<String>()
 
     init(
         _ selection: LocalSelection, status: String = "ready", credential: String? = nil,
         trusted: Bool? = nil, device: String = "device", replaced: Bool = false,
-        accountID: String = "account-1", projectID: String = "project-1"
+        accountID: String = "account-1", projectID: String = "project-1", capabilities: [String] = []
     ) {
         launch = selection.launch
         self.selection = selection
@@ -60,6 +61,7 @@ actor SetupPeer: LocalSetupService {
         self.replaced = replaced
         self.accountID = accountID
         self.projectID = projectID
+        self.capabilities = capabilities
     }
 
     func ensure() -> ServiceEndpoint {
@@ -93,6 +95,9 @@ actor SetupPeer: LocalSetupService {
         }
         let reply: [String: Any]
         switch method {
+        case "server.hello":
+            #expect(request.isEmpty)
+            reply = ["deviceId": device, "version": 1, "capabilities": capabilities]
         case "project.list":
             #expect(request.isEmpty)
             var projects: [[String: Any]] = [["projectId": "remote", "trusted": false]]
@@ -151,7 +156,7 @@ actor SetupPeer: LocalSetupService {
         calls.append("session")
         #expect(projectID == self.projectID)
         #expect(accountID == (selection.keyAccountID ?? self.accountID))
-        let expected = selection.keyAccountID == nil ? ["read", "run"] : ["read", "run", "approve"]
+        let expected = selection.mode == .chat ? ["read", "run"] : ["read", "run", "approve"]
         #expect(scopes == expected)
         return ServiceSession(
             endpoint: endpoint(replaced ? "replacement" : "instance"),

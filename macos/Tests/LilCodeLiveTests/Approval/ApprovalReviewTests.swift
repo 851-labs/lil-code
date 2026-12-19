@@ -50,11 +50,56 @@ struct ApprovalReviewTests {
     private func review(
         _ page: LilCodeAPI.Transcript, pending: [LilCodeAPI.Approval]? = nil,
         ownerID: String = "d1", projectID: String = "p1", accountID: String? = "account",
-        now: UInt64 = 1_700_000_000_000
+        now: UInt64 = 1_700_000_000_000, subscription: Bool = false
     ) -> ApprovalReview {
         ApprovalReview(
             pending: pending ?? page.pending, thread: page.thread, ownerID: ownerID, projectID: projectID,
-            accountID: accountID, now: now)
+            accountID: accountID, now: now, subscriptionProject: subscription)
+    }
+
+    private let offline = """
+        {"kind":"command","cwd":"/project","command":"make test","isolatedCopy":true,"network":false}
+        """
+    private let editFile = """
+        {"kind":"fileChange","cwd":"/project",
+         "changes":[{"type":"diff","path":"docs/note.txt","oldText":"before","newText":"after"}]}
+        """
+
+    @Test(arguments: ["codex", "claude"])
+    func projectToolsRequireExactOfflineOrSingleFilePreviews(_ agent: String) async throws {
+        let page = try await snapshot(offline, agent: agent)
+        let prompt = review(page, subscription: true)
+        #expect(prompt.canDecide && prompt.details.contains("temporary offline copy"))
+        #expect(prompt.details.contains("won’t be written back"))
+        #expect(prompt.details.contains("make test"))
+        #expect(!review(page).canDecide)
+        let file = try await review(snapshot(editFile, agent: agent), subscription: true)
+        #expect(file.canDecide && file.summary == "Change one file")
+        for part in ["docs/note.txt", "before", "after"] { #expect(file.details.contains(part)) }
+        let creating = editFile.replacingOccurrences(of: "\"before\"", with: "null")
+        let create = try await review(snapshot(creating, agent: agent), subscription: true)
+        #expect(create.canDecide && create.summary == "Create one file")
+        #expect(!file.permits(.allowOnce, current: create, now: 1_700_000_000_000))
+        #expect(try await !review(snapshot(editFile, agent: agent, access: "read"), subscription: true).canDecide)
+        #expect(try await !review(snapshot(command, agent: agent), subscription: true).canDecide)
+        for bad in [
+            offline.replacingOccurrences(of: "true", with: "1"),
+            offline.replacingOccurrences(of: "true", with: "false"),
+            offline.replacingOccurrences(of: "false", with: "true"),
+            offline.replacingOccurrences(of: "false", with: "0"),
+            offline.replacingOccurrences(of: #","network":false"#, with: ""),
+            offline.replacingOccurrences(of: "make test", with: "make\\ntest"),
+            offline.replacingOccurrences(of: "/project", with: "/project/other"),
+            offline.replacingOccurrences(of: "false", with: #"false,"other":1"#),
+            editFile.replacingOccurrences(of: "docs/", with: "../"),
+            editFile.replacingOccurrences(of: "docs/", with: "/project/"),
+            editFile.replacingOccurrences(of: #""before""#, with: "false"),
+            editFile.replacingOccurrences(of: #""after""#, with: "null"),
+            editFile.replacingOccurrences(of: "}]", with: "},{}]"),
+            editFile.replacingOccurrences(of: "diff", with: "replace"),
+        ] {
+            #expect(try await !review(snapshot(bad, agent: agent), subscription: true).canDecide)
+        }
     }
 
     @Test func acceptsTheIsolatedFakeAgentOnlyForItsExactDemoPreview() async throws {

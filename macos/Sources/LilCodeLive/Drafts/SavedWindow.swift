@@ -7,12 +7,17 @@ package struct DraftScope: Hashable, Codable, Sendable, CustomStringConvertible 
     package let clientID: String
     package let projectID: String
     package let accountID: String?
+    private let subscriptionProject: Bool?
 
-    package init(deviceID: String, clientID: String, projectID: String, accountID: String? = nil) {
+    package init(
+        deviceID: String, clientID: String, projectID: String, accountID: String? = nil,
+        subscriptionProject: Bool = false
+    ) {
         self.deviceID = deviceID
         self.clientID = clientID
         self.projectID = projectID
         self.accountID = accountID
+        self.subscriptionProject = subscriptionProject ? true : nil
     }
 
     // Opaque IDs compare byte-for-byte. Neither ':' nor the nil marker can
@@ -20,7 +25,7 @@ package struct DraftScope: Hashable, Codable, Sendable, CustomStringConvertible 
     var identity: String {
         [deviceID, clientID, projectID, accountID]
             .map { $0.map { Data($0.utf8).base64EncodedString() } ?? "-" }
-            .joined(separator: ":")
+            .joined(separator: ":") + (subscriptionProject == true ? ":project" : "")
     }
 
     package static func == (lhs: Self, rhs: Self) -> Bool { lhs.identity == rhs.identity }
@@ -38,6 +43,9 @@ package struct SavedDraft: Codable, Equatable, Sendable, CustomStringConvertible
     package var baseBranch: String
     /// An unconfirmed submission must be reconciled before any explicit retry.
     package var requestID: String?
+    // Keep a pre-upgrade Local Chat request byte-identical, even when
+    // reconnecting to a newer server that understands explicit chat.
+    var explicitChat: Bool?
 
     package init(
         text: String = "", location: Location = .local, access: Access = .read, baseBranch: String = "main",
@@ -53,6 +61,7 @@ package struct SavedDraft: Codable, Equatable, Sendable, CustomStringConvertible
     // A visually identical Unicode edit can change the submitted UTF-8 bytes.
     package static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.location == rhs.location && lhs.access == rhs.access
+            && lhs.explicitChat == rhs.explicitChat
             && lhs.text.utf8.elementsEqual(rhs.text.utf8)
             && lhs.baseBranch.utf8.elementsEqual(rhs.baseBranch.utf8)
             && lhs.requestID.map { Data($0.utf8) } == rhs.requestID.map { Data($0.utf8) }
@@ -85,6 +94,7 @@ package struct SavedWindow: Codable, Equatable, Sendable, Identifiable, CustomSt
         guard var current, current == submitted else { return false }
         current.text = ""
         current.requestID = nil
+        current.explicitChat = nil
         if let threadID {
             threads[threadID] = current
         } else {

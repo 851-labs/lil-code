@@ -13,7 +13,7 @@ package struct ApprovalReview: Sendable, Equatable {
     /// Both now and expiresAt are Unix milliseconds on the execution owner.
     package init(
         pending: [LilCodeAPI.Approval], thread: LilCodeAPI.ThreadRecord,
-        ownerID: String, projectID: String, accountID: String?, now: UInt64
+        ownerID: String, projectID: String, accountID: String?, now: UInt64, subscriptionProject: Bool = false
     ) {
         guard pending.count == 1, let item = pending.first else {
             self.init(refusing: "Refresh the conversation to check which action is still pending.")
@@ -35,7 +35,8 @@ package struct ApprovalReview: Sendable, Equatable {
             return
         }
         guard item.scope == "once", item.choices.count == 2, Set(item.choices) == ["allowOnce", "deny"],
-            let preview = ApprovalPreview(item, canEdit: thread.access == "edit")
+            let preview = ApprovalPreview(
+                item, canEdit: thread.access == "edit", subscriptionProject: subscriptionProject)
         else {
             self.init(refusing: "Lil Code cannot verify this one-time action. Stop the turn or let it expire.")
             return
@@ -74,7 +75,7 @@ package struct ApprovalReview: Sendable, Equatable {
         let expiration = Date(timeIntervalSince1970: Double(item.expiresAt) / 1000)
         let account = thread.accountID.map(Self.quoted) ?? "None"
         details = """
-            Agent  \(Self.quoted(item.agent))
+            \(preview.explanation)Agent  \(Self.quoted(item.agent))
             Owner device  \(Self.quoted(thread.ownerID))
             Project  \(Self.quoted(thread.projectID))
             Account  \(account)

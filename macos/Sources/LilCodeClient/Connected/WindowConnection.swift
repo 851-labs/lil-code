@@ -84,10 +84,10 @@ import Foundation
         case .select(let id):
             guard let row = state.threads.first(where: { threadIDs[$0.id] == id }) else { return }
             send(.select(row.id))
-        case .access(let value) where state.coding && state.selected == nil:
+        case .access(let value) where state.canChooseAccess && state.selected == nil:
             model.draft.access = value
             model.changed()
-        case .branch(let base) where state.selected == nil && state.branches.contains(base):
+        case .branch(let base) where state.coding && state.selected == nil && state.branches.contains(base):
             model.draft.branch = base
             model.changed()
         case .location(let location) where state.coding && state.selected == nil:

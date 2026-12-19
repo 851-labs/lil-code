@@ -9,7 +9,7 @@ extension RustWorkspace {
     func access() async throws -> WorkspaceAccess {
         try await WorkspaceAccess.open(
             service: service, session: session, projectID: projectID, accountID: nil, agent: "fake",
-            project: "Example", account: "Test fixture", subscription: false)
+            project: "Example", account: "Test fixture", mode: .apiProject)
     }
 
     var draftStore: DraftStore {

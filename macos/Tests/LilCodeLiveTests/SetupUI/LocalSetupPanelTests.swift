@@ -117,7 +117,11 @@ struct LocalSetupPanelTests {
         form.allow.performClick(nil)
         form.modes.selectedSegment = 1
         #expect(form.modes.sendAction(form.modes.action, to: form.modes.target))
-        #expect(form.providers.isHidden && !form.accounts.isHidden)
+        #expect(form.providers.segmentCount == 3 && form.providers.selectedSegment == 1)
+        #expect(form.accounts.isHidden && form.source.stringValue.contains("Claude.ai"))
+        form.providers.selectedSegment = 2
+        #expect(form.providers.sendAction(form.providers.action, to: form.providers.target))
+        #expect(!form.accounts.isHidden && form.source.isHidden)
         #expect(form.trust.state == .off && form.allow.state == .off)
         #expect(launches.isEmpty && !form.allow.isEnabled)
         form.load.performClick(nil)
@@ -174,7 +178,7 @@ struct LocalSetupPanelTests {
         #expect(form.connect.isEnabled)
         form.send(.executable(.codex, URL(filePath: "/Example/custom/codex")))
         #expect(!form.accounts.isEnabled && form.allow.state == .off)
-        #expect(!form.connect.isEnabled && form.providers.isHidden)
+        #expect(!form.connect.isEnabled && form.providers.selectedSegment == 2)
         form.send(.connect)
         form.send(.mode(.chat))
         #expect(!form.providers.isHidden && form.allow.state == .off && form.trust.state == .off)

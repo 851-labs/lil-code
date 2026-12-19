@@ -21,7 +21,7 @@ extension LiveApplication {
     }
 
     private func fresh(_ access: WorkspaceAccess) -> SavedWindow {
-        SavedWindow(fresh: .init(access: access.subscription ? .read : .edit, baseBranch: "HEAD"))
+        SavedWindow(fresh: .init(access: access.mode.isCoding ? .edit : .read, baseBranch: "HEAD"))
     }
 
     @discardableResult
@@ -117,7 +117,7 @@ extension LiveApplication {
                 let next = try await WorkspaceAccess.open(
                     service: access.service, session: session, projectID: scope.projectID,
                     accountID: scope.accountID, agent: access.agent, project: access.project,
-                    account: access.account, subscription: access.subscription)
+                    account: access.account, mode: access.mode)
                 try Task.checkCancellation()
                 guard let self, !quitting else { return }
                 guard next.scope == scope else { throw ServiceFailure.changed }
@@ -133,7 +133,7 @@ extension LiveApplication {
         guard let head = group.first, !quitting, !safety.frozen,
             group.allSatisfy({
                 !$0.busy && !$0.locked && $0.access.agent == next.agent
-                    && $0.access.subscription == next.subscription && $0.feed === head.feed
+                    && $0.access.mode == next.mode && $0.feed === head.feed
             })
         else { throw ServiceFailure.busy }
         let old = head.feed

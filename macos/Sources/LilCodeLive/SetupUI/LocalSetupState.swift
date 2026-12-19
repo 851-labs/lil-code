@@ -7,6 +7,7 @@ struct LocalSetupState: Sendable {
     enum Action {
         case mode(Mode)
         case provider(LocalProvider)
+        case apiBilling
         case executable(LocalProvider, URL)
         case project(URL)
         case loadAccounts
@@ -28,7 +29,8 @@ struct LocalSetupState: Sendable {
 
     private let detected: [LocalProvider: URL]
     private var choices: [LocalProvider: URL]
-    private var chatProvider: LocalProvider
+    private var signedInProvider: LocalProvider
+    private(set) var usesAPI: Bool
     private var loadingAccounts = false
     private(set) var mode: Mode
     private(set) var project: URL?
@@ -47,15 +49,16 @@ struct LocalSetupState: Sendable {
         let previous = selection?.launch
         if let codex = previous?.codex { choices[.codex] = codex }
         if let claude = previous?.claude { choices[.claude] = claude }
-        mode = selection?.keyAccountID == nil ? .chat : .coding
-        chatProvider = selection?.provider ?? LocalProvider.allCases.first { detected[$0] != nil } ?? .codex
+        mode = selection?.mode.isCoding == true ? .coding : .chat
+        usesAPI = selection?.mode == .apiProject
+        signedInProvider = selection?.provider ?? LocalProvider.allCases.first { detected[$0] != nil } ?? .codex
         project = selection?.project
     }
 
-    var provider: LocalProvider { mode == .coding ? .codex : chatProvider }
+    var provider: LocalProvider { usesAPI ? .codex : signedInProvider }
     var executable: URL? { choices[provider] }
     var isDetected: Bool { executable != nil && executable == detected[provider] }
-    var canAllow: Bool { executable != nil && (mode == .chat || accountID != nil) }
+    var canAllow: Bool { executable != nil && (!usesAPI || accountID != nil) }
     var canConnect: Bool { progress == nil && project != nil && trustsProject && canAllow && allowsProvider }
 
     private mutating func clearAccounts() {
@@ -88,30 +91,38 @@ struct LocalSetupState: Sendable {
         case .mode(let next):
             guard mode != next else { return nil }
             mode = next
+            usesAPI = false
             trustsProject = false
             clearAccounts()
         case .provider(let next):
-            guard mode == .chat, provider != next else { return nil }
-            chatProvider = next
-            allowsProvider = false
-            error = nil
+            guard usesAPI || provider != next else { return nil }
+            usesAPI = false
+            signedInProvider = next
+            if mode == .coding { trustsProject = false }
+            clearAccounts()
+        case .apiBilling:
+            guard mode == .coding, !usesAPI else { return nil }
+            usesAPI = true
+            trustsProject = false
+            clearAccounts()
         case .executable(let forProvider, let url):
             guard provider == forProvider else { return nil }
             choices[provider] = url
             clearAccounts()
         case .project(let url):
             project = url
+            if mode == .coding { allowsProvider = false }
             trustsProject = false
             error = nil
         case .loadAccounts:
-            guard mode == .coding, let executable else { return nil }
+            guard usesAPI, let executable else { return nil }
             clearAccounts()
             loadingAccounts = true
             progress = "Loading Codex API accounts…"
             return .loadAccounts(
                 ServiceLaunch(codex: executable, claude: choices[.claude], providerNetwork: true))
         case .addAccount:
-            guard mode == .coding, let executable else { return nil }
+            guard usesAPI, let executable else { return nil }
             clearAccounts()
             trustsProject = false
             loadingAccounts = true
@@ -119,7 +130,7 @@ struct LocalSetupState: Sendable {
             return .addAccount(
                 ServiceLaunch(codex: executable, claude: choices[.claude], providerNetwork: true))
         case .account(let id):
-            guard mode == .coding else { return nil }
+            guard usesAPI else { return nil }
             accountID = accounts.first { $0.id == id }?.id
             allowsProvider = false
             error = nil
@@ -134,7 +145,7 @@ struct LocalSetupState: Sendable {
             return .connect(
                 LocalSelection(
                     provider: provider, executable: executable, project: project, detected: choices,
-                    keyAccountID: accountID))
+                    keyAccountID: accountID, projectSubscription: mode == .coding && !usesAPI))
         }
         return nil
     }

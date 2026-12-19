@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 
 final class LocalSetupForm: Surface {
-    static let size = NSSize(width: 506, height: 424)
+    static let size = NSSize(width: 536, height: 462)
     var send: (LocalSetupState.Action) -> Void = { _ in }
     var pick: (LocalSetupPanel.Choice) -> Void = { _ in }
     let modes = NSSegmentedControl(
@@ -13,6 +13,7 @@ final class LocalSetupForm: Surface {
     private var listed: [LocalKeyAccount]?
     let providers = NSSegmentedControl(
         labels: LocalProvider.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
+    let source = label("", 12, .secondaryLabelColor)
     let executable = SetupPathRow("terminal", "Executable")
     let project = SetupPathRow("folder", "Project folder")
     let trust = NSButton(checkboxWithTitle: "I trust this project folder.", target: nil, action: nil)
@@ -43,7 +44,9 @@ final class LocalSetupForm: Surface {
         accounts.action = #selector(changeAccount)
         load.invoke = { [weak self] in self?.send(.loadAccounts) }
         addAccount.invoke = { [weak self] in self?.send(.addAccount) }
-        providers.setAccessibilityLabel("Provider")
+        providers.setAccessibilityLabel("Provider and billing")
+        providers.setLabel("Codex · ChatGPT", forSegment: 0)
+        source.alignment = .center
         providers.segmentDistribution = .fillEqually
         providers.target = self
         providers.action = #selector(changeProvider)
@@ -79,7 +82,8 @@ final class LocalSetupForm: Surface {
         spinner.isDisplayedWhenStopped = false
         indicator.setAccessibilityElement(false)
         add(
-            modes, detail, providers, accounts, load, addAccount, box, trust, allow, network, indicator, spinner,
+            modes, detail, providers, source, accounts, load, addAccount, box, trust, allow, network, indicator,
+            spinner,
             status,
             cancel, connect)
     }
@@ -87,6 +91,7 @@ final class LocalSetupForm: Surface {
     required init?(coder: NSCoder) { nil }
 
     private var selectedProvider: LocalProvider? {
+        if providers.selectedSegment == 2 { return .codex }
         let providersList = LocalProvider.allCases
         guard providersList.indices.contains(providers.selectedSegment) else { return nil }
         return providersList[providers.selectedSegment]
@@ -101,7 +106,11 @@ final class LocalSetupForm: Surface {
     }
 
     @objc private func changeProvider() {
-        if let selectedProvider { send(.provider(selectedProvider)) }
+        if providers.selectedSegment == 2 {
+            send(.apiBilling)
+        } else if let selectedProvider {
+            send(.provider(selectedProvider))
+        }
     }
 
     @objc private func consent(_ button: NSButton) {
@@ -128,7 +137,7 @@ final class LocalSetupForm: Surface {
         accounts.selectItem(at: state.accountID.map { accounts.indexOfItem(withRepresentedObject: $0) } ?? 0)
         accounts.toolTip = accounts.selectedItem?.title
         accounts.isEnabled = state.progress == nil && !state.accounts.isEmpty
-        load.isEnabled = state.progress == nil && state.executable != nil
+        load.isEnabled = state.usesAPI && state.progress == nil && state.executable != nil
         addAccount.isEnabled = load.isEnabled
         load.caption(state.accounts.isEmpty && state.error == nil ? "Load Accounts" : "Reload Accounts")
     }
@@ -138,12 +147,21 @@ final class LocalSetupForm: Surface {
         let chat = state.mode == .chat
         modes.selectedSegment = state.mode.rawValue
         modes.isEnabled = editing
-        providers.isHidden = !chat
-        accounts.isHidden = chat
-        load.isHidden = chat
-        addAccount.isHidden = chat
+        let api = state.usesAPI
+        let count = chat ? 2 : 3
+        if providers.segmentCount != count {
+            providers.segmentCount = count
+            if !chat {
+                providers.setLabel("Codex API key", forSegment: 2)
+                providers.setImage(NSImage(systemSymbolName: "key", accessibilityDescription: nil), forSegment: 2)
+            }
+        }
+        accounts.isHidden = !api
+        load.isHidden = !api
+        addAccount.isHidden = !api
+        source.isHidden = api
         updateAccounts(state)
-        providers.selectedSegment = LocalProvider.allCases.firstIndex(of: state.provider) ?? -1
+        providers.selectedSegment = api ? 2 : LocalProvider.allCases.firstIndex(of: state.provider) ?? -1
         providers.isEnabled = editing
         let provider = state.provider.title
         executable.update(
@@ -152,26 +170,36 @@ final class LocalSetupForm: Surface {
         project.update(url: state.project, placeholder: "Choose a folder on this Mac.", title: "Project folder")
         executable.button.isEnabled = editing
         project.button.isEnabled = editing
+        trust.title = chat ? "I trust this project folder." : "I trust this folder for project coding."
         trust.isEnabled = editing && state.project != nil
         trust.state = state.trustsProject ? .on : .off
         allow.isEnabled = editing && state.canAllow
         allow.state = state.allowsProvider ? .on : .off
         connect.isEnabled = state.canConnect
-        connect.caption(state.error != nil && (chat || state.accountID != nil) ? "Retry" : "Connect")
+        connect.caption(state.error != nil && (!api || state.accountID != nil) ? "Retry" : "Connect")
         let hint: String
-        if chat {
+        if !api {
             let login = state.provider == .codex ? "codex login" : "claude auth login"
             let account = state.provider == .codex ? "ChatGPT" : "Claude.ai"
+            source.stringValue = "Uses the \(account) sign-in for \(provider) on this Mac."
             detail.stringValue =
-                "Chat is read-only. Your provider runs in isolation and can’t access project files or run commands."
-            allow.title = "Use my \(account) subscription with \(provider)."
+                chat
+                ? "Local Chat runs in isolation. It can’t read project files, change files or run commands."
+                : "\(provider) can read files and request edits or commands in this folder or a new worktree."
+            allow.title =
+                chat
+                ? "Use my \(account) subscription for Local Chat."
+                : "Use my \(account) subscription for coding in this project."
+            let data = chat ? "Messages" : "Messages and project data"
             network.stringValue =
-                "Your provider may check your sign-in online. Messages go to your provider and count toward your plan."
+                chat
+                ? "\(data) go to your provider and count toward your plan. No API key will be used."
+                : "\(data) count toward your plan. Approved edits are saved. Commands run in a temporary offline copy and can’t write back to the checkout."
             hint = "To sign in, run \(login) in Terminal."
         } else {
             detail.stringValue =
-                "Use a Codex API account. Codex can read and edit files and run commands in your project."
-            allow.title = "Allow Codex to use this API account."
+                "Codex can read files and request edits or commands in this folder or a new worktree."
+            allow.title = "Use this separately billed Codex API account on this Mac."
             network.stringValue =
                 "Codex can send messages and project data to OpenAI. API usage is billed separately from your subscription."
             if state.executable == nil {
@@ -212,17 +240,18 @@ final class LocalSetupForm: Surface {
         align(modes, x: 24, midpoint: 26, width: w)
         detail.place(24, 56, w, 36)
         align(providers, x: 24, midpoint: 113, width: w)
-        align(accounts, x: 24, midpoint: 113, width: w - 260)
-        align(load, x: w - 228, midpoint: 113, width: 132)
-        align(addAccount, x: w - 88, midpoint: 113, width: 112)
-        box.place(24, 140, w, 106)
+        source.place(24, 141, w, 20)
+        align(accounts, x: 24, midpoint: 151, width: w - 260)
+        align(load, x: w - 228, midpoint: 151, width: 132)
+        align(addAccount, x: w - 88, midpoint: 151, width: 112)
+        box.place(24, 178, w, 106)
         executable.place(0, 0, paths.bounds.width, 52)
         divider.place(12, 52, paths.bounds.width - 24, 1)
         project.place(0, 53, paths.bounds.width, 52)
-        trust.place(24, 261, w, 20)
-        allow.place(24, 288, w, 20)
-        network.place(44, 312, w - 20, 33)
-        let area = NSRect(x: 45, y: 355, width: w - 215, height: 48)
+        trust.place(24, 299, w, 20)
+        allow.place(24, 326, w, 20)
+        network.place(44, 350, w - 20, 33)
+        let area = NSRect(x: 45, y: 393, width: w - 215, height: 48)
         let h = min(area.height, status.cell?.cellSize(forBounds: area).height ?? area.height)
         let top = area.midY - h / 2
         indicator.place(24, top, 16, 16)

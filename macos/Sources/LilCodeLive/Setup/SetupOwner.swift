@@ -17,6 +17,22 @@ struct SetupOwner {
         return result
     }
 
+    /// Reject older hosts before registering a project or binding an account.
+    func requireProjectSupport(for provider: LocalProvider, on endpoint: ServiceEndpoint) async throws {
+        struct Hello: Decodable {
+            let deviceId: String
+            let version: Int
+            let capabilities: Set<String>?
+        }
+        let hello: Hello = try await call("server.hello", [String: String]())
+        guard hello.deviceId == endpoint.deviceID, hello.version == endpoint.version else {
+            throw ServiceFailure.changed
+        }
+        guard hello.capabilities?.contains(provider.projectCapability) == true else {
+            throw LocalSetupError.projectsUnsupported(provider)
+        }
+    }
+
     func project(at path: String, restoring expectedID: String?) async throws -> String? {
         struct List: Decodable {
             struct Project: Decodable {

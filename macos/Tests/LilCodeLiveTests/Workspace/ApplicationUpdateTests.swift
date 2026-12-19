@@ -62,7 +62,7 @@ struct ApplicationUpdateTests {
                     projectID: fixture.projectID, scopes: Array(access.grant.scopes))
                 let restored = try await WorkspaceAccess.open(
                     service: fixture.service, session: session, projectID: fixture.projectID, accountID: nil,
-                    agent: "fake", project: access.project, account: access.account, subscription: false)
+                    agent: "fake", project: access.project, account: access.account, mode: .apiProject)
                 #expect(restarted != instance && restored.scope == access.scope)
                 try reopened.open(restored, restoring: try await reopened.store.load(restored.scope))
                 let saved = try #require(reopened.windows[window.id])

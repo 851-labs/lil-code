@@ -41,7 +41,7 @@ package struct LocalSetup: Sendable {
         guard let tool = FileIdentity.executable(selection.executable) else {
             throw LocalSetupError.missingTool(selection.provider)
         }
-        if let keyID = selection.keyAccountID, selection.provider != .codex || keyID.isEmpty {
+        guard selection.isValid else {
             throw LocalSetupError.keyAccountUnavailable
         }
         let folder = try FileIdentity.project(selection.project)
@@ -60,6 +60,9 @@ package struct LocalSetup: Sendable {
         guard let instanceID = endpoint.instanceID else { throw ServiceFailure.denied }
         if let saved, saved.deviceID != endpoint.deviceID { throw LocalSetupError.trustRequired }
         let owner = SetupOwner(service: service, instanceID: instanceID)
+        if selection.mode == .subscriptionProject {
+            try await owner.requireProjectSupport(for: selection.provider, on: endpoint)
+        }
         let project = try await owner.project(at: folder.path, restoring: saved?.projectID)
         let accountID: String
         let accountName: String
@@ -71,7 +74,7 @@ package struct LocalSetup: Sendable {
             accountName = account.name.hasPrefix("Codex API ") ? account.name : "API · " + account.name
         } else {
             accountID = try await owner.account(for: selection.provider, restoring: saved?.accountID)
-            accountName = "Subscription"
+            accountName = selection.provider.loginTitle
         }
         try await owner.inspect(selection.provider, accountID: accountID, usingKey: selection.keyAccountID != nil)
 
@@ -93,7 +96,7 @@ package struct LocalSetup: Sendable {
         try Task.checkCancellation()
         let session = try await service.session(
             projectID: projectID, accountID: accountID,
-            scopes: selection.keyAccountID == nil ? ["read", "run"] : ["read", "run", "approve"])
+            scopes: selection.mode.scopes)
         try Task.checkCancellation()
         guard session.endpoint.deviceID == endpoint.deviceID, session.endpoint.instanceID == instanceID,
             session.endpoint.url == endpoint.url

@@ -6,17 +6,62 @@ struct ApprovalPreview {
     private typealias Object = [String: Any]
     let summary: String
     let json: String
+    let explanation: String
 
-    init?(_ approval: LilCodeAPI.Approval, canEdit: Bool) {
+    init?(_ approval: LilCodeAPI.Approval, canEdit: Bool, subscriptionProject: Bool = false) {
         guard approval.actionJSON.utf8.count <= 128 * 1024,
             let action = try? JSONSerialization.jsonObject(with: Data(approval.actionJSON.utf8)) as? Object,
             let kind = action["kind"] as? String, approval.kind == kind,
-            let summary = Self.describe(action, kind, approval.agent, approval.cwd, canEdit),
+            let summary = subscriptionProject
+                ? Self.projectAction(action, kind, approval.agent, approval.cwd, canEdit)
+                : Self.describe(action, kind, approval.agent, approval.cwd, canEdit),
             let bytes = try? JSONSerialization.data(
                 withJSONObject: action, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         else { return nil }
         self.summary = summary
+        if subscriptionProject {
+            explanation =
+                kind == "command"
+                ? "This command runs in a temporary offline copy. Files it creates or changes won’t be written back to your checkout.\n\n"
+                : "This change will be saved in the selected checkout. Review the entire file below.\n\n"
+        } else {
+            explanation = ""
+        }
         json = String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// Project tools run on the host. Their action and the enclosing
+    /// approval have different schemas from the provider's native API.
+    private static func projectAction(
+        _ action: Object, _ kind: String, _ agent: String, _ root: String, _ canEdit: Bool
+    ) -> String? {
+        guard canEdit, agent == "codex" || agent == "claude", root.hasPrefix("/"),
+            let cwd = action["cwd"] as? String, exact(cwd, root), path(cwd, in: root) != nil
+        else { return nil }
+        switch kind {
+        case "command":
+            guard Set(action.keys) == ["kind", "cwd", "command", "isolatedCopy", "network"],
+                let isolated = action["isolatedCopy"] as? NSNumber,
+                CFGetTypeID(isolated) == CFBooleanGetTypeID(), isolated.boolValue,
+                let network = action["network"] as? NSNumber,
+                CFGetTypeID(network) == CFBooleanGetTypeID(), !network.boolValue,
+                let command = text(action["command"]), command.utf8.count <= 4096,
+                !command.hasPrefix("-"), exact(command, command.trimmingCharacters(in: .whitespacesAndNewlines)),
+                command.rangeOfCharacter(from: .controlCharacters) == nil
+            else { return nil }
+            return "Run a command in a temporary offline copy"
+        case "fileChange":
+            guard Set(action.keys) == ["kind", "cwd", "changes"], let changes = action["changes"] as? [Object],
+                changes.count == 1, let change = changes.first,
+                Set(change.keys) == ["type", "path", "oldText", "newText"], change["type"] as? String == "diff",
+                let file = text(change["path"]), !file.hasPrefix("/"), path(file, in: root) != nil,
+                let after = change["newText"] as? String, !after.utf8.contains(0), let old = change["oldText"]
+            else { return nil }
+            if old is NSNull { return "Create one file" }
+            guard let before = old as? String, !before.utf8.contains(0), !exact(before, after) else { return nil }
+            return "Change one file"
+        default: return nil
+        }
     }
 
     private static func describe(

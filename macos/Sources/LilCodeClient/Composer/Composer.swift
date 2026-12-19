@@ -140,8 +140,18 @@ final class Composer: Surface, NSTextViewDelegate {
         if let live = model.connection?.state {
             engine.isEnabled = false
             engine.toolTip = "Model selected by \(live.provider)"
-            access.isEnabled = live.coding && model.selected == nil && !live.locked
+            access.isEnabled = live.canChooseAccess && model.selected == nil && !live.locked
             identity.isEnabled = model.selected == nil && !live.locked
+            if live.subscription {
+                let edits = value.access == .ask
+                access.title = edits ? "Project Coding" : "Local Chat"
+                access.setAccessibilityValue(access.title)
+                access.toolTip =
+                    edits
+                    ? "Read and edit the trusted project on this Mac with approval"
+                    : "Isolated chat on this Mac, without project files or commands"
+                identity.toolTip = "\(live.provider) · \(live.accountName) subscription on this Mac"
+            }
         }
     }
 

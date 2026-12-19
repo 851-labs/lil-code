@@ -14,8 +14,17 @@ account before choosing **Connect**. Open **Settings…** to change the setup.
 - **Local Chat** uses a Codex or Claude Code subscription signed in on this
   Mac. The provider gets your messages in an isolated, read-only session
   without project files or shell commands. Usage counts toward your plan.
-- **Project Coding** uses a Codex API account. Choose **Load Accounts** or
-  **Add Account…**. Adding a key requires explicit consent to separate API
+- **Project Coding** offers **Codex · ChatGPT** or **Claude Code** with
+  the login on this Mac. The server must advertise project support for the
+  selected provider. Review project trust and plan usage before connecting.
+  Project reads can go to the provider. Approve or decline each proposed
+  file change and command. Commands run in a temporary offline copy.
+  Files written by a command stay there. Approved edits go to the selected
+  checkout. You can start in the local checkout or a new worktree from
+  `HEAD`. An existing conversation keeps its original access and account.
+- For separate API billing, choose **Project Coding** and **Codex API key**.
+  Choose **Load Accounts** or **Add Account…**. Adding a key requires
+  explicit consent to separate API
   billing and sharing the key with all current and future fully paired
   devices. The key goes to the app-managed server through private standard
   input. Saving does not test the key with OpenAI or start a turn.

@@ -8,6 +8,8 @@ package struct ConnectedState {
     package let accountID: String
     package let accountName: String
     package let coding: Bool
+    package let subscription: Bool
+    var canChooseAccess: Bool { coding && !subscription }
     package var threads: [Row] = []
     package var selected: String?
     package var fresh = Input()
@@ -20,12 +22,16 @@ package struct ConnectedState {
     package var notice: String?
     package var recovery: Recovery?
 
-    package init(project: String, provider: String, accountID: String, accountName: String, coding: Bool) {
+    package init(
+        project: String, provider: String, accountID: String, accountName: String, coding: Bool,
+        subscription: Bool = false
+    ) {
         self.project = project
         self.provider = provider
         self.accountID = accountID
         self.accountName = accountName
         self.coding = coding
+        self.subscription = subscription
     }
 
     package struct Input: Equatable {

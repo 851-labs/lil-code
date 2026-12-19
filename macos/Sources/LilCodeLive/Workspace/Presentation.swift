@@ -31,7 +31,7 @@ extension WorkspaceAccess {
         let title = agent == "claude" ? "Claude Code" : (agent == "codex" ? "Codex" : agent)
         var state = ConnectedState(
             project: project, provider: title, accountID: scope.accountID ?? scope.clientID,
-            accountName: account, coding: !subscription)
+            accountName: account, coding: mode.isCoding, subscription: mode.isSubscription)
         state.fresh = saved.fresh.input
         state.selected = saved.selected
         state.locked = locked
@@ -117,7 +117,15 @@ extension WorkspaceAccess {
         for id: String, row: LilCodeAPI.ThreadRecord?, snapshot: WorkspaceView, state: inout ConnectedState
     ) -> WindowNotice? {
         guard let row else { return WindowNotice("Conversation unavailable · Refresh", .refresh) }
-        guard permits(row) else { return WindowNotice("This conversation is read-only") }
+        guard permits(row) else {
+            if mode == .chat, row.access == "edit" {
+                return WindowNotice("Open Project Coding to continue this thread", .setup)
+            }
+            if mode == .subscriptionProject, row.access == "read" {
+                return WindowNotice("Open Local Chat to continue this conversation", .setup)
+            }
+            return WindowNotice("This conversation is read-only")
+        }
         guard let history = snapshot.transcripts[id], history.thread == row else {
             return WindowNotice("Loading messages…", .refresh)
         }

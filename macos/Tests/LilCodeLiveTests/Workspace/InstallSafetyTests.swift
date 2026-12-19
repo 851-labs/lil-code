@@ -120,7 +120,7 @@ struct InstallSafetyTests {
             let session = try await service.session()
             let access = try await WorkspaceAccess.open(
                 service: service, session: session, projectID: fixture.projectID, accountID: nil,
-                agent: "fake", project: "Example", account: "External", subscription: false)
+                agent: "fake", project: "Example", account: "External", mode: .apiProject)
             let store = fixture.draftStore
             let window = LiveWindow(access: access, feed: access.feed(), store: store, saved: .init())
             defer {

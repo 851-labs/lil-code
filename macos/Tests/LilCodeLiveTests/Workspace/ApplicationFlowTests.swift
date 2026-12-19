@@ -125,6 +125,7 @@ struct ApplicationFlowTests {
             try await eventually("First run should display account setup") { app.panel != nil }
             let form = try #require(app.panel?.form)
             form.send(.mode(.coding))
+            form.send(.apiBilling)
             form.send(.project(fixture.selection.project))
             form.load.performClick(nil)
             try await eventually("A fresh profile starts without API accounts") { app.opening == nil }

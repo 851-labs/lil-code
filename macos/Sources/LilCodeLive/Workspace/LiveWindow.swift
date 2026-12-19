@@ -43,7 +43,7 @@ import LilCodeSDK
         throws
     {
         guard !closed, !busy, replacement.scope == access.scope, replacement.agent == access.agent,
-            replacement.subscription == access.subscription
+            replacement.mode == access.mode
         else { throw ServiceFailure.changed }
         observer?.cancel()
         selection?.cancel()
@@ -108,6 +108,7 @@ import LilCodeSDK
             var changed = SavedDraft(input)
             if let prior, prior.input == input, prior.text.utf8.elementsEqual(input.text.utf8) {
                 changed.requestID = prior.requestID
+                changed.explicitChat = prior.explicitChat
             }
             drafts.edit(changed, in: id)
             if notice != nil || prior?.requestID != nil {
@@ -168,7 +169,10 @@ import LilCodeSDK
         if let id {
             guard let row = snapshot.transcripts[id]?.thread, access.permits(row) else { return }
         }
-        if input.requestID == nil { input.requestID = UUID().uuidString }
+        if input.requestID == nil {
+            input.requestID = UUID().uuidString
+            if id == nil && access.explicitChat { input.explicitChat = true }
+        }
         let request: LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>
         do {
             request = try access.prepare(input, threadID: id)
@@ -202,6 +206,8 @@ import LilCodeSDK
             } catch {
                 if !Task.isCancelled {
                     switch error {
+                    case LocalSetupError.projectsUnsupported:
+                        notice = WindowNotice("Project Coding needs a server update · Review setup", .setup)
                     case ServiceFailure.changed:
                         notice = WindowNotice("The request changed · Refresh", .refresh)
                     case ServiceFailure.denied, LilCodeAPI.Failure.server(401, _, _),
