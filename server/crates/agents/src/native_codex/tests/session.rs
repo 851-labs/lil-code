@@ -1,5 +1,5 @@
 //! Exercise the native protocol and sandbox using only temporary profiles.
-use super::super::{directory, launch::restricted};
+use super::super::{LoginView, directory, launch::restricted};
 use crate::{Event, Interrupted, Peer, Provider, Runtime, Task, codex};
 use std::{
     fs,
@@ -79,6 +79,7 @@ pub(super) async fn exercise() {
     ] {
         let session = case.starts_with("resume").then(|| saved.clone().unwrap());
         let task = seed_turn(&cwd, case, session);
+        let view = LoginView::for_home(&home).unwrap();
         let command = restricted(&exe, &home, &cwd, false, &login).unwrap();
         let capture = Capture::default();
         let (mut child, mut peer) = start_peer(command, case, capture.clone()).await;
@@ -97,6 +98,14 @@ pub(super) async fn exercise() {
                 .success()
         );
 
+        drop(view);
+        let target = home.join(".codex/auth.json");
+        assert_eq!(
+            target.symlink_metadata().unwrap_err().kind(),
+            std::io::ErrorKind::NotFound,
+            "{case}"
+        );
+        assert_eq!(fs::read(&login).unwrap(), b"sentinel");
         if case == "start" {
             saved = capture.session.lock().unwrap().clone();
             assert_eq!(saved.as_deref(), Some("fixture"));

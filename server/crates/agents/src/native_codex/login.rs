@@ -1,5 +1,5 @@
-//! A native Mac worker gets a temporary symlink to the CLI login. Only
-//! unlink that entry in a private settings directory. Never open its target.
+//! A native worker sees the CLI login through a Mac symlink or Linux bind
+//! mount. Clean up the private worker entry without opening the login.
 use rustix::{
     fd::{AsFd, OwnedFd},
     fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, fstat, openat, statat, unlinkat},
@@ -42,8 +42,22 @@ fn unlink_login(dir: &OwnedFd) -> Result<()> {
         Err(Errno::NOENT) => return Ok(()),
         Err(e) => return Err(e),
     };
-    // Bubblewrap can leave an empty regular file as a bind mount point.
-    if FileType::from_raw_mode(entry.st_mode) == FileType::Symlink {
+    let disposable = match FileType::from_raw_mode(entry.st_mode) {
+        FileType::Symlink => true,
+        #[cfg(target_os = "linux")]
+        FileType::RegularFile => {
+            // Bubblewrap leaves a zero-byte, read-only mount point in the
+            // worker home. Never unlink shared files or a populated login.
+            let mode = Mode::from_raw_mode(entry.st_mode);
+            entry.st_uid == rustix::process::geteuid().as_raw()
+                && entry.st_nlink == 1
+                && entry.st_size == 0
+                && mode.contains(Mode::RUSR)
+                && (Mode::RUSR | Mode::RGRP | Mode::ROTH).contains(mode)
+        }
+        _ => false,
+    };
+    if disposable {
         unlinkat(dir, "auth.json", AtFlags::empty())?;
     }
     Ok(())
