@@ -11,10 +11,12 @@ import LilCodeUI
     let feedback = Chrome.label("", 12, color: .secondaryLabelColor)
     private let note: NSTextField
     let preview = ExampleFrame()
+    let code: SourcePreview?
     private let wide: HorizontalPreview?
     private var timeout: Task<Void, Never>?
 
-    init(title: String, example: ComponentExample, framed: Bool) {
+    init(title: String, example: ComponentExample, framed: Bool, source: String? = nil) {
+        code = source.map { SourcePreview($0, name: title) }
         self.example = example
         heading = Chrome.label(title, 17, weight: .semibold)
         note = Chrome.paragraph(example.note)
@@ -34,6 +36,10 @@ import LilCodeUI
             preview.addSubview(wide)
         } else {
             preview.addSubview(example.view)
+        }
+        if let code {
+            preview.addSubview(code)
+            code.onToggle = { [weak example] in example?.needsMeasurement() }
         }
         example.didChange = { [weak self] in self?.report($0) }
     }
@@ -76,7 +82,9 @@ import LilCodeUI
         let w = min(example.widths.upperBound, max(example.widths.lowerBound, inner))
         let h = example.height(width: w, available: max(0, available - 2 * padding))
         let height = preview.framed ? max(100, h + 2 * padding) : h
-        preview.place(0, y, width, height)
+        let extra = code?.arrange(width: width - 2) ?? 0
+        preview.place(0, y, width, height + extra)
+        code?.place(1, height, width - 2, extra - 1)
 
         let visibleWidth = min(w, inner)
         let x = floor((width - visibleWidth) / 2)
@@ -87,7 +95,7 @@ import LilCodeUI
         } else {
             example.view.place(x, top, w, h)
         }
-        return y + height
+        return y + height + extra
     }
 }
 

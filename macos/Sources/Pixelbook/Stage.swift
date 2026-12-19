@@ -58,7 +58,8 @@ final class Stage: Surface {
             let example = story.make(i)
             let name = story.variants[i]
             let section = GuideSection(
-                title: isStress || name == "Default" ? "" : name, example: example, framed: framed)
+                title: isStress || name == "Default" ? "" : name, example: example, framed: framed,
+                source: ControlSource.example(for: story, variant: i, live: example.view))
             example.needsMeasurement = { [weak self] in self?.needsLayout = true }
             sections.append(section)
             column.addSubview(section.view)

@@ -29,6 +29,41 @@ package final class ComponentExample {
     }
 }
 
+/// Pixelbook code samples use the transcript’s Swift highlighter and the same
+/// TextKit container for wrapping, selection, copying and accessibility.
+@MainActor
+package final class SwiftExample {
+    private let reading = Reading()
+    package var text: NSTextView { reading }
+
+    package init(_ source: String) {
+        let colored = Typeset.code(source, language: "swift")
+        let display = NSMutableAttributedString(attributedString: colored)
+        // System accents are vivid on the code well. Blend toward the current
+        // label color to keep the small glyphs readable in either appearance.
+        var palette: [NSColor: NSColor] = [:]
+        colored.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: colored.length)) {
+            value, range, _ in
+            guard let color = value as? NSColor, color != .labelColor else { return }
+            if palette[color] == nil {
+                palette[color] = NSColor(name: nil) { appearance in
+                    var tint = color
+                    appearance.performAsCurrentDrawingAppearance {
+                        tint = color.blended(withFraction: 0.38, of: .labelColor) ?? color
+                    }
+                    return tint
+                }
+            }
+            if let tint = palette[color] { display.addAttribute(.foregroundColor, value: tint, range: range) }
+        }
+        reading.display(display)
+    }
+
+    package func height(for width: CGFloat) -> CGFloat {
+        reading.measure(width: width)
+    }
+}
+
 /// Package-only examples keep internal models and AppKit subclasses out of
 /// the browser. Each variant is a fresh, independently interactive fixture.
 @MainActor

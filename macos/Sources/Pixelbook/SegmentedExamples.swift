@@ -82,7 +82,7 @@ extension ComponentStory {
     }
 }
 
-private enum SegmentSection: String, CaseIterable {
+enum SegmentSection: String, CaseIterable {
     case glass = "Glass"
     case single = "Single selection"
     case multiple = "Multiple selection"

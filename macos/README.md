@@ -72,6 +72,14 @@ Use **Jump to state** to check older and newer API responses, unknown grants,
 offline access, pending updates and simulated approvals. **Access changed**
 withdraws permission during a decision. Reset restores the original samples.
 
+In **Controls**, choose **Show code** to expand a Swift usage example below
+the running control. The copy button copies the entire snippet even when
+collapsed. The snippets use AppKit and LilCodeUI on the main actor. They
+omit gallery layout and sample feedback. Try **Grouped form** for the
+same sections, headers, footers and trailing controls used in Settings.
+**Foundations → Colors** shows the system colors for the current appearance.
+Select a row to copy its sRGB value, including alpha.
+
 In Pixelbook, choose **Foundations → Symbols** or run `swift run pixelbook symbols`.
 Compare the harness marks at four sizes, change the weight or select a resource
 name to copy it. [HarnessSymbol](Packages/LilCodeUI/Sources/LilCodeUI/HarnessSymbol.swift)
