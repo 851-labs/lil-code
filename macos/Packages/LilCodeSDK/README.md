@@ -2,9 +2,10 @@
 
 This Swift package builds separately from the Mac apps. Apple Swift OpenAPI
 Generator creates the internal client and wire types at build time. The public
-`LilCodeAPI` takes a URL and a caller-supplied transport. The package supplies
-no network transport, credentials, discovery process or background service.
-Neither Lil Code nor Pixelbook imports it.
+`LilCodeAPI` takes a URL and a caller-supplied transport or a numeric HTTP
+loopback URL and scoped bearer token. The loopback transport disables redirects,
+cookies, shared credentials and automatic authentication retries. The host
+owns discovery, credentials and service lifetime. Pixelbook stays offline.
 
 ## Test the checked-in snapshot
 
@@ -14,6 +15,8 @@ use a recording transport with synthetic JSON for every POST and an in-memory
 event stream for `GET /v1/events`. Every operation also rejects an extra
 request field and accepts a new response field. Separate fixtures exercise
 all populated nullable references that minimal examples would omit.
+Socket fixtures also exercise actual loopback HTTP, fragmented events,
+cancellation, authentication challenges, lost replies and explicit retries.
 
 ## Check a new export
 
@@ -40,6 +43,20 @@ in `OperationTests`. Keep raw exports and generated Swift client code out of Git
 `readThread(id:before:limit:)` returns a summary with opaque string IDs, a
 full-width cursor and the original status. Check `knownStatus` before making
 decisions. Unknown values do not imply that work is finished.
+
+Check `currentClient()` and `listMethods()` together. Subscribe to `events()`
+before loading projects, threads and selected transcripts. A ready event or
+reconnect requires fresh reads. A changed event invalidates cached data.
+V1 events have no history cursor. Use `readTranscript(id:before:limit:)` for
+history pages. Review the complete current action and allowed choices before
+preparing an approval, and keep the server's thread and turn IDs for Stop
+and saved changes. Unavailable or truncated reviews are explicitly marked.
+
+The typed start, follow-up, cancel and approval helpers generate a request ID
+unless the caller is restoring an existing attempt. They freeze the input
+before the first send. The caller must explicitly choose a provider and
+account. A local subscription start requires the host's separate, verified
+owner channel. Never retry a rejected scoped call with that authority.
 
 Use `prepareThreadStart(json:)` with the original UTF-8 input. It validates
 the input and binds it to this client. The resulting value distinguishes
