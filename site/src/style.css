@@ -245,6 +245,7 @@ article p a { color: var(--accent); text-decoration: underline; text-underline-o
 article p a:hover { text-decoration-thickness: 2px; }
 code { font-family: 'JetBrains Mono', monospace; font-variant-ligatures: none; }
 p code { padding: .08em .3em; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; color: var(--ink); font-size: .87em; overflow-wrap: anywhere; }
+.cli-flag { display: inline-block; max-width: 100%; }
 .snippet { background: #1b211f; color: #d6eee5; border-radius: 10px; margin: 18px 0; font-size: 13px; }
 .snippet div { justify-content: space-between; color: #bdc9c5; border-bottom: 1px solid #36413d; padding: 3px 15px; gap: 10px; }
 .snippet div :is(span,button) { gap: 7px; }

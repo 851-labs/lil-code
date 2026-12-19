@@ -17,7 +17,13 @@ function Paragraph({ text }: { text: string }) {
   return (
     <p>{parts.map((part, i) => {
       if (i % 2 === 0) return part
-      if (part.startsWith('`')) return <code key={i}>{part.slice(1, -1)}</code>
+      if (part.startsWith('`')) {
+        // Keep the two leading hyphens with the flag when a command wraps.
+        const tokens = part.slice(1, -1).split(/(--[a-z][\w-]*)/g)
+        return <code key={i}>{tokens.map((token, index) =>
+          index % 2 ? <span className="cli-flag" key={index}>{token}</span> : token
+        )}</code>
+      }
       if (part.startsWith('**')) return <strong key={i}>{part.slice(2, -2)}</strong>
       const [label, target = ''] = part.slice(1, -1).split('](')
       if (target.startsWith('https://') || target.startsWith('#')) {

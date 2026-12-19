@@ -6,7 +6,7 @@ import { searchGuides, filterReference } from '../src/search.ts'
 import { methodId, reference } from '../src/reference.ts'
 import catalog from '../src/methods.json' with { type: 'json' }
 import { publicMethods } from '../scripts/import-api.mjs'
-import { clientSource, examples } from '../src/examples.ts'
+import { clientSource, examples, serviceExamples } from '../src/examples.ts'
 
 test('routes, sections and guide links resolve uniquely', () => {
   const paths = new Set(guides.map(guide => guide.path))
@@ -57,6 +57,40 @@ test('the server update walkthrough reconnects without writing or approving work
   const planned = guide.sections.find(section => section.id === 'mac-helper')
   assert.ok(planned.title.includes('Planned'))
   assert.ok(planned.blocks.every(block => !block.language))
+})
+
+test('service commands lead to the correct profile, external or stop example', () => {
+  const guide = guides.find(guide => guide.path === '/server-lifecycle')
+  for (const [query, hash, example] of [
+    ['service discover', 'discover', serviceExamples.discover],
+    ['service ensure', 'ensure', serviceExamples.ensure],
+    ['service api', 'service-api', serviceExamples.api],
+    ['external server', 'external', serviceExamples.external],
+    ['service stop', 'safe-stop', serviceExamples.stop],
+  ]) {
+    const [result] = searchGuides(query)
+    assert.equal(result.path, guide.path, query)
+    assert.equal(result.hash, hash, query)
+    assert.ok(guide.sections.find(section => section.id === hash).blocks.includes(example))
+  }
+  const discovery = guide.sections.find(section => section.id === 'discover')
+  const states = discovery.blocks.find(block => block.rows).rows.map(([state]) => state)
+  assert.deepEqual(states.sort(), ['occupied', 'ready', 'stale', 'starting', 'vacant'])
+})
+
+test('profile helpers keep secrets on stdin and target one instance for calls and stops', () => {
+  const { ensure, api, external, stop } = serviceExamples
+  assert.match(ensure.code, /input=data, text=True,\s+capture_output=True/)
+  assert.match(ensure.code, /\["ensure", "--profile", profile\],\s+auth/)
+  for (const helper of [api, stop]) {
+    assert.match(helper.code, /"--profile", profile,\s+"--instance", instance_id/)
+    assert.ok(helper.code.includes('{"controlKey": key}'))
+    assert.doesNotMatch(helper.code, /passphrase/)
+  }
+  assert.ok(api.code.includes('"call", "server.hello", "-"'))
+  assert.ok(external.code.includes('["ensure", "--external"]'))
+  assert.doesNotMatch(external.code, /--profile|--instance|controlKey/)
+  for (const helper of [ensure, api, external, stop]) assert.doesNotMatch(helper.code, /print\(|shell=True/)
 })
 
 test('the compatibility guide separates v1 guarantees and offline descriptions from live discovery', () => {

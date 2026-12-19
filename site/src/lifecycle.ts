@@ -1,5 +1,5 @@
 import { Power } from 'lucide-react'
-import { call, shell } from './examples.ts'
+import { call, serviceExamples, shell } from './examples.ts'
 import type { Guide } from './guides.ts'
 
 export const lifecycle: Guide = {
@@ -7,7 +7,7 @@ export const lifecycle: Guide = {
   title: 'Server lifecycle',
   group: 'Server',
   icon: Power,
-  lead: 'Closing a client window leaves the server running. You can reconnect to the same thread while a turn is in progress. Stopping the server can interrupt that turn.',
+  lead: 'Closing a client leaves the server running. Reconnect to the same thread after an update, even while a turn is waiting for approval.',
   sections: [
     {
       id: 'installation',
@@ -16,23 +16,76 @@ export const lifecycle: Guide = {
         'The CLI and server share one executable. [Build or install it from source](/server#run-locally) to run your own server. Only one server can open a profile at a time.',
         {
           caption: 'Who manages the server on this computer',
-          columns: ['Setup', 'What to keep running'],
+          columns: ['Setup', 'Who runs the server'],
           rows: [
-            ['Terminal', 'Leave the server running in one terminal. Use a second terminal for client commands.'],
-            ['Linux service', 'systemd manages a separate installed copy. You can close the client terminal while your user service stays active.'],
-            ['Client only', 'Use the existing server’s local URL and a scoped token. Whoever runs the server manages its updates.'],
+            ['Managed profile', 'Your launcher can find or start one background server for a dedicated test profile.'],
+            ['Foreground', 'You run lil-code serve in one terminal and connect from another.'],
+            ['Linux service', 'systemd manages a separate installed copy. Updating the CLI leaves that copy in place.'],
+            ['Client only', 'Connect to a server somebody else started. They control its lifetime and updates.'],
           ],
         },
-        'Check the [Linux service](/linux) with `lil-code service status`. Updating the CLI leaves the installed service executable in place. For a foreground server, use the URL it printed at startup. Keep the [token](/access) private.',
+        '**Choose the target first.** Use both `--profile` and `--instance` to [call](/server-lifecycle#service-api) or [stop](/server-lifecycle#safe-stop) a managed server. Leaving both flags off targets the [installed Linux service](/linux#operate).',
+      ],
+    },
+    {
+      id: 'discover',
+      title: 'Discover a managed profile',
+      blocks: [
+        'Choose an absolute path for a new, private profile outside your projects. A managed launch uses only the `fake` test agent and loopback networking. It installs no login service. Keep profiles with scheduled provider tasks separate because this launch loads no provider executables.',
+        '`lil-code service discover` checks the profile without starting a server or creating files.',
+        serviceExamples.discover,
+        {
+          caption: 'What to do with the state returned by service discover',
+          columns: ['State', 'Next step'],
+          rows: [
+            ['vacant', 'No server is using the profile. It may still contain saved work.'],
+            ['starting', 'Another launcher may be starting up. Check again shortly.'],
+            ['ready', 'Use ensure with the control key to authenticate and reuse this instance.'],
+            ['occupied', 'Another process has the profile open. Use its external session if you have access.'],
+            ['stale', 'An old registration remains. Let ensure verify the profile is free and clean it up.'],
+          ],
+        },
+        'A timeout or failed check doesn’t mean the profile is free. Check the connection, credentials and version, then discover again. Never remove a lock or stop a process based on a port or process ID.',
+      ],
+    },
+    {
+      id: 'ensure',
+      title: 'Start or reuse with ensure',
+      blocks: [
+        'Run `lil-code service ensure --profile PATH` from a trusted launcher. Pipe one private JSON line to standard input. Send only `controlKey` to reuse a running instance. Add a separate `passphrase` to allow a start. Concurrent launchers using the same profile and key share one server.',
+        'For `controlKey`, generate 32 random bytes once per profile. Save them as unpadded base64url (43 characters) in your secret store. Use a different [profile passphrase](/server#profile). Keep both values out of command arguments, environment variables, logs and displayed output.',
+        'The Python examples share this `service` function. It passes credentials through a pipe and captures the response privately.',
+        serviceExamples.ensure,
+        'Call `ready = ensure(profile, key, passphrase)` to allow a launch or `ready = ensure(profile, key)` to reconnect only. On success, `state` is `ready` and `started` is `true` for a new launch or `false` for reuse.',
+        'The result includes the loopback `url`, API `version` and `deviceId`. Save the `instanceId` with the profile path. It identifies this particular run of the server.',
+      ],
+    },
+    {
+      id: 'service-api',
+      title: 'Call the service API',
+      blocks: [
+        'Run `lil-code service api` with `--profile PATH` and `--instance ID` from [ensure](/server-lifecycle#ensure). The first private line contains only `controlKey`. With `call METHOD -`, send the API request on the next line. This example sends `{}` to `server.hello`.',
+        serviceExamples.api,
+        'Call `hello(profile, ready["instanceId"], key)` to check the server. This runs as the owner. Use [client.issue](/access) to give other clients limited tokens. Keep the control key in the launcher. A bearer token alone cannot stop the server.',
+      ],
+    },
+    {
+      id: 'external',
+      title: 'Reuse an external server',
+      blocks: [
+        'For a [foreground server](/server#connect) or an earlier build, use `lil-code service discover --external` or `lil-code service ensure --external`. Both check an existing session. Supply a trusted loopback `url`, a scoped `token` and the expected `deviceId` on one private line using the [service helper](/server-lifecycle#ensure).',
+        serviceExamples.external,
+        'The check verifies the device, HTTP v1, `thread.list` and `thread.read`. It can verify read access up front only when the server reports your [grant](/compatibility#discovery). The server still authorizes each call.',
+        'On success, `state` is `external`. Continue with the original [HTTP session](/protocol). Both commands leave startup and shutdown to the existing owner.',
       ],
     },
     {
       id: 'update-during-a-turn',
       title: 'Update during a turn',
       blocks: [
-        'Suppose you update your client while an edit is waiting for approval. Leave the original server running. [Reconnect](/server#connect) and read the thread again, replacing `t1` with your thread ID.',
+        'Suppose you update your client while an edit is waiting for approval. Leave the server running. For a managed profile, call `ensure(profile, key)` and check that the `instanceId` still matches. With a [foreground connection](/server#connect), run these checks using your thread ID in place of `t1`.',
         shell('lil-code api call server.hello', call('thread.read', { threadId: 't1' })),
-        'On Linux with the service installed, use `lil-code service api` in place of `lil-code api`. If the edit is still in `pending`, [review its details](/turns#approve-continue-or-stop) before answering. Approvals can expire while you’re away. If it’s gone, check the result. Don’t resend the original prompt.',
+        'For a managed instance, use [service api](/server-lifecycle#service-api) to make the same calls. If the edit is still in `pending`, [review its details](/turns#approve-continue-or-stop) before answering. Approvals can expire while you’re away. If it’s gone, check the result. Don’t resend the original prompt.',
         'The older server may support approvals but lack steering. You can still review the edit with the right permissions. [Check compatibility](/compatibility#discovery) and wait until the server is idle before replacing it.',
       ],
     },
@@ -40,8 +93,11 @@ export const lifecycle: Guide = {
       id: 'safe-stop',
       title: 'Stop and restart safely',
       blocks: [
-        '**Linux service.** `lil-code service stop` checks for active work at the moment it stops. It refuses while a local turn, approval, terminal, pairing or another operation is active. Wait or [cancel the turn](/turns#approve-continue-or-stop) deliberately. Close finished shells. Detaching from a [terminal](/terminal) leaves it running.',
-        'Use `lil-code service restart` to restart the installed copy, or follow the [upgrade steps](/linux#upgrade-or-roll-back) to replace it. Both use the same idle check.',
+        '**Managed profile.** Stop only on an explicit request. Run `lil-code service stop` with `--profile PATH` and `--instance ID` for the original instance. Pipe a JSON line containing only `controlKey` using the [service helper](/server-lifecycle#ensure).',
+        serviceExamples.stop,
+        'The server rechecks its identity and refuses to stop while busy. If a new turn starts first, it keeps running. Wait for active turns, approvals and pairing to finish, or [cancel a turn](/turns#approve-continue-or-stop) deliberately. Close finished shells. Detaching from a [terminal](/terminal) leaves it running and blocks shutdown.',
+        'A confirmed stop returns `state` set to `stopped`. The next launch gets a new `instanceId`, even when `deviceId` stays the same. If the ID changed, leave the replacement running. After a lost reply, [discover again](/server-lifecycle#discover).',
+        '**Linux service.** A bare `lil-code service stop` stops the installed user service when idle. Use `lil-code service restart` to restart that copy or follow the [upgrade steps](/linux#upgrade-or-roll-back) to replace it.',
         '**In the foreground**, wait for work to finish before pressing **Control-C** in the server terminal. This stops the process even when busy. A system shutdown can also interrupt work.',
         'After a restart, reconnect with the current URL and credentials. The owner token changes. The server marks any local turn still active in the saved profile as `interrupted` and clears pending approvals. Check the thread and working files before starting another turn.',
       ],
@@ -59,18 +115,7 @@ export const lifecycle: Guide = {
       id: 'mac-helper',
       title: 'Planned Mac helper',
       blocks: [
-        'The [Mac app](/mac-app) and Pixelbook use mock data. The plan is to bundle a server with the app. Closing the last window would disconnect the client and leave the server running.',
-        {
-          caption: 'Planned behavior of the Mac service manager',
-          columns: ['Step', 'Planned behavior'],
-          rows: [
-            ['Discover', 'Check the profile for a running server without starting one or changing files.'],
-            ['Ensure', 'Reuse a compatible server. If two windows open together, recheck and start one helper only if the profile is unused.'],
-            ['Explicit stop', 'Confirm the app still manages the same authenticated server and it is idle. Leave independently started servers alone.'],
-          ],
-        },
-        'A timeout or failed authentication leaves the server’s state uncertain. Retry the connection or recover access before taking action. A port or process ID alone cannot establish ownership.',
-        '**What we tested.** In a command-line experiment outside the app, an updated client found the same pending approval on the original server. The test launcher refused to stop a busy server or act on an outdated request.',
+        'The [Mac app](/mac-app) and Pixelbook still use mock data. The CLI commands above work independently. Bundling a server with the Mac app is planned. Closing the last window would disconnect the client and leave the server running.',
       ],
     },
   ],

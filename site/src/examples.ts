@@ -83,6 +83,72 @@ export function shell(...lines: string[]): Example {
   return { language: 'Shell', code: lines.join('\n') }
 }
 
+export const serviceExamples = {
+  discover: shell(
+    'profile="$HOME/.local/share/lil-code/client-demo"',
+    'lil-code service discover --profile "$profile"',
+  ),
+  ensure: {
+    language: 'Python',
+    code: `import json
+from subprocess import run
+
+def service(args, *records):
+    data = "".join(
+        json.dumps(r) + "\\n" for r in records
+    )
+    result = run(
+        ["lil-code", "service", *args],
+        input=data, text=True,
+        capture_output=True, check=True,
+    )
+    return json.loads(result.stdout)
+
+def ensure(profile, key, passphrase=None):
+    auth = {"controlKey": key}
+    if passphrase is not None:
+        auth["passphrase"] = passphrase
+    return service(
+        ["ensure", "--profile", profile],
+        auth,
+    )`,
+  },
+  api: {
+    language: 'Python',
+    code: `def hello(profile, instance_id, key):
+    return service(
+        [
+            "api", "--profile", profile,
+            "--instance", instance_id,
+            "call", "server.hello", "-",
+        ],
+        {"controlKey": key}, {},
+    )`,
+  },
+  external: {
+    language: 'Python',
+    code: `def check_external(url, token, device_id):
+    return service(
+        ["ensure", "--external"],
+        {
+            "url": url, "token": token,
+            "deviceId": device_id,
+        },
+    )`,
+  },
+  stop: {
+    language: 'Python',
+    code: `def stop(profile, instance_id, key):
+    return service(
+        [
+            "stop", "--profile", profile,
+            "--instance", instance_id,
+        ],
+        {"controlKey": key},
+    )`,
+  },
+} satisfies Record<string, Example>
+
 export const examples = {
   build: shell('cd server', 'cargo build --locked', 'export PATH="$PWD/target/debug:$PATH"'),
   serve: {

@@ -214,7 +214,7 @@ export const guides: Guide[] = [
         id: 'connect',
         title: 'Start a private session',
         blocks: [
-          'Follow [Run the server](/server) to build `lil-code` and unlock a private profile. If you already have a running server, open another private Bash or Zsh shell with the binary on its path and enter the URL and owner token at the prompts.',
+          'This walkthrough uses a [foreground server](/server). If your launcher started a [managed profile](/server-lifecycle#service-api), use its private session instead. For the foreground setup, open a second private Bash or Zsh shell with `lil-code` on its path and enter the URL and owner token at the prompts.',
           examples.inspect,
           'For the [Linux service](/linux), replace `lil-code api` with `lil-code service api` and skip exporting the owner token.',
         ],
@@ -265,7 +265,7 @@ export const guides: Guide[] = [
           'Read the thread again. Once the turn is `completed`, check the diff. In a clean project the file list should be empty. The next prompt should return a new turn ID in the same thread.',
           examples.followUp,
           'Read the thread to see the test agent echo `hello`. If a submission reply is lost, [check the thread before retrying](/compatibility#retry). Use the same server profile, client, method, request ID and parameters. A new request ID could start a second turn.',
-          'Keep the server open to [try the Python client](/build-a-client). When you finish, unset `LIL_CODE_TOKEN` and `LIL_CODE_URL` in the client terminal and stop the test server with Control-C.',
+          'Keep the server open to [try the Python client](/build-a-client). When you finish, unset `LIL_CODE_TOKEN` and `LIL_CODE_URL` in the client terminal. For a foreground test server, wait until it’s idle and press Control-C in its terminal. [Managed profiles and Linux services](/server-lifecycle#safe-stop) have separate stop commands.',
         ],
       },
     ],

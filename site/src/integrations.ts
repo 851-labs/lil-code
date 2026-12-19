@@ -54,6 +54,7 @@ const linux: Guide = {
       id: 'operate',
       title: 'Operate',
       blocks: [
+        'Here, `lil-code service api` and `lil-code service stop` target the installed Linux service. A [managed test profile](/server-lifecycle#service-api) uses both `--profile` and `--instance` instead.',
         'The manager waits for an authenticated API check on every start. Check the unit state and API health, then read recent lifecycle messages. The log command accepts 1–500 lines and filters out other journal entries.',
         shell('lil-code service status', 'lil-code service logs --lines 50'),
         'The service writes its temporary address and owner token to `$XDG_RUNTIME_DIR/lil-code/ready.json` with mode `0600` inside a `0700` directory. Keep it private. The owner token rotates on restart. The `service api`, `service pair` and `service terminal` commands read it directly. Issue [limited grants](/access) to other apps.',

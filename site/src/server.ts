@@ -17,7 +17,7 @@ export const server: Guide = {
         examples.build,
         'This changes the search path in the current shell only. To install the executable for your user account, run the following optional command from `server/`.',
         shell('cargo install --locked --path crates/cli'),
-        'Installing the executable leaves startup to you. To start automatically on Linux, use the [Linux service](/linux).',
+        'The steps below run a foreground server. A client launcher can [find or start a managed test profile](/server-lifecycle#discover). To start automatically on Linux, use the [Linux service](/linux).',
       ],
     },
     {
@@ -38,7 +38,7 @@ export const server: Guide = {
         'In a second private Bash or Zsh terminal, start at the repository root. Copy the block, then enter the URL and token at the prompts. The token stays out of shell history. Keep this shell private because child processes can inherit its environment.',
         shell('export PATH="$PWD/server/target/debug:$PATH"', examples.inspect.code),
         'Look for `version: 1` and the `sse` capability. The CLI connects only to loopback, ignores HTTP proxies and refuses redirects. Use the [CLI walkthrough](/cli#register) to register a project and run a first turn.',
-        'For another app, issue a [limited client token](/access). A launcher can use `serve --profile PATH --port 0 --passphrase-stdin --print-token`. Write a single passphrase line to private stdin and read one JSON line with `url` and `token` from private stdout. Keep both pipes out of logs.',
+        'For another app, issue a [limited client token](/access). A launcher can check an [existing external session](/server-lifecycle#external) or start a foreground process with `serve --profile PATH --port 0 --passphrase-stdin --print-token`. Write a single passphrase line to private stdin and read one JSON line with `url` and `token` from private stdout. Keep both pipes out of logs.',
       ],
     },
     {
