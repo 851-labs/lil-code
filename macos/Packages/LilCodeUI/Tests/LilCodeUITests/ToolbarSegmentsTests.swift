@@ -23,6 +23,24 @@ struct ToolbarSegmentsTests {
         #expect(divider.frame == CGRect(x: 36, y: 8, width: 1, height: 20))
         #expect(divider.isDescendant(of: glass) && !divider.isAccessibilityElement())
         #expect(group.controlSize == .regular && !divider.isHidden)
+        #expect(group.segmentStyle == .roundRect)
+        for (index, name) in ["Back", "Forward"].enumerated() {
+            let image = try #require(group.image(forSegment: index))
+            #expect(image.size == CGSize(width: 18, height: 18))
+            #expect(group.imageScaling(forSegment: index) == .scaleNone)
+            #expect(group.toolTip(forSegment: index) == name)
+        }
+        var brightness = [CGFloat]()
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            let mode = try #require(NSAppearance(named: appearance))
+            mode.performAsCurrentDrawingAppearance {
+                if let color = divider.fill.usingColorSpace(.genericGray) {
+                    brightness.append(color.whiteComponent)
+                }
+            }
+        }
+        try #require(brightness.count == 2)
+        #expect(brightness[1] - brightness[0] > 0.5)
         #expect(light.isDescendant(of: glass) && !light.isAccessibilityElement())
         #expect(group.trackingMode == .momentary && group.segmentCount == 2)
         func event(_ type: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
