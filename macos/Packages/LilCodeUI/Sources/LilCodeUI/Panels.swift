@@ -7,6 +7,8 @@ open class MaterialPane: Surface {
     public enum Role { case sidebar, inspector }
     public let content = Surface()
     private let split = NSSplitViewController()
+    private var sidebarHeader: NSView?
+    private var fallback: SidebarEdge?
 
     public init(_ role: Role = .sidebar) {
         super.init()
@@ -26,6 +28,43 @@ open class MaterialPane: Surface {
         addSubview(split.view)
     }
     public required init?(coder: NSCoder) { nil }
+
+    /// A native split item accessory extends AppKit's scroll edge below
+    /// a pinned control, keeping the scroll view as tall as the whole pane.
+    public func setSidebarHeader(_ header: NSView, height: CGFloat) {
+        sidebarHeader = header
+        if #available(macOS 26, *) {
+            let accessory = NSSplitViewItemAccessoryViewController()
+            accessory.automaticallyAppliesContentInsets = false
+            if #available(macOS 26.1, *) { accessory.preferredScrollEdgeEffectStyle = .soft }
+            header.heightAnchor.constraint(equalToConstant: height).isActive = true
+            accessory.view = header
+            split.splitViewItems.first?.topAlignedAccessoryViewControllers = [accessory]
+        } else {
+            content.addSubview(header)
+        }
+    }
+
+    public func layoutSidebar<ID>(_ list: NavigationList<ID>, below height: CGFloat) {
+        list.topPadding = height
+        list.frame = bounds
+        // An embedded sample has no real window toolbar above its list.
+        if #available(macOS 26, *), enclosingScrollView == nil {
+            fallback?.removeFromSuperview()
+            fallback = nil
+        } else {
+            if fallback == nil {
+                let edge = SidebarEdge()
+                content.addSubview(edge, positioned: .above, relativeTo: list)
+                fallback = edge
+            }
+            fallback?.place(0, 0, bounds.width, height)
+            if let header = sidebarHeader, header.superview === content {
+                let top = ToolbarLayout(in: window).height
+                header.place(0, top, bounds.width, height - top)
+            }
+        }
+    }
 
     open override func layout() {
         super.layout()

@@ -5,7 +5,6 @@ import LilCodeUI
 final class Gallery: Surface {
     let navigator = Navigator()
     let stage = Stage()
-    private let side = MaterialPane()
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
     let topRule = WindowSeparator(.horizontal)
@@ -26,8 +25,7 @@ final class Gallery: Surface {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        side.content.addSubview(navigator)
-        add(main, side, toggle, group, arrow, name, jump, reset, stage, topRule, splitter)
+        add(main, navigator, toggle, group, arrow, name, jump, reset, stage, topRule, splitter)
         reset.invoke = { [weak self] in self?.resetPreview() }
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
         splitter.reset = { [weak self] in self?.splitter.resize(255) }
@@ -97,7 +95,7 @@ final class Gallery: Surface {
     }
     func focusSearch() {
         if sidebarHidden { toggleSidebar() }
-        side.isHidden = false
+        navigator.isHidden = false
         navigator.focusSearch()
     }
     func navigate(_ step: Int) {
@@ -132,9 +130,8 @@ final class Gallery: Surface {
         let bar = ToolbarLayout(in: window)
         let top = bar.height
         main.place(left, 0, widthAvailable, h)
-        side.isHidden = left == 0 && sidebarHidden
-        side.place(left - fullWidth, 0, fullWidth, h)
-        navigator.place(0, top, fullWidth, h - top)
+        navigator.isHidden = left == 0 && sidebarHidden
+        navigator.place(left - fullWidth, 0, fullWidth, h)
         splitter.isHidden = left == 0
         splitter.place(left - 4, 0, 8, h)
         bar.position(toggle, x: 90)

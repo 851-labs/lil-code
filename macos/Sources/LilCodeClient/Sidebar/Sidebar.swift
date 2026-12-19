@@ -50,7 +50,7 @@ final class Sidebar: MaterialPane {
             }
         }
         list.menuForItem = { [weak self] in self?.contextMenu(for: $0) }
-        content.add(toggle, list)
+        content.add(list, toggle)
         update()
     }
     required init?(coder: NSCoder) { nil }
@@ -136,7 +136,6 @@ final class Sidebar: MaterialPane {
         super.layout()
         let bar = ToolbarLayout(in: window)
         if toggle.superview === content { bar.position(toggle, x: 12) }
-        let top = bar.height + 8
-        list.place(0, top, bounds.width, bounds.height - top)
+        layoutSidebar(list, below: bar.height + 8)
     }
 }

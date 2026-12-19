@@ -70,7 +70,29 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
 
     // Keep the last item clear of the rounded corners. This space scrolls
     // with the document so there is no clipping strip above the panel edge.
-    var bottomPadding: CGFloat { style == .menu ? style.inset : 0 }
+    var bottomPadding: CGFloat { style.inset }
+
+    // Rows scroll behind the title bar. Keep layout positions relative to the
+    // first row so keyboard paging and accessibility exclude covered rows.
+    var topPadding: CGFloat = 0 {
+        didSet {
+            if topPadding != oldValue {
+                scrollerInsets.top = topPadding
+                needsLayout = true
+            }
+        }
+    }
+    private var viewport: CGRect {
+        var rect = documentVisibleRect
+        rect.size.height = max(0, rect.height - topPadding)
+        return rect
+    }
+
+    public override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        if topPadding > 0, (isFlipped ? local.y : bounds.maxY - local.y) < topPadding { return nil }
+        return super.hitTest(point)
+    }
 
     public init(_ name: String, style: Style = .sidebar) {
         self.style = style
@@ -107,9 +129,9 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         let animated = time != nil
         if selectedID != selected { focusGroup = nil }
         if changed {
-            let anchor = positions.slots[positions.visible(documentVisibleRect)].first { !$0.retiring }
+            let anchor = positions.slots[positions.visible(viewport)].first { !$0.retiring }
             items = entries
-            positions.set(entries, animated: animated, viewport: documentVisibleRect)
+            positions.set(entries, animated: animated, viewport: viewport)
             if !offscreenEntries.isEmpty {
                 offscreenEntries = offscreenEntries.filter { positions.index[$0.key] != nil }
             }
@@ -153,7 +175,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
 
     private func requestReveal(_ id: ID) {
         guard let index = positions.index[id] else { return }
-        guard contentSize.height > 0 else {
+        guard contentSize.height > topPadding else {
             pendingReveal = id
             return
         }
@@ -161,7 +183,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         let top = targetOrigin(index)
         let bottom = top + positions.slots[index].target.height + bottomPadding
         let from = contentView.bounds.minY
-        let viewport = contentSize.height
+        let viewport = contentSize.height - topPadding
         let desired = scrollMotion?.to ?? from
         let to = min(top, max(desired, bottom - viewport))
         scrollMotion = to == from ? nil : (from, to)
@@ -171,7 +193,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         let scale = window?.backingScaleFactor ?? 1
         let y = (slot.origin * scale).rounded() / scale
         let end = (slot.bottom * scale).rounded() / scale
-        return CGRect(x: 0, y: y, width: contentSize.width, height: end - y)
+        return CGRect(x: 0, y: y + topPadding, width: contentSize.width, height: end - y)
     }
 
     func advance(to time: CFTimeInterval, reduceMotion: Bool) {
@@ -226,14 +248,15 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         drawing = true
         defer { drawing = false }
         let size = CGSize(
-            width: contentSize.width, height: max(contentSize.height, ceil(positions.height) + bottomPadding))
+            width: contentSize.width,
+            height: max(contentSize.height, topPadding + ceil(positions.height) + bottomPadding))
         if document.frame.size != size { document.setFrameSize(size) }
         if let progress, let scrollMotion {
             let y = scrollMotion.from + (scrollMotion.to - scrollMotion.from) * progress
             contentView.scroll(to: CGPoint(x: 0, y: max(0, min(y, size.height - contentSize.height))))
             if progress >= 1 { self.scrollMotion = nil }
         }
-        let range = positions.visible(documentVisibleRect.insetBy(dx: 0, dy: -60))
+        let range = positions.visible(documentVisibleRect.offsetBy(dx: 0, dy: -topPadding).insetBy(dx: 0, dy: -60))
         var unused = Set(mounted.keys)
         let active = focusGroup ?? selectedID
         for index in range {
@@ -323,7 +346,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     }
 
     public override func accessibilityVisibleChildren() -> [Any]? {
-        positions.slots[positions.visible(documentVisibleRect)].compactMap { slot in
+        positions.slots[positions.visible(viewport)].compactMap { slot in
             !slot.retiring && slot.current.height > 0 ? mounted[slot.key] : nil
         }
     }
@@ -359,7 +382,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
                 distance += item.height
                 if item.role == .item {
                     candidate = item.id
-                    if !page || distance >= contentSize.height { break }
+                    if !page || distance >= contentSize.height - topPadding { break }
                 }
                 index += step
             }

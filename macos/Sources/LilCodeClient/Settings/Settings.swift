@@ -182,7 +182,7 @@ final class SettingsContent: Surface {
         let bar = ToolbarLayout(in: window)
         edge.place(left - 1, 0, 1, h)
         background.place(left, 0, w - left, h)
-        sidebar.place(0, bar.height + 6, left, h - bar.height - 6)
+        material.layoutSidebar(sidebar, below: bar.height + 6)
         if historyView.superview === self {
             bar.position(historyView, x: left + 8, width: 74)
         }

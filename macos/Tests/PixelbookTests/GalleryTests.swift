@@ -309,7 +309,10 @@ struct GalleryTests {
             #expect(rect.minX == 10 && rect.maxX == tree.bounds.width - 10)
             #expect(rect.minY == ToolbarLayout(in: window).height + 9)
             #expect(rect.height == native.fittingSize.height)
-            #expect(tree.list.frame.minY > field.frame.maxY)
+            #expect(tree.list.frame == tree.bounds)
+            let first = try #require(tree.list.items.first)
+            let row = try #require(tree.list.rect(for: first.id))
+            #expect(row.minY == rect.maxY + 8)
         }
         #expect(field.placeholderString == "Search")
         #expect(field.accessibilityLabel() == "Search components")
@@ -319,6 +322,40 @@ struct GalleryTests {
         #expect(window.firstResponder === editor && tree.firstResult?.id == "code")
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(gallery.story.id == "code" && window.firstResponder === tree.list)
+    }
+
+    @Test func sidebarScrollsUnderSearchAndRevealsTheLastRowWithPadding() throws {
+        let (window, gallery) = fixture(width: 840, height: 560)
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        let tree = gallery.navigator
+        let list = tree.list
+        list.animationsEnabled = false
+        gallery.choose(.surfaces)
+        window.layoutIfNeeded()
+        let field = tree.search.convert(tree.search.bounds, to: list)
+        let last = try #require(list.rect(for: ComponentStory.surfaces.id))
+        #expect(list.documentVisibleRect.maxY == last.maxY + 10)
+        #expect(list.documentVisibleRect.minY > field.maxY)
+        #expect(list.hitTest(list.convert(CGPoint(x: 14, y: 20), to: list.superview)) == nil)
+        let scrolled = list.contentView.bounds.minY
+        let covered = try #require(
+            list.items.first { item in
+                guard let rect = list.rect(for: item.id) else { return false }
+                return rect.minY > scrolled && rect.maxY < scrolled + field.maxY
+            })
+        let hiddenRow = try #require(list.row(for: covered.id))
+        #expect(hiddenRow.convert(hiddenRow.bounds, to: list).maxY < field.maxY)
+        #expect(!((list.accessibilityVisibleChildren() as? [NSView]) ?? []).contains(hiddenRow))
+        list.reveal(covered.id)
+        #expect(hiddenRow.convert(hiddenRow.bounds, to: list).minY == field.maxY + 8)
+        #expect(tree.search.convert(tree.search.bounds, to: list) == field)
+        tree.filter("surfaces")
+        window.layoutIfNeeded()
+        #expect(list.documentVisibleRect.minY == 0)
+        #expect(list.documentView?.frame.height == list.contentSize.height)
     }
 
     @Test func nestedSearchAndSelection() throws {
@@ -610,7 +647,7 @@ extension GalleryTests {
         }
         #expect(window.isOpaque && window.backgroundColor == .windowBackgroundColor)
         let side = try #require(gallery.find(MaterialPane.self))
-        #expect(gallery.navigator.isDescendant(of: side.content))
+        #expect(gallery.navigator === side && gallery.navigator.list.isDescendant(of: side.content))
         gallery.choose(.toolbar)
         let buttons = try #require(
             gallery.stage.sections.first?.example.view.subviews.compactMap { $0 as? GlassButton })

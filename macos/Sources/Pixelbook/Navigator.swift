@@ -2,9 +2,10 @@ import AppKit
 import LilCodeClient
 import LilCodeUI
 
-final class Navigator: Surface, NSSearchFieldDelegate {
+final class Navigator: MaterialPane, NSSearchFieldDelegate {
     let list = NavigationList<String>("Components")
     let search = NSSearchField()
+    private let header = Surface()
     private let empty = Chrome.label("No matching components", 13, color: .secondaryLabelColor)
     private(set) var sections = Catalog.sections
     private var collapsed = Set<String>()
@@ -28,7 +29,9 @@ final class Navigator: Surface, NSSearchFieldDelegate {
         }
         list.onDisclosure = { [weak self] in self?.toggle($0) }
         empty.alignment = .center
-        add(list, empty, search)
+        content.add(list, empty)
+        header.addSubview(search)
+        setSidebarHeader(header, height: search.fittingSize.height + 17)
         filter("")
     }
     required init?(coder: NSCoder) { nil }
@@ -38,8 +41,8 @@ final class Navigator: Surface, NSSearchFieldDelegate {
         let w = bounds.width
         let fieldHeight = search.fittingSize.height
         search.place(10, 9, w - 20, fieldHeight)
-        let top = search.frame.maxY + 8
-        list.place(0, top, w, bounds.height - top)
+        let top = ToolbarLayout(in: window).height + search.frame.maxY + 8
+        layoutSidebar(list, below: top)
         empty.place(10, top + 24, w - 20, 24)
     }
 

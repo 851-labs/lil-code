@@ -23,6 +23,33 @@ struct NavigationListTests {
         return (window, list)
     }
 
+    @Test func sidebarGuttersScrollWithRowsAndPagingAccountsForTheToolbar() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        let pane = try #require(window.contentView as? MaterialPane)
+        pane.layoutSidebar(list, below: 60)
+        list.apply((0..<100).map { Item($0, "Row \($0)", height: 30) }, selected: 0)
+        window.layoutIfNeeded()
+        #expect(list.rect(for: 0)?.minY == 60)
+        #expect(list.scrollerInsets.top == 60)
+        let page = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: 121))
+        list.keyDown(with: page)
+        #expect(list.selectedID == 9)
+        list.reveal(99)
+        let last = try #require(list.rect(for: 99))
+        #expect(list.documentVisibleRect.maxY == last.maxY + 10)
+        list.reveal(11)
+        let rect = try #require(list.rect(for: 11))
+        #expect(rect.minY == list.documentVisibleRect.minY + 60)
+        #expect(list.row(for: 9) != nil)
+        list.reveal(0)
+        #expect(list.documentVisibleRect.minY == 0)
+    }
+
     @Test func liveRowsReverseInPlaceAndReduceMotionFinishesImmediately() throws {
         let (window, list) = scene()
         defer { window.close() }
