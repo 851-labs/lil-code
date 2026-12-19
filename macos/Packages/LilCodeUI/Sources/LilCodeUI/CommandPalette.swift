@@ -97,6 +97,16 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         alignment.move(to: CGPoint(x: origin.x, y: min(limit, target)), in: list, animated: true)
     }
 
+    public override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if window !== newWindow { OverlayHover.hide(self) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if !isHidden { OverlayHover.show(self) }
+    }
+
     public func present(_ actions: [PaletteAction], query: String = "") {
         if isHidden {
             if let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor {
@@ -108,6 +118,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         self.actions = actions
         isHidden = false
         filter(query)
+        OverlayHover.show(self)
         window?.makeFirstResponder(field)
     }
 
@@ -115,6 +126,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         guard !isHidden else { return }
         cancelAlignment()
         isHidden = true
+        OverlayHover.hide(self)
         window?.makeFirstResponder(original)
         original = nil
         actions.removeAll()

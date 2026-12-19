@@ -22,7 +22,7 @@ private final class RowButton: NSButton {
 
 /// Live controls move with the row. The main button covers the title and
 /// leaves independent hit areas for a branch disclosure and hover actions.
-public final class NavigationRow<ID: Hashable>: Surface {
+public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
     typealias Metrics = NavigationLayout<ID>.Metrics
 
     let highlight = NSView()
@@ -204,7 +204,7 @@ public final class NavigationRow<ID: Hashable>: Surface {
     public override func mouseMoved(with event: NSEvent) {
         guard let pointed else { return super.mouseMoved(with: event) }
         // A few points of the next row can lie inside the bottom margin.
-        guard !retiring, !selected, item.role == .item,
+        guard !retiring, !selected, item.role == .item, receivesHover(at: event.locationInWindow),
             visibleRect.contains(CGPoint(x: bounds.midX, y: bounds.midY))
         else { return }
         pointed()
@@ -235,11 +235,14 @@ public final class NavigationRow<ID: Hashable>: Surface {
             setHovered(false)
             return
         }
-        let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        setHovered(visibleRect.contains(point))
+        let location = window.mouseLocationOutsideOfEventStream
+        setHovered(visibleRect.contains(convert(location, from: nil)) && receivesHover(at: location))
     }
 
-    public override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    public func cancelHover() { setHovered(false) }
+    public override func mouseEntered(with event: NSEvent) {
+        setHovered(receivesHover(at: event.locationInWindow))
+    }
     public override func mouseExited(with event: NSEvent) { setHovered(false) }
     func setHovered(_ flag: Bool) {
         let value = flag && !retiring && !primary.isHidden

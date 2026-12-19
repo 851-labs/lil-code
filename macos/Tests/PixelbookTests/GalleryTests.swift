@@ -91,6 +91,28 @@ struct GalleryTests {
         }
     }
 
+    @Test func pickingABranchDoesNotExposeTheCodeButtonUnderTheMenu() throws {
+        let (window, gallery) = fixture()
+        defer { window.close() }
+        gallery.choose(.combo)
+        gallery.stage.reveal(0)
+        window.layoutIfNeeded()
+        let section = try #require(gallery.stage.sections.first)
+        let picker = try #require(section.example.view.find(ComboBox.self))
+        let source = try #require(section.code)
+        let toggle = source.toggle
+        toggle.toolTip = "Reveal Swift source"
+        let point = toggle.convert(CGPoint(x: toggle.bounds.midX, y: toggle.bounds.midY), to: nil)
+        #expect(toggle.receivesHover(at: point))
+        try #require(picker.sendAction(picker.action, to: picker.target))
+        #expect(picker.panel.convert(picker.panel.bounds, to: nil).contains(point))
+        #expect(picker.panel.receivesHover(at: point) && !toggle.receivesHover(at: point))
+        #expect(toggle.toolTip == nil && toggle.isEnabled)
+        #expect(source.copyButton.toolTip == "Copy Swift code")
+        picker.dismiss()
+        #expect(toggle.toolTip == "Reveal Swift source" && toggle.receivesHover(at: point))
+    }
+
     @Test func scrollingTheGuideClosesAnOffscreenPicker() throws {
         let (window, gallery) = fixture()
         defer { window.close() }

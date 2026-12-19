@@ -3,7 +3,7 @@ import LilCodeUI
 
 /// One native control for the entire disclosure. Keep the arrow next to its
 /// caption and reserve its width even when it disappears on mouse exit.
-final class DisclosureButton: NSButton {
+final class DisclosureButton: NSButton, HoverTracking {
     let caption = label("", 14, .secondaryLabelColor)
     var linkWidth: CGFloat = 0 { didSet { if oldValue != linkWidth { needsLayout = true } } }
     private let glyph = NSImageView()
@@ -76,10 +76,12 @@ final class DisclosureButton: NSButton {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        hovered = true
+        hovered = receivesHover(at: event.locationInWindow)
         reveal()
     }
-    override func mouseExited(with event: NSEvent) {
+    override func mouseExited(with event: NSEvent) { cancelHover() }
+    func cancelHover() {
+        guard hovered else { return }
         hovered = false
         reveal()
     }

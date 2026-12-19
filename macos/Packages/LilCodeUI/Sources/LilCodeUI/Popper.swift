@@ -50,6 +50,7 @@ public final class Popper: NSView {
         frame = rect
         root.addSubview(self, positioned: .above, relativeTo: nil)
         layoutSubtreeIfNeeded()
+        OverlayHover.show(self)
 
         let center = NotificationCenter.default
         // A scroll or layout pass can move the trigger without a window update.
@@ -106,7 +107,10 @@ public final class Popper: NSView {
             dismiss(animated: false)
             return
         }
-        if frame != rect { frame = rect }
+        if frame != rect {
+            frame = rect
+            OverlayHover.show(self)
+        }
     }
 
     public override func layout() {
@@ -214,6 +218,7 @@ public final class Popper: NSView {
 
     private func stopTracking() {
         isPresented = false
+        OverlayHover.hide(self)
         let center = NotificationCenter.default
         if let window { center.removeObserver(self, name: nil, object: window) }
         center.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)

@@ -3,7 +3,7 @@ import AppKit
 /// AppKit owns hit testing, keyboard navigation, accessibility and dispatch.
 /// A borderless control loses the native bezel's feedback, so highlight just
 /// the enabled segment under the pointer inside the shared glass surface.
-open class ToolbarSegments: NSSegmentedControl {
+open class ToolbarSegments: NSSegmentedControl, HoverTracking {
     public var onPress: (Int) -> Void = { _ in }
     let feedback = Surface(.labelColor)
     var divider: Surface? { nil }
@@ -75,6 +75,11 @@ open class ToolbarSegments: NSSegmentedControl {
     }
     public override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        cancelHover()
+    }
+
+    public func cancelHover() {
+        guard pointer != nil, !pressing else { return }
         pointer = nil
         updateFeedback()
     }
@@ -89,7 +94,7 @@ open class ToolbarSegments: NSSegmentedControl {
         let pressed = feedback.alphaValue
         perform()
         pressing = false
-        pointer = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
+        pointer = window.flatMap { hoverPoint($0.mouseLocationOutsideOfEventStream) }
         updateFeedback()
         if pressed > 0, feedback.alphaValue > 0, FrameClock.canAnimate(self) {
             let fade = CABasicAnimation(keyPath: "opacity")
@@ -100,8 +105,12 @@ open class ToolbarSegments: NSSegmentedControl {
         }
     }
 
+    private func hoverPoint(_ location: CGPoint) -> CGPoint? {
+        pressing || receivesHover(at: location) ? convert(location, from: nil) : nil
+    }
+
     private func point(at event: NSEvent) {
-        pointer = convert(event.locationInWindow, from: nil)
+        pointer = hoverPoint(event.locationInWindow)
         updateFeedback()
     }
 
