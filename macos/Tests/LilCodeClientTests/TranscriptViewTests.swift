@@ -116,10 +116,8 @@ struct TranscriptViewTests {
         let strip = try #require(view.views[id] as? ImageStrip)
         #expect(strip.tiles.count <= 8)
         #expect(loaded.count <= 8 && !loaded.contains("47"))
-        #expect(!view.working.isHidden && view.working.elapsed.stringValue == "17m 18s")
-        let height = view.canvas.frame.height
-        view.working.update(seconds: 1045)
-        #expect(view.canvas.frame.height == height)
+        #expect(view.streaming && view.footer.isHidden)
+        #expect(view.latest.frame.maxY == view.bounds.height - 12)
         strip.focus(47)
         #expect(host.firstResponder === strip.tiles[47])
         #expect(loaded.contains("47"))

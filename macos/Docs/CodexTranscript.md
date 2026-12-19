@@ -36,13 +36,13 @@ The diagram shows ownership and reading order. Render the prompt, work, answer a
 
 | State | Work | Answer and controls |
 | --- | --- | --- |
-| Running | Show public progress and groups in order. Ordinary groups start closed. Image groups start open. | Stream any explicit final-answer content in its own block. Show one elapsed-time indicator above the composer. Keep Stop in the composer. |
-| Compacting | At the event position, insert a muted document icon and **Compacting context · This can take a few minutes**. | Keep the timer and the rest of the turn intact. This row has no disclosure and adds no tool count. |
-| Completed with work | On the first successful completion, fold all work under **Worked for {elapsed}**. Start closed when opening completed history. | Leave the full answer, links, code and footer visible. Remove the live indicator. Reopening work inserts rows above the same answer. |
+| Running | Show public progress and groups in order. Ordinary groups start closed. Image groups start open. | Stream any explicit final-answer content in its own block. Keep Stop in the composer. Lil Code omits the floating timer shown in the references. |
+| Compacting | At the event position, insert a muted document icon and **Compacting context · This can take a few minutes**. | Keep the rest of the turn intact. This row has no disclosure and adds no tool count. |
+| Completed with work | On the first successful completion, fold all work under **Worked for {elapsed}**. Start closed when opening completed history. | Leave the full answer, links, code and footer visible. Reopening work inserts rows above the same answer. |
 | Completed without work | Omit the empty disclosure. | Follow the prompt with the answer. |
-| Stopped by the user | Show **You stopped after {elapsed}** and keep the available progress and groups in place. | Stop the timer. Keep partial content and available actions. Never manufacture a final answer. |
+| Stopped by the user | Show **You stopped after {elapsed}** and keep the available progress and groups in place. | Keep partial content and available actions. Never manufacture a final answer. |
 
-**Lil Code decisions for missing states.** If a duration is missing, use **Work details**, **Working** or **You stopped** as appropriate. Use elapsed wall time from the turn, never a sum of overlapping calls. Omit leading zero units, as in `45s`, `17m 18s` and `23h 9m 43s`. For a failure or interruption, retain the last content with an explicit status. Reserve “You stopped” for confirmed user stops. Keep an outstanding approval visible and actionable. If a finished turn lacks an identifiable answer, keep its content open.
+**Lil Code decisions for missing states.** If a duration is missing, use **Work details** or **You stopped** as appropriate. Use elapsed wall time from the turn, never a sum of overlapping calls. Omit leading zero units, as in `45s`, `17m 18s` and `23h 9m 43s`. For a failure or interruption, retain the last content with an explicit status. Reserve “You stopped” for confirmed user stops. Keep an outstanding approval visible and actionable. If a finished turn lacks an identifiable answer, keep its content open.
 
 Update a compaction marker in place when its state changes. Use **Context compacted** only on confirmation, otherwise remove the transient notice when work resumes. The references establish only the in-progress wording.
 
@@ -115,7 +115,6 @@ The captures show one light appearance at one window size. These are reference d
 | Expanded child | 1 pt rule at +8, icon center +32, text +48, row pitch 33 | Draw the rule only alongside the revealed children. Let details grow vertically. |
 | Image strip | Starts at +24, 82 high with 4 gaps, roughly 10 corner radius | Variable widths, subtle borders, no wrapping. |
 | Fence | 736 × 302 for the sample diagram, roughly 20 corner radius, 20 line pitch | Content-driven height. Start with 13 pt monospaced text, a 1 pt outline and about 20 pt side padding. |
-| Live indicator | About 34 high, centered with about 7 clear above composer | Subtle capsule, purple infinity glyph, **Working** and muted elapsed time. Allow width to grow. |
 | Jump to latest | About 32 across, centered above the composer | Use the circular down-arrow control when reading away from the end. |
 
 All leading offsets are relative to the reading column. Typical light samples in the source display profile are near `#0D0D0D` for body text, `#878789` for activity, `#F3F3F3` for the prompt, `#ECECEC` for the rule and `#E8E8E8` for inline code. Use them for comparison only. Increase contrast when required. Neither the capture font family nor animation durations can be determined from these stills.
@@ -124,7 +123,7 @@ All leading offsets are relative to the reading column. Typical light samples in
 
 Use one vertical transcript. Follow the end while the reader is there. If they scroll back, preserve their visible item and offset through new output, reflow, image loads and completion. An explicit disclosure click takes precedence over following the end. Hold the clicked header still where bounds permit. If automatic folding removes the anchor, use the work header or the first surviving answer block. Jump to latest resumes following.
 
-Keep the composer and working indicator outside the document flow. Allow content to pass beneath the soft edge fades, with enough end inset for the final row and focused controls to clear the overlays. Update the timer without recomputing transcript layout or announcing every second. Honor Reduce Motion. The additional floating ellipsis in 7 and the small gutter ticks in 5–7 have no confirmed behavior and need no new controls.
+Keep the composer outside the document flow. Allow content to pass beneath the soft edge fades, with enough end inset for the final row and focused controls to clear the overlays. Honor Reduce Motion. The additional floating ellipsis in 7 and the small gutter ticks in 5–7 have no confirmed behavior and need no new controls.
 
 ## How this fits the Mac client
 
@@ -137,10 +136,10 @@ Run `swift run pixelbook transcript` from `macos/`. The **Jump to state** menu f
 | Searches open | Inspect one result and close the parent. Reopen it to verify the same query remains open. |
 | Rich answer | Copy the diagram, toggle wrapping and open a route document. The footer copies the whole answer. |
 | Stopped | Browse 48 landscape studies. Open an image from the strip or the linked progress text. |
-| Working | Inspect the separate context marker and the open 15-image strip at 17m 18s. |
-| Mixed calls | Expand a command or open an underlined filename in the same run at 17m 25s. |
+| Working | Inspect the separate context marker and the open 15-image strip. |
+| Mixed calls | Expand a command or open an underlined filename in the same run. |
 
-The [sample conversations](../Sources/LilCodeClient/Examples/CodexExamples.swift), [tool events](../Sources/LilCodeClient/Examples/WorkExamples.swift) and [vector previews](../Sources/LilCodeClient/Examples/SampleImages.swift) are local. Both running states freeze elapsed time for repeatable comparisons. **Transcript → Playback** includes a streaming example with a running clock. The app uses a mock client. Connecting a live provider will require an adapter for authorized events and assets.
+The [sample conversations](../Sources/LilCodeClient/Examples/CodexExamples.swift), [tool events](../Sources/LilCodeClient/Examples/WorkExamples.swift) and [vector previews](../Sources/LilCodeClient/Examples/SampleImages.swift) are local. **Transcript → Playback** includes a simulated streaming reply. All Pixelbook examples use mock data.
 
 - [CodexWork](../Sources/LilCodeClient/Conversation/CodexWork.swift) defines displayable operations and turn timing. [TranscriptPlan](../Sources/LilCodeClient/Transcript/TranscriptPlan.swift) projects them into stable rows and applies per-window disclosure choices.
 - [Transcript](../Sources/LilCodeClient/Transcript/Transcript.swift) anchors the viewport and mounts visible rows. [TranscriptRendering](../Sources/LilCodeClient/Transcript/TranscriptRendering.swift) uses the same AppKit views in both apps. The separate [stress test](../Sources/Pixelbook/Performance/MixedTranscript.swift) uses an experimental drawing engine.
@@ -153,8 +152,8 @@ The [sample conversations](../Sources/LilCodeClient/Examples/CodexExamples.swift
 | --- | --- |
 | Completed search · 3 → 2 → 1 | One answer throughout. Work opens to two lines of progress and one closed summary. Opening the summary reveals exactly nine rows with a search icon on each. At reference size the answer moves by about 99 then 297 pt. Closing in reverse restores its position. |
 | Rich answer · 4 | Links have separate hit targets. Copying the diagram preserves whitespace. Long lines scroll within the fence. Prose resumes at the original margin and the footer clears the composer. |
-| Stopped · 5 | No running pill or false success. All progress remains reachable. The independent 48-image strip is initially open. Its final image is reachable by keyboard and horizontal scrolling. |
-| Live · 6 | The 15-image strip opens while adjacent ordinary groups stay closed. Compaction appears once in order and never counts as a call. An elapsed-time tick leaves the reading position unchanged. |
+| Stopped · 5 | Show the stopped state without reporting success. All progress remains reachable. The independent 48-image strip is initially open. Its final image is reachable by keyboard and horizontal scrolling. |
+| Live · 6 | The 15-image strip opens while adjacent ordinary groups stay closed. Compaction appears once in order and never counts as a call. The final row clears the composer without reserving space for a timer. |
 | Mixed calls · 7 | Opening the mixed summary leaves the image strip intact. File and command rows interleave, each with the correct icon. A long label truncates while the full safe text remains available. |
 | Replay and late results | Deliver a duplicate completion, reordered tool results and a late thumbnail after manual collapse. Counts, order, manual choices and the single answer remain stable. Another window can choose a different expansion state. |
 | Narrow and accessible | Check a narrow pane and a wide pane, both appearances, larger text, keyboard-only navigation, VoiceOver and Reduce Motion. No horizontal transcript scroll, obscured focus, clipped controls or hidden children in the accessibility tree. |

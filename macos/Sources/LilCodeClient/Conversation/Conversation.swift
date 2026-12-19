@@ -76,7 +76,6 @@ struct Conversation: Identifiable {
     var changes: [FileChange] = []
     var reviewNotice: String?
 
-    var locationLabel: String { draft.location == .local ? "Local" : "Worktree" }
 }
 
 struct Turn {

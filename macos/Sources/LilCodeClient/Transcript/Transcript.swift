@@ -7,7 +7,6 @@ final class Transcript: Surface {
     static let columnWidth: CGFloat = 736
     let canvas = Surface()
     let footer = TurnFooter()
-    let working = WorkingPill()
     lazy var scroll = scrollView(canvas)
     let latest = TranscriptButton("arrow.down", "Jump to latest", circular: true)
     private var thread: UUID?
@@ -47,7 +46,7 @@ final class Transcript: Surface {
 
     init() {
         super.init()
-        add(scroll, working, latest)
+        add(scroll, latest)
         canvas.addSubview(footer)
         latest.invoke = { [weak self] in self?.toLatest() }
         latest.isHidden = true
@@ -94,8 +93,6 @@ final class Transcript: Surface {
         streaming = item?.phase == .streaming
         plan = TranscriptPlan(item)
         let live = streaming && plan.codex
-        let record = live ? item.flatMap { chat in chat.turnStart.flatMap { chat.entries[$0].turn } } : nil
-        working.show(running: live, record: record)
         footer.show(live ? .idle : item?.phase ?? .idle, agent: agent, available: available)
         rebuild(restore: restore)
     }
@@ -247,9 +244,8 @@ final class Transcript: Surface {
             below += heights.top(of: end + 1) - heights.top(of: end)
             end += 1
         }
-        let inset: CGFloat = working.isHidden ? 10 : 52
         let bottom = top + heights.total
-        let height = max(size.height, bottom + (footer.isHidden ? inset : footer.height + 16))
+        let height = max(size.height, bottom + (footer.isHidden ? 10 : footer.height + 16))
         let y =
             follow
             ? height - size.height : min(height - size.height, max(0, top + heights.top(of: pivot) + within))
@@ -273,8 +269,7 @@ final class Transcript: Surface {
         }
         follow = height - y - size.height < 10
         latest.isHidden = follow
-        latest.place(bounds.midX - 16, bounds.height - (working.isHidden ? 44 : 83), 32, 32)
-        working.place(0, bounds.height - 41, bounds.width, 34)
+        latest.place(bounds.midX - 16, bounds.height - 44, 32, 32)
     }
 
     override func layout() {

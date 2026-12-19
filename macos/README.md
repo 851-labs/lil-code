@@ -53,8 +53,7 @@ for 45s**, open the nine searches, inspect a query, or jump to **Mixed calls**
 to open sample files and command details. Select a thumbnail to preview it.
 Escape returns to the strip. The toolbar reset button restores the examples.
 
-The two working examples pause at their reference times. Choose **Playback**
-under Transcript for a streaming reply and a long history. Run
+Choose **Playback** under Transcript for a streaming reply and a long history. Run
 `swift run pixelbook --review transcript` to render all seven states,
 a dark appearance and a compact window under `.build/pixelbook-review/`.
 

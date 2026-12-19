@@ -127,12 +127,11 @@ extension ComponentStory {
 
     package static let location = ComponentStory(
         "context", "Project bar", "arrow.triangle.branch",
-        "Search projects, branches, locations and hosts before sending.",
-        variants: ["Local", "Worktree", "Existing thread"]
+        "Choose a project, branch, location and host for a new thread.",
+        variants: ["Local", "Worktree"]
     ) { variant in
         let model = ConversationModel(client: MockClient())
         if variant == 1 { model.perform(.location(.worktree)) }
-        if variant == 2 { model.perform(.select(model.threads[0].id)) }
         let bar = ContextBar(model: model)
         let example = ComponentExample(bar, widths: 380...760) { _, _ in 30 }
         model.changed = { [weak bar, weak example, weak model] in

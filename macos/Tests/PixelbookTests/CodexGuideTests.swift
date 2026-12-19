@@ -28,7 +28,7 @@ struct CodexGuideTests {
             #expect(NSApp.sendAction(action, to: button.target, from: button))
             gallery.layoutSubtreeIfNeeded()
             #expect(all[i].visibleRect.height >= all[i].frame.height - 1)
-            #expect(all[i].working.isHidden == (i < 5))
+            #expect(all[i].streaming == (i >= 5))
             for case let view as ToolRow in all[i].views.values {
                 guard let line = view.line else { continue }
                 #expect(view.header.accessibilityLabel() == line.title)
@@ -99,8 +99,7 @@ struct CodexGuideTests {
             #expect(strip.tiles.values.allSatisfy { $0.image != nil })
             #expect(strip.tiles.count < expected)
         }
-        #expect(working.working.elapsed.stringValue == "17m 18s")
-        #expect(mixed.working.elapsed.stringValue == "17m 25s")
+        #expect(working.footer.isHidden && mixed.footer.isHidden)
         for target in [working, mixed] {
             guard case .line(let marker) = target.rows.last?.node.body else {
                 Issue.record("Missing compaction marker")

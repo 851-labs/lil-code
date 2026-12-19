@@ -10,7 +10,7 @@ extension ComponentStory {
 }
 
 /// The first four examples share a conversation, and the last two share a
-/// running turn. Only presentation choices, scroll position and elapsed time vary.
+/// running turn. Only presentation choices and scroll position vary.
 @MainActor
 enum CodexExample: CaseIterable {
     case finished, workOpen, searchesOpen, richAnswer, stopped, working, mixedCalls
@@ -35,7 +35,7 @@ enum CodexExample: CaseIterable {
         case .richAnswer:
             "Copy the route diagram or toggle line wrapping. Scroll up to open the linked trail notes."
         case .stopped: "Browse 48 route studies. Open a thumbnail, then press Escape to come back."
-        case .working: "Inspect the latest progress and context marker. The clock is paused at 17m 18s."
+        case .working: "Inspect the latest progress and context marker."
         case .mixedCalls: "Open a file or a command. The image strip above stays independent."
         }
     }
@@ -57,7 +57,7 @@ enum CodexExample: CaseIterable {
             let photos = SampleImages.windows
             view.assets = SampleImages.assets(for: photos)
             view.assets.files = Self.files
-            chat = Self.live(photos, seconds: self == .working ? 1038 : 1045)
+            chat = Self.live(photos)
         }
         view.show(chat)
         var choices = TranscriptChoices()

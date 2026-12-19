@@ -24,6 +24,12 @@ struct ComposerTests {
         for selection in [nil, model.threads[0].id, model.threads[1].id, nil] {
             if let selection { model.perform(.select(selection)) } else { model.perform(.new(model.project)) }
             window.layoutIfNeeded()
+            #expect(root.context.isHidden == (selection != nil))
+            if selection != nil {
+                #expect(root.transcript.frame.maxY == composer.frame.minY - 6)
+            } else {
+                #expect(root.context.frame.maxY == composer.frame.minY - 7)
+            }
             #expect(composer.material.frame == composer.bounds)
             #expect(composer.controls.bounds.size == composer.bounds.size)
             #expect(editor.isDescendant(of: composer.controls) && !editor.drawsBackground)
@@ -91,7 +97,7 @@ struct ComposerTests {
             composer.controls.subviews.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Send" })
         #expect(submit.sendAction(submit.action, to: submit.target))
         #expect(model.current?.phase == .streaming && model.current?.draft.location == .worktree)
-        #expect(location.isHidden && host.isHidden && project.isHidden && branch.isHidden && !account.isEnabled)
+        #expect(root.context.isHidden && !account.isEnabled)
         #expect(model.current?.submitted?.branch == "feature/searchable-pickers")
         model.perform(.branch("main"))
         #expect(model.draft.branch == "feature/searchable-pickers")

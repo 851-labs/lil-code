@@ -99,11 +99,11 @@ extension CodexExample {
         ]
     }()
 
-    static func live(_ images: [ViewedImage], seconds: Int) -> Conversation {
+    static func live(_ images: [ViewedImage]) -> Conversation {
         var entries = [
             Entry(
                 .prompt("Check the route labels at several window widths."),
-                turn: .init(outcome: .running, elapsed: seconds)),
+                turn: .init(outcome: .running)),
             progress(
                 "The map changes on `main` passed the first build. I’m checking how the labels behave as you scroll and resize the window."
             ),

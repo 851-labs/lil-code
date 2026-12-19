@@ -159,7 +159,7 @@ final class Content: Surface {
                 slide.toValue = 0
                 slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 slide.duration = 0.19
-                for view in [composer, context] { view.layer?.add(slide, forKey: "slide") }
+                for view in [composer, context] where !view.isHidden { view.layer?.add(slide, forKey: "slide") }
                 if thread == nil { heading.fadeIn() }
             }
             window?.makeFirstResponder(composer.editor)
@@ -277,11 +277,11 @@ final class Content: Surface {
         let x = left + (main - width) / 2
         let y = fresh ? (h - composer.height) / 2 + 42 : h - composer.height - 20
         composer.place(x, y, width, composer.height)
-        context.place(x, y - 36, width, 29)
         if fresh {
+            context.place(x, y - 36, width, 29)
             heading.place(x, y - 108, width, 44)
         } else {
-            transcript.place(left, bar.height, main, y - bar.height - 42)
+            transcript.place(left, bar.height, main, y - bar.height - 6)
         }
         palette.frame = bounds
     }
