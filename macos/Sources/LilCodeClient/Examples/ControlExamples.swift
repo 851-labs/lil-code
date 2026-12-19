@@ -1,67 +1,7 @@
 import AppKit
 import LilCodeUI
 
-/// Keep the same control size, shape and hit area in both examples.
-@MainActor private func exampleButton(_ icon: String, _ text: String = "", tip: String) -> Tool {
-    if text.isEmpty { return .circular(icon, tip: tip) }
-    let button = Tool(icon, text, tip: tip)
-    button.controlSize = .large
-    return button
-}
-
 extension ComponentStory {
-    package static let buttons = ComponentStory(
-        "buttons", "Buttons", "button.horizontal",
-        "Try the same actions with labels, with icons and while disabled. Each example keeps its own state.",
-        variants: ["Actions", "Icon buttons", "Disabled buttons"], keywords: ["icons"]
-    ) { variant in
-        let run = exampleButton(variant == 1 ? "play.fill" : "", variant == 1 ? "" : "Run", tip: "Run sample")
-        let pin = exampleButton("pin", variant == 1 ? "" : "Pin", tip: "Pin example")
-        let more = exampleButton("ellipsis", tip: "More options")
-        let items = [run, pin, more]
-        let root = ExampleGroup()
-        let result = ComponentExample(root, widths: 212...760) { _, _ in 36 }
-        result.note =
-            [
-                "Click Run to switch to Stop, or open the More menu to choose another action.",
-                "Hover to see what each icon does. Pin fills in when the item is pinned.",
-                "The buttons keep their labels and spacing while their actions are unavailable.",
-            ][variant]
-        for button in items {
-            root.addSubview(button)
-            button.isEnabled = variant != 2
-        }
-        root.arrange = { size in
-            let widths: [CGFloat] = variant == 1 ? [34, 34, 34] : [75, 83, 34]
-            var x = (size.width - widths.reduce(0, +) - 20) / 2
-            for (item, width) in zip(items, widths) {
-                item.place(x, 1, width, 34)
-                x += width + 10
-            }
-        }
-        var running = false
-        run.invoke = { [weak run, weak result] in
-            running.toggle()
-            let action = running ? "Stop" : "Run"
-            if variant == 1 { run?.icon = running ? "stop.fill" : "play.fill" }
-            run?.caption(variant == 1 ? "" : action, accessibility: action)
-            run?.toolTip = action + " sample"
-            result?.didChange(running ? "Running" : "Stopped")
-        }
-        pin.invoke = { [weak pin, weak result] in
-            guard let pin else { return }
-            let pinned = pin.icon == "pin"
-            pin.icon = pinned ? "pin.fill" : "pin"
-            pin.toolTip = pinned ? "Unpin example" : "Pin example"
-            pin.caption(variant == 1 ? "" : (pinned ? "Unpin" : "Pin"), accessibility: pin.toolTip)
-            result?.didChange(pinned ? "Pinned" : "Unpinned")
-        }
-        more.invoke = { [weak more, weak result] in
-            more?.choose(["Duplicate", "Rename", "Archive"], current: "") { value in result?.didChange(value) }
-        }
-        return result
-    }
-
     package static let tooltips = ComponentStory(
         "tooltips", "Tooltips", "text.bubble",
         "Rest the pointer on a button to see its tooltip. Click the button to read it immediately.",
@@ -86,7 +26,7 @@ extension ComponentStory {
             ][variant]
         let buttons = icons.enumerated().map { i, icon in
             let tip = [labels[i], shortcuts[i].help(labels[i]), descriptions[i]][variant]
-            let button = exampleButton(icon, tip: tip)
+            let button = Tool.circular(icon, tip: tip)
             button.setAccessibilityLabel(labels[i])
             button.iconSize = 16
             button.invoke = { [weak result, weak button] in result?.didChange(button?.toolTip ?? "") }

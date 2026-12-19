@@ -10,7 +10,7 @@ enum ControlSource {
         switch story.id {
         case "palette": palette(i)
         case "toolbar": toolbar(i)
-        case "buttons": buttons(i)
+        case "buttons": buttons(ButtonSection.supported[i])
         case "segmented-controls": segments(SegmentSection.supported[i])
         case "tooltips": tooltips(live)
         case "combobox": combo(i)
@@ -72,34 +72,6 @@ enum ControlSource {
             """
     }
 
-    private static func buttons(_ i: Int) -> String {
-        let icons = i == 1
-        let run = icons ? #""play.fill""# : #""", "Run""#
-        let pin = icons ? #""pin""# : #""pin", "Pin""#
-        return """
-            let run = Tool(\(run), tip: "Run sample")
-            let pin = Tool(\(pin), tip: "Pin example")
-            let more = Tool("ellipsis", tip: "More options")
-            for button in [run, pin, more] {
-                button.controlSize = .large
-                button.isEnabled = \(i != 2)
-                if button.title.isEmpty {
-                    if #available(macOS 26, *) { button.borderShape = .circle }
-                    else { button.bezelStyle = .circular }
-                }
-            }
-            var running = false
-            run.invoke = { [weak run] in
-                running.toggle()
-                \(icons ? #"run?.icon = running ? "stop.fill" : "play.fill""# : #"run?.caption(running ? "Stop" : "Run")"#)
-                run?.toolTip = running ? "Stop sample" : "Run sample"
-            }
-            more.invoke = { [weak more] in
-                more?.choose(["Duplicate", "Rename", "Archive"], current: "") { print($0) }
-            }
-            """
-    }
-
     private static func tooltips(_ live: NSView) -> String? {
         let tools = live.subviews.compactMap { $0 as? Tool }
         guard !tools.isEmpty else { return nil }
@@ -111,11 +83,8 @@ enum ControlSource {
             \(items)
             ]
             let buttons = items.map { icon, tip, label in
-                let button = Tool(icon, tip: tip)
-                button.controlSize = .large
+                let button = Tool.circular(icon, tip: tip)
                 button.iconSize = 16
-                if #available(macOS 26, *) { button.borderShape = .circle }
-                else { button.bezelStyle = .circular }
                 button.setAccessibilityLabel(label)
                 return button
             }
@@ -126,9 +95,11 @@ enum ControlSource {
         guard let button = live.subviews.compactMap({ $0 as? NSPopUpButton }).first else { return nil }
         return """
             let menu = NSPopUpButton(frame: .zero, pullsDown: false)
-            menu.addItems(withTitles: \(button.itemTitles))
+            let titles = \(button.itemTitles)
+            menu.addItems(withTitles: titles)
             menu.setAccessibilityLabel(\(String(reflecting: title)))
             menu.selectItem(at: \(button.indexOfSelectedItem))
+            print(menu.titleOfSelectedItem ?? "")
             """
     }
 

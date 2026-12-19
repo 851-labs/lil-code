@@ -316,16 +316,46 @@ struct GalleryTests {
         #expect(sections.map { $0.heading.stringValue } == ComponentStory.buttons.variants)
         #expect(gallery.find(NSSlider.self) == nil)
         #expect(gallery.stage.frame.maxY == gallery.bounds.maxY)
-        let actions = try #require(sections[0].example.view.find(Tool.self))
-        let icons = try #require(sections[1].example.view.find(Tool.self))
-        let disabled = try #require(sections[2].example.view.find(Tool.self))
+        func tools(_ section: ButtonSection) throws -> [Tool] {
+            let index = try #require(ButtonSection.supported.firstIndex(of: section))
+            return sections[index].example.view.subviews.compactMap { $0 as? Tool }
+        }
+        let actions = try #require(try tools(.actions).first)
+        let icons = try #require(try tools(.icons).first)
+        let disabled = try #require(try tools(.disabled).first)
         actions.performClick(nil)
         #expect(actions.title == "Stop" && icons.icon == "play.fill")
-        #expect(sections[0].feedback.stringValue == "Running")
-        #expect(sections[1].feedback.stringValue.isEmpty)
+        #expect(sections.first { $0.heading.stringValue == "Actions" }?.feedback.stringValue == "Running")
+        #expect(sections.first { $0.heading.stringValue == "Icon buttons" }?.feedback.stringValue.isEmpty == true)
         icons.performClick(nil)
         #expect(icons.icon == "stop.fill" && !disabled.isEnabled)
-        #expect(sections[2].feedback.stringValue.isEmpty)
+        #expect(
+            sections.first { $0.heading.stringValue == "Disabled buttons" }?.feedback.stringValue.isEmpty == true)
+
+        let primary = try tools(.primary)
+        let save = try #require(primary.last)
+        #expect(save.bezelColor == .controlAccentColor && !save.hasDestructiveAction)
+        save.performClick(nil)
+        #expect(save.title == "Saved" && save.icon == "checkmark")
+        let delete = try #require(try tools(.destructive).last)
+        #expect(delete.hasDestructiveAction && delete.bezelColor == .systemRed)
+        delete.performClick(nil)
+        #expect(delete.title == "Restore" && !delete.hasDestructiveAction && delete.bezelColor == nil)
+        #expect(delete.accessibilityLabel() == "Restore")
+        delete.performClick(nil)
+        #expect(delete.title == "Delete" && delete.hasDestructiveAction && delete.bezelColor == .systemRed)
+        #expect(save.title == "Saved")
+        primary.first?.performClick(nil)
+        #expect(save.title == "Save" && save.icon.isEmpty)
+        if #available(macOS 26, *) {
+            let glass = try tools(.glass)
+            #expect(glass.count == 2 && glass.allSatisfy { $0.bezelStyle == .glass })
+            #expect(glass.first?.borderShape == .capsule && glass.last?.borderShape == .circle)
+            glass.first?.performClick(nil)
+            glass.last?.performClick(nil)
+            #expect(glass.first?.title == "Following" && glass.last?.icon == "pin.fill")
+            #expect(glass.last?.accessibilityLabel() == "Unpin")
+        }
         if #available(macOS 26, *) {
             #expect(gallery.toggle.bezelStyle == .glass && gallery.toggle.borderShape == .circle)
             #expect(gallery.toolbarControls.compactMap { $0 as? GlassButton }.count == 1)
@@ -573,9 +603,10 @@ struct GalleryTests {
         changes.choose(MockClient.existing.id)
         #expect(!patch.isEmpty && patch != changes.displayedPatch)
         gallery.choose(.buttons)
-        let button = try #require(gallery.stage.sections.first?.example.view.find(Tool.self))
+        let actions = try #require(gallery.stage.sections.first { $0.heading.stringValue == "Actions" })
+        let button = try #require(actions.example.view.find(Tool.self))
         button.performClick(nil)
-        #expect(gallery.stage.sections[0].feedback.stringValue == "Running")
+        #expect(actions.feedback.stringValue == "Running")
         gallery.choose(.tooltips)
         let tips = try #require(gallery.stage.sections.first?.example.view.subviews.compactMap { $0.toolTip })
         #expect(tips.count == 4)
@@ -591,7 +622,15 @@ struct GalleryTests {
                 view.setFrameSize(CGSize(width: w, height: sample.height(width: w, available: 200)))
                 view.layoutSubtreeIfNeeded()
                 let icons = view.subviews.compactMap { $0 as? Tool }.filter { $0.title.isEmpty }
-                #expect(icons.count == (story.id == "tooltips" ? 4 : i == 1 ? 3 : 1))
+                if story.id == "tooltips" {
+                    #expect(icons.count == 4)
+                } else {
+                    switch ButtonSection.supported[i] {
+                    case .primary, .destructive: #expect(icons.isEmpty)
+                    case .icons: #expect(icons.count == 3)
+                    case .actions, .glass, .disabled: #expect(icons.count == 1)
+                    }
+                }
                 for icon in icons {
                     #expect(icon.controlSize == .large)
                     #expect(icon.frame.size == CGSize(width: 34, height: 34))

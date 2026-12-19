@@ -69,7 +69,9 @@ struct ControlPreviewTests {
             gallery.stage.clear()
             window.close()
         }
-        let section = try #require(gallery.stage.sections.first)
+        let index = try #require(ButtonSection.supported.firstIndex(of: .actions))
+        gallery.stage.reveal(index)
+        let section = gallery.stage.sections[index]
         let run = try #require(section.example.view.subviews.compactMap { $0 as? Tool }.first)
         let source = try #require(section.code)
         #expect(run.title == "Run")
@@ -89,7 +91,7 @@ struct ControlPreviewTests {
         let sibling = gallery.stage.sections[1].example
         try #require(section.resetButton).performClick(nil)
         window.layoutIfNeeded()
-        let next = try #require(gallery.stage.sections.first)
+        let next = gallery.stage.sections[index]
         #expect(next === section && next.code === source && source.expanded)
         #expect(gallery.stage.sections[1].example === sibling)
         #expect(run.window == nil)
