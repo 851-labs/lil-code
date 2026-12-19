@@ -34,7 +34,7 @@ const index = guides.map(guide => ({
   guide,
   sections: guide.sections.map(section => ({
     section,
-    content: [section.title, ...section.blocks.map(block => {
+    content: [section.title, section.macRelease && 'Download for Mac DMG Apple silicon SHA-256 checksum', ...section.blocks.map(block => {
       if (typeof block === 'string') return block
       if ('download' in block) return 'Download ' + block.download
       return 'rows' in block ? block.rows.flat().join(' ') : block.code

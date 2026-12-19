@@ -7,7 +7,6 @@ export const subscriptions: Guide = {
   title: 'Subscription access',
   group: 'Server',
   icon: UserRoundCheck,
-  badge: 'Development build',
   lead: 'Sign in through the provider’s own command-line tool on the computer that runs your thread. Your plan and workspace must allow that tool.',
   sections: [
     {
@@ -26,7 +25,7 @@ export const subscriptions: Guide = {
           ],
         },
         'The sign-in stays with the isolated CLI. Lil Code handles [file and command requests](/mac-preview#approvals). Usage counts toward the selected plan. Check limits and paid credits before sending.',
-        '**Tested on Mac.** With the [Mac 0.1.0 (7) helper](/mac-preview#build-seven), Codex and Claude Code each used a subscription to make an approved edit and run an offline Node test. Neither wrote files after a denial or interruption. Each profile could read only its own project, and saved reviews matched after restart.',
+        '**Subscription checks.** We ran six turns with the signed [Mac 0.1.0 (8) helper](/mac-preview#build-eight). Codex and Claude Code each made an approved edit and ran an offline Node test. Neither wrote files after a denial or interruption. Each profile could read only its own project, and saved reviews matched after restart.',
       ],
     },
     {

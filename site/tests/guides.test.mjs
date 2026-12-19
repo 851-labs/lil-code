@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { guides } from '../src/guides.ts'
 import { searchGuides, filterReference } from '../src/search.ts'
 import { methodId, reference } from '../src/reference.ts'
+import { macReleases, signedFeed } from '../src/releases.ts'
 import catalog from '../src/methods.json' with { type: 'json' }
 import { publicMethods } from '../scripts/import-api.mjs'
 import { clientSource, examples, serviceExamples } from '../src/examples.ts'
@@ -59,13 +60,13 @@ test('the sync overview distinguishes portable credentials and local state', () 
 
 test('subscription sign-in instructions keep build 5 and both provider logins findable', () => {
   const guide = guides.find(g => g.path === '/subscriptions')
-  assert.equal(guide.badge, 'Development build')
+  assert.notEqual(guide.badge, 'Development build')
   const access = guide.sections.find(s => s.id === 'project-access').blocks
   assert.deepEqual(access.find(b => b.rows).rows.map(([action]) => action), ['Read files', 'Edit a file', 'Run a command'])
   for (const provider of ['chatgpt', 'claude']) assert.ok(access.join(' ').includes(`](/subscriptions#${provider})`))
-  assert.match(access.join(' '), /Mac 0\.1\.0 \(7\) helper.*Codex and Claude Code.*approved edit.*offline Node test/)
+  assert.match(access.join(' '), /six turns.*signed.*Mac 0\.1\.0 \(8\) helper.*Codex and Claude Code.*approved edit.*offline Node test/)
   assert.match(access.join(' '), /denial or interruption.*own project.*after restart/)
-  assert.ok(access.join(' ').includes('](/mac-preview#build-seven)'))
+  assert.ok(access.join(' ').includes('](/mac-preview#build-eight)'))
   const reconnect = guide.sections.find(s => s.id === 'reconnect').blocks.join(' ')
   assert.match(reconnect, /Claude Code.*reauth_required.*text-only request.*new turn in Lil Code/)
   const billing = guide.sections.find(s => s.id === 'build-five').blocks.find(block => block.rows)
@@ -143,7 +144,7 @@ test('the Mac tour starts in simulation even in a build with live accounts', () 
 
 test('the Mac preview links to the Dev build and keeps the update exercise offline', () => {
   const guide = guides.find(g => g.path === '/mac-preview')
-  assert.equal(guide.badge, 'Development build')
+  assert.notEqual(guide.badge, 'Development build')
   assert.equal(guide.download, undefined)
   const blocks = guide.sections.flatMap(section => section.blocks)
   assert.ok(!blocks.some(block => block.download))
@@ -196,15 +197,26 @@ test('the Dev guide checks app identity and keeps the build separate from distri
   }
 })
 
-test('build 7 notes separate helper checks from public availability and updates', () => {
+test('the Mac download follows the published feed and stays separate from Dev', () => {
   const { sections, lead } = guides.find(g => g.path === '/mac-preview')
   const prose = id => sections.find(s => s.id === id).blocks.join('\n')
-  assert.match(lead, /no public Mac download or update feed yet/)
-  assert.match(prose('build-seven'), /Build 7 is in testing/)
-  assert.match(prose('build-seven'), /temporary offline copy/)
+  assert.ok(signedFeed)
+  const links = guides.flatMap(g => g.sections.filter(s => s.macRelease))
+  assert.deepEqual(links, [sections.find(s => s.id === 'install')])
+  assert.equal(links[0].macRelease, macReleases.find(r => r.build === signedFeed.build))
+  assert.match(lead, /signed Mac app.*local server/)
+  assert.ok(macReleases.some(r => r.version === '0.1.0' && r.build === 8))
+  assert.ok(!macReleases.some(r => r.build === 7))
+  assert.match(prose('build-eight'), /first public Mac preview/)
+  assert.match(prose('build-eight'), /temporary offline copy/)
+  assert.match(prose('build-eight'), /recovered a draft.*offline with a test provider/)
+  assert.match(prose('build-eight'), /haven’t tested an upgrade between two notarized builds/)
+  assert.match(prose('build-seven'), /internal testing only/)
+  assert.ok(prose('build-seven').includes('](/mac-preview#build-eight)'))
   assert.match(prose('build-seven'), /bundled helper separately from the Mac interface.*six turns.*both subscription sign-ins/)
   assert.match(prose('install'), /Apple silicon and macOS 15 or later/)
-  assert.match(prose('install'), /Once the signed preview is available.*disk image.*Applications/)
+  assert.match(prose('install'), /Open the disk image.*Applications/)
+  assert.match(prose('install'), /Codex.*Claude Code.*sign in/)
   for (const target of ['setup', 'connect', 'updates']) {
     assert.ok(prose('install').includes('](/mac-preview#' + target + ')'))
   }
@@ -217,7 +229,9 @@ test('Mac setup, updates and recovery have distinct searchable sections', () => 
   assert.equal(searchGuides('Mac app')[0].path, '/mac-app')
   for (const [query, hash] of [
     ['Mac preview', undefined], ['Pixelbook', 'try-it'], ['Mac setup', 'setup'],
-    ['0.1.0 (7)', 'build-seven'], ['build 7', 'build-seven'], ['Install the Mac preview', 'install'],
+    ['0.1.0 (8)', 'build-eight'], ['build 8', 'build-eight'], ['0.1.0 (7)', 'build-seven'],
+    ['build 7', 'build-seven'], ['Install the Mac preview', 'install'],
+    ['Download for Mac', 'install'], ['SHA-256 checksum', 'install'], ['DMG', 'install'],
     ['Apple silicon', 'install'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
     ['Codex · ChatGPT', 'setup'], ['Review and Allow', 'approvals'],
     ['Load Accounts', 'add-codex-account'], ['Add Codex Account', 'add-codex-account'],

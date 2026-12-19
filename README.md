@@ -1,12 +1,18 @@
 # Lil Code
 
-Lil Code is a local-first development environment for working with coding agents across projects. A Rust server manages threads, accounts and agent runs. The CLI and third-party clients can use its HTTP API and subscribe to live updates.
+Lil Code is a local-first development environment for working with coding agents across projects. Start a thread in the [Mac preview](https://code.lil.tech/mac-preview#install), the [CLI](https://code.lil.tech/cli) or a client you build yourself. The Rust server manages threads, accounts and agent runs. Third-party clients can use its public HTTP API and subscribe to live updates.
 
-This project is in development. The macOS app and Pixelbook, its component gallery, currently use simulated data. You can try them without starting a server or connecting an account.
+## Get started on Mac
+
+1. [Download and install the Mac preview](https://code.lil.tech/mac-preview#install) on a Mac with Apple silicon and macOS 15 or later. The signed app includes the local server.
+2. For subscription access, install a supported [Codex or Claude Code CLI](https://code.lil.tech/subscriptions#project-access) and sign in on that Mac. A Codex API key uses separate billing.
+3. Open **Lil Code** from Applications. In [Set Up Lil Code](https://code.lil.tech/mac-preview#setup), choose **Local Chat** to ask a question or **Project Coding** to work with files. Check the provider and project folder, then choose **Connect** and start a thread.
+
+To try local changes alongside the installed app, [build Lil Code Dev with its own server](https://code.lil.tech/mac-dev#build). To explore the interface without a server or account, use the [simulated Mac app](https://code.lil.tech/mac-app) or [Pixelbook, the component gallery](macos/README.md#explore-with-sample-data).
 
 ## Explore the project
 
-Clone the repository, then choose a component. Each runs independently.
+Clone the repository, then choose a component.
 
 ```sh
 git clone https://github.com/851-labs/lil-code.git
@@ -15,11 +21,11 @@ cd lil-code
 
 | Directory | What you’ll need | Run from that directory |
 | --- | --- | --- |
-| [Mac app and Pixelbook](macos/) | macOS 15 or later and Swift 6 | `swift run lil-code` or `swift run pixelbook` |
-| [Server and CLI](server/) | Rust with Cargo | `cargo run -- --help` |
+| [Mac app and Pixelbook](macos/) | macOS 15 or later and Swift 6 | `swift run lil-code --simulate` or `swift run pixelbook` |
+| [Server and CLI](server/) | [Rust build tools](server/README.md#development) | `cargo run --locked -- --help` |
 | [Documentation site](site/) | Node.js 24 or later and npm | `npm ci && npm run dev` |
 
-Try the [AppKit component examples](macos/Sources/LilCodeClient/Examples/), connect a client using the [HTTP API and event stream](https://code.lil.tech/protocol), or [run and edit the guides](site/README.md).
+Try the [AppKit component examples](macos/Sources/LilCodeClient/Examples/), connect a client using the [HTTP API and event stream](https://code.lil.tech/protocol), [build a client](https://code.lil.tech/build-a-client) or [run and edit the guides](site/README.md).
 
 ## License
 

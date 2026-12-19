@@ -4,6 +4,7 @@ import { type LucideIcon, Check, CircleCheck, Copy, ChevronRight, Download, Link
 import type { BehaviorTable, Guide } from './guides'
 import { methodId, type Method } from './reference'
 import { shell, type Example, type PythonFile } from './examples'
+import { imageName, imagePath, type MacRelease } from './releases'
 
 const statusIcons: Partial<Record<string, LucideIcon>> = {
   Synced: CircleCheck,
@@ -68,6 +69,27 @@ function DownloadLink({ file }: { file: PythonFile }) {
     <a className="download" download={file} href={'/examples/' + file}>
       <Download size={16} aria-hidden="true" /> Download {file}
     </a>
+  )
+}
+
+function MacInstaller({ release }: { release: MacRelease }) {
+  return (
+    <div className="mac-installer">
+      <div className="mac-package">
+        <a className="download" download={imageName(release)} href={imagePath(release)}>
+          <Download size={18} aria-hidden="true" /> Download for Mac
+        </a>
+        <div>
+          <strong>Apple silicon · macOS 15 or later</strong>
+          <span>Version {release.version} ({release.build}) · {(release.size / 1_000_000).toFixed(1)} MB · DMG</span>
+        </div>
+      </div>
+      <details>
+        <summary>Verify the SHA-256 checksum</summary>
+        <p>In Terminal, type <code>shasum -a 256</code> followed by a space. Drag the disk image into Terminal and press Return. If the first 64 characters differ from the checksum below, discard the file.</p>
+        <code className="checksum">{release.sha256}</code>
+      </details>
+    </div>
   )
 }
 
@@ -163,6 +185,7 @@ export function Article({ guide, query, setQuery, hash }: ArticleProps) {
       {guide.sections.map(section => (
         <section key={section.id} id={section.id} tabIndex={-1} aria-label={section.title}>
           {section.id !== 'overview' && <h2>{section.title}</h2>}
+          {section.macRelease && <MacInstaller release={section.macRelease} />}
           {section.blocks.map((block, index) => {
             if (typeof block === 'string') {
               return <Paragraph key={index} text={block} />

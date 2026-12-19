@@ -10,6 +10,7 @@ import { integrations } from './integrations.ts'
 import { protocol } from './protocol.ts'
 import { compatibility } from './compatibility.ts'
 import { reference, type Method } from './reference.ts'
+import type { MacRelease } from './releases.ts'
 
 type Behavior = 'Synced' | 'Synced, encrypted' | 'Machine-specific'
 export type BehaviorTable = {
@@ -30,6 +31,7 @@ export type Guide = {
   sections: {
     id: string
     title: string
+    macRelease?: MacRelease
     blocks: (string | Example | BehaviorTable | { download: PythonFile })[]
     methods?: Method[]
   }[]
@@ -87,14 +89,14 @@ export const guides: Guide[] = [
     title: 'Introduction',
     group: 'Guides',
     icon: BookOpen,
-    lead: 'Lil Code runs coding agents on your computer. Start a thread with the CLI and follow it from a client you build yourself. The Mac app tour uses simulated data.',
+    lead: 'Lil Code runs coding agents on your computer. Work in the Mac app, use the CLI or follow a thread from a client you build yourself.',
     sections: [
       {
         id: 'first-thread',
         title: 'Your first thread',
         blocks: [
           'Suppose a keyboard shortcut broke after a change. Select the repository as your **project** and start a **thread** to ask “Which test covers the new thread shortcut?” Your prompt and the agent’s response make up one **turn**.',
-          'Ask a follow-up in the same thread to keep the investigation together. Try an approval in the [Mac app tour](/mac-app) or explore setup and updates for the [Mac preview](/mac-preview).',
+          'Ask a follow-up in the same thread to keep the investigation together. [Download the Mac preview](/mac-preview#install) to try it in your project, or explore an approval with sample data in the [Mac app tour](/mac-app).',
         ],
       },
       {

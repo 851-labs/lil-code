@@ -1,20 +1,32 @@
 import { AppWindowMac } from 'lucide-react'
 import { shell } from './examples.ts'
 import type { Guide } from './guides.ts'
+import { macReleases, signedFeed } from './releases.ts'
 
 export const macPreview: Guide = {
   path: '/mac-preview',
   title: 'Mac preview',
   group: 'Guides',
-  badge: 'Development build',
   icon: AppWindowMac,
-  lead: 'There’s no public Mac download or update feed yet. You can build Lil Code from source or try the app with sample data and no provider account.',
+  lead: 'Use Codex or Claude Code to chat, review edits and run tests in a project. The signed Mac app includes its own local server.',
   sections: [
     {
-      id: 'build-seven',
-      title: 'Preview notes for 0.1.0 (7)',
+      id: 'install',
+      title: 'Download and install',
+      macRelease: macReleases.find(release => release.build === signedFeed?.build),
       blocks: [
-        '**Build 7 is in testing.** You can try these features in a [local build](/mac-preview#build) before the first public preview.',
+        'To install the Mac preview, check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. If you have an older local copy, [check its app identity](/mac-dev#older-builds) first.',
+        'Open the disk image and drag **Lil Code.app** to **Applications**. Eject the image.',
+        'Install [Codex](/subscriptions#chatgpt) or [Claude Code](/subscriptions#claude) separately. For subscription access, sign in with the matching command-line tool on this Mac.',
+        'Open **Lil Code** from Applications. In **Set Up Lil Code**, [choose a mode and provider](/mac-preview#setup). Check the detected tool, select a folder you trust and [connect](/mac-preview#connect). Start a new thread when you’re ready.',
+        'Install the first preview manually. For later versions, use [Check for Updates…](/mac-preview#updates) in the installed app and confirm before installing.',
+      ],
+    },
+    {
+      id: 'build-eight',
+      title: 'Preview notes for 0.1.0 (8)',
+      blocks: [
+        'Build 8 is the first public Mac preview. Use your subscription to chat or work with files in a trusted project. To try source changes separately, use a [local build](/mac-preview#build).',
         {
           caption: 'What to try in Lil Code for Mac',
           columns: ['Task', 'How it works'],
@@ -25,17 +37,8 @@ export const macPreview: Guide = {
           ],
         },
         '**Known limits.** Approved edits change your files. Subscription commands run in a [temporary offline copy](/subscriptions#offline-tests). A Codex API key uses separate billing.',
-        '**Subscription checks.** We tested the bundled helper separately from the Mac interface. All checks passed across six turns with [both subscription sign-ins](/subscriptions#project-access).',
-      ],
-    },
-    {
-      id: 'install',
-      title: 'Install the Mac preview',
-      blocks: [
-        'Check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. The packaged app includes its Rust server. You’ll need to install [Codex](/subscriptions#chatgpt) or [Claude Code](/subscriptions#claude) separately.',
-        'If you already use a local copy, [check its app identity](/mac-dev#older-builds) before installing. Once the signed preview is available, open its disk image and drag **Lil Code.app** to **Applications**. Eject the image, then open **Lil Code** from Applications.',
-        'On first launch, [choose a mode and provider](/mac-preview#setup), check the project folder and [connect](/mac-preview#connect). Start a thread and send a message when you’re ready.',
-        'Install the first preview manually. A local build can’t fetch it. Later, use [Check for Updates…](/mac-preview#updates) in the installed preview and confirm before installing.',
+        '**Install checks.** We installed the signed app in Finder and recovered a draft after quitting and reopening it. That check ran offline with a test provider. We tested [both subscriptions](/subscriptions#project-access) separately with the bundled server.',
+        'Install this first preview from the disk image. We haven’t tested an upgrade between two notarized builds.',
       ],
     },
     {
@@ -61,7 +64,7 @@ export const macPreview: Guide = {
         },
         'For a subscription, choose **Codex · ChatGPT** or **Claude Code**. Check the detected tool. If it’s missing, click **Choose…** and select the native Codex or signed Claude Code executable for Apple silicon.',
         'Sign in with [ChatGPT](/subscriptions#chatgpt) or [Claude.ai](/subscriptions#claude) on this Mac. Even in Local Chat, messages go to your provider and count toward your plan.',
-        'Both subscriptions support [project work](/subscriptions#project-access) in the development build. [Local preview build 5](/subscriptions#build-five) only supports subscriptions for Local Chat.',
+        'Both subscriptions support [project work](/subscriptions#project-access) in this preview. [Local preview build 5](/subscriptions#build-five) only supports subscriptions for Local Chat.',
         'To use your sign-in, skip API setup and [connect a project](/mac-preview#connect). To pay for API use separately, choose **Codex API key** and [select or add an account](/mac-preview#add-codex-account).',
         'Sign in separately on each computer that runs the provider. A [fully paired device](/pairing#run-on-a-paired-machine) can use your subscription by asking this Mac to run a turn. Your sign-in stays here.',
       ],
@@ -165,6 +168,14 @@ export const macPreview: Guide = {
         shell('cd macos', 'swift run pixelbook server-access'),
         'Choose **Jump to state → Pending approval**. Review the proposed edit to `SidebarTests.swift` and choose **Deny**. Now click **Try update** to simulate restarting the idle server. Look for **Updated**.',
         'Switch to **Work in progress** and try again. Pixelbook uses sample data. It never starts or replaces your server.',
+      ],
+    },
+    {
+      id: 'build-seven',
+      title: 'Internal build 7',
+      blocks: [
+        'Version 0.1.0 (7) was for internal testing only. We tested the bundled helper separately from the Mac interface across six turns with [both subscription sign-ins](/subscriptions#project-access).',
+        'For the first public preview, see the [build 8 notes](/mac-preview#build-eight) and [installation steps](/mac-preview#install).',
       ],
     },
   ],
