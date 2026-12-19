@@ -1,10 +1,12 @@
 //! Keep all name, descriptor, byte and version checks behind the same API.
 mod access;
 mod browse;
+mod command;
 mod save;
 
 use crate::{Checkout, Error, Result};
 use access::directory_path;
+pub use command::CommandSources;
 use lil_code_protocol::{FileList, FileMatches, FileSaved, FileState, FileText};
 
 const MAX_TEXT: usize = 256 * 1024;

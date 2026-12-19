@@ -39,6 +39,7 @@ mod restore;
 mod vcs;
 
 pub use error::{Error, Result};
+pub use files::CommandSources;
 pub use git::{Baseline, Changes, run_helper};
 pub use protection::safe_patch;
 pub use restore::{Checkpoint, Cleanup, CleanupScope, ReservedCleanup, RestorePlan};

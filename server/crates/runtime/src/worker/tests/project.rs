@@ -311,8 +311,12 @@ async fn commands_need_approval_and_only_see_a_private_source_copy() {
     };
     let denied = test.tool(run());
     let first = test.preview().await;
-    assert_eq!(first.action["kind"], "command");
-    assert_eq!(first.action["command"], script);
+    assert_eq!(
+        first.action,
+        json!({
+            "kind":"command","command":script,"cwd":root,"isolatedCopy":true,"network":false
+        })
+    );
     test.answer(&first, "deny");
     assert!(denied.await.unwrap().unwrap().outcome == ToolOutcome::Declined);
     let allowed = test.tool(run());
@@ -323,8 +327,81 @@ async fn commands_need_approval_and_only_see_a_private_source_copy() {
     let result: Value = serde_json::from_str(&reply.text).unwrap();
     assert_eq!(result["stdout"], "TEST_OK\n");
     assert_eq!(result["exitCode"], 0);
+    assert_eq!(result["writesPersist"], false);
+    assert_eq!(result["timeoutMs"], 120_000);
+    assert_eq!(result["sources"]["files"], 1);
     assert_eq!(
         fs::read_to_string(root.join("demo.txt")).unwrap(),
         "original"
     );
+}
+
+#[tokio::test]
+async fn tests_use_snapshot_dependencies_and_never_connect_to_a_host_listener() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let test = Fixture::new(tmp.path()).await;
+    let root = &test.sink.folder;
+    let modules = root.join("node_modules/sample");
+    fs::create_dir_all(&modules).unwrap();
+    fs::write(modules.join("index.js"), "module.exports = 42").unwrap();
+    fs::write(root.join("check"), "#!/bin/sh\nexec node verify.cjs\n").unwrap();
+    fs::set_permissions(root.join("check"), fs::Permissions::from_mode(0o755)).unwrap();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let port = listener.local_addr().unwrap().port();
+    fs::write(
+        root.join("verify.cjs"),
+        r#"
+        const strict = require('node:assert/strict')
+        strict.equal(require('sample'), 42)
+        strict.equal(process.env.CLAUDE_CONFIG_DIR, undefined)
+        strict.equal(process.env.ANTHROPIC_API_KEY, undefined)
+        strict.equal(process.env.OPENAI_API_KEY, undefined)
+        strict.equal(process.env.LIL_CODE_TOKEN, undefined)
+        const socket = require('node:net').connect(PORT, '127.0.0.1')
+        socket.once('connect', () => process.exit(1))
+        socket.once('error', () => console.log('verified offline'))
+        socket.setTimeout(2000, () => process.exit(2))
+    "#
+        .replace("PORT", &port.to_string()),
+    )
+    .unwrap();
+    let running = test.tool(ProjectTool::RunCommand {
+        command: "./check".into(),
+    });
+    let preview = test.preview().await;
+    // An approval covers what was copied before the preview was published.
+    fs::write(modules.join("index.js"), "module.exports = 0").unwrap();
+    test.answer(&preview, "allowOnce");
+    let result = running.await.unwrap().unwrap();
+    assert!(result.outcome == ToolOutcome::Completed, "{}", result.text);
+    assert!(result.text.contains("verified offline"));
+    let summary: Value = serde_json::from_str(&result.text).unwrap();
+    assert_eq!(summary["sources"]["dependencyFiles"], 1);
+    assert!(
+        timeout(Duration::from_millis(50), listener.accept())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn commands_with_hidden_direction_changes_never_reach_approval() {
+    let tmp = tempfile::tempdir().unwrap();
+    let test = Fixture::new(tmp.path()).await;
+    for command in ["\nls", "ls\npwd", "ls\u{202e}pwd", "echo \u{2069}test"] {
+        let result = timeout(
+            Duration::from_secs(2),
+            test.tool(ProjectTool::RunCommand {
+                command: command.into(),
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        assert!(result.outcome == ToolOutcome::Failed);
+    }
 }

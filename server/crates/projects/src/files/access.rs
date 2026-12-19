@@ -175,7 +175,7 @@ impl Checkout {
 
 /// Read from an already opened file. Reject size, timestamp or link count
 /// changes observed during the read, even when the byte count is unchanged.
-pub(super) fn snapshot(file: &File, path: &str, max: usize) -> Result<FileText> {
+pub(super) fn bytes(file: &File, max: usize) -> Result<(Metadata, Vec<u8>)> {
     let before = file.metadata().map_err(io)?;
     if !before.is_file() || before.nlink() != 1 {
         return Err(Error::Forbidden);
@@ -195,6 +195,11 @@ pub(super) fn snapshot(file: &File, path: &str, max: usize) -> Result<FileText> 
     {
         return Err(stale());
     }
+    Ok((before, bytes))
+}
+
+pub(super) fn snapshot(file: &File, path: &str, max: usize) -> Result<FileText> {
+    let (before, bytes) = bytes(file, max)?;
     if bytes.contains(&0) {
         return Err(text_only());
     }

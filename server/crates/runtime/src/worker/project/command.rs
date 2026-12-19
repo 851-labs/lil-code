@@ -3,12 +3,12 @@
 use super::{Sink, declined, failure};
 use anyhow::{Context, Result, ensure};
 use lil_code_agents::{Interrupted, ProjectResult};
-use lil_code_projects::{Checkout, Error as FileError};
-use lil_code_protocol::{EntryKind, ToolOutcome};
+use lil_code_projects::{Checkout, CommandSources};
+use lil_code_protocol::ToolOutcome;
 use lil_code_sandbox::{Launch, command};
 use serde_json::json;
 use std::{
-    fs::{self, DirBuilder},
+    fs::DirBuilder,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::Stdio,
@@ -21,10 +21,18 @@ use tokio::{
     time::timeout,
 };
 
-const MAX_ENTRIES: usize = 8192;
-const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_OUTPUT: u64 = 32 * 1024;
 const DEADLINE: Duration = Duration::from_secs(120);
+
+// Refuse control characters and invisible direction changes that would
+// make the displayed command differ from the bytes passed to the shell.
+fn unsafe_for_preview(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' |
+            '\u{2066}'..='\u{2069}' | '\u{feff}'
+        )
+}
 
 impl Sink {
     pub(super) async fn run_command(
@@ -36,7 +44,7 @@ impl Sink {
             || script.len() > 4096
             || script.trim() != script
             || script.starts_with('-')
-            || script.chars().any(char::is_control)
+            || script.chars().any(unsafe_for_preview)
         {
             return Ok(failure(
                 "Use a single-line shell command of 1 to 4096 bytes.",
@@ -48,11 +56,13 @@ impl Sink {
             .map_err(|_| Interrupted)?
             .profile()
             .to_owned();
-        let Ok(copy) = spawn_blocking(move || Copy::prepare(&root, &profile)).await? else {
+        let Ok(copy) = spawn_blocking(move || Scratch::prepare(&root, &profile)).await? else {
             return Ok(failure(
                 "Could not prepare the bounded, isolated project copy.",
             ));
         };
+        // Approval clients intentionally reject unrecognized fields. Keep
+        // diagnostic details on the result, outside the reviewed action.
         let action = json!({
             "kind":"command","cwd":self.folder,"command":script,
             "isolatedCopy":true,"network":false
@@ -72,71 +82,27 @@ impl Sink {
     }
 }
 
-struct Copy {
+struct Scratch {
     root: TempDir,
     cwd: PathBuf,
     home: PathBuf,
-    omitted: usize,
+    sources: CommandSources,
 }
 
-impl Copy {
+impl Scratch {
     fn prepare(checkout: &Checkout, profile: &Path) -> Result<Self> {
         let root = tempfile::Builder::new()
             .prefix("command-")
             .tempdir_in(profile)?;
         let cwd = root.path().join("project");
         let home = root.path().join("home");
-        let mut builder = DirBuilder::new();
-        builder.mode(0o700).create(&cwd)?;
-        builder.create(&home)?;
-        let mut dirs = vec![None];
-        let mut remaining = MAX_ENTRIES;
-        let mut bytes = MAX_BYTES;
-        let mut omitted = 0;
-        while let Some(dir) = dirs.pop() {
-            let list = checkout.list_files(dir, Some(500))?;
-            ensure!(!list.truncated, "Truncated directory");
-            remaining = remaining
-                .checked_sub(list.entries.len())
-                .context("Too many files")?;
-            for entry in list.entries {
-                let target = cwd.join(&entry.path);
-                match entry.kind {
-                    EntryKind::Directory => {
-                        if matches!(
-                            entry.path.rsplit('/').next(),
-                            Some("target" | "node_modules" | "__pycache__")
-                        ) {
-                            omitted += 1;
-                            continue;
-                        }
-                        builder.create(target)?;
-                        dirs.push(Some(entry.path));
-                    }
-                    EntryKind::File => {
-                        // Use the exact same descriptor and link policy as
-                        // read_file. Never copy a symlink or a hidden store.
-                        let file = match checkout.read_file(&entry.path) {
-                            Ok(file) => file,
-                            Err(FileError::Invalid(_)) => {
-                                omitted += 1;
-                                continue;
-                            }
-                            Err(e) => return Err(e.into()),
-                        };
-                        bytes = bytes
-                            .checked_sub(file.text.len())
-                            .context("Source copy too large")?;
-                        fs::write(target, file.text)?;
-                    }
-                }
-            }
-        }
+        DirBuilder::new().mode(0o700).create(&home)?;
+        let sources = checkout.copy_command_sources(&cwd)?;
         Ok(Self {
             root,
             cwd,
             home,
-            omitted,
+            sources,
         })
     }
 
@@ -167,7 +133,9 @@ impl Copy {
             })?;
         let text = json!({
             "exitCode":status.code(), "stdout":out, "stderr":err,
-            "isolatedCopy":true, "omittedEntries":self.omitted
+            "isolatedCopy":true, "omittedEntries":self.sources.omitted_entries,
+            "sources":self.sources,"writesPersist":false,"network":false,
+            "timeoutMs":DEADLINE.as_millis()
         })
         .to_string();
         Ok(ProjectResult {

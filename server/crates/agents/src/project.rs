@@ -98,7 +98,7 @@ pub(crate) fn definitions() -> Vec<Value> {
         ),
         tool(
             "run_command",
-            "Run a single-line test command after approval in an offline, disposable copy of visible text files. No Git metadata, hidden files, dependency caches or installed user tools. Writes do not persist.",
+            "Run a single-line test command after approval in a temporary offline copy. Includes visible text, small images and bounded local JavaScript dependencies. No Git metadata, hidden files, linked dependencies, host caches or user tools. Writes are discarded.",
             &["command"],
         ),
     ]

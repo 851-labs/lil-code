@@ -1,7 +1,122 @@
 //! No server, profile or Git repository is needed for the file API.
 use lil_code_projects::{Checkout, Error, identity, safe_patch};
 use lil_code_protocol::Patch;
-use std::{fs, os::unix::fs::symlink};
+use std::{
+    fs,
+    os::unix::fs::{PermissionsExt, symlink},
+};
+
+#[test]
+fn command_copy_preserves_only_safe_inputs_and_executable_text() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let src = root.join("project");
+    let copy = root.join("snapshot");
+    let package = src.join("node_modules/sample");
+    fs::create_dir_all(&package).unwrap();
+    fs::create_dir_all(src.join(".git")).unwrap();
+    fs::create_dir_all(src.join("target")).unwrap();
+    let image = b"\x89PNG\r\n\x1a\n\0";
+    fs::write(src.join("logo.png"), image).unwrap();
+    fs::write(src.join("run"), "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(src.join("run"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(src.join("data.png"), b"\x01\0").unwrap();
+    fs::write(src.join("binary"), b"\x7fELF\0").unwrap();
+    fs::write(src.join("large.txt"), vec![b'x'; 270_000]).unwrap();
+    fs::write(src.join(".env"), "private").unwrap();
+    fs::write(package.join("package.json"), "{}").unwrap();
+    fs::write(package.join("index.js"), vec![b'x'; 270_000]).unwrap();
+    fs::write(package.join("addon.node"), "not a module").unwrap();
+    fs::write(package.join("credentials.json"), "private").unwrap();
+    fs::write(package.join(".npmrc"), "private").unwrap();
+    fs::write(root.join("private"), "private").unwrap();
+    fs::hard_link(root.join("private"), package.join("hard.js")).unwrap();
+    symlink(root.join("private"), package.join("soft.js")).unwrap();
+    symlink(&root, package.join("link")).unwrap();
+
+    let checkout = Checkout::open(src.clone(), identity(&src).unwrap()).unwrap();
+    let report = checkout.copy_command_sources(&copy).unwrap();
+    assert_eq!(report.files, 4);
+    assert_eq!(report.dependency_files, 2);
+    assert_eq!(fs::read(copy.join("logo.png")).unwrap(), image);
+    assert_eq!(
+        copy.join("run").metadata().unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        copy.join("logo.png")
+            .metadata()
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert!(checkout.read_file("logo.png").is_err());
+    assert!(checkout.read_file("node_modules/sample/index.js").is_err());
+    assert_eq!(
+        copy.join("node_modules/sample/index.js")
+            .metadata()
+            .unwrap()
+            .len(),
+        270_000
+    );
+    for name in ["data.png", "binary", "large.txt", "target", ".env", ".git"] {
+        assert!(!copy.join(name).try_exists().unwrap(), "{name}");
+    }
+    for name in [
+        "addon.node",
+        "credentials.json",
+        ".npmrc",
+        "hard.js",
+        "soft.js",
+        "link",
+    ] {
+        assert!(
+            copy.join("node_modules/sample")
+                .join(name)
+                .symlink_metadata()
+                .is_err(),
+            "{name}"
+        );
+    }
+    fs::write(copy.join("run"), "scratch").unwrap();
+    assert!(checkout.copy_command_sources(&copy).is_err());
+    assert_eq!(fs::read_to_string(copy.join("run")).unwrap(), "scratch");
+    assert_ne!(fs::read_to_string(src.join("run")).unwrap(), "scratch");
+}
+
+#[test]
+fn a_dependency_tree_over_budget_is_excluded_as_a_whole() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let src = root.join("project");
+    let modules = src.join("node_modules");
+    fs::create_dir_all(&modules).unwrap();
+    fs::write(src.join("source.js"), "test").unwrap();
+    fs::write(
+        modules.join("first.js"),
+        "included only with the whole tree",
+    )
+    .unwrap();
+    for n in 0..8 {
+        let input = fs::File::create(modules.join(format!("{n}.js"))).unwrap();
+        input.set_len(2 * 1024 * 1024).unwrap();
+    }
+    let checkout = Checkout::open(src.clone(), identity(&src).unwrap()).unwrap();
+    let copy = root.join("snapshot");
+    let report = checkout.copy_command_sources(&copy).unwrap();
+    assert_eq!(
+        (
+            report.files,
+            report.dependency_files,
+            report.omitted_entries
+        ),
+        (1, 0, 1)
+    );
+    assert!(!copy.join("node_modules").exists());
+    assert_eq!(fs::read_to_string(copy.join("source.js")).unwrap(), "test");
+}
 
 #[test]
 fn create_never_displaces_a_newer_file_or_follows_a_link() {
