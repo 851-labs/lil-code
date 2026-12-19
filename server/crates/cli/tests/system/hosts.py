@@ -220,7 +220,7 @@ def scenario(owner, forwarder, replica, folder):
     print("Removed replica no longer received updates")
 
 
-def arguments(description, allow_local=False, *, provider=False, stdio_only=False):
+def arguments(description, allow_local=False, *, provider=False, stdio_only=False, linux_provider=False):
     """Consistent peer selection for all headless device tests."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
@@ -232,14 +232,21 @@ def arguments(description, allow_local=False, *, provider=False, stdio_only=Fals
     transport = parser.add_mutually_exclusive_group()
     transport.add_argument("--ssh-config")
     transport.add_argument("--lima", action="store_true", help="Use a local Lima instance as host")
-    if provider:
+    if provider or linux_provider:
         parser.add_argument("--managed", action="store_true", help="Run detached servers on both machines")
         parser.add_argument("--allow-inference", action="store_true", required=True)
         parser.add_argument("--agent", choices=("codex", "claude"), required=True)
-        parser.add_argument("--executable", required=True, type=Path)
+        executables = parser.add_mutually_exclusive_group(required=True)
+        executables.add_argument("--executable", type=Path, help="Use the local host's provider")
+        if linux_provider:
+            executables.add_argument("--linux-executable", type=Path,
+                                     help="Use the Linux owner's CLI over SSH or Lima with --managed")
         parser.add_argument("--model")
     parser.add_argument("host", nargs="?", help="SSH host or Lima instance")
     args = parser.parse_args()
+    if linux_provider and args.linux_executable and (
+            not args.managed or not args.linux_executable.is_absolute()):
+        parser.error("--linux-executable needs --managed and an absolute executable path on Linux")
     if stdio_only:
         if not args.host or args.host.startswith("-") or not args.peer_dir or not args.peer_dir.is_absolute():
             parser.error("Supply a test host and its absolute --peer-dir")

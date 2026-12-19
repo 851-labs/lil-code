@@ -83,7 +83,7 @@ def instance(binary, path, password, flags=()):
             time.sleep(0.05)
 
 
-def worker(binary, address):
+def worker(binary, address, flags=()):
     """Run a disposable Linux or Mac peer over hosts.Peer's private pipe."""
     with tempfile.TemporaryDirectory(prefix="lil-managed-") as directory, ExitStack() as stack:
         password = secrets.token_urlsafe(32).encode()
@@ -92,7 +92,7 @@ def worker(binary, address):
             method, params = json.loads(line)
             if method == "start" and owner is None:
                 session = instance(binary, Path(directory).resolve(), password,
-                                   ["--peer-bind", address + ":0"])
+                                   ["--peer-bind", address + ":0", *flags])
                 owner, _ = stack.enter_context(session)
                 answer = {}
             elif method == "stop" and owner is not None:
