@@ -17,6 +17,7 @@ struct RustWorkspace: Sendable {
     let seedCommit: String
     let session: ServiceSession
     let api: LilCodeAPI
+    let credentials: MemoryServiceCredentials
 
     private enum Failure: Error {
         case git, unexpectedTurn
@@ -32,8 +33,9 @@ struct RustWorkspace: Sendable {
         let root = try serviceTestDirectory()
         let profile = root.appending(path: "profile")
         let project = root.appending(path: "project")
+        let credentials = MemoryServiceCredentials()
         let service = LocalService(
-            helperURL: URL(fileURLWithPath: path), profileURL: profile, credentials: MemoryServiceCredentials(),
+            helperURL: URL(fileURLWithPath: path), profileURL: profile, credentials: credentials,
             launch: ServiceLaunch(providerNetwork: false))
         var instanceID: String?
         var fixture: RustWorkspace?
@@ -57,7 +59,7 @@ struct RustWorkspace: Sendable {
             let api = try LilCodeAPI(loopback: session.endpoint.url, token: session.token)
             let workspace = RustWorkspace(
                 service: service, instanceID: id, profileURL: profile, projectURL: project,
-                projectID: projectID, seedCommit: commit, session: session, api: api)
+                projectID: projectID, seedCommit: commit, session: session, api: api, credentials: credentials)
             fixture = workspace
             try await test(workspace)
         } catch {
