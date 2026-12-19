@@ -104,8 +104,10 @@ open **Markdown**.
 
 **Foundations → Markdown** compares selectable source with the transcript’s
 actual reply view. Resize the window to stack each pair, or press **⌘K** and
-search for a block such as **Nested lists** or **Fenced code**. Link examples
-report the destination inside Pixelbook and never open websites or local files.
+search for a block such as **Nested lists** or **Fenced code**. Hover over
+a link in a rendered reply, or use Tab to select it and Return to open it.
+Web links open in the default browser. The sample note and map open in
+Pixelbook using the included content.
 
 In Pixelbook, choose **Foundations → Symbols** or run `swift run pixelbook symbols`.
 Compare the harness marks at four sizes, change the weight or select a resource

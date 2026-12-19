@@ -8,7 +8,7 @@ extension Transcript {
         switch row.node.body {
         case .message(.reply(let text)) where plan.codex && id.turn != id.entry:
             let reply = mount(id) { MarkdownReply() }
-            reply.open = { [weak self] link, sender in self?.open(link, from: sender) }
+            reply.open = { [weak self] link, sender in self?.assets.open(link, from: sender) }
             reply.wrap = { [weak self] i in self?.toggleWrap(id.fence(i)) }
             reply.resized = { [weak self] in self?.position() }
             let indices = choices.wrapped.compactMap { key -> Int? in
@@ -51,19 +51,6 @@ extension Transcript {
             let actions = mount(id) { AnswerActions() }
             actions.show(source, stopped: plan.stoppedTurns.contains(id.turn))
             return 26
-        }
-    }
-
-    private func open(_ link: String, from sender: Reading) {
-        switch assets.destination(link) {
-        case .web(let url): NSWorkspace.shared.open(url)
-        case .file(let key):
-            guard let source = assets.files[key] else { return }
-            TranscriptPreview.file(key, source: source, from: sender)
-        case .image(let key):
-            guard let image = assets.images[key]?() else { return }
-            TranscriptPreview.image(image, name: key, from: sender)
-        case nil: break
         }
     }
 }

@@ -75,8 +75,7 @@ final class MarkdownReply: Surface {
             let view: NSView
             switch part {
             case .prose(let text):
-                let reading = old as? Reading ?? Reading()
-                reading.drawsMarkdown = true
+                let reading = old as? Reading ?? Reading(markdown: true)
                 reading.onLink = { [weak self, weak reading] value in
                     guard let reading else { return }
                     self?.open(value, reading)

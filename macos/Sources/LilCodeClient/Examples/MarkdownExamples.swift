@@ -4,7 +4,7 @@ import LilCodeUI
 extension ComponentStory {
     package static let markdown = ComponentStory(
         "markdown", "Markdown", "text.alignleft",
-        "Compare the source with the same text in a reply. Select either side to copy it. Links stay inside Pixelbook.",
+        "Compare the Markdown source with a rendered reply. Click a link to open it or select text on either side to copy it.",
         variants: MarkdownSample.all.map(\.title),
         keywords: ["md", "formatting", "subheading", "checklist", "horizontal rule", "fences"]
     ) { index in
@@ -163,7 +163,7 @@ final class MarkdownComparison: Surface {
         let reply = MarkdownReply()
         let assets = TranscriptAssets(
             images: ["map": { NSImage(systemSymbolName: "map", accessibilityDescription: "Trail map") }],
-            files: ["notes": "Field notes"])
+            files: ["notes": "Field notes\n\nFollow the lower path from the footbridge to the old mill."])
         var wraps = Set<Int>()
         reply.show(source, assets: assets, wraps: wraps)
         reply.setAccessibilityLabel("Rendered reply")
@@ -175,14 +175,7 @@ final class MarkdownComparison: Surface {
             example?.needsMeasurement()
         }
         reply.resized = { [weak example] in example?.needsMeasurement() }
-        reply.open = { [weak example] value, _ in
-            switch assets.destination(value) {
-            case .web(let url): example?.didChange(url.absoluteString)
-            case .file: example?.didChange("Notes.md")
-            case .image: example?.didChange("Trail map")
-            case nil: break
-            }
-        }
+        reply.open = assets.open
         return example
     }
 

@@ -3,14 +3,16 @@ import LilCodeUI
 import SourceHighlights
 
 /// TextKit handles mouse selection, keyboard copy and VoiceOver for the transcript.
-final class Reading: NSTextView, NSTextViewDelegate {
+final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
     static let chip = NSAttributedString.Key("LilCodeInlineCode")
     static let quoteDepth = NSAttributedString.Key("LilCodeQuoteDepth")
     static let rule = NSAttributedString.Key("LilCodeRule")
     var onLink: (String) -> Void = { _ in }
-    var drawsMarkdown = false
+    private let drawsMarkdown: Bool
+    private var hoveredLink: NSRange?
 
-    init() {
+    init(markdown: Bool = false) {
+        drawsMarkdown = markdown
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
         storage.addLayoutManager(layout)
@@ -29,14 +31,91 @@ final class Reading: NSTextView, NSTextViewDelegate {
         textContainer?.containerSize.height = .greatestFiniteMagnitude
         focusRingType = .none
         delegate = self
-        linkTextAttributes = [.foregroundColor: NSColor.linkColor]
         isAutomaticLinkDetectionEnabled = false
+        if markdown {
+            linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
+            addTrackingArea(
+                NSTrackingArea(
+                    rect: .zero,
+                    options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved],
+                    owner: self))
+        }
     }
     required init?(coder: NSCoder) { nil }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         if let value = link as? String { onLink(value) }
         return true
+    }
+
+    func textView(_ textView: NSTextView, willDisplayToolTip tooltip: String, forCharacterAt index: Int) -> String?
+    {
+        guard let window, receivesHover(at: window.mouseLocationOutsideOfEventStream) else { return nil }
+        return tooltip
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        guard !drawsMarkdown || receivesHover(at: event.locationInWindow) else { return }
+        super.cursorUpdate(with: event)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        updateLinkHover(event.locationInWindow)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        updateLinkHover(event.locationInWindow)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        cancelHover()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        cancelHover()
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    func cancelHover() {
+        guard let range = hoveredLink else { return }
+        hoveredLink = nil
+        if NSMaxRange(range) <= (textStorage?.length ?? 0) {
+            layoutManager?.removeTemporaryAttribute(.underlineStyle, forCharacterRange: range)
+        }
+    }
+
+    private func updateLinkHover(_ location: NSPoint) {
+        guard drawsMarkdown else { return }
+        guard receivesHover(at: location),
+            let range = linkRange(at: convert(location, from: nil))
+        else { return cancelHover() }
+        guard range != hoveredLink else { return }
+        cancelHover()
+        hoveredLink = range
+        layoutManager?.addTemporaryAttribute(
+            .underlineStyle, value: NSUnderlineStyle.single.rawValue, forCharacterRange: range)
+    }
+
+    private func linkRange(at point: NSPoint) -> NSRange? {
+        guard let layoutManager, let textContainer, let textStorage, textStorage.length > 0 else { return nil }
+        let p = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        let glyph = layoutManager.glyphIndex(for: p, in: textContainer)
+        // TextKit returns the nearest glyph even in the space after a line.
+        guard glyph < layoutManager.numberOfGlyphs,
+            layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer)
+                .contains(p)
+        else { return nil }
+        let index = layoutManager.characterIndexForGlyph(at: glyph)
+        var range = NSRange()
+        guard index < textStorage.length,
+            textStorage.attribute(
+                .link, at: index, longestEffectiveRange: &range,
+                in: NSRange(location: 0, length: textStorage.length)) != nil
+        else { return nil }
+        return range
     }
 
     override func keyDown(with event: NSEvent) {
@@ -125,6 +204,7 @@ final class Reading: NSTextView, NSTextViewDelegate {
         if storage.length == text.length, string.utf8.elementsEqual(text.string.utf8), storage.isEqual(to: text) {
             return
         }
+        cancelHover()
         let range = selectedRange()
         if keepingPrefix, storage.length < text.length {
             let suffix = NSRange(location: storage.length, length: text.length - storage.length)

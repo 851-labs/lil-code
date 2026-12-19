@@ -8,6 +8,8 @@ struct TranscriptAssets {
     var images: [String: () -> NSImage?] = [:] { didSet { revision = UUID() } }
     var files: [String: String] = [:] { didSet { revision = UUID() } }
 
+    var openWeb: (URL) -> Void = { NSWorkspace.shared.open($0) }
+
     enum Destination: Equatable {
         case web(URL)
         case image(String)
@@ -28,6 +30,20 @@ struct TranscriptAssets {
             let host = url.host, !host.isEmpty, url.user == nil, url.password == nil
         else { return nil }
         return .web(url)
+    }
+
+    /// Resolve again on activation in case a provider withdrew an attachment.
+    func open(_ link: String, from sender: Reading) {
+        switch destination(link) {
+        case .web(let url): openWeb(url)
+        case .file(let key):
+            guard let source = files[key] else { return }
+            TranscriptPreview.file(key, source: source, from: sender)
+        case .image(let key):
+            guard let image = images[key]?() else { return }
+            TranscriptPreview.image(image, name: key, from: sender)
+        case nil: break
+        }
     }
 }
 

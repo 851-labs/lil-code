@@ -96,7 +96,7 @@ struct MarkdownGuideTests {
         }
     }
 
-    @Test func sampleLinksStayInTheGuideAndCodeWrappingIsIndependent() throws {
+    @Test func renderedLinksActivateAndCodeWrappingIsIndependent() throws {
         let (window, gallery) = galleryWindow(size: CGSize(width: 1050, height: 780), story: .markdown)
         defer {
             gallery.stage.clear()
@@ -114,14 +114,19 @@ struct MarkdownGuideTests {
         let pair = try #require(links.example.view as? MarkdownComparison)
         let prose = try #require(pair.reply.pieces.first as? Reading)
         #expect(links.resetButton == nil)
-        prose.onLink("document:notes")
-        #expect(links.feedback.stringValue == "Notes.md")
-        prose.onLink("asset:map")
-        #expect(links.feedback.stringValue == "Trail map")
-        prose.onLink("https://example.org/river")
-        #expect(links.feedback.stringValue == "https://example.org/river")
-        prose.onLink("file:///example")
-        #expect(links.feedback.stringValue == "https://example.org/river")
+        var activated = [String]()
+        pair.reply.open = { value, sender in
+            #expect(sender === prose)
+            activated.append(value)
+        }
+        let text = try #require(prose.textStorage)
+        for label in ["Route guide", "Notes.md", "Trail map"] {
+            let i = (text.string as NSString).range(of: label).location
+            try #require(i != NSNotFound)
+            let link = try #require(text.attribute(.link, at: i, effectiveRange: nil))
+            prose.clicked(onLink: link, at: i)
+        }
+        #expect(activated == ["https://example.org", "document:notes", "asset:map"])
         let fenced = try section("Fenced code")
         let indented = try section("Indented code")
         let code = try panel(fenced)
