@@ -79,3 +79,64 @@ and [Sparkle's manual signing instructions](https://sparkle-project.org/document
 They preserve framework symlinks, sign each item inside out, and use deep
 verification on the finished app. The official Sparkle license must accompany
 the framework.
+
+## Stage a preview in GitHub Actions
+
+The [Mac preview workflow](../.github/workflows/mac-preview.yml) accepts
+manual dispatches on `main`. It has read-only repository access. It creates
+no Git tags, releases or deployments and has no publishing credentials.
+Every run requires the full reviewed commit ID at dispatch, a three-part
+version, a build number and the previous published build number.
+
+- **rehearse** is the default. It runs the offline checks and packages the
+  requested build with updates disabled. It uses no secrets or protected
+  environment and uploads nothing.
+- **sign-and-stage** requests approval for Apple submission and feed signing.
+  The job runs on a new GitHub-hosted Apple silicon Mac after the checks
+  pass. Verify the requested commit, version and previous release record
+  before approval. Signing a preview submits its DMG to Apple. Only a
+  separately authorized handoff can make that download available.
+
+### Owner setup before signing
+
+1. Protect `main` against deletion and force pushes. Keep the repository's
+   tested direct push workflow. Allow GitHub-hosted macOS runners and the
+   pinned checkout and upload-artifact actions with `contents: read`.
+2. Create the [protected environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments)
+   `mac-preview-signing`. Restrict deployments to `main`, require designated
+   reviewers and prevent self-review. The workflow sets `deployment: false`
+   to apply these rules without creating a deployment record.
+3. Set repository variables `APPLE_TEAM_ID`, `PREVIEW_FEED_URL`,
+   `PREVIEW_DOWNLOAD_PREFIX` and `SPARKLE_PUBLIC_ED_KEY`. Provision the
+   HTTPS feed and immutable downloads as described in [APPCAST.md](APPCAST.md).
+   Confirm the preview signing key backup before the first dispatch.
+4. Set environment variable `APPLE_CODESIGN_IDENTITY` to the reviewed
+   certificate fingerprint. Store the five [Apple secrets](NOTARIZATION.md)
+   and `SPARKLE_PRIVATE_ED_KEY` only in this protected environment. Each
+   signing step receives its own credentials. Keep runner debug tracing off.
+5. Generate a random 32-byte handoff password in a secrets manager. Store its
+   64 lowercase hex digits in the environment secret `PREVIEW_ARTIFACT_PASSWORD`.
+   Share it privately with the approved recipient. Never put credentials or
+   private keys in dispatch inputs.
+
+The signed job checks the current feed before building. It verifies the
+package against the reviewed inputs, uses a temporary signing keychain, then
+checks notarization, stapling and Gatekeeper before signing the candidate.
+Intermediate files stay on this one temporary runner.
+
+### Retrieve the handoff
+
+GitHub [workflow artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+are readable by people with repository read access. This repository is
+public. Only the **encrypted** outer `Lil-Code-Handoff.dmg` is retained,
+for one day. The workflow verifies AES-256 disk image creation and checks
+that the password opens it. Keep the password private even after expiration.
+
+Download the encrypted artifact from the approved run. Open the outer image
+with the password prompt on a trusted Mac. It contains the signed inner
+download, `manifest.json` and `candidate.xml`. Check that the manifest
+matches the approved build. Keep the candidate private. After separate
+approval, place the **inner** DMG at the signed enclosure URL in the
+candidate. Follow the [HTTPS read-back and feed handoff](APPCAST.md#verify-the-download-before-releasing-the-feed)
+before making the signed feed available. Archive the exact released bytes
+and records privately. Never publish the outer image.
