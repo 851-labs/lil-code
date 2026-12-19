@@ -10,6 +10,7 @@ import { clientSource, examples, serviceExamples } from '../src/examples.ts'
 
 const externalGuides = new Set([
   'https://github.com/851-labs/lil-code',
+  'https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental',
   'https://learn.chatgpt.com/docs/auth',
   'https://code.claude.com/docs/en/authentication',
   'https://code.claude.com/docs/en/legal-and-compliance',
@@ -64,6 +65,7 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
   for (const [query, hash] of [
     ['Subscription access', undefined], ['build 5', 'build-five'],
     ['codex login', 'chatgpt'], ['claude auth login', 'claude'],
+    ['isolated dynamic tools', 'chatgpt'], ['Review changes and tests', 'review'],
     ['Which computer runs', 'execution-device'],
   ]) {
     const [result] = searchGuides(query)

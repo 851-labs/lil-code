@@ -48,6 +48,7 @@ export const subscriptions: Guide = {
       title: 'Sign in with ChatGPT',
       blocks: [
         'Install the native Codex CLI. Run `codex login` and choose **Sign in with ChatGPT**. Use `codex login status` to check the sign-in method.',
+        'For project work, use a CLI that confirms support for [isolated dynamic tools](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental). This feature is experimental in Codex 0.179.0. A working chat alone can’t confirm project support. If the CLI can’t isolate the tools, update Codex before trying again.',
         'Lil Code requires the default private `~/.codex/auth.json` file. Only its owner should have access. A symlink, a different Codex home or a login kept only in Keychain won’t work. Check [OpenAI’s credential storage options](https://learn.chatgpt.com/docs/auth) and follow your workspace policy.',
         'Choose **Codex** in [Mac setup](/mac-preview#setup). For a standalone server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `codex`.',
       ],
@@ -84,7 +85,8 @@ export const subscriptions: Guide = {
         'As owner, [bind the sign-in](/accounts#using-a-local-sign-in) on the computer running the turn. An issued client token can’t use a subscription or approve its actions, even with `run` and `approve` grants.',
         'Check the running server before sending a prompt. These commands only inspect support.',
         shell('lil-code api call server.hello', 'lil-code api describe thread.start --json'),
-        'Look for `subscriptionMode` in the input schema. Include the matching `agent` and `accountId` so a missing sign-in stops the request. These are example bodies for `thread.start`. Substitute your project and account IDs and use a fresh request ID for each new thread. Sending either request uses your plan.',
+        'Look for `subscriptionMode` in the input schema. Include the matching `agent` and `accountId` so a missing sign-in stops the request. Choose one example below. Substitute your project and account IDs and use a fresh request ID for each new thread.',
+        'To start a thread, pass the JSON to `lil-code api call thread.start -` on standard input. **Sending the request uses your plan.** Save the returned `threadId` and `turnId`.',
         '**Local Chat** uses `chat` with read-only Local access. For Claude Code, use `claude` and its own bound account.',
         {
           language: 'JSON',
@@ -113,7 +115,8 @@ export const subscriptions: Guide = {
       blocks: [
         'Check pending actions in `thread.read`. Review the path and contents of a `fileChange` or the exact `command`. [Approve once or decline](/turns#approve-continue-or-stop) each request. If a file changed while you were reviewing it, ask the agent to read it again.',
         'A command has two minutes and a limited copy of the project. Git metadata, hidden files and directories such as `node_modules` and `target` are missing. If a test needs dependencies or network access, inspect the command and run it yourself in a trusted environment.',
-        'Check the [saved patch](/project-tools#review-a-saved-patch) after the turn. Stopping a turn leaves earlier saves in place. Continue with `turn.start` or `remote.turn.start` using the thread ID. If a reply is lost, [check before retrying](/compatibility#retry).',
+        'Check the [saved patch](/project-tools#review-a-saved-patch) after the turn. Stopping a turn leaves earlier saves in place. If a reply is lost, [check before retrying](/compatibility#retry).',
+        'Continue with `turn.start` or `remote.turn.start` using the thread ID. Project follow-ups include text from up to 32 completed turns in this branch, limited to 96 KiB of history. Restate important details from older messages.',
       ],
     },
   ],
