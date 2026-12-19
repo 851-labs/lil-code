@@ -121,16 +121,14 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
             slot.addSubview(button)
             button.setFrameOrigin(NSPoint(x: 4, y: 0))
         case .fixed(let width):
-            slot.setFrameSize(NSSize(width: width + 8 - Self.leadingInset, height: 36))
+            slot.setFrameSize(NSSize(width: width + 12 - Self.leadingInset, height: 36))
         }
         slot.setAccessibilityElement(false)
         slotWidth = slot.widthAnchor.constraint(equalToConstant: slot.frame.width)
         let first = Self.item("SidebarSpace", slot, width: slotWidth)
         first.isBordered = false
         let trailing = Self.item("Navigation", actions)
-        // The sidebar supplies its own undivided glass surface. Settings
-        // uses the standard toolbar bezel for its history control.
-        if case .toggle = sidebar { trailing.isBordered = false }
+        trailing.isBordered = false
         leading = [first, trailing]
         super.init(identifier: id)
         delegate = self
@@ -139,8 +137,7 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
     private static let leadingInset: CGFloat = 96
 
     func positionActions(at x: CGFloat) {
-        // An unbordered trailing item starts four points earlier than
-        // AppKit's standard bordered history item.
+        // Account for AppKit's inset on the unbordered trailing item.
         let width = x - Self.leadingInset + 4
         if slotWidth.constant != width { slotWidth.constant = width }
     }

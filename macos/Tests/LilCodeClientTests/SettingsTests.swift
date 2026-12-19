@@ -91,9 +91,9 @@ struct SettingsTests {
         content.layoutSubtreeIfNeeded()
         let sidebar = content.sidebar
         let history = try #require(
-            window.toolbar?.items.compactMap { $0.view as? NSSegmentedControl }.first {
-                $0.trackingMode == .momentary
-            })
+            window.toolbar?.items.compactMap(\.view).flatMap { item in
+                (item as? HistoryButtons).map { [$0] } ?? views(HistoryButtons.self, in: item)
+            }.first)
         #expect(sidebar.items.map(\.id) == SettingsSection.allCases)
         #expect(sidebar.selectedID == .general)
         #expect(window.initialFirstResponder === sidebar)

@@ -47,7 +47,7 @@ extension ComponentStory {
     ) { variant in
         let model = ConversationModel(client: MockClient())
         let prefs = WindowPreferences()
-        let view = SettingsContent(model: model, preferences: prefs, embedded: true)
+        let view = SettingsContent(model: model, preferences: prefs)
         view.select(SettingsSection.allCases[variant])
         let example = ComponentExample(view, widths: 700...980) { _, height in max(484, min(612, height)) }
         model.changed = { [weak view] in view?.refresh() }

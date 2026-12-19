@@ -47,12 +47,12 @@ private final class SettingsWindow: AppWindow {
         styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = "Settings"
     window.configureToolbar(
-        "LilCode.Settings", navigation: (content.navigationContainer, .fixed(SettingsContent.sidebarWidth)))
+        "LilCode.Settings", navigation: (content.historyView, .fixed(SettingsContent.sidebarWidth)))
     window.isReleasedWhenClosed = false
     window.tabbingMode = .disallowed
     window.minSize = NSSize(width: 700, height: 484)
     window.contentView = content
-    window.toolbarControls = [content.navigationContainer]
+    window.toolbarControls = [content.historyView]
     window.initialFirstResponder = content.sidebar
     window.autorecalculatesKeyViewLoop = true
     window.layoutIfNeeded()
@@ -67,8 +67,8 @@ final class SettingsContent: Surface {
     private let background = Surface(.windowBackgroundColor)
     private let edge = WindowSeparator(.vertical)
     private let heading = label("", 15, .labelColor, .semibold)
-    fileprivate let navigationContainer = HistoryButtons("Settings history")
-    private let historyView: NSView
+    private let navigationContainer = HistoryButtons("Settings history")
+    fileprivate let historyView: NSView
     let sidebar = NavigationList<SettingsSection>("Settings sections")
     private let preferences: WindowPreferences
     private let general: SettingsGeneral
@@ -80,8 +80,8 @@ final class SettingsContent: Surface {
     private(set) var section: SettingsSection = .general
     override var mouseDownCanMoveWindow: Bool { true }
 
-    init(model: ConversationModel, preferences: WindowPreferences, embedded: Bool = false) {
-        historyView = embedded ? navigationContainer.embeddedView() : navigationContainer
+    init(model: ConversationModel, preferences: WindowPreferences) {
+        historyView = navigationContainer.glassView()
         self.preferences = preferences
         general = SettingsGeneral(model: model, preferences: preferences)
         accounts = AccountsView(model: model)

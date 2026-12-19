@@ -3,7 +3,7 @@ import AppKit
 extension NSSegmentedControl {
     /// Keep AppKit's segment tracking, help and accessibility. Outside a
     /// toolbar, the standard segmented bezel is opaque even on macOS 26.
-    public func glassView() -> NSView { glassView(underlay: nil) }
+    public func glassView() -> NSView { glassView(underlay: (self as? ToolbarSegments)?.feedback) }
 
     func glassView(underlay: NSView?) -> NSView {
         guard #available(macOS 26, *) else { return self }

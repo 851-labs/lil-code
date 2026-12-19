@@ -584,7 +584,7 @@ extension GalleryTests {
                 let glass = try #require(ancestor as? NSGlassEffectView)
                 #expect(glass.bounds.size == CGSize(width: width, height: 36))
                 #expect(control.cell?.isBordered == false)
-                #expect((glass.contentView?.find(NSBox.self)?.boxType == .separator) == settings)
+                #expect(glass.contentView?.find(NSBox.self) == nil)
                 if !settings {
                     let segments = try #require(
                         control.cell?.accessibilityChildren() as? [NSAccessibilityProtocol])
