@@ -32,13 +32,16 @@ final class SourcePreview: Surface {
         clip.layer?.masksToBounds = true
         fade.startPoint = CGPoint(x: 0.5, y: 0)
         fade.endPoint = CGPoint(x: 0.5, y: 1)
-        fade.colors = [
-            NSColor.black.cgColor, NSColor.black.cgColor, NSColor.black.withAlphaComponent(0.42).cgColor,
-        ]
-        fade.locations = [0, 0.37, 1]
+        // Let the first lines read at full contrast. By the final few
+        // pixels, even bright syntax colors should disappear into the card.
+        fade.colors = [1, 1, 0.97, 0.73, 0.36, 0.07, 0].map { NSColor.black.withAlphaComponent($0).cgColor }
+        fade.locations = [0, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98]
         example.text.setAccessibilityLabel(name.isEmpty ? "Swift example" : "Swift example for \(name)")
         example.text.toolTip = "Swift · AppKit and LilCodeUI"
-        if #available(macOS 26, *) { toggle.borderShape = .capsule }
+        if #available(macOS 26, *) {
+            toggle.bezelStyle = .glass
+            toggle.borderShape = .capsule
+        }
         toggle.invoke = { [weak self] in self?.toggleCode() }
         copyButton.invoke = { [weak self] in self?.copy(to: .general) }
         updateDisclosure()
@@ -59,6 +62,7 @@ final class SourcePreview: Surface {
 
     private func updateDisclosure() {
         toggle.caption(expanded ? "Hide code" : "Show code")
+        toggle.toolTip = nil
         toggle.setAccessibilityExpanded(expanded)
         example.text.isHidden = !expanded
         excerpt.isHidden = expanded

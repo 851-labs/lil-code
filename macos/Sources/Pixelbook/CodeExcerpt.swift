@@ -82,15 +82,20 @@ private actor ExcerptBlur {
     func render(_ image: CGImage, scale: CGFloat) -> CGImage? {
         guard !Task.isCancelled else { return nil }
         let source = CIImage(cgImage: image)
-        let gradient = CIFilter.smoothLinearGradient()
+        // Core Image starts at the bottom edge. Curve the ramp so the
+        // radius grows slowly at first, then quickly behind the disclosure.
+        let gradient = CIFilter.linearGradient()
         gradient.point0 = .zero
-        gradient.point1 = CGPoint(x: 0, y: 70 * scale)
+        gradient.point1 = CGPoint(x: 0, y: 72 * scale)
         gradient.color0 = .white
         gradient.color1 = .black
+        let curve = CIFilter.gammaAdjust()
+        curve.inputImage = gradient.outputImage
+        curve.power = 2.5
         let blur = CIFilter.maskedVariableBlur()
         blur.inputImage = source
-        blur.mask = gradient.outputImage
-        blur.radius = Float(1.95 * scale)
+        blur.mask = curve.outputImage
+        blur.radius = Float(7 * scale)
         return blur.outputImage.flatMap { renderer.createCGImage($0, from: source.extent) }
     }
 }

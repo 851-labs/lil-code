@@ -36,7 +36,11 @@ struct ControlPreviewTests {
                     if #available(macOS 26, *) { #expect(button.borderShape == .circle) }
                     #expect(button.bezelStyle != .accessoryBarAction)
                 }
-                #expect(code.toggle.title == "Show code")
+                #expect(code.toggle.title == "Show code" && code.toggle.toolTip == nil)
+                #expect(code.toggle.accessibilityLabel() == "Show code")
+                if #available(macOS 26, *) {
+                    #expect(code.toggle.bezelStyle == .glass && code.toggle.borderShape == .capsule)
+                }
                 #expect(code.example.text.string.contains("let "))
                 #expect(code.example.text.string.contains("\n"))
                 #expect(code.frame.maxY < section.preview.bounds.maxY)
@@ -47,7 +51,8 @@ struct ControlPreviewTests {
                 stage.layoutSubtreeIfNeeded()
                 #expect(code.expanded && code.example.text.isSelectable)
                 #expect(!code.example.text.isEditable)
-                #expect(code.toggle.title == "Hide code")
+                #expect(code.toggle.title == "Hide code" && code.toggle.toolTip == nil)
+                #expect(code.toggle.accessibilityLabel() == "Hide code")
                 #expect(sections.filter { $0.code?.expanded == true }.count == 1)
                 #expect(control.frame == location)
                 let content = code.example.text.convert(code.example.text.bounds, to: code)
@@ -61,6 +66,23 @@ struct ControlPreviewTests {
         }
         stage.mount(.colors, section: 0)
         #expect(stage.sections.allSatisfy { $0.code == nil })
+    }
+
+    @Test func collapsedSourceFadesCompletelyBeforeTheCardEdge() throws {
+        _ = NSApplication.shared
+        let preview = SourcePreview(String(repeating: "let branch = 42\n", count: 12), name: "", reset: nil)
+        _ = preview.arrange(width: 600)
+        let layer = try #require(preview.excerpt.superview?.layer)
+        let fade = try #require(layer.mask as? CAGradientLayer)
+        let stops = try #require(fade.locations)
+        let colors = try #require(fade.colors as? [CGColor])
+        #expect(colors.count == stops.count)
+        #expect(colors[1].alpha == 1 && stops[1].doubleValue >= 0.4)
+        #expect(colors.last?.alpha == 0)
+        #expect((stops.last?.doubleValue ?? 1) < 1)
+        #expect(zip(colors, colors.dropFirst()).allSatisfy { $0.alpha >= $1.alpha })
+        preview.toggle.invoke()
+        #expect(layer.mask == nil)
     }
 
     @Test func togglingAndCopyingKeepLiveButtonsAndResetRebuildsThem() throws {
