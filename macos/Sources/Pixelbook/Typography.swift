@@ -8,7 +8,8 @@ extension ComponentStory {
         "Each style name uses its own font. Click a row to copy the Swift expression for that font.",
         variants: ["System text styles", "Lil Code"],
         keywords: [
-            "NSFont", "size", "weight", "font", "footer", "heading", "subheading", "caption", "title", "monospace",
+            "NSFont", "markdown", "lists", "size", "weight", "font", "footer", "heading", "subheading", "caption",
+            "title", "monospace",
         ]
     ) { index in
         index == 0
@@ -62,8 +63,10 @@ struct TypeRow {
 
     static var application: [Self] {
         [
-            .init("Reply heading", ReplyFont.heading), .init("Reply subheading", ReplyFont.subheading),
-            .init("Reply body", ReplyFont.body), .init("Table heading", ReplyFont.tableHeading),
+            .init("Heading 1", ReplyFont.heading(1)), .init("Heading 2", ReplyFont.heading(2)),
+            .init("Heading 3", ReplyFont.heading(3)), .init("Heading 4", ReplyFont.heading(4)),
+            .init("Heading 5", .headline, "headline"), .init("Heading 6", ReplyFont.heading(6)),
+            .init("Body and lists", .body, "body"), .init("Table heading", ReplyFont.tableHeading),
             .init("Code", ReplyFont.code), .init("Code header", ReplyFont.filename),
             .init("Composer", .body, "body"), .init("Turn footer", .headline, "headline"),
             .init("Sidebar item", .systemFont(ofSize: NSFont.systemFontSize)),

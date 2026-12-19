@@ -76,7 +76,7 @@ final class MarkdownReply: Surface {
             switch part {
             case .prose(let text):
                 let reading = old as? Reading ?? Reading()
-                reading.hasChips = true
+                reading.drawsMarkdown = true
                 reading.onLink = { [weak self, weak reading] value in
                     guard let reading else { return }
                     self?.open(value, reading)

@@ -15,6 +15,40 @@ struct TranscriptViewTests {
         return host
     }
 
+    @Test func userMessagesKeepTheirTrailingEdgeAndCenterTheTextAfterReflow() throws {
+        _ = NSApplication.shared
+        let row = BlockRow()
+        for text in [
+            "Can we keep the sidebar open?",
+            String(repeating: "Preserve the draft when I switch projects. ", count: 4),
+            "Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă",
+        ] {
+            row.show(.prompt(text), expanded: false)
+            let body = row.body
+            let font = try #require(body.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+            #expect(font == .preferredFont(forTextStyle: .body))
+            let manager = try #require(body.layoutManager)
+            let selection = NSRange(location: 0, length: 3)
+            body.setSelectedRange(selection)
+            for width: CGFloat in [760, 312, 460, 760] {
+                let h = row.arrange(width: width)
+                let panel = row.panel.frame
+                #expect(panel.maxX == width && panel.height == h)
+                #expect(panel.contains(body.frame))
+                #expect(body.frame.minX - panel.minX == panel.maxX - body.frame.maxX)
+                let last = manager.numberOfGlyphs - 1
+                let firstBaseline = body.frame.minY + manager.location(forGlyphAt: 0).y
+                let lastBaseline =
+                    body.frame.minY + manager.location(forGlyphAt: last).y
+                    + manager.lineFragmentRect(forGlyphAt: last, effectiveRange: nil).minY
+                let above = firstBaseline - font.capHeight
+                let below = panel.maxY - (lastBaseline - font.descender)
+                #expect(abs(above - below) <= 2)
+                #expect(body.selectedRange() == selection)
+            }
+        }
+    }
+
     @Test func promptAndFenceResolveTheirPanelColorsInBothAppearances() throws {
         _ = NSApplication.shared
         let row = BlockRow()
@@ -62,12 +96,23 @@ struct TranscriptViewTests {
         #expect(workRow.header.accessibilityLabel() == "Worked for 45s")
         #expect(body.frame.width == 736)
         workRow.header.invoke()
-        #expect(body.frame.minY - start == 99)
+        // The progress paragraph follows the user's font metrics. Its two
+        // lines and the summary each add their own height and a 15 pt gap.
+        let paragraph = try #require(view.views[view.rows[2].id] as? MarkdownReply)
+        let reading = try #require(paragraph.pieces.first as? Reading)
+        let manager = try #require(reading.layoutManager)
+        var lines = 0
+        manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) {
+            _, _, _, _, _ in lines += 1
+        }
+        #expect(lines == 2)
+        let movement = paragraph.frame.height + 15 + 23 + 15
+        #expect(body.frame.minY - start == movement)
         let group = view.rows[3].id
         let summary = try #require(view.views[group] as? ToolRow)
         summary.header.invoke()
         #expect(view.rows.filter { $0.parent == group }.count == 9)
-        #expect(body.frame.minY - start == 396)
+        #expect(body.frame.minY - start == movement + 9 * 33)
         #expect(workRow.frame.minY - view.scroll.documentVisibleRect.minY == headerY)
         #expect(view.views[result] === body)
         #expect(prose.selectedRange() == NSRange(location: 2, length: 2))

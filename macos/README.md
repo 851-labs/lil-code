@@ -97,7 +97,8 @@ same sections, headers, footers and trailing controls used in Settings.
 Select a row to copy its sRGB value, including alpha.
 
 **Foundations → Typography** lists the system text styles and the fonts
-used for replies, the composer, the sidebar and forms. Select a row to copy
+used for replies, the composer, the sidebar and forms. It shows all six
+Markdown headings and the shared body and list font. Select a row to copy
 its Swift expression. For selectable prose, inline code and Swift blocks,
 open **Markdown**.
 

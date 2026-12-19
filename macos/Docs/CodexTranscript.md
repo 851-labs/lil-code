@@ -108,7 +108,7 @@ The captures show one light appearance at one window size. These are reference d
 | --- | --- | --- |
 | Reading column | 736 wide in a roughly 1190-wide pane | Center it and align the composer to both edges. Cap at 736 and keep side gutters as the pane narrows. |
 | User prompt | 515.5 × 202 for eight lines, about 70% of the column | Size to content, align trailing, pale neutral fill, no tail, about 16 horizontal and 10 vertical padding, 22 corner radius. Relax the width fraction on small screens. |
-| Body | 22.75 between lines, about 37 between single-line blocks | Start with 14 pt system text, about 23 pt line height and 14 pt extra between paragraphs. Use about 16 pt semibold for section headings. |
+| Body | 22.75 between lines, about 37 between single-line blocks | Use the preferred macOS Body font (normally 13 pt) with 3 pt extra between lines and 10 pt between paragraphs. Use the emphasized Large Title, Title 1–3, Headline and Callout sizes for Markdown headings. |
 | Lists | Bullet center at +12, text at +28 | Wrap to the text indent. Keep body line spacing within a list. |
 | Work | Heading center about 56 below the prompt bottom, next line center about 38 below the heading | Secondary label color, normal weight. No tool icon on **Worked for**. |
 | Tool summary | Icon center +8, text +24 | Reserve a 16 pt slot for a 12–14 pt glyph. Place the chevron just after the label. |
@@ -150,7 +150,7 @@ The [sample conversations](../Sources/LilCodeClient/Examples/CodexExamples.swift
 
 | Fixture | Pass condition |
 | --- | --- |
-| Completed search · 3 → 2 → 1 | One answer throughout. Work opens to two lines of progress and one closed summary. Opening the summary reveals exactly nine rows with a search icon on each. At reference size the answer moves by about 99 then 297 pt. Closing in reverse restores its position. |
+| Completed search · 3 → 2 → 1 | One answer throughout. Work opens to two lines of progress and one closed summary. Opening the summary reveals exactly nine rows with a search icon on each. The first move follows the measured paragraph height. The nine child rows add another 297 pt. Closing in reverse restores its position. |
 | Rich answer · 4 | Links have separate hit targets. Copying the diagram preserves whitespace. Long lines scroll within the fence. Prose resumes at the original margin and the footer clears the composer. |
 | Stopped · 5 | Show the stopped state without reporting success. All progress remains reachable. The independent 48-image strip is initially open. Its final image is reachable by keyboard and horizontal scrolling. |
 | Live · 6 | The 15-image strip opens while adjacent ordinary groups stay closed. Compaction appears once in order and never counts as a call. The final row clears the composer without reserving space for a timer. |

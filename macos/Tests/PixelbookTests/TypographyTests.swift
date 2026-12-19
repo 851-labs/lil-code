@@ -25,7 +25,11 @@ struct TypographyTests {
             .caption2,
         ]
         #expect(system.rows.map(\.font) == styles.map { NSFont.preferredFont(forTextStyle: $0) })
-        #expect(client.rows.first { $0.name == "Reply heading" }?.font == ReplyFont.heading)
+        for level in 1...6 {
+            let row = try #require(client.rows.first { $0.name == "Heading \(level)" })
+            #expect(row.font == ReplyFont.heading(level))
+        }
+        #expect(client.rows.first { $0.name == "Body and lists" }?.font == ReplyFont.body)
         #expect(client.rows.first { $0.name == "Form footer" }?.size == "11.5")
         #expect(
             client.rows.first { $0.name == "Code" }?.swift
@@ -34,8 +38,8 @@ struct TypographyTests {
             client.rows.first { $0.name == "Code header" }?.swift
                 == "NSFont.systemFont(ofSize: 13, weight: .medium)")
         #expect(
-            client.rows.first { $0.name == "Reply subheading" }?.swift
-                == "NSFont.systemFont(ofSize: 16, weight: .semibold)")
+            client.rows.first { $0.name == "Body and lists" }?.swift
+                == "NSFont.preferredFont(forTextStyle: .body)")
         for view in [system, client] {
             let table = view.table
             #expect(table.numberOfRows == view.rows.count)

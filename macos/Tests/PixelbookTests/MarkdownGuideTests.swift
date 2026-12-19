@@ -43,10 +43,29 @@ struct MarkdownGuideTests {
             return reading.attributedString()
         }
         let headings = try rendered("Headings")
-        #expect(headings.string.split(separator: "\n").count == 6)
+        let lines = headings.string.split(separator: "\n")
+        try #require(lines.count == 6)
+        let levels: [NSFont.TextStyle] = [.largeTitle, .title1, .title2, .title3, .headline, .callout]
+        for (i, title) in lines.enumerated() {
+            let start = (headings.string as NSString).range(of: String(title)).location
+            let font = try #require(headings.attribute(.font, at: start, effectiveRange: nil) as? NSFont)
+            #expect(font.pointSize == NSFont.preferredFont(forTextStyle: levels[i]).pointSize)
+            let style = try #require(
+                headings.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle)
+            #expect(style.headerLevel == i + 1 && style.maximumLineHeight == 0)
+        }
+        for title in ["Paragraphs and line breaks", "Bullet list", "Numbered list", "Task list", "Block quotes"] {
+            let prose = try rendered(title)
+            let font = try #require(prose.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+            #expect(font == NSFont.preferredFont(forTextStyle: .body))
+        }
         let paragraph = try rendered("Paragraphs and line breaks")
         #expect(paragraph.string.contains("lines join within"))
         #expect(paragraph.string.contains("footbridge\njust"))
+        let continuation = try #require(
+            paragraph.attribute(.paragraphStyle, at: paragraph.length - 1, effectiveRange: nil)
+                as? NSParagraphStyle)
+        #expect(continuation.paragraphSpacingBefore == continuation.lineSpacing)
         let text = try rendered("Inline styles")
         func attr(_ name: NSAttributedString.Key, at token: String) throws -> Any? {
             let range = (text.string as NSString).range(of: token)
@@ -61,7 +80,10 @@ struct MarkdownGuideTests {
         #expect(try rendered("Numbered list").string.hasPrefix("3.\t"))
         #expect(try rendered("Task list").string.contains("☐\t"))
         #expect(try rendered("Tables").string.contains("Bridge\t07:10\t1.4"))
-        #expect(try rendered("Thematic break").string.contains("──"))
+        let rule = try rendered("Thematic break")
+        let marker = (rule.string as NSString).range(of: "---")
+        try #require(marker.location != NSNotFound)
+        #expect(rule.attribute(Reading.rule, at: marker.location, effectiveRange: nil) as? Bool == true)
         #expect(try rendered("Images and alternative text").string == "A heron in the reeds")
         #expect(try rendered("Escapes and literal HTML").string.contains("<em>Plain text</em>"))
         for (title, token) in [("Nested lists", "Rye bread"), ("Block quotes", "Even")] {

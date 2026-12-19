@@ -10,6 +10,7 @@ struct MarkdownText {
         case fence(tag: String?, source: String)
     }
 
+    static let quoteIndent: CGFloat = 14
     let document: MarkdownDocument
     let assets: TranscriptAssets
 
@@ -71,10 +72,11 @@ struct MarkdownText {
         spans: ArraySlice<MarkdownInline>
     ) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
-        style.minimumLineHeight = 23
-        style.maximumLineHeight = 23
-        style.paragraphSpacingBefore = previous == nil ? 0 : 14
-        let quote = CGFloat(min(4, block.quoteDepth)) * 14
+        style.lineSpacing = ReplyFont.lineSpacing
+        style.paragraphSpacingBefore = previous == nil ? 0 : 10
+        if let previous, case .heading = previous.kind { style.paragraphSpacingBefore = 6 }
+        let depth = min(4, block.quoteDepth)
+        let quote = CGFloat(depth) * Self.quoteIndent
         var prefix = ""
         style.firstLineHeadIndent = quote
         style.headIndent = quote
@@ -87,7 +89,9 @@ struct MarkdownText {
                 style.tabStops = [NSTextTab(textAlignment: .left, location: style.headIndent)]
                 prefix = (block.taskChecked.map { $0 ? "☑" : "☐" } ?? marker) + "\t"
             }
-            style.paragraphSpacingBefore = previous == nil || (previous?.listDepth ?? 0) > 0 ? 0 : 5
+            if let previous {
+                style.paragraphSpacingBefore = previous.listDepth > 0 ? ReplyFont.lineSpacing : 6
+            }
         } else if (previous?.listDepth ?? 0) > 0 {
             style.paragraphSpacingBefore = 9
         }
@@ -96,22 +100,37 @@ struct MarkdownText {
         var value = text.substring(with: block.range)
         switch block.kind {
         case .heading(let level):
-            font = level == 1 ? ReplyFont.heading : ReplyFont.subheading
+            font = ReplyFont.heading(level)
+            style.headerLevel = level
             if previous != nil { style.paragraphSpacingBefore = 16 }
         case .tableRow(let header, _):
             if header { font = ReplyFont.tableHeading }
             style.tabStops = []
             style.defaultTabInterval = 100
-            if let previous, case .tableRow = previous.kind { style.paragraphSpacingBefore = 0 }
+            if let previous, case .tableRow = previous.kind { style.paragraphSpacingBefore = 4 }
         case .thematicBreak:
-            value = "────────────────"
-            color = .separatorColor
+            // Copy a valid Markdown delimiter and draw one system separator
+            // across the available width, even in a narrow split view.
+            value = "---"
+            color = .clear
         default: break
         }
-        let attributes: [NSAttributedString.Key: Any] = [
+        var attributes: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: color, .paragraphStyle: style,
         ]
+        if depth > 0 { attributes[Reading.quoteDepth] = depth }
+        if case .thematicBreak = block.kind { attributes[Reading.rule] = true }
         let line = NSMutableAttributedString(string: value, attributes: attributes)
+        // A Markdown hard break stays within its block. An explicit newline
+        // otherwise repeats TextKit's paragraph gap and list marker indent.
+        let newline = (value as NSString).range(of: "\n")
+        if newline.location != NSNotFound, let rest = style.mutableCopy() as? NSMutableParagraphStyle {
+            rest.paragraphSpacingBefore = ReplyFont.lineSpacing
+            rest.firstLineHeadIndent = rest.headIndent
+            let start = NSMaxRange(newline)
+            line.addAttribute(
+                .paragraphStyle, value: rest, range: NSRange(location: start, length: line.length - start))
+        }
         var icons = [(Int, String)]()
         for span in spans {
             let intersection = NSIntersectionRange(block.range, span.range)

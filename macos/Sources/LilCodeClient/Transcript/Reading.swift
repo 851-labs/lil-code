@@ -5,8 +5,10 @@ import SourceHighlights
 /// TextKit handles mouse selection, keyboard copy and VoiceOver for the transcript.
 final class Reading: NSTextView, NSTextViewDelegate {
     static let chip = NSAttributedString.Key("LilCodeInlineCode")
+    static let quoteDepth = NSAttributedString.Key("LilCodeQuoteDepth")
+    static let rule = NSAttributedString.Key("LilCodeRule")
     var onLink: (String) -> Void = { _ in }
-    var hasChips = false
+    var drawsMarkdown = false
 
     init() {
         let storage = NSTextStorage()
@@ -77,9 +79,26 @@ final class Reading: NSTextView, NSTextViewDelegate {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard hasChips, let layoutManager, let textContainer, let textStorage else { return }
+        guard drawsMarkdown, let layoutManager, let textContainer, let textStorage else { return }
         let glyphs = layoutManager.glyphRange(forBoundingRect: rect, in: textContainer)
         let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        // Let TextKit lay out the paragraph, including the space before it.
+        // Decorations stay aligned with their text when the column reflows.
+        layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, line, _, span, _ in
+            let i = layoutManager.characterIndexForGlyph(at: span.location)
+            guard i < textStorage.length else { return }
+            NSColor.separatorColor.setFill()
+            if let depth = textStorage.attribute(Self.quoteDepth, at: i, effectiveRange: nil) as? Int {
+                for level in 0..<depth {
+                    let x = CGFloat(level) * MarkdownText.quoteIndent
+                    NSRect(x: x, y: line.minY, width: 2, height: line.height).fill()
+                }
+            }
+            if textStorage.attribute(Self.rule, at: i, effectiveRange: nil) != nil {
+                NSRect(x: line.minX, y: floor(line.midY), width: max(0, self.bounds.width - line.minX), height: 1)
+                    .fill()
+            }
+        }
         textStorage.enumerateAttribute(Self.chip, in: characters) { value, range, _ in
             guard value != nil else { return }
             let span = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
@@ -88,7 +107,7 @@ final class Reading: NSTextView, NSTextViewDelegate {
                 withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: textContainer
             ) { box, _ in
                 NSColor.labelColor.withAlphaComponent(0.09).setFill()
-                NSBezierPath(roundedRect: box.insetBy(dx: -2, dy: 2), xRadius: 5, yRadius: 5).fill()
+                NSBezierPath(roundedRect: box.insetBy(dx: -2, dy: 1), xRadius: 5, yRadius: 5).fill()
             }
         }
     }
@@ -149,19 +168,38 @@ private enum CodeTarget: Sendable {
 
 /// Text styles shared by the message renderer and its typography guide.
 package enum ReplyFont {
-    package static var heading: NSFont { NSFont.systemFont(ofSize: 18, weight: .semibold) }
-    package static var subheading: NSFont { NSFont.systemFont(ofSize: 16, weight: .semibold) }
-    package static var body: NSFont { NSFont.systemFont(ofSize: 14) }
-    package static var tableHeading: NSFont { NSFont.systemFont(ofSize: 14, weight: .semibold) }
-    package static var code: NSFont { NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) }
-    package static var filename: NSFont { NSFont.systemFont(ofSize: 13, weight: .medium) }
+    package static var body: NSFont { .preferredFont(forTextStyle: .body) }
+    package static var tableHeading: NSFont { .systemFont(ofSize: body.pointSize, weight: .semibold) }
+    package static var code: NSFont { .monospacedSystemFont(ofSize: body.pointSize, weight: .regular) }
+    package static var filename: NSFont { .systemFont(ofSize: body.pointSize, weight: .medium) }
+    static let lineSpacing: CGFloat = 3
+
+    /// Use the Mac text scale and emphasized weights for the six Markdown levels.
+    package static func heading(_ level: Int) -> NSFont {
+        let style: NSFont.TextStyle
+        switch level {
+        case 1: style = .largeTitle
+        case 2: style = .title1
+        case 3: style = .title2
+        case 4: style = .title3
+        case 5: return .preferredFont(forTextStyle: .headline)
+        default: style = .callout
+        }
+        let size = NSFont.preferredFont(forTextStyle: style).pointSize
+        return .systemFont(ofSize: size, weight: level <= 3 ? .bold : .semibold)
+    }
 }
 
 enum Typeset {
     static func text(_ string: String, mono: Bool = false, color: NSColor = .textColor) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
-        style.minimumLineHeight = mono ? 20 : 23
-        style.maximumLineHeight = style.minimumLineHeight
+        if mono {
+            style.minimumLineHeight = 20
+        } else {
+            // Add space between lines, leaving the first baseline at the
+            // font's natural position and room for taller fallback glyphs.
+            style.lineSpacing = ReplyFont.lineSpacing
+        }
         let face = mono ? ReplyFont.code : ReplyFont.body
         return NSAttributedString(
             string: string,
@@ -420,9 +458,13 @@ final class BlockRow: Surface {
         case .prompt:
             let maximum = max(1, floor(min(0.9 * w, max(0.70 * w, min(w - 40, 412)))) - 32)
             let width = min(maximum, Typeset.size(content, width: maximum).width)
-            let h = max(23, body.measure(width: width))
+            let font = ReplyFont.body
+            let h = max(ceil(font.ascender - font.descender + font.leading), body.measure(width: width))
+            // The system font reserves more space above capitals than below
+            // descenders. Center the visible text, keeping selection in its view.
+            let top = 10 - floor((font.ascender - font.capHeight) / 2)
             panel.place(w - width - 32, 0, width + 32, h + 20)
-            body.place(w - width - 16, 10, width, h)
+            body.place(w - width - 16, top, width, h)
             return h + 20
         case .code:
             let available = max(1, w - 40)
