@@ -13,8 +13,9 @@ export const subscriptions: Guide = {
       id: 'project-access',
       title: 'Work in a trusted project',
       blocks: [
-        'The development server on macOS and Linux supports project work with a **ChatGPT subscription** through Codex. Use the [server API](/subscriptions#client-checks). Claude Code and [Mac preview build 5](/subscriptions#build-five) still support subscription chat only.',
-        'On the computer that will run the turn, [sign in with ChatGPT](/subscriptions#chatgpt), [connect the account](/accounts#using-a-local-sign-in) and check that it’s ready. Start a new thread in a [trusted project](/cli#register). Choose [Local or New Worktree](/projects-and-threads#choose) and allow edits. An existing chat stays isolated.',
+        'The development builds of the Mac app and server support project work with a **ChatGPT subscription** through Codex. Claude Code and [Mac preview build 5](/subscriptions#build-five) still support subscription chat only.',
+        'On the computer that will run the turn, [sign in with ChatGPT](/subscriptions#chatgpt). In [Mac setup](/mac-preview#setup), choose **Project Coding** and **Codex · ChatGPT**. For a standalone server on macOS or Linux, [connect the account](/accounts#using-a-local-sign-in) and [check support](/subscriptions#client-checks).',
+        'Start a new thread in a trusted project. Choose [Local or New Worktree](/projects-and-threads#choose) and allow edits. An existing chat stays isolated.',
         {
           caption: 'What subscription project access allows',
           columns: ['Action', 'What happens'],
@@ -24,7 +25,7 @@ export const subscriptions: Guide = {
             ['Run a command', 'Review each command. It runs offline in a temporary copy of visible source files. The output can reach the provider. Changes in that copy disappear.'],
           ],
         },
-        'The sign-in stays with the isolated CLI. Lil Code handles the file and command requests. Usage counts toward the selected plan. Check limits and paid credits before sending.',
+        'The sign-in stays with the isolated CLI. Lil Code handles [file and command requests](/mac-preview#approvals). Usage counts toward the selected plan. Check limits and paid credits before sending.',
       ],
     },
     {
@@ -50,7 +51,7 @@ export const subscriptions: Guide = {
         'Install the native Codex CLI. Run `codex login` and choose **Sign in with ChatGPT**. Use `codex login status` to check the sign-in method.',
         'For project work, use a CLI that confirms support for [isolated dynamic tools](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental). This feature is experimental in Codex 0.179.0. A working chat alone can’t confirm project support. If the CLI can’t isolate the tools, update Codex before trying again.',
         'Lil Code requires the default private `~/.codex/auth.json` file. Only its owner should have access. A symlink, a different Codex home or a login kept only in Keychain won’t work. Check [OpenAI’s credential storage options](https://learn.chatgpt.com/docs/auth) and follow your workspace policy.',
-        'Choose **Codex** in [Mac setup](/mac-preview#setup). For a standalone server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `codex`.',
+        'Choose **Codex · ChatGPT** in [Mac setup](/mac-preview#setup), or **Codex** in build 5. For a standalone server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `codex`.',
       ],
     },
     {
@@ -82,7 +83,7 @@ export const subscriptions: Guide = {
       id: 'client-checks',
       title: 'Request a subscription in a client',
       blocks: [
-        'As owner, [bind the sign-in](/accounts#using-a-local-sign-in) on the computer running the turn. An issued client token can’t use a subscription or approve its actions, even with `run` and `approve` grants.',
+        'As owner, [register the project](/cli#register) and [bind the sign-in](/accounts#using-a-local-sign-in) on the computer running the turn. An issued client token can’t use a subscription or approve its actions, even with `run` and `approve` grants.',
         'Check the running server before sending a prompt. These commands only inspect support.',
         shell('lil-code api call server.hello', 'lil-code api describe thread.start --json'),
         'Look for `subscriptionMode` in the input schema. Include the matching `agent` and `accountId` so a missing sign-in stops the request. Choose one example below. Substitute your project and account IDs and use a fresh request ID for each new thread.',

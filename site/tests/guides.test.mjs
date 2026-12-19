@@ -140,6 +140,7 @@ test('Mac setup, updates and recovery have distinct searchable sections', () => 
   for (const [query, hash] of [
     ['Mac preview', undefined], ['Pixelbook', 'try-it'], ['Mac setup', 'setup'],
     ['Apple silicon', 'build'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
+    ['Codex · ChatGPT', 'setup'], ['Review and Allow', 'approvals'],
     ['Load Accounts', 'add-codex-account'], ['Add Codex Account', 'add-codex-account'],
     ['OpenAI API key', 'add-codex-account'], ['Reload Accounts', 'add-codex-account'],
     ['Save Account', 'add-codex-account'], ['Choose an account', 'connect'],
@@ -151,6 +152,20 @@ test('Mac setup, updates and recovery have distinct searchable sections', () => 
     assert.equal(result.path, '/mac-preview', query)
     assert.equal(result.hash, hash, query)
   }
+})
+
+test('Mac setup separates subscriptions, key billing and one-time approval', () => {
+  const guide = guides.find(g => g.path === '/mac-preview')
+  const prose = id => guide.sections.find(s => s.id === id).blocks.filter(b => typeof b === 'string').join('\n')
+  const setup = prose('setup')
+  for (const label of ['Codex · ChatGPT', 'Claude Code', 'Codex API key']) assert.ok(setup.includes(label))
+  assert.ok(setup.includes('](/subscriptions#build-five)'))
+  assert.ok(setup.includes('](/mac-preview#connect)'))
+  assert.ok(prose('add-codex-account').includes('**Codex API key**'))
+  assert.match(prose('connect'), /Use this separately billed Codex API account on this Mac/)
+  assert.match(prose('approvals'), /Review and Decline…/)
+  assert.match(prose('approvals'), /temporary offline copy/)
+  assert.ok(prose('recovery').includes('](/subscriptions#client-checks)'))
 })
 
 test('the server update walkthrough reconnects without writing or approving work', () => {
