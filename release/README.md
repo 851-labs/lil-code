@@ -185,3 +185,42 @@ mounted app and manifest. A successful check writes the private
 to the printed enclosure URL. Follow the [HTTPS read-back and feed handoff](APPCAST.md#verify-the-download-before-releasing-the-feed)
 before making the signed feed available. Archive the exact released bytes
 and records privately. Never publish the outer image.
+
+### Optional operator delivery
+
+Use [Mac operator delivery](../.github/workflows/mac-delivery.yml) to retrieve
+an existing signed handoff without moving its password off the protected
+runner. It cannot sign or publish a build. The hosted Mac needs GitHub CLI
+and GnuPG with [OCB support](https://gnupg.org/documentation/manuals/gnupg/OpenPGP-Options.html).
+Local packaging needs neither. Run `python3 -B release/test_deliver.py` for
+offline checks. Only the disposable key test skips without GnuPG.
+
+1. On a trusted Mac, create a new mode-0700 temporary `GNUPGHOME` outside
+   the checkout. Use GnuPG 2.4 or 2.5 to generate a primary certification
+   key and a single cv25519 encryption subkey, both expiring in one day.
+   Confirm the encryption subkey's full fingerprint with
+   `gpg --with-subkey-fingerprint --list-secret-keys`. Keep this home private.
+2. The release administrator sets two variables **only** in
+   `mac-preview-signing`. Set `PREVIEW_OPERATOR_PUBLIC_KEY_BASE64` to
+   single-line base64 of the binary public `gpg --export` and
+   `PREVIEW_OPERATOR_ENCRYPTION_FINGERPRINT` to the 40 uppercase hex digits of
+   that encryption subkey. Never export the secret key or use dispatch inputs
+   for a recipient.
+3. Dispatch on protected main with its current full commit as `revision`.
+   Supply the successful signing `run_id`, `attempt`, `source_revision`,
+   `version`, `build`, `previous_build`, encrypted `artifact_id`, and lower-case
+   SHA-256 digests of the original Actions ZIP (`archive_sha256`) and encrypted
+   DMG (`image_sha256`). The original signing workflow must still match main.
+   The job repeats handoff verification and streams a flat tar into GnuPG.
+   Only `Lil-Code-Delivery.tar.gpg` is retained for one day.
+4. Verify the delivery run and its own ZIP digest before extracting the
+   encrypted archive. In the same private key home, decrypt with
+   `gpg --output "$private/delivery.tar" --decrypt "$private/Lil-Code-Delivery.tar.gpg"`
+   to a fresh private path. Require a successful integrity check before
+   opening the tar. Accept exactly three regular files at its root — the
+   signed DMG, `manifest.json` and `candidate.xml`. Match the manifest, build
+   and image digest, then follow the same installation and HTTPS checks above.
+5. After verified receipt remove both operator variables, stop only this
+   temporary key home's agents with `gpgconf --homedir "$GNUPGHOME" --kill all`,
+   and delete the disposable home and transfer copies. Expiration alone
+   leaves the private key capable of decrypting an old delivery.
