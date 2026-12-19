@@ -42,6 +42,7 @@ struct NavigationListTests {
         list.reveal(99)
         let last = try #require(list.rect(for: 99))
         #expect(list.documentVisibleRect.maxY == last.maxY + 10)
+        #expect(list.verticalScroller?.doubleValue == 1)
         list.reveal(11)
         let rect = try #require(list.rect(for: 11))
         #expect(rect.minY == list.documentVisibleRect.minY + 60)

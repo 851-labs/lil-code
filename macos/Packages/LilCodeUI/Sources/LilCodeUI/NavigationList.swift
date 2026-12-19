@@ -254,6 +254,8 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         if let progress, let scrollMotion {
             let y = scrollMotion.from + (scrollMotion.to - scrollMotion.from) * progress
             contentView.scroll(to: CGPoint(x: 0, y: max(0, min(y, size.height - contentSize.height))))
+            // Direct clip-view scrolling does not update the native thumb.
+            super.reflectScrolledClipView(contentView)
             if progress >= 1 { self.scrollMotion = nil }
         }
         let range = positions.visible(documentVisibleRect.offsetBy(dx: 0, dy: -topPadding).insetBy(dx: 0, dy: -60))
