@@ -69,6 +69,17 @@ Repeat with `--agent claude` on both sides. Linux uses a private, synthetic logi
 
 Use `python3 -IB crates/cli/tests/system/live.py --managed --agent codex --executable /absolute/path/to/codex --inspect-only` to check a local sign-in. Substitute `claude` and its executable for Claude Code. Replace `--inspect-only` with `--allow-inference` for two short turns across a restart and a cancellation check. Each test creates its own profile.
 
+For the [packaged subscription check](crates/cli/tests/system/live_projects.py), set `APP` to a verified Mac app. Use the official native executables with active subscription sign-ins. Each provider uses three live turns and a separate temporary project and service. Omit one provider flag to test only the other.
+
+```sh
+python3 -IB crates/cli/tests/system/live_projects.py \
+  --binary "$APP/Contents/Helpers/lil-code" \
+  --codex "$(command -v codex)" --claude "$(command -v claude)" \
+  --allow-inference
+```
+
+The test approves one exact file change and one offline Node test command. It denies a second file, then disconnects only the temporary profile’s account binding during a pending request. It verifies isolation between profiles, rejection of late decisions and the original receipt and saved review after restart. No API key is supplied. Local sign-in detection does not guarantee that a provider will accept the turn.
+
 To test [direct Iroh control](crates/cli/tests/system/live_iroh.py) without SSH, run one command on each host. Use their private IPv4 addresses. Only the execution host needs a signed-in provider. Pass its one-time invitation privately to the controller at the prompt. Keep it out of logs.
 
 ```sh
