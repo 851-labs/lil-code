@@ -22,6 +22,14 @@ struct ServerReport: Equatable, Sendable {
     var work: Work = .idle
     var approval: Approval?
     var updateAvailable = false
+    /// Supplied only for a verified local instance with separate management access.
+    /// A conversation grant alone never populates this value.
+    var managedInstance: UUID?
+
+    var availableUpdate: UUID? {
+        guard host == .mac, canRead, updateAvailable, idle else { return nil }
+        return managedInstance
+    }
 
     var compatible: Bool {
         connection == .ready && api == 1 && methods.isSuperset(of: ["thread.list", "thread.read"])
@@ -58,12 +66,13 @@ struct ServerReport: Equatable, Sendable {
 struct AccessState: Equatable, Sendable {
     enum Request: Equatable, Sendable {
         case check
+        case update(UUID)
         case decide(UUID, allow: Bool)
     }
 
     enum Action {
         case request(Request)
-        case result(Int, ServerReport)
+        case result(Int, ServerReport, confirmed: Bool = true)
         case replace(ServerReport)
         case cancel
     }
@@ -84,6 +93,7 @@ struct AccessState: Equatable, Sendable {
         switch action {
         case .request(let request):
             guard pending == nil else { return nil }
+            if case .update(let id) = request, report.availableUpdate != id { return nil }
             if case .decide(let id, _) = request {
                 guard report.canDecide, report.approval?.id == id else { return nil }
             }
@@ -91,12 +101,17 @@ struct AccessState: Equatable, Sendable {
             pending = request
             receipt = nil
             return .run(generation, request, report)
-        case .result(let id, let latest):
+        case .result(let id, let latest, let confirmed):
             guard id == generation, let request = pending, latest.host == report.host else { return nil }
             pending = nil
             report = latest
+            guard confirmed else { return nil }
             if case .decide(_, let allow) = request, latest.compatible, latest.approval == nil {
                 receipt = allow ? "Allowed once" : "Denied"
+            } else if case .update(let old) = request, let replacement = latest.managedInstance,
+                old != replacement, latest.canRead, !latest.updateAvailable
+            {
+                receipt = "Updated"
             } else if request == .check && latest.compatible {
                 receipt = "Checked"
             }

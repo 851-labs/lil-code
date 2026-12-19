@@ -11,6 +11,8 @@ import LilCodeClient
         let stories = Catalog.all.filter { ids.isEmpty || ids.contains($0.id) }
         guard !stories.isEmpty else { throw CocoaError(.fileNoSuchFile) }
         for story in stories {
+            // Capture the reference appearance even when the Mac is in dark mode.
+            if story.hasStateMenu { window.appearance = NSAppearance(named: .aqua) }
             gallery.choose(story)
             try capture(window, gallery, url: folder.appendingPathComponent(story.id + ".png"))
             if story.hasStateMenu {
@@ -26,6 +28,7 @@ import LilCodeClient
                 window.appearance = nil
             }
         }
+        window.appearance = NSAppearance(named: .aqua)
         window.setContentSize(CGSize(width: 830, height: 570))
         gallery.choose(.transcript)
         try capture(window, gallery, url: folder.appendingPathComponent("compact.png"))

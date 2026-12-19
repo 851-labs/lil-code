@@ -105,6 +105,27 @@ checks. They cover 500 updates to one thread and a burst across 500 threads,
 including a visible pinned row. These checks measure work counts. A frame
 rate claim still requires measuring scrolling, typing and streaming on hardware.
 
+## Mock helper lifecycle
+
+In Pixelbook, open **Accounts → Server access** and jump to **Update
+available**. Choose **Try update** to simulate replacing the local instance.
+Work in progress and pending approvals prevent an update. Resolving a request
+never starts an update by itself.
+
+[MockHelper](Sources/LilCodeClient/Compatibility/MockHelper.swift) models one
+profile in memory. Discovery observes it. Ensure reuses a compatible local
+server and only simulates a start for a confirmed vacancy. Uncertain profiles
+wait for another check. Stop requires separate management authority and
+rechecks the instance and idle state together. The sample has no live process
+control or service credentials.
+
+After building both apps, run `Scripts/check-helper-layout`. It checks the
+signed products, stages inert markers at `Contents/Helpers/lil-code` in two
+temporary copies and verifies that each client resolves its own marker.
+The normal bundles contain no helper. A future integration still needs a
+trusted distribution and signing path, protected credentials and an explicit
+connection to the server’s lifecycle operations.
+
 ## Standalone SDK
 
 [Packages/LilCodeSDK](Packages/LilCodeSDK) checks the offline HTTP registry

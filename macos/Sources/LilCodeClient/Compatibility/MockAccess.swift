@@ -40,9 +40,11 @@ enum AccessSample: String, CaseIterable {
             value.host = .mini
             value.connection = .offline
         case .update, .busy:
+            value.managedInstance = UUID()
             value.updateAvailable = true
             if self == .busy { value.work = .running }
         case .approval, .revoked:
+            value.managedInstance = UUID()
             value.approval = Approval(action: "Update SidebarTests.swift", folder: "Sample project")
             value.updateAvailable = true
         }
@@ -51,24 +53,34 @@ enum AccessSample: String, CaseIterable {
 }
 
 struct AccessClient: Sendable {
+    struct Refused: Error { let latest: ServerReport }
+
     var run: @Sendable (AccessState.Request, ServerReport) async throws -> ServerReport
 
-    static func sample(revokeOnDecision: Bool = false) -> Self {
-        Self { request, current in
+    static func sample(_ initial: ServerReport, revokeOnDecision: Bool = false) -> Self {
+        let helper = MockHelper(.ready(initial))
+        return Self { request, current in
             try await Task.sleep(for: .milliseconds(250))
-            var next = current
-            switch request {
-            case .check:
-                next.connection = .ready
-            case .decide:
-                if revokeOnDecision {
-                    next.connection = .denied
-                    next.grants = nil
-                } else {
-                    next.approval = nil
+            do {
+                switch request {
+                case .check:
+                    if current.managedInstance != nil, case .ready(let latest) = await helper.discover() {
+                        return latest
+                    }
+                    var next = current
+                    next.connection = .ready
+                    return next
+                case .update(let id):
+                    return try await helper.update(instance: id)
+                case .decide(let id, _):
+                    return try await helper.answer(id, revoked: revokeOnDecision)
                 }
+            } catch let failure as HelperFailure {
+                // A second window may already have resolved this approval
+                // or replaced the helper. Refresh without claiming success.
+                guard case .ready(let latest) = await helper.discover() else { throw failure }
+                throw Refused(latest: latest)
             }
-            return next
         }
     }
 }
@@ -80,9 +92,9 @@ struct AccessClient: Sendable {
     private(set) var state: AccessState
     var render: (AccessState) -> Void = { _ in }
 
-    init(_ report: ServerReport, client: AccessClient = .sample()) {
+    init(_ report: ServerReport, client: AccessClient? = nil) {
         state = AccessState(report)
-        self.client = client
+        self.client = client ?? .sample(report)
     }
 
     deinit { task?.cancel() }
@@ -95,16 +107,18 @@ struct AccessClient: Sendable {
         case .run(let generation, let request, let report):
             task?.cancel()
             task = Task { [weak self, client] in
-                let next: ServerReport
+                let result: AccessState.Action
                 do {
-                    next = try await client.run(request, report)
+                    result = .result(generation, try await client.run(request, report))
+                } catch let refused as AccessClient.Refused {
+                    result = .result(generation, refused.latest, confirmed: false)
                 } catch {
                     var failure = report
                     failure.connection = .offline
-                    next = failure
+                    result = .result(generation, failure, confirmed: false)
                 }
                 guard !Task.isCancelled else { return }
-                self?.send(.result(generation, next))
+                self?.send(result)
             }
         case .cancel:
             task?.cancel()

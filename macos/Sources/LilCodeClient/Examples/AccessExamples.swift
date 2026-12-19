@@ -3,13 +3,13 @@ import AppKit
 extension ComponentStory {
     package static let serverAccess = ComponentStory(
         "server-access", "Server access", "server.rack",
-        "Compare sample servers. Check again after an access failure, or answer a pending approval. All actions stay in this example.",
+        "Compare sample servers, try an update or answer a pending approval. All actions stay in this example.",
         variants: AccessSample.allCases.map(\.rawValue),
         keywords: ["compatibility", "API", "grants", "updates", "approvals", "discovery"]
     ) { index in
         let sample = AccessSample.allCases[index]
         let report = sample.report
-        let session = AccessSession(report, client: .sample(revokeOnDecision: sample == .revoked))
+        let session = AccessSession(report, client: .sample(report, revokeOnDecision: sample == .revoked))
         let view = ServerAccessView()
         session.bind(view)
         let example = ComponentExample(view, widths: 456...704) { _, _ in report.approval == nil ? 143 : 196 }

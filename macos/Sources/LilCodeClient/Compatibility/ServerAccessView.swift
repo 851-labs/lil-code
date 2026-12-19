@@ -12,7 +12,7 @@ extension ServerReport {
         if !canRead { return "Access unconfirmed" }
         if approval != nil && canDecide { return "Approval needed" }
         if !canSend(attachments: false) { return "Read only" }
-        if updateAvailable { return idle ? "Update available" : "Update waiting" }
+        if updateAvailable { return availableUpdate != nil ? "Update available" : "Update waiting" }
         if !canSteer || !canSend(attachments: true) { return "Limited features" }
         return "Connected"
     }
@@ -46,9 +46,9 @@ extension ServerReport {
             return "You can read conversations. Sending requires confirmed access and a supported turn request."
         }
         if updateAvailable {
-            return idle
-                ? "The server is idle. The bundled update is ready to try."
-                : "The current turn can finish before the server is updated."
+            guard idle else { return "The current turn can finish before the server is updated." }
+            guard availableUpdate != nil else { return "Only the owner can update this server." }
+            return "The sample server is idle. Try the update to simulate a restart."
         }
         if !canSteer && !canSend(attachments: true) {
             return "You can send text. Update this server for attachments and steering."
@@ -75,6 +75,7 @@ final class ServerAccessView: Surface {
     let allow = NSButton(title: "Allow once", target: nil, action: nil)
     var send: (AccessState.Action) -> Void = { _ in }
     private var requestID: UUID?
+    private var primaryAction: AccessState.Request = .check
 
     init() {
         super.init()
@@ -107,7 +108,12 @@ final class ServerAccessView: Surface {
         host.stringValue =
             report.connection == .ready ? "\(report.host.rawValue) · API v\(report.api)" : report.host.rawValue
         detail.stringValue = report.detail
-        check.title = state.pending == .check ? "Checking…" : "Check again"
+        primaryAction = report.availableUpdate.map(AccessState.Request.update) ?? .check
+        switch state.pending {
+        case .update: check.title = "Updating…"
+        case .check: check.title = "Checking…"
+        default: check.title = report.availableUpdate == nil ? "Check again" : "Try update"
+        }
         check.isEnabled = state.pending == nil
         for view in [proposal, deny, allow, rule] { view.isHidden = requestID == nil }
         proposal.stringValue = report.approval?.action ?? ""
@@ -122,7 +128,7 @@ final class ServerAccessView: Surface {
 
     @objc private func press(_ button: NSButton) {
         if button === check {
-            send(.request(.check))
+            send(.request(primaryAction))
         } else if let requestID {
             send(.request(.decide(requestID, allow: button === allow)))
         }

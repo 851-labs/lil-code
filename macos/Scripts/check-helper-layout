@@ -1,0 +1,41 @@
+#!/bin/bash
+# Stage inert markers in disposable copies. Never run a helper or modify a product.
+set -euo pipefail
+base=${1:-"$(dirname "$0")/../.build"}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/lil-code-layout.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+
+verify_products() {
+    local bundle
+    for bundle in "$base/Lil Code.app" "$base/Pixelbook.app"; do
+        codesign --verify --strict --deep "$bundle"
+        test ! -e "$bundle/Contents/Helpers"
+        test ! -L "$bundle/Contents/Helpers"
+    done
+}
+
+verify_products
+for version in previous current; do
+    bundle="$scratch/$version/Lil Code.app"
+    mkdir -p "$scratch/$version"
+    ditto "$base/Lil Code.app" "$bundle"
+    client=$(plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")
+    test "$client" = lil-code
+    binary="$bundle/Contents/MacOS/$client"
+    test -x "$binary"
+    mkdir "$bundle/Contents/Helpers"
+    marker="$bundle/Contents/Helpers/lil-code"
+    printf '%s\n' "$version" > "$marker"
+    chmod 600 "$marker"
+done
+
+# Resolve from each client after both versions exist, independent of the working directory.
+for version in previous current; do
+    binary="$scratch/$version/Lil Code.app/Contents/MacOS/lil-code"
+    helper="$(dirname "$binary")/../Helpers/lil-code"
+    test ! -x "$helper"
+    test "$(cat "$helper")" = "$version"
+    cmp "$binary" "$base/Lil Code.app/Contents/MacOS/lil-code"
+done
+verify_products
+echo "Both copies resolved their own inert marker. Both signed products remain helper-free."
