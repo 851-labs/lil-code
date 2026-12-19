@@ -15,8 +15,7 @@ export const subscriptions: Guide = {
       title: 'Work in a trusted project',
       blocks: [
         'Sign in with [ChatGPT for Codex](/subscriptions#chatgpt) or [Claude.ai for Claude Code](/subscriptions#claude). In [Mac setup](/mac-preview#setup), choose **Project Coding** and the matching subscription. For a standalone server on macOS or Linux, [connect the account](/accounts#using-a-local-sign-in) and [check support](/subscriptions#client-checks).',
-        '**Tested on Mac.** With the helper from local build 6, Codex 0.179.0 and Claude Code 2.1.352 each used a subscription to make an approved edit and run an offline Node test. [Mac preview build 5](/subscriptions#build-five) supports subscription chat only.',
-        'Start a new thread in a trusted project. Choose [Local or New Worktree](/projects-and-threads#choose) and allow edits. An existing chat stays isolated.',
+        'Start a new thread in a trusted project. Choose [Local or New Worktree](/projects-and-threads#choose) and allow edits. An existing chat stays isolated. [Mac preview build 5](/subscriptions#build-five) supports subscription chat only.',
         {
           caption: 'What subscription project access allows',
           columns: ['Action', 'What happens'],
@@ -27,6 +26,7 @@ export const subscriptions: Guide = {
           ],
         },
         'The sign-in stays with the isolated CLI. Lil Code handles [file and command requests](/mac-preview#approvals). Usage counts toward the selected plan. Check limits and paid credits before sending.',
+        '**Tested on Mac.** With the [Mac 0.1.0 (7) helper](/mac-preview#build-seven), Codex and Claude Code each used a subscription to make an approved edit and run an offline Node test. Neither wrote files after a denial or interruption. Each profile could read only its own project, and saved reviews matched after restart.',
       ],
     },
     {

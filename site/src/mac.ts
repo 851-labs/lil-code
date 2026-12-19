@@ -8,13 +8,13 @@ export const macPreview: Guide = {
   group: 'Guides',
   badge: 'Development build',
   icon: AppWindowMac,
-  lead: 'There’s no public Mac download yet. You can build Lil Code from source or try the app with sample data and no provider account.',
+  lead: 'There’s no public Mac download or update feed yet. You can build Lil Code from source or try the app with sample data and no provider account.',
   sections: [
     {
       id: 'build-seven',
       title: 'Preview notes for 0.1.0 (7)',
       blocks: [
-        '**Planned for build 7.** These notes cover the first Mac preview. You can try these features now in a [local build](/mac-preview#build).',
+        '**Build 7 is in testing.** You can try these features in a [local build](/mac-preview#build) before the first public preview.',
         {
           caption: 'What to try in Lil Code for Mac',
           columns: ['Task', 'How it works'],
@@ -25,7 +25,7 @@ export const macPreview: Guide = {
           ],
         },
         '**Known limits.** Approved edits change your files. Subscription commands run in a [temporary offline copy](/subscriptions#offline-tests). A Codex API key uses separate billing.',
-        'Before public distribution, we check the bundled helper with both [subscription sign-ins](/subscriptions#project-access).',
+        '**Subscription checks.** We tested the bundled helper separately from the Mac interface. All checks passed across six turns with [both subscription sign-ins](/subscriptions#project-access).',
       ],
     },
     {

@@ -63,7 +63,9 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
   const access = guide.sections.find(s => s.id === 'project-access').blocks
   assert.deepEqual(access.find(b => b.rows).rows.map(([action]) => action), ['Read files', 'Edit a file', 'Run a command'])
   for (const provider of ['chatgpt', 'claude']) assert.ok(access.join(' ').includes(`](/subscriptions#${provider})`))
-  assert.match(access.join(' '), /local build 6.*approved edit.*offline Node test/)
+  assert.match(access.join(' '), /Mac 0\.1\.0 \(7\) helper.*Codex and Claude Code.*approved edit.*offline Node test/)
+  assert.match(access.join(' '), /denial or interruption.*own project.*after restart/)
+  assert.ok(access.join(' ').includes('](/mac-preview#build-seven)'))
   const reconnect = guide.sections.find(s => s.id === 'reconnect').blocks.join(' ')
   assert.match(reconnect, /Claude Code.*reauth_required.*text-only request.*new turn in Lil Code/)
   const billing = guide.sections.find(s => s.id === 'build-five').blocks.find(block => block.rows)
@@ -194,13 +196,13 @@ test('the Dev guide checks app identity and keeps the build separate from distri
   }
 })
 
-test('planned build 7 notes separate first installation from later updates', () => {
+test('build 7 notes separate helper checks from public availability and updates', () => {
   const { sections, lead } = guides.find(g => g.path === '/mac-preview')
   const prose = id => sections.find(s => s.id === id).blocks.join('\n')
-  assert.match(lead, /no public Mac download yet/)
-  assert.match(prose('build-seven'), /Planned for build 7/)
+  assert.match(lead, /no public Mac download or update feed yet/)
+  assert.match(prose('build-seven'), /Build 7 is in testing/)
   assert.match(prose('build-seven'), /temporary offline copy/)
-  assert.match(prose('build-seven'), /Before public distribution.*both.*subscription sign-ins/)
+  assert.match(prose('build-seven'), /bundled helper separately from the Mac interface.*six turns.*both subscription sign-ins/)
   assert.match(prose('install'), /Apple silicon and macOS 15 or later/)
   assert.match(prose('install'), /Once the signed preview is available.*disk image.*Applications/)
   for (const target of ['setup', 'connect', 'updates']) {
