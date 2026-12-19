@@ -12,6 +12,16 @@ import check_client
 
 
 class ClientTests(unittest.TestCase):
+    def test_dev_isolation_and_update_safeguards_must_run(self):
+        self.assertIn("LilCodeLiveTests.devNeverConstructsTheUpdateController()", check_client.LIVE)
+        for name in ("onlyTheDistributionIDSelectsTheOriginalProfile()",
+                     "independentMenusAndDefaults()",
+                     "bothInstallationsRestoreTheirOwnSelectionsAndDraftsForTheSameScope()",
+                     "simultaneousBundledHelpersReconnectAndRestartIndependently()"):
+            self.assertIn("LilCodeLiveTests.InstallationTests." + name, check_client.LIVE)
+        self.assertIn("LilCodeUpdatesTests.unconfiguredBuildsDevAndPixelbookStayOffline()",
+                      check_client.UPDATES)
+
     def test_each_subscription_project_case_must_run(self):
         cases = {}
         for test in check_client.LIVE:

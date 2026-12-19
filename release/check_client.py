@@ -26,6 +26,11 @@ LIVE = {
     "LilCodeLiveTests.SubscriptionProjectTests.codexChatGPTNewWorktreeWithBundledHelper()",
     "LilCodeLiveTests.SubscriptionProjectTests.claudeCodeProjectCodingWithBundledHelper()",
     "LilCodeLiveTests.SubscriptionProjectTests.claudeCodeProjectCodingWithScriptedServer()",
+    "LilCodeLiveTests.devNeverConstructsTheUpdateController()",
+    "LilCodeLiveTests.InstallationTests.onlyTheDistributionIDSelectsTheOriginalProfile()",
+    "LilCodeLiveTests.InstallationTests.independentMenusAndDefaults()",
+    "LilCodeLiveTests.InstallationTests.bothInstallationsRestoreTheirOwnSelectionsAndDraftsForTheSameScope()",
+    "LilCodeLiveTests.InstallationTests.simultaneousBundledHelpersReconnectAndRestartIndependently()",
     "LilCodeLiveTests.WindowFlowTests.editorSendsServerIDsAndRestoresSelectionAcrossRestart()",
     "LilCodeLiveTests.WindowFlowTests.worktreeAndTypingDuringSubmissionKeepNewerInput()",
     "LilCodeLiveTests.InstallSafetyTests.ordinaryQuitPreservesTurnsAndApprovalsWhileUpdatesWait()",
@@ -35,7 +40,7 @@ LIVE = {
     "LilCodeLiveTests.ApplicationFlowTests.codingSetupUsesChosenAccountAndReopensRealThreadAndDraft()",
 }
 UPDATES = {
-    "LilCodeUpdatesTests.unconfiguredBuildsAndPixelbookStayOffline()",
+    "LilCodeUpdatesTests.unconfiguredBuildsDevAndPixelbookStayOffline()",
     "LilCodeUpdatesTests.busyVetoCancelsReadyOrResumedInstallerAndAllowsExplicitRetry(reason:)",
     "LilCodeUpdatesTests.abortedInstallReleasesEachPreparedWorkspaceExactlyOnce()",
 }

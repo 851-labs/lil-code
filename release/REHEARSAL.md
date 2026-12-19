@@ -122,7 +122,13 @@ update menu, shared reconnect and the last-window quit guard. It also
 selects a fixture account through setup, edits a disposable project and
 reopens the saved thread and draft without repeating the turn.
 
-`LilCodeUpdatesTests` runs separately with a fake updater. It covers busy
+The required `InstallationTests` check that Lil Code and Lil Code Dev have
+separate profiles, menus, defaults, selections, drafts and service credentials.
+Two instances of the packaged helper must reconnect and restart independently.
+The Dev app must never construct an updater.
+
+`LilCodeUpdatesTests` runs separately with a fake updater. It requires
+unconfigured builds, Dev and Pixelbook to stay offline. It also covers busy
 and late vetoes, quit, releasing prepared windows after cancellation and
 an explicit retry.
 
