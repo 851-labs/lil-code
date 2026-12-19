@@ -14,23 +14,21 @@ final class Gallery: Surface {
     private let group = Chrome.label("", 13, color: .secondaryLabelColor, weight: .medium)
     private let arrow = NSImageView()
     private let name = Chrome.label("", 14, weight: .semibold)
-    let reset = GlassButton("arrow.counterclockwise", Shortcut.resetExample.help("Reset examples"))
     private(set) var story = ComponentStory.transcript
     private(set) var sidebarHidden = false
     private var sidebarWidth: CGFloat = 255
     private let splitter = PanelDivider(.leading)
     let jump = NSPopUpButton(frame: .zero, pullsDown: true)
-    var toolbarControls: [NSView] { [toggle, jump, reset, splitter] }
+    var toolbarControls: [NSView] { [toggle, jump, splitter] }
     private var availableSidebar: CGFloat { min(344, max(210, bounds.width - 542)) }
 
     init() {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        add(main, navigator, toggle, group, arrow, name, jump, reset, stage, topRule, splitter, palette)
+        add(main, navigator, toggle, group, arrow, name, jump, stage, topRule, splitter, palette)
         palette.prioritizesTitles = true
         palette.fill = .black.withAlphaComponent(0.20)
-        reset.invoke = { [weak self] in self?.resetPreview() }
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
         splitter.reset = { [weak self] in self?.splitter.resize(255) }
         splitter.resize = { [weak self] requested in
@@ -86,13 +84,6 @@ final class Gallery: Surface {
         }
     }
 
-    func resetPreview() {
-        if let stress = stage.sections.first?.example.view as? StressScene {
-            stress.reset()
-        } else {
-            stage.mount(story, section: 0, restoring: true)
-        }
-    }
     func toggleSidebar() {
         sidebarHidden.toggle()
         motion.move(to: sidebarTarget, in: self, animated: true)
@@ -161,10 +152,9 @@ final class Gallery: Surface {
         group.place(origin, bar.midY - 9, parentWidth, 20)
         arrow.place(group.frame.maxX + 4, bar.midY - 8, 12, 17)
         let size = jump.fittingSize
-        jump.place(w - size.width - 61, bar.midY - size.height / 2, size.width, size.height)
-        let end = jump.isHidden ? w - 54 : jump.frame.minX
+        jump.place(w - size.width - 16, bar.midY - size.height / 2, size.width, size.height)
+        let end = jump.isHidden ? w - 14 : jump.frame.minX
         name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, end - arrow.frame.maxX - 20), 21)
-        bar.position(reset, x: w - 49)
         stage.place(left, top, widthAvailable, h - top)
         palette.place(0, top, w, h - top)
         topRule.place(left, top, widthAvailable, 1)

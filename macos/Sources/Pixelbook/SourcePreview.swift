@@ -6,29 +6,40 @@ import LilCodeUI
 final class SourcePreview: Surface {
     let example: SwiftExample
     let toggle = Tool("", "Show code")
-    let copyButton = Tool("doc.on.doc", tip: "Copy Swift code")
+    let copyButton = Tool.circular("doc.on.doc", tip: "Copy Swift code")
+    let excerpt: CodeExcerpt
+    private let reset: Tool?
+    private let language = Chrome.label("Swift", 12, color: .secondaryLabelColor, weight: .medium)
+    private let barHeight: CGFloat = 46
     private(set) var expanded = false
     var onToggle: () -> Void = {}
     private let clip = Surface()
     private let fade = CAGradientLayer()
     private var confirmation: Task<Void, Never>?
 
-    init(_ source: String, name: String) {
+    init(_ source: String, name: String, reset: Tool?) {
         example = SwiftExample(source)
+        excerpt = CodeExcerpt(example.text)
+        self.reset = reset
         super.init()
-        add(clip, copyButton, toggle)
-        clip.addSubview(example.text)
+        add(language, clip, toggle)
+        if let reset { addSubview(reset) }
+        addSubview(copyButton)
+        layer?.cornerRadius = 11
+        layer?.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+        layer?.masksToBounds = true
+        clip.add(example.text, excerpt)
         clip.layer?.masksToBounds = true
         fade.startPoint = CGPoint(x: 0.5, y: 0)
         fade.endPoint = CGPoint(x: 0.5, y: 1)
-        fade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
-        fade.locations = [0, 0.28, 0.88]
+        fade.colors = [
+            NSColor.black.cgColor, NSColor.black.cgColor, NSColor.black.withAlphaComponent(0.42).cgColor,
+        ]
+        fade.locations = [0, 0.37, 1]
         example.text.setAccessibilityLabel(name.isEmpty ? "Swift example" : "Swift example for \(name)")
         example.text.toolTip = "Swift · AppKit and LilCodeUI"
         if #available(macOS 26, *) { toggle.borderShape = .capsule }
         toggle.invoke = { [weak self] in self?.toggleCode() }
-        copyButton.bezelStyle = .accessoryBarAction
-        copyButton.showsBorderOnlyWhileMouseInside = true
         copyButton.invoke = { [weak self] in self?.copy(to: .general) }
         updateDisclosure()
     }
@@ -49,6 +60,8 @@ final class SourcePreview: Surface {
     private func updateDisclosure() {
         toggle.caption(expanded ? "Hide code" : "Show code")
         toggle.setAccessibilityExpanded(expanded)
+        example.text.isHidden = !expanded
+        excerpt.isHidden = expanded
         clip.layer?.mask = expanded ? nil : fade
         example.text.isSelectable = expanded
         example.text.setAccessibilityElement(expanded)
@@ -74,35 +87,37 @@ final class SourcePreview: Surface {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // Keep the two top corners square against the live part of the example.
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(
-            roundedRect: bounds.insetBy(dx: 0, dy: -6).offsetBy(dx: 0, dy: -6),
-            xRadius: 11, yRadius: 11
-        ).addClip()
+        let content = CGRect(x: 0, y: barHeight, width: bounds.width, height: bounds.height - barHeight)
         NSColor.labelColor.withAlphaComponent(0.035).setFill()
-        bounds.fill()
+        content.fill()
         NSColor.separatorColor.setFill()
-        CGRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
-        NSGraphicsContext.restoreGraphicsState()
+        for y in [0, barHeight] {
+            CGRect(x: 0, y: y, width: bounds.width, height: 1).fill()
+        }
     }
 
     func arrange(width: CGFloat) -> CGFloat {
         let inset: CGFloat = width < 500 ? 12 : 18
-        let textWidth = max(1, width - inset - 48)
-        let height = expanded ? example.height(for: textWidth) : 88
-        let total = expanded ? height + 70 : 112
-        clip.place(inset, 14, textWidth, height)
-        example.text.place(0, 0, textWidth, height)
+        language.place(inset, 13, width - 110, 20)
+        reset?.place(width - 82, 6, 34, 34)
+        copyButton.place(width - 42, 6, 34, 34)
+        let textWidth = max(1, width - 2 * inset)
+        let textTop = barHeight + 14
+        let height = expanded ? example.height(for: textWidth) : 113
+        let total = textTop + height + (expanded ? 55 : 0)
+        // Keep one more line laid out below the edge. TextKit can draw
+        // through a partial baseline and the card does the clipping.
+        clip.place(inset, textTop, textWidth, height)
+        example.text.place(0, 0, textWidth, height + (expanded ? 0 : 25))
         if !expanded {
+            excerpt.frame = clip.bounds
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             fade.frame = clip.bounds
             CATransaction.commit()
         }
-        copyButton.place(width - 40, 8, 30, 30)
         let buttonWidth = max(100, toggle.fitted)
         toggle.place(floor((width - buttonWidth) / 2), total - 42, buttonWidth, 28)
-        return total
+        return total + 1
     }
 }

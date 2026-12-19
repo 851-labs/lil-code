@@ -72,7 +72,9 @@ Open **Transcript** and use **Jump to state** to explore all
 seven [Codex transcript examples](Docs/CodexTranscript.md). Expand **Worked
 for 45s**, open the nine searches, inspect a query, or jump to **Mixed calls**
 to open sample files and command details. Select a thumbnail to preview it.
-Escape returns to the strip. The toolbar reset button restores the examples.
+Escape returns to the strip. Each interactive example has its own reset
+button. **⌘R** resets the focused example, or the most visible one if no
+example has focus. Other examples and their code disclosures stay in place.
 
 Choose **Playback** under Transcript for a streaming reply and a long history. Run
 `swift run pixelbook --review transcript` to render all seven states,
@@ -82,7 +84,7 @@ Open **Settings → Accounts** in simulation to compare hosts. In Pixelbook,
 choose **Accounts → Server Access** or run `swift run pixelbook server-access`.
 Use **Jump to state** to check older and newer API responses, unknown grants,
 offline access, pending updates and simulated approvals. **Access changed**
-withdraws permission during a decision. Reset restores the original samples.
+withdraws permission during a decision. Reset restores just that sample.
 
 In **Primitives**, choose **Show code** to expand a Swift usage example below
 the running control. The copy button copies the entire snippet even when

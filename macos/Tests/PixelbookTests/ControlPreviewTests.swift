@@ -21,6 +21,18 @@ struct ControlPreviewTests {
                 let code = try #require(section.code, "Missing source for \(story.id)")
                 #expect(!code.expanded)
                 #expect(!code.example.text.isSelectable)
+                let reset = try #require(section.resetButton)
+                #expect(reset.superview === code)
+                #expect(
+                    !code.excerpt.isHidden
+                        && code.excerpt.convert(code.excerpt.bounds, to: code).maxY == code.bounds.maxY)
+                #expect(code.example.text.convert(code.example.text.bounds, to: code).maxY > code.bounds.maxY)
+                #expect(code.excerpt.hitTest(code.excerpt.frame.origin) == nil)
+                for button in [code.copyButton, reset] {
+                    #expect(button.frame.size == CGSize(width: 34, height: 34))
+                    if #available(macOS 26, *) { #expect(button.borderShape == .circle) }
+                    #expect(button.bezelStyle != .accessoryBarAction)
+                }
                 #expect(code.toggle.title == "Show code")
                 #expect(code.example.text.string.contains("let "))
                 #expect(code.example.text.string.contains("\n"))
@@ -37,7 +49,8 @@ struct ControlPreviewTests {
                 #expect(control.frame == location)
                 let content = code.example.text.convert(code.example.text.bounds, to: code)
                 #expect(content.height > 0 && code.bounds.contains(content))
-                #expect(content.maxY < code.toggle.frame.minY && content.maxX < code.copyButton.frame.minX)
+                #expect(content.maxY < code.toggle.frame.minY && content.minY > code.copyButton.frame.maxY)
+                #expect(code.excerpt.isHidden)
                 code.toggle.invoke()
                 stage.layoutSubtreeIfNeeded()
                 #expect(!code.expanded && control.frame == location)
@@ -73,10 +86,13 @@ struct ControlPreviewTests {
         window.layoutIfNeeded()
         #expect(source.frame.height >= wideHeight)
         #expect(run.title == "Stop" && source.expanded)
-        gallery.resetPreview()
+        let sibling = gallery.stage.sections[1].example
+        try #require(section.resetButton).performClick(nil)
         window.layoutIfNeeded()
         let next = try #require(gallery.stage.sections.first)
-        #expect(next !== section && next.code?.expanded == false)
+        #expect(next === section && next.code === source && source.expanded)
+        #expect(gallery.stage.sections[1].example === sibling)
+        #expect(run.window == nil)
         #expect(next.example.view.subviews.compactMap { $0 as? Tool }.first?.title == "Run")
     }
 }

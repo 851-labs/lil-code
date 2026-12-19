@@ -6,7 +6,8 @@ import LilCodeUI
 /// while controls in other sections are edited, expanded or reset.
 @MainActor final class GuideSection {
     let view = Surface()
-    let example: ComponentExample
+    private(set) var example: ComponentExample
+    let resetButton: Tool?
     let heading: NSTextField
     let feedback = Chrome.label("", 12, color: .secondaryLabelColor)
     private let note: NSTextField
@@ -15,8 +16,11 @@ import LilCodeUI
     private let wide: HorizontalPreview?
     private var timeout: Task<Void, Never>?
 
-    init(title: String, example: ComponentExample, framed: Bool, source: String? = nil) {
-        code = source.map { SourcePreview($0, name: title) }
+    init(title: String, example: ComponentExample, framed: Bool, source: String?, resettable: Bool) {
+        let reset: Tool? = resettable ? .circular("arrow.counterclockwise", tip: "Reset example") : nil
+        if !title.isEmpty { reset?.setAccessibilityLabel("Reset \(title)") }
+        resetButton = reset
+        code = source.map { SourcePreview($0, name: title, reset: reset) }
         self.example = example
         heading = Chrome.label(title, 17, weight: .semibold)
         note = Chrome.paragraph(example.note)
@@ -31,25 +35,47 @@ import LilCodeUI
         feedback.alignment = .right
         note.isHidden = note.stringValue.isEmpty
         view.add(heading, note, feedback, preview)
-        if let wide {
-            wide.documentView = example.view
-            preview.addSubview(wide)
-        } else {
-            preview.addSubview(example.view)
-        }
+        if let wide { preview.addSubview(wide) }
         if let code {
             preview.addSubview(code)
-            code.onToggle = { [weak example] in example?.needsMeasurement() }
+            code.onToggle = { [weak self] in self?.example.needsMeasurement() }
+        } else if let reset, !title.isEmpty {
+            view.addSubview(reset)
+        }
+        attach()
+    }
+
+    private func attach() {
+        if let wide {
+            wide.documentView = example.view
+        } else {
+            preview.addSubview(example.view, positioned: .below, relativeTo: code)
         }
         example.didChange = { [weak self] in self?.report($0) }
     }
 
-    func stop() {
+    /// Only the running sample changes. Keep the code disclosure, selected
+    /// text, reset button and its keyboard focus where they are.
+    func replace(with fresh: ComponentExample) {
+        detach()
+        feedback.stringValue = ""
+        feedback.toolTip = nil
+        example = fresh
+        attach()
+    }
+
+    private func detach() {
         timeout?.cancel()
         example.didChange = { _ in }
         example.needsMeasurement = {}
         example.stop()
-        example.view.removeFromSuperview()
+        if let wide { wide.documentView = nil } else { example.view.removeFromSuperview() }
+    }
+
+    func stop() {
+        detach()
+        resetButton?.invoke = {}
+        resetButton?.removeFromSuperview()
         view.removeFromSuperview()
     }
 
@@ -67,10 +93,14 @@ import LilCodeUI
 
     func arrange(width: CGFloat, available: CGFloat) -> CGFloat {
         var y: CGFloat = 0
-        let titleWidth = heading.isHidden ? 0 : min(ceil(heading.fittingSize.width), width)
-        heading.place(0, y, titleWidth, 23)
-        feedback.place(titleWidth + 12, y + 2, width - titleWidth - 12, 20)
-        if !heading.isHidden { y += 23 }
+        let hasReset = resetButton?.superview === view
+        let end = hasReset ? width - 44 : width
+        let titleWidth = heading.isHidden ? 0 : min(ceil(heading.fittingSize.width), end)
+        let inset: CGFloat = hasReset ? 5 : 0
+        heading.place(0, inset, titleWidth, 23)
+        feedback.place(titleWidth + 12, inset + 2, max(0, end - titleWidth - 12), 20)
+        if hasReset { resetButton?.place(width - 34, 0, 34, 34) }
+        if !heading.isHidden { y += hasReset ? 34 : 23 }
         if !note.isHidden {
             y += 5
             y += Chrome.placeParagraph(note, at: y, width: width)

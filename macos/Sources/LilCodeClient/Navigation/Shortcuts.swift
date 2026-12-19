@@ -113,7 +113,7 @@ package enum Shortcut: CaseIterable {
         case .find: .init(.pixelbook, "Find Component…", "f")
         case .previousExample: .init(.pixelbook, "Previous Component", "[")
         case .nextExample: .init(.pixelbook, "Next Component", "]")
-        case .resetExample: .init(.pixelbook, "Reset Examples", "r")
+        case .resetExample: .init(.pixelbook, "Reset Example", "r")
         case .close: .init(.common, "Close Window", "w")
         case .minimize: .init(.common, "Minimize", "m")
         case .hide: .init(.common, "Hide Application", "h")

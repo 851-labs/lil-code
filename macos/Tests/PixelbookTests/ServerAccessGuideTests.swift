@@ -54,14 +54,15 @@ import Testing
         #expect(revoked.title.stringValue == "Access denied")
         #expect(!revoked.allow.isEnabled && !revoked.deny.isEnabled)
         #expect(approval.check.sendAction(approval.check.action, to: approval.check.target))
-        gallery.resetPreview()
+        let approvalIndex = try #require(samples.firstIndex(of: .approval))
+        try #require(gallery.stage.sections[approvalIndex].resetButton).invoke()
         try await Task.sleep(for: .milliseconds(320))
         #expect(approval.title.stringValue == "Update available")
         #expect(approval.check.title == "Try update")
         let refreshed = gallery.stage.sections.compactMap { $0.example.view as? ServerAccessView }
         let updateIndex = try #require(samples.firstIndex(of: .update))
-        #expect(refreshed[updateIndex].check.title == "Try update")
-        let fresh = try #require(refreshed.first(where: { !$0.allow.isHidden }))
+        #expect(refreshed[updateIndex] === update && update.check.title == "Check again")
+        let fresh = refreshed[approvalIndex]
         #expect(fresh !== approval && fresh.allow.isEnabled)
         gallery.choose(.transcript)
         #expect(gallery.jump.itemArray.dropFirst().map(\.title) == ComponentStory.transcript.variants)

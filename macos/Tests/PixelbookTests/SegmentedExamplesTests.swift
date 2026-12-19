@@ -7,7 +7,7 @@ import Testing
 
 @MainActor
 struct SegmentedExamplesTests {
-    @Test func examplesKeepTheirOwnSelectionAndResetTogether() throws {
+    @Test func examplesKeepTheirOwnSelectionAndResetIndependently() throws {
         _ = NSApplication.shared
         let (window, gallery) = galleryWindow(size: CGSize(width: 820, height: 550), story: .segmented)
         defer {
@@ -49,10 +49,13 @@ struct SegmentedExamplesTests {
         #expect(destinations.sendAction(destinations.action, to: destinations.target))
         #expect(destinations.selectedSegment == 2 && single.selectedSegment == 1)
         #expect(picker.selectedSegment == 0 && styles.stringValue == "Underline")
-        gallery.resetPreview()
+        let selected = try #require(sections.first { $0.heading.stringValue == "Single selection" })
+        try #require(selected.resetButton).performClick(nil)
         let reset = try #require(gallery.stage.sections.first { $0.heading.stringValue == "Single selection" })
         #expect((reset.example.view.subviews.first as? NSSegmentedControl)?.selectedSegment == 0)
-        #expect(gallery.stage.sections.allSatisfy { $0.feedback.stringValue.isEmpty })
+        #expect(reset.feedback.stringValue.isEmpty)
+        #expect(!multiple.isSelected(forSegment: 0) && styles.stringValue == "Underline")
+        #expect(destinations.selectedSegment == 2 && destinations.window === window)
     }
 
     @Test func nativeComparisonsFitTheNarrowGuideAndCanBeFoundBySection() throws {

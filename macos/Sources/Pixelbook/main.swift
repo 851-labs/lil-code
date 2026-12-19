@@ -20,7 +20,7 @@ if args.first == "--benchmark" {
                pixelbook --benchmark report.json [--agents 1|5|500] [--duration 60...240] [--warmup 3...30] [--no-cache] [--smoke]
 
         Open an example by ID, or run without an argument to start with Transcript.
-        Use \(Shortcut.find.hint) to find examples and \(Shortcut.resetExample.hint) to reset the page.
+        Use \(Shortcut.palette.hint) to search all pages and \(Shortcut.resetExample.hint) to reset one example.
         Transcript has seven interactive Codex examples. Use Jump to state to go straight to one.
         Open playback for a streaming reply and a long conversation.
         --list shows the available IDs and sections.

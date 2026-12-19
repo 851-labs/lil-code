@@ -3,11 +3,9 @@ import LilCodeUI
 
 /// Keep the same control size, shape and hit area in both examples.
 @MainActor private func exampleButton(_ icon: String, _ text: String = "", tip: String) -> Tool {
+    if text.isEmpty { return .circular(icon, tip: tip) }
     let button = Tool(icon, text, tip: tip)
     button.controlSize = .large
-    if text.isEmpty {
-        if #available(macOS 26, *) { button.borderShape = .circle } else { button.bezelStyle = .circular }
-    }
     return button
 }
 

@@ -95,6 +95,18 @@ public final class Tool: NSButton {
     }
     public required init?(coder: NSCoder) { nil }
 
+    /// A symbol-only action with a circular bezel and a spoken name.
+    public static func circular(_ icon: String, tip: String) -> Tool {
+        let button = Tool(icon, tip: tip)
+        button.controlSize = .large
+        if #available(macOS 26, *) {
+            button.borderShape = .circle
+        } else {
+            button.bezelStyle = .circular
+        }
+        return button
+    }
+
     @objc private func pressed() { invoke() }
 
     private func updateImage() {

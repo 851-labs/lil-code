@@ -22,7 +22,7 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
 }
 
 @MainActor
-final class PixelbookApp: NSObject, NSApplicationDelegate {
+final class PixelbookApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var window: NSWindow!
     private var gallery: Gallery!
     let start: ComponentStory
@@ -79,6 +79,14 @@ final class PixelbookApp: NSObject, NSApplicationDelegate {
     @objc private func palette() { gallery.openPalette() }
     @objc private func previous() { gallery.navigate(-1) }
     @objc private func next() { gallery.navigate(1) }
-    @objc private func reset() { gallery.resetPreview() }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(reset) else { return true }
+        return gallery.palette.isHidden && gallery.stage.resetTarget != nil
+    }
+
+    @objc private func reset() {
+        guard gallery.palette.isHidden else { return }
+        gallery.stage.resetTarget?.performClick(nil)
+    }
     @objc private func sidebar() { gallery.toggleSidebar() }
 }

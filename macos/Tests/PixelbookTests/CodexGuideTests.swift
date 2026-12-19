@@ -68,7 +68,7 @@ struct CodexGuideTests {
         #expect(panel.wrapped)
         gallery.stage.reveal(0)
         #expect(first.rows[3].expanded == true)
-        gallery.resetPreview()
+        try #require(gallery.stage.sections.first?.resetButton).invoke()
         let restored = try #require(gallery.stage.sections.first?.example.view as? Transcript)
         #expect(restored !== first && restored.rows[1].expanded == false)
         gallery.choose(.playback)

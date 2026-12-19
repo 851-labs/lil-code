@@ -222,7 +222,7 @@ struct GalleryTests {
         #expect(!custom.rows.contains { $0.item == .thread(selected) })
         custom.organize(.remove(section.id))
         #expect(custom.model.sections.count == 1)
-        gallery.resetPreview()
+        gallery.stage.sections[0].resetButton?.invoke()
         let fresh = try sidebar()
         #expect(fresh !== custom && fresh.model.sections.count == 2)
         gallery.choose(.sections, section: 1)
@@ -327,9 +327,8 @@ struct GalleryTests {
         #expect(icons.icon == "stop.fill" && !disabled.isEnabled)
         #expect(sections[2].feedback.stringValue.isEmpty)
         if #available(macOS 26, *) {
-            for button in [gallery.toggle, gallery.reset] {
-                #expect(button.bezelStyle == .glass && button.borderShape == .circle)
-            }
+            #expect(gallery.toggle.bezelStyle == .glass && gallery.toggle.borderShape == .circle)
+            #expect(gallery.toolbarControls.compactMap { $0 as? GlassButton }.count == 1)
         }
     }
 
@@ -444,7 +443,7 @@ struct GalleryTests {
         #expect(gallery.story.id == "prompt")
     }
 
-    @Test func searchScrollsToTheExampleAndResetRebuildsThePageInPlace() throws {
+    @Test func searchAndResetLeaveDraftsInOtherExamplesUntouched() throws {
         let (window, gallery) = fixture(width: 820, height: 550)
         defer {
             gallery.stage.clear()
@@ -465,12 +464,23 @@ struct GalleryTests {
         #expect(composer.editor.string == "Edited locally.")
         let position = stage.scroll.documentVisibleRect.origin
         #expect(position.y > 0)
-        gallery.reset.performClick(nil)
+        let last = stage.sections[3].example
+        let resetLast = try #require(stage.sections[3].resetButton)
+        resetLast.performClick(nil)
         gallery.layoutSubtreeIfNeeded()
+        #expect(stage.sections[3].example !== last)
+        #expect(stage.sections[1].example.view.find(Composer.self) === composer)
+        #expect(composer.editor.string == "Edited locally.")
+        #expect(stage.scroll.documentVisibleRect.origin == position)
+        stage.reveal(1)
+        #expect(window.makeFirstResponder(composer.editor))
+        #expect(stage.resetTarget === stage.sections[1].resetButton)
+        let draftPosition = stage.scroll.documentVisibleRect.origin
+        stage.resetTarget?.performClick(nil)
         let reset = try #require(stage.sections[1].example.view.find(Composer.self))
         #expect(reset !== composer)
         #expect(reset.editor.string == original)
-        #expect(stage.scroll.documentVisibleRect.origin == position)
+        #expect(stage.scroll.documentVisibleRect.origin == draftPosition)
         #expect(stage.sections[3].example.view.find(Composer.self) != nil)
     }
 
@@ -521,12 +531,12 @@ struct GalleryTests {
             let released = gallery.stage.sections.map { section in
                 { [weak sample = section.example] in sample == nil }
             }
-            if item.id == ComponentStory.stress.id {
-                // Resetting the live scene keeps the user's editor. Leaving
-                // its page must release the entire scene.
+            if item.id == ComponentStory.stress.id || gallery.stage.sections.first?.resetButton == nil {
+                // Resetting the live scene keeps the user's editor. Static
+                // reference pages have no reset. Leaving releases both.
                 gallery.choose(.buttons)
             } else {
-                gallery.resetPreview()
+                for section in gallery.stage.sections { section.resetButton?.invoke() }
             }
             #expect(released.allSatisfy { $0() }, "The gallery retained the previous \(item.title) example")
         }
@@ -663,10 +673,9 @@ struct GalleryTests {
         gallery.openPalette()
         #expect(gallery.palette.isHidden)
         let frame = try #require(gallery.superview)
-        for control in [gallery.reset, gallery.toggle] {
-            let p = control.convert(CGPoint(x: control.bounds.midX, y: control.bounds.midY), to: frame.superview)
-            #expect(frame.hitTest(p) === control)
-        }
+        let control = gallery.toggle
+        let p = control.convert(CGPoint(x: control.bounds.midX, y: control.bounds.midY), to: frame.superview)
+        #expect(frame.hitTest(p) === control)
         let position = gallery.toggle.frame
         #expect(position.minX == 90)
         gallery.toggleSidebar()
@@ -748,7 +757,7 @@ extension GalleryTests {
         #expect(toggle.state == .on)
         toggle.performClick(nil)
         #expect(toggle.state == .off)
-        gallery.resetPreview()
+        gallery.stage.sections[0].resetButton?.invoke()
         #expect(stage.sections.first?.example.view.find(NSSwitch.self)?.state == .on)
 
         gallery.choose(.navigationList)
@@ -805,7 +814,7 @@ extension GalleryTests {
         let settings = try #require(gallery.stage.sections.first?.example.view as? SettingsContent)
         settings.select(.accounts)
         #expect(settings.find(AccountsView.self)?.isHiddenOrHasHiddenAncestor == false)
-        gallery.resetPreview()
+        gallery.stage.sections[0].resetButton?.invoke()
         #expect((gallery.stage.sections.first?.example.view as? SettingsContent)?.section == .general)
         gallery.choose(.panels, section: 1)
         let panels = try #require(gallery.stage.sections[1].example.view as? Content)

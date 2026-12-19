@@ -33,8 +33,7 @@ final class Stage: Surface {
     }
     required init?(coder: NSCoder) { nil }
 
-    func mount(_ story: ComponentStory, section index: Int, restoring: Bool = false) {
-        let previous = scroll.documentVisibleRect.origin
+    func mount(_ story: ComponentStory, section index: Int) {
         clear()
         isStress = story.id == ComponentStory.stress.id
         hasStateMenu = story.id == ComponentStory.transcript.id
@@ -59,18 +58,61 @@ final class Stage: Surface {
             let name = story.variants[i]
             let section = GuideSection(
                 title: isStress || name == "Default" ? "" : name, example: example, framed: framed,
-                source: ControlSource.example(for: story, variant: i, live: example.view))
+                source: ControlSource.example(for: story, variant: i, live: example.view),
+                resettable: framed || isStress || story.id == "symbols")
             example.needsMeasurement = { [weak self] in self?.needsLayout = true }
+            if let reset = section.resetButton {
+                if isStress { column.addSubview(reset) }
+                reset.invoke = { [weak self, weak section] in
+                    guard let self, let section else { return }
+                    if let scene = section.example.view as? StressScene {
+                        scene.reset()
+                    } else {
+                        replaceExample(in: section, with: story.make(i))
+                    }
+                }
+            }
             sections.append(section)
             column.addSubview(section.view)
         }
         needsLayout = true
         layoutSubtreeIfNeeded()
-        if restoring {
-            move(to: previous.y)
+        reveal(isStress ? 0 : index)
+        waitingForDisplay = sections.contains { $0.example.onFirstDisplay != nil }
+        startVisibleExamples()
+    }
+
+    /// A keyboard reset always targets a single visible example. A field
+    /// editor is shared by the window, so use its owning control for focus.
+    var resetTarget: Tool? {
+        let focus: NSView?
+        if let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor {
+            focus = editor.delegate as? NSView
         } else {
-            reveal(isStress ? 0 : index)
+            focus = window?.firstResponder as? NSView
         }
+        var best: Tool?
+        var height: CGFloat = 0
+        for section in sections {
+            guard let button = section.resetButton else { continue }
+            let visible = section.view.visibleRect.height
+            guard visible > 0 else { continue }
+            if focus?.isDescendant(of: section.view) == true { return button }
+            if visible > height {
+                best = button
+                height = visible
+            }
+        }
+        return best
+    }
+
+    private func replaceExample(in section: GuideSection, with fresh: ComponentExample) {
+        let y = scroll.documentVisibleRect.minY
+        fresh.needsMeasurement = { [weak self] in self?.needsLayout = true }
+        section.replace(with: fresh)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        move(to: y)
         waitingForDisplay = sections.contains { $0.example.onFirstDisplay != nil }
         startVisibleExamples()
     }
@@ -130,6 +172,7 @@ final class Stage: Surface {
             streamsLabel.place(0, 13, 96, 20)
             let size = streams.fittingSize
             streams.place(99, (46 - size.height) / 2, size.width, size.height)
+            sections.first?.resetButton?.place(width - 34, 6, 34, 34)
             y = 48
         } else {
             title.place(0, 32, width, 36)

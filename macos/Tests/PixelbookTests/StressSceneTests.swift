@@ -84,7 +84,7 @@ private enum SceneError: Error { case timedOut(line: Int) }
     editor.insertText("Local draft", replacementRange: editor.selectedRange())
     gallery.choose(.stress)
     #expect(stage.sections.first?.example.view === scene)
-    gallery.resetPreview()
+    try #require(stage.sections.first?.resetButton).invoke()
     #expect(scene.composer.editor === editor && scene.composer.draft() == "Local draft")
     for (index, count) in [(1, 5), (2, 1), (0, 500)] {
         let worker = scene.pipeline
