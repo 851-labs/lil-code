@@ -21,7 +21,7 @@ export type Guide = {
   path: string
   title: string
   group: 'Guides' | 'Server' | 'Operations' | 'Developers'
-  badge?: 'Simulated' | 'Design preview'
+  badge?: 'Simulated' | 'Design preview' | 'Development build'
   icon: LucideIcon
   lead: string
   download?: PythonFile

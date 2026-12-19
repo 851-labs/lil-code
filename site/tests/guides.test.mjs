@@ -55,15 +55,20 @@ test('the Mac tour starts in simulation even in a build with live accounts', () 
   assert.deepEqual(commands.map(block => block.code), ['cd macos\nswift run lil-code --simulate'])
 })
 
-test('the Mac preview separates the offline exercise from planned distribution', () => {
+test('the Mac preview builds a local helper and keeps the update exercise offline', () => {
   const guide = guides.find(g => g.path === '/mac-preview')
-  assert.equal(guide.badge, 'Design preview')
+  assert.equal(guide.badge, 'Development build')
   assert.equal(guide.download, undefined)
   const blocks = guide.sections.flatMap(section => section.blocks)
   assert.ok(!blocks.some(block => block.download))
-  assert.deepEqual(blocks.filter(block => block.language).map(block => block.code), [
-    'cd macos\nswift run pixelbook server-access',
-  ])
+  const command = id => guide.sections.find(section => section.id === id)
+    .blocks.find(block => block.language === 'Shell').code
+  const build = command('build')
+  assert.match(build, /cargo build --locked -p lil-code/)
+  assert.match(build, /macos\/Scripts\/build-app lil-code/)
+  assert.ok(build.includes('--local-helper') && build.includes('"$PWD/server/target/debug/lil-code"'))
+  assert.doesNotMatch(build, /--developer-id|--release|publish|deploy/)
+  assert.equal(command('try-it'), 'cd macos\nswift run pixelbook server-access')
   const prose = blocks.filter(block => typeof block === 'string').join('\n')
   assert.doesNotMatch(prose, /\.(dmg|pkg|zip)\b|appcast\.xml|\/releases\/download\//i)
   assert.ok(prose.includes('](/server-lifecycle#safe-stop)'))
@@ -74,9 +79,10 @@ test('Mac setup, updates and recovery have distinct searchable sections', () => 
   assert.equal(searchGuides('Mac app')[0].path, '/mac-app')
   for (const [query, hash] of [
     ['Mac preview', undefined], ['Pixelbook', 'try-it'], ['Mac setup', 'setup'],
-    ['Apple silicon', 'setup'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
+    ['Apple silicon', 'build'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
     ['Load Accounts', 'connect'], ['Check for updates', 'updates'], ['Sparkle', 'updates'],
-    ['After a relaunch', 'relaunch'], ['expired sign-in', 'recovery'],
+    ['After a relaunch', 'relaunch'], ['Message unconfirmed', 'relaunch'],
+    ['Missing helper', 'recovery'], ['expired sign-in', 'recovery'],
   ]) {
     const [result] = searchGuides(query)
     assert.equal(result.path, '/mac-preview', query)
@@ -90,9 +96,12 @@ test('the server update walkthrough reconnects without writing or approving work
   const update = guide.sections.find(section => section.id === 'update-during-a-turn')
   const commands = update.blocks.filter(block => block.language === 'Shell').map(block => block.code)
   assert.deepEqual(commands, ['lil-code api call server.hello\n' + examples.read.code])
-  const planned = guide.sections.find(section => section.id === 'mac-helper')
-  assert.ok(planned.title.includes('Planned'))
-  assert.ok(planned.blocks.every(block => !block.language))
+  const helper = guide.sections.find(section => section.id === 'mac-helper')
+  assert.equal(searchGuides('Mac helper')[0].hash, helper.id)
+  const links = helper.blocks.join('\n')
+  for (const anchor of ['build', 'setup', 'updates']) {
+    assert.ok(links.includes(`](/mac-preview#${anchor})`))
+  }
 })
 
 test('service commands lead to the correct profile, external or stop example', () => {
