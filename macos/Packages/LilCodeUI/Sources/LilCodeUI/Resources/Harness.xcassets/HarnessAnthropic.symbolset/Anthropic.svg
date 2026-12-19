@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 3300 2200">
+  <g id="Notes">
+    <text id="template-version" x="2840" y="1933">Template v.6.0</text>
+    <text id="descriptive-name" x="2840" y="1969">Anthropic</text>
+  </g>
+  <g id="Guides" fill="none" stroke="#27AAE1" stroke-width="0.5">
+    <line id="Baseline-S" x1="263" x2="3036" y1="696" y2="696"/>
+    <line id="Capline-S" x1="263" x2="3036" y1="625.541" y2="625.541"/>
+    <line id="Baseline-M" x1="263" x2="3036" y1="1126" y2="1126"/>
+    <line id="Capline-M" x1="263" x2="3036" y1="1055.54" y2="1055.54"/>
+    <line id="Baseline-L" x1="263" x2="3036" y1="1556" y2="1556"/>
+    <line id="Capline-L" x1="263" x2="3036" y1="1485.54" y2="1485.54"/>
+    <line id="left-margin-Ultralight-S" x1="512.725" x2="512.725" y1="600" y2="720"/>
+    <line id="right-margin-Ultralight-S" x1="607.275" x2="607.275" y1="600" y2="720"/>
+    <line id="left-margin-Regular-S" x1="1398" x2="1398" y1="600" y2="720"/>
+    <line id="right-margin-Regular-S" x1="1502" x2="1502" y1="600" y2="720"/>
+    <line id="left-margin-Black-S" x1="2876.28" x2="2876.28" y1="600" y2="720"/>
+    <line id="right-margin-Black-S" x1="2989.72" x2="2989.72" y1="600" y2="720"/>
+  </g>
+  <g id="Symbols">
+    <g id="Ultralight-S" transform="matrix(1 0 0 1 512.725 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M28.874 -64.676L41.157 -64.677L64.643 -5.663L53.489 -5.783L48.529 -18.655L21.502 -18.655L16.541 -5.784L5.388 -5.663ZM65.676 -64.676L89.162 -5.663L78.263 -5.784L54.777 -64.797ZM25.131 -27.752L44.9 -27.752L35.015 -52.299Z"/>
+    </g>
+    <g id="Regular-S" transform="matrix(1 0 0 1 1398 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M31.226 -68.361L46.267 -68.361L72.493 -2.099L57.828 -2.099L52.465 -16.014L25.028 -16.014L19.665 -2.099L5 -2.099ZM72.774 -68.361L99 -2.099L84.619 -2.099L58.393 -68.361ZM29.772 -28.32L47.721 -28.32L38.746 -51.607Z"/>
+    </g>
+    <g id="Black-S" transform="matrix(1 0 0 1 2876.28 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M33.577 -72.046L51.378 -72.046L80.343 1.466L62.167 1.586L56.401 -13.372L28.554 -13.372L22.788 1.586L4.612 1.465ZM79.873 -72.046L108.838 1.465L90.975 1.586L62.01 -71.925ZM34.413 -28.888L50.542 -28.888L42.477 -50.915Z"/>
+    </g>
+  </g>
+</svg>

@@ -4,9 +4,9 @@ import LilCodeUI
 extension ComponentStory {
     package static let symbols = ComponentStory(
         "symbols", "Symbols", "square.grid.2x2",
-        "Compare symbol sizes and weights. Select a resource name to copy it.",
+        "Compare harness artwork at different sizes and weights. Select a resource name to copy it.",
         variants: ["Harnesses"],
-        keywords: ["harness-symbols"] + HarnessSymbol.allCases.flatMap { [$0.title, $0.rawValue] }
+        keywords: ["harness-symbols"] + HarnessSymbol.allCases.flatMap { [$0.title, $0.rawValue] + $0.aliases }
     ) { _ in
         let items = HarnessSymbol.allCases.map { SymbolBrowser.Entry(name: $0.title, resource: $0.rawValue) }
         let view = SymbolBrowser(items)
@@ -33,7 +33,7 @@ final class SymbolBrowser: Surface {
     private var images = [[NSImageView]]()
     private let symbols: [Entry]
     private var dividers = [NSBox]()
-    private let rowHeight: CGFloat = 100
+    private let rowHeight: CGFloat = 78
     var height: CGFloat { 80 + CGFloat(symbols.count) * rowHeight }
 
     init(_ symbols: [Entry]) {
@@ -88,9 +88,12 @@ final class SymbolBrowser: Surface {
         weightLabel.place(0, 7, 56, 20)
         controls.place(60, (34 - controlSize.height) / 2, controlSize.width, controlSize.height)
         let nameWidth: CGFloat = 164
-        let column = (w - nameWidth) / CGFloat(sizes.count)
+        // Leave room for wide marks such as ACP at 48 pt in Black.
+        let space = w - nameWidth
+        let column = min(space / CGFloat(sizes.count), (space - 88) / CGFloat(sizes.count - 1))
         for (index, caption) in captions.enumerated() {
-            caption.place(nameWidth + CGFloat(index) * column, 48, column, 18)
+            let x = nameWidth + CGFloat(index) * column
+            caption.place(x, 48, index == captions.count - 1 ? w - x : column, 18)
         }
         for (row, views) in images.enumerated() {
             let top = 80 + CGFloat(row) * rowHeight
@@ -99,7 +102,7 @@ final class SymbolBrowser: Surface {
             names[row].place(0, center - 21, nameWidth, 21)
             resources[row].place(0, center + 3, nameWidth, 18)
             for (i, image) in views.enumerated() {
-                image.place(captions[i].frame.minX, top, column, rowHeight)
+                image.place(captions[i].frame.minX, top, captions[i].frame.width, rowHeight)
             }
         }
     }

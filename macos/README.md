@@ -24,6 +24,13 @@ Use **Jump to state** to check older and newer API responses, unknown grants,
 offline access, pending updates and simulated approvals. **Access changed**
 withdraws permission during a decision. Reset restores the original samples.
 
+In Pixelbook, choose **Foundations → Symbols** or run `swift run pixelbook symbols`.
+Compare the harness marks at four sizes, change the weight or select a resource
+name to copy it. [HarnessSymbol](Packages/LilCodeUI/Sources/LilCodeUI/HarnessSymbol.swift)
+maps provider names to [custom SF Symbols](Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets/).
+The catalog includes artwork for future harnesses. Adding a symbol does not
+enable a provider or create an account.
+
 ## Where the code lives
 
 [Package.swift](Package.swift) defines one Swift package with three source targets.

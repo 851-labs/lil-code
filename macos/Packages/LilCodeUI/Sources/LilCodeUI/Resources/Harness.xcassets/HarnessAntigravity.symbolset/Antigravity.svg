@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 3300 2200">
+  <g id="Notes">
+    <text id="template-version" x="2840" y="1933">Template v.6.0</text>
+    <text id="descriptive-name" x="2840" y="1969">Antigravity</text>
+  </g>
+  <g id="Guides" fill="none" stroke="#27AAE1" stroke-width="0.5">
+    <line id="Baseline-S" x1="263" x2="3036" y1="696" y2="696"/>
+    <line id="Capline-S" x1="263" x2="3036" y1="625.541" y2="625.541"/>
+    <line id="Baseline-M" x1="263" x2="3036" y1="1126" y2="1126"/>
+    <line id="Capline-M" x1="263" x2="3036" y1="1055.54" y2="1055.54"/>
+    <line id="Baseline-L" x1="263" x2="3036" y1="1556" y2="1556"/>
+    <line id="Capline-L" x1="263" x2="3036" y1="1485.54" y2="1485.54"/>
+    <line id="left-margin-Ultralight-S" x1="516.837" x2="516.837" y1="600" y2="720"/>
+    <line id="right-margin-Ultralight-S" x1="603.163" x2="603.163" y1="600" y2="720"/>
+    <line id="left-margin-Regular-S" x1="1402.5" x2="1402.5" y1="600" y2="720"/>
+    <line id="right-margin-Regular-S" x1="1497.5" x2="1497.5" y1="600" y2="720"/>
+    <line id="left-margin-Black-S" x1="2881.16" x2="2881.16" y1="600" y2="720"/>
+    <line id="right-margin-Black-S" x1="2984.84" x2="2984.84" y1="600" y2="720"/>
+  </g>
+  <g id="Symbols">
+    <g id="Ultralight-S" transform="matrix(1 0 0 1 516.837 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M75.775 -1.595C58.766 -13.121 59.195 -33.636 43.283 -33.636C27.368 -33.636 27.798 -13.121 10.789 -1.599C6.399 1.694 0.741 1.805 7.326 -4.776C25.433 -22.336 20.787 -70.295 43.283 -70.295C65.78 -70.295 61.127 -22.336 79.24 -4.78C85.275 1.258 80.165 1.697 75.775 -1.595Z"/>
+    </g>
+    <g id="Regular-S" transform="matrix(1 0 0 1 1402.5 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M82.035 2.144C63.646 -10.315 64.833 -32.263 47.631 -32.263C30.425 -32.263 31.612 -10.315 13.223 2.141C8.477 5.7 0.767 3.922 7.886 -3.193C27.461 -22.177 23.31 -74.381 47.631 -74.381C71.952 -74.381 67.794 -22.177 87.376 -3.197C93.899 3.331 86.781 5.704 82.035 2.144Z"/>
+    </g>
+    <g id="Black-S" transform="matrix(1 0 0 1 2881.16 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M88.294 5.884C68.527 -7.51 70.47 -30.891 51.978 -30.891C33.482 -30.891 35.425 -7.51 15.658 5.88C10.556 9.706 0.793 6.039 8.446 -1.61C29.489 -22.017 25.833 -78.467 51.978 -78.467C78.123 -78.467 74.46 -22.017 95.511 -1.614C102.524 5.403 93.396 9.71 88.294 5.884Z"/>
+    </g>
+  </g>
+</svg>

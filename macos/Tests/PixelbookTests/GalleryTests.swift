@@ -19,7 +19,9 @@ struct GalleryTests {
         #expect(ComponentStory.symbols.title == "Symbols")
         #expect(ComponentStory.symbols.variants == ["Harnesses"])
         for symbol in HarnessSymbol.allCases {
-            #expect(Catalog.matching(symbol.title).flatMap(\.leaves).contains { $0.id == "symbols" })
+            for name in [symbol.title, symbol.rawValue] + symbol.aliases {
+                #expect(Catalog.matching(name).flatMap(\.leaves).contains { $0.id == "symbols" })
+            }
         }
         gallery.choose(.symbols)
         let view = try #require(gallery.stage.sections.first?.example.view as? SymbolBrowser)
@@ -35,6 +37,18 @@ struct GalleryTests {
         #expect(weight.sendAction(weight.action, to: weight.target))
         let heavy = try #require(icons.last?.image)
         #expect(heavy.size.width > first.size.width)
+
+        // Exercise the smallest supported preview and the widest weight.
+        view.setFrameSize(NSSize(width: gallery.stage.sections[0].example.widths.lowerBound, height: view.height))
+        view.layoutSubtreeIfNeeded()
+        for icon in icons {
+            let size = try #require(icon.image?.size)
+            #expect(view.bounds.contains(icon.frame))
+            #expect(size.width <= icon.frame.width && size.height <= icon.frame.height)
+        }
+        for label in view.subviews.compactMap({ $0 as? NSTextField }) where label.isSelectable {
+            #expect(label.fittingSize.width <= label.frame.width)
+        }
     }
 
     @Test func scrollingTheGuideClosesAnOffscreenPicker() throws {

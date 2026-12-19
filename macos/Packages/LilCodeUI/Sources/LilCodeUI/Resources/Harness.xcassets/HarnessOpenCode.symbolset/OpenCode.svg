@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 3300 2200">
+  <g id="Notes">
+    <text id="template-version" x="2840" y="1933">Template v.6.0</text>
+    <text id="descriptive-name" x="2840" y="1969">OpenCode</text>
+  </g>
+  <g id="Guides" fill="none" stroke="#27AAE1" stroke-width="0.5">
+    <line id="Baseline-S" x1="263" x2="3036" y1="696" y2="696"/>
+    <line id="Capline-S" x1="263" x2="3036" y1="625.541" y2="625.541"/>
+    <line id="Baseline-M" x1="263" x2="3036" y1="1126" y2="1126"/>
+    <line id="Capline-M" x1="263" x2="3036" y1="1055.54" y2="1055.54"/>
+    <line id="Baseline-L" x1="263" x2="3036" y1="1556" y2="1556"/>
+    <line id="Capline-L" x1="263" x2="3036" y1="1485.54" y2="1485.54"/>
+    <line id="left-margin-Ultralight-S" x1="527.263" x2="527.263" y1="600" y2="720"/>
+    <line id="right-margin-Ultralight-S" x1="592.737" x2="592.737" y1="600" y2="720"/>
+    <line id="left-margin-Regular-S" x1="1413.5" x2="1413.5" y1="600" y2="720"/>
+    <line id="right-margin-Regular-S" x1="1486.5" x2="1486.5" y1="600" y2="720"/>
+    <line id="left-margin-Black-S" x1="2892.74" x2="2892.74" y1="600" y2="720"/>
+    <line id="right-margin-Black-S" x1="2973.26" x2="2973.26" y1="600" y2="720"/>
+  </g>
+  <g id="Symbols">
+    <g id="Ultralight-S" transform="matrix(1 0 0 1 527.263 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M60.475 -0.208L5 -0.208L5 -70.252L60.475 -70.252ZM48.706 -58.483L16.769 -58.483L16.769 -11.977L48.706 -11.977Z"/>
+      <path class="monochrome-1 multicolor-1:tintColor hierarchical-1:secondary" d="M21.569 -39.114L43.906 -39.114L43.906 -16.777L21.569 -16.777Z"/>
+    </g>
+    <g id="Regular-S" transform="matrix(1 0 0 1 1413.5 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M68 4.145L5 4.145L5 -74.605L68 -74.605ZM52.25 -58.855L20.75 -58.855L20.75 -11.605L52.25 -11.605Z"/>
+      <path class="monochrome-1 multicolor-1:tintColor hierarchical-1:secondary" d="M25.55 -38.305L47.45 -38.305L47.45 -16.405L25.55 -16.405Z"/>
+    </g>
+    <g id="Black-S" transform="matrix(1 0 0 1 2892.74 696)">
+      <path class="monochrome-0 multicolor-0:tintColor hierarchical-0:primary" d="M75.525 8.498L5 8.498L5 -78.958L75.525 -78.958ZM55.794 -59.227L24.731 -59.227L24.731 -11.233L55.794 -11.233Z"/>
+      <path class="monochrome-1 multicolor-1:tintColor hierarchical-1:secondary" d="M29.531 -37.496L50.994 -37.496L50.994 -16.033L29.531 -16.033Z"/>
+    </g>
+  </g>
+</svg>
