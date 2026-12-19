@@ -52,11 +52,22 @@ Run one suite with `cargo test --locked -p lil-code-transport --test peers`. The
 
 The [CLI integration tests](crates/cli/tests/) run the executable with temporary profiles and scripted providers. Install Python 3.9+ and Node.js. Provider tests use `sandbox-exec` on macOS or Bubblewrap with unprivileged user namespaces on Linux. The [MCP bridge test](crates/cli/tests/mcp.rs) exercises the [public download](https://code.lil.tech/examples/mcp_stdio.py) from a full repository checkout.
 
-[System tests](crates/cli/tests/system/) cover terminal attachment, pairing, remote execution and live providers. Run two-host checks from `server/` with the same source revision on both hosts. Set `--peer-dir` to the peer’s absolute `server/` path. Live inference requires `--allow-inference` and can incur charges.
+[System tests](crates/cli/tests/system/) cover terminal attachment, pairing, remote execution and live providers. Run two-host checks from `server/` with the same source revision on both hosts. Live inference requires `--allow-inference` and can incur charges.
 
 Use `python3 -IB crates/cli/tests/system/live.py --managed --agent codex --executable /absolute/path/to/codex --inspect-only` to check a local sign-in. Substitute `claude` and its executable for Claude Code. Replace `--inspect-only` with `--allow-inference` for two short turns across a restart and a cancellation check. Each test creates its own profile.
 
-Use `--managed` to start detached servers on both machines in [live_pair.py](crates/cli/tests/system/live_pair.py) and [live_linux.py](crates/cli/tests/system/live_linux.py). The former sends a turn from the peer to a local provider. For Linux inference, pass `--linux-executable PATH` to the latter. The controller sends the turn over Iroh. SSH or Lima prepares the test environment and runs the separate compiler checks. [live_mcp.py](crates/cli/tests/system/live_mcp.py) checks a direct CLI calling one approved Linux build tool. Use `--help` for connection options.
+To test [direct Iroh control](crates/cli/tests/system/live_iroh.py) without SSH, run one command on each host. Use their private IPv4 addresses. Only the execution host needs a signed-in provider. Pass its one-time invitation privately to the controller at the prompt. Keep it out of logs.
+
+```sh
+# Execution host
+python3 -IB crates/cli/tests/system/live_iroh.py owner --bind "$HOST_IP" --agent codex --executable /absolute/path/to/codex --allow-inference
+# Controller
+python3 -IB crates/cli/tests/system/live_iroh.py controller --bind "$CONTROLLER_IP" --agent codex --allow-inference
+```
+
+Repeat with `claude` and its executable for Claude Code. Both services use disposable profiles. Each run checks a reply, a follow-up that needs the first answer, duplicate requests, cancellation and revocation.
+
+For tests with SSH or Lima fixture setup, set `--peer-dir` to the peer’s absolute `server/` path. Use `--managed` to start detached servers on both machines in [live_pair.py](crates/cli/tests/system/live_pair.py) and [live_linux.py](crates/cli/tests/system/live_linux.py). The former sends a turn from the peer to a local provider. For Linux inference, pass `--linux-executable PATH` to the latter. The controller sends the turn over Iroh. The test helper runs the separate compiler checks. [live_mcp.py](crates/cli/tests/system/live_mcp.py) checks a direct CLI calling one approved Linux build tool. Use `--help` for connection options.
 
 Run the [Linux service test](crates/cli/tests/system/linux_service.py) only in a disposable VM with systemd and Python 3.11+. It installs, upgrades and removes the background service for the current user. Optional `--codex` and `--claude` paths exercise offline provider detection across upgrades.
 

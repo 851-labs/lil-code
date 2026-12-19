@@ -100,6 +100,73 @@ async fn paired_subscriptions_respect_the_execution_hosts_network_setting() {
 }
 
 #[tokio::test]
+async fn two_members_can_use_the_hosts_default_account_while_the_founder_is_offline() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let (founder, controller, project) = pair(root).await;
+    let options = ["--codex", "/usr/bin/false", "--provider-network"];
+    let host = Device::configured(root, "worker", &options).await;
+    host.join(&founder.invite("worker").await).await;
+    controller
+        .until("device.list", json!({}), |v| {
+            v["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|device| device["deviceId"] == host.id && device["lastSync"].is_u64())
+        })
+        .await;
+    founder.stop().await;
+
+    // The two remaining devices must sync the new account and dispatch the
+    // request directly. Only the execution host can trust its own checkout.
+    let account = bind_subscription(&host, "codex").await;
+    controller.received(&account).await;
+    host.set("defaultAgent", "codex").await;
+    host.set("defaultAccountId", account["accountId"].as_str().unwrap())
+        .await;
+    host.until("project.list", json!({}), |v| {
+        v["projects"][0]["projectId"] == project
+    })
+    .await;
+    let path = root.join("worker-demo");
+    fs::create_dir(&path).unwrap();
+    let mut bind = json!({"requestId":"bind","projectId":project,"path":path,"trusted":false});
+    host.ok("project.bind", bind.clone()).await;
+    let mut start = json!({
+        "requestId":"denied", "ownerId":host.id, "projectId":project, "prompt":"hello"
+    });
+    rejected(
+        &controller,
+        START,
+        &start,
+        StatusCode::CONFLICT,
+        "untrusted",
+    )
+    .await;
+    bind["trusted"] = json!(true);
+    bind["requestId"] = json!("trust");
+    host.ok("project.bind", bind).await;
+    start["requestId"] = json!("accepted");
+    let receipt = controller.ok(START, start).await;
+
+    // This fixture deliberately has no real login. Fail on the selected
+    // provider instead of running the fake agent or using another device.
+    let result = controller
+        .until(
+            "thread.read",
+            json!({"threadId":receipt["threadId"]}),
+            |v| v["thread"]["status"] == "failed",
+        )
+        .await;
+    assert_eq!(result["thread"]["ownerId"], host.id);
+    assert_eq!(result["thread"]["accountId"], account["accountId"]);
+    assert_eq!(result["turns"][0]["error"], "reauth_required");
+    host.stop().await;
+    controller.stop().await;
+}
+
+#[tokio::test]
 async fn only_full_members_can_request_the_hosts_subscription_and_retry() {
     let root = tempdir().unwrap();
     // No login exists in this private HOME. The host must admit the operation,
