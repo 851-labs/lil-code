@@ -2,9 +2,11 @@
 
 import base64
 import hashlib
+import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -146,3 +148,171 @@ def inspect_binary(path: Path, *, client=False, sparkle=False) -> str:
                 "Client must link the embedded Sparkle framework")
         require(int(field("sdk").split(".")[0]) >= 26, "Build Lil Code with SDK 26 or newer")
     return field("uuid")
+
+
+# Signing order follows Sparkle's manual signing guide for the pinned distribution.
+FRAMEWORK = Path("Contents/Frameworks/Sparkle.framework")
+SPARKLE_B = FRAMEWORK / "Versions/B"
+LICENSE_SHA256 = "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
+CLIENT = Path("Contents/MacOS/lil-code")
+HELPER = Path("Contents/Helpers/lil-code")
+
+
+def components(app: Path):
+    version = app / SPARKLE_B
+    installer = version / "XPCServices/Installer.xpc"
+    downloader = version / "XPCServices/Downloader.xpc"
+    updater = version / "Updater.app"
+    autoupdate = version / "Autoupdate"
+    yield installer, installer / "Contents/MacOS/Installer", "org.sparkle-project.InstallerLauncher"
+    yield downloader, downloader / "Contents/MacOS/Downloader", "org.sparkle-project.DownloaderService"
+    yield autoupdate, autoupdate, "org.sparkle-project.Sparkle.Autoupdate"
+    yield updater, updater / "Contents/MacOS/Updater", "org.sparkle-project.Sparkle.Updater"
+    yield app / FRAMEWORK, version / "Sparkle", "org.sparkle-project.Sparkle"
+    yield app / HELPER, app / HELPER, HELPER_ID
+    yield app, app / CLIENT, BUNDLE_ID
+
+
+def check_layout(app: Path) -> None:
+    require(app.is_dir() and not app.is_symlink(), "Missing app or unsafe app path")
+    framework = app / FRAMEWORK
+    aliases = {framework / "Versions/Current": "B"}
+    for name in ("Autoupdate", "Resources", "Sparkle", "Updater.app", "XPCServices",
+                 "Headers", "PrivateHeaders", "Modules"):
+        aliases[framework / name] = "Versions/Current/" + name
+    binaries = {binary for _, binary, _ in components(app)}
+    for path in app.rglob("*"):
+        if path.is_symlink():
+            require(path in aliases and os.readlink(path) == aliases[path] and path.exists(),
+                    f"Unexpected bundle link {path.name}")
+        elif not path.is_dir():
+            require(path.is_file() and path.stat().st_nlink == 1, "Unexpected file in app")
+            require(os.access(path, os.X_OK) == (path in binaries),
+                    f"Unexpected executable permissions on {path.name}")
+    require(all((framework / name).is_symlink() for name in
+                ("Versions/Current", "Sparkle", "Resources", "Autoupdate", "Updater.app", "XPCServices")),
+            "Broken Sparkle framework layout")
+    require(all(binary.is_file() for binary in binaries), "Missing nested executable")
+    require({p.name for p in (app / "Contents/Helpers").iterdir()} == {"lil-code"},
+            "Expected only the matching Rust helper")
+    require(any(p.is_file() and sha256(p) == LICENSE_SHA256
+                for p in (app / "Contents/Resources").glob("Sparkle*")),
+            "Missing Sparkle 2.11.0 license")
+
+
+def sign(app: Path, identity: str = "-", keychain: Path = None) -> None:
+    """Use ad hoc signing unless an exact certificate and isolated keychain are supplied."""
+    check_layout(app)
+    flags = ["--force", "--sign", identity]
+    if identity == "-":
+        require(keychain is None, "Ad hoc signing never uses a keychain")
+    else:
+        require(re.fullmatch(r"[0-9A-F]{40}", identity) and keychain is not None
+                and keychain.is_file() and not keychain.is_symlink(), "Missing signing identity")
+        flags += ["--keychain", keychain, "--options", "runtime", "--timestamp"]
+    for item, _, identifier in components(app):
+        extra = ["--preserve-metadata=entitlements"] if item.name == "Downloader.xpc" else []
+        subprocess.run(["/usr/bin/codesign", *flags, "--identifier", identifier, *extra, item],
+                       check=True, capture_output=True)
+
+
+def verify_signature(item: Path, identifier: str, team_id: str = None) -> None:
+    requirement = f'identifier "{identifier}"'
+    if team_id is not None:
+        require(re.fullmatch(r"[A-Z0-9]{10}", team_id), "Invalid Developer ID team")
+        requirement += (
+            " and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+            f' and certificate leaf[subject.OU] = "{team_id}"'
+        )
+    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--all-architectures",
+                    "-R=" + requirement, item], check=True, capture_output=True)
+    result = subprocess.run(["/usr/bin/codesign", "--display", "--verbose=4", "--entitlements",
+                             "-", "--xml", item], check=True, capture_output=True)
+    details = result.stderr.decode().splitlines()
+    require(not result.stdout or plistlib.loads(result.stdout) == {},
+            f"Unexpected entitlements on {item.name}")
+    if team_id is None:
+        require("Signature=adhoc" in details, f"Expected ad hoc signature on {item.name}")
+    else:
+        require(f"TeamIdentifier={team_id}" in details
+                and any(line.startswith("Timestamp=") for line in details)
+                and any(line.startswith("CodeDirectory ") and "runtime" in line for line in details),
+                f"Missing team, timestamp or hardened runtime on {item.name}")
+
+
+def verify(app: Path, team_id: str = None) -> dict:
+    """Inspect code without executing it, including in the credentialed signing job."""
+    check_layout(app)
+    info = read_plist(app / "Contents/Info.plist")
+    require(info.get("CFBundleIdentifier") == BUNDLE_ID and info.get("CFBundleExecutable") == "lil-code"
+            and info.get("CFBundlePackageType") == "APPL" and info.get("LSMinimumSystemVersion") == MINIMUM,
+            "Wrong app identifier, executable, package type or minimum system version")
+    revision = info.get("LilCodeSourceRevision")
+    version = info.get("CFBundleShortVersionString")
+    build = info.get("CFBundleVersion")
+    previous = info.get("LilCodePreviousBuild")
+    validate_version(revision, version, build, previous)
+    helper_version = info.get("LilCodeHelperVersion")
+    require(isinstance(helper_version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", helper_version),
+            "Missing helper version")
+    feed, key = info.get("SUFeedURL"), info.get("SUPublicEDKey")
+    if team_id is not None:
+        validate_url(feed)
+    expected = update_settings(feed, key)
+    actual = {k: v for k, v in info.items() if k.startswith("SU")}
+    require(actual == expected and all(type(actual[k]) is type(v) for k, v in expected.items()),
+            "Unexpected Sparkle update policy")
+    sparkle = read_plist(app / SPARKLE_B / "Resources/Info.plist")
+    require(sparkle.get("CFBundleShortVersionString") == SPARKLE, "Unexpected Sparkle version")
+    uuids = {}
+    for item, binary, identifier in components(app):
+        verify_signature(item, identifier, team_id)
+        uuids[identifier] = inspect_binary(binary, client=identifier == BUNDLE_ID,
+                                           sparkle=identifier.startswith("org.sparkle-project."))
+    require(uuids[HELPER_ID] == info.get("LilCodeHelperUUID"), "Mismatched helper build")
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app],
+                   check=True, capture_output=True)
+    return {
+        "revision": revision, "version": version, "build": int(build), "previousBuild": int(previous),
+        "bundleIdentifier": BUNDLE_ID, "helperVersion": helper_version,
+        "appUUID": uuids[BUNDLE_ID], "helperUUID": uuids[HELPER_ID],
+        "appSHA256": sha256(app / CLIENT), "helperSHA256": sha256(app / HELPER),
+        "sparkleVersion": SPARKLE, "feedURL": feed, "publicEDKey": key,
+    }
+
+
+def verify_package(package: Path) -> dict:
+    path = package / "manifest.json"
+    require(package.is_dir() and not package.is_symlink() and not path.is_symlink()
+            and path.is_file() and path.stat().st_size <= 16384, "Missing or unsafe package manifest")
+    manifest = json.loads(path.read_bytes())
+    actual = verify(package / APP)
+    require(actual == manifest and all(type(manifest[k]) is type(v) for k, v in actual.items()),
+            "Package differs from its manifest")
+    return actual
+
+
+def assemble(app: Path, executable: Path, helper_version: str, revision: str,
+             version: str, build: str, previous_build: str, feed_url=None, public_ed_key=None) -> dict:
+    """Modify only a new copy after both products have built successfully."""
+    validate_version(revision, version, build, previous_build)
+    info_path = app / "Contents/Info.plist"
+    info = read_plist(info_path)
+    require(info.get("CFBundleIdentifier") == BUNDLE_ID
+            and info.get("CFBundleExecutable") == "lil-code"
+            and info.get("LSMinimumSystemVersion") == MINIMUM,
+            "Expected the macOS 15 Lil Code client")
+    require(not any(key.startswith("SU") for key in info), "Development app has update settings")
+    inspect_binary(app / CLIENT, client=True)
+    helper_uuid = inspect_binary(executable)
+    target = app / HELPER
+    target.parent.mkdir()
+    shutil.copy2(executable, target)
+    require(sha256(target) == sha256(executable), "Helper copy differs from its build")
+    info.update(CFBundleShortVersionString=version, CFBundleVersion=build,
+                LilCodeSourceRevision=revision, LilCodePreviousBuild=previous_build,
+                LilCodeHelperVersion=helper_version, LilCodeHelperUUID=helper_uuid,
+                **update_settings(feed_url, public_ed_key))
+    info_path.write_bytes(plistlib.dumps(info))
+    sign(app)
+    return verify(app)
