@@ -6,28 +6,86 @@ import http.client
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
 import subprocess
 import tempfile
 import time
 from urllib.parse import urlsplit
 
+instance = runpy.run_path(str(Path(__file__).with_name("managed.py")))["instance"]
+
 
 @contextmanager
-def server(binary, agent, executable, path, password, *, peer_bind=None):
+def server(binary, agent, executable, path, password, *, peer_bind=None, managed=False):
     # The CLI must be able to find the current OS user's native login. The
     # worker owns its own private home. Never pass provider tokens in the env.
     environment = {name: os.environ[name] for name in ("HOME", "TMPDIR", "PATH", "USER", "LANG") if name in os.environ}
     flags = ["--provider-network", "--" + agent, executable]
     if peer_bind is not None:
         flags.extend(['--peer-bind', peer_bind + ':0'])
-    with service(binary, path, password, flags, environment) as (call, event, _):
+    with service(binary, path, password, flags, environment, managed=managed) as (call, event, _):
         yield call, event
 
 
+def request(endpoint, token, method, params):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    conn = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=40)
+    try:
+        conn.request("POST", "/v1/" + method, json.dumps(params).encode(), headers)
+        response = conn.getresponse()
+        body = json.load(response)
+        if response.status != 200:
+            raise RuntimeError(method + " returned " + body["error"]["code"])
+        return body
+    finally:
+        conn.close()
+
+
 @contextmanager
-def service(binary, path, password, flags=(), environment=None):
+def events(endpoint, token):
+    connection = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=100)
+    try:
+        connection.request("GET", "/v1/events", headers={"Authorization": "Bearer " + token})
+        stream = connection.getresponse()
+
+        def read_event():
+            for _ in range(64):
+                line = stream.readline(4096)
+                if not line:
+                    raise RuntimeError("event stream disconnected")
+                if line.startswith(b"event:"):
+                    return line.partition(b":")[2].strip()
+            raise RuntimeError("missing event")
+
+        if stream.status != 200 or read_event() != b"ready":
+            raise RuntimeError("event stream did not become ready")
+        yield read_event
+    finally:
+        connection.close()
+
+
+@contextmanager
+def service(binary, path, password, flags=(), environment=None, *, managed=False):
     """Keep the owner token inside the loopback client, including for MCP checks."""
+    if managed:
+        with instance(binary, path, password, flags) as (owner, url):
+            endpoint = urlsplit(url)
+            grant = owner("client.issue", requestId=secrets.token_hex(16), scopes=["read"])
+            try:
+                def call(method, **params):
+                    if method == "thread.read":
+                        return request(endpoint, grant["token"], method, params)
+                    return owner(method, **params)
+
+                current = request(endpoint, grant["token"], "client.current", {})
+                if current["scopes"] != ["read"] or current["clientId"] != grant["clientId"]:
+                    raise RuntimeError("unexpected reader permissions")
+                with events(endpoint, grant["token"]) as read_event:
+                    yield call, read_event, url
+            finally:
+                owner("client.revoke", requestId=secrets.token_hex(16), clientId=grant["clientId"])
+        return
     args = [
         binary, "serve", "--profile", path / "profile", "--passphrase-stdin", "--print-token", *flags,
     ]
@@ -42,37 +100,10 @@ def service(binary, path, password, flags=(), environment=None):
             raise RuntimeError("expected a loopback service")
 
         def call(method, **params):
-            headers = {"Authorization": "Bearer " + start["token"], "Content-Type": "application/json"}
-            conn = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=40)
-            try:
-                conn.request("POST", "/v1/" + method, json.dumps(params).encode(), headers)
-                response = conn.getresponse()
-                body = json.load(response)
-                if response.status != 200:
-                    raise RuntimeError(method + " returned " + body["error"]["code"])
-                return body
-            finally:
-                conn.close()
+            return request(endpoint, start["token"], method, params)
 
-        connection = http.client.HTTPConnection(endpoint.hostname, endpoint.port, timeout=100)
-        try:
-            connection.request("GET", "/v1/events", headers={"Authorization": "Bearer " + start["token"]})
-            stream = connection.getresponse()
-
-            def read_event():
-                for _ in range(64):
-                    line = stream.readline(4096)
-                    if not line:
-                        raise RuntimeError("event stream disconnected")
-                    if line.startswith(b"event:"):
-                        return line.partition(b":")[2].strip()
-                raise RuntimeError("missing event")
-
-            if stream.status != 200 or read_event() != b"ready":
-                raise RuntimeError("event stream did not become ready")
+        with events(endpoint, start["token"]) as read_event:
             yield call, read_event, start["url"]
-        finally:
-            connection.close()
     finally:
         if process.poll() is None:
             process.terminate()
@@ -108,14 +139,14 @@ def wait_for_reply(call, event, receipt, expected):
     raise RuntimeError("timed out waiting for provider")
 
 
-def check(binary, agent, executable, model, inspect_only):
+def check(binary, agent, executable, model, inspect_only, *, managed=False):
     password = secrets.token_urlsafe(32).encode()
     text = "OK_" + secrets.token_hex(4)
     with tempfile.TemporaryDirectory(prefix="lil-live-") as directory:
         root = Path(directory).resolve()
         folder = root / "demo"
         folder.mkdir(mode=0o700)
-        with server(binary, agent, executable, root, password) as (call, event):
+        with server(binary, agent, executable, root, password, managed=managed) as (call, event):
             pid = call("project.register", requestId="register", path=str(folder), trusted=True)["projectId"]
             account = call("account.save", requestId="save", agent=agent, name="Local test")
             aid = account["accountId"]
@@ -138,7 +169,7 @@ def check(binary, agent, executable, model, inspect_only):
                 raise RuntimeError("request was not deduplicated")
             wait_for_reply(call, event, receipt, text)
             print(agent, "first turn and duplicate receipt passed", flush=True)
-        with server(binary, agent, executable, root, password) as (call, event):
+        with server(binary, agent, executable, root, password, managed=managed) as (call, event):
             follow = call("turn.start", threadId=receipt["threadId"], requestId="second",
                           prompt="Repeat your previous answer and append _TWO. No other text or tools.")
             wait_for_reply(call, event, follow, text + "_TWO")
@@ -148,7 +179,7 @@ def check(binary, agent, executable, model, inspect_only):
             wait_for_reply(call, event, last, None)
             call("account.bind", requestId="detach", accountId=aid, connected=False)
             print(agent, "restart, follow-up, stop and disconnect passed", flush=True)
-        if any((root / "profile").rglob("auth.json")):
+        if any(p.name in ("auth.json", ".credentials.json") for p in (root / "profile").rglob("*")):
             raise RuntimeError("provider login reference retained")
 
 
@@ -158,11 +189,13 @@ def main():
     parser.add_argument("--agent", choices=("codex", "claude"), required=True)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--model")
+    parser.add_argument("--managed", action="store_true", help="Launch detached and reconnect through service ensure")
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--allow-inference", action="store_true")
     choice.add_argument("--inspect-only", action="store_true", help="Probe local sign-in without a turn")
     args = parser.parse_args()
-    check(args.binary.resolve(strict=True), args.agent, args.executable.resolve(strict=True), args.model, args.inspect_only)
+    check(args.binary.resolve(strict=True), args.agent, args.executable.resolve(strict=True),
+          args.model, args.inspect_only, managed=args.managed)
 
 
 if __name__ == "__main__":

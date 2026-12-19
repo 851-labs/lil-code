@@ -233,6 +233,7 @@ def arguments(description, allow_local=False, *, provider=False, stdio_only=Fals
     transport.add_argument("--ssh-config")
     transport.add_argument("--lima", action="store_true", help="Use a local Lima instance as host")
     if provider:
+        parser.add_argument("--managed", action="store_true", help="Run detached servers on both machines")
         parser.add_argument("--allow-inference", action="store_true", required=True)
         parser.add_argument("--agent", choices=("codex", "claude"), required=True)
         parser.add_argument("--executable", required=True, type=Path)

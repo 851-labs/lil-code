@@ -27,7 +27,7 @@ def check(args, replica):
         demo.mkdir(mode=0o700)
         with live.server(args.binary.resolve(strict=True), args.agent,
                          args.executable.resolve(strict=True), path, secret,
-                         peer_bind=args.local) as (call, event):
+                         peer_bind=args.local, managed=args.managed) as (call, event):
             owner = call("device.list")["deviceId"]
             invite = call("device.invite", requestId="invite")
             replica.change("device.join", code=invite["code"])
@@ -79,7 +79,8 @@ def check(args, replica):
 
 def main():
     args = hosts.arguments(__doc__, provider=True)
-    _, peer = hosts.commands(args, str(directory / "hosts.py"))
+    peer_script = "managed.py" if args.managed else "hosts.py"
+    _, peer = hosts.commands(args, str(directory / peer_script))
     with hosts.Peer(peer, args.peer) as replica:
         check(args, replica)
 

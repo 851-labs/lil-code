@@ -41,7 +41,7 @@ int main(void) {
 BUILD = b"cc -std=c11 -fwrapv -Wall -Werror compare.c check.c -o check && ./check; exit $?\n"
 
 
-def worker(binary, address):
+def worker(binary, address, mode="foreground"):
     if sys.platform != "linux":
         raise RuntimeError("The peer must be a Linux test host")
     with tempfile.TemporaryDirectory(prefix="lil-compare-") as folder:
@@ -49,7 +49,10 @@ def worker(binary, address):
         (root / "compare.c").write_text(BROKEN)
         (root / "check.c").write_text(CHECK)
         print(json.dumps(folder), flush=True)
-        hosts.worker(binary, address)
+        if mode == "managed":
+            runpy.run_path(str(directory / "managed.py"))["worker"](binary, address)
+        else:
+            hosts.worker(binary, address)
 
 
 def build(peer, project, *, fixed):
@@ -84,7 +87,7 @@ def check(args, peer, path):
     password = secrets.token_urlsafe(32).encode()
     with live.server(args.binary.resolve(strict=True), args.agent,
                      args.executable.resolve(strict=True), path, password,
-                     peer_bind=args.local) as (call, event):
+                     peer_bind=args.local, managed=args.managed) as (call, event):
         invite = call("device.invite", requestId="invite")
         peer.change("device.join", code=invite["code"])
         project = peer.change("project.register", path=folder, trusted=True)["projectId"]
@@ -138,7 +141,7 @@ def check(args, peer, path):
 
 def main():
     args = hosts.arguments(__doc__, provider=True)
-    _, command = hosts.commands(args, __file__)
+    _, command = hosts.commands(args, __file__, remote_extra=["managed"] if args.managed else [])
     with hosts.Peer(command, args.peer) as peer, tempfile.TemporaryDirectory() as folder:
         check(args, peer, Path(folder).resolve())
 

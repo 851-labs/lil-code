@@ -54,6 +54,10 @@ The [CLI integration tests](crates/cli/tests/) run the executable with temporary
 
 [System tests](crates/cli/tests/system/) cover terminal attachment, pairing, remote execution and live providers. Run two-host checks from `server/` with the same source revision on both hosts. Set `--peer-dir` to the peer’s absolute `server/` path. Live inference requires `--allow-inference` and can incur charges.
 
+Use `python3 -IB crates/cli/tests/system/live.py --managed --agent codex --executable /absolute/path/to/codex --inspect-only` to check a local sign-in. Substitute `claude` and its executable for Claude Code. Replace `--inspect-only` with `--allow-inference` for two short turns across a restart and a cancellation check. Each test creates its own profile.
+
+The same `--managed` flag starts detached servers on both machines in [live_pair.py](crates/cli/tests/system/live_pair.py) and [live_linux.py](crates/cli/tests/system/live_linux.py). Inference runs on the local machine and the Linux compiler runs on the peer. [live_mcp.py](crates/cli/tests/system/live_mcp.py) separately checks a direct CLI calling one approved Linux build tool. Use `--help` for connection options.
+
 Run the [Linux service test](crates/cli/tests/system/linux_service.py) only in a disposable VM with systemd and Python 3.11+. It installs, upgrades and removes the background service for the current user.
 
 ### Compatibility checks

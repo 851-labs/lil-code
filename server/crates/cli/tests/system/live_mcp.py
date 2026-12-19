@@ -27,7 +27,7 @@ PROMPT = (
 )
 
 
-def worker(binary):
+def worker(binary, mode="foreground"):
     if sys.platform != "linux":
         raise RuntimeError("The test peer must be Linux")
     bridge = hosts.WORKSPACE.parent / "site/public/examples/mcp_stdio.py"
@@ -43,7 +43,8 @@ def worker(binary):
         exe = root / "linux_build.py"
         shutil.copyfile(hosts.FIXTURES / "linux_build.py", exe)
         exe.chmod(0o700)
-        with live.service(binary, root, secrets.token_urlsafe(32).encode()) as (call, _, url):
+        with live.service(binary, root, secrets.token_urlsafe(32).encode(),
+                          managed=mode == "managed") as (call, _, url):
             pid = call("project.register", path=str(project), requestId="register", trusted=True)["projectId"]
             scope = dict(projectId=pid, access="projectRead", executable=str(exe))
             catalog = call("mcp.discover", **scope)
@@ -60,7 +61,7 @@ def transport(args):
         args.ssh_config = str(Path(args.ssh_config).resolve(strict=True))
     command = hosts.host_command(args, [
         "python3", "-IB", str(hosts.peer_path(args, __file__)), "worker",
-        str(args.peer_dir / args.peer_binary),
+        str(args.peer_dir / args.peer_binary), "managed" if args.managed else "foreground",
     ])
     command[0] = shutil.which(command[0]) or sys.exit("Missing SSH or Lima executable")
     # Restore only the transport settings. No provider-specific environment
@@ -124,7 +125,8 @@ def main():
     args = hosts.arguments(__doc__, provider=True, stdio_only=True)
     executable = args.executable.resolve(strict=True)
     spec = transport(args)
-    live.check(args.binary.resolve(strict=True), args.agent, executable, args.model, inspect_only=True)
+    live.check(args.binary.resolve(strict=True), args.agent, executable, args.model,
+               inspect_only=True, managed=args.managed)
     env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "USER", "LOGNAME") if k in os.environ}
     if args.agent == "codex":
         command = codex(spec)
