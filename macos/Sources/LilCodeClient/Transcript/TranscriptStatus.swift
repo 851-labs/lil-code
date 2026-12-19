@@ -71,12 +71,12 @@ final class WorkingPill: Surface {
     override func layout() {
         super.layout()
         let duration = elapsed.stringValue.isEmpty ? 0 : elapsed.intrinsicContentSize.width + 8
-        let w = min(bounds.width, 49 + title.intrinsicContentSize.width + duration)
+        let w = min(bounds.width, 54 + title.intrinsicContentSize.width + duration)
         let x = (bounds.width - w) / 2
         pill.place(x, 0, w, 34)
         infinity.place(x + 12, 9, 17, 16)
-        title.place(x + 36, 8, title.intrinsicContentSize.width + 1, 18)
-        elapsed.place(title.frame.maxX + 7, 8, duration, 18)
+        title.place(x + 34, 8, title.intrinsicContentSize.width + 8, 18)
+        elapsed.place(title.frame.maxX + 1, 8, duration, 18)
     }
 }
 

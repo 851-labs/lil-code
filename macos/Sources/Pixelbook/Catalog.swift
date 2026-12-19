@@ -24,7 +24,10 @@ import LilCodeClient
 
     func filtered(by terms: [Substring], prefix: String = "") -> CatalogItem? {
         if terms.isEmpty { return self }
-        let termsForStory = (story?.variants ?? []) + (story?.keywords ?? [])
+        // An exact child ID ("code") takes priority over a partial match
+        // in a parent's keywords ("Codex").
+        let targetsChild = children.contains { item in terms.contains { $0.lowercased() == item.id } }
+        let termsForStory = targetsChild ? [] : (story?.variants ?? []) + (story?.keywords ?? [])
         let text = ([prefix, title, id] + termsForStory).joined(separator: " ")
         if terms.allSatisfy({ text.localizedCaseInsensitiveContains(String($0)) }) { return self }
         let matches = children.compactMap { $0.filtered(by: terms, prefix: text) }
@@ -43,7 +46,7 @@ import LilCodeClient
             [
                 CatalogItem(
                     .transcript,
-                    children: (ComponentStory.transcriptBlocks + [.approval, .failure, .working]).map {
+                    children: (ComponentStory.transcriptBlocks + [.approval, .failure, .working, .playback]).map {
                         CatalogItem($0)
                     }),
                 CatalogItem(.composer), CatalogItem(.location),
@@ -72,6 +75,7 @@ import LilCodeClient
         switch id {
         case "harness-symbols": "symbols"
         case "combo-box": "combobox"
+        case "codex-transcript": "transcript"
         default: id
         }
     }

@@ -21,6 +21,8 @@ if args.first == "--benchmark" {
 
         Open an example by ID, or run without an argument to start with Transcript.
         Use \(Shortcut.find.hint) to find examples and \(Shortcut.resetExample.hint) to reset the page.
+        Transcript has seven interactive Codex examples. Use Jump to state to go straight to one.
+        Open playback for a streaming reply and a long conversation.
         --list shows the available IDs and sections.
         --review renders the requested components offscreen in .build/pixelbook-review/.
         Open transcript-stress to scroll a live reply, inspect nested tools or type in the composer.

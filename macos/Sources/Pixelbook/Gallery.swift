@@ -18,7 +18,8 @@ final class Gallery: Surface {
     private(set) var sidebarHidden = false
     private var sidebarWidth: CGFloat = 255
     private let splitter = PanelDivider(.leading)
-    var toolbarControls: [NSView] { [toggle, reset, splitter] }
+    let jump = NSPopUpButton(frame: .zero, pullsDown: true)
+    var toolbarControls: [NSView] { [toggle, jump, reset, splitter] }
     private var availableSidebar: CGFloat { min(344, max(210, bounds.width - 542)) }
 
     init() {
@@ -26,7 +27,16 @@ final class Gallery: Surface {
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
         side.content.addSubview(navigator)
-        add(main, side, toggle, group, arrow, name, reset, stage, topRule, splitter)
+        jump.addItem(withTitle: "Jump to state")
+        jump.setAccessibilityLabel("Jump to transcript state")
+        jump.toolTip = "Jump to a transcript example"
+        for (index, title) in ComponentStory.transcript.variants.enumerated() {
+            let item = NSMenuItem(title: title, action: #selector(revealTranscript(_:)), keyEquivalent: "")
+            item.tag = index
+            item.target = self
+            jump.menu?.addItem(item)
+        }
+        add(main, side, toggle, group, arrow, name, jump, reset, stage, topRule, splitter)
         reset.invoke = { [weak self] in self?.resetPreview() }
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
         splitter.reset = { [weak self] in self?.splitter.resize(255) }
@@ -43,10 +53,16 @@ final class Gallery: Surface {
     required init?(coder: NSCoder) { nil }
     override var mouseDownCanMoveWindow: Bool { true }
 
+    @objc private func revealTranscript(_ item: NSMenuItem) {
+        guard story.id == ComponentStory.transcript.id else { return }
+        stage.reveal(item.tag)
+    }
+
     func choose(_ next: ComponentStory, section index: Int = 0) {
         guard next.variants.indices.contains(index) else { return }
         let samePage = next.id == story.id && !stage.sections.isEmpty
         story = next
+        jump.isHidden = next.id != ComponentStory.transcript.id
         let path = Catalog.path(story.id)
         group.stringValue = path.dropLast().last?.title ?? ""
         name.stringValue = story.title
@@ -120,7 +136,10 @@ final class Gallery: Surface {
             ceil((group.stringValue as NSString).size(withAttributes: [.font: group.font!]).width) + 9
         group.place(origin, bar.midY - 9, parentWidth, 20)
         arrow.place(group.frame.maxX + 4, bar.midY - 8, 12, 17)
-        name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, w - arrow.frame.maxX - 74), 21)
+        let size = jump.fittingSize
+        jump.place(w - size.width - 61, bar.midY - size.height / 2, size.width, size.height)
+        let end = jump.isHidden ? w - 54 : jump.frame.minX
+        name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, end - arrow.frame.maxX - 20), 21)
         bar.position(reset, x: w - 49)
         stage.place(left, top, widthAvailable, h - top)
         topRule.place(left, top, widthAvailable, 1)

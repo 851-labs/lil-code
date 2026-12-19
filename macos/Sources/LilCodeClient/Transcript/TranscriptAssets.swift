@@ -11,9 +11,14 @@ struct TranscriptAssets {
     enum Destination: Equatable {
         case web(URL)
         case image(String)
+        case file(String)
     }
 
     func destination(_ value: String) -> Destination? {
+        if value.hasPrefix("document:") {
+            let key = String(value.dropFirst(9))
+            return files[key] == nil ? nil : .file(key)
+        }
         if value.hasPrefix("asset:") {
             let key = String(value.dropFirst(6))
             return images[key] == nil ? nil : .image(key)
@@ -29,17 +34,32 @@ struct TranscriptAssets {
 final class TranscriptButton: NSButton {
     var invoke: () -> Void = {}
 
-    init(_ symbol: String, _ name: String) {
+    private let circular: Bool
+
+    init(_ symbol: String, _ name: String, circular: Bool = false) {
+        self.circular = circular
         super.init(frame: .zero)
         title = ""
         isBordered = false
         imagePosition = .imageOnly
-        contentTintColor = .secondaryLabelColor
+        contentTintColor = circular ? .labelColor : .secondaryLabelColor
+        if circular { symbolConfiguration = .init(pointSize: 17, weight: .regular) }
         target = self
         action = #selector(activate)
         setIcon(symbol, name)
     }
     required init?(coder: NSCoder) { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if circular {
+            let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
+            NSColor.textBackgroundColor.setFill()
+            ring.fill()
+            NSColor.separatorColor.setStroke()
+            ring.stroke()
+        }
+        super.draw(dirtyRect)
+    }
 
     func setIcon(_ symbol: String, _ name: String) {
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)

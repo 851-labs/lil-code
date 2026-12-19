@@ -13,6 +13,17 @@ import LilCodeClient
         for story in stories {
             gallery.choose(story)
             try capture(window, gallery, url: folder.appendingPathComponent(story.id + ".png"))
+            if story.id == ComponentStory.transcript.id {
+                for index in story.variants.indices {
+                    let slug = story.variants[index].lowercased().replacingOccurrences(of: " ", with: "-")
+                    gallery.stage.reveal(index)
+                    try capture(window, gallery, url: folder.appendingPathComponent("transcript-" + slug + ".png"))
+                }
+                window.appearance = NSAppearance(named: .darkAqua)
+                gallery.stage.reveal(5)
+                try capture(window, gallery, url: folder.appendingPathComponent("transcript-dark.png"))
+                window.appearance = nil
+            }
         }
         window.setContentSize(CGSize(width: 830, height: 570))
         gallery.choose(.transcript)

@@ -17,8 +17,9 @@ extension Block {
 }
 
 extension ComponentStory {
-    package static let transcript = ComponentStory(
-        "transcript", "Transcript", "text.bubble", "Select text, expand an activity or copy a code sample.",
+    package static let playback = ComponentStory(
+        "playback", "Playback", "play.rectangle",
+        "Select a passage, follow a streaming reply or scroll a long history.",
         variants: ["Conversation", "Streaming", "Long history"],
         build: buildTranscript)
 
@@ -28,7 +29,12 @@ extension ComponentStory {
         let example = ComponentExample(view, widths: 340...860) { _, height in max(280, height) }
         switch variant {
         case 1:
-            thread.entries = [Entry(.prompt("How do we preserve the reading position?")), Entry(.reply(""))]
+            thread.entries = [
+                Entry(
+                    .prompt("How do we preserve the reading position?"),
+                    turn: .init(outcome: .running, started: Date())), Entry(.reply("")),
+            ]
+            thread.phase = .streaming
             let reply =
                 "Remember the first visible message and its distance from the top of the window. When the sidebar opens, remeasure the visible messages and restore that distance. Keep following new replies if the reader is at the bottom."
             example.onFirstDisplay = { [weak view, weak example, thread] in
@@ -42,6 +48,9 @@ extension ComponentStory {
                         current.entries[1].block = .reply(text)
                         view.show(current)
                     }
+                    current.finishTurn(.completed)
+                    current.phase = .idle
+                    view?.show(current)
                     example?.didChange("Stream finished")
                 }
                 example?.stop = { task.cancel() }

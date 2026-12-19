@@ -136,6 +136,9 @@ final class Navigator: Surface, NSSearchFieldDelegate {
     var firstResult: ComponentStory? {
         let choices = sections.flatMap(\.leaves)
         let terms = search.stringValue.split(whereSeparator: \.isWhitespace)
+        if let last = terms.last, let exact = choices.first(where: { $0.id == last.lowercased() }) {
+            return exact
+        }
         // An ancestor can be visible solely to provide context for a matching child.
         // Pressing Return should open the matching story, including for variant searches.
         return choices.first { story in

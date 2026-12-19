@@ -4,7 +4,8 @@ import LilCodeUI
 /// One native control for the entire disclosure. Keep the arrow next to its
 /// caption and reserve its width even when it disappears on mouse exit.
 final class DisclosureButton: NSButton {
-    private let caption = label("", 14, .secondaryLabelColor)
+    let caption = label("", 14, .secondaryLabelColor)
+    var linkWidth: CGFloat = 0 { didSet { if oldValue != linkWidth { needsLayout = true } } }
     private let glyph = NSImageView()
     private let chevron = NSImageView()
     private var tracking: NSTrackingArea?
@@ -102,10 +103,10 @@ final class DisclosureButton: NSButton {
     override func layout() {
         super.layout()
         let x: CGFloat = hasIcon ? 24 : 0
-        let w = min(caption.intrinsicContentSize.width + 1, bounds.width - x - (expanded == nil ? 0 : 18))
+        let w = min(ceil(caption.intrinsicContentSize.width) + 7, bounds.width - x - (expanded == nil ? 0 : 18))
         glyph.place(0, bounds.midY - 8, 16, 16)
-        caption.place(x, bounds.midY - 9, w, 19)
-        chevron.place(x + w + 4, bounds.midY - 6, 12, 12)
+        caption.place(x - 2, bounds.midY - 9, w, 19)
+        chevron.place(min(bounds.width - 13, x + w + linkWidth), bounds.midY - 6, 12, 12)
     }
 }
 
@@ -166,6 +167,7 @@ final class ToolRow: Surface {
         let fileX = x + 24 + prefix
         let fileWidth = min(file.attributedTitle.size().width + 3, bounds.width - fileX - 18)
         file.place(fileX, bounds.midY - 11, fileWidth, 22)
+        header.linkWidth = file.isHidden ? 0 : fileWidth
         header.place(x, 0, bounds.width - x, bounds.height)
     }
 
@@ -182,7 +184,6 @@ func drawToolRule(height: CGFloat) {
 
 final class ToolDetail: Surface {
     let text = Reading()
-    private var child = false
 
     init() {
         super.init()
@@ -191,7 +192,6 @@ final class ToolDetail: Surface {
     required init?(coder: NSCoder) { nil }
 
     func arrange(_ value: String, child: Bool, width: CGFloat) -> CGFloat {
-        self.child = child
         if !text.string.utf8.elementsEqual(value.utf8) {
             text.display(Typeset.text(value, mono: true, color: .secondaryLabelColor))
         }

@@ -9,7 +9,7 @@ final class Transcript: Surface {
     let footer = TurnFooter()
     let working = WorkingPill()
     lazy var scroll = scrollView(canvas)
-    let latest = GlassButton("arrow.down", "Jump to latest")
+    let latest = TranscriptButton("arrow.down", "Jump to latest", circular: true)
     private var thread: UUID?
     private(set) var plan = TranscriptPlan()
     private var sourceCount = 0
@@ -190,13 +190,13 @@ final class Transcript: Surface {
         position()
     }
 
-    private func origin(_ restore: Anchor) -> CGFloat? {
+    private func origin(_ restore: Anchor) -> (index: Int, offset: CGFloat)? {
         if let index = rows.firstIndex(where: { $0.id == restore.id }) {
-            return top + heights.top(of: index) + restore.offset
+            return (index, restore.offset)
         }
         // Successful completion may have hidden the reader's current work item.
         if let index = rows.firstIndex(where: { $0.id.turn == restore.id.turn && $0.id.part == .work }) {
-            return top + heights.top(of: index)
+            return (index, 0)
         }
         return nil
     }
@@ -226,15 +226,16 @@ final class Transcript: Surface {
         defer { positioning = false }
         let width = min(Self.columnWidth, size.width - 68)
         let left = (size.width - width) / 2
-        let start = pendingAnchor.flatMap(origin) ?? offset ?? scroll.documentVisibleRect.minY
+        let restore = pendingAnchor.flatMap(origin)
         pendingAnchor = nil
-        let pivot = follow ? rows.count : heights.index(at: start - top)
-        let within = follow ? 0 : start - top - heights.top(of: pivot)
+        let start = offset ?? scroll.documentVisibleRect.minY
+        let pivot = follow ? rows.count : restore?.index ?? heights.index(at: start - top)
+        let within = follow ? 0 : restore?.offset ?? (start - top - heights.top(of: pivot))
         let buffer: CGFloat = 180
         var first = pivot
         var end = pivot
         var above: CGFloat = 0
-        let wanted = follow ? size.height + buffer : buffer
+        let wanted = follow ? size.height + buffer : buffer + max(0, -within)
         while first > 0 && above < wanted {
             first -= 1
             measure(first, width: width)

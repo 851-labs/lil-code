@@ -406,7 +406,7 @@ final class BlockRow: Surface {
     private func layoutBlock(width w: CGFloat) -> CGFloat {
         switch block {
         case .prompt:
-            let maximum = max(1, floor(max(0.70 * w, w - 150)) - 32)
+            let maximum = max(1, floor(min(0.9 * w, max(0.70 * w, min(w - 40, 412)))) - 32)
             let width = min(maximum, Typeset.size(content, width: maximum).width)
             let h = max(23, body.measure(width: width))
             panel.place(w - width - 32, 0, width + 32, h + 20)

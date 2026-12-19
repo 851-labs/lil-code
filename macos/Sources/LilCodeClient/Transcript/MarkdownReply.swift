@@ -6,7 +6,7 @@ import MarkdownBlocks
 /// interrupts selection. Appending to a reply reuses its existing views.
 final class MarkdownReply: Surface {
     private var original: String?
-    private var imageKeys: Set<String> = []
+    private var assetRevision: UUID?
     private var pending: Task<Void, Never>?
     private var measured: (width: CGFloat, height: CGFloat)?
     private(set) var pieces = [NSView]()
@@ -25,10 +25,9 @@ final class MarkdownReply: Surface {
                 (view as? BlockRow)?.setWrapped(wrapped.contains(i))
             }
         }
-        let keys = Set(assets.images.keys)
-        if let original, keys == imageKeys, source.utf8.elementsEqual(original.utf8) { return }
+        if let original, assetRevision == assets.revision, source.utf8.elementsEqual(original.utf8) { return }
         original = source
-        imageKeys = keys
+        assetRevision = assets.revision
         pending?.cancel()
         pending = nil
         if source.utf8.count <= 16_384 {

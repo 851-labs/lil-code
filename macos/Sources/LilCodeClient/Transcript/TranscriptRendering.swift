@@ -57,6 +57,9 @@ extension Transcript {
     private func open(_ link: String, from sender: Reading) {
         switch assets.destination(link) {
         case .web(let url): NSWorkspace.shared.open(url)
+        case .file(let key):
+            guard let source = assets.files[key] else { return }
+            TranscriptPreview.file(key, source: source, from: sender)
         case .image(let key):
             guard let image = assets.images[key]?() else { return }
             TranscriptPreview.image(image, name: key, from: sender)

@@ -388,6 +388,7 @@ struct GalleryTests {
             gallery.stage.clear()
             window.close()
         }
+        gallery.choose(.playback)
         let stage = gallery.stage
         let streaming = stage.sections[1].example
         #expect(streaming.onFirstDisplay != nil)
@@ -412,7 +413,7 @@ struct GalleryTests {
             gallery.stage.clear()
             window.close()
         }
-        gallery.choose(.transcript, section: 1)
+        gallery.choose(.playback, section: 1)
         let previous = { [weak sample = gallery.stage.sections[1].example] in sample }
         var stopped = 0
         let cancel = try #require(previous()?.stop)

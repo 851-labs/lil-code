@@ -14,6 +14,7 @@ final class Stage: Surface {
     private(set) var sections = [GuideSection]()
     private(set) lazy var scroll = scrollView(page)
     private var isStress = false
+    private var hasStateMenu = false
     private var waitingForDisplay = false
 
     init() {
@@ -36,6 +37,7 @@ final class Stage: Surface {
         let previous = scroll.documentVisibleRect.origin
         clear()
         isStress = story.id == ComponentStory.stress.id
+        hasStateMenu = story.id == ComponentStory.transcript.id
         scroll.setAccessibilityLabel(story.title)
         title.stringValue = story.title
         title.isHidden = isStress
@@ -139,7 +141,9 @@ final class Stage: Surface {
             section.view.place(0, y, width, height)
             y += height + (isStress ? margin : 32)
         }
-        let height = max(viewport.height, y + (isStress ? 0 : 19))
+        // Give the last transcript state the same landing position as the others.
+        let end = hasStateMenu ? (sections.last?.view.frame.minY ?? 0) + viewport.height - 20 : 0
+        let height = max(viewport.height, end, y + (isStress ? 0 : 19))
         page.place(0, 0, viewport.width, height)
         column.place(left, 0, width, height)
         startVisibleExamples()
