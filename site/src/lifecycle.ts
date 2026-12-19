@@ -127,7 +127,7 @@ export const lifecycle: Guide = {
       id: 'mac-helper',
       title: 'Planned Mac helper',
       blocks: [
-        'The [Mac app tour](/mac-app) and Pixelbook use sample data. The CLI commands above work independently. The [Mac preview](/mac-preview#setup) is planned to include the Rust server. Closing the last window would leave it running. See [when an update can restart it](/mac-preview#updates).',
+        'The [Mac app tour](/mac-app) and Pixelbook use sample data. The CLI commands above work independently. The [Mac preview](/mac-preview#setup) packaging scripts bundle the Rust server. Automatic startup is planned. Closing the last window would leave the server running. See [when an update can restart it](/mac-preview#updates).',
       ],
     },
   ],
