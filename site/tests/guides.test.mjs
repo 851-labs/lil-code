@@ -122,6 +122,7 @@ test('offline command previews and results describe different stages', () => {
   const limits = copy.find(b => b.rows).rows
   assert.ok(review.includes('isolatedCopy: true') && review.includes('network: false'))
   assert.ok(review.includes('](/subscriptions#offline-tests)'))
+  assert.ok(copy.some(b => typeof b === 'string' && b.includes('before asking for approval') && b.includes('](/server-lifecycle#profile)')))
   assert.deepEqual(limits.map(([item]) => item), ['Project files', 'Installed packages', 'Paths', 'Command'])
   for (const count of ['files', 'bytes', 'dependencyFiles', 'omittedEntries']) {
     assert.ok(copy.some(b => typeof b === 'string' && b.includes('`' + count + '`')))
@@ -167,11 +168,28 @@ test('Mac setup, updates and recovery have distinct searchable sections', () => 
     ['Check for updates', 'updates'], ['Sparkle', 'updates'],
     ['After a relaunch', 'relaunch'], ['Message unconfirmed', 'relaunch'],
     ['Missing helper', 'recovery'], ['expired sign-in', 'recovery'],
+    ['Stop Local Server', 'stop-local-server'], ['different provider settings', 'stop-local-server'],
   ]) {
     const [result] = searchGuides(query)
     assert.equal(result.path, '/mac-preview', query)
     assert.equal(result.hash, hash, query)
   }
+})
+
+test('Mac recovery offers a confirmed idle stop and a separate reconnect', () => {
+  const section = (path, id) => guides.find(g => g.path === path).sections.find(s => s.id === id).blocks
+  const steps = section('/mac-preview', 'stop-local-server')
+  assert.ok(steps.every(step => typeof step === 'string'))
+  const text = steps.join('\n')
+  assert.match(text, /different provider settings or missing Project Coding support/)
+  assert.match(text, /started this exact server/)
+  assert.match(text, /\*\*Stop Local Server…\*\*.*\*\*Cancel\*\*.*\*\*Stop Local Server\*\*/s)
+  assert.match(text, /saves open drafts.*busy.*\*\*Connect\*\*/s)
+  assert.match(text, /\*\*Load Accounts\*\*.*select the account to bill/)
+  assert.doesNotMatch(text, /controlKey|service stop|kill\s|security find-/)
+  for (const [path, id] of [
+    ['/mac-preview', 'recovery'], ['/subscriptions', 'reconnect'], ['/server-lifecycle', 'safe-stop'],
+  ]) assert.ok(section(path, id).join('\n').includes('](/mac-preview#stop-local-server)'))
 })
 
 test('Mac setup separates subscriptions, key billing and one-time approval', () => {

@@ -77,6 +77,7 @@ export const subscriptions: Guide = {
       id: 'reconnect',
       title: 'Reconnect a sign-in',
       blocks: [
+        'If Mac setup asks you to update the server for Project Coding, an older server may still be running. [Restart it from setup](/mac-preview#stop-local-server) when idle. You can keep using the same subscription.',
         'If the server reports `reauth_required`, sign in again through the same CLI on the computer running the thread. Confirm the intended account and [check readiness](/accounts#checking-agent-readiness) there. A binding follows the current CLI login, even if you switch users.',
         'An existing thread keeps its sign-in method. To change access or billing, start a new thread and choose the account explicitly. Check the last reply before [retrying a message](/mac-preview#relaunch).',
       ],
@@ -117,6 +118,7 @@ export const subscriptions: Guide = {
       title: 'Review changes and tests',
       blocks: [
         'Check pending actions in `thread.read`. Review the path and contents of a `fileChange` or the exact `command`. [Approve once or decline](/turns#approve-continue-or-stop) each request. If a file changed while you were reviewing it, ask the agent to read it again.',
+        'If an edit leaves the text unchanged, Lil Code skips the write and the approval prompt. It rejects paths and commands with line breaks, control characters or hidden formatting before review.',
         'For a command, `cwd` identifies the source checkout. Look for `isolatedCopy: true` and `network: false`. Check [what’s in the test copy](/subscriptions#offline-tests) before relying on the result.',
         'If the controlling device is revoked or the account is disconnected in Lil Code, the project turn is interrupted. Pending approvals disappear. Refresh the thread before deciding what to do next.',
         'Check the [saved patch](/project-tools#review-a-saved-patch) after the turn. Stopping a turn leaves earlier saves in place. If a reply is lost, [check before retrying](/compatibility#retry).',
@@ -128,6 +130,7 @@ export const subscriptions: Guide = {
       title: 'What an offline test can use',
       blocks: [
         'Each approved command runs in a fresh copy. Use a system-installed runner such as `node --test` or a project script such as `./check`. Text scripts keep the owner’s execute permission. A New Worktree needs its own installed dependencies.',
+        'Lil Code prepares the copy before asking for approval. It discards the copy when the command finishes or if you decline or cancel. After a crash, Lil Code checks for abandoned copies the next time the [server profile](/server-lifecycle#profile) unlocks.',
         {
           caption: 'Limits for subscription project commands',
           columns: ['Item', 'Limit'],

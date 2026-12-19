@@ -119,11 +119,22 @@ export const macPreview: Guide = {
         '**Connect is unavailable.** Check the selected tool, folder and account. Changing folders clears your trust choice. Changing providers, tools or accounts requires you to confirm provider access again.',
         '**Missing helper.** Rebuild the app with `--local-helper` and open the resulting app bundle. Running the Swift executable alone leaves out the server.',
         '**Missing tool or expired sign-in.** Check the provider’s CLI and renew the login there, then choose **Retry**. If needed, [check readiness](/accounts#checking-agent-readiness). Never copy a login file or paste a token into a thread.',
-        '**Server update required.** Keep your draft and [check project support](/subscriptions#client-checks) for the selected provider. If your server is older, [update it when idle](/server-lifecycle#safe-stop). Lil Code won’t switch to a paid API account for you.',
+        '**Server update required.** Keep your draft and [check project support](/subscriptions#client-checks) for the selected provider. If an older server is still running, [restart it from setup](/mac-preview#stop-local-server). Lil Code won’t switch to a paid API account for you.',
         '**Sign-in method changed.** An existing thread needs its original sign-in method. [Reconnect a subscription](/subscriptions#reconnect) on the computer that runs the turn. To switch to an API key, use a separate account and start a new thread.',
         '**Server access denied.** Check Keychain access, then open **Settings…** to confirm the project and account. Ask the server owner to confirm [your access](/access). Keep the profile and its lock intact.',
         '**Versions differ.** Keep your draft and [check which side needs an update](/compatibility#versions). Reconnect before sending.',
         '**Update verification failed.** Keep the installed app and check again later. Leave the server profile in place.',
+      ],
+    },
+    {
+      id: 'stop-local-server',
+      title: 'Stop a local server after an upgrade',
+      blocks: [
+        'An older server can keep running after you quit Lil Code. If setup reports different provider settings or missing Project Coding support, Lil Code checks that it started this exact server before offering to stop it.',
+        'Finish active turns, review pending approvals and exit open server terminals. Choose **Stop Local Server…** to open the dialog. Choose **Cancel** to keep working or **Stop Local Server** to confirm.',
+        'Lil Code saves open drafts. If a draft can’t be saved or the server is busy, the server keeps running. A successful stop disconnects all windows using that server.',
+        'For a subscription, choose **Connect** to start the bundled server. For a Codex API key, choose **Load Accounts**, select the account to bill and [confirm access](/mac-preview#connect) before connecting.',
+        'If Lil Code can’t verify the server, ask its owner to stop it when idle. Leave the profile and its lock in place.',
       ],
     },
     {

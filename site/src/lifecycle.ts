@@ -105,6 +105,7 @@ export const lifecycle: Guide = {
       id: 'safe-stop',
       title: 'Stop and restart safely',
       blocks: [
+        '**Mac app.** If setup reports different provider settings or missing Project Coding support, use [Stop Local Server… in setup](/mac-preview#stop-local-server) when offered. The app checks ownership and saves open drafts.',
         '**Managed profile.** Stop only on an explicit request. Run `lil-code service stop` with `--profile PATH` and `--instance ID` for the original instance. Pipe a JSON line containing only `controlKey` using the [service helper](/server-lifecycle#ensure).',
         serviceExamples.stop,
         'The server rechecks its identity and refuses to stop while busy. If a new turn starts first, it keeps running. Wait for active turns, approvals and pairing to finish, or [cancel a turn](/turns#approve-continue-or-stop) deliberately. Close finished shells. Detaching from a [terminal](/terminal) leaves it running and blocks shutdown.',
