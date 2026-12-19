@@ -13,6 +13,30 @@ import tools
 
 
 class PackageInputs(unittest.TestCase):
+    def test_review_runs_after_deleting_swift_scratch_and_before_exposing_a_package(self):
+        def export(_, root):
+            self.scratch = root
+            (root / "macos/.build").mkdir(parents=True)
+
+        def inspect(app, revision):
+            self.assertEqual((app.name, revision), (bundle.APP, "a" * 40))
+            self.assertFalse(self.scratch.exists())
+            self.assertFalse(output.exists())
+            self.assertTrue((app.parent / "manifest.json").is_file())
+            raise ValueError("offscreen launch failed")
+
+        with tempfile.TemporaryDirectory() as directory, patch("helper.export_source", export), \
+                patch("package.verify_pin"), patch("helper.build_env", return_value={}), \
+                patch("helper.build", return_value=(Path("helper"), "0.1.0")), \
+                patch("subprocess.run"), patch("bundle.distribution_info"), patch("bundle.copy_bundle"), \
+                patch("bundle.assemble", return_value={}), patch("bundle.verify_package", return_value={}), \
+                patch("review.smoke", inspect), patch("helper.smoke") as smoke:
+            output = Path(directory) / "result"
+            with self.assertRaisesRegex(ValueError, "offscreen launch"):
+                package.package("a" * 40, "0.1.0", "8", "0", output)
+            smoke.assert_not_called()
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
     def test_build_requires_distribution_and_rejects_renamed_dev_before_copying(self):
         def build_app(command, *, cwd, env, check):
             self.assertEqual(command, [cwd / "Scripts/build-app", "lil-code", "--distribution"])

@@ -136,8 +136,12 @@ Swift can report success after skipping opt-in integration tests. The
 command checks Swift's XML reports and fails the rehearsal if any required
 case was skipped or missing. Only summaries and failure names go to the log.
 
-Offscreen `--review` renders a sample draft. For additional draft and menu
-coverage run the mock client tests on the same revision.
+Packaging and both temporary installs run the real `--review` client
+offscreen with a mock conversation. ImageIO checks all required screenshots,
+including a draft, the account list and streaming. Packaging removes SwiftPM
+scratch first so a missing resource cannot load from the build directory.
+For additional draft and menu coverage run the mock client tests on the same
+revision.
 
 ```sh
 swift test --package-path macos --force-resolved-versions --no-parallel \
@@ -180,12 +184,15 @@ Sparkle signatures. Keep the candidate feed private during installation tests.
    damaged downloads and recovery during a scripted bundle swap. It uses ad
    hoc signatures and cannot establish a real Sparkle upgrade.
 2. Follow [Apple's Gatekeeper test](https://developer.apple.com/forums/thread/130560)
-   on a fresh Apple silicon Mac or restored VM with assessments enabled.
+   on a fresh Apple silicon Mac or restored VM with assessments enabled
+   and the standard [App Store and identified developers policy](https://support.apple.com/en-us/102445).
    Download the exact notarized inner DMG with a browser that preserves
    quarantine. Compare its SHA-256 with the verified manifest. Disconnect
    that test machine before opening the image to exercise offline stapling.
-3. In Finder, copy the app to Applications and launch normally. Confirm
-   Gatekeeper permits it without an override and the installed app starts
+3. Open the DMG in Finder so [Gatekeeper sees its ticket](https://developer.apple.com/forums/thread/741219).
+   A direct `hdiutil attach` can skip that check. Copy the app to Applications
+   and launch normally. Confirm Gatekeeper permits it without an override
+   and the installed app starts
    its own `Contents/Helpers/lil-code` on a fresh profile. Check the installed
    app and helper signatures, team and executable hashes against the manifest.
    A guest with assessments disabled can test functionality only.

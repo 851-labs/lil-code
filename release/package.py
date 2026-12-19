@@ -8,6 +8,7 @@ from pathlib import Path
 
 import bundle
 import helper
+import review
 from bundle import require
 
 
@@ -28,22 +29,22 @@ def package(revision: str, version: str, build: str, previous_build: str, output
     if feed_url is not None or public_ed_key is not None:
         bundle.validate_url(feed_url)
         bundle.validate_key(public_ed_key)
-    with tempfile.TemporaryDirectory(prefix="lil-code-package-") as scratch:
-        root = Path(scratch).resolve()
-        helper.export_source(revision, root)
-        macos = root / "macos"
-        verify_pin(macos)
-        env = helper.build_env(root)
-        executable, helper_version = helper.build(root, env)
-        subprocess.run([macos / "Scripts/build-app", "lil-code", "--distribution"],
-                       cwd=macos, env=env, check=True)
-        verify_pin(macos)
-        source = macos / ".build" / bundle.APP
-        bundle.distribution_info(source)
-        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", source], check=True)
-        # Keep a failed package invisible. Moving the completed directory on the same
-        # volume preserves framework symlinks and all signed executables.
-        with tempfile.TemporaryDirectory(prefix=".lil-code-", dir=output.parent) as stage:
+    # Keep the staged copy outside the build tree and invisible at the output
+    # path until both executables pass without access to SwiftPM resources.
+    with tempfile.TemporaryDirectory(prefix=".lil-code-", dir=output.parent) as stage:
+        with tempfile.TemporaryDirectory(prefix="lil-code-package-") as scratch:
+            root = Path(scratch).resolve()
+            helper.export_source(revision, root)
+            macos = root / "macos"
+            verify_pin(macos)
+            env = helper.build_env(root)
+            executable, helper_version = helper.build(root, env)
+            subprocess.run([macos / "Scripts/build-app", "lil-code", "--distribution"],
+                           cwd=macos, env=env, check=True)
+            verify_pin(macos)
+            source = macos / ".build" / bundle.APP
+            bundle.distribution_info(source)
+            subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", source], check=True)
             product = Path(stage) / "product"
             product.mkdir(mode=0o700)
             app = product / bundle.APP
@@ -51,9 +52,12 @@ def package(revision: str, version: str, build: str, previous_build: str, output
             manifest = bundle.assemble(app, executable, helper_version, revision, version, build,
                                        previous_build, feed_url, public_ed_key)
             (product / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-            helper.smoke(app / bundle.HELPER, helper_version)
-            bundle.verify_package(product)
-            product.rename(bundle.check_output(output))
+        require(not root.exists(), "Build tree remains available to the packaged app")
+        bundle.verify_package(product)
+        review.smoke(app, revision)
+        helper.smoke(app / bundle.HELPER, helper_version)
+        require(bundle.verify_package(product) == manifest, "Smoke checks changed the package")
+        product.rename(bundle.check_output(output))
     print(f"Verified Lil Code {version} ({build}), helper {helper_version}, revision {revision}")
 
 

@@ -17,7 +17,8 @@ from urllib.parse import urlsplit
 import appcast
 import bundle
 import notary
-from bundle import APP, CLIENT, HELPER, require
+import review
+from bundle import APP, HELPER, require
 
 FEED = "https://preview.invalid/appcast.xml"
 DOWNLOADS = "https://preview.invalid/downloads/"
@@ -314,20 +315,7 @@ def install(home, image, expected):
         installed.rename(home / "previous.app")
     incoming.rename(installed)
     require(bundle.verify(installed) == expected, "Installed app differs from the staged app")
-    # --review uses an unordered AppKit window and a mock conversation. Exercise
-    # the actual helper separately so the distinction stays explicit.
-    review = home / f'review-{expected["build"]}'
-    review.mkdir()
-    policy = """(version 1)(allow default)
-        (deny network-outbound (remote ip "*:*"))
-        (deny file-write* (subpath (param "REAL_HOME")))"""
-    result = subprocess.run(
-        ["/usr/bin/sandbox-exec", "-D", f"REAL_HOME={Path.home().resolve()}", "-p", policy,
-         installed / CLIENT, "--review"], cwd=review, env=environment(home),
-        capture_output=True, timeout=120,
-    )
-    require(result.returncode == 0 and (review / ".build/review/compact-draft.png").is_file(),
-            "Offscreen app review failed")
+    review.smoke(installed, expected["revision"])
     print(f'Installed {expected["version"]} ({expected["build"]}) at {expected["revision"]}')
     return installed / HELPER
 

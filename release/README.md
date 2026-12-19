@@ -23,8 +23,12 @@ directory once you've finished testing.
 The command exports the named Git commit once. It uses that snapshot's
 `server/Cargo.lock`, `macos/Package.resolved` and `macos/Scripts/build-app lil-code --distribution`.
 It builds only Lil Code, checks for Sparkle 2.11.0 at the expected revision,
-embeds the Rust helper at `Contents/Helpers/lil-code`, and starts that exact
-helper against a disposable profile. Pixelbook stays independent. The final
+embeds the Rust helper at `Contents/Helpers/lil-code`, and deletes the build
+tree before launching the staged app. The offscreen `--review` check requires
+fresh, distinct, nonblank PNGs for all 17 required AppKit views. It runs with
+a temporary home and outbound IP blocked. No screen capture permission is
+needed. Packaging also starts the embedded helper against a disposable
+profile. Both checks must pass before Developer ID signing. The final
 command runs the [live client and updater tests](REHEARSAL.md#check-the-live-client)
 against the same revision with the packaged executable.
 
