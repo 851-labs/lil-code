@@ -92,12 +92,11 @@ pub(in crate::service) async fn host() -> Result<()> {
         key: credentials.control_key,
     };
     let (done, mut stopped) = oneshot::channel();
-    let serving = server.serve(async move {
+    let mut serving = Box::pin(server.serve(async move {
         let stopper = session.run(bootstrap, listener, &control).await;
         control.shutdown().await;
         let _ = done.send(stopper);
-    });
-    tokio::pin!(serving);
+    }));
     // Only after the runtime has finished shutting down, bound the wait
     // for HTTP clients that started an upload and never sent the body.
     let confirmation = tokio::select! {
