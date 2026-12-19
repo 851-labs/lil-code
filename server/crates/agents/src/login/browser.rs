@@ -57,6 +57,28 @@ fn page(status: StatusCode, message: &'static str) -> Reply {
     response
 }
 
+// Strip the provider's single-use query from the visible address and this
+// history entry. Only the fixed script below is allowed. No browser or
+// provider data is interpolated into the document.
+fn returned() -> Reply {
+    let mut response = page(
+        StatusCode::OK,
+        concat!(
+            "<!doctype html><meta charset=utf-8><title>Lil Code</title>",
+            "<script>history.replaceState(null,'','/complete')</script>",
+            "<p>Return to Lil Code to check sign-in. You can close this tab.</p>"
+        ),
+    );
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
+        "default-src 'none'; frame-ancestors 'none'; script-src 'sha256-NAt9JyhmCdvVN4GeQSj2SqRKx4Gyt7DE1JDE37MPPl0='"
+    ));
+    response
+}
+
 impl Browser {
     /// Validate the CLI's request and reserve the callback on loopback only.
     /// The caller limits the lifetime of the entire handoff.
@@ -113,10 +135,7 @@ impl Browser {
             return None;
         }
         state.answer = Some(self.request.reply(uri.query()?)?);
-        Some(page(
-            StatusCode::OK,
-            "Return to Lil Code to check sign-in. You can close this tab.",
-        ))
+        Some(returned())
     }
 
     /// Receive one matching callback. Unrelated browser requests are ignored.

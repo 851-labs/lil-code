@@ -4,10 +4,10 @@
 
 use super::{
     App, Arc, Db, Error, MutexGuard, Operation, Outcome, Pin, Request, Response, Result, Value,
-    accounts, cancelled, expired, failure, provider,
+    accounts, cancelled, expired, failure,
 };
 use crate::Change;
-use lil_code_agents::login::{Agent, Answer, Session, Verified};
+use lil_code_agents::login::{Answer, Session, Verified};
 use lil_code_protocol::BindAccount;
 use std::sync::Mutex;
 use tokio::sync::oneshot;
@@ -22,6 +22,7 @@ struct Slot {
     pin: Pin,
     cancel: CancellationToken,
     finish: Option<oneshot::Sender<Finish>>,
+    cancelled: Option<oneshot::Sender<Result<Outcome>>>,
 }
 
 #[derive(Default)]
@@ -46,9 +47,37 @@ impl Sessions {
         Ok(())
     }
 
+    fn complete(&self, pin: &Pin, finish: Finish) -> Result<()> {
+        self.with(pin, |slot| {
+            if slot.cancel.is_cancelled() {
+                return Err(cancelled());
+            }
+            let send = slot.finish.take().ok_or_else(expired)?;
+            send.send(finish).map_err(|_| expired())
+        })
+    }
+
+    fn cancel(&self, pin: &Pin, reply: oneshot::Sender<Result<Outcome>>) -> Result<()> {
+        self.with(pin, |slot| {
+            if slot.finish.is_none() || slot.cancel.is_cancelled() {
+                return Err(expired());
+            }
+            slot.cancelled = Some(reply);
+            slot.cancel.cancel();
+            Ok(())
+        })
+    }
+
     fn release(&self, pin: &Pin) {
-        if let Ok(mut slots) = self.0.lock() {
-            slots.retain(|s| &s.pin != pin);
+        // A caller can immediately start a new attempt after cancellation.
+        // Acknowledge only once the sandbox and the reservation are gone.
+        if let Ok(mut slots) = self.0.lock()
+            && let Some(index) = slots.iter().position(|s| &s.pin == pin)
+        {
+            let slot = slots.swap_remove(index);
+            if let Some(reply) = slot.cancelled {
+                let _ = reply.send(Ok(Outcome::Cancelled));
+            }
         }
     }
 
@@ -82,46 +111,27 @@ pub(crate) fn receive(
     let (reply, waiting) = oneshot::channel();
     match request.operation {
         Operation::Begin => {
-            let agent = pin.available(&db)?;
+            pin.available(&db)?;
             let (finish, receiver) = oneshot::channel();
             let cancel = app.shutdown.child_token();
             sessions.reserve(Slot {
                 pin: pin.clone(),
                 cancel: cancel.clone(),
                 finish: Some(finish),
+                cancelled: None,
             })?;
             let task = pin.clone();
             let app = Arc::clone(app);
             tokio::spawn(async move {
-                task.run(&app, agent, cancel, reply, receiver).await;
+                task.run(&app, cancel, reply, receiver).await;
                 app.logins.host.release(&task);
             });
         }
         Operation::Complete(answer) => {
             pin.available(&db)?;
-            sessions.with(&pin, |slot| {
-                if slot.cancel.is_cancelled() {
-                    return Err(cancelled());
-                }
-                let complete = slot.finish.take().ok_or_else(expired)?;
-                complete
-                    .send(Finish { answer, reply })
-                    .map_err(|_| expired())
-            })?;
+            sessions.complete(&pin, Finish { answer, reply })?;
         }
-        Operation::Cancel => {
-            sessions.with(&pin, |slot| {
-                if slot.finish.is_none() {
-                    return Err(expired());
-                }
-                slot.cancel.cancel();
-                Ok(())
-            })?;
-            return Ok(serde_json::to_value(Response {
-                key: pin.key,
-                outcome: Outcome::Cancelled,
-            })?);
-        }
+        Operation::Cancel => sessions.cancel(&pin, reply)?,
     }
     drop(db);
     let outcome = waiting.blocking_recv().map_err(|_| expired())??;
@@ -132,16 +142,14 @@ pub(crate) fn receive(
 }
 
 impl Pin {
-    fn available(&self, db: &Db) -> Result<Agent> {
+    fn available(&self, db: &Db) -> Result<()> {
         self.check(db)?;
-        accounts::check_binding(db, &self.key.account_id, &self.key.agent)?;
-        provider(db, &self.key.account_id)
+        accounts::check_binding(db, &self.key.account_id, self.key.agent.name())
     }
 
     async fn run(
         &self,
         app: &App,
-        agent: Agent,
         cancel: CancellationToken,
         ready: oneshot::Sender<Result<Outcome>>,
         receiver: oneshot::Receiver<Finish>,
@@ -151,7 +159,7 @@ impl Pin {
         let session = tokio::select! {
             _ = cancel.cancelled() => return,
             _ = &mut invalid => return,
-            result = Session::begin(agent, &app.providers) => match result {
+            result = Session::begin(self.key.agent, &app.providers) => match result {
                 Ok(session) => session,
                 Err(error) => {
                     let _ = ready.send(Err(failure(error)));
@@ -164,12 +172,13 @@ impl Pin {
             return;
         }
         let finish = tokio::select! {
-            _ = cancel.cancelled() => return,
-            _ = &mut invalid => return,
-            result = receiver => match result {
-                Ok(finish) => finish,
-                Err(_) => return,
-            },
+            _ = cancel.cancelled() => None,
+            _ = &mut invalid => None,
+            result = receiver => result.ok(),
+        };
+        let Some(finish) = finish else {
+            session.cancel().await;
+            return;
         };
         let verified = tokio::select! {
             biased;
@@ -203,3 +212,6 @@ impl Pin {
         Ok(Outcome::Connected)
     }
 }
+
+#[cfg(test)]
+mod tests;

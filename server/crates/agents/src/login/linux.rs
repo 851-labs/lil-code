@@ -93,6 +93,12 @@ impl Session {
         &self.challenge.url
     }
 
+    /// Reap the sandbox before reporting that a waiting login was cancelled.
+    /// Dropping the session still kills the child if shutdown interrupts us.
+    pub async fn cancel(mut self) {
+        let _ = self.child.kill().await;
+    }
+
     /// Deliver a matching one-use answer, wait for the CLI to redeem it
     /// and check the subscription type using the same CLI's status command.
     pub async fn finish(mut self, answer: Answer) -> Result<Verified, Error> {
@@ -171,34 +177,58 @@ async fn callback(challenge: &Challenge, answer: &Answer, agent: Agent) -> Resul
     Ok(())
 }
 
+// Keep status output bounded and private on both streams. Codex has printed
+// its login status on stderr. Claude prints JSON that includes personal data.
+async fn status_output(stream: impl tokio::io::AsyncRead) -> std::io::Result<Zeroizing<Vec<u8>>> {
+    const MAX: u64 = 128 * 1024;
+    let mut bytes = Zeroizing::new(Vec::new());
+    tokio::pin!(stream);
+    stream.take(MAX + 1).read_to_end(&mut bytes).await?;
+    if bytes.len() as u64 > MAX {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    Ok(bytes)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClaudeStatus<'a> {
+    logged_in: bool,
+    auth_method: &'a str,
+    api_provider: &'a str,
+    subscription_type: &'a str,
+}
+
 async fn verify(stage: &Staging, executable: &Path) -> Result<(), Error> {
     let mut cmd = command(stage, executable)?;
     match stage.agent {
         Agent::Codex => cmd.args(["login", "status"]),
         Agent::Claude => cmd.args(["auth", "status", "--json"]),
     };
-    let output = cmd
+    let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .output()
-        .await
+        .spawn()
         .map_err(|_| Error::Failed)?;
-    let stdout = Zeroizing::new(output.stdout);
-    let stderr = Zeroizing::new(output.stderr);
-    let ready = output.status.success()
+    let out = child.stdout.take().ok_or(Error::Failed)?;
+    let err = child.stderr.take().ok_or(Error::Failed)?;
+    let (stdout, stderr, status) =
+        tokio::try_join!(status_output(out), status_output(err), child.wait())
+            .map_err(|_| Error::Failed)?;
+    let ready = status.success()
         && match stage.agent {
             Agent::Codex => [&stdout, &stderr].iter().any(|bytes| {
                 bytes
                     .split(|b| *b == b'\n')
                     .any(|line| line.trim_ascii() == b"Logged in using ChatGPT")
             }),
-            Agent::Claude => serde_json::from_slice::<serde_json::Value>(&stdout).is_ok_and(|v| {
-                v["loggedIn"] == true
-                    && v["authMethod"] == "claude.ai"
-                    && v["apiProvider"] == "firstParty"
+            Agent::Claude => serde_json::from_slice::<ClaudeStatus<'_>>(&stdout).is_ok_and(|v| {
+                v.logged_in
+                    && v.auth_method == "claude.ai"
+                    && v.api_provider == "firstParty"
                     && matches!(
-                        v["subscriptionType"].as_str(),
-                        Some("max" | "pro" | "ultra" | "team" | "enterprise")
+                        v.subscription_type,
+                        "max" | "pro" | "ultra" | "team" | "enterprise"
                     )
             }),
         };

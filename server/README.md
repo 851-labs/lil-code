@@ -80,7 +80,7 @@ python3 -IB crates/cli/tests/system/live_projects.py \
 
 The test approves one exact file change and one offline Node test command. It denies a second file, then disconnects only the temporary profile’s account binding during a pending request. It verifies isolation between profiles, rejection of late decisions and the original receipt and saved review after restart. No API key is supplied. Local sign-in detection does not guarantee that a provider will accept the turn.
 
-To test [direct Iroh control](crates/cli/tests/system/live_iroh.py) without SSH, run one command on each host. Use their private IPv4 addresses. Only the execution host needs a signed-in provider. Pass its one-time invitation privately to the controller at the prompt. Keep it out of logs.
+To test [direct Iroh control](crates/cli/tests/system/live_iroh.py) without SSH, run one command on each host using private IPv4 addresses. The owner process can run unattended. Pass its one-time invitation privately to the controller on stdin. Keep it out of logs.
 
 ```sh
 # Execution host
@@ -92,6 +92,8 @@ python3 -IB crates/cli/tests/system/live_iroh.py controller --bind "$CONTROLLER_
 Repeat with `claude` and its executable for Claude Code. Both services use disposable profiles. The default chat check covers a reply, a follow-up that needs the first answer, duplicate requests, cancellation and revocation.
 
 For live Project Coding, add `--project` to **both** commands. The execution host needs Git, Node.js and a native subscription sign-in. The controller can use a packaged helper via `--binary "$APP/Contents/Helpers/lil-code"`. Use only the invitation from the temporary test owner.
+
+For a fresh Linux guest, add `--authorize` on **both** sides. This checks cancellation and replay, opens the provider's own approval page in the Mac browser and verifies that another attempt cannot replace the login. Use a disposable Linux OS user. The provider's native sign-in outlives a temporary server profile. Sign out the test user or discard the guest afterward.
 
 The controller starts one turn in a new worktree. It approves only the expected one-line edit and `node --test demo.test.mjs` in an offline copy. Both sides verify the test results and saved patch. The owner checks that the original checkout stayed clean and the test’s temporary write vanished. A repeated start or approval must return the same receipt. The revoked controller must receive an explicit refusal.
 
@@ -135,7 +137,7 @@ The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI proce
 - `service discover --profile PATH` inspects an absolute path without creating files. It reports `vacant`, `stale`, `occupied`, `starting` or `ready`. An occupied profile can belong to a foreground or systemd server. Use an explicit external session for those servers.
 - `service ensure --profile PATH` takes a private JSON line on stdin. Keep a fresh random 32-byte `controlKey` per profile in the caller’s secret store and send it as unpadded base64url. Include a separate `passphrase` to permit launch. A running instance only receives the control key. A successful command returns `started`, `instanceId`, `deviceId`, `version`, `url` and `state`. On an uncertain outcome, rediscover.
 - For a subscription, add `--codex /absolute/path/to/codex` or `--claude /absolute/path/to/claude` and `--provider-network` to each launch. You can supply both. Bind the [local sign-in](https://code.lil.tech/accounts#using-a-local-sign-in) to the matching account. A fresh profile defaults to loopback device transport. Use `--peer-bind ADDRESS:PORT` for a private device network. The profile remembers the device endpoint. The HTTP API always stays on loopback.
-- On Linux, use the native Claude Code executable with a [separate Claude configuration directory](https://code.claude.com/docs/en/authentication). Run `(umask 077 && export CLAUDE_CONFIG_DIR="$HOME/.local/share/lil-code/claude" && mkdir -p "$CLAUDE_CONFIG_DIR" && claude auth login --claudeai)` as the service user. Keep this directory private and outside all profiles and projects. Only Claude Code manages its sign-in and refreshes it. The ordinary `~/.claude` directory stays outside the sandbox.
+- Linux uses the native Codex and Claude Code binaries. Codex keeps its usual `~/.codex/auth.json`. Only Claude Code manages its [separate sign-in directory](https://code.claude.com/docs/en/authentication) at `~/.local/share/lil-code/claude`. Keep it private and outside every profile and project. The ordinary `~/.claude` directory stays outside the sandbox.
 - To reattach, omit launch options or supply the same set. The service checks requested settings after authentication. A mismatch leaves the running instance unchanged. Stop the idle instance explicitly before changing settings. The caller retains the options across restarts.
 - Choose `agent` and `accountId` in `thread.start` or save `defaultAgent` and `defaultAccountId` with `preferences.set`. A new profile without a selection uses the offline test agent. A selected subscription that needs sign-in reports an error.
 - A full member can spend the execution machine’s bound subscription. From the controlling device’s owner session, call `remote.thread.start` with that machine’s `ownerId`, `projectId`, `agent` and `accountId`. Use `remote.turn.start` or `remote.turn.cancel` for subsequent turns. Both servers must be reachable over Iroh. The execution machine keeps its sign-in. Ordinary client tokens cannot invoke these methods.
@@ -144,6 +146,22 @@ The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI proce
 - Claude projects require [restricted CLI mode](https://code.claude.com/docs/en/cli-reference) and the [SDK MCP channel](https://github.com/anthropics/claude-agent-sdk-python/blob/a1ee24436e8d3e16ef8ae070d48df18142621372/src/claude_agent_sdk/_internal/query.py#L883-L916). Built-in tools stay disabled. Each call must match an item announced by the active session. The six operations are `list_files`, `search_files`, `read_file`, `create_file`, `write_file` and `run_command`. Protocol checks used Codex 0.179.0 and Claude Code 2.1.352 with isolated loopback model fixtures. This checks tool exchange independently of a real subscription.
 - `service api --profile PATH --instance ID call METHOD -` accepts a line containing only `controlKey` in a JSON object, then an API request on stdin. This is an owner operation. Use `client.issue` to give an app a scoped bearer. Never share the control key or include it in command arguments.
 - `service stop --profile PATH --instance ID` takes the same private control line and checks active work in the named process. Closing a client leaves the server running. A bare `service stop` still targets the installed Linux user service.
+
+### Paired Linux sign-in
+
+Start with configured, reachable servers. A Linux provisioner can feed a private, single-use Mac invitation to `lil-code service pair join --code-stdin`. For a managed profile, put `--profile PATH --instance ID` after `pair` and pipe the private control line before the invitation. The reverse direction also works. Pair only machines you trust with the entire group.
+
+On the Mac, select the Linux `deviceId` from `device.list` and a named subscription account from `account.list`. Run once per provider with the local owner session.
+
+```sh
+lil-code login --owner "$LINUX_DEVICE_ID" --account "$ACCOUNT_ID"
+# Managed profile, with the private control line on stdin
+lil-code service login --profile "$PROFILE" --instance "$INSTANCE" --owner "$LINUX_DEVICE_ID" --account "$ACCOUNT_ID"
+```
+
+Clients check `remoteLogin` and call `remote.login.start` with `ownerId`, `accountId` and `requestId`. Poll `remote.login.read` with the returned `loginId`. Open the one-use loopback `launchUrl` once while `waiting`. Only `connected` confirms success. Use `remote.login.cancel` with a fresh `requestId` and the same `loginId` before verification starts. Attempts expire after five minutes. A server restart invalidates pending links. Never log them.
+
+Both servers need support. The Linux CLI owns the sign-in and redeems the one-time browser return over its own provider connection. Iroh carries the browser handoff between the two paired devices. No subscription token syncs. Existing logins and API keys are protected. An occupied callback port, incompatible provider flow or changed membership stops the attempt. Removing a device cuts off remote access. It does not sign the Linux user out of the provider.
 
 ### Subscription command checks
 

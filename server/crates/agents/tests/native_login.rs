@@ -71,6 +71,13 @@ async fn exercise() {
     providers.network = true;
     let pending = Session::begin(Agent::Claude, &providers).await.unwrap();
     assert!(matches!(
+        Session::begin(Agent::Claude, &providers).await,
+        Err(Error::Busy)
+    ));
+    pending.cancel().await;
+    assert_eq!(root.read_dir().unwrap().count(), 0);
+    let pending = Session::begin(Agent::Claude, &providers).await.unwrap();
+    assert!(matches!(
         pending.finish(answer("unrelated")).await,
         Err(Error::Failed)
     ));
@@ -81,10 +88,14 @@ async fn exercise() {
     assert_eq!(fs::read(&login).unwrap(), b"synthetic");
     drop(installed);
     assert!(!login.exists());
-    let first = authorize(&providers).await;
-    let second = authorize(&providers).await;
-    first.install().unwrap().commit();
-    assert!(matches!(second.install(), Err(Error::Occupied)));
+    // A separate native login that does not take Lil Code's lock can win
+    // during verification. Publication must still never replace its file.
+    let racing = authorize(&providers).await;
+    fs::write(&login, b"external").unwrap();
+    assert!(matches!(racing.install(), Err(Error::Occupied)));
+    assert_eq!(fs::read(&login).unwrap(), b"external");
+    fs::remove_file(&login).unwrap();
+    authorize(&providers).await.install().unwrap().commit();
     assert!(matches!(
         Session::begin(Agent::Claude, &providers).await,
         Err(Error::Occupied)

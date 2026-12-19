@@ -22,7 +22,7 @@ fn remote_login_guidance_is_scoped_to_starting_provider_work() {
         Expected::Start(Some("thread".into())),
     ] {
         for (code, kind, hint) in [
-            ("reauth_required", Kind::Conflict, "execution machine"),
+            ("reauth_required", Kind::Conflict, "remote.login.start"),
             ("agent_unavailable", Kind::Conflict, "agent.inspect"),
             ("network_disabled", Kind::Conflict, "networking is disabled"),
             ("forbidden", Kind::Forbidden, "pairing"),
@@ -341,4 +341,4 @@ async fn reject_stale_roster_and_discard_a_reply_after_in_flight_revocation() {
 
 mod lost_replies;
 mod negotiation;
-mod paired;
+pub(super) mod paired;

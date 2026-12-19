@@ -17,6 +17,9 @@ pub(super) struct Staging {
     pub(super) agent: Agent,
     destination: PathBuf,
     directory: TempDir,
+    // Two managed profiles may share a Unix user. Serialize their sign-ins
+    // before an official CLI can try to claim or cancel a callback port.
+    _lock: fs::File,
 }
 
 fn ensure_directory(path: &Path) -> io::Result<()> {
@@ -60,12 +63,17 @@ fn destination(agent: Agent) -> io::Result<PathBuf> {
 impl Staging {
     pub(super) fn new(agent: Agent) -> Result<Self, Error> {
         let destination = destination(agent).map_err(|_| Error::Unavailable)?;
+        let root = destination.parent().ok_or(Error::Unavailable)?;
+        let lock = fs::File::open(root).map_err(|_| Error::Unavailable)?;
+        lock.try_lock().map_err(|e| match e {
+            fs::TryLockError::WouldBlock => Error::Busy,
+            fs::TryLockError::Error(_) => Error::Unavailable,
+        })?;
         match destination.symlink_metadata() {
             Ok(_) => return Err(Error::Occupied),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(_) => return Err(Error::Unavailable),
         }
-        let root = destination.parent().ok_or(Error::Unavailable)?;
         let directory = tempfile::Builder::new()
             .prefix(".sign-in-")
             .permissions(fs::Permissions::from_mode(0o700))
@@ -82,6 +90,7 @@ impl Staging {
             agent,
             destination,
             directory,
+            _lock: lock,
         })
     }
 }

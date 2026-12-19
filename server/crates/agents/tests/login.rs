@@ -113,7 +113,10 @@ async fn one_launch_one_matching_callback_and_no_forwarded_browser_fields() {
     }
     let response = check(&valid).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(!response.text().await.unwrap().contains("temporary"));
+    assert_eq!(response.headers()["referrer-policy"], "no-referrer");
+    let page = response.text().await.unwrap();
+    assert!(page.contains("history.replaceState(null,'','/complete')"));
+    assert!(!page.contains("temporary") && !page.contains(STATE));
     let answer = timeout(Duration::from_secs(3), server)
         .await
         .unwrap()

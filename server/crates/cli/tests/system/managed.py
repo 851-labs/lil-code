@@ -54,6 +54,12 @@ def instance(binary, path, password, flags=()):
             raise RuntimeError("service api failed for " + method)
         return json.loads(response.stdout)
 
+    def join(code):
+        """Consume a one-time invitation without an interactive terminal."""
+        ack = result("pair", *target, "join", "--code-stdin", data=control, body=code.encode() + b"\n")
+        if ack != {"ok": True}:
+            raise RuntimeError("Unexpected pairing result")
+
     def login(device_id, account_id):
         """Open the official provider CLI flow on the controller only."""
         response = invoke("login", *target, "--owner", device_id, "--account", account_id,
@@ -61,6 +67,7 @@ def instance(binary, path, password, flags=()):
         if response.returncode or b"is connected on the paired Linux machine" not in response.stdout:
             raise RuntimeError("Paired login failed")
 
+    owner.join = join
     owner.login = login
 
     def stop():

@@ -41,7 +41,7 @@ impl Registry {
 struct Key {
     login_id: String,
     account_id: String,
-    agent: String,
+    agent: Agent,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -106,6 +106,7 @@ fn failure(error: LoginError) -> Error {
     let code = match error {
         LoginError::Unavailable => "login_unavailable",
         LoginError::Occupied => "login_in_use",
+        LoginError::Busy => "login_busy",
         LoginError::Unsupported => "login_unsupported",
         LoginError::PortBusy => "login_port_busy",
         LoginError::Declined => "login_declined",
@@ -128,10 +129,9 @@ impl Pin {
         if roster != self.roster {
             return Err(super::stale_group());
         }
-        if accounts::agent(db, &self.key.account_id)? != self.key.agent {
+        if provider(db, &self.key.account_id)? != self.key.agent {
             return Err(mismatch());
         }
-        provider(db, &self.key.account_id)?;
         Ok(address)
     }
 
@@ -171,3 +171,6 @@ pub(crate) fn receive(
 ) -> Result<Value> {
     Err(failure(LoginError::Unsupported))
 }
+
+#[cfg(test)]
+mod tests;

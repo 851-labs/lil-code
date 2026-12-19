@@ -162,8 +162,8 @@ impl Expected {
         match (self, code.as_str()) {
             (Self::Start(_), "reauth_required") => Error::conflict(
                 "reauth_required",
-                "Reconnect the account on the execution machine. For a subscription, \
-                 sign in there and bind the account to that CLI.",
+                "Reconnect the account on the execution machine. For a fresh Linux \
+                 subscription, use remote.login.start from this device.",
             ),
             (Self::Start(_), "agent_unavailable") => Error::conflict(
                 "agent_unavailable",

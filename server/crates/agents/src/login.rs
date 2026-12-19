@@ -16,12 +16,23 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 /// A device-local subscription login supported by both sides of the handoff.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Agent {
     /// Codex CLI using ChatGPT.
     Codex,
     /// Claude Code using a Claude subscription.
     Claude,
+}
+
+impl Agent {
+    /// The same identifier used by the named account and CLI flags.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Codex => "codex",
+            Self::Claude => "claude",
+        }
+    }
 }
 
 /// Coarse outcomes only. CLI output, callback data, paths, and HTTP errors
@@ -34,6 +45,9 @@ pub enum Error {
     /// The native credential location is already occupied.
     #[error("Existing sign-in")]
     Occupied,
+    /// Another local profile is authorizing the same native CLI.
+    #[error("Sign-in in progress")]
+    Busy,
     /// The installed CLI produced an unsupported authorization request.
     #[error("Unsupported provider login")]
     Unsupported,

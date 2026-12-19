@@ -4,6 +4,8 @@ Give the owner's single-use invitation privately to the controller on stdin.
 The controller has no provider, checkout or shell connection to the owner.
 Both sides create and remove their own temporary managed service.
 Use --project on both sides to approve one edit and one offline Node test.
+Use --authorize on both sides to sign in from the controller's browser.
+This writes a native sign-in on Linux. Use a disposable OS user only.
 """
 
 import argparse
@@ -40,7 +42,7 @@ def wait_for(call, method, ready, *, timeout=100, **params):
     raise projects["Failure"]("Timed out waiting for " + method)
 
 
-def host(call, agent, root, coding):
+def host(call, agent, root, coding, authorize=False):
     folder = root / "demo"
     if coding:
         assert agent + "SubscriptionProjects" in call("server.hello")["capabilities"]
@@ -49,13 +51,28 @@ def host(call, agent, root, coding):
         folder.mkdir(mode=0o700)
     call("project.register", requestId="register", path=str(folder), trusted=True,
          name="Project QA" if coding else "Chat QA")
-    account = call("account.save", requestId="save", agent=agent, name="Iroh test")
-    aid = account["accountId"]
-    bound = call("account.bind", requestId="bind", accountId=aid, connected=True)
-    assert bound["credentialStatus"] == "localLogin"
+    if authorize:
+        assert not call("account.list")["accounts"]
+        print(call("device.invite", requestId="invite")["code"], flush=True)
+
+        def connected(view):
+            if call("project.list")["projects"][0]["name"] == "failed":
+                raise projects["Failure"]("Controller sign-in check failed")
+            return any(a["agent"] == agent and a["credentialStatus"] == "localLogin"
+                       for a in view["accounts"])
+
+        ready = wait_for(call, "account.list", connected, timeout=420)
+        account, = ready["accounts"]
+        aid = account["accountId"]
+    else:
+        account = call("account.save", requestId="save", agent=agent, name="Iroh test")
+        aid = account["accountId"]
+        bound = call("account.bind", requestId="bind", accountId=aid, connected=True)
+        assert bound["credentialStatus"] == "localLogin"
     if not call("agent.inspect", agent=agent, accountId=aid)["ready"]:
         raise projects["Failure"]("Sign in on the execution host first")
-    print(call("device.invite", requestId="invite")["code"], flush=True)
+    if not authorize:
+        print(call("device.invite", requestId="invite")["code"], flush=True)
 
     # Keep serving until the controller has actually received the last turn.
     result = wait_for(call, "project.list", lambda v: v["projects"][0]["name"] in ("verified", "failed"),
@@ -169,21 +186,47 @@ def project_turn(call, base):
     return request, first
 
 
-def control(call, agent, coding):
+def authorize_linux(call, owner, agent):
+    assert "remoteLogin" in call("server.hello")["capabilities"]
+    profile = call("account.save", requestId="save", agent=agent, name="Iroh test")
+    aid = profile["accountId"]
+    start = dict(requestId="preflight", ownerId=owner, accountId=aid)
+    receipt = call("remote.login.start", **start)
+    assert set(receipt) == {"loginId"} and call("remote.login.start", **start) == receipt
+    state = wait_for(call, "remote.login.read", lambda s: s["state"] != "starting", **receipt)
+    assert state["state"] == "waiting" and state["launchUrl"].startswith("http://127.0.0.1:")
+    stop = dict(requestId="cancel-login", **receipt)
+    assert call("remote.login.cancel", **stop) == call("remote.login.cancel", **stop) == {"ok": True}
+    state = wait_for(call, "remote.login.read", lambda s: s["state"] != "waiting", **receipt)
+    assert state["state"] == "cancelled" and "launchUrl" not in state
+    print(agent, "approve the official Linux CLI in this browser", flush=True)
+    call.login(owner, aid)
+    retry = call("remote.login.start", requestId="occupied", ownerId=owner, accountId=aid)
+    state = wait_for(call, "remote.login.read", lambda s: s["state"] != "starting", **retry)
+    assert state.get("error") == "login_in_use" and "launchUrl" not in state
+    assert call("account.list")["accounts"] == [profile]
+    print(agent, "Linux sign-in confirmed, existing login protected", flush=True)
+
+
+def control(call, agent, coding, authorize=False):
     assert call("agent.inspect", agent=agent)["status"] == "notConfigured"
     code = getpass("Private invitation: ") if sys.stdin.isatty() else sys.stdin.readline().strip()
-    call("device.join", requestId="join", code=code)
+    if authorize:
+        call.join(code)
+    else:
+        call("device.join", requestId="join", code=code)
     group = call("device.list")
     owner = group["founderId"]
     assert owner != group["deviceId"] and len(group["devices"]) == 2
     project, = wait_for(call, "project.list", lambda v: v["projects"])["projects"]
     assert project["path"] is None and not project["trusted"]
-    account, = wait_for(call, "account.list", lambda v: v["accounts"])["accounts"]
-    assert account["agent"] == agent and account["credentialStatus"] == "reauthenticationRequired"
-
-    base = dict(requestId="start", ownerId=owner, projectId=project["projectId"],
-                accountId=account["accountId"], agent=agent)
     try:
+        if authorize:
+            authorize_linux(call, owner, agent)
+        account, = wait_for(call, "account.list", lambda v: v["accounts"])["accounts"]
+        assert account["agent"] == agent and account["credentialStatus"] == "reauthenticationRequired"
+        base = dict(requestId="start", ownerId=owner, projectId=project["projectId"],
+                    accountId=account["accountId"], agent=agent)
         assert project["name"] == ("Project QA" if coding else "Chat QA")
         request, first = project_turn(call, base) if coding else chat_turns(call, base)
     except Exception:
@@ -237,6 +280,8 @@ def main():
     parser.add_argument("--executable", type=Path, help="Trusted provider binary on the owner only")
     parser.add_argument("--binary", type=Path, default=Path("target/debug/lil-code"))
     parser.add_argument("--project", action="store_true", help="Use a disposable trusted Git project")
+    parser.add_argument("--authorize", action="store_true",
+                        help="Authorize a fresh Linux user from this test controller's browser")
     parser.add_argument("--allow-inference", action="store_true", required=True)
     args = parser.parse_args()
     networks = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
@@ -244,6 +289,13 @@ def main():
         parser.error("Bind to a private LAN address")
     flags = ["--peer-bind", f"{args.bind}:0"]
     if args.role == "owner":
+        if args.authorize:
+            if sys.platform != "linux":
+                parser.error("Remote authorization currently requires a Linux execution owner")
+            location = (".codex/auth.json" if args.agent == "codex"
+                        else ".local/share/lil-code/claude/.credentials.json")
+            if os.path.lexists(Path.home() / location):
+                parser.error("Use a disposable Linux user without a native login")
         if not args.executable or not args.executable.is_absolute():
             parser.error("The owner needs an absolute --executable")
         if not sys.stdout.isatty() and not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode):
@@ -257,9 +309,9 @@ def main():
         password = secrets.token_urlsafe(32).encode()
         with managed["instance"](args.binary.resolve(strict=True), root, password, flags) as (call, _):
             if args.role == "owner":
-                host(call, args.agent, root, args.project)
+                host(call, args.agent, root, args.project, args.authorize)
             else:
-                control(call, args.agent, args.project)
+                control(call, args.agent, args.project, args.authorize)
 
 
 if __name__ == "__main__":

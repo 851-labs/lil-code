@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::Arc, time::Duration};
 use tokio::time::timeout;
 
-pub(super) async fn device(path: &Path) -> Arc<App> {
+pub(in crate::devices::remote) async fn device(path: &Path) -> Arc<App> {
     let db = Db::open(path, "isolated retry test profile").unwrap();
     let net = Transport::bind(db.transport_key(), ([127, 0, 0, 1], 0).into())
         .await
@@ -15,7 +15,11 @@ pub(super) async fn device(path: &Path) -> Arc<App> {
     App::new(db, Providers::default(), Some(net), owner)
 }
 
-pub(super) async fn call(app: &Arc<App>, name: &'static str, input: Value) -> Result<Value> {
+pub(in crate::devices::remote) async fn call(
+    app: &Arc<App>,
+    name: &'static str,
+    input: Value,
+) -> Result<Value> {
     let app = app.clone();
     tokio::task::spawn_blocking(move || app.execute(app.owner, name, input))
         .await

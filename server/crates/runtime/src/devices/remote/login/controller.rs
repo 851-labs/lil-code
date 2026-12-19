@@ -14,7 +14,7 @@ use crate::{
     },
     uid,
 };
-use lil_code_agents::login::{Agent, Browser, Error as LoginError};
+use lil_code_agents::login::{Browser, Error as LoginError};
 use lil_code_protocol::{Ack, CancelLogin, LoginId, LoginState as State, LoginStatus, StartLogin};
 use std::{
     collections::VecDeque,
@@ -94,13 +94,12 @@ pub(crate) fn start(app: &App, db: &Db, input: StartLogin) -> Result<Pending<Log
     }
     let (_, roster) = devices::route(db, &input.owner_id)?;
     let agent = provider(db, &input.account_id)?;
-    let name = accounts_agent(agent);
     if app
         .logins
         .controller
         .lock()?
         .iter()
-        .any(|e| e.active() && e.status.agent == name)
+        .any(|e| e.active() && e.pin.key.agent == agent)
     {
         return Err(Error::conflict(
             "login_busy",
@@ -114,17 +113,10 @@ pub(crate) fn start(app: &App, db: &Db, input: StartLogin) -> Result<Pending<Log
         key: Key {
             login_id: login_id.clone(),
             account_id: input.account_id,
-            agent: name.into(),
+            agent,
         },
     };
-    Ok(Pending::new(LoginId { login_id }).defer(Action(Effect::Begin(pin, agent))))
-}
-
-fn accounts_agent(agent: Agent) -> &'static str {
-    match agent {
-        Agent::Codex => "codex",
-        Agent::Claude => "claude",
-    }
+    Ok(Pending::new(LoginId { login_id }).defer(Action(Effect::Begin(pin))))
 }
 
 pub(crate) fn read(app: &App, db: &Db, input: LoginId) -> Result<LoginStatus> {
@@ -153,7 +145,7 @@ pub(crate) fn cancel(app: &App, input: CancelLogin) -> Result<Pending<Ack>> {
 }
 
 enum Effect {
-    Begin(Pin, Agent),
+    Begin(Pin),
     Cancel(CancellationToken),
 }
 
@@ -163,14 +155,14 @@ impl Action {
     pub(crate) fn run(self, app: &Arc<App>) {
         match self.0 {
             Effect::Cancel(token) => token.cancel(),
-            Effect::Begin(pin, agent) => {
+            Effect::Begin(pin) => {
                 let token = app.shutdown.child_token();
                 let entry = Entry {
                     status: LoginStatus {
                         login_id: pin.key.login_id.clone(),
                         owner_id: pin.peer.clone(),
                         account_id: pin.key.account_id.clone(),
-                        agent: pin.key.agent.clone(),
+                        agent: pin.key.agent.name().into(),
                         state: State::Starting,
                         launch_url: None,
                         error: None,
@@ -183,7 +175,7 @@ impl Action {
                 }
                 let app = Arc::clone(app);
                 tokio::spawn(async move {
-                    let result = pin.authorize(&app, agent, token).await;
+                    let result = pin.authorize(&app, token).await;
                     let _ = app.logins.controller.with(&pin.key.login_id, |entry| {
                         entry.finish(result);
                         Ok(())
@@ -216,13 +208,13 @@ impl Pin {
         Ok(response.outcome)
     }
 
-    async fn launch(&self, app: &App, agent: Agent) -> Result<Browser> {
+    async fn launch(&self, app: &App) -> Result<Browser> {
         // Allow a just-created shared profile to reach the other device.
         // Retry only an explicit pre-execution account miss, never a timeout.
         for attempt in 0..=4 {
             match self.exchange(app, Operation::Begin).await {
                 Ok(Outcome::Browser(url)) => {
-                    return Browser::bind(agent, &url).await.map_err(failure);
+                    return Browser::bind(self.key.agent, &url).await.map_err(failure);
                 }
                 Ok(_) => return Err(remote::unavailable()),
                 Err(e) if e.code == "not_found" && attempt < 4 => {
@@ -248,13 +240,13 @@ impl Pin {
         })
     }
 
-    async fn authorize(&self, app: &App, agent: Agent, token: CancellationToken) -> Result<()> {
+    async fn authorize(&self, app: &App, token: CancellationToken) -> Result<()> {
         let answer = tokio::select! {
             biased;
             _ = token.cancelled() => Err(cancelled()),
             error = self.invalidated(app) => Err(error),
             result = async {
-                let browser = self.launch(app, agent).await?;
+                let browser = self.launch(app).await?;
                 self.advance(app, State::Waiting, Some(browser.launch_url()))?;
                 let answer = browser.wait().await.map_err(failure)?;
                 self.advance(app, State::Verifying, None)?;
@@ -292,7 +284,7 @@ fn rejected(code: String) -> Error {
         "login_failed" => failure(LoginError::Failed),
         "login_expired" => expired(),
         "login_cancelled" => cancelled(),
-        "login_busy" => Error::conflict("login_busy", "A sign-in is already running"),
+        "login_busy" => failure(LoginError::Busy),
         _ => remote::rejected(code),
     }
 }
