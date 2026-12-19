@@ -1,5 +1,5 @@
 //! Each schemars root owns its own definitions. Even matching titles can
-//! describe different types (for example Remote<Start> and Remote<Cancel>).
+//! describe different types (for example `Remote<Start>` and `Remote<Cancel>`).
 
 use anyhow::{Context, Result, ensure};
 use schemars::{
