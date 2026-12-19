@@ -109,10 +109,12 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
     let mut key = match db.get::<ApiKey>(ACCOUNT, &key_id(account_id)) {
         Ok(key) => key,
         Err(e) if e.code == "not_found" => {
-            return Err(Error::conflict(
-                "reauth_required",
-                "Supply an authorized OpenAI API key for this account. Provider sessions stay local.",
-            ));
+            let message = if agent == "codex" {
+                "Connect this device's Codex sign-in for local chat. Direct project access and remote agent runs require an OpenAI API key."
+            } else {
+                "Supply an authorized OpenAI API key for this account. Provider sessions stay local."
+            };
+            return Err(Error::conflict("reauth_required", message));
         }
         Err(e) => return Err(e),
     };

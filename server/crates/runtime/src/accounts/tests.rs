@@ -60,6 +60,27 @@ fn project_grants_cannot_list_group_settings_or_accounts() {
 }
 
 #[test]
+fn missing_credentials_explain_only_the_supported_sign_in_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("profile"), PASSPHRASE).unwrap();
+    for (agent, sign_in, api_key) in [
+        ("codex", true, true),
+        ("claude", true, false),
+        ("opencode", false, true),
+    ] {
+        let mut input = account(agent, None, None);
+        input.agent = agent.into();
+        let saved = save(&db, input).unwrap();
+        let Err(error) = credential(&db, &saved.account_id, agent) else {
+            panic!("An unconnected account has no credentials");
+        };
+        assert_eq!(error.code, "reauth_required");
+        assert_eq!(error.message.contains("sign-in"), sign_in);
+        assert_eq!(error.message.contains("API key"), api_key);
+    }
+}
+
+#[test]
 fn account_remains_private_and_survives_restart() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("profile");

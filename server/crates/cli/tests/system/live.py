@@ -162,14 +162,25 @@ def check(binary, agent, executable, model, inspect_only, *, managed=False):
             if inspect_only:
                 call("account.bind", requestId="detach", accountId=aid, connected=False)
                 return
-            data = dict(projectId=pid, accountId=aid, agent=agent, model=model, access="read",
-                        prompt="Respond with exactly " + text + ". No tools or other text.", requestId="first")
+            if managed:
+                for key, value in (("defaultAgent", agent), ("defaultAccountId", aid), ("defaultModel", model)):
+                    call("preferences.set", key=key, value=value, requestId="set-" + key)
+        with server(binary, agent, executable, root, password, managed=managed) as (call, event):
+            data = dict(projectId=pid, requestId="first",
+                        prompt="Respond with exactly " + text + ". No tools or other text.")
+            if not managed:
+                data.update(accountId=aid, agent=agent, model=model, access="read")
             receipt = call("thread.start", **data)
             if call("thread.start", **data) != receipt:
                 raise RuntimeError("request was not deduplicated")
             wait_for_reply(call, event, receipt, text)
+            selected = call("thread.read", threadId=receipt["threadId"])["thread"]
+            if selected["agent"] != agent or selected["accountId"] != aid:
+                raise RuntimeError("unexpected provider or account")
             print(agent, "first turn and duplicate receipt passed", flush=True)
         with server(binary, agent, executable, root, password, managed=managed) as (call, event):
+            if call("thread.start", **data) != receipt:
+                raise RuntimeError("restart lost the original request identity")
             follow = call("turn.start", threadId=receipt["threadId"], requestId="second",
                           prompt="Repeat your previous answer and append _TWO. No other text or tools.")
             wait_for_reply(call, event, follow, text + "_TWO")
@@ -178,6 +189,14 @@ def check(binary, agent, executable, model, inspect_only, *, managed=False):
             call("turn.cancel", requestId="stop", threadId=last["threadId"], turnId=last["turnId"])
             wait_for_reply(call, event, last, None)
             call("account.bind", requestId="detach", accountId=aid, connected=False)
+            if managed:
+                try:
+                    call("thread.start", **dict(data, requestId="disconnected"))
+                except RuntimeError as error:
+                    if str(error) != "thread.start returned reauth_required":
+                        raise
+                else:
+                    raise RuntimeError("disconnected default account silently started a turn")
             print(agent, "restart, follow-up, stop and disconnect passed", flush=True)
         if any(p.name in ("auth.json", ".credentials.json") for p in (root / "profile").rglob("*")):
             raise RuntimeError("provider login reference retained")
