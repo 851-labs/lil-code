@@ -1,0 +1,148 @@
+"""Shared validation for Lil Code packaging, signing and update staging."""
+
+import base64
+import hashlib
+import os
+import plistlib
+import re
+import subprocess
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "Lil Code.app"
+BUNDLE_ID = "com.dylanplayer.lil-code"
+HELPER_ID = BUNDLE_ID + ".helper"
+SPARKLE = "2.11.0"
+MINIMUM = "15.0"
+SPARKLE_SETTINGS = {
+    "SURequireSignedFeed": True,
+    "SURequireFeedBundleIdentifier": True,
+    "SUVerifyUpdateBeforeExtraction": True,
+    "SUSignedFeedFailureExpirationInterval": 0,
+    "SUAllowsAutomaticUpdates": False,
+    "SUAllowsKeyRotationBeforeExtraction": False,
+    "SUAllowsPackageUpdates": False,
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def check_output(path: Path) -> Path:
+    require(not path.is_symlink(), "Output must not be a symbolic link")
+    path = path.resolve()
+    require(ROOT != path and ROOT not in path.parents, "Keep artifacts outside the repository")
+    require(path.parent.is_dir(), "Create the parent directory first")
+    require(not path.exists(), "Choose a new output directory")
+    return path
+
+
+def validate_url(value: str, rehearsal: bool = False, prefix: bool = False) -> None:
+    """Accept a canonical HTTPS path, never credentials, fragments or redirects."""
+    require(isinstance(value, str) and value.isascii() and value.isprintable(), "Invalid URL")
+    url = urlsplit(value)
+    require(url.scheme == "https" and value == "https://" + url.netloc + url.path,
+            "Expected a plain HTTPS URL")
+    labels = url.netloc.split(".")
+    require(len(labels) >= 2 and len(url.netloc) <= 253
+            and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x) for x in labels)
+            and re.fullmatch(r"[a-z]{2,63}", labels[-1]), "Expected a public DNS name")
+    if rehearsal:
+        require(labels[-1] == "invalid", "Rehearsals require an .invalid host")
+    else:
+        require(labels[-1] not in {"invalid", "localhost", "local", "internal", "example", "test"},
+                "Reserved hosts cannot be used for releases")
+    require(url.path.startswith("/") and url.path.endswith("/") == prefix, "Invalid URL path")
+    parts = url.path[1:].split("/")
+    if prefix:
+        parts.pop()
+    require(all(part not in {".", ".."} and re.fullmatch(r"[a-zA-Z0-9._~-]+", part)
+                for part in parts), "Unsafe URL path")
+
+
+def validate_key(value: str) -> None:
+    require(isinstance(value, str), "Missing Sparkle public key")
+    raw = base64.b64decode(value, validate=True)
+    require(len(raw) == 32 and any(raw) and base64.b64encode(raw).decode() == value,
+            "Expected a canonical base64 Sparkle public key")
+
+
+def validate_version(revision: str, version: str, build: str, previous_build: str) -> None:
+    require(isinstance(revision, str) and re.fullmatch(r"[a-f0-9]{40}", revision),
+            "Use the full lowercase Git commit ID")
+    number = r"(?:0|[1-9][0-9]{0,8})"
+    require(isinstance(version, str) and re.fullmatch(rf"{number}\.{number}\.{number}", version),
+            "Use three decimal components for the marketing version")
+    require(all(isinstance(x, str) and re.fullmatch(number, x) for x in (build, previous_build))
+            and int(build) > int(previous_build), "Build must exceed the previous build")
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_plist(path: Path) -> dict:
+    with path.open("rb") as stream:
+        data = plistlib.load(stream)
+    require(isinstance(data, dict), "Invalid property list")
+    return data
+
+
+def update_settings(feed_url, public_key) -> dict:
+    if feed_url is None and public_key is None:
+        return {}
+    validate_url(feed_url, rehearsal=isinstance(feed_url, str)
+                 and (urlsplit(feed_url).hostname or "").endswith(".invalid"))
+    validate_key(public_key)
+    return {**SPARKLE_SETTINGS, "SUFeedURL": feed_url, "SUPublicEDKey": public_key}
+
+
+def configure_updates(app: Path, feed_url: str, public_key: str) -> None:
+    """Configure only a disposable copy before signing. Never mutate development products."""
+    path = app / "Contents/Info.plist"
+    info = read_plist(path)
+    require(info.get("CFBundleIdentifier") == BUNDLE_ID, "Unexpected bundle identifier")
+    require(not any(k.startswith("SU") for k in info), "Unexpected existing update settings")
+    info.update(update_settings(feed_url, public_key))
+    path.write_bytes(plistlib.dumps(info))
+
+
+def inspect_binary(path: Path, *, client=False, sparkle=False) -> str:
+    """Check the loader will find all code without a checkout or Homebrew."""
+    require(path.is_file() and not path.is_symlink() and os.access(path, os.X_OK),
+            f"Missing executable {path.name}")
+    archs = subprocess.check_output(["/usr/bin/lipo", "-archs", path], text=True).split()
+    require("arm64" in archs if sparkle else archs == ["arm64"],
+            f"Expected arm64 executable {path.name}")
+    commands = subprocess.check_output(["/usr/bin/otool", "-arch", "arm64", "-l", path], text=True)
+
+    def field(name):
+        match = re.search(rf"^\s*{name}\s+(\S+)$", commands, re.MULTILINE)
+        require(match, f"Missing {name} on {path.name}")
+        return match.group(1)
+
+    require(field("platform") in {"MACOS", "1"}, f"Expected macOS binary {path.name}")
+    minimum = field("minos")
+    require(tuple(map(int, minimum.split("."))) <= (15, 0) if sparkle else minimum == MINIMUM,
+            f"Unexpected deployment target on {path.name}")
+    linked = re.findall(r"^\s*name (.+?) \(offset \d+\)$", commands, re.MULTILINE)
+    framework = "@rpath/Sparkle.framework/Versions/B/Sparkle"
+    for library in linked:
+        if library == framework and (client or sparkle):
+            continue
+        require(library.startswith(("/System/Library/", "/usr/lib/")) and "/../" not in library,
+                f"Non-system dependency on {path.name}: {library}")
+    if client:
+        paths = re.findall(r"^\s*path (.+?) \(offset \d+\)$", commands, re.MULTILINE)
+        require(framework in linked and "@executable_path/../Frameworks" in paths,
+                "Client must link the embedded Sparkle framework")
+        require(int(field("sdk").split(".")[0]) >= 26, "Build Lil Code with SDK 26 or newer")
+    return field("uuid")
