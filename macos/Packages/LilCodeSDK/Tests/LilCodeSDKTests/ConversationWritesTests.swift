@@ -224,7 +224,56 @@ struct ConversationWritesTests {
         #expect(await recorder.requests.isEmpty)
     }
 
-    @Test func nativeStartsRequireSupportedReadOnlyLocalSessions() async throws {
+    @Test func subscriptionIntentIsExplicitAndStableAcrossOwnerRetries() async throws {
+        let recorder = RecordingTransport(reply)
+        let api = try fixtureAPI(recorder)
+        for agent in ["codex", "claude"] {
+            for location: LilCodeAPI.ThreadLocation in [.local, .newWorktree(base: "main")] {
+                let request = try api.prepareThreadStart(
+                    projectID: "p", prompt: "test", location: location, agent: agent,
+                    accountID: "a", access: .edit, subscriptionMode: .project)
+                let owner = OwnerCall()
+                await #expect(throws: OwnerCall.Failure.disconnected) {
+                    try await request.sendNative(via: owner.call)
+                }
+                _ = try await request.sendNative(via: owner.call)
+                let attempts = await owner.attempts
+                try #require(attempts.count == 2)
+                #expect(attempts[0].1 == attempts[1].1)
+                let data = try #require(try JSONSerialization.jsonObject(with: attempts[0].1) as? NSDictionary)
+                #expect(data["subscriptionMode"] as? String == "project")
+                #expect(data["accountId"] as? String == "a")
+                #expect(data["agent"] as? String == agent)
+                #expect(data["access"] as? String == "edit")
+                _ = try api.prepareThreadStart(json: attempts[0].1)
+            }
+        }
+        for agent in ["fake", "opencode", "other"] {
+            #expect(throws: Failure.invalidRequest) {
+                try api.prepareThreadStart(
+                    projectID: "p", prompt: "test", agent: agent,
+                    accountID: "a", access: .edit, subscriptionMode: .project)
+            }
+        }
+        #expect(throws: Failure.invalidRequest) {
+            try api.prepareThreadStart(
+                projectID: "p", prompt: "test", agent: "codex",
+                accountID: "a", subscriptionMode: .project)
+        }
+        #expect(throws: Failure.invalidRequest) {
+            try api.prepareThreadStart(
+                projectID: "p", prompt: "test", agent: "codex",
+                accountID: "a", access: .edit, subscriptionMode: .chat)
+        }
+        #expect(throws: Failure.invalidRequest) {
+            try api.prepareThreadStart(
+                projectID: "p", prompt: "test", location: .newWorktree(base: "HEAD"),
+                agent: "claude", accountID: "a", subscriptionMode: .chat)
+        }
+        #expect(await recorder.requests.isEmpty)
+    }
+
+    @Test func implicitNativeStartsRequireSupportedReadOnlyLocalSessions() async throws {
         let api = try fixtureAPI(RecordingTransport(reply))
         let owner = OwnerCall()
         for request in [

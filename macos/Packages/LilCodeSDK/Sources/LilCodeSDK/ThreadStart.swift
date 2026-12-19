@@ -48,8 +48,21 @@ private struct ValidatedStart: Decodable {
         let fields = try decoder.container(keyedBy: Input.CodingKeys.self)
         // Generated optionals cannot distinguish a defaulted non-null key
         // from a nullable key. Only the latter may be explicitly null.
-        for key in [Input.CodingKeys.access, .location, .attachmentIds] where fields.contains(key) {
+        for key in [Input.CodingKeys.access, .location, .attachmentIds, .subscriptionMode]
+        where fields.contains(key) {
             if try fields.decodeNil(forKey: key) { throw LilCodeAPI.Failure.invalidRequest }
+        }
+        if let mode = input.subscriptionMode {
+            guard input.agent == "codex" || input.agent == "claude",
+                let account = input.accountId, !account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { throw LilCodeAPI.Failure.invalidRequest }
+            switch mode {
+            case .chat:
+                if case .case2 = input.location { throw LilCodeAPI.Failure.invalidRequest }
+                guard (input.access ?? .read) == .read else { throw LilCodeAPI.Failure.invalidRequest }
+            case .project:
+                guard input.access == .edit else { throw LilCodeAPI.Failure.invalidRequest }
+            }
         }
         let attachments = input.attachmentIds ?? []
         guard

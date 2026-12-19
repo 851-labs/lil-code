@@ -57,6 +57,10 @@ unless the caller is restoring an existing attempt. They freeze the input
 before the first send. The caller must explicitly choose a provider and
 account. A local subscription start requires the host's separate, verified
 owner channel. Never retry a rejected scoped call with that authority.
+Use explicit `subscriptionMode: .project` and `access: .edit` only after checking
+the selected provider's project capability. Explicit `.chat` requires read-only
+Local access. Omit the mode for API accounts and legacy Local Chat sessions.
+Never drop the mode after a failure.
 
 Use `prepareThreadStart(json:)` with the original UTF-8 input. It validates
 the input and binds it to this client. The resulting value distinguishes

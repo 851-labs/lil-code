@@ -24,6 +24,10 @@ extension LilCodeAPI {
         case read, edit
     }
 
+    public enum SubscriptionMode: String, Sendable {
+        case chat, project
+    }
+
     public enum ApprovalDecision: String, Sendable {
         case allowOnce, deny
     }
@@ -34,11 +38,17 @@ extension LilCodeAPI {
         requestID: String = UUID().uuidString, projectID: String, prompt: String,
         location: ThreadLocation = .local, agent: String, accountID: String? = nil,
         model: String? = nil, effort: String? = nil, access: ThreadAccess = .read,
-        attachmentIDs: [String] = []
+        attachmentIDs: [String] = [], subscriptionMode: SubscriptionMode? = nil
     ) throws -> PreparedMutation<Receipt> {
         guard present(projectID), present(agent), accountID.map(present) ?? (agent == "fake"),
             model.map(present) ?? true
         else { throw Failure.invalidRequest }
+        let supportsLogin = agent == "codex" || agent == "claude"
+        let readOnlyChat = location == .local && access == .read
+        if let subscriptionMode {
+            guard supportsLogin, accountID != nil, subscriptionMode == .chat ? readOnlyChat : access == .edit
+            else { throw Failure.invalidRequest }
+        }
         let target: Components.Schemas.ThreadStartInputLocation
         switch location {
         case .local:
@@ -60,8 +70,9 @@ extension LilCodeAPI {
         let input = Components.Schemas.ThreadStartInput(
             access: access == .edit ? .edit : .read, accountId: accountID, agent: agent,
             attachmentIds: attachmentIDs.isEmpty ? nil : attachmentIDs, effort: reasoning,
-            location: target, model: model, projectId: projectID, prompt: prompt, requestId: requestID)
-        let native = (agent == "codex" || agent == "claude") && location == .local && access == .read
+            location: target, model: model, projectId: projectID, prompt: prompt, requestId: requestID,
+            subscriptionMode: subscriptionMode.map { $0 == .chat ? .chat : .project })
+        let native = supportsLogin && (readOnlyChat || subscriptionMode == .project)
         return try prepare(requestID, Operations.ThreadStart.id, input, native: native ? .thread : nil) {
             client, input in
             let result = try await client.threadStart(body: .json(input)).ok.body.json

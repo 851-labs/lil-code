@@ -82,6 +82,8 @@ struct MutationTests {
             #""effort":"unknown""#, #""effort":true"#, #""access":"owner""#, #""access":null"#,
             #""location":null"#, #""location":{"kind":"remote"}"#, #""location":{"kind":"local","new":1}"#,
             #""attachmentIds":null"#, #""attachmentIds":["a","a"]"#, #""attachmentIds":["a","b","c","d","e"]"#,
+            #""subscriptionMode":null"#, #""subscriptionMode":"unknown""#,
+            #""subscriptionMode":"project""#, #""subscriptionMode":"chat","access":"edit""#,
             #""future":true"#,
         ] {
             #expect(throws: Failure.invalidRequest) { try api.prepareThreadStart(json: body(extra: ", " + field)) }
