@@ -1,0 +1,135 @@
+import AppKit
+import LilCodeClient
+import LilCodeSDK
+
+/// One app owner, one service controller per launch configuration and one
+/// subscription per authorized scope. Views receive only presentation values.
+@MainActor package final class LiveApplication: NSObject, NSApplicationDelegate {
+    let setup: LocalSetup
+    var detectProviders: @Sendable () -> [LocalProvider: URL]
+    let store: DraftStore
+    let safety = InstallSafety()
+    let makeService: (ServiceLaunch) -> LocalService
+    var service: LocalService?
+    var updates: (any UpdateCommands)?
+    var windows: [UUID: LiveWindow] = [:]
+    var panel: LocalSetupPanel?
+    var opening: Task<Void, Never>?
+    var openingID = UUID()
+    var reconnecting: [DraftScope: Task<Void, Never>] = [:]
+    var closing = Set<UUID>()
+    var quitting = false
+    var presentWindows = true
+    var report: (String) -> Void = { message in
+        let alert = NSAlert()
+        alert.messageText = "Lil Code needs your attention"
+        alert.informativeText = message
+        alert.runModal()
+    }
+
+    package override convenience init() {
+        self.init(setup: .init(), store: .init(), makeService: { LocalService(launch: $0) })
+    }
+
+    init(setup: LocalSetup, store: DraftStore, makeService: @escaping (ServiceLaunch) -> LocalService) {
+        self.setup = setup
+        detectProviders = { setup.detect() }
+        self.store = store
+        self.makeService = makeService
+        super.init()
+    }
+
+    package func run(updates: any UpdateCommands) {
+        self.updates = updates
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        app.delegate = self
+        withExtendedLifetime(self) { app.run() }
+    }
+
+    package func applicationDidFinishLaunching(_ notification: Notification) {
+        updates?.start()
+        NSApp.mainMenu = setupMenus()
+        presentSetup(restoring: true)
+        NSApp.activate()
+    }
+
+    package func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag, !quitting && !safety.frozen {
+            if let window = windows.values.first { window.surface.show() } else { presentSetup(restoring: false) }
+        }
+        return true
+    }
+
+    @objc func settings() { presentSetup(restoring: false) }
+
+    func setupMenus() -> NSMenu {
+        let bar = NSMenu()
+        let app = NSMenu(title: "Lil Code")
+        let item = NSMenuItem()
+        item.submenu = app
+        bar.addItem(item)
+        app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        if let updates { app.addItem(updates.makeMenuItem()) }
+        app.addItem(.separator())
+        app.addItem(withTitle: "Hide Lil Code", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: "Quit Lil Code", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        return bar
+    }
+
+    var readyForReplacement: Bool {
+        !quitting && opening == nil && panel == nil && closing.isEmpty && reconnecting.isEmpty
+    }
+
+    package func prepareForInstall() async -> String? {
+        guard readyForReplacement else { return "Finish setup or reconnecting before installing." }
+        let original = Set(windows.keys)
+        return await safety.prepare(windows: Array(windows.values)) { [self] in
+            readyForReplacement && original == Set(windows.keys)
+        }
+    }
+
+    package func installationBlocker() -> String? {
+        guard readyForReplacement else { return "Finish setup or reconnecting before installing." }
+        return safety.blocker(windows: Array(windows.values))
+    }
+
+    package func endInstallationAttempt() {
+        guard safety.frozen, !quitting else { return }
+        safety.resume(Array(windows.values))
+    }
+
+    package func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !quitting, closing.isEmpty, updates?.canTerminate() != false else { return .terminateCancel }
+        if safety.frozen {
+            guard installationBlocker() == nil else { return .terminateCancel }
+            quitting = true
+            return .terminateNow
+        }
+        guard !windows.isEmpty else { return .terminateNow }
+        let all = Array(windows.values)
+        if let reason = safety.canPause(all) {
+            report(reason)
+            return .terminateCancel
+        }
+        quitting = true
+        for window in all { window.locked = true }
+        Task { [self] in
+            let reason = await safety.saveForQuit(all)
+            if let reason {
+                for window in all { window.locked = false }
+                quitting = false
+                report(reason)
+            }
+            sender.reply(toApplicationShouldTerminate: reason == nil)
+        }
+        return .terminateLater
+    }
+
+    package func applicationWillTerminate(_ notification: Notification) {
+        opening?.cancel()
+        for task in reconnecting.values { task.cancel() }
+        for window in windows.values { window.disconnect() }
+        // A resumed server must keep its running turns, approvals and terminals.
+    }
+}

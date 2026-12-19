@@ -1,4 +1,5 @@
 import LilCodeClient
+import LilCodeLive
 import LilCodeUpdates
 
 extension UpdateController: UpdateCommands {}
@@ -6,8 +7,17 @@ extension UpdateController: UpdateCommands {}
 if CommandLine.arguments.contains("--simulate") || CommandLine.arguments.contains("--review") {
     try startLilCode()
 } else {
-    // Installation stays disabled until the app can prove the local service is safe to replace.
-    let unavailable = "Connect to the local service before installing this update."
-    let updates = UpdateController(prepareForInstall: { unavailable }, installationBlocker: { unavailable })
-    try startLilCode(updates: updates)
+    let application = LiveApplication()
+    let unavailable = "Reopen Lil Code before trying to install this update."
+    let updates = UpdateController(
+        prepareForInstall: { [weak application] in
+            guard let application else { return unavailable }
+            return await application.prepareForInstall()
+        },
+        installationBlocker: { [weak application] in
+            guard let application else { return unavailable }
+            return application.installationBlocker()
+        },
+        installationEnded: { [weak application] in application?.endInstallationAttempt() })
+    application.run(updates: updates)
 }

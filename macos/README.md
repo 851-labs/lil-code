@@ -1,9 +1,45 @@
 # Lil Code for Mac
 
-Run these commands from `macos/`. Both apps use local sample data.
+Run these commands from `macos/`. A normal Lil Code launch uses the bundled
+Rust server. See [Testing and bundling](#testing-and-bundling) to build a
+development copy with that helper. Pixelbook and Lil Code’s explicit
+simulation and review modes use sample data and never start the server.
+
+## Set up one Mac
+
+Open the bundled **Lil Code.app**. Choose a mode, verify the detected native
+executable and select a trusted project folder. Review the provider and
+account before choosing **Connect**. Open **Settings…** to change the setup.
+
+- **Local Chat** uses a Codex or Claude Code subscription signed in on this
+  Mac. The provider gets your messages in an isolated, read-only session
+  without project files or shell commands. Usage counts toward your plan.
+- **Project Coding** uses an existing Codex API account. Choose **Load
+  Accounts** and select the account to bill. A new conversation can run
+  locally or in a new worktree from `HEAD`. Check the access control before
+  sending. API billing is independent of your subscription.
+
+Lil Code keeps management credentials and scoped grants separately in
+Keychain. A missing helper, changed installation, expired login or rejected
+grant requires recovery. The app never substitutes another account or agent.
+Use **Thread → New Window** for an independent editor. Windows for the same
+authorized project share one event stream. **Reconnect** refreshes snapshots.
+An unconfirmed message requires an explicit retry with the same request ID.
+Use **Load Earlier Messages** for older turns.
+
+Quitting leaves the service and running agents alone. Drafts and selection
+are stored per window and grant in private files in Application Support.
+These files are checksummed and have owner-only permissions. They are not
+encrypted by the app. On launch, Lil Code reopens the last verified setup.
+Configured builds require explicit approval before installing updates.
+Lil Code saves drafts and checks for busy turns, approvals and terminals
+before requesting an idle stop of its own instance. Local builds have no
+feed, so **Check for Updates…** is disabled.
+
+## Explore with sample data
 
 ```sh
-swift run lil-code
+swift run lil-code --simulate
 swift run pixelbook transcript
 ```
 
@@ -18,7 +54,7 @@ under Transcript for a streaming reply and a long history. Run
 `swift run pixelbook --review transcript` to render all seven states,
 a dark appearance and a compact window under `.build/pixelbook-review/`.
 
-Open **Settings → Accounts** in Lil Code to compare hosts. In Pixelbook,
+Open **Settings → Accounts** in simulation to compare hosts. In Pixelbook,
 choose **Accounts → Server access** or run `swift run pixelbook server-access`.
 Use **Jump to state** to check older and newer API responses, unknown grants,
 offline access, pending updates and simulated approvals. **Access changed**
@@ -33,7 +69,7 @@ enable a provider or create an account.
 
 ## Where the code lives
 
-[Package.swift](Package.swift) defines one Swift package with three source targets.
+[Package.swift](Package.swift) defines one Swift package with four source targets.
 Swift Package Manager looks for each target’s code in `Sources/<TargetName>`
 by default. The two executables each have a `main.swift` and import the same
 client module, so Pixelbook can show the app’s controls without starting
@@ -41,7 +77,8 @@ a second app.
 
 | Target | What to change here |
 | --- | --- |
-| [LilCodeApp](Sources/LilCodeApp/main.swift) | The entry point for `lil-code`. It calls [`startLilCode()`](Sources/LilCodeClient/Application/Startup.swift). |
+| [LilCodeApp](Sources/LilCodeApp/main.swift) | Selects the live application and updater or explicit simulation and review. |
+| [LilCodeLive](Sources/LilCodeLive/) | Owns first-run setup, scoped service sessions, shared event streams, window state, drafts and update safety. |
 | [LilCodeClient](Sources/LilCodeClient/) | The app’s windows, models and features. Start in [Sidebar](Sources/LilCodeClient/Sidebar/), [Composer](Sources/LilCodeClient/Composer/) or [Settings](Sources/LilCodeClient/Settings/) for changes to those features. |
 | [Pixelbook](Sources/Pixelbook/) | The `pixelbook` entry point, guide navigation, example frames and performance tools. |
 
@@ -143,7 +180,7 @@ and does not link the SDK, local service controller or Sparkle.
 
 ## Testing and bundling
 
-Run `swift test --no-parallel` for the client and Pixelbook. The AppKit tests
+Run `swift test --no-parallel` for the client, local logic and Pixelbook. The AppKit tests
 share the application event loop. Run a package’s tests from
 its directory or use `swift test --package-path Packages/LilCodeUI`.
 
@@ -160,8 +197,15 @@ credentials and inert agents. No existing provider session is needed.
 (cd ../server && cargo build --locked -p lil-code)
 Scripts/build-app lil-code --local-helper "$PWD/../server/target/debug/lil-code"
 LIL_CODE_TEST_HELPER="$PWD/.build/Lil Code.app/Contents/Helpers/lil-code" \
-    swift test --no-parallel --filter LilCodeLiveTests
+    swift test --force-resolved-versions --no-parallel --filter LilCodeLiveTests
+swift test --package-path Packages/LilCodeUpdates --force-resolved-versions --no-parallel
 ```
+
+The integration tests run a real Rust server and compile a non-billable
+provider fixture. The subscription fixture uses a foreground server under a
+temporary home with synthetic lifecycle reports. The coding fixture uses
+the managed helper and an inert API account. For a packaged rehearsal,
+see [the release checks](../release/REHEARSAL.md).
 
 For Lil Code distribution follow the [release build](../release/README.md)
 and [Developer ID and notarization](../release/NOTARIZATION.md) instructions.

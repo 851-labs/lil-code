@@ -89,7 +89,7 @@ struct ProviderFixture: Sendable {
     }
 
     func managed<Result: Sendable>(
-        _ operation: (LocalService, String) async throws -> Result
+        isolation: isolated (any Actor)? = #isolation, _ operation: (LocalService, String) async throws -> Result
     ) async throws -> Result {
         let service = LocalService(
             helperURL: helper, profileURL: profile.url, credentials: profile.store, launch: selection.launch)
