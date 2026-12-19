@@ -67,7 +67,8 @@ test('Mac setup, updates and recovery have distinct searchable sections', () => 
   assert.equal(searchGuides('Mac app')[0].path, '/mac-app')
   for (const [query, hash] of [
     ['Mac preview', undefined], ['Pixelbook', 'try-it'], ['Mac setup', 'setup'],
-    ['Apple silicon', 'setup'], ['Check for updates', 'updates'], ['Sparkle', 'updates'],
+    ['Apple silicon', 'setup'], ['Local Chat', 'setup'], ['Project Coding', 'setup'],
+    ['Load Accounts', 'connect'], ['Check for updates', 'updates'], ['Sparkle', 'updates'],
     ['After a relaunch', 'relaunch'], ['expired sign-in', 'recovery'],
   ]) {
     const [result] = searchGuides(query)

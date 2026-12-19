@@ -153,7 +153,7 @@ export const accounts: Guide = {
         'As owner, create an account without a key. Substitute its returned ID for `a1` before binding and checking it. Binding records a choice and follows the current CLI login, even if you switch users in that CLI.',
         shell(call('account.save', { requestId: 'new-login', name: 'Personal', agent: 'codex' })),
         shell(call('account.bind', { requestId: 'bind-login', accountId: 'a1', connected: true }), call('agent.inspect', { agent: 'codex', accountId: 'a1' })),
-        'Use a trusted Local project with `access` set to `read`. A native login runs in an empty directory without repository tools, user plugins or a shell. Only the local owner can use it. Check `ready` before choosing to send a potentially billable prompt.',
+        'Use a trusted Local project with `access` set to `read`. A native login runs in an empty directory without repository tools, user plugins or a shell. The owner of a [fully paired device](/pairing#run-on-a-paired-machine) can also use this subscription by asking the signed-in computer to run a turn. Check `ready` before sending a potentially billable prompt.',
         'For Claude Code, use `--claude /absolute/path/to/claude --provider-network` with `agent` set to `claude`. On macOS, sign in with the signed native CLI and unlock the login Keychain. On Linux, use a [separate sign-in](/linux#providers-and-pairing). Each request gets the current prompt and up to 32 completed turns within 96 KiB of text history.',
         'Only one account per provider can be bound locally. Other devices see `reauthenticationRequired` until they bind their own login. If a paired computer adds a key, resolve `credentialConflict` by explicitly disconnecting the local binding or removing the key. An existing thread keeps its original sign-in method.',
         'After the last turn, setting `connected` to `false` disconnects just this profile. The provider CLI stays signed in.',
@@ -237,7 +237,8 @@ export const pairing: Guide = {
       id: 'run-on-a-paired-machine',
       title: 'Run on a paired machine',
       blocks: [
-        'Only a local owner can send remote commands. Both servers must support `remoteCommands` and be connected. The destination needs its own trusted checkout. A full member may spend a shared account’s budget there. Native login sessions stay local.',
+        'Only a local owner can send remote commands. Both servers must support `remoteCommands` and be connected. The destination needs its own trusted checkout. A full member may spend a shared account’s budget there.',
+        'A fully paired computer can also use the destination’s [Codex or Claude Code subscription](/accounts#using-a-local-sign-in). Choose its `agent` and `accountId` in `remote.thread.start` and use read-only Local access. The sign-in stays on the computer running the turn. If you see `reauth_required`, reconnect the account there.',
         'Replace `device-b` with the destination’s `deviceId` from `device.list`. This request starts a test turn there without sending an HTTP token or a local path.',
         shell(call('remote.thread.start', { ownerId: 'device-b', requestId: 'remote-start', projectId: 'p1', agent: 'fake', prompt: 'hello' })),
         'A receipt can arrive before the history. Follow `thread.read` and the [event stream](/protocol#events) on the controlling computer. Wait for completion, then use the returned thread ID with the same owner. To stop the example, supply the new turn ID.',

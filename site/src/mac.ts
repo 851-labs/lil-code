@@ -24,11 +24,28 @@ export const macPreview: Guide = {
       id: 'setup',
       title: 'Mac setup and first launch',
       blocks: [
-        '**Preview requirements.** Check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. The preview packaging scripts include the Rust server inside the app.',
-        '**Planned first launch.** Lil Code will start the bundled server or reconnect to a compatible one already running on this Mac. Windows will share it. You won’t need to start a separate server.',
-        '**Choose a provider.** Install the Codex CLI or Claude Code separately and sign in through that tool on this Mac. Connect the matching account in Lil Code. A [paired computer](/what-syncs#second-computer) can see the account but needs its own local sign-in.',
-        '**Start a thread.** Choose a project you trust. For a [subscription sign-in](/accounts#using-a-local-sign-in), the server requires **Local** and **Read only**. Check the provider and account, then ask “What does permission denied mean?” Real requests can cost money.',
-        'This sign-in supports chat and attachments. The model can’t see your checkout, even in a Local thread. To let it read files, edit code or run tests, use a [supported API key](/accounts#accounts-and-preferences) with the right project permissions.',
+        '**Preview requirements.** Check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. The preview bundles the Rust server. Install the provider’s command-line tool separately.',
+        '**Planned first launch.** The current app opens sample data. In the preview, **Set Up Lil Code** will offer two ways to work. Lil Code will start or reuse a compatible local server for all your windows.',
+        {
+          caption: 'Choose how to work',
+          columns: ['Mode', 'Account and access'],
+          rows: [
+            ['Local Chat', 'Use your ChatGPT subscription with Codex or your Claude.ai subscription with Claude Code. The model can’t see your checkout or run commands.'],
+            ['Project Coding', 'Use an existing Codex API account. Codex can read files, edit code and run commands with your permission. API usage is billed separately.'],
+          ],
+        },
+        'For **Local Chat**, [sign in through the provider’s tool](/accounts#using-a-local-sign-in) on each Mac where you run the provider. Chat threads use **Local** and **Read only**. Messages go to the provider and count toward your plan.',
+        'The sign-in stays on this Mac. A [fully paired device](/pairing#run-on-a-paired-machine) can still use your subscription by asking this Mac to run a turn.',
+      ],
+    },
+    {
+      id: 'connect',
+      title: 'Connect a project',
+      blocks: [
+        '**Planned setup.** Select a mode and check the detected tool. If it’s missing, click **Choose…** and select the native Codex or Claude Code executable for Apple silicon.',
+        '**For Project Coding**, click **Load Accounts** and choose the Codex account to bill. If the list is empty, [configure a Codex API account](/accounts#portable-key) on this server and click **Reload Accounts**. Every fully paired device receives portable keys. Codex can send project data to OpenAI.',
+        '**Choose a project folder.** Check the path before selecting **I trust this project folder**. Review what the provider can access and confirm the account. Then click **Connect**.',
+        'In a new Local Chat thread, try asking “What does permission denied mean?” Include any relevant error text in your message. The model can’t open the file for you.',
       ],
     },
     {
@@ -64,6 +81,7 @@ export const macPreview: Guide = {
       id: 'recovery',
       title: 'Recover a connection',
       blocks: [
+        '**Connect is unavailable.** Check the selected tool, folder and account. Changing folders clears your trust choice. Changing providers, tools or accounts requires you to confirm provider access again.',
         '**Missing tool or expired sign-in.** Check that the provider’s CLI is installed on this Mac and signed in to the intended account. Renew the login there, then [check readiness](/accounts#checking-agent-readiness). Never copy a login file or paste a token into a thread.',
         '**Sign-in method changed.** An existing thread needs its original sign-in method. If you started with a subscription, reconnect that login. To switch to an API key, use a separate account and start a new thread.',
         '**Server access denied.** Check the device and profile first. Ask the server owner to confirm [your access](/access). Keep the profile and its lock intact.',
