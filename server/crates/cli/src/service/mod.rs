@@ -1,4 +1,4 @@
-//! Explicit connections bypass the installed Linux service entirely.
+//! Profile-specific commands bypass the installed Linux service entirely.
 mod diagnostics;
 mod files;
 mod lifecycle;
@@ -47,10 +47,12 @@ pub(super) struct Config {
 
 #[derive(Subcommand)]
 pub(super) enum Action {
-    /// Check a running server without starting anything
+    /// Check one private profile or an explicit external session without starting anything
     Discover(local::Location),
-    /// Reuse an authenticated server
+    /// Reuse an authenticated server or start one in a vacant private profile
     Ensure(local::Location),
+    #[command(hide = true)]
+    Host,
     /// Install, enable and start using systemd user credentials
     Install {
         #[command(flatten)]
@@ -84,14 +86,16 @@ pub(super) enum Action {
     },
     /// Start the installed service
     Start,
-    /// Gracefully stop an idle service
-    Stop,
+    /// Stop the named idle instance, or the installed Linux service without arguments
+    Stop(local::Target),
     /// Gracefully restart an idle service
     Restart,
     /// Stop and remove the service. Preserve the encrypted profile
     Uninstall,
     /// Use the service's private session without exporting credentials
     Api {
+        #[command(flatten)]
+        target: local::Target,
         #[command(subcommand)]
         command: Api,
     },
@@ -138,13 +142,20 @@ fn passphrase(from_pipe: bool) -> Result<Zeroizing<String>> {
 }
 
 pub(super) async fn execute(action: Action) -> Result<()> {
-    if let Action::Discover(location) | Action::Ensure(location) = action {
-        return location.external().await;
-    }
-    if matches!(action, Action::Compatibility) {
-        println!("{}", update::COMPATIBILITY);
-        return Ok(());
-    }
+    let action = match action {
+        Action::Discover(location) => return location.discover().await,
+        Action::Ensure(location) => return location.ensure().await,
+        Action::Host => return local::host().await,
+        Action::Stop(target) if target.explicit() => return target.stop().await,
+        Action::Api { target, command } if target.explicit() => {
+            return command.execute(target.client().await?).await;
+        }
+        Action::Compatibility => {
+            println!("{}", update::COMPATIBILITY);
+            return Ok(());
+        }
+        other => other,
+    };
     ensure!(
         cfg!(target_os = "linux"),
         "Service management requires Linux and systemd 256+"
@@ -187,7 +198,7 @@ pub(super) async fn execute(action: Action) -> Result<()> {
                 println!("{line}")
             }
         }
-        Action::Api { command } => command.execute(service.client().await?).await?,
+        Action::Api { command, .. } => command.execute(service.client().await?).await?,
         Action::Terminal { command } => {
             command
                 .execute(service.client().await?, "lil-code service")
@@ -205,7 +216,7 @@ async fn change(service: &Service, action: Action) -> Result<()> {
     let _lock = service.paths.prepare(false)?;
     match action {
         Action::Start => service.start().await?,
-        Action::Stop => service.stop().await?,
+        Action::Stop(_) => service.stop().await?,
         Action::Restart => service.restart().await?,
         Action::Uninstall => service.uninstall().await?,
         Action::Upgrade { artifact, sha256 } => {

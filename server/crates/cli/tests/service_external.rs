@@ -3,7 +3,7 @@ use axum::{
     Json, Router,
     http::{StatusCode, Uri},
 };
-use lil_code_protocol::methods::{THREAD_LIST, THREAD_READ};
+use lil_code_protocol::methods::{CLIENT_CURRENT, THREAD_LIST, THREAD_READ};
 use serde_json::{Value, json};
 use std::{
     process::Stdio,
@@ -101,6 +101,27 @@ async fn ensure_requires_both_thread_methods() {
         let message = refused("ensure", vec![hello(1), list]).await;
         assert!(message.contains("Missing required thread methods"));
     }
+}
+
+#[tokio::test]
+async fn a_catalog_cannot_confer_read_permission_on_a_run_only_client() {
+    let methods = [
+        THREAD_LIST.info(),
+        THREAD_READ.info(),
+        CLIENT_CURRENT.info(),
+    ];
+    let list = (
+        "/v1/api.list",
+        StatusCode::OK,
+        Some(json!({"methods":methods})),
+    );
+    let grant = (
+        "/v1/client.current",
+        StatusCode::OK,
+        Some(json!({"clientId":"runner","scopes":["run"],"projectId":"fixture"})),
+    );
+    let message = refused("ensure", vec![hello(1), list, grant]).await;
+    assert!(message.contains("Session lacks thread read access"));
 }
 
 #[tokio::test]
