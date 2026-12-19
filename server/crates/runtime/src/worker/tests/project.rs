@@ -388,20 +388,73 @@ async fn tests_use_snapshot_dependencies_and_never_connect_to_a_host_listener() 
 }
 
 #[tokio::test]
-async fn commands_with_hidden_direction_changes_never_reach_approval() {
+async fn invisible_controls_never_reach_command_or_file_approval() {
     let tmp = tempfile::tempdir().unwrap();
     let test = Fixture::new(tmp.path()).await;
-    for command in ["\nls", "ls\npwd", "ls\u{202e}pwd", "echo \u{2069}test"] {
-        let result = timeout(
+    for control in [
+        '\n', '\u{ad}', '\u{202e}', '\u{2060}', '\u{2069}', '\u{2028}', '\u{2029}',
+    ] {
+        for op in [
+            ProjectTool::RunCommand {
+                command: format!("echo {control}test"),
+            },
+            ProjectTool::CreateFile {
+                path: format!("src{control}.rs"),
+                text: "unwanted".into(),
+            },
+        ] {
+            let reply = timeout(Duration::from_secs(2), test.tool(op))
+                .await
+                .expect("an unreadable preview was sent to the reviewer")
+                .unwrap()
+                .unwrap();
+            assert!(reply.outcome == ToolOutcome::Failed);
+        }
+    }
+}
+
+#[tokio::test]
+async fn unchanged_text_needs_a_current_version_and_never_prompts_or_replaces_the_file() {
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let test = Fixture::new(tmp.path()).await;
+    let path = test.sink.folder.join("café.txt");
+    let text = "hello\n";
+    fs::write(&path, text).unwrap();
+    let original = path.metadata().unwrap().ino();
+    let data = test
+        .tool(ProjectTool::ReadFile {
+            path: "café.txt".into(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    let file: Value = serde_json::from_str(&data.text).unwrap();
+    let version = file["version"].as_str().unwrap();
+    for (revision, expected) in [
+        ("old", ToolOutcome::Failed),
+        (version, ToolOutcome::Completed),
+    ] {
+        let reply = timeout(
             Duration::from_secs(2),
-            test.tool(ProjectTool::RunCommand {
-                command: command.into(),
+            test.tool(ProjectTool::WriteFile {
+                path: "café.txt".into(),
+                version: revision.into(),
+                text: text.into(),
             }),
         )
         .await
-        .unwrap()
+        .expect("no change to review")
         .unwrap()
         .unwrap();
-        assert!(result.outcome == ToolOutcome::Failed);
+        assert!(reply.outcome == expected);
+        if expected == ToolOutcome::Completed {
+            assert_eq!(
+                serde_json::from_str::<Value>(&reply.text).unwrap()["version"],
+                version
+            );
+            assert!(reply.summary.contains("Unchanged"));
+        }
+        assert_eq!(path.metadata().unwrap().ino(), original);
     }
 }

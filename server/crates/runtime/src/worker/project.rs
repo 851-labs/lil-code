@@ -5,15 +5,32 @@ mod command;
 use super::Sink;
 use crate::{Change, accounts, db::Db, devices, projects::checkout};
 use anyhow::{Result, ensure};
+use icu_properties::{CodePointMapData, props::GeneralCategory};
 use lil_code_agents::{Interrupted, ProjectResult, ProjectTool};
 use lil_code_projects::{Checkout, Error as FileError};
-use lil_code_protocol::{Access, Status, SubscriptionMode, Thread, ToolOutcome};
+use lil_code_protocol::{Access, FileSaved, Status, SubscriptionMode, Thread, ToolOutcome};
 use serde::Serialize;
 use serde_json::json;
 use tokio::{sync::broadcast::error::RecvError, task::spawn_blocking};
 
 const MAX_REPLY: usize = 256 * 1024;
 const MAX_PREVIEW: usize = 128 * 1024;
+
+// The reviewer must be able to display the exact path and shell input as
+// a single line. Reject control and formatting characters, including
+// invisible direction changes. The contents of an edited file are a diff.
+fn reviewable(value: &str) -> bool {
+    let categories = CodePointMapData::<GeneralCategory>::new();
+    !value.chars().any(|c| {
+        matches!(
+            categories.get(c),
+            GeneralCategory::Control
+                | GeneralCategory::Format
+                | GeneralCategory::LineSeparator
+                | GeneralCategory::ParagraphSeparator
+        )
+    })
+}
 
 fn failure(message: &str) -> ProjectResult {
     ProjectResult {
@@ -46,6 +63,10 @@ fn result<T: Serialize>(value: lil_code_projects::Result<T>, summary: String) ->
 }
 
 impl Sink {
+    fn can_preview(&self, value: &str) -> bool {
+        self.folder.to_str().is_some_and(reviewable) && reviewable(value)
+    }
+
     // A worker can wait minutes for a decision or be inside a test when a
     // device is revoked. The next file operation must not be the first time
     // we notice. Subscribe before checking and re-read after missed events.
@@ -154,13 +175,25 @@ impl Sink {
         version: Option<String>,
         text: String,
     ) -> Result<ProjectResult> {
+        if !self.can_preview(&path) {
+            return Ok(failure("Cannot display this file path for review."));
+        }
         if text.len() > MAX_PREVIEW || text.contains('\0') {
             return Ok(failure("Propose a smaller UTF-8 text file."));
         }
         let name = path.clone();
         let before = spawn_blocking(move || root.read_file(&name)).await?;
         let old = match (before, &version) {
-            (Ok(file), Some(v)) if &file.version == v => Some(file.text),
+            (Ok(file), Some(v)) if &file.version == v => {
+                if file.text == text {
+                    let saved = FileSaved {
+                        path: file.path,
+                        version: file.version,
+                    };
+                    return Ok(result(Ok(saved), format!("Unchanged {path}")));
+                }
+                Some(file.text)
+            }
             (Err(FileError::Missing), None) => None,
             (Err(e), _) => return Ok(failure(&e.to_string())),
             _ => {

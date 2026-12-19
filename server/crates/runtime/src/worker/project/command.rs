@@ -25,16 +25,6 @@ use tokio::{
 const MAX_OUTPUT: u64 = 32 * 1024;
 const DEADLINE: Duration = Duration::from_secs(120);
 
-// Refuse control characters and invisible direction changes that would
-// make the displayed command differ from the bytes passed to the shell.
-fn unsafe_for_preview(c: char) -> bool {
-    c.is_control()
-        || matches!(c,
-            '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' |
-            '\u{2066}'..='\u{2069}' | '\u{feff}'
-        )
-}
-
 impl Sink {
     pub(super) async fn run_command(
         &self,
@@ -45,7 +35,7 @@ impl Sink {
             || script.len() > 4096
             || script.trim() != script
             || script.starts_with('-')
-            || script.chars().any(unsafe_for_preview)
+            || !self.can_preview(&script)
         {
             return Ok(failure(
                 "Use a single-line shell command of 1 to 4096 bytes.",
