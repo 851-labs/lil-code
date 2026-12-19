@@ -14,11 +14,13 @@ extension ComponentStory {
         let result = ComponentExample(view, widths: 360...760) { _, _ in view.height }
         view.report = { [weak result] in result?.didChange($0) }
         switch section {
-        case .glass:
-            result.note =
-                "GlassPicker wraps the native control in Liquid Glass on macOS 26 and later. Symbols uses it for weight."
-            let labels = ["Day", "Week", "Month"]
-            let picker = GlassPicker(labels, selected: 1, name: "Date range")
+        case .pane:
+            result.note = "Click or drag between layouts. AppKit draws the selection and handles the transition."
+            let labels = ["Comfortable", "Compact"]
+            let picker = SegmentPicker(labels, selected: 0, name: "Pane style")
+            for (index, name) in ["rectangle.grid.2x2", "rectangle.split.2x2"].enumerated() {
+                picker.setImage(NSImage(systemSymbolName: name, accessibilityDescription: nil), forSegment: index)
+            }
             picker.onChange = { [weak result] in result?.didChange(labels[$0]) }
             view.addRow(picker)
         case .single:
@@ -83,7 +85,7 @@ extension ComponentStory {
 }
 
 enum SegmentSection: String, CaseIterable {
-    case glass = "Glass"
+    case pane = "Pane style"
     case single = "Single selection"
     case multiple = "Multiple selection"
     case actions = "Momentary actions"

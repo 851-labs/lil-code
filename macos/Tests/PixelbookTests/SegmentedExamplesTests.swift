@@ -15,8 +15,12 @@ struct SegmentedExamplesTests {
             window.close()
         }
         let sections = gallery.stage.sections
-        let picker = try #require(sections.first?.example.view.subviews.first as? GlassPicker)
-        #expect(picker.selectedIndex == 1)
+        let picker = try #require(sections.first?.example.view.subviews.first as? SegmentPicker)
+        #expect(picker.selectedSegment == 0)
+
+        #expect(picker.label(forSegment: 0) == "Comfortable")
+        #expect(picker.label(forSegment: 1) == "Compact")
+        #expect(picker.image(forSegment: 0) != nil && picker.image(forSegment: 1) != nil)
 
         func example(_ name: String) throws -> (NSSegmentedControl, NSTextField) {
             let section = try #require(sections.first { $0.heading.stringValue == name })
@@ -44,7 +48,7 @@ struct SegmentedExamplesTests {
         destinations.selectedSegment = 2
         #expect(destinations.sendAction(destinations.action, to: destinations.target))
         #expect(destinations.selectedSegment == 2 && single.selectedSegment == 1)
-        #expect(picker.selectedIndex == 1 && styles.stringValue == "Underline")
+        #expect(picker.selectedSegment == 0 && styles.stringValue == "Underline")
         gallery.resetPreview()
         let reset = try #require(gallery.stage.sections.first { $0.heading.stringValue == "Single selection" })
         #expect((reset.example.view.subviews.first as? NSSegmentedControl)?.selectedSegment == 0)

@@ -24,7 +24,7 @@ final class SymbolBrowser: Surface {
 
     private let weights: [NSFont.Weight] = [.ultraLight, .regular, .bold, .black]
     private let sizes: [CGFloat] = [13, 20, 32, 48]
-    private let controls = GlassPicker(
+    private let controls = SegmentPicker(
         ["Ultralight", "Regular", "Bold", "Black"], selected: 1, name: "Symbol weight")
     private let weightLabel = label("Weight", 13, .secondaryLabelColor)
     private let names: [NSTextField]
@@ -67,7 +67,7 @@ final class SymbolBrowser: Surface {
                     return view
                 })
         }
-        updateWeight(controls.selectedIndex)
+        updateWeight(controls.selectedSegment)
     }
     required init?(coder: NSCoder) { nil }
 

@@ -3,10 +3,15 @@ import AppKit
 extension ControlSource {
     static func segments(_ section: SegmentSection) -> String {
         switch section {
-        case .glass:
+        case .pane:
             return """
-                let labels = ["Day", "Week", "Month"]
-                let picker = GlassPicker(labels, selected: 1, name: "Date range")
+                let labels = ["Comfortable", "Compact"]
+                let picker = SegmentPicker(labels, selected: 0, name: "Pane style")
+                let icons = ["rectangle.grid.2x2", "rectangle.split.2x2"]
+                for (index, name) in icons.enumerated() {
+                    let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+                    picker.setImage(image, forSegment: index)
+                }
                 picker.onChange = { index in print(labels[index]) }
                 """
         case .single, .disabled:
