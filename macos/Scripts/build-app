@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
 Usage: Scripts/build-app [lil-code|pixelbook|both]
+       Scripts/build-app lil-code --distribution
        Scripts/build-app lil-code --local-helper /absolute/path/to/lil-code
        Scripts/build-app pixelbook --developer-id
 
@@ -12,6 +13,7 @@ Build both macOS apps by default. Local builds are signed ad hoc in .build/.
 The optional local helper must be a trusted arm64 binary built from this checkout.
 It is staged only in the ad hoc Lil Code bundle. Building never launches it.
 Both apps link SourceHighlights and MarkdownBlocks from local Swift packages.
+The --distribution option stages an ad hoc Lil Code.app for release packaging.
 For Lil Code distribution see release/README.md and release/NOTARIZATION.md.
 For Pixelbook Developer ID builds, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
 Use the complete identity name or certificate fingerprint. Notarization is separate.
@@ -40,7 +42,13 @@ if [[ $mode == --local-helper ]]; then
 else
     [[ $# -le 2 ]] || usage
 fi
-case "$mode" in local|--developer-id) ;; *) usage ;; esac
+case "$mode" in
+    --distribution)
+        [[ $target == lil-code && $# == 2 ]] || usage
+        ;;
+    local|--developer-id) ;;
+    *) usage ;;
+esac
 
 base_id=com.dylanplayer.lil-code
 sign_args=(--force --sign -)
