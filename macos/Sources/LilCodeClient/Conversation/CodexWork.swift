@@ -126,7 +126,14 @@ extension Conversation {
         entries.lastIndex(where: \.startsTurn)
     }
 
+    mutating func endCompaction() {
+        guard case .work(.compaction(.running)) = entries.last?.block else { return }
+        entries[entries.count - 1].block = .work(.compaction(.dismissed))
+        workRevision &+= 1
+    }
+
     mutating func finishTurn(_ outcome: TurnRecord.Outcome, at time: Date = Date()) {
+        endCompaction()
         if let index = turnStart { entries[index].turn?.finish(outcome, at: time) }
     }
 
@@ -136,8 +143,11 @@ extension Conversation {
         let start = turnStart ?? entries.startIndex
         if let index = entries[start...].lastIndex(where: { $0.id == id }) {
             guard case .work = entries[index].block else { return }
+            guard entries[index].block != .work(work) else { return }
             entries[index].block = .work(work)
+            workRevision &+= 1
         } else {
+            endCompaction()
             entries.append(Entry(.work(work), id: id))
         }
     }

@@ -128,19 +128,20 @@ struct ReplyHighlightTests {
         defer { input.finish() }
         let opening = "Here is an example.\n```swift\nlet n = 3"
         input.yield(.delta(opening))
-        func findReply() -> BlockRow? {
-            content.transcript.canvas.subviews.compactMap { $0 as? BlockRow }.first {
-                $0.body.string.hasPrefix(opening)
-            }
+        func findReply() -> MarkdownReply? {
+            content.transcript.canvas.subviews.compactMap { $0 as? MarkdownReply }.first
         }
-        try await waitForTextEdit { findReply() != nil }
-        let row = try #require(findReply())
+        try await waitForTextEdit { (findReply()?.pieces.last as? BlockRow)?.body.string == "let n = 3" }
+        let reply = try #require(findReply())
+        let row = try #require(reply.pieces.last as? BlockRow)
+        #expect((reply.pieces.first as? Reading)?.string == "Here is an example.")
         #expect(try color(row, "let n") == .systemPink)
         let rest = "7\n```\n[More](sample)"
         input.yield(.delta(rest))
-        try await waitForTextEdit { row.body.string == opening + rest }
+        try await waitForTextEdit { (reply.pieces.last as? Reading)?.string == "More" }
+        #expect(row.body.string == "let n = 37")
         #expect(try color(row, "37") == .systemBlue)
-        #expect(try color(row, "[More") == .textColor)
+        #expect(model.current?.entries.last?.block == .reply(opening + rest))
         #expect(!window.isVisible)
     }
 }

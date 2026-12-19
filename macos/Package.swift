@@ -33,12 +33,16 @@ let package = Package(
     dependencies: [
         .package(path: "Packages/LilCodeUI"),
         .package(path: "Packages/LilCodeTranscript"),
+        .package(path: "Packages/MarkdownBlocks"),
         .package(path: "Packages/SourceHighlights"),
     ],
     targets: [
         .target(
             name: "LilCodeClient",
-            dependencies: [ui, .product(name: "SourceHighlights", package: "SourceHighlights")]),
+            dependencies: [
+                ui, .product(name: "MarkdownBlocks", package: "MarkdownBlocks"),
+                .product(name: "SourceHighlights", package: "SourceHighlights"),
+            ]),
         .executableTarget(name: "LilCodeApp", dependencies: ["LilCodeClient"], linkerSettings: appLinkerSettings),
         .executableTarget(
             name: "Pixelbook", dependencies: ["LilCodeClient", ui, transcript],

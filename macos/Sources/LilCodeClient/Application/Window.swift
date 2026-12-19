@@ -264,7 +264,7 @@ final class Content: Surface {
         header.place(offset, bar.midY - 10, end - offset, 22)
         rule.endsAtSplitter = right > 0
         rule.place(left, bar.height, main, 1)
-        let width = min(main - 68, fresh ? 636 : 760)
+        let width = min(main - 68, fresh ? 636 : Transcript.columnWidth)
         let x = left + (main - width) / 2
         let y = fresh ? (h - composer.height) / 2 + 42 : h - composer.height - 20
         composer.place(x, y, width, composer.height)

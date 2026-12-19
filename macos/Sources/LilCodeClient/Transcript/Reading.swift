@@ -3,7 +3,11 @@ import LilCodeUI
 import SourceHighlights
 
 /// TextKit handles mouse selection, keyboard copy and VoiceOver for the transcript.
-final class Reading: NSTextView {
+final class Reading: NSTextView, NSTextViewDelegate {
+    static let chip = NSAttributedString.Key("LilCodeInlineCode")
+    var onLink: (String) -> Void = { _ in }
+    var hasChips = false
+
     init() {
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
@@ -22,8 +26,80 @@ final class Reading: NSTextView {
         textContainer?.heightTracksTextView = false
         textContainer?.containerSize.height = .greatestFiniteMagnitude
         focusRingType = .none
+        delegate = self
+        linkTextAttributes = [.foregroundColor: NSColor.linkColor]
+        isAutomaticLinkDetectionEnabled = false
     }
     required init?(coder: NSCoder) { nil }
+
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        if let value = link as? String { onLink(value) }
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Let Tab traverse individual link spans in document order.
+        if let storage = textStorage {
+            let selection = selectedRange()
+            if event.keyCode == 36 || event.keyCode == 76, selection.location < storage.length,
+                let value = storage.attribute(.link, at: selection.location, effectiveRange: nil) as? String
+            {
+                onLink(value)
+                return
+            }
+            if event.keyCode == 48 {
+                let backwards = event.modifierFlags.contains(.shift)
+                let range =
+                    backwards
+                    ? NSRange(location: 0, length: selection.location)
+                    : NSRange(location: NSMaxRange(selection), length: storage.length - NSMaxRange(selection))
+                var match: NSRange?
+                storage.enumerateAttribute(.link, in: range, options: backwards ? .reverse : []) {
+                    link, span, stop in
+                    if link != nil {
+                        match = span
+                        stop.pointee = true
+                    }
+                }
+                if let match {
+                    setSelectedRange(match)
+                    scrollRangeToVisible(match)
+                } else if backwards {
+                    window?.selectPreviousKeyView(self)
+                } else {
+                    window?.selectNextKeyView(self)
+                }
+                return
+            }
+        }
+        super.keyDown(with: event)
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard hasChips, let layoutManager, let textContainer, let textStorage else { return }
+        let glyphs = layoutManager.glyphRange(forBoundingRect: rect, in: textContainer)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        textStorage.enumerateAttribute(Self.chip, in: characters) { value, range, _ in
+            guard value != nil else { return }
+            let span = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            layoutManager.enumerateEnclosingRects(
+                forGlyphRange: span,
+                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: textContainer
+            ) { box, _ in
+                NSColor.labelColor.withAlphaComponent(0.09).setFill()
+                NSBezierPath(roundedRect: box.insetBy(dx: -2, dy: 2), xRadius: 5, yRadius: 5).fill()
+            }
+        }
+    }
+
+    /// Use the actual TextKit container for wrapping, list indents and paragraph gaps.
+    func measure(width: CGFloat) -> CGFloat {
+        guard let layoutManager, let textContainer else { return 0 }
+        if frame.width != width { setFrameSize(NSSize(width: width, height: frame.height)) }
+        layoutManager.ensureLayout(for: textContainer)
+        return ceil(layoutManager.usedRect(for: textContainer).maxY)
+    }
 
     func display(_ text: NSAttributedString, keepingPrefix: Bool = false) {
         guard let storage = textStorage else { return }
@@ -74,8 +150,9 @@ private enum CodeTarget: Sendable {
 enum Typeset {
     static func text(_ string: String, mono: Bool = false, color: NSColor = .textColor) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = mono ? 4 : 5
-        let face: NSFont = mono ? .monospacedSystemFont(ofSize: 13, weight: .regular) : .systemFont(ofSize: 15)
+        style.minimumLineHeight = mono ? 20 : 23
+        style.maximumLineHeight = style.minimumLineHeight
+        let face: NSFont = mono ? .monospacedSystemFont(ofSize: 13, weight: .regular) : .systemFont(ofSize: 14)
         return NSAttributedString(
             string: string,
             attributes: [
@@ -142,7 +219,7 @@ private actor CodeWorker {
 
 /// Preserve code indentation at narrow widths and pass vertical scrolling
 /// through to the parent transcript.
-private final class CodeScroll: NSScrollView {
+final class HorizontalTranscriptScroll: NSScrollView {
     override func scrollWheel(with event: NSEvent) {
         if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
             nextResponder?.scrollWheel(with: event)
@@ -154,13 +231,17 @@ private final class CodeScroll: NSScrollView {
 
 final class BlockRow: Surface {
     let body = Reading()
-    private let codeScroll = CodeScroll()
+    let codeScroll = HorizontalTranscriptScroll()
     private var measurement: (width: CGFloat, height: CGFloat)?
     private let summary = NSButton(title: "", target: nil, action: nil)
     private let filename = NSTextField(labelWithString: "")
-    private let copy = NSButton()
-    private let panel = NSBox()
-    private let rule = NSBox()
+    let copy = TranscriptButton("doc.on.doc", "Copy code")
+    let wrap = TranscriptButton("arrow.turn.down.left", "Wrap lines")
+    let panel = NSBox()
+    private let codeIcon = NSImageView()
+    private var language: String?
+    private(set) var wrapped = false
+    var toggleWrap: () -> Void = {}
     private var content = NSAttributedString()
     private var block: Block?
     private var highlight: Task<Void, Never>?
@@ -170,8 +251,14 @@ final class BlockRow: Surface {
     init() {
         super.init()
         panel.titlePosition = .noTitle
-        rule.boxType = .separator
-        filename.textColor = .secondaryLabelColor
+        panel.boxType = .custom
+        panel.fillColor = NSColor.labelColor.withAlphaComponent(0.05)
+        panel.borderColor = NSColor.labelColor.withAlphaComponent(0.06)
+        codeIcon.image = NSImage(
+            systemSymbolName: "chevron.left.forwardslash.chevron.right", accessibilityDescription: nil)
+        codeIcon.contentTintColor = .labelColor
+        codeIcon.setAccessibilityElement(false)
+        filename.font = .systemFont(ofSize: 13, weight: .medium)
         filename.lineBreakMode = .byTruncatingMiddle
         summary.isBordered = false
         summary.imagePosition = .imageLeading
@@ -179,34 +266,30 @@ final class BlockRow: Surface {
         summary.lineBreakMode = .byTruncatingTail
         summary.target = self
         summary.action = #selector(disclose)
-        copy.title = ""
-        copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy code")
-        copy.imagePosition = .imageOnly
-        copy.isBordered = false
-        copy.toolTip = "Copy code"
-        copy.setAccessibilityLabel("Copy code")
-        copy.target = self
-        copy.action = #selector(copyCode)
-        // Use the enclosing system group as the code background.
+        copy.invoke = { [weak self] in
+            guard let self else { return }
+            copy.copyText(body.string, name: "Copy code")
+        }
+        wrap.invoke = { [weak self] in self?.toggleWrap() }
         codeScroll.drawsBackground = false
         codeScroll.hasHorizontalScroller = true
         codeScroll.autohidesScrollers = true
         codeScroll.scrollerStyle = .overlay
         codeScroll.automaticallyAdjustsContentInsets = false
-        add(panel, summary, filename, rule, copy, codeScroll, body)
+        add(panel, summary, filename, codeIcon, wrap, copy, codeScroll, body)
     }
     required init?(coder: NSCoder) { nil }
 
     @objc private func disclose() { toggle() }
 
-    @objc private func copyCode() {
-        NSPasteboard.general.clearContents()
-        guard NSPasteboard.general.setString(body.string, forType: .string) else { return }
-        copy.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: "Copied")
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            self?.copy.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "Copy code")
-        }
+    func setWrapped(_ value: Bool) {
+        guard wrapped != value else { return }
+        wrapped = value
+        measurement = nil
+        wrap.contentTintColor = value ? .controlAccentColor : .labelColor
+        wrap.setIcon("arrow.turn.down.left", value ? "Scroll long lines" : "Wrap lines")
+        codeScroll.hasHorizontalScroller = !value
+        if value { codeScroll.contentView.scroll(to: .zero) }
     }
 
     deinit { highlight?.cancel() }
@@ -231,8 +314,11 @@ final class BlockRow: Surface {
         return Typeset.text(source, mono: !target.isReply)
     }
 
-    func show(_ block: Block, expanded: Bool) {
-        guard self.expanded != expanded || !block.matchesForDisplay(self.block) else { return }
+    func show(_ block: Block, expanded: Bool, language: String? = nil) {
+        guard self.language != language || self.expanded != expanded || !block.matchesForDisplay(self.block) else {
+            return
+        }
+        self.language = language
         measurement = nil
         highlight?.cancel()
         highlight = nil
@@ -243,7 +329,8 @@ final class BlockRow: Surface {
         panel.isHidden = true
         summary.isHidden = true
         filename.isHidden = true
-        rule.isHidden = true
+        codeIcon.isHidden = true
+        wrap.isHidden = true
         copy.isHidden = true
         body.isHidden = false
         if case .code = block {
@@ -259,6 +346,8 @@ final class BlockRow: Surface {
         switch block {
         case .prompt(let text):
             content = Typeset.text(text)
+            panel.cornerRadius = 22
+            panel.borderWidth = 0
             panel.isHidden = false
         case .reply(let text):
             content = styled(text, as: .reply)
@@ -269,13 +358,18 @@ final class BlockRow: Surface {
                 keepColors = next.withUTF8 { bytes in old.withUTF8 { bytes.starts(with: $0) } }
             }
         case .code(let file, let source):
-            if let language = SourceHighlighter.language(forFilename: file) {
+            if let language = language ?? SourceHighlighter.language(forFilename: file) {
                 content = styled(source, as: .file(language))
             } else {
                 content = Typeset.text(source, mono: true)
             }
             panel.isHidden = false
-            rule.isHidden = false
+            panel.cornerRadius = 20
+            panel.borderWidth = 1
+            codeIcon.isHidden = false
+            wrap.isHidden = false
+            copy.contentTintColor = .labelColor
+            wrap.contentTintColor = wrapped ? .controlAccentColor : .labelColor
             copy.isHidden = false
             filename.isHidden = false
             filename.stringValue = file
@@ -312,21 +406,25 @@ final class BlockRow: Surface {
     private func layoutBlock(width w: CGFloat) -> CGFloat {
         switch block {
         case .prompt:
-            let size = Typeset.size(content, width: floor(w * 0.83) - 30)
-            let width = size.width + 30
-            panel.place(w - width, 0, width, size.height + 18)
-            body.place(w - width + 15, 10, size.width, size.height)
-            return size.height + 18
+            let maximum = max(1, floor(max(0.70 * w, w - 150)) - 32)
+            let width = min(maximum, Typeset.size(content, width: maximum).width)
+            let h = max(23, body.measure(width: width))
+            panel.place(w - width - 32, 0, width + 32, h + 20)
+            body.place(w - width - 16, 10, width, h)
+            return h + 20
         case .code:
-            let natural = Typeset.size(content, width: 10000)
-            let h = natural.height
-            panel.place(0, 0, w, h + 66)
-            filename.place(14, 10, w - 62, 19)
-            copy.place(w - 36, 4, 28, 28)
-            rule.place(1, 36, w - 2, 1)
-            codeScroll.place(16, 51, w - 32, h + 10)
-            body.place(0, 0, max(natural.width + 2, w - 32), h)
-            return h + 66
+            let available = max(1, w - 40)
+            let natural = wrapped ? available : Typeset.size(content, width: 1_000_000).width
+            let width = max(available, natural)
+            let h = max(20, body.measure(width: width))
+            panel.place(0, 0, w, h + 62)
+            codeIcon.place(20, 15, 18, 18)
+            filename.place(48, 15, w - 132, 20)
+            wrap.place(w - 76, 10, 28, 28)
+            copy.place(w - 39, 10, 28, 28)
+            codeScroll.place(20, 48, available, h + 8)
+            body.place(0, 0, width, h)
+            return h + 62
         case .activity:
             summary.place(0, 0, min(w, summary.fittingSize.width + 6), 26)
             if !expanded { return 26 }

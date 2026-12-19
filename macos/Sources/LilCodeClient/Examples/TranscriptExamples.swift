@@ -79,6 +79,11 @@ extension ComponentStory {
                 example?.needsMeasurement()
                 example?.didChange(open ? "Expanded" : "Collapsed")
             }
+            row.toggleWrap = { [weak row, weak example] in
+                guard let row else { return }
+                row.setWrapped(!row.wrapped)
+                example?.needsMeasurement()
+            }
             row.show(block, expanded: open)
             return example
         }

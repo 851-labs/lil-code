@@ -67,6 +67,7 @@ struct Conversation: Identifiable {
     var archived = false
     var draft = Draft()
     var entries: [Entry] = []
+    var workRevision: UInt64 = 0
     var phase = Phase.idle
     var unread = false
     var submitted: Draft?
@@ -251,9 +252,12 @@ enum Command {
             for await event in stream {
                 guard let self, self.tasks[id]?.token == token, let i = self.index(id) else { return }
                 switch event {
-                case .append(let block): threads[i].entries.append(Entry(block))
+                case .append(let block):
+                    threads[i].endCompaction()
+                    threads[i].entries.append(Entry(block))
                 case .work(let item, let work): threads[i].receive(work, id: item)
                 case .delta(let text):
+                    threads[i].endCompaction()
                     if case .reply(let old) = threads[i].entries.last?.block {
                         let last = threads[i].entries.count - 1
                         threads[i].entries[last].block = .reply(old + text)
@@ -272,6 +276,7 @@ enum Command {
                     changed()
                     return
                 case .request(let approval):
+                    threads[i].endCompaction()
                     threads[i].phase = .waiting(approval)
                     tasks[id] = nil
                     changed()

@@ -1,0 +1,65 @@
+import AppKit
+
+/// A provider grants access to individual previews. Markdown alone cannot
+/// cause a network request or a read from the local file system.
+@MainActor
+struct TranscriptAssets {
+    private(set) var revision = UUID()
+    var images: [String: () -> NSImage?] = [:] { didSet { revision = UUID() } }
+    var files: [String: String] = [:] { didSet { revision = UUID() } }
+
+    enum Destination: Equatable {
+        case web(URL)
+        case image(String)
+    }
+
+    func destination(_ value: String) -> Destination? {
+        if value.hasPrefix("asset:") {
+            let key = String(value.dropFirst(6))
+            return images[key] == nil ? nil : .image(key)
+        }
+        guard let url = URL(string: value, encodingInvalidCharacters: false),
+            let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+            let host = url.host, !host.isEmpty, url.user == nil, url.password == nil
+        else { return nil }
+        return .web(url)
+    }
+}
+
+final class TranscriptButton: NSButton {
+    var invoke: () -> Void = {}
+
+    init(_ symbol: String, _ name: String) {
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        imagePosition = .imageOnly
+        contentTintColor = .secondaryLabelColor
+        target = self
+        action = #selector(activate)
+        setIcon(symbol, name)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func setIcon(_ symbol: String, _ name: String) {
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        toolTip = name
+        setAccessibilityLabel(name)
+    }
+
+    @objc private func activate() { invoke() }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 76 { performClick(nil) } else { super.keyDown(with: event) }
+    }
+
+    func copyText(_ text: String, name: String, to board: NSPasteboard = .general) {
+        board.clearContents()
+        guard board.setString(text, forType: .string) else { return }
+        setIcon("checkmark", "Copied")
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.setIcon("doc.on.doc", name)
+        }
+    }
+}

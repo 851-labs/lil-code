@@ -39,11 +39,28 @@ struct MockClient: ConversationClient {
             Conversation(
                 project: "lil-code", title: "Keep pinned threads first", age: "8m", pinned: true,
                 entries: [
-                    Entry(.prompt("Can we put pinned threads first and keep the rest in their original order?")),
-                    Entry(.activity(summary: "Read 2 files", detail: "SidebarView.swift\nThreadList.swift")),
+                    Entry(
+                        .prompt("Can we put pinned threads first and keep the rest in their original order?"),
+                        turn: .init(outcome: .completed, elapsed: 12)),
+                    Entry(
+                        .work(
+                            .progress(
+                                "I’ll check how the sidebar orders threads and where it reads each thread’s pinned state."
+                            ))),
+                    Entry(
+                        .work(
+                            .call(
+                                ToolCall(
+                                    .read("SidebarView.swift"),
+                                    detail: "The sidebar displays threads in the order provided.")))),
+                    Entry(
+                        .work(
+                            .call(
+                                ToolCall(.read("ThreadList.swift"), detail: "Each thread carries a pinned flag.")))
+                    ),
                     Entry(
                         .reply(
-                            "Split the list into two groups and join them with the pinned threads first. Swift preserves the order within each group."
+                            "Split the list into two groups and join them with the **pinned threads first**. Swift preserves the order within each group."
                         )),
                     Entry(.code(file: "ThreadList.swift", source: Self.snippet)),
                     Entry(
@@ -65,12 +82,16 @@ struct MockClient: ConversationClient {
                 entries: [
                     Entry(.prompt("Add a regression test for the new thread shortcut.")),
                     Entry(
-                        .activity(
-                            summary: "Read SidebarTests.swift", detail: "Found 6 tests for keyboard navigation.")),
-                    Entry(
-                        .reply(
-                            "The existing tests cover switching between threads. I’ll add a case that presses \(Shortcut.newThread.hint) and checks that the previous draft survives."
+                        .work(
+                            .call(
+                                ToolCall(
+                                    .read("SidebarTests.swift"), detail: "Found 6 tests for keyboard navigation."))
                         )),
+                    Entry(
+                        .work(
+                            .progress(
+                                "The existing tests cover switching between threads. I’ll add a case that presses \(Shortcut.newThread.hint) and checks that the previous draft survives."
+                            ))),
                 ], phase: .waiting(Self.review), changes: [Self.existing]),
             sample(
                 0, "Simplify the composer", "26m",
@@ -137,16 +158,39 @@ struct MockClient: ConversationClient {
                         }
                         return
                     }
-                    continuation.yield(
-                        .append(
-                            .activity(
-                                summary: "Reviewed project outline",
-                                detail: "Sample files in \(turn.project)\nREADME.md\nTests/ExampleTests.swift")))
+                    let codex = turn.input.identity.provider == "Codex"
+                    if codex {
+                        continuation.yield(
+                            .work(
+                                UUID(),
+                                .call(ToolCall(.read("README.md"), detail: "Project overview for \(turn.project)"))
+                            ))
+                        try await Task.sleep(for: delay)
+                        continuation.yield(
+                            .work(
+                                UUID(),
+                                .call(
+                                    ToolCall(
+                                        .read("Tests/ExampleTests.swift"),
+                                        detail: "The sample suite includes two smoke tests."))))
+                    } else {
+                        continuation.yield(
+                            .append(
+                                .activity(
+                                    summary: "Reviewed project outline",
+                                    detail: "Sample files in \(turn.project)\nREADME.md\nTests/ExampleTests.swift")
+                            ))
+                    }
                     let subject = turn.input.text.split(whereSeparator: { $0.isWhitespace }).prefix(8).joined(
                         separator: " ")
-                    try await stream(
+                    let proposal =
                         "For “\(subject)”, I’d start with a regression test in \(turn.project). The test should capture the expected behavior before changing the implementation."
-                    )
+                    if codex && turn.input.access == .ask {
+                        continuation.yield(.work(UUID(), .progress(proposal)))
+                        try await Task.sleep(for: delay * 5)
+                    } else {
+                        try await stream(proposal)
+                    }
                     if turn.input.access == .ask {
                         let folder =
                             turn.input.location == .local

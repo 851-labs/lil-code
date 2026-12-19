@@ -1,0 +1,96 @@
+import AppKit
+import Testing
+
+@testable import LilCodeClient
+
+@MainActor
+struct MarkdownReplyTests {
+    @Test func stylesAndLinkTargetsStayInsideTheirRanges() throws {
+        _ = NSApplication.shared
+        let view = MarkdownReply()
+        var assets = TranscriptAssets()
+        var reads = 0
+        assets.images["sample"] = {
+            reads += 1
+            return nil
+        }
+        let text = """
+            ### 1. [The ridge](https://example.com/ridge) ⭐ **Our pick**
+
+            - One
+            - Two
+
+            On `main`, see [a photograph](asset:sample) and [missing](asset:other). [Unsafe](file:///sample)
+            """
+        view.show(text, assets: assets, wraps: [])
+        let prose = try #require(view.pieces.first as? Reading)
+        let storage = try #require(prose.textStorage)
+        let rendered = storage.string as NSString
+        func attribute(_ key: NSAttributedString.Key, _ substring: String) throws -> Any? {
+            let range = rendered.range(of: substring)
+            try #require(range.location != NSNotFound)
+            return storage.attribute(key, at: range.location, effectiveRange: nil)
+        }
+        #expect(view.pieces.count == 1)
+        #expect(storage.string.hasPrefix("1. The ridge ⭐ Our pick"))
+        #expect(storage.string.contains("•\tOne\n•\tTwo"))
+        #expect(try attribute(.link, "The ridge") as? String == "https://example.com/ridge")
+        #expect(try attribute(.link, "a photograph") as? String == "asset:sample")
+        for value in ["1.", "⭐", "Our pick", "missing", "Unsafe"] {
+            #expect(try attribute(.link, value) == nil)
+        }
+        #expect(try attribute(Reading.chip, "main") as? Bool == true)
+        #expect(try attribute(.attachment, "\u{fffc}") != nil)
+        #expect((try attribute(.paragraphStyle, "Two") as? NSParagraphStyle)?.headIndent == 28)
+        #expect(reads == 0)
+        #expect(view.arrange(width: 300) > view.arrange(width: 736))
+        for value in [
+            "javascript:alert(0)", "data:text/plain,hello", "https://name:pass@example.com", "file:///demo",
+            "asset:unknown",
+        ] {
+            #expect(assets.destination(value) == nil)
+        }
+    }
+
+    @Test func wrapsOnlyTheChosenPanelAndCopiesTheOriginal() throws {
+        _ = NSApplication.shared
+        let view = MarkdownReply()
+        let diagram = "   ┌───────┐  \n\n   │ 🏔    │  \n   └───────┘\n" + String(repeating: "wide   ", count: 28)
+        let source = "Above\n\n```\n\(diagram)\n```\n\nBelow\n\n```swift\nlet score = 1\n```"
+        view.show(source, assets: .init(), wraps: [])
+        try #require(view.pieces.count == 4)
+        let panel = try #require(view.pieces[1] as? BlockRow)
+        let swift = try #require(view.pieces[3] as? BlockRow)
+        #expect(panel.body.string == diagram)
+        #expect((view.pieces[2] as? Reading)?.string == "Below")
+        let first = view.arrange(width: 330)
+        #expect(panel.body.frame.width > panel.codeScroll.frame.width)
+        view.show(source, assets: .init(), wraps: [1])
+        #expect(view.arrange(width: 330) > first)
+        #expect(panel.wrapped && !swift.wrapped)
+        #expect(panel.body.frame.width == panel.codeScroll.frame.width)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        panel.copy.copyText(panel.body.string, name: "Copy code", to: board)
+        #expect(board.string(forType: .string)?.utf8.elementsEqual(diagram.utf8) == true)
+    }
+
+    @Test func partialFencesKeepProseAndCodeSelection() throws {
+        _ = NSApplication.shared
+        let view = MarkdownReply()
+        let first = "**Output**\n\n```swift\nlet value = 3"
+        view.show(first, assets: .init(), wraps: [])
+        let prose = try #require(view.pieces.first as? Reading)
+        let panel = try #require(view.pieces.last as? BlockRow)
+        panel.body.setSelectedRange(NSRange(location: 4, length: 5))
+        prose.setSelectedRange(NSRange(location: 1, length: 3))
+        view.show(first + "7\n```\n\nFinished", assets: .init(), wraps: [])
+        #expect(view.pieces.first === prose)
+        #expect(panel.body.string == "let value = 37")
+        #expect(panel.body.selectedRange() == NSRange(location: 4, length: 5))
+        #expect(prose.selectedRange() == NSRange(location: 1, length: 3))
+        #expect(
+            panel.body.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+                == .systemPink)
+    }
+}

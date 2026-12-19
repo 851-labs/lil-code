@@ -133,9 +133,23 @@ struct TranscriptPlanTests {
             project: "Example", title: "Retry", entries: [failed, call, answer, retry, call, answer])
         let plan = TranscriptPlan(thread)
         let rows = plan.rows()
-        #expect(rows.compactMap(\.node.title) == ["Read Example.swift", "Work details"])
+        #expect(rows.compactMap(\.node.title) == ["Read Example.swift", "Turn failed", "Work details"])
         #expect(Set(rows.map(\.id)).count == rows.count)
         #expect(rows.filter { $0.id.part == .actions }.count == 1)
+    }
+
+    @Test func transientCompactionClearsOnResumeAndUpdatesOnlyWhenConfirmed() {
+        var chat = Conversation(
+            project: "Example", title: "Work", entries: [Entry(.prompt("Inspect"))], phase: .streaming)
+        let id = UUID()
+        chat.receive(.compaction(.running), id: id)
+        chat.receive(.compaction(.running), id: id)
+        #expect(TranscriptPlan(chat).rows().count == 2)
+        chat.receive(.progress("Continuing"), id: UUID())
+        #expect(TranscriptPlan(chat).rows().compactMap(\.node.title).isEmpty)
+        chat.receive(.compaction(.completed), id: id)
+        #expect(TranscriptPlan(chat).rows().compactMap(\.node.title) == ["Context compacted"])
+        #expect(TranscriptPlan(chat).rows()[1].id.entry == id)
     }
 
     @Test func timeIsWallClockAndCompletionIsIdempotent() {

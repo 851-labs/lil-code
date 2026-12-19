@@ -26,10 +26,15 @@ struct TranscriptChoices {
 
 struct TranscriptNode: Identifiable {
     struct ID: Hashable {
-        enum Part: Hashable { case content, work, group, call, detail, images, actions }
+        enum Part: Hashable {
+            case content, work, group, call, detail, images, actions
+            case fence(Int)
+        }
         let turn: UUID
         let entry: UUID
         let part: Part
+
+        func fence(_ offset: Int) -> Self { Self(turn: turn, entry: entry, part: .fence(offset)) }
     }
 
     struct Line: Equatable {
@@ -74,6 +79,7 @@ struct TranscriptPlan {
     typealias Node = TranscriptNode
     private(set) var nodes = [Node]()
     private(set) var codex = false
+    private(set) var stoppedTurns = Set<UUID>()
 
     init(_ conversation: Conversation? = nil) {
         guard let conversation else { return }
@@ -93,6 +99,15 @@ struct TranscriptPlan {
             }
         }
         if let start { appendTurn(entries[start...], phase: conversation.phase) }
+    }
+
+    /// Appending a word to a live reply leaves every previous node unchanged.
+    mutating func updateTail(_ entry: Entry) -> Node? {
+        guard case .reply = entry.block, let last = nodes.last, last.id.entry == entry.id,
+            case .message(.reply) = last.body
+        else { return nil }
+        nodes[nodes.count - 1].body = .message(entry.block)
+        return nodes.last
     }
 
     func rows(_ choices: TranscriptChoices = TranscriptChoices()) -> [Node.Row] {
@@ -115,6 +130,7 @@ struct TranscriptPlan {
         let stopped: Bool
         if case .stopped(let notice) = outcome {
             stopped = true
+            stoppedTurns.insert(start.id)
             if items.last?.id == notice { items = items.dropLast() }
             let label = duration.map { "You stopped after " + $0 } ?? "You stopped"
             nodes.append(Node(id: id(notice), body: .line(.init(title: label))))
@@ -131,8 +147,12 @@ struct TranscriptPlan {
         } else {
             nodes.append(contentsOf: work)
         }
-        for item in items[answer...] {
-            nodes.append(Node(id: id(item.id), body: .message(item.block)))
+        nodes.append(contentsOf: Self.workNodes(items[answer...], turn: start.id))
+        if outcome == .failed, phase == .idle {
+            nodes.append(
+                Node(
+                    id: id(start.id, .work),
+                    body: .line(.init(title: "Turn failed", symbol: "exclamationmark.triangle"))))
         }
         if outcome == .completed || stopped {
             let parts = items[answer...].compactMap(\.answerText)
