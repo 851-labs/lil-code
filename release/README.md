@@ -12,6 +12,7 @@ revision=$(git rev-parse HEAD)
 python3 -B release/package.py --revision "$revision" --version 0.1.0 \
   --build 1 --previous-build 0 --output "$work/preview"
 cat "$work/preview/manifest.json"
+python3 -B release/check_client.py --revision "$revision" --package "$work/preview"
 ```
 
 The result is an ad hoc signed `Lil Code.app` and a manifest in a new
@@ -23,7 +24,9 @@ The command exports the named Git commit once. It uses that snapshot's
 `server/Cargo.lock`, `macos/Package.resolved` and `macos/Scripts/build-app`.
 It builds only Lil Code, checks for Sparkle 2.11.0 at the expected revision,
 embeds the Rust helper at `Contents/Helpers/lil-code`, and starts that exact
-helper against a disposable profile. Pixelbook stays independent.
+helper against a disposable profile. Pixelbook stays independent. The final
+command runs the [live client and updater tests](REHEARSAL.md#check-the-live-client)
+against the same revision with the packaged executable.
 
 Use three decimal components for the [marketing version](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring).
 For the preview, use an [integer build number](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleversion)
@@ -97,8 +100,9 @@ Every run requires the full reviewed commit ID at dispatch, a three-part
 version, a build number and the previous published build number.
 
 - **rehearse** is the default. It runs the offline checks and packages the
-  requested build with updates disabled. It uses no secrets or protected
-  environment and uploads nothing.
+  requested build with updates disabled. It tests the live client against
+  the embedded helper and checks Sparkle's installation guards. It uses no
+  secrets or protected environment and uploads nothing.
 - **sign-and-stage** requests approval for Apple submission and feed signing.
   The job runs on a new GitHub-hosted Apple silicon Mac after the checks
   pass. Verify the requested commit, version and previous release record

@@ -1,0 +1,66 @@
+"""Keep rehearsal tied to the packaged executable and mandatory Swift tests."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import bundle
+import check_client
+
+
+class ClientTests(unittest.TestCase):
+    def test_missing_skipped_incomplete_and_failed_cases_cannot_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "results.xml"
+            skipped = '<testcase classname="Live" name="optional()"><skipped/></testcase>'
+            for body in ["", '<testcase classname="Live" name="required()"/>',
+                         '<testcase classname="Live" name="required()" time="0"><skipped/></testcase>',
+                         '<testcase classname="Live" name="required()" time="1"><failure>private</failure></testcase>']:
+                report.write_text(f"<testsuite>{body}{skipped}</testsuite>")
+                with self.assertRaises(ValueError) as error:
+                    check_client.check_results(report, {"Live.required()"})
+                self.assertNotIn("private", str(error.exception))
+            body = '<testcase classname="Live" name="required()" time="1"/>'
+            report.write_text(f"<testsuite>{body}{skipped}</testsuite>")
+            self.assertEqual(check_client.check_results(report, {"Live.required()"}), 1)
+
+    @patch("check_client.helper.export_source")
+    @patch("check_client.bundle.verify_package")
+    def test_unreviewed_or_configured_packages_stop_before_export(self, verify, export):
+        revision = "a" * 40
+        for change in [dict(revision="b" * 40), dict(feedURL="https://preview.invalid/"),
+                       dict(publicEDKey="unexpected")]:
+            verify.return_value = dict(revision=revision, feedURL=None, publicEDKey=None) | change
+            with self.assertRaises(ValueError):
+                check_client.check(Path("unused"), revision)
+        export.assert_not_called()
+
+    @patch("check_client.run_suite")
+    @patch("check_client.helper.build_env", return_value={"SDKROOT": "/sdk"})
+    @patch("check_client.helper.export_source")
+    @patch("check_client.bundle.verify_package")
+    def test_only_the_live_suite_gets_the_verified_helper(self, verify, export, build, run):
+        revision = "a" * 40
+        verify.return_value = dict(revision=revision, feedURL=None, publicEDKey=None)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+                os.environ, LIL_CODE_TEST_HELPER="wrong", PROVIDER_TOKEN="private"):
+            package = Path(directory)
+            binary = package / bundle.APP / bundle.HELPER
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            check_client.check(package, revision)
+            root = export.call_args.args[1]
+            export.assert_called_once_with(revision, root)
+            live, updates = run.call_args_list
+            self.assertEqual(live.args[-1]["LIL_CODE_TEST_HELPER"], str(binary.resolve()))
+            self.assertNotIn("LIL_CODE_TEST_HELPER", updates.args[-1])
+            for call in (live, updates):
+                self.assertNotIn("PROVIDER_TOKEN", call.args[-1])
+                self.assertEqual(Path(call.args[-1]["HOME"]).parent, root)
+            self.assertFalse(root.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

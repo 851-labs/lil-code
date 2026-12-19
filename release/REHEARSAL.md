@@ -34,6 +34,7 @@ credentials are needed.
         --build 1 --previous-build 0 --output "$work/one"
     python3 -B release/package.py --revision "$next" --version 0.1.0 \
         --build 2 --previous-build 1 --output "$work/two"
+    python3 -B release/check_client.py --revision "$next" --package "$work/two"
     python3 -B release/rehearse.py --first "$work/one" --second "$work/two" \
         --sparkle-bin "$SPARKLE_BIN"
     older="$work/one/Lil Code.app/Contents/Helpers/lil-code"
@@ -78,19 +79,34 @@ If the helper bytes differ, the final command also runs the
 It checks scoped HTTP readers and event streams across a planned install
 and an unexpected helper replacement during active work.
 
-## Check the app separately
+## Check the live client
 
-Offscreen review renders the app with a sample draft. The controller above
-exercises the real helper through its CLI. Run the companion Mac tests on the
-same revision to check that a disconnect, approval or cancellation preserves
-unsent text and that retry uses the submitted prompt. The app tests use a
-mock client. The update package tests exercise the Sparkle install and quit
-guards, including cancellation, a late draft and an explicit retry.
+The manual **Mac preview** workflow runs `check_client.py` after packaging in
+`rehearse` mode. To repeat this check locally, use the final command in
+[Build a local preview](README.md#build-a-local-preview). The two-build
+sequence above runs it against the second package before the swap.
+
+The check verifies the ad hoc signatures, manifest and reviewed commit.
+It exports that revision into a temporary directory, requires both Swift
+lockfiles and runs the tests serially with a private home. SwiftPM can fetch
+the pinned dependencies. `LilCodeLiveTests` receives `LIL_CODE_TEST_HELPER`
+set to the absolute path of the package's `Contents/Helpers/lil-code`.
+Disposable profiles, in-memory credentials and local provider fixtures
+exercise service reuse, reconnect, cancellation, approvals, subscription
+chat and coding without a real account or provider request.
+
+`LilCodeUpdatesTests` runs separately with a fake updater. It covers busy
+and late vetoes, quit, cancellation and an explicit retry. The command
+checks Swift's XML reports for the required cases, since Swift can report
+success when an opt-in integration test was skipped. A missing case fails
+the rehearsal. Only summaries and failure names go to the log.
+
+Offscreen `--review` renders a sample draft. For additional draft and menu
+coverage run the mock client tests on the same revision.
 
 ```sh
-swift test --package-path macos --no-parallel \
+swift test --package-path macos --force-resolved-versions --no-parallel \
     --filter 'TurnTests|MockHelperTests|WorkspaceTests|UpdateMenuTests'
-swift test --package-path macos/Packages/LilCodeUpdates --no-parallel
 ```
 
 The [Sparkle probe](Probe/README.md) builds an isolated AppKit host alongside
@@ -104,8 +120,10 @@ On an Apple silicon Mac with macOS 27.2.1 and Xcode 27.3, the commands
 above passed for Lil Code 0.1.0 builds 1 and 2 at
 [`23ffd06`](https://github.com/851-labs/lil-code/commit/23ffd06d51a9e27edb65b691d735c564ef4e802d).
 To repeat that run from a newer checkout, set `first` and `next` above to
-`23ffd06d51a9e27edb65b691d735c564ef4e802d` and run the companion app tests
-on a separate clean checkout of that commit.
+`23ffd06d51a9e27edb65b691d735c564ef4e802d`. That commit predates the live
+client tests. For that historical run only, omit `check_client.py` and run
+the mock tests and `swift test --package-path macos/Packages/LilCodeUpdates
+--force-resolved-versions --no-parallel` in a clean checkout of that commit.
 
 Both copies launched offscreen from their mounted-image installs. The two
 helpers were byte-identical, so this run exercised the same-source path.
