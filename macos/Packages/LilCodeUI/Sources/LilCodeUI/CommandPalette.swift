@@ -22,13 +22,13 @@ public struct PaletteAction {
 /// Mount over a flipped content view. Search, keyboard handling and results
 /// are shared by the app and previews. The owner supplies contextual actions.
 public final class CommandPalette: Surface, NSSearchFieldDelegate {
-    let panel: NSView
+    private let surface = SearchSurface()
+    var panel: NSView { surface.panel }
     let field = NSSearchField()
     let list = NavigationList<Int>("Commands", style: .menu)
     private static let rowHeight: CGFloat = 31
     private static let visibleRows = 8
     private let alignment = PanelMotion()
-    private let contents = Surface()
     private let noResults = NSTextField(labelWithString: "No matching commands")
     private var actions: [PaletteAction] = []
     private weak var original: NSResponder?
@@ -37,19 +37,6 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
     public private(set) var selected = 0
 
     public init() {
-        if #available(macOS 26, *) {
-            let glass = NSGlassEffectView()
-            glass.contentView = contents
-            panel = glass
-        } else {
-            let effect = NSVisualEffectView()
-            effect.material = .popover
-            effect.blendingMode = .withinWindow
-            effect.wantsLayer = true
-            effect.layer?.masksToBounds = true
-            effect.addSubview(contents)
-            panel = effect
-        }
         super.init()
         isHidden = true
         field.placeholderString = "Search commands and projects"
@@ -86,7 +73,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
             guard let self, let index = matches.firstIndex(of: id) else { return }
             execute(index)
         }
-        contents.add(field, list, noResults)
+        surface.contents.add(field, list, noResults)
         addSubview(panel)
     }
     public required init?(coder: NSCoder) { nil }
@@ -202,12 +189,6 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         super.layout()
         let inset = list.style.inset
         let fieldHeight = ceil(field.fittingSize.height)
-        let radius = inset + fieldHeight / 2
-        if #available(macOS 26, *), let glass = panel as? NSGlassEffectView {
-            glass.cornerRadius = radius
-        } else {
-            panel.layer?.cornerRadius = radius
-        }
         let width = min(400, max(1, bounds.width - 28))
         let top = fieldHeight + 2 * inset
         // Keep the field stationary while filtering. Allocate only complete
@@ -218,7 +199,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         let capacity = min(Self.visibleRows, Int(room / Self.rowHeight))
         let height = results.isEmpty ? min(room, 52) : CGFloat(min(capacity, results.count)) * Self.rowHeight
         panel.place((bounds.width - width) / 2, y, width, height + top + inset)
-        contents.frame = panel.bounds
+        surface.layout(headerHeight: top)
         field.place(inset, inset, width - 2 * inset, fieldHeight)
         noResults.place(inset, top + height / 2 - 11, width - 2 * inset, 22)
         if list.frame.height != height + inset { cancelAlignment() }

@@ -17,6 +17,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         }
     }
 
+    let surface = SearchSurface()
     let field = NSSearchField()
     let list = NavigationList<Row>("Options", style: .menu)
     private let empty = label("No results", NSFont.systemFontSize, .secondaryLabelColor)
@@ -30,11 +31,8 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     private var header: CGFloat { ceil(field.fittingSize.height) + 2 * list.style.inset }
 
     public init(placeholder: String) {
-        super.init(.controlBackgroundColor)
-        layer?.cornerCurve = .continuous
-        layer?.cornerRadius = 16
-        layer?.masksToBounds = true
-        updateBorder()
+        super.init()
+        addSubview(surface.panel)
         field.controlSize = .large
         field.focusRingType = .none
         field.cell?.focusRingType = .none
@@ -55,27 +53,10 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         list.onSelect = { [weak self] row, _ in
             if case .option(let id) = row { self?.onSelect(id) }
         }
-        add(field, list, empty)
+        surface.contents.add(field, list, empty)
         filter()
     }
     public required init?(coder: NSCoder) { nil }
-
-    private func updateBorder() {
-        layer?.borderWidth = 1 / (window?.backingScaleFactor ?? 1)
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.borderColor = NSColor.separatorColor.cgColor
-        }
-    }
-
-    public override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateBorder()
-    }
-
-    public override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        updateBorder()
-    }
 
     public func update(_ options: [ComboOption], selected: String?) {
         let changed = options != self.options
@@ -217,6 +198,8 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         super.layout()
         let inset = list.style.inset
         let top = header
+        surface.panel.frame = bounds
+        surface.layout(headerHeight: top)
         field.place(inset, inset, bounds.width - 2 * inset, top - 2 * inset)
         list.place(0, top, bounds.width, bounds.height - top)
         empty.place(12, list.frame.midY - 9, bounds.width - 24, 18)

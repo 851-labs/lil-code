@@ -65,6 +65,18 @@ struct ComboBoxTests {
         let editor = try #require(panel.field.currentEditor() as? NSTextView)
         #expect(editor === window.firstResponder)
         #expect(panel.field.focusRingType == .none && panel.field.isBezeled)
+        #expect(panel.fill == .clear && panel.surface.contents.fill == .clear)
+        #expect(panel.surface.panel.frame == panel.bounds)
+        #expect(panel.field.isDescendant(of: panel.surface.panel))
+        #expect(panel.list.isDescendant(of: panel.surface.panel) && !panel.list.drawsBackground)
+        if #available(macOS 26, *) {
+            let glass = try #require(panel.surface.panel as? NSGlassEffectView)
+            #expect(glass.contentView === panel.surface.contents)
+            #expect(glass.cornerRadius == panel.field.frame.midY)
+        } else {
+            let effect = try #require(panel.surface.panel as? NSVisualEffectView)
+            #expect(effect.material == .popover && effect.blendingMode == .withinWindow)
+        }
         #expect((panel.field.cell as? NSSearchFieldCell)?.searchButtonCell != nil)
         #expect(panel.list.selectedID == .option("c"))
         let frame = panel.field.frame

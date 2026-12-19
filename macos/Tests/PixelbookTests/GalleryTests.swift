@@ -110,7 +110,7 @@ struct GalleryTests {
             #expect(panel.bounds.size == panel.intrinsicContentSize && panel.bounds.height < previousHeight)
             previousHeight = panel.bounds.height
             panel.focusSearch()
-            let search = try #require(panel.subviews.compactMap { $0 as? NSSearchField }.first)
+            let search = try #require(panel.find(NSSearchField.self))
             let editor = try #require(search.currentEditor() as? NSTextView)
             editor.selectAll(nil)
             editor.insertText(searchText, replacementRange: editor.selectedRange())
