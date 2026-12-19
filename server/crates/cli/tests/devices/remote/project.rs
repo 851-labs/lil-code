@@ -33,9 +33,14 @@ fn fixture(root: &Path, agent: &str) -> PathBuf {
 fn repository(path: &Path) {
     fs::create_dir(path).unwrap();
     fs::write(path.join("demo.txt"), "initial\n").unwrap();
+    fs::write(
+        path.join("demo.test.mjs"),
+        include_str!("../../fixtures/demo.test.mjs"),
+    )
+    .unwrap();
     for args in [
         &["init", "-q", "--template=", "--initial-branch=main"][..],
-        &["add", "demo.txt"],
+        &["add", "demo.txt", "demo.test.mjs"],
         &[
             "-c",
             "user.name=Fixture",
@@ -143,7 +148,11 @@ async fn exercise(agent: &str) {
         assert_eq!(controller.ok(ANSWER, answer).await["ok"], true);
     }
     let finished = state(&host, &first, "completed").await;
-    assert!(finished["items"].to_string().contains("TEST_OK"));
+    assert!(
+        finished["items"]
+            .to_string()
+            .contains("the approved change is visible")
+    );
     assert!(finished["items"].to_string().contains("FIXTURE_DONE"));
     let worktree = PathBuf::from(finished["thread"]["path"].as_str().unwrap());
     assert_eq!(

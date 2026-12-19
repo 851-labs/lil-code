@@ -54,6 +54,17 @@ The [CLI integration tests](crates/cli/tests/) run the executable with temporary
 
 [System tests](crates/cli/tests/system/) cover terminal attachment, pairing, remote execution and live providers. Run two-host checks from `server/` with the same source revision on both hosts. Live inference requires `--allow-inference` and can incur charges.
 
+For subscription project QA without a login, run `cargo test --locked -p lil-code --test devices subscription_project_across`. An offline CLI fixture requests real operations on a temporary worktree. The test denies a creation, approves an edit and runs `node --test` in a disposable copy. It also checks the patch, restart, cancellation and revocation.
+
+For [two-machine project QA](crates/cli/tests/system/project_iroh.py), build the CLI on both hosts. Run the owner on Linux with Rust, Node.js and Bubblewrap. Enter its one-time invitation privately on the controller. The controller runs a temporary managed service without a provider. Both HTTP endpoints stay on loopback. Only the authenticated Iroh link crosses machines.
+
+```sh
+# Linux owner with a compiled fixture and an empty temporary home
+python3 -IB crates/cli/tests/system/project_iroh.py owner --bind "$HOST_IP" --agent codex
+# Controller
+python3 -IB crates/cli/tests/system/project_iroh.py controller --bind "$CONTROLLER_IP" --agent codex
+```
+
 Use `python3 -IB crates/cli/tests/system/live.py --managed --agent codex --executable /absolute/path/to/codex --inspect-only` to check a local sign-in. Substitute `claude` and its executable for Claude Code. Replace `--inspect-only` with `--allow-inference` for two short turns across a restart and a cancellation check. Each test creates its own profile.
 
 To test [direct Iroh control](crates/cli/tests/system/live_iroh.py) without SSH, run one command on each host. Use their private IPv4 addresses. Only the execution host needs a signed-in provider. Pass its one-time invitation privately to the controller at the prompt. Keep it out of logs.
@@ -110,7 +121,9 @@ The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI proce
 - On Linux, use the native Claude Code executable with a [separate Claude configuration directory](https://code.claude.com/docs/en/authentication). Run `(umask 077 && export CLAUDE_CONFIG_DIR="$HOME/.local/share/lil-code/claude" && mkdir -p "$CLAUDE_CONFIG_DIR" && claude auth login --claudeai)` as the service user. Keep this directory private and outside all profiles and projects. Only Claude Code manages its sign-in and refreshes it. The ordinary `~/.claude` directory stays outside the sandbox.
 - To reattach, omit launch options or supply the same set. The service checks requested settings after authentication. A mismatch leaves the running instance unchanged. Stop the idle instance explicitly before changing settings. The caller retains the options across restarts.
 - Choose `agent` and `accountId` in `thread.start` or save `defaultAgent` and `defaultAccountId` with `preferences.set`. A new profile without a selection uses the offline test agent. A selected subscription that needs sign-in reports an error.
-- A full member can spend the execution machine’s bound subscription. From the controlling device’s owner session, call `remote.thread.start` with that machine’s `ownerId`, `projectId`, `agent` and `accountId`. Use `remote.turn.start` or `remote.turn.cancel` for subsequent turns. Both servers must be reachable over Iroh. The execution machine keeps its sign-in and enforces read-only Local access. Ordinary client tokens cannot invoke these methods.
+- A full member can spend the execution machine’s bound subscription. From the controlling device’s owner session, call `remote.thread.start` with that machine’s `ownerId`, `projectId`, `agent` and `accountId`. Use `remote.turn.start` or `remote.turn.cancel` for subsequent turns. Both servers must be reachable over Iroh. The execution machine keeps its sign-in. Ordinary client tokens cannot invoke these methods.
+- For subscriptions, `subscriptionMode: "chat"` and `access: "read"` mean a Local conversation with **no** checkout access. Existing chats remain chats. For a trusted Local checkout or New Worktree, request `subscriptionMode: "project"` and `access: "edit"` explicitly with the agent and bound account. Check `server.hello.capabilities` for `codexSubscriptionProjects`. On rejection by an older owner, keep the request intact. Never downgrade it or retry against an API key.
+- The provider runs in an empty directory. The owner handles bounded file reads, one approved revision at a time and offline test commands. A command approval has `isolatedCopy: true` and `network: false`. Its `cwd` identifies the selected source checkout. Command writes are discarded. The CLI needs [isolated dynamic tools](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental) for Codex projects. Follow-ups replay bounded completed messages from this branch.
 - `service api --profile PATH --instance ID call METHOD -` accepts a line containing only `controlKey` in a JSON object, then an API request on stdin. This is an owner operation. Use `client.issue` to give an app a scoped bearer. Never share the control key or include it in command arguments.
 - `service stop --profile PATH --instance ID` takes the same private control line and checks active work in the named process. Closing a client leaves the server running. A bare `service stop` still targets the installed Linux user service.
 

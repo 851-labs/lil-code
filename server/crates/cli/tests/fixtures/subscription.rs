@@ -63,9 +63,8 @@ fn scenario(prompt: &str, mut call: impl FnMut(u8, &str, &str, bool) -> String) 
     );
     let args = format!(r#"{{"path":"demo.txt","version":"{version}","text":"fixed\n"}}"#);
     call(3, "write_file", &args, true);
-    let command =
-        r#"{"command":"grep -qx fixed demo.txt && echo TEST_OK && echo temporary > demo.txt"}"#;
-    assert!(call(4, "run_command", command, true).contains("TEST_OK"));
+    let command = r#"{"command":"node --test demo.test.mjs"}"#;
+    assert!(call(4, "run_command", command, true).contains("the approved change is visible"));
     "FIXTURE_DONE"
 }
 
