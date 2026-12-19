@@ -1,36 +1,54 @@
-const prefix = '/updates/macos/preview/'
-const image = /^downloads\/[0-9a-f]{64}\/Lil-Code-\d+\.\d+\.\d+-[1-9]\d*-arm64\.dmg$/
-const missing = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
+import {
+  imageName, imagePath, macReleases, previewPrefix, signedFeed,
+  type MacRelease, type SignedFeed,
+} from './releases.ts'
 
-export default {
-  async fetch(request: Request, { ASSETS }: { ASSETS: Pick<typeof globalThis, 'fetch'> }) {
-    const { pathname } = new URL(request.url)
-    if (!pathname.startsWith(prefix)) return ASSETS.fetch(request)
+type Bindings = { ASSETS: Pick<typeof globalThis, 'fetch'> }
+const empty = (status: 404 | 502) =>
+  new Response(null, { status, headers: { 'Cache-Control': 'no-store' } })
 
-    const name = pathname.slice(prefix.length)
-    const feed = name === 'appcast.xml'
-    if (!feed && !image.test(name)) return missing()
-    if (request.method !== 'GET' && request.method !== 'HEAD') return missing()
+export function previewWorker(releases: readonly MacRelease[], feed: SignedFeed | null) {
+  const images = new Map(releases.map(release => [imagePath(release), release]))
+  return {
+    async fetch(request: Request, { ASSETS }: Bindings) {
+      const url = new URL(request.url)
+      if (!url.pathname.startsWith(previewPrefix)) return ASSETS.fetch(request)
 
-    // Ask for the exact object. A conditional request could mask the SPA fallback with a 304.
-    const asset = await ASSETS.fetch(request.url, {
-      method: request.method,
-      redirect: 'manual',
-      headers: { 'Accept-Encoding': 'identity' },
-    })
-    if (asset.status === 404) return missing()
-    // Only a missing feed permits a first release. Never turn a service error into a 404.
-    const encoding = asset.headers.get('Content-Encoding')
-    if (asset.status !== 200 || (encoding && encoding !== 'identity')) return new Response(null, { status: 502 })
-    if (asset.headers.get('Content-Type')?.startsWith('text/html')) return missing()
+      if (request.method !== 'GET' && request.method !== 'HEAD') return empty(404)
+      const image = images.get(url.pathname)
+      const approved = url.pathname === previewPrefix + 'appcast.xml' ? feed : image
+      if (!approved) return empty(404)
 
-    const response = new Response(asset.body, asset)
-    response.headers.set('Content-Encoding', 'identity')
-    response.headers.set('Content-Type', feed ? 'application/xml' : 'application/octet-stream')
-    response.headers.set('Cache-Control', feed
-      ? 'no-cache, no-transform'
-      : 'public, max-age=31536000, immutable, no-transform')
-    response.headers.set('X-Content-Type-Options', 'nosniff')
-    return response
-  },
+      // The deploy step checks the bytes. Never forward caller cookies, ranges or validators.
+      url.search = ''
+      try {
+        const asset = await ASSETS.fetch(url.href, {
+          method: request.method, redirect: 'manual', headers: { 'Accept-Encoding': 'identity' },
+        })
+        // A missing registered object is a deployment fault. Only an absent feed permits a first release.
+        const encoding = asset.headers.get('Content-Encoding')
+        const size = asset.headers.get('Content-Length')
+        if (asset.status !== 200 || (encoding && encoding !== 'identity')
+          || asset.headers.get('Content-Type')?.toLowerCase().startsWith('text/html')
+          || (size !== null && Number(size) !== approved.size)
+          || (request.method === 'GET' && !asset.body)) return empty(502)
+
+        const response = new Response(request.method === 'HEAD' ? null : asset.body, asset)
+        // The assets binding can omit the length on HEAD. Use the verified byte count.
+        response.headers.set('Content-Length', String(approved.size))
+        response.headers.set('Content-Encoding', 'identity')
+        response.headers.set('Content-Type', image ? 'application/octet-stream' : 'application/xml')
+        response.headers.set('Cache-Control', image
+          ? 'public, max-age=31536000, immutable, no-transform'
+          : 'no-cache, no-transform')
+        response.headers.set('X-Content-Type-Options', 'nosniff')
+        if (image) response.headers.set('Content-Disposition', `attachment; filename="${imageName(image)}"`)
+        return response
+      } catch {
+        return empty(502)
+      }
+    },
+  }
 }
+
+export default previewWorker(macReleases, signedFeed)

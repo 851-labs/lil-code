@@ -66,13 +66,17 @@ Cloudflare stores the Git connection and deployment credentials. To review the c
 
 After a push, match the build’s commit with the GitHub commit and reload [What syncs](https://code.lil.tech/what-syncs) directly.
 
-### Reserved Mac preview paths
+### Mac preview downloads and signed feed
 
-Only `/updates/macos/preview/*` runs [the Worker first](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/). Missing objects return HTTP 404. To check this locally after building, run `npx wrangler dev --local` and request `/updates/macos/preview/appcast.xml` on the printed loopback URL. Vite preview skips the Worker.
+Only `/updates/macos/preview/*` runs [the Worker first](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/). Unregistered paths return HTTP 404. A failure to serve a registered object returns HTTP 502 with caching disabled. The Worker uses the assets in its own deployment. Clients never follow a redirect to GitHub.
 
-`src/updates.ts` accepts only `appcast.xml` and `downloads/<sha256>/Lil-Code-<version>-<build>-arm64.dmg`. It preserves the bytes, revalidates the XML and marks each content-addressed image immutable. Signing and approval belong to the release process.
+Use `npm run deploy:check` to stage and dry-run the full deployment. Then run `npx wrangler dev --local` and check direct GET and HEAD requests on the printed loopback URL. Vite preview skips the Worker.
 
-The site ships without update files. Every deployment replaces its assets. Future publishing must include the approved feed and all retained images under `dist/updates/macos/preview/` on every build. [Cloudflare limits each static file to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). Keep private handoffs, candidate feeds and test files out of the site.
+1. After the release owner publishes the immutable `851-labs/lil-code` GitHub release, append its verified version, build, byte count and SHA-256 to `macReleases` in `src/releases.ts`. Keep all earlier entries. The tag is `v<version>` and the asset is `Lil-Code-<version>-<build>-arm64.dmg`. Leave the feed and guide unchanged for this deployment.
+2. Verify the direct `https://code.lil.tech/updates/macos/preview/downloads/<sha256>/<filename>` response against the approved bytes. The release owner must complete the [signed handoff](../release/APPCAST.md) against this URL before the feed changes.
+3. Copy only the final public `appcast.xml` into `site/release/appcast.xml`. Pin its build, exact byte count and SHA-256 in `signedFeed`. Deploy and compare the live feed byte for byte before adding the download link to the guide. Leave the previous feed in place until this handoff is complete.
+
+Every deployment replaces the assets. `npm run deploy` runs `scripts/stage-updates.mjs` before Wrangler to fetch every registered image from its fixed GitHub URL, verify its size and SHA-256 and copy the approved XML without reformatting. With an empty list it makes no network requests. The ordinary site build and tests stay offline. Missing or mismatched bytes stop deployment, preserving the last good site. [Cloudflare limits each static file to 25 MiB](https://developers.cloudflare.com/workers/platform/limits/). Keep disk images, private handoffs and candidate feeds out of Git.
 
 ## Edit the guides
 
