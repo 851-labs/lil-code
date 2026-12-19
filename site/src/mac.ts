@@ -25,16 +25,17 @@ export const macPreview: Guide = {
       title: 'Mac setup and first launch',
       blocks: [
         '**Planned preview.** Check **Apple menu → About This Mac** for Apple silicon and macOS 15 or later. The app will include the Rust server and share a compatible local instance across windows. You won’t need to build a separate server.',
-        '**Choose a provider.** Install Codex or Claude Code separately and sign in through that tool on this Mac. Choose the matching account in Lil Code and connect it to that sign-in. A [paired computer](/what-syncs#second-computer) can see the account but needs its own local sign-in.',
-        '**Start a thread.** Choose a project you trust. Check the provider and account before sending a short question, such as “What does permission denied mean?” Real requests can cost money.',
-        'A [subscription sign-in](/accounts#using-a-local-sign-in) supports chat and attachments. For a model to read project files, edit them or run tests, the current server requires a [supported API key](/accounts#accounts-and-preferences) and project access.',
+        '**Choose a provider.** Install the Codex CLI or Claude Code separately and sign in through that tool on this Mac. Connect the matching account in Lil Code. A [paired computer](/what-syncs#second-computer) can see the account but needs its own local sign-in.',
+        '**Start a thread.** Choose a project you trust. For a [subscription sign-in](/accounts#using-a-local-sign-in), the server requires **Local** and **Read only**. Check the provider and account, then ask “What does permission denied mean?” Real requests can cost money.',
+        'This sign-in supports chat and attachments. The model can’t see your checkout, even in a Local thread. To let it read files, edit code or run tests, use a [supported API key](/accounts#accounts-and-preferences) with the right project permissions.',
       ],
     },
     {
       id: 'updates',
       title: 'Check for updates',
       blocks: [
-        '**Planned preview.** Choose **Lil Code → Check for Updates…** while you work. Sparkle will also check the single signed preview feed periodically. You’ll review the update and confirm before it installs.',
+        'The current app and Pixelbook don’t check for updates. The Sparkle updater is tested separately.',
+        '**Planned preview.** Choose **Lil Code → Check for Updates…** while you work. You can also give Sparkle permission to check one signed preview feed periodically. You’ll still need to confirm **Install and Relaunch** before installation.',
         {
           caption: 'Why an installation may wait',
           columns: ['What’s happening', 'What to do'],
@@ -45,7 +46,8 @@ export const macPreview: Guide = {
             ['The server changed or is offline', 'Reconnect and check the thread before trying the update again.'],
           ],
         },
-        'Closing a window will leave the server running. When you retry, the app will check that it still manages the same [idle server](/server-lifecycle#safe-stop) before restarting it. Other servers stay under their owners’ control.',
+        '**Lil Code update paused.** Finish the work shown in the alert, then choose **Check for Updates…** to retry. Becoming idle won’t restart the app automatically.',
+        'Closing a window will leave the server running. Before restarting a server, the app will check that it still manages the same [idle instance](/server-lifecycle#safe-stop). Other servers stay under their owners’ control.',
       ],
     },
     {
@@ -60,7 +62,8 @@ export const macPreview: Guide = {
       id: 'recovery',
       title: 'Recover a connection',
       blocks: [
-        '**Sign-in expired or wrong account.** Open the provider’s CLI on this Mac, confirm who’s signed in and renew the login there. Reconnect the matching account and [check readiness](/accounts#checking-agent-readiness). Never copy a login file or paste a token into a thread.',
+        '**Missing tool or expired sign-in.** Check that the provider’s CLI is installed on this Mac and signed in to the intended account. Renew the login there, then [check readiness](/accounts#checking-agent-readiness). Never copy a login file or paste a token into a thread.',
+        '**Sign-in method changed.** An existing thread needs its original sign-in method. If you started with a subscription, reconnect that login. To switch to an API key, use a separate account and start a new thread.',
         '**Server access denied.** Check the device and profile first. Ask the server owner to confirm [your access](/access). Keep the profile and its lock intact.',
         '**Versions differ.** If steering is unavailable, let the current reply finish and send a follow-up. If the API is incompatible, keep your draft and [check which side needs an update](/compatibility#versions) before sending.',
         '**Update verification failed.** Keep the installed app and check again later. Leave the server profile in place.',
