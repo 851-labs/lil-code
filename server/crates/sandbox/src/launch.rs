@@ -39,6 +39,10 @@ pub enum ClaudeLogin {
 pub enum Launch {
     /// Offline, read-only metadata probe. The caller appends version or help flags.
     Inspect,
+    /// Run a trusted native login in a fresh private home without mounting
+    /// any existing credentials, projects or owner configuration.
+    #[cfg(target_os = "linux")]
+    SignIn,
     /// Offline MCP stdio program. Its working directory is read-only.
     Mcp,
     /// Offline test process. Supply a private disposable source copy as cwd.
@@ -66,6 +70,8 @@ impl Launch {
         match self {
             Self::Codex { checkout, .. } | Self::OpenCode { checkout, .. } => checkout,
             Self::ProjectCommand => Checkout::Edit,
+            #[cfg(target_os = "linux")]
+            Self::SignIn => Checkout::ReadOnly,
             Self::Inspect | Self::Mcp | Self::Claude(_) => Checkout::ReadOnly,
         }
     }
@@ -76,7 +82,7 @@ impl Launch {
             #[cfg(target_os = "macos")]
             Self::Claude(ClaudeLogin::Keychain) => Network::Enabled,
             #[cfg(target_os = "linux")]
-            Self::Claude(ClaudeLogin::Dedicated) => Network::Enabled,
+            Self::Claude(ClaudeLogin::Dedicated) | Self::SignIn => Network::Enabled,
             Self::Inspect
             | Self::Mcp
             | Self::ProjectCommand
@@ -87,6 +93,8 @@ impl Launch {
     pub(super) fn arguments(self) -> &'static [&'static str] {
         match self {
             Self::Inspect | Self::Mcp | Self::ProjectCommand => &[],
+            #[cfg(target_os = "linux")]
+            Self::SignIn => &[],
             Self::Codex { .. } => &[
                 "app-server",
                 "-c",

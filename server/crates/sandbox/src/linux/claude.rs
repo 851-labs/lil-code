@@ -2,11 +2,11 @@
 //! able to replace refreshed credentials atomically. A read-only copy can
 //! invalidate an active session. No Lil Code process reads the login file.
 
+use super::native_binary;
 use crate::{overlaps, paths::Paths, private_dir};
 use anyhow::{Context, Result, ensure};
 use std::{
-    fs::File,
-    io::{self, Read},
+    io,
     os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
@@ -62,18 +62,6 @@ pub(super) fn grant(cmd: &mut Command, paths: &Paths) -> Result<()> {
     let source = login_directory()?;
     check_directory(&source).context("reauth_required")?;
     mount(cmd, paths, &source)
-}
-
-fn native_binary(path: &Path) -> Result<()> {
-    // Linux has no macOS code-signing check. Trust in this exact binary is
-    // granted by the owner at launch. Reject wrappers and writable images.
-    let meta = path.symlink_metadata()?;
-    ensure!(meta.is_file() && meta.mode() & 0o111 != 0 && meta.mode() & 0o6022 == 0);
-    ensure!(meta.uid() == 0 || meta.uid() == rustix::process::geteuid().as_raw());
-    let mut magic = [0; 4];
-    File::open(path)?.read_exact(&mut magic)?;
-    ensure!(&magic == b"\x7fELF");
-    Ok(())
 }
 
 fn check_directory(source: &Path) -> Result<()> {

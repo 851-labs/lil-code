@@ -11,6 +11,10 @@ use std::path::Path;
 use tokio::process::Command;
 
 pub(super) fn command(paths: &Paths, launch: Launch) -> Result<Command> {
+    #[cfg(target_os = "linux")]
+    if matches!(launch, Launch::SignIn) {
+        native_binary(&paths.executable).context("Expected a trusted native CLI")?;
+    }
     let program = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
         .find(|path| Path::new(path).is_file())
@@ -18,6 +22,21 @@ pub(super) fn command(paths: &Paths, launch: Launch) -> Result<Command> {
     let mut cmd = launcher(program, paths);
     bubblewrap(&mut cmd, paths, launch)?;
     Ok(cmd)
+}
+
+#[cfg(target_os = "linux")]
+fn native_binary(path: &Path) -> Result<()> {
+    use std::{fs::File, io::Read, os::unix::fs::MetadataExt};
+
+    // Linux has no macOS code-signing check. Trust in this exact binary is
+    // granted by the owner at launch. Reject wrappers and writable images.
+    let meta = path.symlink_metadata()?;
+    ensure!(meta.is_file() && meta.mode() & 0o111 != 0 && meta.mode() & 0o6022 == 0);
+    ensure!(meta.uid() == 0 || meta.uid() == rustix::process::geteuid().as_raw());
+    let mut magic = [0; 4];
+    File::open(path)?.read_exact(&mut magic)?;
+    ensure!(&magic == b"\x7fELF");
+    Ok(())
 }
 
 fn bubblewrap(cmd: &mut Command, paths: &Paths, launch: Launch) -> Result<()> {

@@ -16,6 +16,7 @@ mod fake;
 #[cfg(target_os = "macos")]
 mod group;
 pub mod inspect;
+pub mod login;
 mod native_codex;
 mod opencode;
 mod peer;
