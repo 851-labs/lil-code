@@ -7,7 +7,7 @@ if [[ ${1:-} == --help || ${1:-} == -h ]]; then
 Usage: Scripts/build-app [lil-code|pixelbook|both] [--developer-id]
 
 Build both macOS apps by default. Local builds are signed ad hoc in .build/.
-Both apps link SourceHighlights directly from the local Swift package.
+Both apps link SourceHighlights and MarkdownBlocks from local Swift packages.
 For a Developer ID build, set APPLE_TEAM_ID and APPLE_CODESIGN_IDENTITY.
 Use the complete identity name or certificate fingerprint. Notarization is separate.
 HELP
@@ -98,9 +98,7 @@ bundle() {
     test -f "$resources/Assets.car"
     test -f "$resources/Harness-Licenses.txt"
     ditto Packages/SourceHighlights/Licenses "$app/Contents/Resources/SourceHighlights"
-    if [[ "$product" == pixelbook ]]; then
-        cp Packages/MarkdownBlocks/Sources/CMD4C/LICENSE.md "$app/Contents/Resources/MD4C-LICENSE.md"
-    fi
+    cp Packages/MarkdownBlocks/Sources/CMD4C/LICENSE.md "$app/Contents/Resources/MD4C-LICENSE.md"
     if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
     swift -swift-version 6 Scripts/AppIcon.swift "$icons" "$product"
     iconutil --convert icns "$icons" --output "$app/Contents/Resources/AppIcon.icns"

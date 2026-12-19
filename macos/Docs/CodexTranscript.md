@@ -2,7 +2,7 @@
 
 A reader should see **what Codex is doing** while it works and **the answer** when it finishes. Keep the work one click away, with a second click for the individual calls. Show viewed images as soon as their place in the transcript is visible.
 
-This is the target for Codex chats. The seven reference captures are numbered in attachment order. The first table records what each shows. Read 3 → 2 → 1 as three states of the same turn. The remaining sections specify Lil Code behavior. Interaction details beyond the captures are design choices for this client.
+The Mac client and Pixelbook share the Codex transcript renderer. The seven reference captures are numbered in attachment order. The first table records what each shows. Read 3 → 2 → 1 as three states of the same turn. The remaining sections specify Lil Code behavior. Interaction details beyond the captures are design choices for this client.
 
 ## Seven reference states
 
@@ -128,12 +128,24 @@ Keep the composer and working indicator outside the document flow. Allow content
 
 ## How this fits the Mac client
 
-This is a presentation contract. The app currently uses sample data. Implement the examples using local fixtures. A live integration would require structured events the current client does not supply.
+Run `swift run pixelbook transcript` from `macos/`. The **Jump to state** menu follows the reference sequence 3, 2, 1, 4, 5, 6, 7. Each section is a real transcript with independent controls. Jumping between sections preserves changes. Reset restores the original disclosures, wrapping and scroll positions.
 
-- [Conversation](../Sources/LilCodeClient/Conversation/Conversation.swift) currently gives an activity one summary and a detail string. Preserve distinct item IDs, turn outcome, public progress, final text, typed calls, image references and status in the presentation model. Keep times and display-safe metadata optional. When only flat text is available, render it as written.
-- Project those items into ordered rows with stable IDs. Prefer an explicit group ID. Give each split run its own identity using its first stable member ID. Never key by a count, title or on-screen position. Keep expansion overrides separate from content. Views receive rows and send actions such as toggle, open, copy and jump. Native controls keep focus, selection mechanics and scrolling.
-- [Transcript](../Sources/LilCodeClient/Transcript/Transcript.swift) already tracks a scroll anchor and mounts visible rows. [Reading](../Sources/LilCodeClient/Transcript/Reading.swift) handles text, code and flat activity. The app currently caps the transcript at 760 pt and uses 83% for prompts. Apply the new width together with the [composer layout](../Sources/LilCodeClient/Application/Window.swift).
-- [Pixelbook’s mixed example](../Sources/Pixelbook/Performance/MixedTranscript.swift) already exercises nested tools and images in [LilCodeTranscript](../Packages/LilCodeTranscript/). Use it to test the same presentation rules with repeatable sample events. [MarkdownBlocks](../Packages/MarkdownBlocks/) and [SourceHighlights](../Packages/SourceHighlights/) cover parsing and source coloring. The experimental renderer and the app’s current row view are separate paths.
+| Guide state | Try it |
+| --- | --- |
+| Completed | Open **Worked for 45s** above the trail recommendation. |
+| Work open | Open **Searched the web 9 times**. |
+| Searches open | Inspect one result and close the parent. Reopen it to verify the same query remains open. |
+| Rich answer | Copy the diagram, toggle wrapping and open a route document. The footer copies the whole answer. |
+| Stopped | Browse 48 landscape studies. Open an image from the strip or the linked progress text. |
+| Working | Inspect the separate context marker and the open 15-image strip at 17m 18s. |
+| Mixed calls | Expand a command or open an underlined filename in the same run at 17m 25s. |
+
+The [sample conversations](../Sources/LilCodeClient/Examples/CodexExamples.swift), [tool events](../Sources/LilCodeClient/Examples/WorkExamples.swift) and [vector previews](../Sources/LilCodeClient/Examples/SampleImages.swift) are local. Both running states freeze elapsed time for repeatable comparisons. **Transcript → Playback** includes a streaming example with a running clock. The app uses a mock client. Connecting a live provider will require an adapter for authorized events and assets.
+
+- [CodexWork](../Sources/LilCodeClient/Conversation/CodexWork.swift) defines displayable operations and turn timing. [TranscriptPlan](../Sources/LilCodeClient/Transcript/TranscriptPlan.swift) projects them into stable rows and applies per-window disclosure choices.
+- [Transcript](../Sources/LilCodeClient/Transcript/Transcript.swift) anchors the viewport and mounts visible rows. [TranscriptRendering](../Sources/LilCodeClient/Transcript/TranscriptRendering.swift) uses the same AppKit views in both apps. The separate [stress test](../Sources/Pixelbook/Performance/MixedTranscript.swift) uses an experimental drawing engine.
+- [MarkdownReply](../Sources/LilCodeClient/Transcript/MarkdownReply.swift) uses [MarkdownBlocks](../Packages/MarkdownBlocks/) and [SourceHighlights](../Packages/SourceHighlights/). [TranscriptAssets](../Sources/LilCodeClient/Transcript/TranscriptAssets.swift) resolves supplied image and document identifiers. Other links must be HTTP or HTTPS and require activation.
+- Run `swift run pixelbook --review transcript` to capture each state in `.build/pixelbook-review/`. [Guide tests](../Tests/PixelbookTests/CodexGuideTests.swift) exercise the menu and live controls. [View tests](../Tests/LilCodeClientTests/TranscriptViewTests.swift) check geometry and focus.
 
 ## Acceptance checks
 

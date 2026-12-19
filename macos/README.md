@@ -4,11 +4,19 @@ Run these commands from `macos/`. Both apps use local sample data.
 
 ```sh
 swift run lil-code
-swift run pixelbook segmented-controls
+swift run pixelbook transcript
 ```
 
-See the [Codex transcript specification](Docs/CodexTranscript.md) for how the
-Mac client should group work, show images and render completed replies.
+In Pixelbook, open **Transcript** and use **Jump to state** to explore all
+seven [Codex transcript examples](Docs/CodexTranscript.md). Expand **Worked
+for 45s**, open the nine searches, inspect a query, or jump to **Mixed calls**
+to open sample files and command details. Select a thumbnail to preview it.
+Escape returns to the strip. The toolbar reset button restores the examples.
+
+The two working examples pause at their reference times. Choose **Playback**
+under Transcript for a streaming reply and a long history. Run
+`swift run pixelbook --review transcript` to render all seven states,
+a dark appearance and a compact window under `.build/pixelbook-review/`.
 
 ## Where the code lives
 
@@ -30,7 +38,9 @@ its own `Package.swift`, `Sources/` and `Tests/`.
 [SourceHighlights](Packages/SourceHighlights/) colors source code.
 Pixelbook’s [stress test](Sources/Pixelbook/Performance/) uses
 [LilCodeTranscript](Packages/LilCodeTranscript/) to lay out and draw replies.
-[MarkdownBlocks](Packages/MarkdownBlocks/) parses the text.
+[MarkdownBlocks](Packages/MarkdownBlocks/) parses replies for the stress test
+and the [native transcript](Sources/LilCodeClient/Transcript/) shared by
+Lil Code and Pixelbook.
 
 A feature folder in `LilCodeClient` can use the rest of the client’s internal
 types. A separate package makes sense when the code can expose a small API
