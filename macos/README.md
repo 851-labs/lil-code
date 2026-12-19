@@ -286,3 +286,22 @@ service before signing the outer bundle. The local script refuses
 signature. Pixelbook can still be signed separately with
 `Scripts/build-app pixelbook --developer-id` using the team and identity
 variables listed in `Scripts/build-app --help`.
+
+### Adding a resource bundle
+
+For every new or changed bundle, including themes and fonts, test the
+installed layout. Copy the bundle into `Contents/Resources`, resolve it from
+the host app, and handle missing resources without trapping. Reserve
+`Bundle.module` for command-line and test hosts. Some SwiftPM versions look
+at the app root and fall back to an absolute path on the build machine.
+
+Extend the [packaging check](Scripts/CheckArtwork.swift) to load the actual
+assets with AppKit and exercise them in a review scene. From a disposable
+checkout, copy each affected app to a fresh Applications folder outside
+the checkout. Move the checkout out of reach, clear SwiftPM resource path
+overrides and run the installed executable with `--review` from a temporary
+working directory and home. Check the rendered assets in distribution, Dev
+and Pixelbook where applicable. For example, inspect the provider mark in
+`new-thread.png` and run `pixelbook --review symbols` to compare weights.
+The [release review](../release/review.py) also checks the packaged
+client’s images after the Swift build tree is gone.
