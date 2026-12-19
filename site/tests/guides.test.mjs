@@ -13,6 +13,7 @@ const externalGuides = new Set([
   'https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental',
   'https://learn.chatgpt.com/docs/auth',
   'https://code.claude.com/docs/en/authentication',
+  'https://code.claude.com/docs/en/cli-reference',
   'https://code.claude.com/docs/en/legal-and-compliance',
 ])
 
@@ -58,6 +59,10 @@ test('the sync overview distinguishes portable credentials and local state', () 
 
 test('subscription sign-in instructions keep build 5 and both provider logins findable', () => {
   const guide = guides.find(g => g.path === '/subscriptions')
+  assert.equal(guide.badge, 'Development build')
+  const access = guide.sections.find(s => s.id === 'project-access').blocks
+  assert.deepEqual(access.find(b => b.rows).rows.map(([action]) => action), ['Read files', 'Edit a file', 'Run a command'])
+  for (const provider of ['chatgpt', 'claude']) assert.ok(access.join(' ').includes(`](/subscriptions#${provider})`))
   const billing = guide.sections.find(s => s.id === 'build-five').blocks.find(block => block.rows)
   assert.deepEqual(billing.rows.map(([mode]) => mode), ['Local Chat', 'Project Coding'])
   assert.match(billing.rows[0][1], /can’t read your checkout/)
@@ -66,6 +71,7 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
     ['Subscription access', undefined], ['build 5', 'build-five'],
     ['codex login', 'chatgpt'], ['claude auth login', 'claude'],
     ['isolated dynamic tools', 'chatgpt'], ['Review changes and tests', 'review'],
+    ['restricted mode', 'claude'], ['Work in a trusted project', 'project-access'],
     ['Which computer runs', 'execution-device'],
   ]) {
     const [result] = searchGuides(query)

@@ -7,21 +7,22 @@ export const subscriptions: Guide = {
   title: 'Subscription access',
   group: 'Server',
   icon: UserRoundCheck,
+  badge: 'Development build',
   lead: 'Sign in through the provider’s own command-line tool on the computer that runs your thread. Your plan and workspace must allow that tool.',
   sections: [
     {
       id: 'project-access',
       title: 'Work in a trusted project',
       blocks: [
-        'The development builds of the Mac app and server support project work with a **ChatGPT subscription** through Codex. Claude Code and [Mac preview build 5](/subscriptions#build-five) still support subscription chat only.',
-        'On the computer that will run the turn, [sign in with ChatGPT](/subscriptions#chatgpt). In [Mac setup](/mac-preview#setup), choose **Project Coding** and **Codex · ChatGPT**. For a standalone server on macOS or Linux, [connect the account](/accounts#using-a-local-sign-in) and [check support](/subscriptions#client-checks).',
+        'Sign in with [ChatGPT for Codex](/subscriptions#chatgpt) or [Claude.ai for Claude Code](/subscriptions#claude). In [Mac setup](/mac-preview#setup), choose **Project Coding** and the matching subscription. For a standalone server on macOS or Linux, [connect the account](/accounts#using-a-local-sign-in) and [check support](/subscriptions#client-checks).',
+        '**Preview limits.** Project tools have been tested with simulated provider responses. Both providers still need a release check with real signed-in accounts. [Mac preview build 5](/subscriptions#build-five) supports subscription chat only.',
         'Start a new thread in a trusted project. Choose [Local or New Worktree](/projects-and-threads#choose) and allow edits. An existing chat stays isolated.',
         {
           caption: 'What subscription project access allows',
           columns: ['Action', 'What happens'],
           rows: [
             ['Read files', 'The agent can list, search and read visible project text without asking each time. File contents can go to the provider.'],
-            ['Edit a file', 'Review the full change. Each approval creates or replaces one text file in the selected checkout. A newer edit blocks a stale save.'],
+            ['Edit a file', 'Review the full change. Each approval covers one new or updated text file in the selected checkout. A newer edit blocks a stale save.'],
             ['Run a command', 'Review each command. It runs offline in a temporary copy of visible source files. The output can reach the provider. Changes in that copy disappear.'],
           ],
         },
@@ -59,6 +60,7 @@ export const subscriptions: Guide = {
       title: 'Sign in with Claude.ai',
       blocks: [
         'Install the official Claude Code CLI. On macOS, use the signed native executable and unlock the login Keychain. On Linux, first set the [dedicated configuration directory](/linux#providers-and-pairing) as the service user.',
+        'For project work, the CLI must support [restricted mode](https://code.claude.com/docs/en/cli-reference) and accept tools from Lil Code. The built-in shell and file tools stay disabled. Claude Code 2.1.352 was checked with simulated responses.',
         'Run `claude auth login --claudeai` and complete [Anthropic’s sign-in](https://code.claude.com/docs/en/authentication) in the browser. Check the account with `claude auth status --text`. A Console login uses API billing.',
         'Choose **Claude Code** in [Mac setup](/mac-preview#setup). For a standalone server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `claude`. Use [your own account with the unmodified CLI](https://code.claude.com/docs/en/legal-and-compliance). Never paste session tokens into Lil Code.',
       ],
@@ -97,8 +99,8 @@ export const subscriptions: Guide = {
             prompt: 'Explain what a Git worktree is.',
           }, null, 2),
         },
-        '**Project work** requires `project` with `edit` access. Check `server.hello` on the execution computer for the chosen provider’s capability, `codexSubscriptionProjects` or `claudeSubscriptionProjects`. A server can recognize the field without supporting that provider.',
-        'This Codex example uses a Git project with a committed `demo.txt`. It asks for a change in a separate worktree and a simple test.',
+        '**Project work** requires `project` with `edit` access. Check the execution computer’s `server.hello` capabilities for `codexSubscriptionProjects` with Codex or `claudeSubscriptionProjects` with Claude Code. A server can recognize the field without supporting that provider.',
+        'This example asks for a small edit and a test in a separate worktree. Use a Git project with a committed `demo.txt`. For Claude Code, change `agent` to `claude` and use the account ID bound to that sign-in.',
         {
           language: 'JSON',
           code: JSON.stringify({

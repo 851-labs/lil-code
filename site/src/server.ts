@@ -118,7 +118,7 @@ export const accounts: Guide = {
       id: 'accounts-and-preferences',
       title: 'Choose an agent',
       blocks: [
-        'Use a [subscription sign-in](/subscriptions) for Local Chat, which runs in an empty folder without checkout access. For a trusted project, choose [Codex with ChatGPT](/subscriptions#project-access) or use a portable key with Codex or OpenCode.',
+        'Use a [subscription sign-in](/subscriptions) for Local Chat, which runs in an empty folder without checkout access. For a trusted project, choose [Codex with ChatGPT or Claude Code with Claude.ai](/subscriptions#project-access) or use a portable key with Codex or OpenCode.',
         'You can use [local files and Git](/project-tools) or a [terminal](/terminal) through the CLI with the right Lil Code permissions, independently of any model API key.',
         'Start with `lil-code api call agent.list` to see which agents are configured locally. The `fake` agent runs without a key. For providers, give `serve` the trusted absolute path to each native executable and explicitly enable `--provider-network`. Provider tools can use the network, but [subscription project commands](/subscriptions#review) run offline. Real turns can incur charges.',
         {

@@ -41,7 +41,7 @@ export const macPreview: Guide = {
         },
         'For a subscription, choose **Codex · ChatGPT** or **Claude Code**. Check the detected tool. If it’s missing, click **Choose…** and select the native Codex or signed Claude Code executable for Apple silicon.',
         'Sign in with [ChatGPT](/subscriptions#chatgpt) or [Claude.ai](/subscriptions#claude) on this Mac. Even in Local Chat, messages go to your provider and count toward your plan.',
-        'For **Project Coding** with a subscription, choose **Codex · ChatGPT** in the development build. The Claude Code option needs server support that’s still in development. [Local preview build 5](/subscriptions#build-five) only supports subscriptions for Local Chat.',
+        'Both subscriptions support **Project Coding** in the development build. [Project tools](/subscriptions#project-access) have been tested with simulated responses. Checks with real signed-in accounts are still pending. [Local preview build 5](/subscriptions#build-five) only supports subscriptions for Local Chat.',
         'To use your sign-in, skip API setup and [connect a project](/mac-preview#connect). To pay for API use separately, choose **Codex API key** and [select or add an account](/mac-preview#add-codex-account).',
         'Sign in separately on each computer that runs the provider. A [fully paired device](/pairing#run-on-a-paired-machine) can use your subscription by asking this Mac to run a turn. Your sign-in stays here.',
       ],
@@ -63,7 +63,9 @@ export const macPreview: Guide = {
       blocks: [
         '**Check the account.** A subscription uses the current CLI sign-in on this Mac. For an API key, open **Choose an account** and select the account to bill.',
         '**Choose a project folder.** Check the path before selecting **I trust this project folder**. Project Coding can send file contents to the provider.',
-        '**Confirm how to pay.** Check the subscription and purpose shown, such as **Use my ChatGPT subscription for coding in this project**. For an API key, confirm **Use this separately billed Codex API account on this Mac**. Click **Connect**. Changing the provider or billing choice requires fresh consent.',
+        '**Confirm the subscription.** For Project Coding, check **Use my ChatGPT subscription for coding in this project** or the equivalent **Claude.ai** choice. Local Chat asks for permission to chat only.',
+        '**If you chose an API key**, confirm **Use this separately billed Codex API account on this Mac**.',
+        'Click **Connect** once you’ve checked the folder and billing choice. Changing providers or billing requires fresh consent.',
         '**Local Chat.** In a new thread, try asking “What does permission denied mean?” Include the relevant error text. The model can’t open the file for you.',
         '**Project Coding.** Start a new thread. Pick [Local or New Worktree](/projects-and-threads#choose). For a separate checkout, try **New Worktree** from `HEAD`. Ask “Find the first example in the README and propose a small correction.”',
         'With a subscription, **Project Coding** includes file access and approval requests. With a Codex API account, choose **Read only** or **Read and edit** before the first message.',
@@ -73,7 +75,7 @@ export const macPreview: Guide = {
       id: 'approvals',
       title: 'Review a proposed action',
       blocks: [
-        'Choose **Review and Allow…** or **Review and Decline…**. Check the folder and the exact change or command in the confirmation. Choose **Allow Once** or **Decline**. Each decision applies to one request.',
+        'Choose **Review and Allow…** or **Review and Decline…** to inspect the request. Check the folder and exact change or command. Confirm with **Allow Once** or **Decline**. Each decision applies to one request.',
         'With a [subscription](/subscriptions#project-access), approved file edits persist in your checkout. Commands run in a temporary offline copy. Check [what a test can use](/subscriptions#review) if it fails to find dependencies.',
         'To continue an existing conversation, use its original account and mode. Open **Local Chat** to return to an isolated chat. Switching to **Project Coding** never grants that chat access to files.',
       ],
