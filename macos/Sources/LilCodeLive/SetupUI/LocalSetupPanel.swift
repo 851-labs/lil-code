@@ -9,6 +9,8 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     private let onConnect: @MainActor (LocalSelection) -> Void
     private let onCancel: @MainActor () -> Void
     private var closed = false
+    private(set) var accountSheet: CodexAccountSheet?
+    var onAddAccount: @MainActor (ServiceLaunch) -> Void = { _ in }
 
     package init(
         detected: [LocalProvider: URL], selection: LocalSelection? = nil,
@@ -46,6 +48,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     package func close() {
         guard !closed else { return }
         closed = true
+        accountSheet?.cancel()
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
         window.close()
     }
@@ -53,6 +56,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     package func windowWillClose(_ notification: Notification) {
         guard !closed else { return }
         closed = true
+        accountSheet?.cancel()
         onCancel()
     }
 
@@ -60,11 +64,23 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     package func showAccounts(_ accounts: [LocalKeyAccount]) { send(.accounts(accounts)) }
     package func showError(_ message: String) { send(.error(message)) }
 
+    func askForKey(name: String, reply: @escaping @MainActor (Data?) -> Void) {
+        guard !closed, accountSheet == nil else { return }
+        let sheet = CodexAccountSheet(name: name) { [weak self] key in
+            guard let self else { return }
+            accountSheet = nil
+            if !closed { reply(key) }
+        }
+        accountSheet = sheet
+        if window.isVisible { window.beginSheet(sheet.window) }
+    }
+
     private func send(_ action: LocalSetupState.Action) {
         guard !closed else { return }
         let effect = state.apply(action)
         form.render(state)
         switch effect {
+        case .addAccount(let launch): onAddAccount(launch)
         case .loadAccounts(let launch): onLoadAccounts(launch)
         case .connect(let selection): onConnect(selection)
         case nil: break

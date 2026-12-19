@@ -14,10 +14,14 @@ account before choosing **Connect**. Open **Settings…** to change the setup.
 - **Local Chat** uses a Codex or Claude Code subscription signed in on this
   Mac. The provider gets your messages in an isolated, read-only session
   without project files or shell commands. Usage counts toward your plan.
-- **Project Coding** uses an existing Codex API account. Choose **Load
-  Accounts** and select the account to bill. A new conversation can run
-  locally or in a new worktree from `HEAD`. Check the access control before
-  sending. API billing is independent of your subscription.
+- **Project Coding** uses a Codex API account. Choose **Load Accounts** or
+  **Add Account…**. Adding a key requires explicit consent to separate API
+  billing and sharing the key with all current and future fully paired
+  devices. The key goes to the app-managed server through private standard
+  input. Saving does not test the key with OpenAI or start a turn.
+  Select the account to bill and confirm project trust separately. A new
+  conversation can run locally or in a new worktree from `HEAD`. Check
+  the access control before sending.
 
 Lil Code keeps management credentials and scoped grants separately in
 Keychain. A missing helper, changed installation, expired login or rejected

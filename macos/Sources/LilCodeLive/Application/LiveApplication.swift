@@ -69,11 +69,16 @@ import LilCodeSDK
         let item = NSMenuItem()
         item.submenu = app
         bar.addItem(item)
-        app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        app.bind(.settings, #selector(settings), target: self)
         if let updates { app.addItem(updates.makeMenuItem()) }
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Lil Code", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit Lil Code", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = NSMenu(title: "Edit")
+        let editing = NSMenuItem()
+        editing.submenu = edit
+        bar.addItem(editing)
+        edit.bindEditing()
         return bar
     }
 

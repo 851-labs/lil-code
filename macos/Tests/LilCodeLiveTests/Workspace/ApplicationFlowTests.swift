@@ -59,10 +59,17 @@ struct ApplicationFlowTests {
             let first = try #require(app.windows.values.first)
             let previous = NSApp.windowsMenu
             defer { NSApp.windowsMenu = previous }
-            let menu = try #require(first.surface.menus().items.first?.submenu)
-            let visible = menu.items.filter { !$0.isHidden }
-            #expect(visible.prefix(2).map(\.title) == ["Settings…", "Check for Updates…"])
-            #expect(app.setupMenus().items.first?.submenu?.items[1].title == "Check for Updates…")
+            for bar in [app.setupMenus(), first.surface.menus()] {
+                let menu = try #require(bar.items.first?.submenu)
+                let visible = menu.items.filter { !$0.isHidden }
+                #expect(visible.prefix(2).map(\.title) == ["Settings…", "Check for Updates…"])
+                let settings = menu.items.filter { $0.title == "Settings…" }
+                try #require(settings.map(\.keyEquivalent) == [".", ","])
+                #expect(settings.allSatisfy { $0.keyEquivalentModifierMask == .command })
+                #expect(!settings[0].isHidden && settings[1].isHidden && settings[1].allowsKeyEquivalentWhenHidden)
+                #expect(settings[0].action != nil && settings[0].action == settings[1].action)
+                #expect(settings[0].target != nil && settings[0].target === settings[1].target)
+            }
             for _ in 1..<4 { first.handle(.newWindow) }
             let all = Array(app.windows.values)
             try #require(all.count == 4)
@@ -110,8 +117,7 @@ struct ApplicationFlowTests {
     @Test func codingSetupUsesChosenAccountAndReopensRealThreadAndDraft() async throws {
         let fixture = try ProviderFixture()
         try fixture.trackMarker()
-        let saved = try await fixture.managed { service, instance in
-            try await fixture.seedCodingAccount(instanceID: instance)
+        let saved = try await fixture.managed { service, _ in
             let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
             defer { app.closeHiddenWindows() }
             app.detectProviders = { [.codex: fixture.selection.executable] }
@@ -121,8 +127,26 @@ struct ApplicationFlowTests {
             form.send(.mode(.coding))
             form.send(.project(fixture.selection.project))
             form.load.performClick(nil)
-            try await eventually("Setup should finish loading the existing API account") { app.opening == nil }
-            try #require(form.accounts.numberOfItems == 2 && form.accounts.item(at: 1)?.title == "Fixture")
+            try await eventually("A fresh profile starts without API accounts") { app.opening == nil }
+            try #require(form.accounts.numberOfItems == 1 && form.addAccount.isEnabled)
+            form.addAccount.performClick(nil)
+            try await eventually("Prepare an account on this exact server") { app.opening == nil }
+            let sheet = try #require(app.panel?.accountSheet)
+            sheet.key.stringValue = "inert-test-value"
+            sheet.billing.performClick(nil)
+            #expect(!sheet.save.isEnabled)
+            sheet.sharing.performClick(nil)
+            try #require(sheet.save.isEnabled)
+            #expect(try await fixture.setup.keyAccounts(using: service).isEmpty)
+            sheet.save.performClick(nil)
+            try await eventually("Confirm the private write and reload public account metadata") {
+                app.opening == nil && app.panel?.accountSheet == nil
+            }
+            try #require(form.accounts.numberOfItems == 2 && form.accounts.item(at: 1)?.title == "Codex API 1")
+            #expect(sheet.key.stringValue.isEmpty && !sheet.save.isEnabled)
+            #expect(form.allow.state == .off && form.trust.state == .off)
+            #expect(try fixture.setup.saved() == nil)
+            #expect(app.windows.isEmpty)
             #expect(!form.connect.isEnabled && form.accounts.indexOfSelectedItem == 0)
             let accountID = try #require(form.accounts.item(at: 1)?.representedObject as? String)
             form.send(.account(accountID))
@@ -132,8 +156,12 @@ struct ApplicationFlowTests {
             try await eventually("Connect should open the real workspace") { app.opening == nil }
             let window = try #require(app.windows.values.first)
             #expect(app.panel == nil && window.access.scope.accountID == accountID)
-            #expect(window.display.accountName == "API · Fixture")
+            #expect(window.display.accountName == "Codex API 1")
+            let settings = try Data(contentsOf: fixture.setup.settingsURL)
+            #expect(settings.range(of: Data("inert-test-value".utf8)) == nil)
             try await eventually("A coding account can send") { window.display.canSend }
+            #expect(try await window.access.api.listThreads(projectID: window.access.scope.projectID).isEmpty)
+            #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "before\n")
             let root = try #require(window.surface.window.contentView as? Content)
             root.composer.editor.insertText("Edit marker", replacementRange: .init(location: 0, length: 0))
             root.composer.send()

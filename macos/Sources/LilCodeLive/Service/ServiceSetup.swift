@@ -4,8 +4,22 @@ enum ServiceSetup {
     static func validate(_ method: String, body: Data) throws {
         let input = try object(body)
         switch method {
-        case "project.list", "project.register", "project.bind", "account.list", "account.bind", "agent.inspect":
-            break
+        case "project.list", "account.list":
+            guard input.isEmpty else { throw ServiceFailure.denied }
+        case "project.register", "project.bind":
+            var fields: Set<String> = ["requestId", "path", "trusted"]
+            if method == "project.bind" { fields.insert("projectId") }
+            guard Set(input.keys) == fields, input["trusted"] as? Bool == true else {
+                throw ServiceFailure.denied
+            }
+        case "account.bind":
+            guard Set(input.keys) == ["requestId", "accountId", "connected"],
+                input["connected"] as? Bool == true
+            else { throw ServiceFailure.denied }
+        case "agent.inspect":
+            guard Set(input.keys) == ["agent", "accountId"],
+                let agent = input["agent"] as? String, ["codex", "claude"].contains(agent)
+            else { throw ServiceFailure.denied }
         case "account.save":
             // Only create a local provider label. Do not accept credentials,
             // edit an existing account or clear its portable key.

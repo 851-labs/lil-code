@@ -24,6 +24,7 @@ extension LiveApplication {
                 onLoadAccounts: { [weak self] in self?.loadAccounts($0) },
                 onConnect: { [weak self] choice in self?.connect(choice, trusting: true) },
                 onCancel: { [weak self] in self?.dismissSetup() })
+            panel.onAddAccount = { [weak self] in self?.addAccount($0) }
             self.panel = panel
             if restoring, let selection {
                 connect(selection, trusting: false)
@@ -80,6 +81,40 @@ extension LiveApplication {
                 opening = nil
                 panel?.close()
                 panel = nil
+            } catch { self?.failedSetup(error, id: id) }
+        }
+    }
+
+    private func addAccount(_ launch: ServiceLaunch) {
+        guard opening == nil, panel != nil, !quitting, !safety.frozen else { return }
+        let id = UUID()
+        openingID = id
+        opening = Task { [weak self, service = controller(launch)] in
+            do {
+                let destination = try await service.prepareCodexAccount()
+                guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
+                opening = nil
+                panel?.setBusy("Waiting for account confirmation…")
+                panel?.askForKey(name: destination.name) { [weak self] key in
+                    guard let self, openingID == id, !quitting, !safety.frozen else { return }
+                    guard let key else {
+                        loadAccounts(launch)
+                        return
+                    }
+                    panel?.setBusy("Saving the account on the local server…")
+                    opening = Task { [weak self] in
+                        do {
+                            _ = try await service.addCodexAccount(destination, key: key)
+                            guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
+                            opening = nil
+                            loadAccounts(launch)
+                        } catch {
+                            guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
+                            opening = nil
+                            panel?.showError("Couldn’t confirm the save. Reload accounts before trying again.")
+                        }
+                    }
+                }
             } catch { self?.failedSetup(error, id: id) }
         }
     }

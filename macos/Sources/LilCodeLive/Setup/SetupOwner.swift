@@ -77,6 +77,14 @@ struct SetupOwner {
         return list.accounts
     }
 
+    func nextCodexLabel() async throws -> String {
+        // Keep free-form text out of the public account label on the key form.
+        let names = Set(try await accounts().filter { $0.agent == "codex" }.map { $0.name.lowercased() })
+        var index = 1
+        while names.contains("codex api \(index)") { index += 1 }
+        return "Codex API \(index)"
+    }
+
     func keyAccounts() async throws -> [LocalKeyAccount] {
         try await accounts().compactMap {
             guard $0.matches(.codex), $0.credentialStatus == "apiKey", !$0.name.isEmpty else { return nil }

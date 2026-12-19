@@ -26,6 +26,10 @@ struct ServiceOwnerTests {
             ("client.issue", "{}"), ("thread.start", "{}"), ("account.remove", "{}"),
             ("account.save", #"{"agent":"codex","name":"Coding","requestId":"1","credential":"test-only"}"#),
             ("account.save", #"{"agent":"codex","name":"Coding","requestId":"2","clearCredential":true}"#),
+            ("account.bind", #"{"accountId":"a","connected":true,"requestId":"3","credential":"inert"}"#),
+            ("agent.inspect", #"{"agent":"codex","accountId":"a","credential":"inert"}"#),
+            ("account.list", #"{"credential":"inert"}"#),
+            ("project.register", #"{"requestId":"4","path":"/fixture","trusted":false}"#),
         ]
         for (method, body) in unauthorized {
             await #expect(throws: ServiceFailure.denied) {

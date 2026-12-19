@@ -10,6 +10,7 @@ struct LocalSetupState: Sendable {
         case executable(LocalProvider, URL)
         case project(URL)
         case loadAccounts
+        case addAccount
         case accounts([LocalKeyAccount])
         case account(String?)
         case trust(Bool)
@@ -21,6 +22,7 @@ struct LocalSetupState: Sendable {
 
     enum Effect {
         case loadAccounts(ServiceLaunch)
+        case addAccount(ServiceLaunch)
         case connect(LocalSelection)
     }
 
@@ -77,7 +79,7 @@ struct LocalSetupState: Sendable {
             loadingAccounts = false
             progress = nil
             if result.isEmpty {
-                error = "No Codex API accounts found. Configure one on this Mac, then reload."
+                error = "No Codex API accounts found. Choose Add Account to save a key."
             } else {
                 accounts = result
             }
@@ -107,6 +109,14 @@ struct LocalSetupState: Sendable {
             loadingAccounts = true
             progress = "Loading Codex API accounts…"
             return .loadAccounts(
+                ServiceLaunch(codex: executable, claude: choices[.claude], providerNetwork: true))
+        case .addAccount:
+            guard mode == .coding, let executable else { return nil }
+            clearAccounts()
+            trustsProject = false
+            loadingAccounts = true
+            progress = "Checking the local server…"
+            return .addAccount(
                 ServiceLaunch(codex: executable, claude: choices[.claude], providerNetwork: true))
         case .account(let id):
             guard mode == .coding else { return nil }

@@ -9,6 +9,7 @@ final class LocalSetupForm: Surface {
         labels: ["Local Chat", "Project Coding"], trackingMode: .selectOne, target: nil, action: nil)
     let accounts = NSPopUpButton(frame: .zero, pullsDown: false)
     let load = Tool("", "Load Accounts")
+    let addAccount = Tool("", "Add Account…", tip: "Add Codex Account…")
     private var listed: [LocalKeyAccount]?
     let providers = NSSegmentedControl(
         labels: LocalProvider.allCases.map(\.title), trackingMode: .selectOne, target: nil, action: nil)
@@ -41,6 +42,7 @@ final class LocalSetupForm: Surface {
         accounts.target = self
         accounts.action = #selector(changeAccount)
         load.invoke = { [weak self] in self?.send(.loadAccounts) }
+        addAccount.invoke = { [weak self] in self?.send(.addAccount) }
         providers.setAccessibilityLabel("Provider")
         providers.segmentDistribution = .fillEqually
         providers.target = self
@@ -77,7 +79,8 @@ final class LocalSetupForm: Surface {
         spinner.isDisplayedWhenStopped = false
         indicator.setAccessibilityElement(false)
         add(
-            modes, detail, providers, accounts, load, box, trust, allow, network, indicator, spinner, status,
+            modes, detail, providers, accounts, load, addAccount, box, trust, allow, network, indicator, spinner,
+            status,
             cancel, connect)
     }
 
@@ -109,7 +112,7 @@ final class LocalSetupForm: Surface {
         if state.accounts != listed {
             listed = state.accounts
             accounts.removeAllItems()
-            accounts.addItem(withTitle: "Choose a Codex API account")
+            accounts.addItem(withTitle: "Choose an account")
             let symbol = symbolImage(named: HarnessSymbol.codex.rawValue)
             accounts.item(at: 0)?.image = symbol
             let byName = Dictionary(grouping: state.accounts, by: \.name)
@@ -126,6 +129,7 @@ final class LocalSetupForm: Surface {
         accounts.toolTip = accounts.selectedItem?.title
         accounts.isEnabled = state.progress == nil && !state.accounts.isEmpty
         load.isEnabled = state.progress == nil && state.executable != nil
+        addAccount.isEnabled = load.isEnabled
         load.caption(state.accounts.isEmpty && state.error == nil ? "Load Accounts" : "Reload Accounts")
     }
 
@@ -137,6 +141,7 @@ final class LocalSetupForm: Surface {
         providers.isHidden = !chat
         accounts.isHidden = chat
         load.isHidden = chat
+        addAccount.isHidden = chat
         updateAccounts(state)
         providers.selectedSegment = LocalProvider.allCases.firstIndex(of: state.provider) ?? -1
         providers.isEnabled = editing
@@ -165,14 +170,14 @@ final class LocalSetupForm: Surface {
             hint = "To sign in, run \(login) in Terminal."
         } else {
             detail.stringValue =
-                "Use an existing Codex API account. Codex can read and edit files and run commands in your project."
+                "Use a Codex API account. Codex can read and edit files and run commands in your project."
             allow.title = "Allow Codex to use this API account."
             network.stringValue =
                 "Codex can send messages and project data to OpenAI. API usage is billed separately from your subscription."
             if state.executable == nil {
                 hint = "Choose a native Codex executable to load accounts."
             } else if state.accounts.isEmpty {
-                hint = "Load Accounts can start the local server to list configured API accounts."
+                hint = "Load or add an account on the local server. Either action can start it."
             } else if state.accountID == nil {
                 hint = "Choose the account to bill for this project."
             } else {
@@ -207,8 +212,9 @@ final class LocalSetupForm: Surface {
         align(modes, x: 24, midpoint: 26, width: w)
         detail.place(24, 56, w, 36)
         align(providers, x: 24, midpoint: 113, width: w)
-        align(accounts, x: 24, midpoint: 113, width: w - 152)
-        align(load, x: w - 120, midpoint: 113, width: 144)
+        align(accounts, x: 24, midpoint: 113, width: w - 260)
+        align(load, x: w - 228, midpoint: 113, width: 132)
+        align(addAccount, x: w - 88, midpoint: 113, width: 112)
         box.place(24, 140, w, 106)
         executable.place(0, 0, paths.bounds.width, 52)
         divider.place(12, 52, paths.bounds.width - 24, 1)

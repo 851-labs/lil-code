@@ -1,0 +1,108 @@
+import AppKit
+import Testing
+
+@testable import LilCodeLive
+
+@MainActor struct CodexAccountTests {
+    @Test func secureFieldAndPasteUseTheStandardResponderChain() throws {
+        _ = NSApplication.shared
+        let app = LiveApplication()
+        let menus = app.setupMenus()
+        let edit = try #require(menus.items.compactMap(\.submenu).first { $0.title == "Edit" })
+        let paste = try #require(edit.items.first { $0.action == #selector(NSText.paste(_:)) })
+        #expect(paste.keyEquivalent == "v" && paste.keyEquivalentModifierMask == .command && paste.target == nil)
+        var calls = 0
+        let sheet = CodexAccountSheet(name: "Codex API 1") { bytes in
+            calls += 1
+            #expect(bytes == nil)
+        }
+        defer { sheet.cancel() }
+        #expect(!sheet.window.isRestorable)
+        try #require(sheet.window.makeFirstResponder(sheet.key))
+        let editor = try #require(sheet.key.currentEditor() as? NSTextView)
+        #expect(editor.responds(to: paste.action))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try #require(board.setString("inert-test-value", forType: .string))
+        try #require(editor.readSelection(from: board, type: .string))
+        #expect(sheet.key.stringValue == "inert-test-value")
+        #expect(!sheet.save.isEnabled)
+        sheet.sharing.performClick(nil)
+        #expect(!sheet.save.isEnabled)
+        sheet.billing.performClick(nil)
+        #expect(sheet.save.isEnabled)
+        sheet.billing.performClick(nil)
+        #expect(!sheet.save.isEnabled)
+        #expect(calls == 0)
+        sheet.dismiss.performClick(nil)
+        #expect(calls == 1 && sheet.key.stringValue.isEmpty && !sheet.save.isEnabled)
+        sheet.cancel()
+        #expect(calls == 1)
+    }
+
+    @Test func invalidKeyOrClosingParentCannotCreateAnAccount() throws {
+        _ = NSApplication.shared
+        let panel = LocalSetupPanel(detected: [:], onLoadAccounts: { _ in }, onConnect: { _ in })
+        defer { panel.close() }
+        var calls = 0
+        panel.askForKey(name: "Codex API 1") { _ in calls += 1 }
+        let sheet = try #require(panel.accountSheet)
+        sheet.key.stringValue = "two words"
+        sheet.billing.performClick(nil)
+        sheet.sharing.performClick(nil)
+        sheet.save.performClick(nil)
+        #expect(calls == 0)
+        panel.close()
+        #expect(calls == 0 && sheet.key.stringValue.isEmpty && panel.accountSheet == nil)
+    }
+}
+
+struct CodexAccountCommandTests {
+    private typealias Script = ServiceScript
+    private let launch = ServiceLaunch(codex: URL(filePath: "/usr/bin/true"), providerNetwork: true)
+    private let list =
+        #"{"accounts":[{"accountId":"a","name":"Codex API 1","agent":"codex","provider":"openai","credentialStatus":"apiKey"}]}"#
+    private let result =
+        #"{"accountId":"b","name":"Codex API 2","agent":"codex","provider":"openai","credentialStatus":"apiKey"}"#
+
+    @Test func createIsAnExplicitSinglePurposePrivateCommand() async throws {
+        let script = Script([
+            .success(Script.vacant), .success(String(Script.launched)), .success(list),
+            .success(Script.ready), .success(result),
+        ])
+        let service = script.service(launch: launch)
+        let destination = try await service.prepareCodexAccount()
+        #expect(destination.name == "Codex API 2")
+        #expect(await script.calls.count == 3)
+        for value in ["", "\n", "test value", String(repeating: "x", count: 4097)] {
+            await #expect(throws: ServiceFailure.invalidRequest) {
+                try await service.addCodexAccount(destination, key: Data(value.utf8))
+            }
+        }
+        let key = "inert-test-value"
+        let account = try await service.addCodexAccount(destination, key: Data(key.utf8))
+        #expect(account.id == "b" && account.name == destination.name)
+        let calls = await script.calls
+        try #require(calls.count == 5)
+        let command = calls[4]
+        #expect(command.args.suffix(3) == ["call", "account.save", "-"])
+        #expect(!command.unlock && command.args[4] == Script.id)
+        #expect(!calls.contains { $0.args.joined().contains(key) })
+        let body = try JSONDecoder().decode([String: String].self, from: command.body)
+        #expect(Set(body.keys) == ["credential", "agent", "name", "requestId"])
+        #expect(body["credential"] == key && body["agent"] == "codex")
+    }
+
+    @Test func replacementAfterConsentCannotReceiveTheKey() async throws {
+        let changed = Script.ready.replacingOccurrences(of: Script.id, with: UUID().uuidString.lowercased())
+        let script = Script([
+            .success(Script.vacant), .success(String(Script.launched)), .success(list), .success(changed),
+        ])
+        let service = script.service(launch: launch)
+        let destination = try await service.prepareCodexAccount()
+        await #expect(throws: ServiceFailure.changed) {
+            try await service.addCodexAccount(destination, key: Data("inert-test-value".utf8))
+        }
+        #expect(await script.calls.map { $0.args[0] } == ["discover", "ensure", "api", "discover"])
+    }
+}

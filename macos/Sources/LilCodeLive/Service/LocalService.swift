@@ -184,6 +184,55 @@ package actor LocalService {
 }
 
 extension LocalService {
+    /// Prepared before the secure sheet opens. This value only identifies the
+    /// destination and a new public label. It never holds the key.
+    struct NewCodexAccount: Sendable {
+        fileprivate let instance: String
+        fileprivate let requestID = UUID()
+        let name: String
+    }
+
+    func prepareCodexAccount() async throws -> NewCodexAccount {
+        guard case .profile = target, launch.providerNetwork, let tool = launch.codex,
+            FileIdentity.executable(tool) != nil
+        else { throw LocalSetupError.missingTool(.codex) }
+        let endpoint = try await ensure()
+        guard let instance = endpoint.instanceID else { throw ServiceFailure.denied }
+        let (profile, _) = try owner(instance)
+        try profile.requireOwnership(endpoint)
+        let label = try await SetupOwner(service: self, instanceID: instance).nextCodexLabel()
+        return NewCodexAccount(instance: instance, name: label)
+    }
+
+    /// The only path that accepts a portable credential. Never accept an
+    /// account ID, arbitrary method or caller-supplied JSON on this path.
+    func addCodexAccount(_ destination: NewCodexAccount, key: Data) async throws -> LocalKeyAccount {
+        try begin()
+        defer { finish() }
+        guard (1...4096).contains(key.count), key.allSatisfy({ (33...126).contains($0) }) else {
+            throw ServiceFailure.invalidRequest
+        }
+        let (profile, endpoint) = try owner(destination.instance)
+        try profile.requireOwnership(endpoint)
+        guard case .ready(let current) = try await discover(), current.instanceID == destination.instance,
+            current.deviceID == endpoint.deviceID, current.url == endpoint.url
+        else { throw ServiceFailure.changed }
+        try Task.checkCancellation()
+        let body = try JSONEncoder().encode([
+            "agent": "codex", "name": destination.name, "requestId": destination.requestID.uuidString,
+            "credential": String(decoding: key, as: UTF8.self),
+        ])
+        let data = try await api("account.save", body: body, instanceID: destination.instance)
+        struct Receipt: Decodable {
+            let accountId, agent, name, provider, credentialStatus: String
+        }
+        guard let result = try? JSONDecoder().decode(Receipt.self, from: data),
+            result.agent == "codex", result.provider == "openai", result.name == destination.name,
+            result.credentialStatus == "apiKey", !result.accountId.isEmpty
+        else { throw ServiceFailure.invalidResponse }
+        return LocalKeyAccount(id: result.accountId, name: destination.name)
+    }
+
     /// No unrestricted management API and no export of an owner bearer.
     package func ownerCall(_ method: String, body: Data, instanceID: String) async throws -> Data {
         try begin()

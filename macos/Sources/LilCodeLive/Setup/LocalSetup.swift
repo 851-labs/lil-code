@@ -68,7 +68,7 @@ package struct LocalSetup: Sendable {
                 let account = try await owner.keyAccounts().first(where: { $0.id == keyID })
             else { throw LocalSetupError.keyAccountUnavailable }
             accountID = keyID
-            accountName = "API · " + account.name
+            accountName = account.name.hasPrefix("Codex API ") ? account.name : "API · " + account.name
         } else {
             accountID = try await owner.account(for: selection.provider, restoring: saved?.accountID)
             accountName = "Subscription"
