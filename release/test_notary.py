@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import plistlib
 import shlex
 import subprocess
 import sys
@@ -29,6 +30,8 @@ SUBMISSION = "aaaaaaaa-abcd-1234-5678-000000000000"
 PASSWORD = 'test with "quotes" and a \\ slash'
 CERT = b"disposable certificate fixture"
 API_KEY = b"-----BEGIN PRIVATE KEY-----\nfixture only\n-----END PRIVATE KEY-----"
+AUTHORITY = {"assessment:authority:source": "Notarized Developer ID"}
+ACCEPTED = {"assessment:verdict": True, "assessment:authority": AUTHORITY}
 
 
 class SigningTests(unittest.TestCase):
@@ -67,14 +70,28 @@ class SigningTests(unittest.TestCase):
         if self.failure == "bundle.sign":
             raise subprocess.CalledProcessError(1, ["codesign"])
 
-    def fake_run(self, args, *, check, text, capture_output, input):
+    def fake_run(self, args, *, check, text, capture_output, input="", env=None):
         self.assertTrue(check and text and capture_output)
         self.assertFalse(set(os.environ).intersection(notary.SECRET_NAMES))
         for value in (PASSWORD, encoded(CERT), encoded(API_KEY)):
             self.assertNotIn(value, str(args))
         action = args[1]
         stdout = stderr = ""
-        if action == "-i":
+        if action == "--status":
+            self.assertEqual(env["LC_ALL"], "C")
+            stdout = "assessments enabled\n"
+        elif action == "--assess":
+            self.assertEqual(args[0], "/usr/sbin/spctl")
+            self.assertIn("--raw", args)
+            self.assertIn("--ignore-cache", args)
+            self.assertIn("--no-cache", args)
+            if args[-1].suffix == ".dmg":
+                self.assertEqual(args[2:6], ("--type", "open", "--context", "context:primary-signature"))
+            else:
+                self.assertEqual(args[2:4], ("--type", "execute"))
+                self.assertEqual(args[-1].name, bundle.APP)
+            stdout = plistlib.dumps(ACCEPTED).decode()
+        elif action == "-i":
             self.assertEqual(args[0], "/usr/bin/security")
             words = shlex.split(input)
             action = words[0]
@@ -178,6 +195,46 @@ class SigningTests(unittest.TestCase):
             self.assertNotIn("bundle.sign", self.actions)
             self.assert_clean()
 
+    def test_gatekeeper_must_be_enabled_before_keychain_access(self):
+        with patch("notary.gatekeeper_enabled", return_value=False), self.assertRaisesRegex(
+                ValueError, "disabled"):
+            self.stage()
+        self.assertEqual(self.actions, [])
+
+    @patch("notary.gatekeeper_enabled", return_value=True)
+    @patch("notary._run")
+    def test_gatekeeper_rejects_overrides_and_incomplete_results_even_with_exit_zero(self, run, enabled):
+        cases = [{}, {"assessment:verdict": True},
+                 {**ACCEPTED, "assessment:verdict": False},
+                 {**ACCEPTED, "assessment:verdict": 1}]
+        for authority in [{}, {"assessment:authority:source": " "},
+                          {"assessment:authority:override": "security disabled"},
+                          {**AUTHORITY, "assessment:authority:override": "other override"},
+                          {**AUTHORITY, "assessment:authority:verdict": False},
+                          {**AUTHORITY, "assessment:authority:cached": True}]:
+            cases.append({**ACCEPTED, "assessment:authority": authority})
+        for case in cases:
+            run.return_value.stdout = plistlib.dumps(case).decode()
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "Gatekeeper"):
+                notary._assess(self.package, "execute")
+        run.return_value.stdout = "accepted"
+        with self.assertRaisesRegex(ValueError, "Unreadable"):
+            notary._assess(self.package, "execute")
+        localized = {"assessment:authority:source": "Développeur vérifié"}
+        run.return_value.stdout = plistlib.dumps({**ACCEPTED, "assessment:authority": localized}).decode()
+        notary._assess(self.package, "execute")
+
+    def test_gatekeeper_status_is_explicit_and_assessments_recheck_it(self):
+        with patch("subprocess.run") as run:
+            run.return_value.stdout = "  Assessments  enabled\n"
+            self.assertTrue(notary.gatekeeper_enabled())
+            run.return_value.stdout = "assessments disabled\n"
+            with self.assertRaisesRegex(ValueError, "disabled"):
+                notary._assess(self.package, "open")
+            run.return_value.stdout = "unknown"
+            with self.assertRaisesRegex(ValueError, "status"):
+                notary.gatekeeper_enabled()
+
     def assert_clean(self):
         self.assertIn("delete-keychain", self.actions)
         self.assertTrue(all(not path.parent.exists() for path in self.private))
@@ -215,6 +272,10 @@ class SigningTests(unittest.TestCase):
 @unittest.skipUnless(sys.platform == "darwin" and os.getenv("LIL_CODE_TEST_DMG") == "1",
                      "Set LIL_CODE_TEST_DMG=1 on macOS for a real local image")
 class ImageTests(unittest.TestCase):
+    def test_report_runner_gatekeeper_status(self):
+        state = "enabled" if notary.gatekeeper_enabled() else "disabled"
+        print(f"Gatekeeper assessments {state} on this runner", flush=True)
+
     def test_real_ad_hoc_image_and_read_only_mount(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

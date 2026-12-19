@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import appcast
 import bundle
+import notary
 import package
 
 
@@ -21,6 +22,7 @@ def prepare(output: Path):
     bundle.validate_url(feed)
     bundle.validate_url(prefix, prefix=True)
     bundle.validate_key(key)
+    notary.require_gatekeeper()
     args = SimpleNamespace(feed_url=feed, public_key=key, download_prefix=prefix)
     # Reject stale dispatches before Apple submission. Recheck at signing and handoff.
     appcast.check_previous(args, int(previous))

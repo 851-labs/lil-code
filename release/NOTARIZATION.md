@@ -5,6 +5,13 @@ authorizes a submission to Apple. Use the [release instructions](README.md) for
 the protected branch, approval rules and review of the exact commit. Everyday
 builds and rehearsals need no Apple signing material.
 
+The no-secret checks report the runner's Gatekeeper status. The signing job
+checks its own runner before building, before opening a signing keychain,
+and when assessing the disk image and app. Disabled or unknown status stops
+the release. Each assessment requests a fresh machine-readable verdict from
+`spctl`. An override, cached result or missing approval fails verification.
+None of these checks change the Mac's security settings.
+
 ## Configure the protected environment
 
 Use a fresh GitHub-hosted Mac. Choose the [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates)

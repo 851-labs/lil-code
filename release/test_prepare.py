@@ -21,6 +21,9 @@ class DispatchTests(unittest.TestCase):
         env = patch.dict(os.environ, settings, clear=True)
         env.start()
         self.addCleanup(env.stop)
+        enabled = patch("notary.gatekeeper_enabled", return_value=True)
+        self.gatekeeper = enabled.start()
+        self.addCleanup(enabled.stop)
         self.output = Path("fixture")
 
     @patch("package.package")
@@ -32,6 +35,11 @@ class DispatchTests(unittest.TestCase):
             with patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
                 prepare.prepare(self.output)
         check.assert_not_called()
+        self.gatekeeper.return_value = False
+        with self.assertRaisesRegex(ValueError, "disabled"):
+            prepare.prepare(self.output)
+        check.assert_not_called()
+        self.gatekeeper.return_value = True
         with self.assertRaisesRegex(ValueError, "stale"):
             prepare.prepare(self.output)
         build.assert_not_called()

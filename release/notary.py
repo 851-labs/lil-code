@@ -5,6 +5,7 @@ import argparse
 import base64
 import json
 import os
+import plistlib
 import re
 import secrets
 import signal
@@ -14,6 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
+from xml.parsers.expat import ExpatError
 
 import bundle
 from bundle import APP, require
@@ -74,19 +76,55 @@ def _verify_image_signature(image, team_id):
         raise ValueError("The disk image needs a secure signing timestamp")
 
 
+def gatekeeper_enabled() -> bool:
+    """Query the runner without changing its security settings."""
+    result = subprocess.run(["/usr/sbin/spctl", "--status"], check=True, text=True,
+                            capture_output=True, env={"LC_ALL": "C", "LANG": "C"})
+    status = " ".join(result.stdout.lower().split())
+    require(status in {"assessments enabled", "assessments disabled"},
+            "Unable to determine Gatekeeper assessment status")
+    return status == "assessments enabled"
+
+
+def require_gatekeeper():
+    require(gatekeeper_enabled(), "Gatekeeper assessments are disabled on this Mac")
+
+
+def _assess(path: Path, kind: str):
+    require_gatekeeper()
+    context = ["--context", "context:primary-signature"] if kind == "open" else []
+    result = _run("/usr/sbin/spctl", "--assess", "--type", kind, *context,
+                  "--ignore-cache", "--no-cache", "--raw", path)
+    try:
+        assessment = plistlib.loads(result.stdout.encode())
+    except (plistlib.InvalidFileException, ExpatError, ValueError):
+        raise ValueError("Unreadable Gatekeeper assessment") from None
+    # SecAssessment can replace a rejection with an affirmative verdict and
+    # record the override in the authority dictionary. Never accept that result.
+    require(isinstance(assessment, dict) and assessment.get("assessment:verdict") is True,
+            "Missing positive Gatekeeper verdict")
+    authority = assessment.get("assessment:authority")
+    require(isinstance(authority, dict)
+            and isinstance(authority.get("assessment:authority:source"), str)
+            and authority["assessment:authority:source"].strip()
+            and "assessment:authority:override" not in authority
+            and authority.get("assessment:authority:verdict", True) is True
+            and not authority.get("assessment:authority:cached"),
+            "Missing, overridden or cached Gatekeeper assessment")
+
+
 def verify_dmg(image: Path, team_id: str) -> dict:
     """Verify the outer ticket and Gatekeeper policy before inspecting the app."""
     _verify_image_signature(image, team_id)
     _run("/usr/bin/xcrun", "stapler", "validate", image)
-    _run("/usr/sbin/spctl", "--assess", "--type", "open", "--context",
-         "context:primary-signature", "--verbose=4", image)
+    _assess(image, "open")
     _run("/usr/bin/hdiutil", "verify", image)
     with mounted(image) as root:
         app = root / APP
         if app.is_symlink() or not app.is_dir():
             raise ValueError("The disk image must contain the Lil Code app")
         manifest = bundle.verify(app, team_id)
-        _run("/usr/sbin/spctl", "--assess", "--type", "execute", "--verbose=4", app)
+        _assess(app, "execute")
         return manifest
 
 
@@ -201,6 +239,7 @@ def stage(package: Path, output: Path, team_id: str, identity: str, revision: st
     bundle.validate_key(public_ed_key)
     require(before["feedURL"] == feed_url and before["publicEDKey"] == public_ed_key,
             "Package does not match the preview feed and public key")
+    require_gatekeeper()
 
     with TemporaryDirectory(prefix=".lil-code-sign-", dir=output.parent) as temp:
         volume = Path(temp) / "volume"
