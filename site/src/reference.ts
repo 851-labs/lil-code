@@ -23,7 +23,7 @@ export const reference: Guide = {
   sections: [
     {
       id: 'overview', title: 'Before you call', blocks: [
-        'Use [HTTP and SSE](/protocol) to connect. Check `api.list` on the target server before relying on a method. Each row shows the base [grant](/access#client-grants). An owner token has `admin`. Every authenticated client has `discover`.',
+        'Use [HTTP and SSE](/protocol) to connect. [Check compatibility](/compatibility#discovery) with `api.list` on the target server before relying on a method. Each row shows the base [grant](/access#client-grants). An owner token has `admin`. Every authenticated client has `discover`.',
         'Substitute real IDs and use a fresh `requestId` for each mutation. Reuse it only for an identical retry. Result fields may be optional. Use the full schema for types and nested values.',
       ],
     },

@@ -15,7 +15,7 @@ export const protocol: Guide = {
       blocks: [
         'Start a [foreground server](/server) or [Linux user service](/linux). For a native client, use the loopback URL and a [scoped token](/access). Omit `Origin`. The server rejects browser-origin requests. Disable redirects and proxies to keep credentials local.',
         'Send a JSON object to `POST /v1/<method>` with `Content-Type: application/json` and `Authorization: Bearer <token>`. The response body is the result object. Send the same authorization header on the event stream.',
-        'Start with `server.hello` and `{}`. Check `version` is 1 and inspect `deviceId`, `capabilities` and `maxRequestBytes`. Breaking changes use a new major version.',
+        'Start with `server.hello` and `{}`. Check `version` is 1 and inspect `deviceId`, `capabilities` and `maxRequestBytes`. If the server reports a major version you don’t support, pause live commands. See [API compatibility](/compatibility) for checks within v1.',
         shell('lil-code api call server.hello', 'lil-code api list --json', 'lil-code api describe turn.start --json'),
       ],
     },
@@ -23,8 +23,8 @@ export const protocol: Guide = {
       id: 'describe',
       title: 'Inspect a method',
       blocks: [
-        '`api.list` returns installed method names, summaries, grants and mutation flags. Check `client.current` for your actual permissions. The [API reference](/api) is a snapshot. Use `api.describe` against the running server for the current schema and example.',
-        'Run `lil-code api export` to see the same discovery format for the installed binary without unlocking a profile. The export includes `version`, the `methods` catalog and the corresponding `descriptions` in the same order.',
+        '`api.list` returns method names, summaries, required grants and mutation flags. If advertised, use `client.current` to check your own grant. [Older servers](/compatibility#discovery) may omit it. The [API reference](/api) is a snapshot. Use `api.describe` against the running server for the current schema and example.',
+        'For the installed binary, `lil-code api export` returns `version`, the `methods` catalog and the corresponding `descriptions` in the same order. Use [the offline OpenAPI export](/compatibility#offline) for code generation.',
         'The HTTP equivalent of `lil-code api describe project.list` is shown below. Your HTTP library should set the host and content length.',
         examples.describe,
         'Read `method`, `inputSchema`, `resultSchema` and `example` from the JSON response. Examples contain placeholder IDs. To list projects, send `{}` to `POST /v1/project.list`. A synced project may have a null path until the owner binds a local folder.',
@@ -70,8 +70,9 @@ export const protocol: Guide = {
       id: 'receipts',
       title: 'Retry without repeating work',
       blocks: [
-        'Generate a fresh `requestId` of 1–128 bytes for each mutation. Securely save it with the method and input before sending. If a reply is lost, retry the identical request on the same profile with the same client identity. The original receipt survives restarts. Changing the input with that ID yields HTTP 409 `request_conflict`.',
-        'Database changes and receipts commit together. Files, Git operations and external processes are separate. After a crash, inspect actual state before issuing a new request. Pairing reserves its ID before contacting the founder. Receipts stay local and have no automatic expiry.',
+        'Generate a fresh `requestId` of 1–128 bytes for each mutation. Save it privately with the method and serialized body. If a reply is lost or unreadable, [check the result first](/compatibility#retry). For a retry, send the identical request on the same profile with the same client identity. Changing a recorded input with that ID yields HTTP 409 `request_conflict`.',
+        'Local database changes and receipts commit together. Receipts survive restarts and have no automatic expiry. Pairing reserves its ID before contacting the founder. For remote commands, the execution owner stores the receipt. Retry from the original controller.',
+        'A database transaction can’t undo a change to a checkout or terminal. For example, Git changes, worktree removal and terminal resizing reserve the ID before acting. If you see `git_uncertain`, `worktree_uncertain` or `resize_uncertain`, inspect the current state. An unresolved reservation can survive a restart.',
         'On restart, unfinished local turns become `interrupted` and pending approvals disappear. Reload history before asking the user whether to run a new turn. The server never replays prompts on its own.',
       ],
     },
@@ -79,7 +80,7 @@ export const protocol: Guide = {
       id: 'errors',
       title: 'Handle errors',
       blocks: [
-        'Use the HTTP status and `error.code`. A transport failure can mean a lost response. A structured rejection tells you why a request was refused.',
+        'Use the HTTP status and `error.code`. A lost response or an uncertain result can follow a successful change. Check the affected resource before retrying a write.',
         { language: 'JSON', code: JSON.stringify({ error: { code: 'forbidden', message: 'This client cannot perform that operation' } }, null, 2) },
         {
           caption: 'Recovery by HTTP status',
@@ -90,7 +91,7 @@ export const protocol: Guide = {
             ['404', 'For method_not_found, refresh discovery. For not_found, refresh state and allow time for replication.'],
             ['409', 'For busy, stale_turn, stale_approval or wrong_owner, refresh state and verify the owner. For request_conflict, recover the original input.'],
             ['500', 'For internal, inspect state. Retry a mutation only with the same ID and input.'],
-            ['503', 'For owner_unavailable, reconnect to the execution owner and retry with the same ID.'],
+            ['503', 'For owner_unavailable, check the live owner’s state. Retry from the same controller with the original input and ID.'],
           ],
         },
         'A failed turn can report `worker_failed`, `reauth_required`, `model_unavailable` or `resume_unavailable`. Losing a provider session leaves the transcript intact. Ask before starting a new thread.',

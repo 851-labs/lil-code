@@ -33,7 +33,7 @@ export const lifecycle: Guide = {
         'Suppose you update your client while an edit is waiting for approval. Leave the original server running. [Reconnect](/server#connect) and read the thread again, replacing `t1` with your thread ID.',
         shell('lil-code api call server.hello', call('thread.read', { threadId: 't1' })),
         'On Linux with the service installed, use `lil-code service api` in place of `lil-code api`. If the edit is still in `pending`, [review its details](/turns#approve-continue-or-stop) before answering. Approvals can expire while you’re away. If it’s gone, check the result. Don’t resend the original prompt.',
-        'The older server may support approvals but lack steering. You can still review the edit with the right permissions. Wait until the server is idle before replacing it.',
+        'The older server may support approvals but lack steering. You can still review the edit with the right permissions. [Check compatibility](/compatibility#discovery) and wait until the server is idle before replacing it.',
       ],
     },
     {
@@ -51,7 +51,8 @@ export const lifecycle: Guide = {
       title: 'What the profile keeps',
       blocks: [
         'Reopen the same profile with its passphrase to find saved projects and threads. Device identity keys, checkout paths and request receipts [stay local](/what-syncs). A live terminal cannot resume across a server restart.',
-        'Back up the profile before updating. Tests preserved completed turns and receipts across builds using the same database format. Migration to a different format remains unverified. A server refuses a newer profile format it cannot read. Rolling back the executable leaves database changes in place.',
+        'Back up the profile before updating. Tests reopened copies of older profiles after a clean stop. Device identity, trusted projects, scoped access, thread history and receipts survived. All used the same database format (schema 1).',
+        'The server refuses a newer schema it cannot read. These tests don’t cover migrations, interrupted upgrades or downgrades. Rolling back the executable leaves database changes in place.',
       ],
     },
     {

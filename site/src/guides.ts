@@ -5,6 +5,7 @@ import { lifecycle } from './lifecycle.ts'
 import { operations } from './operations.ts'
 import { integrations } from './integrations.ts'
 import { protocol } from './protocol.ts'
+import { compatibility } from './compatibility.ts'
 import { reference, type Method } from './reference.ts'
 
 type Behavior = 'Synced' | 'Synced, encrypted' | 'Machine-specific'
@@ -226,7 +227,7 @@ export const guides: Guide[] = [
           examples.discover,
           'A method can appear even if your client lacks permission to call it. Inspect the schema, required grant and example for a follow-up prompt.',
           examples.describeTurn,
-          '`api call` takes a JSON object, defaults to `{}` and accepts `-` for private stdin. For offline discovery, `lil-code api export` writes the full catalog and schemas for this binary without connecting to a server. Check the [API reference](/api) for field names.',
+          '`api call` takes a JSON object, defaults to `{}` and accepts `-` for private stdin. Check the [API reference](/api) for field names. To inspect the installed CLI’s schemas offline, [export the catalog or OpenAPI document](/compatibility#offline).',
         ],
       },
       {
@@ -263,7 +264,7 @@ export const guides: Guide[] = [
         blocks: [
           'Read the thread again. Once the turn is `completed`, check the diff. In a clean project the file list should be empty. The next prompt should return a new turn ID in the same thread.',
           examples.followUp,
-          'Read the thread to see the test agent echo `hello`. If a submission reply is lost, retry on the same server profile with the same client, method, request ID and parameters. A new request ID could start a second turn.',
+          'Read the thread to see the test agent echo `hello`. If a submission reply is lost, [check the thread before retrying](/compatibility#retry). Use the same server profile, client, method, request ID and parameters. A new request ID could start a second turn.',
           'Keep the server open to [try the Python client](/build-a-client). When you finish, unset `LIL_CODE_TOKEN` and `LIL_CODE_URL` in the client terminal and stop the test server with Control-C.',
         ],
       },
@@ -276,6 +277,7 @@ export const guides: Guide[] = [
   ...operations,
   ...integrations.filter(guide => guide.group === 'Operations'),
   protocol,
+  compatibility,
   access,
   reference,
   {
@@ -290,7 +292,7 @@ export const guides: Guide[] = [
         id: 'discover',
         title: 'Check the server first',
         blocks: [
-          'Use the [CLI walkthrough](/cli) to inspect the server’s methods. The example needs `project.list`, the SSE capability and a token with read access. To follow a thread, check for `thread.read` too.',
+          'Use the [CLI walkthrough](/cli) to inspect the server’s methods. The example needs `project.list`, the SSE capability and a token with read access. To follow a thread, check for `thread.read` too. See [API compatibility](/compatibility) for older and newer builds.',
           'In the private owner terminal, replace `p1` with the registered project ID and issue a [read token](/access) for just that project. Use a new request ID each time. Keep the response private.',
           examples.issue,
           'Run the downloaded `watch.py` from a separate terminal without the owner token. Enter the port from the server’s loopback URL and the new `token` when prompted. Save `clientId` for revocation.',

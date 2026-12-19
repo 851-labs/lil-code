@@ -96,7 +96,11 @@ export function Header({ guide }: { guide: Guide }) {
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark')
   const [panel, setPanel] = useState<'menu' | 'contents' | 'search' | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
-  const close = () => dialog.current?.close()
+  function close() {
+    // A second shortcut can arrive before the browser dispatches the close event.
+    dialog.current?.close()
+    setPanel(null)
+  }
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -140,7 +144,7 @@ export function Header({ guide }: { guide: Guide }) {
       </div>
       <dialog ref={dialog} aria-label={panel === 'search' ? 'Search docs' : 'Navigation'}
         className={panel === 'search' ? 'search-dialog' : 'menu-dialog'}
-        onClose={() => setPanel(null)}
+        onClose={event => { if (!event.currentTarget.open) setPanel(null) }}
         onClick={event => { if (event.target === event.currentTarget) close() }}>
         {(panel === 'menu' || panel === 'contents') && (
           <div className="menu-panel">

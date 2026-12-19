@@ -59,6 +59,32 @@ test('the server update walkthrough reconnects without writing or approving work
   assert.ok(planned.blocks.every(block => !block.language))
 })
 
+test('the compatibility guide separates v1 guarantees and offline descriptions from live discovery', () => {
+  const guide = guides.find(guide => guide.path === '/compatibility')
+  assert.equal(searchGuides('api compatibility')[0].path, guide.path)
+  assert.equal(guide.sections[0].id, 'guarantees')
+  const [result] = searchGuides('OpenAPI')
+  assert.equal(result.path, guide.path)
+  assert.equal(result.hash, 'offline')
+  const offline = guide.sections.find(section => section.id === 'offline')
+  assert.deepEqual(offline.blocks.filter(block => block.language === 'Shell').map(block => block.code),
+    ['lil-code api openapi', 'lil-code api export'])
+})
+
+test('the compatibility walkthrough checks the steering contract without starting a turn', () => {
+  const guide = guides.find(guide => guide.path === '/compatibility')
+  const discovery = guide.sections.find(section => section.id === 'discovery')
+  const calls = discovery.blocks.filter(block => block.language === 'Shell').flatMap(block => block.code.split('\n'))
+  assert.deepEqual(calls, [
+    'lil-code api call server.hello', 'lil-code api list --json',
+    'lil-code api describe turn.steer --json', 'lil-code api call client.current',
+  ])
+  const steer = catalog.find(method => method.name === 'turn.steer')
+  assert.equal(steer.grant, 'run')
+  assert.ok(steer.mutation)
+  for (const field of steer.required) assert.ok(discovery.blocks.join(' ').includes('`' + field + '`'), field)
+})
+
 test('CLI calls have valid JSON and each mutation has its own request ID', () => {
   const requests = new Set()
   const blocks = guides.flatMap(guide => guide.sections.flatMap(section => section.blocks))

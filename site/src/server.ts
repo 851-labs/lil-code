@@ -66,7 +66,7 @@ export const access: Guide = {
       blocks: [
         'In the [owner terminal](/server#connect), replace `p1` with a real ID from `project.list`. Choose a fresh `requestId`. The server returns a `clientId` for revocation and a secret `token` for the client.',
         shell(call('client.issue', { requestId: 'issue-project', projectId: 'p1', scopes: ['read'] })),
-        'Pass only the new token through a private prompt or pipe. Keep it out of command arguments, configuration in Git and logs. Run `lil-code api call client.current` with that token to verify the scopes, project and account restrictions. The response omits the token.',
+        'Pass only the new token through a private prompt or pipe. Keep it out of command arguments, configuration in Git and logs. If [advertised by the server](/compatibility#discovery), run `lil-code api call client.current` with that token to verify the scopes, project and account restrictions. The response omits the token.',
         'The token works only on the issuing device, including after restart. It never adds a paired computer. Use [pairing](/pairing) only when the other computer can be trusted with all shared data.',
       ],
     },
@@ -243,7 +243,7 @@ export const pairing: Guide = {
         'A receipt can arrive before the history. Follow `thread.read` and the [event stream](/protocol#events) on the controlling computer. Wait for completion, then use the returned thread ID with the same owner. To stop the example, supply the new turn ID.',
         shell(call('remote.turn.start', { ownerId: 'device-b', requestId: 'remote-follow', threadId: 't1', prompt: 'wait' })),
         shell(call('remote.turn.cancel', { ownerId: 'device-b', requestId: 'remote-stop', threadId: 't1', turnId: 'u2' })),
-        'Commands never wait in a delivery queue for an offline peer. If a reply is lost, the turn may have run. Retry from the same controller with identical parameters and request ID. For `stale_group` wait for membership to converge. Resolve `queue_paused` on the execution owner. Imported history and single-turn children cannot take follow-ups.',
+        'Commands never wait in a delivery queue for an offline or [incompatible peer](/compatibility#device-and-profile-versions). If a reply is lost, the turn may have run. Check the thread before retrying from the same controller with identical parameters and request ID. For `stale_group` wait for membership to converge. Resolve `queue_paused` on the execution owner. Imported history and single-turn children cannot take follow-ups.',
         'Both remote start methods accept `attachmentIds`. Files must belong to this project and reach the owner first. For a known file returning `not_found`, wait for sync and retry the same request. Files from another project return `forbidden`.',
       ],
     },
