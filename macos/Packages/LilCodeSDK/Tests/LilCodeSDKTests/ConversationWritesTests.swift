@@ -24,6 +24,7 @@ private actor OwnerCall {
     func call(_ method: String, _ body: Data) async throws -> Data {
         attempts.append((method, body))
         if attempts.count == 1 { throw Failure.disconnected }
+        if method == "approval.respond" { return Data(#"{"ok":true,"future":1}"#.utf8) }
         return Data("{\"threadId\":\"t\",\"turnId\":\"u\",\"extra\":true}\n".utf8)
     }
 }
@@ -116,6 +117,38 @@ struct ConversationWritesTests {
                 "requestId": "r", "threadId": "t", "turnId": "u", "approvalId": "a",
                 "decision": decision.rawValue,
             ])
+    }
+
+    @Test(arguments: [LilCodeAPI.ApprovalDecision.allowOnce, .deny])
+    func nativeDecisionKeepsItsExactBytesAndNeverUsesTheScopedTransport(_ decision: LilCodeAPI.ApprovalDecision)
+        async throws
+    {
+        let recorder = RecordingTransport(#"{"ok":true}"#)
+        let api = try fixtureAPI(recorder)
+        let request = try api.prepareApprovalResponse(
+            requestID: "r", threadID: "t", turnID: "u", approvalID: "a", decision: decision)
+        let owner = OwnerCall()
+        await #expect(throws: OwnerCall.Failure.disconnected) {
+            try await request.sendNativeApproval { try await owner.call("approval.respond", $0) }
+        }
+        try await request.sendNativeApproval { try await owner.call("approval.respond", $0) }
+        let attempts = await owner.attempts
+        try #require(attempts.count == 2)
+        #expect(attempts[0].1 == attempts[1].1)
+        let sent = try JSONDecoder().decode([String: String].self, from: attempts[0].1)
+        #expect(
+            sent == [
+                "requestId": "r", "threadId": "t", "turnId": "u", "approvalId": "a", "decision": decision.rawValue,
+            ])
+        await #expect(throws: Failure.invalidResponse) {
+            try await request.sendNativeApproval { _ in Data(#"{"ok":false}"#.utf8) }
+        }
+        let stop = try api.prepareTurnCancel(threadID: "t", turnID: "u")
+        await #expect(throws: Failure.invalidRequest) {
+            try await stop.sendNativeApproval { try await owner.call("approval.respond", $0) }
+        }
+        #expect(await owner.attempts.count == 2)
+        #expect(await recorder.requests.isEmpty)
     }
 
     @Test func stopBindsOneTurn() async throws {

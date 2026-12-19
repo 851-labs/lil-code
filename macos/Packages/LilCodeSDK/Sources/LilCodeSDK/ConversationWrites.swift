@@ -117,7 +117,7 @@ extension LilCodeAPI {
         let input = Components.Schemas.ApprovalRespondInput(
             approvalId: approvalID, decision: decision == .allowOnce ? .allowOnce : .deny,
             requestId: requestID, threadId: threadID, turnId: turnID)
-        return try prepare(requestID, Operations.ApprovalRespond.id, input) { client, input in
+        return try prepare(requestID, Operations.ApprovalRespond.id, input, native: .approval) { client, input in
             guard try await client.approvalRespond(body: .json(input)).ok.body.json.ok
             else { throw Failure.invalidResponse }
         }
@@ -144,13 +144,8 @@ extension LilCodeAPI {
 private enum NativeRoute: Sendable {
     case thread
     case turn(String)
+    case approval
 
-    var method: String {
-        switch self {
-        case .thread: "thread.start"
-        case .turn: "turn.start"
-        }
-    }
 }
 
 extension LilCodeAPI.PreparedMutation where Output == LilCodeAPI.Receipt {
@@ -162,18 +157,37 @@ extension LilCodeAPI.PreparedMutation where Output == LilCodeAPI.Receipt {
     ) async throws -> LilCodeAPI.Receipt {
         try Task.checkCancellation()
         guard let native else { throw LilCodeAPI.Failure.invalidRequest }
-        let reply = try await call(native.route.method, native.bytes)
-        try Task.checkCancellation()
         switch native.route {
+        case .approval: throw LilCodeAPI.Failure.invalidRequest
         case .thread:
+            let reply = try await call("thread.start", native.bytes)
+            try Task.checkCancellation()
             guard let result = try? JSONDecoder().decode(Components.Schemas.ThreadStartResult.self, from: reply)
             else { throw LilCodeAPI.Failure.invalidResponse }
             return try receipt(result.threadId, result.turnId)
         case .turn(let threadID):
+            let reply = try await call("turn.start", native.bytes)
+            try Task.checkCancellation()
             guard let result = try? JSONDecoder().decode(Components.Schemas.TurnStartResult.self, from: reply)
             else { throw LilCodeAPI.Failure.invalidResponse }
             return try receipt(result.threadId, result.turnId, matching: threadID)
         }
+    }
+}
+
+extension LilCodeAPI.PreparedMutation where Output == Void {
+    /// The native host requires owner authentication for a subscription
+    /// decision. Do not send other mutations (including Stop) on this path.
+    public func sendNativeApproval(
+        via call: @Sendable (Data) async throws -> Data
+    ) async throws {
+        try Task.checkCancellation()
+        guard let native, case .approval = native.route else { throw LilCodeAPI.Failure.invalidRequest }
+        let reply = try await call(native.bytes)
+        try Task.checkCancellation()
+        guard let result = try? JSONDecoder().decode(Components.Schemas.ApprovalRespondResult.self, from: reply),
+            result.ok
+        else { throw LilCodeAPI.Failure.invalidResponse }
     }
 }
 
