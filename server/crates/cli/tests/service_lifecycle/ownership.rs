@@ -88,6 +88,35 @@ async fn handshake(service: &Managed) -> UnixStream {
 }
 
 #[tokio::test]
+async fn a_disconnected_controller_cannot_commit_a_partial_stop() {
+    let service = Managed::start().await;
+    let before = service.profile.discover().await;
+    let mut peer = timeout(LIMIT, handshake(&service)).await.unwrap();
+    let frame = json!({
+        "action": "Stop",
+        "control_key": service.profile.key,
+        "instance_id": service.id,
+    })
+    .to_string();
+    // Deliver valid JSON but cut the frame short. Only a complete request can
+    // authorize a stop, even if the instance is idle and the key is correct.
+    peer.write_u32(frame.len() as u32 + 1).await.unwrap();
+    peer.write_all(frame.as_bytes()).await.unwrap();
+    peer.shutdown().await.unwrap();
+    let mut reply = Vec::new();
+    timeout(LIMIT, peer.read_to_end(&mut reply))
+        .await
+        .unwrap()
+        .unwrap();
+    let after = service.profile.discover().await;
+    let hello = service.api("server.hello", json!({})).await;
+    service.cleanup().await;
+    assert!(reply.is_empty());
+    assert_eq!(before, after);
+    assert_eq!(hello["deviceId"], before["deviceId"]);
+}
+
+#[tokio::test]
 async fn host_rechecks_identity_and_registration_after_the_greeting() {
     let service = Managed::start().await;
     let socket = service.profile.path.join("service.sock");

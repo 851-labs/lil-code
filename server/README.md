@@ -101,3 +101,20 @@ The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI proce
 - Choose `agent` and `accountId` in `thread.start` or save `defaultAgent` and `defaultAccountId` with `preferences.set`. A new profile without a selection uses the offline test agent. A selected subscription that needs sign-in reports an error.
 - `service api --profile PATH --instance ID call METHOD -` accepts a line containing only `controlKey` in a JSON object, then an API request on stdin. This is an owner operation. Use `client.issue` to give an app a scoped bearer. Never share the control key or include it in command arguments.
 - `service stop --profile PATH --instance ID` takes the same private control line and checks active work in the named process. Closing a client leaves the server running. A bare `service stop` still targets the installed Linux user service.
+
+### Mac helper upgrades
+
+1. Resolve `Contents/Helpers/lil-code` inside the current bundle on each launch. Use a private profile in Application Support. Run `discover` first. For `ready`, run `ensure` with just the control key and compare the device and instance IDs. Include the passphrase only to start an app-managed profile. Rediscover after a timeout or a change of instance. An authentication or compatibility failure never warrants replacing the service.
+2. Keep the control key and passphrase in the controller’s Keychain. To issue a reader, run `service api --profile PATH --instance ID call client.issue -`. Pipe the control line, a newline, then `{"requestId":"unique-id","scopes":["read"]}`. Add `projectId` to limit the reader to one project. Save the returned client ID and token privately. Use the bearer for HTTP and events. Check `server.hello`, `api.list` and `client.current` before loading data. Refresh the lists and open thread after each stream reconnect.
+3. On ordinary quit leave the service running. On relaunch reconnect to the compatible instance, even if the bundle changed. `version` is the HTTP major. Save the profile, device and instance IDs when `started` is true. A successful attach proves control-key access but leaves the original launcher unknown.
+4. For **Install and Relaunch**, recheck the saved IDs. Only request a stop for the same owned instance. The service checks for work atomically. Wait for a confirmed stop before replacing a managed helper. Defer the install if the instance is busy, changed or uncertain. Leave external and remote services running.
+
+The [upgrade test](crates/cli/tests/system/mac_upgrade.py) checks both a planned install after an idle stop and recovery when the bundle changes during a turn, a pending approval and a live terminal. It uses two trusted helper builds, temporary app directories and a scripted agent. Run it on a Mac. It does not run the Swift app, access Keychain or install an update.
+
+```sh
+cargo build --locked
+lab=$(mktemp -d)
+git -C .. archive 6f820ab666d6d90b5fdd5ad41b66893dd29b64bf:server | tar -x -C "$lab"
+cargo build --locked --manifest-path "$lab/Cargo.toml" --target-dir "$lab/target"
+python3 -IB crates/cli/tests/system/mac_upgrade.py --older "$lab/target/debug/lil-code"
+```
