@@ -1,6 +1,7 @@
 """No Developer ID, keychain or Apple network calls, even on a signing machine."""
 
 import base64
+import hashlib
 import json
 import os
 import plistlib
@@ -21,8 +22,16 @@ def encoded(data):
     return base64.b64encode(data).decode()
 
 
+def pem(*certs):
+    return "".join(f"-----BEGIN CERTIFICATE-----\n{encoded(cert)}\n-----END CERTIFICATE-----\n"
+                   for cert in certs)
+
+
 TEAM = "TESTTEAM01"
-IDENTITY = "AB" * 20
+LEAF = b"fixture leaf"
+ISSUER = b"fixture issuer"
+IDENTITY = hashlib.sha1(LEAF).hexdigest().upper()
+ORIGINAL = ["/fixture/a keychain.keychain-db", "/fixture/second.keychain-db"]
 REVISION = "01" * 20
 FEED = "https://updates.example.org/preview.xml"
 KEY = encoded(b"x" * 32)
@@ -62,9 +71,17 @@ class SigningTests(unittest.TestCase):
         self.private = []
         self.failure = None
         self.status = "Accepted"
+        self.search_list = ORIGINAL.copy()
+        self.imported = pem(LEAF)
+        self.chain = pem(LEAF, ISSUER, b"fixture root")
+        self.issuer_ou = "G2"
+        self.download = ISSUER
 
     def sign(self, app, identity, keychain):
         self.assertEqual((app.name, identity, keychain), (bundle.APP, IDENTITY, self.private[0]))
+        self.assertEqual(self.search_list, [str(keychain), *ORIGINAL])
+        self.assertIn("verify-cert", self.actions)
+        self.assertIn("set-key-partition-list", self.actions)
         self.assertNotEqual(app, self.package / bundle.APP)
         self.actions.append("bundle.sign")
         if self.failure == "bundle.sign":
@@ -102,8 +119,43 @@ class SigningTests(unittest.TestCase):
             if action == "import":
                 self.assertEqual(words[-1], PASSWORD)
                 self.assertNotIn("-A", words)
+                self.assertIn("-x", words)
                 self.assertIn("/usr/bin/codesign", words)
                 self.assert_private(Path(words[1]), CERT)
+            if action == "set-key-partition-list":
+                self.assertEqual(words[1:7], ["-S", "apple-tool:,apple:", "-s", "-t", "private", "-k"])
+                self.assertEqual(words[-1], str(self.private[0]))
+        elif action == "list-keychains":
+            self.assertEqual(args[2:4], ("-d", "user"))
+            if len(args) > 4:
+                self.assertEqual(args[4], "-s")
+                self.search_list = list(args[5:])
+            stdout = "".join(f'    "{path}"\n' for path in self.search_list)
+        elif action == "set-keychain-settings":
+            self.assertEqual(args[2:], ("-lut", "3600", self.private[0]))
+        elif action == "find-certificate":
+            self.assertEqual(args[2:], ("-a", "-p", self.private[0]))
+            stdout = self.imported
+        elif action == "x509":
+            self.assertEqual(args[0], "/usr/bin/openssl")
+            self.assert_private(args[args.index("-in") + 1], LEAF)
+            stdout = f"issuer= C=US,O=Apple Inc.,OU={self.issuer_ou},CN=Developer ID Certification Authority\n"
+        elif args[0] == "/usr/bin/curl":
+            self.assertEqual(args[1], "--disable")
+            self.assertIn("=https", args)
+            self.assertNotIn("--location", args)
+            name = "DeveloperIDG2CA.cer" if self.issuer_ou == "G2" else "DeveloperIDCA.cer"
+            self.assertEqual(args[-1], "https://www.apple.com/certificateauthority/" + name)
+            args[-2].write_bytes(self.download)
+            action = "download"
+        elif action == "add-certificates":
+            self.assertEqual(args[2:4], ("-k", self.private[0]))
+            self.assertEqual(args[-1].read_bytes(), ISSUER)
+        elif action == "verify-cert":
+            self.assertEqual(self.search_list, [str(self.private[0]), *ORIGINAL])
+            self.assertEqual(args[2:-1], ("-q", "-L", "-P", "-p", "codeSign", "-c"))
+            self.assertEqual(args[-1].read_bytes(), LEAF)
+            stdout = self.chain
         elif action == "find-identity":
             self.assertEqual(args[-1], self.private[0])
             stdout = self.listing
@@ -120,6 +172,7 @@ class SigningTests(unittest.TestCase):
             stderr = "Timestamp=fixture"
         elif action == "notarytool":
             self.assertIn("delete-keychain", self.actions)
+            self.assertEqual(self.search_list, ORIGINAL)
             self.assertTrue(all(not path.exists() for path in self.private))
             self.assertIn("--wait", args)
             self.assert_private(args[args.index("--key") + 1], API_KEY)
@@ -142,7 +195,10 @@ class SigningTests(unittest.TestCase):
     def stage(self, **env):
         self.actions.clear()
         self.private.clear()
+        pins = {ou: (name, hashlib.sha256(ISSUER).hexdigest())
+                for ou, (name, _) in notary.DEVELOPER_ID_CA.items()}
         with patch.dict(os.environ, {**self.env, **env}, clear=True), \
+                patch.dict(notary.DEVELOPER_ID_CA, pins), \
                 patch.object(bundle, "verify_package", return_value=self.before), \
                 patch.object(bundle, "copy_bundle", side_effect=lambda _, app: app.mkdir()), \
                 patch.object(bundle, "sign", self.sign), \
@@ -201,6 +257,38 @@ class SigningTests(unittest.TestCase):
             self.stage()
         self.assertEqual(self.actions, [])
 
+    def test_keychain_is_hosted_only(self):
+        with patch.dict(os.environ, {"RUNNER_ENVIRONMENT": "self-hosted"}), \
+                patch("notary._run") as run, self.assertRaisesRegex(ValueError, "GitHub-hosted"):
+            with notary._keychain(CERT, PASSWORD, IDENTITY, TEAM):
+                self.fail("Unexpected local keychain")
+        run.assert_not_called()
+
+    def test_imported_pinned_issuer_needs_no_download_but_still_requires_trust(self):
+        self.imported = pem(ISSUER, LEAF)
+        self.stage()
+        self.assertNotIn("download", self.actions)
+        self.assertNotIn("add-certificates", self.actions)
+        self.assertIn("verify-cert", self.actions)
+
+    def test_original_apple_issuer(self):
+        self.issuer_ou = "Apple Certification Authority"
+        self.stage()
+        self.assertIn("add-certificates", self.actions)
+
+    def test_chain_must_use_selected_leaf_and_pinned_issuer(self):
+        for field, value in [
+            ("imported", pem(b"other")), ("imported", pem(LEAF, LEAF)), ("issuer_ou", "Unknown"),
+            ("download", b"untrusted"), ("chain", pem(LEAF, ISSUER)),
+            ("chain", pem(b"wrong leaf", ISSUER, b"root")), ("chain", pem(LEAF, b"other", b"root")),
+        ]:
+            with self.subTest(field=field), patch.object(self, field, value), self.assertRaises(ValueError):
+                self.stage()
+            if field != "chain":
+                self.assertNotIn("add-certificates", self.actions)
+            self.assertNotIn("bundle.sign", self.actions)
+            self.assert_clean()
+
     @patch("notary.gatekeeper_enabled", return_value=True)
     @patch("notary._run")
     def test_gatekeeper_rejects_overrides_and_incomplete_results_even_with_exit_zero(self, run, enabled):
@@ -237,17 +325,20 @@ class SigningTests(unittest.TestCase):
 
     def assert_clean(self):
         self.assertIn("delete-keychain", self.actions)
+        self.assertEqual(self.search_list, ORIGINAL)
         self.assertTrue(all(not path.parent.exists() for path in self.private))
         self.assertEqual(list(self.root.iterdir()), [self.package])
 
     def test_failures_clean_up_and_never_expose_output(self):
         errors = (ValueError, subprocess.CalledProcessError)
-        for self.failure in ["import", "bundle.sign", "--sign", "timestamp", "notarytool",
+        for self.failure in ["create-keychain", "set-keychain-settings", "import", "find-certificate",
+                             "download", "add-certificates", "verify-cert", "set-key-partition-list",
+                             "bundle.sign", "--sign", "timestamp", "delete-keychain", "notarytool",
                              "staple", "validate", "--assess"]:
             with self.subTest(action=self.failure), self.assertRaises(errors):
                 self.stage()
             self.assert_clean()
-            if self.failure in ["import", "bundle.sign", "--sign", "timestamp"]:
+            if self.failure not in ["notarytool", "staple", "validate", "--assess"]:
                 self.assertNotIn("notarytool", self.actions)
 
     def test_rejected_or_pending_is_never_stapled(self):

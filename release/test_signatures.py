@@ -14,6 +14,26 @@ import bundle
 
 
 class SigningTests(unittest.TestCase):
+    def test_signing_errors_use_only_fixed_categories(self):
+        for diagnostic, expected in [
+            ("unable to build chain to self-signed root\nerrSecInternalComponent", "chain is not trusted"),
+            ("User interaction is not allowed", "Noninteractive keychain access"),
+            ("errSecInternalComponent", "Security framework internal"),
+            ("The timestamp service is not available", "Secure timestamping failed"),
+            ("no identity found", "identity was not found"),
+            ("resource fork, Finder information", "private temporary directory"),
+            ("unknown diagnostic", "Unclassified signing error"),
+        ]:
+            message = f"/private/path ::warning::private content\n{diagnostic}"
+            for stderr in (message, message.encode()):
+                error = subprocess.CalledProcessError(1, ["codesign"], stderr=stderr)
+                with self.subTest(diagnostic=diagnostic), patch("bundle.check_layout"), \
+                        patch("subprocess.run", side_effect=error), self.assertRaisesRegex(ValueError, expected) as caught:
+                    bundle.sign(Path("/private/path/test.app"))
+                self.assertIn("Installer.xpc (status 1)", str(caught.exception))
+                self.assertNotIn("/private", str(caught.exception))
+                self.assertNotIn("warning", str(caught.exception))
+
     def test_copy_preserves_links_but_excludes_finder_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "original"

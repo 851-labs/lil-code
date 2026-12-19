@@ -3,11 +3,13 @@
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import plistlib
 import re
 import secrets
+import shlex
 import signal
 import subprocess
 import sys
@@ -21,6 +23,13 @@ import bundle
 from bundle import APP, require
 
 DMG_ID = bundle.BUNDLE_ID + ".dmg"
+# DER digests of Apple's public Developer ID intermediates, keyed by issuer OU.
+DEVELOPER_ID_CA = {
+    "Apple Certification Authority": (
+        "DeveloperIDCA.cer", "7afc9d01a62f03a2de9637936d4afe68090d2de18d03f29c88cfb0b1ba63587f"),
+    "G2": (
+        "DeveloperIDG2CA.cer", "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a"),
+}
 SECRET_NAMES = (
     "APPLE_CERTIFICATE_BASE64",
     "APPLE_CERTIFICATE_PASSWORD",
@@ -147,30 +156,92 @@ def _private_file(path, data):
         file.write(data)
 
 
+def _certificates(pem):
+    blocks = re.findall(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", pem, re.S)
+    return [base64.b64decode("".join(block.split()), validate=True) for block in blocks]
+
+
+def _verify_chain(keychain, identity):
+    imported = _certificates(_run("/usr/bin/security", "find-certificate", "-a", "-p", keychain).stdout)
+    selected = [cert for cert in imported if hashlib.sha1(cert).hexdigest().upper() == identity]
+    require(len(selected) == 1, "Expected the selected Developer ID leaf certificate")
+    leaf = keychain.parent / "leaf.cer"
+    _private_file(leaf, selected[0])
+    issuer = _run("/usr/bin/openssl", "x509", "-inform", "DER", "-in", leaf,
+                  "-issuer", "-nameopt", "RFC2253", "-noout").stdout.strip()
+    match = re.fullmatch(r"issuer=\s*C=US,O=Apple Inc\.,OU=([^,]+),CN=Developer ID Certification Authority",
+                         issuer)
+    require(match and match[1] in DEVELOPER_ID_CA, "Unrecognized Apple Developer ID issuer")
+    name, expected = DEVELOPER_ID_CA[match[1]]
+    if not any(hashlib.sha256(cert).hexdigest() == expected for cert in imported):
+        issuer_path = keychain.parent / name
+        try:
+            _run("/usr/bin/curl", "--disable", "--fail", "--silent", "--proto", "=https",
+                 "--retry", "2", "--max-time", "30", "--max-filesize", "16384",
+                 "--output", issuer_path, "https://www.apple.com/certificateauthority/" + name)
+        except subprocess.CalledProcessError:
+            raise ValueError("Unable to fetch the Apple Developer ID intermediate") from None
+        require(bundle.sha256(issuer_path) == expected, "Apple Developer ID intermediate digest mismatch")
+        # Import an intermediate, never a new trust anchor.
+        _run("/usr/bin/security", "add-certificates", "-k", keychain, issuer_path)
+    # Like codesign, use the normal search list for the issuer. Require local
+    # resolution to an existing trusted root through the pinned intermediate.
+    try:
+        verified = _run("/usr/bin/security", "verify-cert", "-q", "-L", "-P",
+                        "-p", "codeSign", "-c", leaf)
+    except subprocess.CalledProcessError:
+        raise ValueError("Apple Developer ID chain failed local code signing trust evaluation") from None
+    chain = _certificates(verified.stdout)
+    require(len(chain) >= 3 and chain[0] == selected[0] and hashlib.sha256(chain[1]).hexdigest() == expected,
+            "Unexpected Apple Developer ID certificate chain")
+
+
+def _search_list():
+    return shlex.split(_run("/usr/bin/security", "list-keychains", "-d", "user").stdout)
+
+
+def _set_search_list(entries):
+    _run("/usr/bin/security", "list-keychains", "-d", "user", "-s", *entries)
+    require([Path(path).resolve() for path in _search_list()] == [Path(path).resolve() for path in entries],
+            "Unable to verify the signing runner's keychain search list")
+
+
 @contextmanager
 def _keychain(certificate, password, identity, team_id):
+    require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+            "Temporary signing keychains require a GitHub-hosted runner")
+    original = _search_list()
     with TemporaryDirectory(prefix="lil-code-identity-") as temp:
-        keychain = Path(temp) / "signing.keychain-db"
+        keychain = Path(temp).resolve() / "signing.keychain-db"
         p12 = Path(temp) / "identity.p12"
         unlock = secrets.token_hex(32)
         try:
             _security("create-keychain", "-p", unlock, keychain)
+            # --keychain limits codesign identity lookup, not chain discovery.
+            _set_search_list([str(keychain), *original])
+            _run("/usr/bin/security", "set-keychain-settings", "-lut", "3600", keychain)
             _security("unlock-keychain", "-p", unlock, keychain)
             _private_file(p12, certificate)
             _security("import", p12, "-k", keychain, "-f", "pkcs12", "-x",
                       "-T", "/usr/bin/codesign", "-P", password)
             p12.unlink()
+            _verify_chain(keychain, identity)
             listing = _run("/usr/bin/security", "find-identity", "-v", "-p",
                            "codesigning", keychain).stdout
             identities = re.findall(r'^\s*\d+\)\s+([A-Fa-f0-9]{40})\s+"([^"\n]+)"', listing, re.M)
             require(len(identities) == 1 and identities[0][0].upper() == identity
                     and re.fullmatch(rf"Developer ID Application: .+ \({team_id}\)", identities[0][1]),
                     "Expected the selected Developer ID Application identity and team")
-            _security("set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", unlock, keychain)
+            _security("set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-t", "private",
+                      "-k", unlock, keychain)
+            _security("unlock-keychain", "-p", unlock, keychain)
             yield keychain
         finally:
-            if keychain.exists():
-                _run("/usr/bin/security", "delete-keychain", keychain)
+            try:
+                if keychain.exists():
+                    _run("/usr/bin/security", "delete-keychain", keychain)
+            finally:
+                _set_search_list(original)
 
 
 def _credentials():
@@ -258,8 +329,11 @@ def stage(package: Path, output: Path, team_id: str, identity: str, revision: st
                         if k not in {"appSHA256", "helperSHA256"}),
                     "Signing changed the package metadata")
             create_dmg(volume, image)
-            _run("/usr/bin/codesign", "--sign", identity, "--keychain", keychain,
-                 "--timestamp", "--identifier", DMG_ID, image)
+            try:
+                _run("/usr/bin/codesign", "--sign", identity, "--keychain", keychain,
+                     "--timestamp", "--identifier", DMG_ID, image)
+            except subprocess.CalledProcessError as error:
+                raise bundle.signing_error(image, error) from None
             _verify_image_signature(image, team_id)
 
         submission = _notarize(image, key, key_id, issuer)

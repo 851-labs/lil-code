@@ -229,6 +229,28 @@ def copy_bundle(source: Path, destination: Path) -> None:
         subprocess.run(["/usr/bin/xattr", "-drs", name, destination], check=True)
 
 
+def signing_error(item: Path, error: subprocess.CalledProcessError) -> ValueError:
+    """Classify known failures. Never expose raw codesign diagnostics or paths."""
+    stderr = error.stderr or ""
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("utf-8", errors="replace")
+    patterns = (
+        (("resource fork", "finder information"), "Use a private temporary directory outside synced folders."),
+        (("unable to build chain", "cssmerr_tp_not_trusted"), "Certificate chain is not trusted."),
+        (("cssmerr_tp_cert_expired", "certificate has expired"), "Signing certificate has expired."),
+        (("cssmerr_tp_cert_revoked", "certificate has been revoked"), "Signing certificate was revoked."),
+        (("interaction is not allowed", "errsecinteractionnotallowed", "errsecauthfailed", "-25308"),
+         "Noninteractive keychain access failed."),
+        (("no identity found", "could not be found in the keychain", "errsecitemnotfound"),
+         "Signing identity was not found."),
+        (("timestamp service", "timestamp could not", "timestamp server"), "Secure timestamping failed."),
+        (("errsecinternalcomponent",), "Security framework internal error."),
+    )
+    reason = next((message for matches, message in patterns if any(m in stderr.lower() for m in matches)),
+                  "Unclassified signing error.")
+    return ValueError(f"codesign failed on {item.name} (status {error.returncode}). {reason}")
+
+
 def sign(app: Path, identity: str = "-", keychain: Path = None) -> None:
     """Use ad hoc signing unless an exact certificate and isolated keychain are supplied."""
     check_layout(app)
@@ -245,10 +267,7 @@ def sign(app: Path, identity: str = "-", keychain: Path = None) -> None:
             subprocess.run(["/usr/bin/codesign", *flags, "--identifier", identifier, *extra, item],
                            check=True, capture_output=True)
         except subprocess.CalledProcessError as error:
-            hint = ""
-            if b"resource fork" in error.stderr or b"Finder information" in error.stderr:
-                hint = " Use a private temporary directory outside synced folders."
-            raise ValueError(f"codesign failed on {item.name} (status {error.returncode}).{hint}") from None
+            raise signing_error(item, error) from None
 
 
 def verify_signature(item: Path, identifier: str, team_id: str = None) -> None:
