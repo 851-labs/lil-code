@@ -41,12 +41,13 @@ const linux: Guide = {
           caption: 'Optional Linux service settings',
           columns: ['Install option', 'Effect'],
           rows: [
-            ['--codex or --opencode', 'Select a trusted provider executable by absolute path.'],
+            ['--codex, --claude or --opencode', 'Select a trusted provider executable by absolute path.'],
             ['--provider-network', 'Allow provider processes to use the network.'],
             ['--gh', 'Select a trusted GitHub CLI by absolute path. GitHub operations also need provider networking.'],
             ['--peer-bind PRIVATE_IPV4:PORT', 'Listen for direct device connections on a stable private IPv4 address and UDP port.'],
           ],
         },
+        'For Claude Code, sign in as the service user with the native CLI and `CLAUDE_CONFIG_DIR` set to `$HOME/.local/share/lil-code/claude`. Keep that directory private and outside your projects and profiles. The service uses this dedicated sign-in. [Connect the account](/accounts#using-a-local-sign-in) on each device.',
         'A new profile defaults to loopback for sync. Set the peer address at initial installation. Paired profiles retain their address across restarts. Keep `lil-code service pair invite` output secret. Every full member automatically receives all supported accounts, including accounts you add later. Review [pairing](/pairing) before inviting a device.',
       ],
     },
@@ -54,7 +55,7 @@ const linux: Guide = {
       id: 'operate',
       title: 'Operate',
       blocks: [
-        'Here, `lil-code service api` and `lil-code service stop` target the installed Linux service. A [managed test profile](/server-lifecycle#service-api) uses both `--profile` and `--instance` instead.',
+        'Here, `lil-code service api` and `lil-code service stop` target the installed Linux service. A [managed profile](/server-lifecycle#service-api) uses both `--profile` and `--instance` instead.',
         'The manager waits for an authenticated API check on every start. Check the unit state and API health, then read recent lifecycle messages. The log command accepts 1–500 lines and filters out other journal entries.',
         shell('lil-code service status', 'lil-code service logs --lines 50'),
         'The service writes its temporary address and owner token to `$XDG_RUNTIME_DIR/lil-code/ready.json` with mode `0600` inside a `0700` directory. Keep it private. The owner token rotates on restart. The `service api`, `service pair` and `service terminal` commands read it directly. Issue [limited grants](/access) to other apps.',

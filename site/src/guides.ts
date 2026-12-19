@@ -2,6 +2,7 @@ import { type Example, type PythonFile, examples } from './examples.ts'
 import { BookOpen, Braces, FolderGit2, Laptop, RefreshCw, Terminal, type LucideIcon } from 'lucide-react'
 import { access, accounts, pairing, server } from './server.ts'
 import { lifecycle } from './lifecycle.ts'
+import { macPreview } from './mac.ts'
 import { operations } from './operations.ts'
 import { integrations } from './integrations.ts'
 import { protocol } from './protocol.ts'
@@ -91,7 +92,7 @@ export const guides: Guide[] = [
         title: 'Your first thread',
         blocks: [
           'Suppose a keyboard shortcut broke after a change. Select the repository as your **project** and start a **thread** to ask “Which test covers the new thread shortcut?” Your prompt and the agent’s response make up one **turn**.',
-          'Ask a follow-up in the same thread to keep the investigation together. In the [Mac app tour](/mac-app), you can try the approval step with sample data.',
+          'Ask a follow-up in the same thread to keep the investigation together. Try an approval in the [Mac app tour](/mac-app) or explore setup and updates for the [Mac preview](/mac-preview).',
         ],
       },
       {
@@ -148,11 +149,12 @@ export const guides: Guide[] = [
         title: 'Retry a failed turn',
         blocks: [
           'Press **⇧⌘D** again to close the inspector. Open **Window restoration** under **lil-mux**. Choose **Retry** to replay the interrupted sample. Press **⌃⌘.** while the reply streams to stop it.',
-          'Press **⌘K** to find more commands, or **⌘,** to open Settings. The account connections in this prototype are simulated. See the [planned Mac helper](/server-lifecycle#mac-helper) for how the app could eventually connect to a server.',
+          'Press **⌘K** to find more commands, or **⌘,** to open Settings. The account connections in this prototype are simulated. [Try a server update](/mac-preview#try-it) to see why an approval can delay a restart.',
         ],
       },
     ],
   },
+  macPreview,
   {
     path: '/projects-and-threads',
     title: 'Projects and threads',

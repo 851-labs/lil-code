@@ -64,7 +64,7 @@ export const lifecycle: Guide = {
       id: 'providers',
       title: 'Optional providers',
       blocks: [
-        'When `lil-code service ensure --profile DIR` starts a server, it loads no external providers by default. For [agent accounts](/accounts#accounts-and-preferences), add `--codex PATH`, `--claude PATH` (Claude Code on macOS) or `--opencode PATH` (OpenCode v2). You can combine these flags.',
+        'When `lil-code service ensure --profile DIR` starts a server, it loads no external providers by default. For [agent accounts](/accounts#accounts-and-preferences), add `--codex PATH`, `--claude PATH` (Claude Code) or `--opencode PATH` (OpenCode v2). You can combine these flags.',
         'Use an absolute path to each trusted executable. You or root must own the file. Only the owner may have write access.',
         'Provider network access is off by default. Add `--provider-network` to let providers and their tools use the network, then [check agent readiness](/accounts#checking-agent-readiness). For [GitHub pull requests](/project-tools#github-pull-requests), include both `--gh PATH` and `--provider-network`.',
         'For [device pairing](/pairing#pair-and-replicate), `--peer-bind ADDRESS:PORT` sets the peer address separately. The HTTP API stays on loopback.',
@@ -127,7 +127,7 @@ export const lifecycle: Guide = {
       id: 'mac-helper',
       title: 'Planned Mac helper',
       blocks: [
-        'The [Mac app](/mac-app) and Pixelbook still use mock data. The CLI commands above work independently. Bundling a server with the Mac app is planned. Closing the last window would disconnect the client and leave the server running.',
+        'The [Mac app tour](/mac-app) and Pixelbook use sample data. The CLI commands above work independently. The [Mac preview](/mac-preview#setup) is planned to include the Rust server. Closing the last window would leave it running. See [when an update can restart it](/mac-preview#updates).',
       ],
     },
   ],

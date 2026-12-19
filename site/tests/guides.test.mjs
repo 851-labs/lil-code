@@ -48,6 +48,34 @@ test('the sync overview distinguishes portable credentials and local state', () 
   ])
 })
 
+test('the Mac preview separates the offline exercise from planned distribution', () => {
+  const guide = guides.find(g => g.path === '/mac-preview')
+  assert.equal(guide.badge, 'Design preview')
+  assert.equal(guide.download, undefined)
+  const blocks = guide.sections.flatMap(section => section.blocks)
+  assert.ok(!blocks.some(block => block.download))
+  assert.deepEqual(blocks.filter(block => block.language).map(block => block.code), [
+    'cd macos\nswift run pixelbook server-access',
+  ])
+  const prose = blocks.filter(block => typeof block === 'string').join('\n')
+  assert.doesNotMatch(prose, /\.(dmg|pkg|zip)\b|appcast\.xml|\/releases\/download\//i)
+  assert.ok(prose.includes('](/server-lifecycle#safe-stop)'))
+  assert.ok(prose.includes('](/compatibility#versions)'))
+})
+
+test('Mac setup, updates and recovery have distinct searchable sections', () => {
+  assert.equal(searchGuides('Mac app')[0].path, '/mac-app')
+  for (const [query, hash] of [
+    ['Mac preview', undefined], ['Pixelbook', 'try-it'], ['Mac setup', 'setup'],
+    ['Apple silicon', 'setup'], ['Check for updates', 'updates'], ['Sparkle', 'updates'],
+    ['After a relaunch', 'relaunch'], ['expired sign-in', 'recovery'],
+  ]) {
+    const [result] = searchGuides(query)
+    assert.equal(result.path, '/mac-preview', query)
+    assert.equal(result.hash, hash, query)
+  }
+})
+
 test('the server update walkthrough reconnects without writing or approving work', () => {
   const guide = guides.find(guide => guide.path === '/server-lifecycle')
   assert.equal(searchGuides('server lifecycle')[0].path, guide.path)

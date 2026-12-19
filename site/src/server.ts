@@ -17,7 +17,7 @@ export const server: Guide = {
         examples.build,
         'This changes the search path in the current shell only. To install the executable for your user account, run the following optional command from `server/`.',
         shell('cargo install --locked --path crates/cli'),
-        'The steps below run a foreground server. A client launcher can [find or start a managed test profile](/server-lifecycle#discover). To start automatically on Linux, use the [Linux service](/linux).',
+        'The steps below run a foreground server. A client launcher can [find or start a managed profile](/server-lifecycle#discover). To start automatically on Linux, use the [Linux service](/linux).',
       ],
     },
     {
@@ -127,7 +127,7 @@ export const accounts: Guide = {
           rows: [
             ['Codex', 'Portable OpenAI API key or a local ChatGPT login. The local login supports text and model-dependent inline images.'],
             ['OpenCode', 'Portable OpenAI API key. Select an explicit openai/<id> model advertised at ACP startup.'],
-            ['Claude Code', 'Local Claude.ai login on macOS with the signed native executable and an unlocked Keychain.'],
+            ['Claude Code', 'Local Claude.ai login with the signed native CLI and an unlocked Keychain on macOS, or a separate sign-in on Linux.'],
           ],
         },
         'Provider workers require a working sandbox. Linux uses Bubblewrap with unprivileged user namespaces. A working API alone cannot confirm that a provider can launch.',
@@ -154,7 +154,7 @@ export const accounts: Guide = {
         shell(call('account.save', { requestId: 'new-login', name: 'Personal', agent: 'codex' })),
         shell(call('account.bind', { requestId: 'bind-login', accountId: 'a1', connected: true }), call('agent.inspect', { agent: 'codex', accountId: 'a1' })),
         'Use a trusted Local project with `access` set to `read`. A native login runs in an empty directory without repository tools, user plugins or a shell. Only the local owner can use it. Check `ready` before choosing to send a potentially billable prompt.',
-        'For Claude Code, sign in locally and use `--claude /absolute/path/to/claude --provider-network` with `agent` set to `claude`. The signed CLI and macOS security utility need read access to the login Keychain and system security services. The adapter is unavailable on Linux. Each request gets the current prompt and up to 32 completed turns within 96 KiB of text history.',
+        'For Claude Code, use `--claude /absolute/path/to/claude --provider-network` with `agent` set to `claude`. On macOS, sign in with the signed native CLI and unlock the login Keychain. On Linux, use a [separate sign-in](/linux#providers-and-pairing). Each request gets the current prompt and up to 32 completed turns within 96 KiB of text history.',
         'Only one account per provider can be bound locally. Other devices see `reauthenticationRequired` until they bind their own login. If a paired computer adds a key, resolve `credentialConflict` by explicitly disconnecting the local binding or removing the key. An existing thread keeps its original sign-in method.',
         'After the last turn, setting `connected` to `false` disconnects just this profile. The provider CLI stays signed in.',
         shell(call('account.bind', { requestId: 'disconnect-login', accountId: 'a1', connected: false })),
