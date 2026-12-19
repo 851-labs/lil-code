@@ -27,6 +27,7 @@
             let sandbox = native ? "readOnly" : "workspaceWrite"
             var signedIn = false
             var resumed = false
+            var project = false
             while let line = readLine() {
                 guard let message = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? Object,
                     let method = message["method"] as? String
@@ -34,7 +35,7 @@
                 if method == "initialized" { continue }
                 guard let id = message["id"] as? Int else { exit(1) }
                 let params = message["params"] as? Object ?? [:]
-                let result: Object
+                var result: Object
                 switch method {
                 case "initialize", "account/rateLimits/read", "account/usage/read":
                     result = [:]
@@ -67,6 +68,19 @@
                         "approvalPolicy": policy, "approvalsReviewer": "user",
                         "sandbox": ["type": sandbox, "networkAccess": false],
                     ]
+                    project = params["isolatedDynamicTools"] as? Bool == true
+                    if project {
+                        guard native, !resumed, params["ephemeral"] as? Bool == true,
+                            (params["environments"] as? [Any])?.isEmpty == true,
+                            let tools = params["dynamicTools"] as? [Object],
+                            Set(tools.compactMap { $0["name"] as? String }) == [
+                                "list_files", "search_files", "read_file", "create_file", "write_file",
+                                "run_command",
+                            ]
+                        else { exit(1) }
+                        result["isolatedDynamicTools"] = true
+                        result["thread"] = projectThread(cwd)
+                    }
                 case "thread/settings/update":
                     guard native, resumed else { exit(1) }
                     result = [:]
@@ -75,7 +89,7 @@
                         "id": thread, "cwd": cwd, "model": model,
                         "modelProvider": "openai", "environments": [],
                     ]
-                    result = ["thread": record]
+                    result = ["thread": project ? projectThread(cwd) : record]
                 case "turn/start":
                     guard signedIn, params["threadId"] as? String == thread,
                         params["approvalPolicy"] as? String == policy,
@@ -92,6 +106,10 @@
                         guard try String(contentsOf: marker, encoding: .utf8) == "before\n" else { exit(1) }
                         try Data("after\n".utf8).write(to: marker)
                     }
+                    if project {
+                        try projectTurn(id: id, params: params)
+                        continue
+                    }
                     let text = native ? (resumed ? "Native resumed" : "Native started") : "Project edited"
                     try complete(id: id, text: text)
                     continue
@@ -100,6 +118,57 @@
                 }
                 try send(["id": id, "result": result])
             }
+        }
+
+        private static func projectThread(_ cwd: String) -> Object {
+            [
+                "id": thread, "cwd": cwd, "model": model, "modelProvider": "openai",
+                "ephemeral": true, "environments": [],
+            ]
+        }
+
+        // This process stays in an empty sandbox. Only the host may perform
+        // an edit or run a command after the user's decision in the app.
+        private static func projectTurn(id: Int, params: Object) throws {
+            guard let input = params["input"] as? [Object], let prompt = input.first?["text"] as? String,
+                let current = prompt.components(separatedBy: "Current request:").last
+            else { exit(1) }
+            let turn = "fixture-turn"
+            try send(["id": id, "result": ["turn": ["id": turn, "status": "inProgress"]]])
+            let delta: Object = ["threadId": thread, "turnId": turn, "itemId": "m", "delta": "Working "]
+            try send(["method": "item/agentMessage/delta", "params": delta])
+            let text = try ProjectScenario.run(current: current, history: prompt) { number, tool, args, expected in
+                let call = "c\(number)"
+                func item(_ status: String) throws {
+                    let item: Object = [
+                        "type": "dynamicToolCall", "id": call, "status": status,
+                        "tool": tool, "arguments": args,
+                    ]
+                    let fields: Object = ["threadId": thread, "turnId": turn, "item": item]
+                    try send([
+                        "method": status == "inProgress" ? "item/started" : "item/completed", "params": fields,
+                    ])
+                }
+                try item("inProgress")
+                let fields: Object = [
+                    "threadId": thread, "turnId": turn, "callId": call,
+                    "tool": tool, "arguments": args,
+                ]
+                try send(["method": "item/tool/call", "id": number, "params": fields])
+                guard let line = readLine(),
+                    let reply = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? Object,
+                    reply["id"] as? Int == number, let result = reply["result"] as? Object,
+                    result["success"] as? Bool == expected,
+                    let items = result["contentItems"] as? [Object], let content = items.first?["text"] as? String
+                else { exit(1) }
+                try item("completed")
+                return content
+            }
+            let message = ["type": "agentMessage", "id": "m", "text": "Working \(text)"]
+            let sent: Object = ["threadId": thread, "turnId": turn, "item": message]
+            try send(["method": "item/completed", "params": sent])
+            let done: Object = ["threadId": thread, "turn": ["id": turn, "status": "completed"]]
+            try send(["method": "turn/completed", "params": done])
         }
 
         private static func configuration(native: Bool) -> Object {

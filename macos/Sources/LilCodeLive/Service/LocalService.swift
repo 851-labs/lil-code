@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeSDK
 
 /// One controller per app profile. Windows may leave independently. Neither
 /// closing a window nor cancellation of a CLI call requests a server stop.
@@ -239,6 +240,35 @@ extension LocalService {
         defer { finish() }
         try ServiceSetup.validate(method, body: body)
         return try await api(method, body: body, instanceID: instanceID)
+    }
+
+    /// Native project decisions require the owner on the execution host.
+    /// Check the local binding, then match the scoped client's latest pending
+    /// action against the entire review the user confirmed. No fallback.
+    func nativeApproval(
+        in workspace: WorkspaceAccess, decision: LilCodeAPI.ApprovalDecision, shown: ApprovalReview
+    ) async throws {
+        guard workspace.service === self, workspace.mode == .subscriptionProject,
+            let instance = workspace.session.endpoint.instanceID, let account = workspace.scope.accountID
+        else { throw ServiceFailure.denied }
+        try begin()
+        defer { finish() }
+        let (_, endpoint) = try owner(instance)
+        let original = workspace.session.endpoint
+        guard endpoint.deviceID == workspace.scope.deviceID, endpoint.deviceID == original.deviceID,
+            endpoint.url == original.url, endpoint.version == original.version
+        else {
+            throw ServiceFailure.changed
+        }
+        let scope = NativeScope(
+            projectID: workspace.scope.projectID, accountID: account, agent: workspace.agent,
+            projectSubscription: true)
+        let accounts = try await api("account.list", body: Data("{}".utf8), instanceID: instance)
+        try scope.checkAccount(accounts)
+        let request = try await workspace.verifiedDecision(decision, shown: shown)
+        try await request.sendNativeApproval { bytes in
+            try await self.api("approval.respond", body: bytes, instanceID: instance)
+        }
     }
 
     /// A device-local CLI login cannot be delegated to an issued run grant.

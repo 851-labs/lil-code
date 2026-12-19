@@ -37,7 +37,9 @@ struct ProviderFixture: Sendable {
             compiler.environment = ["HOME": home.path, "TMPDIR": root.path, "PATH": "/usr/bin:/bin"]
             compiler.arguments = [
                 "swiftc", "-parse-as-library", "-D", "LIL_CODE_FIXTURE", "-module-cache-path",
-                root.appending(path: "modules").path, source.path, "-o", selection.executable.path,
+                root.appending(path: "modules").path, source.path,
+                source.deletingLastPathComponent().appending(path: "ProjectScenario.swift").path,
+                "-o", selection.executable.path,
             ]
             try compiler.run()
             compiler.waitUntilExit()

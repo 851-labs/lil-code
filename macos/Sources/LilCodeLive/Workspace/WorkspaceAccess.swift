@@ -162,6 +162,16 @@ struct WorkspaceAccess: Sendable {
     func decide(
         _ decision: LilCodeAPI.ApprovalDecision, shown: ApprovalReview
     ) async throws {
+        if mode == .subscriptionProject {
+            try await service.nativeApproval(in: self, decision: decision, shown: shown)
+        } else {
+            try await verifiedDecision(decision, shown: shown).send()
+        }
+    }
+
+    func verifiedDecision(
+        _ decision: LilCodeAPI.ApprovalDecision, shown: ApprovalReview
+    ) async throws -> LilCodeAPI.PreparedMutation<Void> {
         guard hasApproval, let request = shown.approval else { throw ServiceFailure.denied }
         try await recheck()
         let page = try await api.readTranscript(id: request.threadID, limit: 1)
@@ -169,10 +179,10 @@ struct WorkspaceAccess: Sendable {
         guard permits(page.thread), shown.permits(decision, current: current, now: Self.now) else {
             throw ServiceFailure.changed
         }
-        try await api.prepareApprovalResponse(
+        return try api.prepareApprovalResponse(
             threadID: request.threadID, turnID: request.turnID, approvalID: request.approvalID,
             decision: decision
-        ).send()
+        )
     }
 
     func cancel(_ row: LilCodeAPI.ThreadRecord) async throws {
