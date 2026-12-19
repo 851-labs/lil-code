@@ -18,6 +18,9 @@ const MAX_INPUT: usize = 1024 * 1024;
 pub(crate) enum Command {
     /// Write the complete JSON reference without a server or credentials
     Export,
+    /// Write the OpenAPI 3.1 contract as JSON without connecting to a server
+    #[command(name = "openapi")]
+    OpenApi,
     #[command(flatten)]
     Online(Api),
 }
@@ -49,6 +52,10 @@ pub(crate) enum Api {
 
 pub(crate) fn export() -> Result<()> {
     print_json(&lil_code::api_reference(), true)
+}
+
+pub(crate) fn openapi() -> Result<()> {
+    print_json(&lil_code_server::openapi()?, true)
 }
 
 fn print_json(value: &impl Serialize, pretty: bool) -> Result<()> {

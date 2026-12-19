@@ -68,6 +68,7 @@ async fn main() -> Result<()> {
         Command::Terminal(command) => command.execute(connect()?, "lil-code").await,
         Command::Pair(command) => command.execute(connect()?).await,
         Command::Api(api::Command::Export) => api::export(),
+        Command::Api(api::Command::OpenApi) => api::openapi(),
         Command::Api(api::Command::Online(command)) => command.execute(connect()?).await,
     }
 }

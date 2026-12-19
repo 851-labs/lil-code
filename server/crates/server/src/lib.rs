@@ -9,8 +9,10 @@
 )]
 
 mod http;
+mod openapi;
 
 pub use lil_code_runtime::{ApiReference, Control, Providers, api_reference};
+pub use openapi::openapi;
 use std::{
     io,
     net::{Ipv4Addr, SocketAddr},

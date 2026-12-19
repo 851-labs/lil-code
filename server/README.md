@@ -42,6 +42,8 @@ To install the executable locally, run `cargo install --locked --path crates/cli
 
 Check the published descriptions against the built binary with `target/debug/lil-code api export | node ../site/scripts/import-api.mjs --check`.
 
+Run `target/debug/lil-code api openapi` to write OpenAPI 3.1 JSON to stdout. Both exports run offline. The [contract test](crates/cli/tests/openapi.rs) compares every operation, example and schema with the registry. Method names determine the generated names, so `turn.start` becomes `turnStart` with `TurnStartInput` and `TurnStartResult`. The document preserves nullable fields and unsigned ranges. Keep language-specific conversions in the consuming client.
+
 ## Tests
 
 Each crate owns its tests. Keep checks of private details in a `#[cfg(test)]` module under `src/`. Exercise public behavior in named integration tests under `tests/`, such as [peer connections](crates/transport/tests/peers.rs) and [turns without HTTP](crates/runtime/tests/turns.rs).
