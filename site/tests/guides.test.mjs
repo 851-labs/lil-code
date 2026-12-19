@@ -8,6 +8,13 @@ import catalog from '../src/methods.json' with { type: 'json' }
 import { publicMethods } from '../scripts/import-api.mjs'
 import { clientSource, examples, serviceExamples } from '../src/examples.ts'
 
+const externalGuides = new Set([
+  'https://github.com/851-labs/lil-code',
+  'https://learn.chatgpt.com/docs/auth',
+  'https://code.claude.com/docs/en/authentication',
+  'https://code.claude.com/docs/en/legal-and-compliance',
+])
+
 test('routes, sections and guide links resolve uniquely', () => {
   const paths = new Set(guides.map(guide => guide.path))
   assert.equal(paths.size, guides.length)
@@ -22,7 +29,7 @@ test('routes, sections and guide links resolve uniquely', () => {
         if (typeof block !== 'string') continue
         for (const [, target] of block.matchAll(/\]\(([^)]+)\)/g)) {
           if (target.startsWith('https://')) {
-            assert.equal(new URL(target).hostname, 'github.com')
+            assert.ok(externalGuides.has(target), 'Unexpected external link ' + target)
             continue
           }
           const [path, anchor] = target.split('#')
@@ -46,6 +53,27 @@ test('the sync overview distinguishes portable credentials and local state', () 
     ['Running processes and terminals', 'Machine-specific'],
     ['Device identity keys', 'Machine-specific'],
   ])
+})
+
+test('subscription sign-in instructions keep build 5 and both provider logins findable', () => {
+  const guide = guides.find(g => g.path === '/subscriptions')
+  const billing = guide.sections.find(s => s.id === 'build-five').blocks.find(block => block.rows)
+  assert.deepEqual(billing.rows.map(([mode]) => mode), ['Local Chat', 'Project Coding'])
+  assert.match(billing.rows[0][1], /can’t read your checkout/)
+  assert.match(billing.rows[1][1], /billed separately/)
+  for (const [query, hash] of [
+    ['Subscription access', undefined], ['build 5', 'build-five'],
+    ['codex login', 'chatgpt'], ['claude auth login', 'claude'],
+    ['Which computer runs', 'execution-device'],
+  ]) {
+    const [result] = searchGuides(query)
+    assert.equal(result.path, guide.path, query)
+    assert.equal(result.hash, hash, query)
+  }
+  for (const path of ['/accounts', '/mac-preview']) {
+    const text = guides.find(g => g.path === path).sections.flatMap(s => s.blocks).join('\n')
+    for (const provider of ['chatgpt', 'claude']) assert.ok(text.includes(`](/subscriptions#${provider})`))
+  }
 })
 
 test('the Mac tour starts in simulation even in a build with live accounts', () => {

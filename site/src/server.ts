@@ -118,7 +118,7 @@ export const accounts: Guide = {
       id: 'accounts-and-preferences',
       title: 'Choose an agent',
       blocks: [
-        'With a supported **subscription sign-in**, you can chat and send attachments. The provider runs in an empty directory to isolate that login. To let a model read or edit project files or run tests, use a trusted Codex or OpenCode project with a configured **API key**.',
+        'With a [subscription sign-in](/subscriptions), you can chat and send attachments. Local Chat runs in an empty folder without access to the checkout. For project work with a portable key, choose Codex or OpenCode and a trusted project.',
         'You can use [local files and Git](/project-tools) or a [terminal](/terminal) through the CLI with the right Lil Code permissions, independently of any model API key.',
         'Start with `lil-code api call agent.list` to see which agents are configured locally. The `fake` agent runs without a key. For providers, give `serve` the trusted absolute path to each native executable and explicitly enable `--provider-network`. Network access extends to the provider’s tools. Real turns can incur charges.',
         {
@@ -150,12 +150,12 @@ export const accounts: Guide = {
       id: 'using-a-local-sign-in',
       title: 'Use a local sign-in',
       blocks: [
-        'Sign in with Codex first. The server supports an owner-only, regular `~/.codex/auth.json` file in the default home. It cannot use a link, an alternate home or a Keychain-only Codex login. Start the server with `--codex /absolute/path/to/codex --provider-network`. Let the regular CLI handle login renewal.',
-        'As owner, create an account without a key. Substitute its returned ID for `a1` before binding and checking it. Binding records a choice and follows the current CLI login, even if you switch users in that CLI.',
+        'On the computer that runs the turn, sign in with [ChatGPT](/subscriptions#chatgpt) or [Claude.ai](/subscriptions#claude). For Codex, start the server with `--codex /absolute/path/to/codex --provider-network`. For Claude Code, use `--claude /absolute/path/to/claude --provider-network` and set `agent` to `claude` in both calls below that name the agent.',
+        'As owner, create an account without a key. Substitute the returned ID for `a1` before binding and checking it. Binding follows the current CLI login, even if you switch users in that CLI.',
         shell(call('account.save', { requestId: 'new-login', name: 'Personal', agent: 'codex' })),
         shell(call('account.bind', { requestId: 'bind-login', accountId: 'a1', connected: true }), call('agent.inspect', { agent: 'codex', accountId: 'a1' })),
-        'Use a trusted Local project with `access` set to `read`. A native login runs in an empty directory without repository tools, user plugins or a shell. The owner of a [fully paired device](/pairing#run-on-a-paired-machine) can also use this subscription by asking the signed-in computer to run a turn. Check `ready` before sending a potentially billable prompt.',
-        'For Claude Code, use `--claude /absolute/path/to/claude --provider-network` with `agent` set to `claude`. On macOS, sign in with the signed native CLI and unlock the login Keychain. On Linux, use a [separate sign-in](/linux#providers-and-pairing). Each request gets the current prompt and up to 32 completed turns within 96 KiB of text history.',
+        'For Local Chat, use a trusted Local project with `access` set to `read`. The provider runs without repository tools, user plugins or a shell. The owner of a [fully paired device](/pairing#run-on-a-paired-machine) can ask the signed-in computer to run a chat turn. Check `ready` before sending a potentially billable prompt.',
+        'In a Claude Code chat, each request gets the current prompt and up to 32 completed turns within 96 KiB of text history.',
         'Only one account per provider can be bound locally. Other devices see `reauthenticationRequired` until they bind their own login. If a paired computer adds a key, resolve `credentialConflict` by explicitly disconnecting the local binding or removing the key. An existing thread keeps its original sign-in method.',
         'After the last turn, setting `connected` to `false` disconnects just this profile. The provider CLI stays signed in.',
         shell(call('account.bind', { requestId: 'disconnect-login', accountId: 'a1', connected: false })),

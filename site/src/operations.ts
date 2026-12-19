@@ -48,7 +48,7 @@ export const operations: Guide[] = [
             questionId: 'q1', answers: [{ fieldId: '1', value: 'Brief' }],
           })),
           'To skip, send the same IDs to `question.dismiss` with a new request ID and no answers. Questions expire within five minutes. Refresh on `stale_question`. Answers sync with history and never grant tool permissions. Omit secrets.',
-          'Codex supports ordinary questions with portable keys. Local sign-ins are tool-free. Secret and app permission requests are declined. OpenCode shows plans and tool activity.',
+          'Codex supports ordinary questions with portable keys. [Local Chat](/subscriptions) runs without tools. Secret and app permission requests are declined. OpenCode shows plans and tool activity.',
         ],
       },
       {

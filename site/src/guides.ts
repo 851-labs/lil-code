@@ -2,6 +2,7 @@ import { type Example, type PythonFile, examples, shell } from './examples.ts'
 import { BookOpen, Braces, FolderGit2, Laptop, RefreshCw, Terminal, type LucideIcon } from 'lucide-react'
 import { access, accounts, pairing, server } from './server.ts'
 import { lifecycle } from './lifecycle.ts'
+import { subscriptions } from './subscriptions.ts'
 import { macPreview } from './mac.ts'
 import { operations } from './operations.ts'
 import { integrations } from './integrations.ts'
@@ -277,6 +278,7 @@ export const guides: Guide[] = [
   lifecycle,
   ...integrations.filter(guide => guide.group === 'Server'),
   accounts,
+  subscriptions,
   pairing,
   ...operations,
   ...integrations.filter(guide => guide.group === 'Operations'),
