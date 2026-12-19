@@ -25,6 +25,7 @@ pub struct UploadAttachment {
     /// A display name with no directories, up to 120 UTF-8 bytes.
     #[schemars(length(min = 1, max = 120))]
     pub name: String,
+    #[serde(deserialize_with = "crate::input::name")]
     pub media_type: AttachmentMediaType,
     /// Standard padded base64. UTF-8 text up to 64 KiB or PNG/JPEG up to 512 KiB.
     #[schemars(length(min = 4, max = 699052))]

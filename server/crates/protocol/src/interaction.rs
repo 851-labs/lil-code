@@ -126,6 +126,7 @@ pub struct AnswerQuestion {
     pub question_id: String,
     /// Exactly one answer for every field in the pending question.
     #[schemars(length(min = 1, max = 3))]
+    #[serde(deserialize_with = "crate::input::objects")]
     pub answers: Vec<QuestionAnswer>,
 }
 

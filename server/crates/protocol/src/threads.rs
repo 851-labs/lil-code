@@ -86,6 +86,7 @@ pub struct StartThread {
     pub project_id: String,
     /// Local by default. A new worktree starts at the selected Git commit.
     #[serde(default)]
+    #[serde(deserialize_with = "crate::input::location")]
     pub location: Location,
     /// Choose fake, codex, opencode or claude. Omit to use shared defaults.
     pub agent: Option<String>,
@@ -97,9 +98,11 @@ pub struct StartThread {
     pub model: Option<String>,
     /// Optional Codex or Claude reasoning effort from agent.inspect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "crate::input::optional_name")]
     pub effort: Option<ReasoningEffort>,
     /// Read-only unless the caller explicitly requests edit access.
     #[serde(default)]
+    #[serde(deserialize_with = "crate::input::name")]
     pub access: Access,
     /// Nonblank, at most 128 KiB of UTF-8.
     pub prompt: String,

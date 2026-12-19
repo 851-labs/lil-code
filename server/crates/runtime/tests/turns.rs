@@ -75,6 +75,17 @@ async fn a_turn_and_its_approval_survive_retries_and_a_profile_reopen() {
         "requestId":"respond","threadId":receipt["threadId"],"turnId":receipt["turnId"],
         "approvalId":pending["pending"][0]["approvalId"],"decision":"deny"
     });
+    // A different encoding of the enum must neither approve the action nor
+    // consume the request ID needed for a valid decision.
+    let mut malformed = decision.clone();
+    malformed["decision"] = json!({"allowOnce": null});
+    let error = runtime
+        .call(&owner, "approval.respond", malformed)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind, Kind::Invalid);
+    let still_waiting = until(&runtime, &owner, &mut events, &receipt, "waiting").await;
+    assert_eq!(still_waiting["pending"], pending["pending"]);
     let respond = || runtime.call(&owner, "approval.respond", decision.clone());
     let result = respond().await.unwrap();
     assert_eq!(respond().await.unwrap(), result);

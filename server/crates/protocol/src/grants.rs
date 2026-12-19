@@ -68,6 +68,7 @@ pub struct Issue {
     pub request_id: String,
     /// At least one permission. Owner authority cannot be delegated.
     #[schemars(length(min = 1))]
+    #[serde(deserialize_with = "crate::input::names")]
     pub scopes: Vec<Scope>,
     /// Confirm the client may run commands with full host-user permissions.
     /// Required when granting terminal, otherwise omit.

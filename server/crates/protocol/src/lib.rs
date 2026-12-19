@@ -32,6 +32,7 @@ mod files;
 mod grants;
 mod history;
 mod imports;
+mod input;
 mod inspect;
 mod interaction;
 mod mcp;

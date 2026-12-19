@@ -19,6 +19,7 @@ pub enum SessionSource {
 #[schemars(description = "")]
 pub struct PreviewSession {
     pub project_id: String,
+    #[serde(deserialize_with = "crate::input::name")]
     pub source: SessionSource,
     /// One .jsonl file below ~/.codex/sessions or ~/.claude/projects.
     /// Relative paths start in the selected provider's session directory.
@@ -32,6 +33,7 @@ pub struct PreviewSession {
 pub struct ImportSession {
     pub request_id: String,
     pub project_id: String,
+    #[serde(deserialize_with = "crate::input::name")]
     pub source: SessionSource,
     pub path: String,
     /// Must match the reviewed session.preview result.

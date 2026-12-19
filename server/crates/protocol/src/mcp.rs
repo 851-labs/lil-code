@@ -25,6 +25,7 @@ pub struct McpDiscover {
     pub project_id: String,
     /// Absolute path to a reviewed, self-contained executable. No shell or arguments.
     pub executable: String,
+    #[serde(deserialize_with = "crate::input::name")]
     pub access: McpAccess,
 }
 
@@ -59,10 +60,12 @@ pub struct McpRegister {
     pub project_id: String,
     pub name: String,
     pub executable: String,
+    #[serde(deserialize_with = "crate::input::name")]
     pub access: McpAccess,
     /// Digest returned by mcp.discover.
     pub program_digest: String,
     /// Only the exact reviewed subset of the discovered descriptors.
+    #[serde(deserialize_with = "crate::input::objects")]
     pub tools: Vec<McpTool>,
 }
 

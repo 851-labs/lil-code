@@ -63,8 +63,10 @@ pub struct CreateTask {
     pub account_id: Option<String>,
     pub model: Option<String>,
     #[serde(default)]
+    #[serde(deserialize_with = "crate::input::name")]
     pub access: Access,
     pub prompt: String,
+    #[serde(deserialize_with = "crate::input::trigger")]
     pub trigger: TaskTrigger,
     #[serde(default)]
     pub paused: bool,

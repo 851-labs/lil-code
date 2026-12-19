@@ -41,5 +41,6 @@ pub struct Respond {
     pub thread_id: String,
     pub turn_id: String,
     pub approval_id: String,
+    #[serde(deserialize_with = "crate::input::name")]
     pub decision: Decision,
 }
