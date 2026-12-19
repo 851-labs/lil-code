@@ -19,7 +19,7 @@ use zeroize::Zeroizing;
 impl Config {
     fn check_paths(&self) -> Result<()> {
         ensure!(self.profile.is_absolute(), "Use an absolute profile path");
-        for path in [&self.codex, &self.opencode, &self.gh]
+        for path in [&self.codex, &self.claude, &self.opencode, &self.gh]
             .into_iter()
             .flatten()
         {

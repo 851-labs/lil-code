@@ -28,6 +28,8 @@ use std::{fs::DirBuilder, io, os::unix::fs::DirBuilderExt, path::Path, process::
 use tokio::process::Command;
 
 pub use launch::{Checkout, ClaudeLogin, Launch, Network};
+#[cfg(target_os = "linux")]
+pub use linux::claude::overlaps_login as overlaps_claude_login;
 pub use paths::{contains, overlaps, private_dir};
 
 /// Prepare a sandboxed command without spawning the child.

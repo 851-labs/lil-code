@@ -101,7 +101,7 @@ async fn inspect(path: &Path, login: LoginCheck, out: &mut AgentInspection) -> S
         Ok(Ok(false)) => Status::ReauthenticationRequired,
         // Native launchers refuse an absent or unsafe login before spawning.
         Ok(Err(e)) if e.to_string() == "reauth_required" => Status::ReauthenticationRequired,
-        Ok(Err(e)) if e.to_string().contains("signed native Claude") => Status::InvalidExecutable,
+        Ok(Err(e)) if e.to_string().contains("native Claude") => Status::InvalidExecutable,
         Ok(Err(_)) => Status::ProbeFailed,
         Err(_) => Status::TimedOut,
     }

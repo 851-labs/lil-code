@@ -1,4 +1,7 @@
 //! Linux Bubblewrap policy. The argument builder is also tested on macOS.
+#[cfg(target_os = "linux")]
+pub(super) mod claude;
+
 use crate::{
     Checkout, Launch, Network, launcher,
     paths::{Paths, check_metadata},
@@ -103,6 +106,10 @@ fn bubblewrap(cmd: &mut Command, paths: &Paths, launch: Launch) -> Result<()> {
         .arg(cwd);
     if checkout == Checkout::Edit {
         protect_git_metadata(cmd, cwd)?;
+    }
+    #[cfg(target_os = "linux")]
+    if matches!(launch, Launch::Claude(crate::ClaudeLogin::Dedicated)) {
+        claude::grant(cmd, paths)?;
     }
     // A symlink to a missing sibling of a bind mount must not create a
     // shadow file in the namespace. Remount only the two synthetic parents.

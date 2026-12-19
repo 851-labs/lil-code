@@ -104,11 +104,26 @@ fn config(service: &Service) -> Config {
     Config {
         profile: service.paths.home.join("private profile"),
         codex: None,
+        claude: None,
         opencode: None,
         gh: None,
         provider_network: false,
         peer_bind: None,
     }
+}
+
+#[test]
+fn previous_installations_load_without_a_claude_path() {
+    let (_tmp, service) = setup();
+    let old = serde_json::to_value(config(&service)).unwrap();
+    assert!(old.get("claude").is_none());
+    let mut restored: Config = serde_json::from_value(old).unwrap();
+    assert!(restored.claude.is_none());
+    let executable = helper(&service.paths.home, "claude", "exit 1");
+    restored.claude = Some(executable.clone());
+    let written = serde_json::to_vec(&restored).unwrap();
+    let read: Config = serde_json::from_slice(&written).unwrap();
+    assert_eq!(read.claude, Some(executable));
 }
 
 async fn running(service: &Service) -> tokio::task::JoinHandle<Result<()>> {

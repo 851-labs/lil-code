@@ -31,6 +31,10 @@ pub(super) struct Config {
     /// Explicit trusted Codex executable
     #[arg(long)]
     codex: Option<PathBuf>,
+    /// Trusted Claude Code binary with a dedicated Linux sign-in
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    claude: Option<PathBuf>,
     /// Explicit trusted OpenCode v2 executable
     #[arg(long)]
     opencode: Option<PathBuf>,

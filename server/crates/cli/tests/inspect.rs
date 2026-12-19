@@ -1,5 +1,9 @@
 //! Owner diagnostics over real HTTP with a disposable, network-free peer.
 //! Neither the test nor the peer opens a provider credential or runs a model.
+#[cfg(target_os = "linux")]
+#[path = "inspect/linux.rs"]
+mod linux;
+
 use std::{
     fs::{self, Permissions},
     os::unix::fs::PermissionsExt,
@@ -23,89 +27,9 @@ const LIMIT: Duration = Duration::from_secs(15);
 
 // Native launchers deliberately reject shell interpreters. Build a small
 // std-only executable instead of weakening the sandbox for tests.
-const PEER: &str = r###"
-use std::{env, io, time::Duration};
-fn main() {
-    assert!(env::var_os("OPENAI_API_KEY").is_none());
-    assert!(env::var_os("ANTHROPIC_API_KEY").is_none());
-    assert!(env::var_os("SHOULD_NOT_INHERIT").is_none());
-    eprintln!("forbidden-marker");
-    let args: Vec<_> = env::args().skip(1).collect();
-    let mode = env::args().next().unwrap();
-    if args.ends_with(&["--version".into()]) {
-        if mode.ends_with("-slow") { std::thread::sleep(Duration::from_secs(30)); }
-        if mode.ends_with("-huge") { print!("{}", "x".repeat(150_000)); }
-        if mode.ends_with("-v1") { println!("1.19.6"); return; }
-        if mode.ends_with("-v2") { println!("opencode 2.6.1"); return; }
-        if args.len() > 1 {
-            assert_eq!(args, ["--restricted", "--strict-mcp-config", "--version"]);
-            println!("2.1.88 (Claude Code) forbidden-marker");
-        } else { println!("codex-cli 0.123.4 forbidden-marker"); }
-        return;
-    }
-    if args.ends_with(&["--help".into()]) {
-        assert_eq!(args, ["--restricted", "--strict-mcp-config", "--help"]);
-        println!("  --effort <level> Choices: low, medium,\n                   high, forbidden-marker");
-        println!("  --model <model> alias 'opus' or 'sonnet' or claude-haiku-4.5 or forbidden-marker");
-        return;
-    }
-    if args.ends_with(&["auth".into(),"status".into(),"--json".into()]) {
-        assert_eq!(args, ["--restricted", "--strict-mcp-config", "auth", "status", "--json"]);
-        println!("{}",r#"{"loggedIn":true,"authMethod":"claude.ai","email":"forbidden-marker@example.com","orgName":"forbidden-marker"}"#);
-        return;
-    }
-    assert!(args.iter().any(|s| s=="app-server"));
-    let mut id = 0;
-    for line in io::stdin().lines() {
-        let line = line.unwrap();
-        if line.contains(r#""method":"initialized""#) { continue; }
-        id += 1;
-        assert!(line.contains(&format!("\"id\":{}",id)));
-        let method = |name: &str| line.contains(&format!("\"method\":\"{}\"",name));
-        if mode.ends_with("-optional") && (method("account/rateLimits/read") || method("account/usage/read")) {
-            println!("{{\"id\":{},\"error\":{{\"code\":-32601,\"message\":\"forbidden-marker\"}}}}",id);
-            continue;
-        }
-        let result = if method("initialize") {
-            r#"{}"#
-        } else if method("config/read") {
-            r#"{"config":{"cli_auth_credentials_store":"file","sandbox_mode":"read-only","approval_policy":"never","web_search":"disabled","model_provider":"openai","features":{"hooks":false,"shell_tool":false,"unified_exec":false,"view_image":false,"apps":false,"plugins":false,"multi_agent":false,"code_mode":false,"js_repl":false,"memories":false,"image_generation":false,"browser_use":false,"computer_use":false}}}"#
-        } else if method("account/read") {
-            assert!(line.contains(r#""refreshToken":false"#));
-            println!("{}",r#"{"method":"account/updated","params":{"email":"forbidden-marker"}}"#);
-            r#"{"account":{"type":"chatgpt","email":"forbidden-marker@example.com"},"requiresOpenaiAuth":true}"#
-        } else if method("model/list") {
-            if mode.ends_with("-callback") {
-                println!("{}",r#"{"id":42,"method":"forbidden-marker","params":{}}"#);
-            }
-            if mode.ends_with("-oversized") {
-                println!("{{\"method\":\"notice\",\"params\":\"{}\"}}", "x".repeat(2 * 1024 * 1024));
-            }
-            assert!(line.contains(r#""includeHidden":false"#));
-            assert!(line.contains(r#""modelProvider":"openai""#));
-            if line.contains(r#""cursor":"second""#) {
-                r#"{"data":[{"model":"o3","isDefault":false,"hidden":false,"inputModalities":["text"]},{"model":"gpt-ignored","hidden":true,"inputModalities":["text"]},{"model":"gpt-image-only","hidden":false,"inputModalities":["image"]},{"id":"gpt-id-only","hidden":false,"inputModalities":["text"]}]}"#
-            } else {
-                r#"{"data":[{"model":"gpt-5","hidden":false,"inputModalities":["image","text","unknown"],"id":"forbidden-marker","displayName":"forbidden-marker","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high","description":"forbidden-marker"},{"reasoningEffort":"forbidden-marker"}],"defaultReasoningEffort":"high"},{"model":"forbidden-marker@example.com"}],"nextCursor":"second"}"#
-            }
-        } else if method("account/rateLimits/read") {
-            assert!(!line.contains("params"));
-            r#"{"rateLimits":{"primary":{"usedPercent":12.5,"windowDurationMins":300,"resetsAt":2000000000},"secondary":{"usedPercent":25},"credits":{"balance":"forbidden-marker"}}}"#
-        } else if method("account/usage/read") {
-            assert!(!line.contains("params"));
-            r#"{"summary":{"lifetimeTokens":123,"peakDailyTokens":98,"untrusted":"forbidden-marker"}}"#
-        } else {
-            panic!("unexpected method");
-        };
-        println!("{{\"id\":{},\"result\":{}}}",id,result);
-    }
-}
-"###;
-
 fn peer(root: &Path) -> PathBuf {
-    let source = root.join("inspect_peer.rs");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/inspect/peer.rs");
     let executable = root.join("cli");
-    fs::write(&source, PEER).unwrap();
     assert!(
         std::process::Command::new("rustc")
             .arg("--edition=2024")
@@ -116,6 +40,7 @@ fn peer(root: &Path) -> PathBuf {
             .unwrap()
             .success()
     );
+    fs::set_permissions(&executable, Permissions::from_mode(0o700)).unwrap();
     executable
 }
 
@@ -287,7 +212,7 @@ async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
     }
     for agent in ["codex", "claude"] {
         let general = server.call("agent.inspect", json!({"agent":agent})).await;
-        if agent == "claude" && !cfg!(target_os = "macos") {
+        if agent == "claude" && !cfg!(any(target_os = "macos", target_os = "linux")) {
             assert_eq!(general["status"], "unsupportedPlatform");
             assert_eq!(general["available"], false);
             continue;
@@ -324,9 +249,15 @@ async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
             )
             .await;
         let inspected = server.call("agent.inspect", body.clone()).await;
-        // An unsigned fixture can publish metadata but cannot use Keychain.
+        // A synthetic binary gets metadata, never a real user's login.
         if agent == "claude" {
+            #[cfg(target_os = "macos")]
             assert_eq!(inspected["status"], "invalidExecutable", "{inspected}");
+            #[cfg(target_os = "linux")]
+            assert_eq!(
+                inspected["status"], "reauthenticationRequired",
+                "{inspected}"
+            );
             assert_eq!(inspected["ready"], false);
         } else {
             assert_eq!(inspected["status"], "ready", "{inspected}");

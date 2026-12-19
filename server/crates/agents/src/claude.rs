@@ -15,13 +15,8 @@ use serde_json::json;
 use super::{Event, Providers, Runtime, Task};
 pub(crate) use launch::status_command;
 
-// Linux's native sign-in lives in a provider-managed file. Refresh exchanges
-// replace the token, so a read-only mount could invalidate the host's login.
-// Never mount or copy that file, or give a worker the user's configuration.
-// https://code.claude.com/docs/en/authentication#credential-management
-// https://code.claude.com/docs/en/env-vars (CLAUDE_CODE_OAUTH_REFRESH_TOKEN)
 /// Whether the platform supports a restricted Claude Code sign-in.
-pub(crate) const NATIVE_LOGIN_SUPPORTED: bool = cfg!(target_os = "macos");
+pub(crate) const NATIVE_LOGIN_SUPPORTED: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
 // Only this local marker is persisted, never a Claude session identifier.
 // One stdin message per turn avoids billing or re-running old prompts.

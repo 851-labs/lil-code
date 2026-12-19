@@ -25,12 +25,17 @@ def digest(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--disposable-vm", action="store_true", required=True)
+    for agent in ("codex", "claude"):
+        parser.add_argument("--" + agent, type=Path, help="Trusted executable for offline metadata checks")
     parser.add_argument("binary", type=Path)
     args = parser.parse_args()
     if not __debug__ or not sys.platform.startswith("linux") or os.geteuid() == 0:
         parser.error("Use an ordinary Linux account and Python 3.11+ without -O")
     home = Path.home()
     binary = args.binary.resolve(strict=True)
+    providers = {name: path.resolve(strict=True) for name in ("codex", "claude")
+                 if (path := getattr(args, name))}
+    flags = [arg for name, path in providers.items() for arg in ("--" + name, path)]
     root = home / ".local/lib/lil-code"
     unit = home / ".config/systemd/user/lil-code.service"
     runtime = Path(os.environ["XDG_RUNTIME_DIR"]) / "lil-code"
@@ -116,7 +121,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=home) as folder:
         scratch = Path(folder)
         profile = scratch / "private profile"
-        cli("install", "--profile", profile, "--passphrase-stdin", stdin=password + b"\n")
+        cli("install", "--profile", profile, "--passphrase-stdin", *flags, stdin=password + b"\n")
         try:
             identity = healthy()
             diagnostics = json.loads(cli("diagnostics"))
@@ -131,6 +136,14 @@ def main():
             def api(method, **params):
                 return json.loads(cli("api", "call", method, json.dumps(params)))
 
+            def check_providers():
+                for agent in providers:
+                    # No network grant or account binding in this service test.
+                    info = api("agent.inspect", agent=agent)
+                    assert info["available"] and info["version"]
+                    assert not info["ready"] and info["status"] == "accountRequired"
+
+            check_providers()
             checkout = scratch / "checkout"
             checkout.mkdir()
             project = api("project.register", requestId="register", path=str(checkout),
@@ -157,6 +170,7 @@ def main():
             assert history["thread"]["status"] == "cancelled"
             cli("restart")
             assert api("thread.read", threadId=receipt["threadId"]) == history
+            check_providers()
             assert healthy() == identity
             cli("upgrade", "--artifact", binary, "--sha256", "0" * 64, fail=True)
             assert json.loads(cli("status"))["healthy"]
@@ -167,6 +181,7 @@ def main():
             cli("upgrade", "--artifact", image, "--sha256", digest(image))
             assert digest(root / "lil-code") == digest(image)
             assert healthy() == identity
+            check_providers()
             cli("rollback")
             assert digest(root / "lil-code") == digest(binary)
             assert healthy() == identity
@@ -184,6 +199,7 @@ def main():
             assert not (runtime / "ready.json").exists()
             cli("start")
             assert healthy() == identity
+            check_providers()
         finally:
             cli("uninstall")
             assert not unit.exists()

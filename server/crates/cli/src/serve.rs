@@ -37,7 +37,7 @@ pub(crate) struct Options {
 #[group(skip)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Launch {
-    /// Trusted Claude Code on macOS for chat with your local sign-in
+    /// Trusted Claude Code for chat with macOS Keychain or a separate Linux sign-in
     #[arg(long)]
     claude: Option<PathBuf>,
     /// Trusted Codex executable. Use a local sign-in for chat or an API key for project access

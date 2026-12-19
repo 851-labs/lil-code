@@ -26,7 +26,9 @@ fn command(executable: &Path, home: &Path, cwd: &Path, network: bool) -> Result<
         false => ClaudeLogin::Offline,
         #[cfg(target_os = "macos")]
         true => ClaudeLogin::Keychain,
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        true => ClaudeLogin::Dedicated,
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         true => bail!("sandbox_unavailable"),
     };
     let mut cmd = sandbox::command(executable, Launch::Claude(login), cwd, home)?;
@@ -88,7 +90,10 @@ impl Scratch {
             Purpose::Prompt => command(&executable, &home, &cwd, network),
         })
         .await?
-        .context("sandbox_unavailable")
+        .map_err(|error| match error.to_string().as_str() {
+            "reauth_required" => error,
+            _ => error.context("sandbox_unavailable"),
+        })
     }
 }
 

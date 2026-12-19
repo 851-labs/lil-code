@@ -46,7 +46,7 @@ fn uid() -> String {
 /// Executables and network policy chosen by the server operator.
 #[derive(Clone, Default)]
 pub struct Providers {
-    /// Trusted Claude Code binary for a local login on macOS.
+    /// Trusted Claude Code binary for a device-local login.
     pub claude: Option<PathBuf>,
     /// Trusted Codex binary supporting the App Server protocol.
     pub codex: Option<PathBuf>,
@@ -80,7 +80,7 @@ pub enum Provider {
     Fake,
     /// Text-only native Codex sign-in in an empty working directory.
     CodexLogin,
-    /// Text-only native Claude Code sign-in on macOS.
+    /// Text-only native Claude Code sign-in.
     ClaudeLogin,
     /// Codex with an ephemeral OpenAI API key.
     CodexKey(Arc<Zeroizing<String>>),

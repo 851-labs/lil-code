@@ -92,6 +92,10 @@ fn folder(profile: &Path, path: &str) -> Result<String> {
     let p = p
         .canonicalize()
         .map_err(|_| Error::invalid("Cannot open that directory"))?;
+    #[cfg(target_os = "linux")]
+    if crate::sandbox::overlaps_claude_login(&p) {
+        return Err(Error::forbidden());
+    }
     if !p.is_dir() || crate::sandbox::overlaps(&p, profile).unwrap_or(true) {
         return Err(Error::invalid(
             "Choose a directory outside the server profile",

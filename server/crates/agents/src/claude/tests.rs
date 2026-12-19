@@ -185,13 +185,18 @@ fn a_binary_alone_cannot_enable_file_backed_native_login() {
         network: true,
         ..Default::default()
     };
-    assert_eq!(providers.available("claude"), cfg!(target_os = "macos"));
+    assert_eq!(providers.available("claude"), super::NATIVE_LOGIN_SUPPORTED);
     if !cfg!(target_os = "macos") {
         let tmp = tempfile::tempdir().unwrap();
         let scratch = Scratch::new(tmp.path()).unwrap();
         let home = scratch.path().join("home");
         let cwd = scratch.path().join("empty");
         let error = status_command(&script, &home, &cwd, true).unwrap_err();
+        #[cfg(target_os = "linux")]
+        assert!(
+            error.to_string().contains("native Claude") || error.to_string().contains("Bubblewrap")
+        );
+        #[cfg(not(target_os = "linux"))]
         assert_eq!(error.to_string(), "sandbox_unavailable");
         assert_eq!(home.read_dir().unwrap().count(), 0);
     }

@@ -42,6 +42,10 @@ pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
     {
         return Err(absent());
     }
+    #[cfg(target_os = "linux")]
+    if sandbox::overlaps_claude_login(&path) {
+        return Err(Error::forbidden());
+    }
     if std::env::home_dir()
         .and_then(|home| home.canonicalize().ok())
         .is_some_and(|home| sandbox::contains(&path, &home).unwrap_or(true))

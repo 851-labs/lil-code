@@ -27,6 +27,9 @@ pub enum ClaudeLogin {
     /// Permit networking and the login Keychain after verifying the executable.
     #[cfg(target_os = "macos")]
     Keychain,
+    /// Give the native Linux binary its own private, refreshable sign-in directory.
+    #[cfg(target_os = "linux")]
+    Dedicated,
 }
 
 /// A sandbox purpose and its permitted grants. The launch selects both the
@@ -69,6 +72,8 @@ impl Launch {
             Self::Codex { network, .. } | Self::OpenCode { network, .. } => network,
             #[cfg(target_os = "macos")]
             Self::Claude(ClaudeLogin::Keychain) => Network::Enabled,
+            #[cfg(target_os = "linux")]
+            Self::Claude(ClaudeLogin::Dedicated) => Network::Enabled,
             Self::Inspect | Self::Mcp | Self::Claude(ClaudeLogin::Offline) => Network::Offline,
         }
     }
@@ -82,6 +87,13 @@ impl Launch {
                 "cli_auth_credentials_store=\"ephemeral\"",
             ],
             Self::OpenCode { .. } => &["acp"],
+            #[cfg(target_os = "linux")]
+            Self::Claude(ClaudeLogin::Dedicated) => &[
+                "--restricted",
+                "--strict-mcp-config",
+                "--setting-sources",
+                "",
+            ],
             Self::Claude(_) => &["--restricted", "--strict-mcp-config"],
         }
     }

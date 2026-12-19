@@ -109,7 +109,7 @@ impl Paths {
             &config.profile,
             &password,
             lil_code::Providers {
-                claude: None,
+                claude: config.claude,
                 gh: config.gh,
                 codex: config.codex,
                 opencode: config.opencode,
