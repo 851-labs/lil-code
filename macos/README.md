@@ -94,6 +94,11 @@ same sections, headers, footers and trailing controls used in Settings.
 **Foundations → Colors** shows the system colors for the current appearance.
 Select a row to copy its sRGB value, including alpha.
 
+**Foundations → Markdown** compares selectable source with the transcript’s
+actual reply view. Resize the window to stack each pair, or press **⌘K** and
+search for a block such as **Nested lists** or **Fenced code**. Link examples
+report the destination inside Pixelbook and never open websites or local files.
+
 In Pixelbook, choose **Foundations → Symbols** or run `swift run pixelbook symbols`.
 Compare the harness marks at four sizes, change the weight or select a resource
 name to copy it. [HarnessSymbol](Packages/LilCodeUI/Sources/LilCodeUI/HarnessSymbol.swift)

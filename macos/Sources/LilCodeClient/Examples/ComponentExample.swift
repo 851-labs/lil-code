@@ -10,6 +10,8 @@ package final class ComponentExample {
     package var didChange: (String) -> Void = { _ in }
     package var needsMeasurement: () -> Void = {}
     package var note = ""
+    /// An unframed example can opt into the per-section reset action.
+    package var hasResettableState = false
     package var onFirstDisplay: (() -> Void)?
     package var activate: () -> Void = {}
     package var stop: () -> Void = {}

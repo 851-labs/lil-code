@@ -59,7 +59,7 @@ final class Stage: Surface {
             let section = GuideSection(
                 title: isStress || name == "Default" ? "" : name, example: example, framed: framed,
                 source: ControlSource.example(for: story, variant: i, live: example.view),
-                resettable: framed || isStress || story.id == "symbols")
+                resettable: framed || isStress || example.hasResettableState)
             example.needsMeasurement = { [weak self] in self?.needsLayout = true }
             if let reset = section.resetButton {
                 if isStress { column.addSubview(reset) }

@@ -69,7 +69,10 @@ import LilCodeClient
             ]),
         CatalogItem(
             "Foundations",
-            [CatalogItem(.symbols), CatalogItem(.colors), CatalogItem(.typography), CatalogItem(.surfaces)]),
+            [
+                CatalogItem(.symbols), CatalogItem(.colors), CatalogItem(.typography), CatalogItem(.markdown),
+                CatalogItem(.surfaces),
+            ]),
     ]
     static let all = sections.flatMap(\.leaves)
 
