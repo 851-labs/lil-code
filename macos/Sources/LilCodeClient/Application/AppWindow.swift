@@ -26,7 +26,9 @@ package class AppWindow: NSWindow {
         toolbar = bar
         titlebarAppearsTransparent = true
         titlebarSeparatorStyle = .none
-        isMovableByWindowBackground = true
+        // Full-size content still receives the transparent title bar's presses.
+        // Only hand a press on empty chrome to the window server.
+        isMovableByWindowBackground = false
     }
 
     func positionActions(at x: CGFloat) {
@@ -55,8 +57,8 @@ package class AppWindow: NSWindow {
             legacyMinimize: defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"))
     }
 
-    func isTitleBarDoubleClick(_ event: NSEvent) -> Bool {
-        guard event.type == .leftMouseDown, event.clickCount == 2,
+    func isTitleBarPress(_ event: NSEvent) -> Bool {
+        guard event.type == .leftMouseDown, (1...2).contains(event.clickCount),
             !event.modifierFlags.contains(.control), !styleMask.contains(.fullScreen),
             attachedSheet == nil, let content = contentView, let frameView = content.superview
         else { return false }
@@ -84,8 +86,12 @@ package class AppWindow: NSWindow {
             root.palette.dismiss()
             return
         }
-        guard isTitleBarDoubleClick(event) else {
+        guard isTitleBarPress(event) else {
             super.sendEvent(event)
+            return
+        }
+        if event.clickCount == 1 {
+            if isMovable { performDrag(with: event) }
             return
         }
         switch titleBarAction {

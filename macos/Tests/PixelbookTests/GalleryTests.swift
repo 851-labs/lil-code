@@ -170,6 +170,8 @@ struct GalleryTests {
         #expect(gallery.stage.frame.minY == inset && gallery.topRule.frame.minY == inset)
         #expect(gallery.toggle.frame.midY == inset / 2)
         let split = try #require(gallery.subviews.compactMap { $0 as? PanelDivider }.first)
+        #expect(!window.isMovableByWindowBackground && !gallery.mouseDownCanMoveWindow)
+        #expect(split.topInset == inset)
         let initial = split.frame.midX
         split.resize(323)
         window.layoutIfNeeded()

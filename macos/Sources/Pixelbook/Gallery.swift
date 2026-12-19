@@ -42,7 +42,7 @@ final class Gallery: Surface {
         }
     }
     required init?(coder: NSCoder) { nil }
-    override var mouseDownCanMoveWindow: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     private func updateJumpMenu() {
         jump.removeAllItems()
@@ -145,6 +145,7 @@ final class Gallery: Surface {
         navigator.isHidden = left == 0 && sidebarHidden
         navigator.place(left - fullWidth, 0, fullWidth, h)
         splitter.isHidden = left == 0
+        splitter.topInset = top
         splitter.place(left - 4, 0, 8, h)
         bar.position(toggle, x: 90)
         let parentWidth =

@@ -9,6 +9,8 @@ struct WindowInteractionTests {
     private final class ActionWindow: AppWindow {
         var requested = TitleBarAction.zoom
         var actions: [TitleBarAction] = []
+        var drags: [NSEvent] = []
+        override func performDrag(with event: NSEvent) { drags.append(event) }
         override var titleBarAction: TitleBarAction { requested }
         override func performZoom(_ sender: Any?) { actions.append(.zoom) }
         override func performMiniaturize(_ sender: Any?) { actions.append(.minimize) }
@@ -93,8 +95,11 @@ struct WindowInteractionTests {
         let content = Surface()
         window.contentView = content
         window.layoutIfNeeded()
+        let press = try mouse(in: content, x: 420, y: 32, count: 1)
+        window.sendEvent(press)
+        #expect(window.drags == [press])
         let doubleClick = try mouse(in: content, x: 420, y: 32)
-        #expect(window.isTitleBarDoubleClick(doubleClick))
+        #expect(window.isTitleBarPress(doubleClick))
         for (key, expected) in [
             ("Zoom", AppWindow.TitleBarAction.zoom), ("Fill", .zoom), ("Maximize", .zoom),
             ("Minimize", .minimize), ("None", .none),
@@ -118,26 +123,68 @@ struct WindowInteractionTests {
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
         window.layoutIfNeeded()
-        #expect(try window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 26)))
-        #expect(try window.isTitleBarDoubleClick(mouse(in: root, x: 1100, y: 30)))
-        #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 26, count: 1)))
-        #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 26, flags: [.control])))
-        #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 54)))
+        #expect(try window.isTitleBarPress(mouse(in: root, x: 570, y: 26)))
+        #expect(try window.isTitleBarPress(mouse(in: root, x: 1100, y: 30)))
+        #expect(!window.isMovableByWindowBackground && !root.mouseDownCanMoveWindow)
+        #expect(try window.isTitleBarPress(mouse(in: root, x: 570, y: 26, count: 1)))
+        #expect(try !window.isTitleBarPress(mouse(in: root, x: 570, y: 570, count: 1)))
+        #expect(try !window.isTitleBarPress(mouse(in: root, x: 570, y: 26, flags: [.control])))
+        #expect(try !window.isTitleBarPress(mouse(in: root, x: 570, y: 54)))
         let close = try #require(window.standardWindowButton(.closeButton))
         for view in [
             root.sidebar.toggle, root.actions, root.changes.close, close,
             root.divider, root.inspectorDivider,
         ] as [NSView] {
             let event = try mouse(in: view, x: view.bounds.midX, y: min(26, view.bounds.midY))
-            #expect(!window.isTitleBarDoubleClick(event))
+            #expect(!window.isTitleBarPress(event))
+            #expect(
+                try !window.isTitleBarPress(
+                    mouse(in: view, x: view.bounds.midX, y: min(26, view.bounds.midY), count: 1)))
         }
         root.toggleCommands()
-        #expect(try !window.isTitleBarDoubleClick(mouse(in: root, x: 570, y: 26)))
+        #expect(try !window.isTitleBarPress(mouse(in: root, x: 570, y: 26)))
         let settings = SettingsContent(model: model, preferences: root.preferences)
         let preferences = try #require(makeSettingsWindow(content: settings) as? AppWindow)
         defer { preferences.close() }
-        #expect(try preferences.isTitleBarDoubleClick(mouse(in: settings, x: 420, y: 26)))
-        #expect(try !preferences.isTitleBarDoubleClick(mouse(in: settings, x: 230, y: 26)))
+        #expect(!preferences.isMovableByWindowBackground && !settings.mouseDownCanMoveWindow)
+        #expect(try preferences.isTitleBarPress(mouse(in: settings, x: 420, y: 26)))
+        #expect(try !preferences.isTitleBarPress(mouse(in: settings, x: 230, y: 26)))
+    }
+
+    @Test func dividerPressBelongsToTheAreaWhereItStarted() throws {
+        _ = NSApplication.shared
+        let root = Content(model: ConversationModel(client: MockClient()))
+        let window = try #require(makeWindow(content: root, size: .init(width: 1220, height: 830)) as? AppWindow)
+        defer { window.close() }
+        root.toggleChanges()
+        window.layoutIfNeeded()
+        let top = ToolbarLayout(in: window).height
+        for divider in [root.divider, root.inspectorDivider] {
+            var widths: [CGFloat] = []
+            var resets = 0
+            divider.resize = { widths.append($0) }
+            divider.reset = { resets += 1 }
+            #expect(divider.topInset == top)
+            let tip = try #require(divider.subviews.first { $0.toolTip != nil })
+            #expect(tip.frame.minY == top && tip.frame.maxY == divider.bounds.height)
+            for y in [1, top / 2, top - 1] {
+                let press = try mouse(in: divider, x: 4, y: y, count: 1)
+                #expect(!window.isTitleBarPress(press))
+                divider.mouseDown(with: press)
+                divider.mouseDragged(
+                    with: try mouse(in: divider, x: 84, y: 150, count: 1, type: .leftMouseDragged))
+                divider.mouseDown(with: try mouse(in: divider, x: 4, y: y))
+            }
+            #expect(widths.isEmpty && resets == 0)
+            divider.mouseDown(with: try mouse(in: divider, x: 4, y: top, count: 1))
+            let drag = try mouse(in: divider, x: 24, y: 12, count: 1, type: .leftMouseDragged)
+            divider.mouseDragged(with: drag)
+            divider.mouseUp(with: try mouse(in: divider, x: 24, y: 12, count: 1, type: .leftMouseUp))
+            divider.mouseDragged(with: drag)
+            #expect(widths.count == 1)
+            divider.mouseDown(with: try mouse(in: divider, x: 4, y: 200))
+            #expect(resets == 1)
+        }
     }
 
     @Test func toolbarClickDismissesCommandsWithoutNavigatingOrTogglingTheSidebar() throws {

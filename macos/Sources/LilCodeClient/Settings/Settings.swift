@@ -78,7 +78,7 @@ final class SettingsContent: Surface {
     private lazy var scroll = scrollView(document)
     private var history = NavigationHistory(SettingsSection.general)
     private(set) var section: SettingsSection = .general
-    override var mouseDownCanMoveWindow: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
 
     init(model: ConversationModel, preferences: WindowPreferences) {
         historyView = navigationContainer.glassView()
