@@ -1,5 +1,6 @@
 """Keep rehearsal tied to the packaged executable and mandatory Swift tests."""
 
+from io import StringIO
 import os
 import tempfile
 import unittest
@@ -11,6 +12,31 @@ import check_client
 
 
 class ClientTests(unittest.TestCase):
+    def test_each_subscription_project_case_must_run(self):
+        cases = {}
+        for test in check_client.LIVE:
+            suite, name = test.rsplit(".", 1)
+            cases[test] = f'<testcase classname="{suite}" name="{name}" time="1"/>'
+        report = StringIO("<testsuite>" + "".join(cases.values()) + "</testsuite>")
+        self.assertEqual(check_client.check_results(report, check_client.LIVE), len(cases))
+
+        for name in ("codexChatGPTProjectCodingWithBundledHelper()",
+                     "codexChatGPTNewWorktreeWithBundledHelper()",
+                     "claudeCodeProjectCodingWithBundledHelper()",
+                     "claudeCodeProjectCodingWithScriptedServer()"):
+            required = "LilCodeLiveTests.SubscriptionProjectTests." + name
+            self.assertIn(required, cases)
+            others = "".join(row for test, row in cases.items() if test != required)
+            for outcome in ("missing", "skipped", "failure"):
+                with self.subTest(case=name, outcome=outcome):
+                    row = ""
+                    if outcome != "missing":
+                        row = cases[required].replace("/>", f"><{outcome}/></testcase>")
+                    report = StringIO(f"<testsuite>{others}{row}</testsuite>")
+                    with self.assertRaises(ValueError) as error:
+                        check_client.check_results(report, check_client.LIVE)
+                    self.assertIn(required, str(error.exception))
+
     def test_missing_skipped_incomplete_and_failed_cases_cannot_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "results.xml"
@@ -54,6 +80,7 @@ class ClientTests(unittest.TestCase):
             root = export.call_args.args[1]
             export.assert_called_once_with(revision, root)
             live, updates = run.call_args_list
+            self.assertEqual(live.args[1:3], ("LilCodeLiveTests", check_client.LIVE))
             self.assertEqual(live.args[-1]["LIL_CODE_TEST_HELPER"], str(binary.resolve()))
             self.assertNotIn("LIL_CODE_TEST_HELPER", updates.args[-1])
             for call in (live, updates):

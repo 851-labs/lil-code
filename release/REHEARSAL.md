@@ -85,6 +85,8 @@ The manual **Mac preview** workflow runs `check_client.py` after packaging in
 `rehearse` mode. To repeat this check locally, use the final command in
 [Build a local preview](README.md#build-a-local-preview). The two-build
 sequence above runs it against the second package before the swap.
+For a historical package, run the checker from that package's reviewed
+commit so it requires the tests available for that build.
 
 The check verifies the ad hoc signatures, manifest and reviewed commit.
 It exports that revision into a temporary directory, requires both Swift
@@ -94,6 +96,20 @@ set to the absolute path of the package's `Contents/Helpers/lil-code`.
 Disposable profiles, in-memory credentials and local provider fixtures
 exercise service reuse, reconnect, cancellation, approvals, subscription
 chat and coding without a real account or provider request.
+
+`SubscriptionProjectTests` requires four separate Project Coding results.
+The packaged helper runs the ChatGPT flow with an inert Codex executable
+in a local checkout and a new worktree. Both tests exercise approvals,
+patch review and draft recovery. The worktree test also checks that the
+marker file in the original checkout stays unchanged.
+
+On macOS the helper must refuse the unsigned Claude Code fixture. It
+grants Keychain access only to the official signed Claude Code executable.
+A scripted server exercises the successful Claude Code flow in the Mac client.
+
+**Release remains blocked** until authorized Project Coding runs succeed
+with real ChatGPT and Claude Code subscriptions, including the signed
+Claude Code executable on macOS.
 
 The required `WindowFlowTests` drive offscreen AppKit windows against that
 service. They check four windows sharing server IDs, fast repeated sends,

@@ -14,7 +14,7 @@ from package import verify_pin
 from rehearse import environment
 
 # Swift exits successfully when an opt-in test is skipped. Require the named
-# Rust scenarios, without freezing the total number of tests in either target.
+# scenarios without freezing the total number of tests in either target.
 LIVE = {
     "LilCodeLiveTests.ServiceIntegrationTests.rustControllerSharesOneGrantAndSurvivesTheClient()",
     "LilCodeLiveTests.RustConversationTests.eventReconnectRefreshesTheMissedTurn()",
@@ -22,6 +22,10 @@ LIVE = {
     "LilCodeLiveTests.RustConversationTests.scopedTurnsApprovalsAndSavedReview()",
     "LilCodeLiveTests.NativeIntegrationTests.subscriptionRequiresSignInAndResumesTheOriginalThread()",
     "LilCodeLiveTests.NativeIntegrationTests.managedServerEditsOnlyWithAnExplicitCodingAccount()",
+    "LilCodeLiveTests.SubscriptionProjectTests.codexChatGPTProjectCodingWithBundledHelper()",
+    "LilCodeLiveTests.SubscriptionProjectTests.codexChatGPTNewWorktreeWithBundledHelper()",
+    "LilCodeLiveTests.SubscriptionProjectTests.claudeCodeProjectCodingWithBundledHelper()",
+    "LilCodeLiveTests.SubscriptionProjectTests.claudeCodeProjectCodingWithScriptedServer()",
     "LilCodeLiveTests.WindowFlowTests.editorSendsServerIDsAndRestoresSelectionAcrossRestart()",
     "LilCodeLiveTests.WindowFlowTests.worktreeAndTypingDuringSubmissionKeepNewerInput()",
     "LilCodeLiveTests.InstallSafetyTests.ordinaryQuitPreservesTurnsAndApprovalsWhileUpdatesWait()",
