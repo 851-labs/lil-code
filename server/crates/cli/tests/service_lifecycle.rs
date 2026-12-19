@@ -1,10 +1,17 @@
 //! Each operation starts a new CLI with an empty environment. Only an
 //! explicit profile under a temporary directory is ever passed to a manager.
+#[path = "service_lifecycle/managed.rs"]
+mod managed;
+#[path = "service_lifecycle/ownership.rs"]
+mod ownership;
+#[path = "service_lifecycle/race.rs"]
+mod race;
 #[path = "service_lifecycle/registration.rs"]
 mod registration;
 mod support;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use managed::Managed;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File, Permissions},
