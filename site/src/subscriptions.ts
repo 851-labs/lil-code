@@ -1,4 +1,5 @@
 import { UserRoundCheck } from 'lucide-react'
+import { shell } from './examples.ts'
 import type { Guide } from './guides.ts'
 
 export const subscriptions: Guide = {
@@ -56,6 +57,27 @@ export const subscriptions: Guide = {
       blocks: [
         'If the server reports `reauth_required`, sign in again through the same CLI on the computer running the thread. Confirm the intended account and [check readiness](/accounts#checking-agent-readiness) there. A binding follows the current CLI login, even if you switch users.',
         'An existing thread keeps its sign-in method. To change access or billing, start a new thread and choose the account explicitly. Check the last reply before [retrying a message](/mac-preview#relaunch).',
+      ],
+    },
+    {
+      id: 'client-checks',
+      title: 'Request a subscription in a client',
+      blocks: [
+        'As owner, [bind the sign-in](/accounts#using-a-local-sign-in) on the computer running the turn. An issued client token can’t use a subscription, even with a `run` grant for that account.',
+        'Check the running server before sending a prompt. These commands only inspect support.',
+        shell('lil-code api call server.hello', 'lil-code api describe thread.start --json'),
+        'Look for `subscriptionMode` in the input schema. Set it to `chat` for read-only Local Chat. Include the matching `agent` and `accountId` so a missing sign-in stops the request. This example shows the request body only. Sending it uses your plan.',
+        {
+          language: 'JSON',
+          code: JSON.stringify({
+            requestId: 'start-chat', projectId: 'p1', agent: 'codex', accountId: 'a1',
+            subscriptionMode: 'chat', location: { kind: 'local' }, access: 'read',
+            prompt: 'Explain what a Git worktree is.',
+          }, null, 2),
+        },
+        'A server can recognize `project` and still reject it. Keep project coding disabled unless the execution computer lists `codexSubscriptionProjects` or `claudeSubscriptionProjects` for the chosen agent in `server.hello` capabilities.',
+        'For a [paired computer](/pairing#run-on-a-paired-machine), also check `remote.thread.start` on the controller and add the destination’s `ownerId`. If either side lacks support, keep the draft. Never retry by removing `subscriptionMode`. Older requests that omit it keep their original behavior.',
+        'Continue with `turn.start` or `remote.turn.start` using the thread ID. The sign-in method belongs to the thread.',
       ],
     },
   ],

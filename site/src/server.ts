@@ -154,7 +154,7 @@ export const accounts: Guide = {
         'As owner, create an account without a key. Substitute the returned ID for `a1` before binding and checking it. Binding follows the current CLI login, even if you switch users in that CLI.',
         shell(call('account.save', { requestId: 'new-login', name: 'Personal', agent: 'codex' })),
         shell(call('account.bind', { requestId: 'bind-login', accountId: 'a1', connected: true }), call('agent.inspect', { agent: 'codex', accountId: 'a1' })),
-        'For Local Chat, use a trusted Local project with `access` set to `read`. The provider runs without repository tools, user plugins or a shell. The owner of a [fully paired device](/pairing#run-on-a-paired-machine) can ask the signed-in computer to run a chat turn. Check `ready` before sending a potentially billable prompt.',
+        'For Local Chat, use a trusted Local project with `access` set to `read`. The provider runs without repository tools, user plugins or a shell. Check `ready` and [request the subscription explicitly](/subscriptions#client-checks) before sending a potentially billable prompt.',
         'In a Claude Code chat, each request gets the current prompt and up to 32 completed turns within 96 KiB of text history.',
         'Only one account per provider can be bound locally. Other devices see `reauthenticationRequired` until they bind their own login. If a paired computer adds a key, resolve `credentialConflict` by explicitly disconnecting the local binding or removing the key. An existing thread keeps its original sign-in method.',
         'After the last turn, setting `connected` to `false` disconnects just this profile. The provider CLI stays signed in.',
@@ -239,7 +239,7 @@ export const pairing: Guide = {
       title: 'Run on a paired machine',
       blocks: [
         'Only a local owner can send remote commands. Both servers must support `remoteCommands` and be connected. The destination needs its own trusted checkout. A full member may spend a shared account’s budget there.',
-        'A fully paired computer can also use the destination’s [Codex or Claude Code subscription](/accounts#using-a-local-sign-in). Choose its `agent` and `accountId` in `remote.thread.start` and use read-only Local access. The sign-in stays on the computer running the turn. If you see `reauth_required`, reconnect the account there.',
+        'A fully paired computer can also use the destination’s [Codex or Claude Code subscription](/subscriptions#client-checks). For Local Chat, request `subscriptionMode` of `chat` with the matching `agent`, `accountId` and read-only Local access. The sign-in stays on the computer running the turn. If you see `reauth_required`, reconnect the account there.',
         'Replace `device-b` with the destination’s `deviceId` from `device.list`. This request starts a test turn there without sending an HTTP token or a local path.',
         shell(call('remote.thread.start', { ownerId: 'device-b', requestId: 'remote-start', projectId: 'p1', agent: 'fake', prompt: 'hello' })),
         'A receipt can arrive before the history. Follow `thread.read` and the [event stream](/protocol#events) on the controlling computer. Wait for completion, then use the returned thread ID with the same owner. To stop the example, supply the new turn ID.',

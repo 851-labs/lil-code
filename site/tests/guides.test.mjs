@@ -76,6 +76,30 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
   }
 })
 
+test('subscription intent is explicit on local and paired starts and fixed for follow-ups', () => {
+  const guide = guides.find(g => g.path === '/subscriptions')
+  const { blocks } = guide.sections.find(s => s.id === 'client-checks')
+  const chat = JSON.parse(blocks.find(block => block.language === 'JSON').code)
+  assert.equal(chat.subscriptionMode, 'chat')
+  assert.equal(chat.access, 'read')
+  assert.deepEqual(chat.location, { kind: 'local' })
+  assert.ok(chat.agent === 'codex' && chat.accountId)
+  for (const prefix of ['', 'remote.']) {
+    const start = catalog.find(method => method.name === prefix + 'thread.start')
+    const follow = catalog.find(method => method.name === prefix + 'turn.start')
+    const input = prefix ? { ...chat, ownerId: 'device-b' } : chat
+    assert.ok(start.optional.includes('subscriptionMode'))
+    assert.ok(start.required.every(key => input[key]))
+    assert.ok(Object.keys(input).every(key => [...start.required, ...start.optional].includes(key)))
+    assert.ok(![...follow.required, ...follow.optional].includes('subscriptionMode'))
+  }
+  for (const flag of ['codexSubscriptionProjects', 'claudeSubscriptionProjects']) {
+    const [result] = searchGuides(flag)
+    assert.equal(result.path, guide.path)
+    assert.equal(result.hash, 'client-checks')
+  }
+})
+
 test('the Mac tour starts in simulation even in a build with live accounts', () => {
   const tour = guides.find(g => g.path === '/mac-app')
   assert.equal(tour.badge, 'Simulated')
