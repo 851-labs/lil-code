@@ -55,7 +55,9 @@ Run the [two-build rehearsal](REHEARSAL.md) for offscreen app launches,
 signed local disk images, a damaged download and a safe helper replacement.
 The [optional AppKit probe](Probe/README.md) checks Sparkle's actual manual
 update prompt and its rejection of unsafe feeds. Both use disposable keys.
-Complete the separate clean-Mac checks before distributing the preview.
+For the first release, verify the [first notarized download](REHEARSAL.md#first-notarized-download).
+When a second signed build is available, test the [first signed upgrade](REHEARSAL.md#first-signed-upgrade)
+before publishing its feed.
 
 ## Check the helper in isolation
 

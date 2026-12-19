@@ -52,17 +52,22 @@ protected environment. Pass the Sparkle private key only to the feed step.
 
 1. The job verifies the manual dispatch, protected main revision, package,
    feed and public key. It works on a copy of the app.
-2. A temporary keychain holds the selected identity. The script checks the
-   fingerprint, certificate type and team, then signs the nested Sparkle code,
-   helper and app from the inside out with hardened runtime and timestamps.
-   It signs the read-only UDZO disk image with a distinct identifier and
-   removes the keychain before submitting to Apple.
-3. Following [Apple's packaging guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution),
+2. The hosted runner adds a temporary keychain to its search list so
+   `codesign` can discover the issuer. If the export omits the intermediate,
+   the script downloads it from [Apple PKI](https://www.apple.com/certificateauthority/)
+   and checks its pinned SHA-256 before import. It verifies the selected leaf,
+   intermediate and local code signing trust without adding a trusted root.
+   The fingerprint, certificate type and team must match.
+3. The script signs the nested Sparkle code, helper and app from the inside
+   out with hardened runtime and timestamps. It signs the read-only UDZO
+   disk image with a distinct identifier, removes the temporary keychain
+   and restores the original search list before submitting to Apple.
+4. Following [Apple's packaging guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution),
    only the outer DMG is submitted. An accepted result is required for
    stapling. The job validates the ticket, image integrity, Developer ID and
    Gatekeeper assessments of the DMG and its mounted app. It compares that
    app with the signed copy.
-4. A successful stage writes the final DMG and `manifest.json` with the
+5. A successful stage writes the final DMG and `manifest.json` with the
    submission UUID, team and SHA-256 of the **stapled** download. Preserve
    those exact bytes for the feed stage. This step publishes nothing.
 
@@ -85,5 +90,6 @@ This creates, verifies, signs ad hoc, mounts read-only and detaches a small
 local fixture. The credentialed operations use test doubles to exercise
 failures and cleanup. Only a signing run can prove the real certificate,
 keychain access, timestamps, Apple acceptance, stapling and Gatekeeper
-assessments. Record a separate first-install and upgrade check using a
-quarantined download on a clean Mac before distributing the preview.
+assessments. Test the [first notarized download](REHEARSAL.md#first-notarized-download)
+on a fresh Mac with Gatekeeper enabled. The [first signed upgrade](REHEARSAL.md#first-signed-upgrade)
+requires two distinct Developer ID builds.

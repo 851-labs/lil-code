@@ -107,9 +107,9 @@ On macOS the helper must refuse the unsigned Claude Code fixture. It
 grants Keychain access only to the official signed Claude Code executable.
 A scripted server exercises the successful Claude Code flow in the Mac client.
 
-**Release remains blocked** until authorized Project Coding runs succeed
+For release, also record successful [authorized Project Coding runs](../server/crates/cli/tests/system/live_projects.py)
 with real ChatGPT and Claude Code subscriptions, including the signed
-Claude Code executable on macOS.
+Claude Code executable on macOS. The offline suite cannot establish this.
 
 The required `WindowFlowTests` drive offscreen AppKit windows against that
 service. They check four windows sharing server IDs, fast repeated sends,
@@ -154,11 +154,11 @@ recheck and rejection of unsafe feeds. This check never installs an archive.
 On an Apple silicon Mac with macOS 27.2.1 and Xcode 27.3, the commands
 above passed for Lil Code 0.1.0 builds 1 and 2 at
 [`23ffd06`](https://github.com/851-labs/lil-code/commit/23ffd06d51a9e27edb65b691d735c564ef4e802d).
-To repeat that run from a newer checkout, set `first` and `next` above to
-`23ffd06d51a9e27edb65b691d735c564ef4e802d`. That commit predates the live
-client tests. For that historical run only, omit `check_client.py` and run
-the mock tests and `swift test --package-path macos/Packages/LilCodeUpdates
---force-resolved-versions --no-parallel` in a clean checkout of that commit.
+To repeat it, use a separate checkout of that commit and its own release
+scripts. It predates the distribution build flag and live client tests.
+For that historical run only, use the mock tests and
+`swift test --package-path macos/Packages/LilCodeUpdates --force-resolved-versions --no-parallel`
+in place of `check_client.py`.
 
 Both copies launched offscreen from their mounted-image installs. The two
 helpers were byte-identical, so this run exercised the same-source path.
@@ -169,14 +169,38 @@ the shell, the idle swap preserved the device, project, two transcripts and
 five request receipts. Replaying those requests left history unchanged.
 The 21 selected client tests and 14 updater tests also passed.
 
-## Evidence still required on a clean Mac
+## First notarized download
 
-Keep the release-readiness check open until the following results are recorded
-for a reviewed pair of Developer ID builds on a clean test account.
+Use `previous_build=0` only for the first published build. Verify the
+[encrypted handoff](README.md#retrieve-the-handoff), including the DMG's
+stapled ticket, Developer ID team, Gatekeeper verdicts, manifest and both
+Sparkle signatures. Keep the candidate feed private during installation tests.
 
-- Download the first notarized DMG through a browser, preserving quarantine.
-  Check the expected team, stapled ticket and Gatekeeper assessment. Install
-  normally and confirm the app starts its own helper on a fresh profile.
+1. Run the offline two-build rehearsal above. It checks helper replacement,
+   damaged downloads and recovery during a scripted bundle swap. It uses ad
+   hoc signatures and cannot establish a real Sparkle upgrade.
+2. Follow [Apple's Gatekeeper test](https://developer.apple.com/forums/thread/130560)
+   on a fresh Apple silicon Mac or restored VM with assessments enabled.
+   Download the exact notarized inner DMG with a browser that preserves
+   quarantine. Compare its SHA-256 with the verified manifest. Disconnect
+   that test machine before opening the image to exercise offline stapling.
+3. In Finder, copy the app to Applications and launch normally. Confirm
+   Gatekeeper permits it without an override and the installed app starts
+   its own `Contents/Helpers/lil-code` on a fresh profile. Check the installed
+   app and helper signatures, team and executable hashes against the manifest.
+   A guest with assessments disabled can test functionality only.
+4. Record the revision, build, macOS version, image digest and results.
+   Complete the [HTTPS read-back](APPCAST.md#verify-the-download-before-releasing-the-feed)
+   before publishing the feed. The DMG must be available and the feed URL
+   must still return HTTP 404.
+
+## First signed upgrade
+
+Keep **851-4741** open for the first upgrade. Before publishing that update,
+test the previous and candidate Developer ID builds on a clean test account.
+Both must be notarized and use the same app identifier, team and Sparkle public
+key. The candidate's previous build must match the last published build.
+
 - Use an isolated HTTPS feed and the real Sparkle UI. A damaged update must
   leave the installed version and profile usable. Cancel an offered update
   and confirm that reopening the app does not install it silently.
