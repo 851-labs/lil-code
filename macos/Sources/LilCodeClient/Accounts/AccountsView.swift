@@ -3,6 +3,8 @@ import LilCodeUI
 
 final class AccountsView: Surface {
     private let model: ConversationModel
+    let server = ServerAccessView()
+    private let access = AccessSession(AccessSample.current.report)
     private let heading = label("Connections by host", 13, .labelColor, .semibold)
     private let host = NSSegmentedControl(
         labels: Host.allCases.map(\.rawValue), trackingMode: .selectOne,
@@ -22,13 +24,17 @@ final class AccountsView: Surface {
         panel.titlePosition = .noTitle
         panel.contentViewMargins = .zero
         panel.contentView = Surface()
-        add(heading, host, panel)
+        add(heading, host, panel, server)
+        access.bind(server)
         for row in rows { panel.addSubview(row) }
     }
     required init?(coder: NSCoder) { nil }
 
     func refresh(opening: Bool) {
         if opening { selected = model.draft.identity.host }
+        if access.state.report.host != selected {
+            access.send(.replace(selected == .mac ? AccessSample.current.report : AccessSample.older.report))
+        }
         host.selectedSegment = Host.allCases.firstIndex(of: selected) ?? 0
         for (row, account) in zip(rows, model.accounts) {
             row.refresh(account, selected)
@@ -47,6 +53,7 @@ final class AccountsView: Surface {
         host.place(bounds.width - size.width - 28, 32 - size.height / 2, size.width, size.height)
         let bottom = 62 + CGFloat(rows.count) * 64
         panel.place(20, 62, width, bottom - 62)
+        server.place(20, bottom + 16, width, 143)
         for (i, row) in rows.enumerated() {
             row.place(0, CGFloat(i) * 64, width, 64)
         }

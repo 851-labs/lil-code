@@ -27,15 +27,6 @@ final class Gallery: Surface {
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
         side.content.addSubview(navigator)
-        jump.addItem(withTitle: "Jump to state")
-        jump.setAccessibilityLabel("Jump to transcript state")
-        jump.toolTip = "Jump to a transcript example"
-        for (index, title) in ComponentStory.transcript.variants.enumerated() {
-            let item = NSMenuItem(title: title, action: #selector(revealTranscript(_:)), keyEquivalent: "")
-            item.tag = index
-            item.target = self
-            jump.menu?.addItem(item)
-        }
         add(main, side, toggle, group, arrow, name, jump, reset, stage, topRule, splitter)
         reset.invoke = { [weak self] in self?.resetPreview() }
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
@@ -53,8 +44,23 @@ final class Gallery: Surface {
     required init?(coder: NSCoder) { nil }
     override var mouseDownCanMoveWindow: Bool { true }
 
-    @objc private func revealTranscript(_ item: NSMenuItem) {
-        guard story.id == ComponentStory.transcript.id else { return }
+    private func updateJumpMenu() {
+        jump.removeAllItems()
+        jump.isHidden = !story.hasStateMenu
+        guard !jump.isHidden else { return }
+        jump.addItem(withTitle: "Jump to state")
+        jump.setAccessibilityLabel("Jump to \(story.title.lowercased()) state")
+        jump.toolTip = "Jump to an example in \(story.title)"
+        for (index, title) in story.variants.enumerated() {
+            let item = NSMenuItem(title: title, action: #selector(revealState(_:)), keyEquivalent: "")
+            item.tag = index
+            item.target = self
+            jump.menu?.addItem(item)
+        }
+    }
+
+    @objc private func revealState(_ item: NSMenuItem) {
+        guard story.hasStateMenu, story.variants.indices.contains(item.tag) else { return }
         stage.reveal(item.tag)
     }
 
@@ -62,7 +68,7 @@ final class Gallery: Surface {
         guard next.variants.indices.contains(index) else { return }
         let samePage = next.id == story.id && !stage.sections.isEmpty
         story = next
-        jump.isHidden = next.id != ComponentStory.transcript.id
+        if !samePage { updateJumpMenu() }
         let path = Catalog.path(story.id)
         group.stringValue = path.dropLast().last?.title ?? ""
         name.stringValue = story.title

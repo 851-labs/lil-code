@@ -57,7 +57,7 @@ import LilCodeClient
             [
                 CatalogItem(.panels), CatalogItem(.palette),
                 CatalogItem(.sidebar, children: [CatalogItem(.sections)]), CatalogItem(.changes),
-                CatalogItem(.settings), CatalogItem(.accounts),
+                CatalogItem(.settings), CatalogItem(.accounts, children: [CatalogItem(.serverAccess)]),
             ]),
         CatalogItem(
             "Controls",
@@ -93,4 +93,8 @@ import LilCodeClient
         }
         return []
     }
+}
+
+extension ComponentStory {
+    var hasStateMenu: Bool { id == Self.transcript.id || id == Self.serverAccess.id }
 }

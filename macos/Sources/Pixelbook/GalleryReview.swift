@@ -13,15 +13,16 @@ import LilCodeClient
         for story in stories {
             gallery.choose(story)
             try capture(window, gallery, url: folder.appendingPathComponent(story.id + ".png"))
-            if story.id == ComponentStory.transcript.id {
+            if story.hasStateMenu {
                 for index in story.variants.indices {
                     let slug = story.variants[index].lowercased().replacingOccurrences(of: " ", with: "-")
                     gallery.stage.reveal(index)
-                    try capture(window, gallery, url: folder.appendingPathComponent("transcript-" + slug + ".png"))
+                    try capture(
+                        window, gallery, url: folder.appendingPathComponent(story.id + "-" + slug + ".png"))
                 }
                 window.appearance = NSAppearance(named: .darkAqua)
-                gallery.stage.reveal(5)
-                try capture(window, gallery, url: folder.appendingPathComponent("transcript-dark.png"))
+                gallery.stage.reveal(story.id == ComponentStory.transcript.id ? 5 : story.variants.count - 2)
+                try capture(window, gallery, url: folder.appendingPathComponent(story.id + "-dark.png"))
                 window.appearance = nil
             }
         }

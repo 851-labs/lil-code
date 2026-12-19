@@ -18,6 +18,12 @@ under Transcript for a streaming reply and a long history. Run
 `swift run pixelbook --review transcript` to render all seven states,
 a dark appearance and a compact window under `.build/pixelbook-review/`.
 
+Open **Settings → Accounts** in Lil Code to compare hosts. In Pixelbook,
+choose **Accounts → Server access** or run `swift run pixelbook server-access`.
+Use **Jump to state** to check older and newer API responses, unknown grants,
+offline access, pending updates and simulated approvals. **Access changed**
+withdraws permission during a decision. Reset restores the original samples.
+
 ## Where the code lives
 
 [Package.swift](Package.swift) defines one Swift package with three source targets.
