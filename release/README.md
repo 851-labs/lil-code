@@ -4,6 +4,43 @@ Use a native Apple silicon Mac, Xcode with the macOS 26 SDK or later, stable Rus
 and Python 3.9 or later. Start in the repository root. Run all release commands
 only against reviewed code.
 
+## Build a local preview
+
+```sh
+work=$(mktemp -d)
+revision=$(git rev-parse HEAD)
+python3 -B release/package.py --revision "$revision" --version 0.1.0 \
+  --build 1 --previous-build 0 --output "$work/preview"
+cat "$work/preview/manifest.json"
+```
+
+The result is an ad hoc signed `Lil Code.app` and a manifest in a new
+directory outside the checkout. Choose an unsynced location such as the
+temporary directory above. Do not distribute this app. Remove the temporary
+directory once you've finished testing.
+
+The command exports the named Git commit once. It uses that snapshot's
+`server/Cargo.lock`, `macos/Package.resolved` and `macos/Scripts/build-app`.
+It builds only Lil Code, checks for Sparkle 2.11.0 at the expected revision,
+embeds the Rust helper at `Contents/Helpers/lil-code`, and starts that exact
+helper against a disposable profile. Pixelbook stays independent.
+
+Use three decimal components for the [marketing version](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring).
+For the preview, use an [integer build number](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleversion)
+that increases even when the marketing version changes. Each number has
+one to nine digits without leading zeroes. Set `--previous-build` to zero
+for a fresh chain, then to the last published build. The signed pipeline
+also checks the live feed. The package manifest records the source commit,
+versions, app and helper Mach-O UUIDs, final executable SHA-256 values and
+public updater settings. Preserve it with its build for troubleshooting.
+
+A normal local package omits all Sparkle settings. Only the staged release
+path supplies `--feed-url` and `--public-ed-key` together. It enables
+[signature checks before extraction](https://sparkle-project.org/documentation/customization/#security-settings)
+and requires a signed feed identifying `com.dylanplayer.lil-code`. An
+unconfigured app cannot enter the signing stage. See [Developer ID and
+notarization](NOTARIZATION.md) and [signed update handoff](APPCAST.md).
+
 ## Check the helper in isolation
 
 ```sh
