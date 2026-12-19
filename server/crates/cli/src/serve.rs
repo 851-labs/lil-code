@@ -1,8 +1,9 @@
-//! Foreground startup and signal-driven shutdown.
+//! Server launch options, foreground startup and signal-driven shutdown.
 
 use anyhow::{Result, ensure};
 use clap::Args;
 use lil_code::{Control, Loopback, Providers};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     io::{self, IsTerminal, Write},
@@ -23,6 +24,19 @@ pub(crate) struct Options {
     /// Include the process-scoped owner token in the startup response
     #[arg(long)]
     print_token: bool,
+    #[command(flatten)]
+    launch: Launch,
+    /// Unlock an existing profile without opening any peer transport
+    #[arg(long, conflicts_with = "peer_bind")]
+    offline: bool,
+}
+
+/// Explicit operator choices shared by foreground and profile-managed servers.
+/// Only the private local control channel carries these settings.
+#[derive(Args, Default, Deserialize, PartialEq, Serialize)]
+#[group(skip)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Launch {
     /// Trusted Claude Code on macOS for chat with your local sign-in
     #[arg(long)]
     claude: Option<PathBuf>,
@@ -39,11 +53,49 @@ pub(crate) struct Options {
     #[arg(long)]
     provider_network: bool,
     /// Direct device transport, defaults to a persistent loopback UDP port
-    #[arg(long, conflicts_with = "offline")]
-    peer_bind: Option<SocketAddr>,
-    /// Unlock an existing profile without opening any peer transport
     #[arg(long)]
-    offline: bool,
+    pub(crate) peer_bind: Option<SocketAddr>,
+}
+
+impl Launch {
+    pub(crate) fn providers(&self) -> Providers {
+        Providers {
+            claude: self.claude.clone(),
+            codex: self.codex.clone(),
+            opencode: self.opencode.clone(),
+            gh: self.gh.clone(),
+            network: self.provider_network,
+        }
+    }
+
+    // Resolve trusted paths before changing into a managed profile. Comparing
+    // resolved paths also detects a symlink retargeted during an upgrade.
+    pub(crate) fn resolve(&mut self) -> Result<()> {
+        use std::os::unix::fs::MetadataExt;
+
+        for path in [
+            &mut self.claude,
+            &mut self.codex,
+            &mut self.opencode,
+            &mut self.gh,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            ensure!(path.is_absolute(), "Use absolute provider executable paths");
+            let resolved = path.canonicalize()?;
+            let meta = resolved.metadata()?;
+            ensure!(
+                meta.is_file()
+                    && meta.mode() & 0o111 != 0
+                    && meta.mode() & 0o022 == 0
+                    && (meta.uid() == 0 || meta.uid() == rustix::process::geteuid().as_raw()),
+                "Use a trusted executable owned by you or root without group or public writes"
+            );
+            *path = resolved;
+        }
+        Ok(())
+    }
 }
 
 impl Options {
@@ -53,18 +105,11 @@ impl Options {
             "Use --print-token with a private pipe for non-interactive startup"
         );
         let passphrase = passphrase(self.passphrase_stdin)?;
-        let providers = Providers {
-            claude: self.claude,
-            codex: self.codex,
-            opencode: self.opencode,
-            gh: self.gh,
-            network: self.provider_network,
-        };
         let (router, token, control) = lil_code::open(
             &self.profile,
             &passphrase,
-            providers,
-            self.peer_bind,
+            self.launch.providers(),
+            self.launch.peer_bind,
             self.offline,
         )
         .await?;

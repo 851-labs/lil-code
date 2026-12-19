@@ -5,6 +5,7 @@ mod channel;
 mod host;
 mod profile;
 
+use crate::serve::Launch;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use channel::{Action, Credentials, Greeting, Reply, Request};
 use clap::Args;
@@ -36,7 +37,7 @@ const MAX_INPUT: usize = 16 * 1024;
 #[derive(Args)]
 #[group(required = true, multiple = false)]
 pub(crate) struct Location {
-    /// Dedicated absolute profile path. Launch has no configured provider executables.
+    /// Dedicated absolute profile path. Supply trusted executables for a new server.
     /// Pipe controlKey for ensure and include a passphrase to allow launch.
     #[arg(long)]
     profile: Option<PathBuf>,
@@ -97,14 +98,19 @@ impl Location {
         }
     }
 
-    pub(super) async fn ensure(self) -> Result<()> {
+    pub(super) async fn ensure(self, mut launch: Launch) -> Result<()> {
         let Some(path) = &self.profile else {
+            ensure!(
+                launch == Launch::default(),
+                "Launch options require --profile"
+            );
             return self.external().await;
         };
         let credentials = Credentials::read()?;
+        launch.resolve()?;
         let profile = Profile::enter(path, credentials.passphrase.is_some())?
             .context("A passphrase is required to start this profile")?;
-        timeout(START_LIMIT, ensure_profile(profile, credentials))
+        timeout(START_LIMIT, ensure_profile(profile, credentials, launch))
             .await
             .context("Launch status unknown. Discover again before retrying")?
     }
@@ -130,15 +136,21 @@ impl Location {
     }
 }
 
-async fn ensure_profile(profile: Profile, credentials: Credentials) -> Result<()> {
+async fn ensure_profile(profile: Profile, credentials: Credentials, launch: Launch) -> Result<()> {
     loop {
         match profile.inspect().await? {
             State::Starting => sleep(Duration::from_millis(40)).await,
             State::Occupied => bail!("Profile in use. Supply an explicit external session"),
             State::Live(peer) => {
+                // Bare attach remains compatible with earlier managed hosts.
+                let action = if launch == Launch::default() {
+                    Action::Attach
+                } else {
+                    Action::AttachWith(launch)
+                };
                 let (greeting, reply) = timeout(
                     CONTROL_LIMIT,
-                    request(peer, None, credentials.control_key, Action::Attach),
+                    request(peer, None, credentials.control_key, action),
                 )
                 .await??;
                 ensure!(
@@ -155,7 +167,10 @@ async fn ensure_profile(profile: Profile, credentials: Credentials) -> Result<()
                 if let State::Stale(socket) = vacant {
                     socket.remove()?;
                 }
-                return ready(host::launch(profile, credentials).await?, Some(true));
+                return ready(
+                    host::launch(profile, credentials, launch).await?,
+                    Some(true),
+                );
             }
         }
     }
@@ -237,6 +252,9 @@ async fn request(
     channel::send(&mut peer, &request).await?;
     match channel::receive(&mut peer).await? {
         Reply::Denied => bail!("Service authentication failed"),
+        Reply::DifferentOptions => bail!(
+            "Running service has different launch options. Reconnect without options or explicitly stop the idle instance first"
+        ),
         Reply::Busy => bail!("Service busy. Let active work finish"),
         reply => Ok((greeting, reply)),
     }

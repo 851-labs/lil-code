@@ -4,6 +4,8 @@
 mod managed;
 #[path = "service_lifecycle/ownership.rs"]
 mod ownership;
+#[path = "service_lifecycle/providers.rs"]
+mod providers;
 #[path = "service_lifecycle/race.rs"]
 mod race;
 #[path = "service_lifecycle/registration.rs"]

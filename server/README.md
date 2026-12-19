@@ -87,9 +87,11 @@ python3 -IB crates/cli/tests/system/versions.py \
 
 ### Local process tests
 
-The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI processes on macOS and Linux. Use a dedicated temporary profile. Managed launch enables the fake agent and loopback networking. It loads no provider executables. A profile with scheduled provider tasks could record blocked runs. No installation or login registration is involved.
+The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI processes on macOS and Linux. Use a dedicated temporary profile. No installation or login registration is involved.
 
 - `service discover --profile PATH` inspects an absolute path without creating files. It reports `vacant`, `stale`, `occupied`, `starting` or `ready`. An occupied profile can belong to a foreground or systemd server. Use an explicit external session for those servers.
 - `service ensure --profile PATH` takes a private JSON line on stdin. Keep a fresh random 32-byte `controlKey` per profile in the caller’s secret store and send it as unpadded base64url. Include a separate `passphrase` to permit launch. A running instance only receives the control key. A successful command returns `started`, `instanceId`, `deviceId`, `version`, `url` and `state`. On an uncertain outcome, rediscover.
+- For a subscription, add `--codex /absolute/path/to/codex` or `--claude /absolute/path/to/claude` and `--provider-network` to each launch. You can supply both. Bind the [local sign-in](https://code.lil.tech/accounts#using-a-local-sign-in) to the matching account. A new server defaults to no external executables and loopback device transport. Use `--peer-bind ADDRESS:PORT` for a private device network. The HTTP API always stays on loopback.
+- To reattach, omit launch options or supply the same set. The service checks requested settings after authentication. A mismatch leaves the running instance unchanged. Stop the idle instance explicitly before changing settings. The caller retains the options across restarts.
 - `service api --profile PATH --instance ID call METHOD -` accepts a line containing only `controlKey` in a JSON object, then an API request on stdin. This is an owner operation. Use `client.issue` to give an app a scoped bearer. Never share the control key or include it in command arguments.
 - `service stop --profile PATH --instance ID` takes the same private control line and checks active work in the named process. Closing a client leaves the server running. A bare `service stop` still targets the installed Linux user service.

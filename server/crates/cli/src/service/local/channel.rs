@@ -2,6 +2,7 @@
 //! The public HTTP API never sees a control key or accepts a stop request.
 
 use super::MAX_INPUT;
+use crate::serve::Launch;
 use anyhow::{Context, Result, anyhow, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use lil_code_protocol::HTTP_VERSION;
@@ -13,6 +14,13 @@ use tokio::{
 };
 use uuid::Uuid;
 use zeroize::Zeroizing;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Bootstrap {
+    pub credentials: Credentials,
+    pub launch: Launch,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -88,6 +96,7 @@ impl Greeting {
 #[derive(Deserialize, Serialize)]
 pub(super) enum Action {
     Attach,
+    AttachWith(Launch),
     Api,
     Stop,
 }
@@ -103,6 +112,7 @@ pub(super) struct Request {
 #[derive(Deserialize, Serialize)]
 pub(super) enum Reply {
     Attached,
+    DifferentOptions,
     Session(Zeroizing<String>),
     Denied,
     Busy,

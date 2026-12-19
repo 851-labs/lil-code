@@ -50,7 +50,12 @@ pub(super) enum Action {
     /// Check one private profile or an explicit external session without starting anything
     Discover(local::Location),
     /// Reuse an authenticated server or start one in a vacant private profile
-    Ensure(local::Location),
+    Ensure {
+        #[command(flatten)]
+        location: local::Location,
+        #[command(flatten)]
+        launch: crate::serve::Launch,
+    },
     #[command(hide = true)]
     Host,
     /// Install, enable and start using systemd user credentials
@@ -144,7 +149,7 @@ fn passphrase(from_pipe: bool) -> Result<Zeroizing<String>> {
 pub(super) async fn execute(action: Action) -> Result<()> {
     let action = match action {
         Action::Discover(location) => return location.discover().await,
-        Action::Ensure(location) => return location.ensure().await,
+        Action::Ensure { location, launch } => return location.ensure(launch).await,
         Action::Host => return local::host().await,
         Action::Stop(target) if target.explicit() => return target.stop().await,
         Action::Api { target, command } if target.explicit() => {

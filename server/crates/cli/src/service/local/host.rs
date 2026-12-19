@@ -4,13 +4,13 @@
 
 use super::{
     CONTROL_LIMIT,
-    channel::{self, Action, Credentials, Greeting, Reply, Request},
+    channel::{self, Action, Bootstrap, Credentials, Greeting, Reply, Request},
     probe,
     profile::{Profile, Socket},
 };
-use crate::service::files::uid;
+use crate::{serve::Launch, service::files::uid};
 use anyhow::{Context, Result, ensure};
-use lil_code::{Control, Loopback, Providers};
+use lil_code::{Control, Loopback};
 use rustix::io::{FdFlags, fcntl_setfd};
 use std::{
     env,
@@ -38,7 +38,11 @@ fn pipe(stream: Pipe) -> Result<UnixStream> {
     Ok(UnixStream::from_std(stream)?)
 }
 
-pub(super) async fn launch(profile: Profile, credentials: Credentials) -> Result<Greeting> {
+pub(super) async fn launch(
+    profile: Profile,
+    credentials: Credentials,
+    launch: Launch,
+) -> Result<Greeting> {
     let (local, child) = Pipe::pair()?;
     let mut bootstrap = pipe(local)?;
     let mut host = Command::new(env::current_exe()?)
@@ -48,8 +52,14 @@ pub(super) async fn launch(profile: Profile, credentials: Credentials) -> Result
         .stdout(profile.into_gate())
         .stderr(Stdio::null())
         .spawn()?;
-    channel::send(&mut bootstrap, &credentials).await?;
-    drop(credentials);
+    channel::send(
+        &mut bootstrap,
+        &Bootstrap {
+            credentials,
+            launch,
+        },
+    )
+    .await?;
     let ready = Greeting::receive(&mut bootstrap).await;
     if ready.is_err() {
         // Reap an early failure, but never kill or relaunch a slow child.
@@ -67,8 +77,10 @@ pub(in crate::service) async fn host() -> Result<()> {
     fcntl_setfd(&input, FdFlags::CLOEXEC)?;
     fcntl_setfd(&output, FdFlags::CLOEXEC)?;
     rustix::process::setsid()?;
-    let credentials: Credentials =
-        timeout(CONTROL_LIMIT, channel::receive(&mut bootstrap)).await??;
+    let Bootstrap {
+        credentials,
+        launch,
+    } = timeout(CONTROL_LIMIT, channel::receive(&mut bootstrap)).await??;
     credentials.validate()?;
     let password = credentials
         .passphrase
@@ -76,8 +88,8 @@ pub(in crate::service) async fn host() -> Result<()> {
     let (router, token, control) = lil_code::open(
         &env::current_dir()?,
         &password,
-        Providers::default(),
-        None,
+        launch.providers(),
+        launch.peer_bind,
         false,
     )
     .await?;
@@ -85,6 +97,7 @@ pub(in crate::service) async fn host() -> Result<()> {
     let server = Loopback::bind(router, 0).await?;
     let (listener, socket) = Socket::bind()?;
     let session = Session {
+        launch,
         socket: socket.clone(),
         url: format!("http://{}", server.address()),
         instance_id: Uuid::new_v4().to_string(),
@@ -119,6 +132,7 @@ pub(in crate::service) async fn host() -> Result<()> {
 }
 
 struct Session {
+    launch: Launch,
     socket: Socket,
     url: String,
     instance_id: String,
@@ -178,6 +192,8 @@ impl Session {
         } else {
             match request.action {
                 Action::Attach => Reply::Attached,
+                Action::AttachWith(options) if options == self.launch => Reply::Attached,
+                Action::AttachWith(_) => Reply::DifferentOptions,
                 Action::Api => Reply::Session(self.token.clone()),
                 Action::Stop if control.stop_if_idle()? => return Ok(true),
                 Action::Stop => Reply::Busy,
