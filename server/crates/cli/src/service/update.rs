@@ -110,9 +110,6 @@ impl Image {
 impl Service {
     async fn start_image(&self) -> Result<()> {
         File::open(&self.paths.root)?.sync_all()?;
-        // A failed candidate may have exhausted the restart budget. An
-        // inactive unit may have been discarded and have nothing to reset.
-        let _ = self.manage("reset-failed").await;
         self.start().await
     }
 

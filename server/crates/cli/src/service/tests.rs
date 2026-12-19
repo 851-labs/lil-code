@@ -67,7 +67,12 @@ fn setup() -> (TempDir, Service) {
                         n=$((n+1)); test "$n" -lt 300; sleep 0.03
                     done
                 fi ;;
-              daemon-reload|enable|disable|stop|reset-failed) ;;
+              reset-failed)
+                test "$#" = 4
+                test "$4" = lil-code.service
+                test ! -e "$XDG_RUNTIME_DIR/lil-code/ready.json"
+                touch "$HOME/reset-stopped-unit" ;;
+              daemon-reload|enable|disable|stop) ;;
               *) exit 4 ;;
             esac"#,
         ),
@@ -267,6 +272,35 @@ async fn relaunch(service: &Service) -> Result<tokio::task::JoinHandle<Result<()
     .await
     .context("Test service manager never requested a relaunch")?;
     Ok(running(service).await)
+}
+
+#[tokio::test]
+async fn explicit_restart_resets_only_the_stopped_unit() {
+    let (_tmp, service) = setup();
+    let home = &service.paths.home;
+    let binary = helper(home, "server", "exit 1");
+    let original = running(&service).await;
+    service
+        .install(config(&service), Zeroizing::new(SAMPLE.into()), &binary)
+        .await
+        .unwrap();
+    service.start().await.unwrap();
+    let actions = home.join("actions");
+    assert!(
+        !fs::read_to_string(&actions)
+            .unwrap()
+            .contains("reset-failed")
+    );
+
+    fs::write(home.join("relaunch"), "").unwrap();
+    let ((), next) = tokio::try_join!(service.restart(), relaunch(&service)).unwrap();
+    original.await.unwrap().unwrap();
+    let log = fs::read_to_string(actions).unwrap();
+    assert!(home.join("reset-stopped-unit").is_file());
+    assert!(log.contains("reset-failed\nstart\n"));
+    assert_eq!(log.matches("reset-failed").count(), 1);
+    service.uninstall().await.unwrap();
+    next.await.unwrap().unwrap();
 }
 
 fn checksum(path: &Path) -> String {

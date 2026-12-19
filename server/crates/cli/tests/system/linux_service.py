@@ -168,10 +168,13 @@ def main():
                     break
                 time.sleep(0.1)
             assert history["thread"]["status"] == "cancelled"
-            cli("restart")
+            # Explicit clean restarts must still work after crossing the
+            # unit's three-start limit for automatic crash recovery.
+            for _ in range(4):
+                cli("restart")
+                assert healthy() == identity
             assert api("thread.read", threadId=receipt["threadId"]) == history
             check_providers()
-            assert healthy() == identity
             cli("upgrade", "--artifact", binary, "--sha256", "0" * 64, fail=True)
             assert json.loads(cli("status"))["healthy"]
 

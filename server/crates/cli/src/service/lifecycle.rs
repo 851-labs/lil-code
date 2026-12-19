@@ -81,6 +81,13 @@ impl Service {
     }
 
     pub(super) async fn start(&self) -> Result<()> {
+        // systemd counts clean manual starts against the same limit as
+        // crash retries. Reset only this stopped unit on an explicit start.
+        // Automatic retries enter `service run` and retain the limit.
+        if self.state().await?.stopped() {
+            // systemd may already have unloaded an inactive unit.
+            let _ = self.manage("reset-failed").await;
+        }
         self.manage("start").await?;
         let state = self.state().await?;
         ensure!(state.state == "active", "Service failed to start");
