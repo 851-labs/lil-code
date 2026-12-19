@@ -1,9 +1,29 @@
-use super::{DIRECTORY, check_directory, native_binary};
+use super::{DIRECTORY, check_directory, native_binary, protected};
 use std::{
     fs::{self, DirBuilder, Permissions},
     os::unix::fs::{DirBuilderExt, PermissionsExt, symlink},
     path::Path,
 };
+
+#[test]
+fn new_profiles_cannot_land_inside_the_login_through_an_alias() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let login = root.join(DIRECTORY);
+    let parent = login.parent().unwrap();
+    let profile = parent.join("profile");
+    assert!(!protected(&profile, &login).unwrap());
+    assert!(protected(parent, &login).unwrap());
+    assert!(protected(&login, &login).unwrap());
+    fs::create_dir_all(&login).unwrap();
+    let alias = root.join("alias");
+    symlink(&login, &alias).unwrap();
+    assert!(protected(&alias.join("not/created"), &login).unwrap());
+    assert!(!login.join("not").exists());
+    assert!(!protected(&profile, &login).unwrap());
+    fs::create_dir(&profile).unwrap();
+    assert!(!protected(&profile, &login).unwrap());
+}
 
 #[test]
 fn only_a_private_unaliased_login_is_eligible() {

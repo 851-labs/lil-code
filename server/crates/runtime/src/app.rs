@@ -137,15 +137,10 @@ pub async fn open(
     offline: bool,
 ) -> anyhow::Result<(Runtime, String, Control)> {
     #[cfg(target_os = "linux")]
-    {
-        let path = profile
-            .canonicalize()
-            .unwrap_or_else(|_| profile.to_owned());
-        anyhow::ensure!(
-            !crate::sandbox::overlaps_claude_login(&path),
-            "Keep the profile separate from the Claude Code login"
-        );
-    }
+    anyhow::ensure!(
+        !crate::sandbox::overlaps_claude_login(profile),
+        "Keep the profile separate from the Claude Code login"
+    );
     let db = Db::open(profile, passphrase)?;
     lil_code_agents::recover_codex_logins(db.profile())?;
     threads::recover(&db).map_err(|_| anyhow::anyhow!("Profile recovery failed"))?;

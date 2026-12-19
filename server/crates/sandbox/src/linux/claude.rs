@@ -6,9 +6,9 @@ use crate::{overlaps, paths::Paths, private_dir};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs::File,
-    io::Read,
+    io::{self, Read},
     os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 use tokio::process::Command;
 
@@ -27,14 +27,34 @@ fn login_directory() -> Result<PathBuf> {
 }
 
 /// Protect the dedicated sign-in and its parents from project and profile
-/// access, even before the first sign-in. The input is a canonical directory.
+/// access, even before the first sign-in or creation of a new profile.
 pub fn overlaps_login(path: &Path) -> bool {
     let Ok(login) = login_directory() else {
         return false;
     };
-    path.starts_with(&login)
-        || login.starts_with(path)
-        || (login.exists() && path.exists() && overlaps(path, &login).unwrap_or(true))
+    protected(path, &login).unwrap_or(true)
+}
+
+fn protected(path: &Path, login: &Path) -> io::Result<bool> {
+    // A new profile may have symlinked parents. Resolve its existing prefix
+    // before the store creates the directory or writes its lock and database.
+    let absolute = std::path::absolute(path)?;
+    let mut parent = absolute.as_path();
+    while !parent.try_exists()? {
+        parent = parent.parent().ok_or(io::ErrorKind::NotFound)?;
+    }
+    let tail = absolute.strip_prefix(parent).map_err(io::Error::other)?;
+    if tail.components().any(|c| c == Component::ParentDir) {
+        return Ok(true);
+    }
+    let canonical = parent.canonicalize()?.join(tail);
+    if canonical.starts_with(login) || login.starts_with(&canonical) {
+        return Ok(true);
+    }
+    // Also account for bind mounts with different canonical names.
+    Ok(login.try_exists()?
+        && (crate::contains(login, parent)?
+            || (tail.as_os_str().is_empty() && crate::contains(parent, login)?)))
 }
 
 pub(super) fn grant(cmd: &mut Command, paths: &Paths) -> Result<()> {
