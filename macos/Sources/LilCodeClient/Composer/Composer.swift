@@ -28,6 +28,7 @@ final class Composer: Surface, NSTextViewDelegate {
     struct DraftKey: Hashable {
         var project: String
         var thread: UUID?
+        var scope: UpdateScope?
     }
 
     init(model: ConversationModel) {
@@ -133,7 +134,7 @@ final class Composer: Surface, NSTextViewDelegate {
     }
 
     func refresh() {
-        let key = DraftKey(project: model.project, thread: model.selected)
+        let key = DraftKey(project: model.project, thread: model.selected, scope: model.updates?.scope)
         let value = model.draft
         if previousKey != key || (!editor.hasMarkedText() && editor.string != value.text) {
             if let previousKey { selections[previousKey] = editor.selectedRange() }

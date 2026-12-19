@@ -35,7 +35,8 @@ final class Content: Surface {
     init(model: ConversationModel, preferences: WindowPreferences = WindowPreferences()) {
         actionView = actions.glassView()
         self.model = model
-        history = NavigationHistory(Composer.DraftKey(project: model.project, thread: model.selected))
+        history = NavigationHistory(
+            Composer.DraftKey(project: model.project, thread: model.selected, scope: model.updates?.scope))
         sidebar = Sidebar(model: model)
         self.preferences = preferences
         composer = Composer(model: model)
@@ -109,11 +110,15 @@ final class Content: Surface {
         pendingOutput?.cancel()
         pendingOutput = nil
         let thread = model.current
-        let key = Composer.DraftKey(project: model.project, thread: model.selected)
+        let key = Composer.DraftKey(project: model.project, thread: model.selected, scope: model.updates?.scope)
         let switched = key != previous
         let wasFresh = previous?.thread == nil
+        if previous?.scope != key.scope {
+            history = NavigationHistory(key)
+        } else if switched {
+            history.visit(key)
+        }
         previous = key
-        if switched { history.visit(key) }
         header.stringValue = thread?.title ?? "New Thread"
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
         window?.title = "\(header.stringValue) — Lil Code"

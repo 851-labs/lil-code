@@ -54,13 +54,25 @@ struct WindowInteractionTests {
         }
         #expect(control.toolTip(forSegment: 0) == Shortcut.palette.help("Open command palette"))
         #expect(control.toolTip(forSegment: 1) == Shortcut.newThread.help("New thread"))
-        // Momentary segments only report a selection during the action.
+        // Keep the native accessibility children and dispatch each segment's
+        // target-action directly. AppKit's simulated press starts window-server
+        // event tracking, which can stop Swift Testing's main run loop.
         let segments = try #require(control.cell?.accessibilityChildren() as? [NSAccessibilityProtocol])
         try #require(segments.count == 2)
-        _ = segments[0].accessibilityPerformPress()
+        #expect(control.trackingMode == .momentary)
+        func press(_ index: Int) {
+            // Momentary cells only expose selectedSegment during event tracking.
+            control.trackingMode = .selectOne
+            defer { control.trackingMode = .momentary }
+            #expect(segments[index].isAccessibilityEnabled())
+            control.setSelected(true, forSegment: index)
+            #expect(control.sendAction(control.action, to: control.target))
+            control.setSelected(false, forSegment: index)
+        }
+        press(0)
         #expect(!root.palette.isHidden && model.selected == thread.id)
         root.palette.dismiss()
-        _ = segments[1].accessibilityPerformPress()
+        press(1)
         #expect(model.selected == nil && root.sidebar.list.selectedID == nil)
         #expect(window.firstResponder === editor && editor.string == "Unsent draft")
         root.navigate(-1)

@@ -58,9 +58,9 @@ enum Phase: Equatable {
 }
 
 struct Conversation: Identifiable {
-    let id = UUID()
+    var id = UUID()
     let project: String
-    let title: String
+    var title: String
     var age = "now"
     var pinned = false
     var sectionID: UUID?
@@ -120,6 +120,7 @@ enum Command {
 /// cancellation followed by resubmission can't pass late events to another turn.
 @MainActor final class ConversationModel {
     private let client: any ConversationClient
+    private(set) var updates: WindowUpdates?
     private var tasks: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
     private var drafts: [String: Draft] = [:]
     private(set) var threads: [Conversation]
@@ -133,9 +134,10 @@ enum Command {
     var changed: () -> Void = {}
     var outputChanged: (UUID) -> Void = { _ in }
 
-    init(client: any ConversationClient) {
+    init(client: any ConversationClient, history: [Conversation]? = nil, updates: WindowUpdates? = nil) {
         self.client = client
-        threads = client.history
+        self.updates = updates
+        threads = history ?? client.history
         accounts = client.accounts
         project = client.projects.first ?? ""
     }
@@ -220,11 +222,7 @@ enum Command {
             start(i, Turn(threadID: id, project: project, input: input, decision: nil))
         case .stop:
             guard let selected, let i = index(selected), !threads[i].phase.canSend else { return }
-            tasks.removeValue(forKey: selected)?.task.cancel()
-            threads[i].phase = .idle
-            let notice = Entry(.status("Stopped"))
-            threads[i].finishTurn(.stopped(notice: notice.id))
-            threads[i].entries.append(notice)
+            stop(i)
         case .respond(let id, let approval, let allow):
             guard !allow || available, selected == id, let i = index(id), threads[i].phase == .waiting(approval)
             else { return }
@@ -234,7 +232,58 @@ enum Command {
             input.text = ""
             start(i, Turn(threadID: id, project: project, input: input, decision: (approval, allow)))
         }
+        observeUpdates()
         changed()
+    }
+
+    func observeUpdates() {
+        guard let updates else { return }
+        if let replacement = updates.switchScope(to: draft.identity, saving: threads) {
+            threads = replacement
+        }
+        updates.observe(connected: available) { [weak self] changes in self?.apply(changes) }
+    }
+
+    func closeUpdates() {
+        updates?.close()
+        updates = nil
+    }
+
+    private func stop(_ i: Int) {
+        tasks.removeValue(forKey: threads[i].id)?.task.cancel()
+        threads[i].phase = .idle
+        let notice = Entry(.status("Stopped"))
+        threads[i].finishTurn(.stopped(notice: notice.id))
+        threads[i].entries.append(notice)
+        updates?.publish(threads[i], turn: nil)
+    }
+
+    private func apply(_ changes: [ThreadUpdate]) {
+        var refresh = false
+        var additions: [Conversation] = []
+        let positions = Dictionary(uniqueKeysWithValues: threads.indices.map { (threads[$0].id, $0) })
+        for update in changes {
+            guard let i = positions[update.id] else {
+                var thread = Conversation(
+                    id: update.id, project: update.project, title: update.title,
+                    draft: Draft(identity: update.identity))
+                thread.apply(update)
+                thread.unread = true
+                additions.append(thread)
+                continue
+            }
+            if threads[i].phase != update.phase || threads[i].changes != update.changes
+                || threads[i].title != update.title || threads[i].age != "now"
+                || (selected != update.id && !threads[i].unread)
+            {
+                refresh = true
+            }
+            threads[i].apply(update)
+            threads[i].unread = selected != update.id
+            if !refresh && selected == update.id { outputChanged(update.id) }
+        }
+        if !additions.isEmpty { threads.insert(contentsOf: additions.reversed(), at: 0) }
+        if refresh || !additions.isEmpty { changed() }
     }
 
     private func index(_ id: UUID) -> Int? { threads.firstIndex { $0.id == id } }
@@ -247,47 +296,26 @@ enum Command {
             threads[i].entries[start].turn = TurnRecord(outcome: .running, started: Date())
         }
         threads[i].phase = .streaming
+        if let updates {
+            updates.publish(threads[i], turn: turn)
+            return
+        }
         let stream = client.run(turn)
         let task = Task { [weak self] in
             for await event in stream {
                 guard let self, self.tasks[id]?.token == token, let i = self.index(id) else { return }
-                switch event {
-                case .append(let block):
-                    threads[i].endCompaction()
-                    threads[i].entries.append(Entry(block))
-                case .work(let item, let work): threads[i].receive(work, id: item)
-                case .delta(let text):
-                    threads[i].endCompaction()
-                    if case .reply(let old) = threads[i].entries.last?.block {
-                        let last = threads[i].entries.count - 1
-                        threads[i].entries[last].block = .reply(old + text)
-                    } else {
-                        threads[i].entries.append(Entry(.reply(text)))
-                    }
-                case .change(let change):
-                    threads[i].changes.removeAll { $0.id == change.id }
-                    threads[i].changes.append(change)
-                    changed()
-                    continue
-                case .failed(let reason):
-                    threads[i].finishTurn(.failed)
-                    threads[i].phase = .failed(reason)
-                    tasks[id] = nil
-                    changed()
-                    return
-                case .request(let approval):
-                    threads[i].endCompaction()
-                    threads[i].phase = .waiting(approval)
+                switch threads[i].apply(event) {
+                case .content: outputChanged(id)
+                case .refresh: changed()
+                case .ended:
                     tasks[id] = nil
                     changed()
                     return
                 }
-                outputChanged(id)
             }
             guard let self, self.tasks[id]?.token == token, let i = self.index(id) else { return }
             self.tasks[id] = nil
-            self.threads[i].finishTurn(.completed)
-            self.threads[i].phase = .idle
+            self.threads[i].complete()
             self.threads[i].unread = self.selected != id
             self.changed()
         }

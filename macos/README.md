@@ -85,6 +85,20 @@ it flips to the side with more room. Adjust `gap` and `inset` on
 to change those distances. Run `swift run pixelbook combobox` to compare
 alignments and try resizing the window.
 
+## Shared mock updates
+
+[MockWorkspace](Sources/LilCodeClient/Updates/MockWorkspace.swift) owns the sample
+turns and shares one subscription per server, account and grant. The feed
+subscribes before reading, combines changes during a read and queues one
+delivery of the latest state on the main actor. Each window keeps its own
+selection, drafts, undo history and scroll position. Closing the last observer
+cancels reads and reconnects. Only an explicit Stop cancels a shared turn.
+
+Run `swift test --no-parallel --filter WorkspaceTests` for the four-window
+checks. They cover 500 updates to one thread and a burst across 500 threads,
+including a visible pinned row. These checks measure work counts. A frame
+rate claim still requires measuring scrolling, typing and streaming on hardware.
+
 ## Testing and bundling
 
 Run `swift test` for the client and Pixelbook. Run a package’s tests from

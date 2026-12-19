@@ -1,12 +1,13 @@
 import AppKit
 
 @MainActor final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSWindowDelegate {
-    let model = ConversationModel(client: MockClient())
+    let model: ConversationModel
     let preferences: WindowPreferences
     lazy var root = Content(model: model, preferences: preferences)
     lazy var settings = SettingsPresenter(model: model, preferences: preferences)
 
-    init(defaults: UserDefaults? = nil) {
+    init(defaults: UserDefaults? = nil, workspace: MockWorkspace = .shared, grant: String = "sample") {
+        model = workspace.makeModel(grant: grant)
         preferences = WindowPreferences(defaults: defaults)
         super.init()
     }
@@ -27,12 +28,14 @@ import AppKit
     func prepare(size: CGSize) {
         window = makeWindow(content: root, size: size)
         window.delegate = self
+        model.observeUpdates()
         root.openSettings = { [weak self] page in self?.presentSettings(page) }
         root.onModelChange = { [weak self] in self?.settings.content.refresh() }
     }
 
     func windowWillClose(_ notification: Notification) {
         if (notification.object as? NSWindow) === window {
+            model.closeUpdates()
             root.motion.finish()
             settings.close()
         }
