@@ -35,6 +35,7 @@ let package = Package(
         .package(path: "Packages/LilCodeTranscript"),
         .package(path: "Packages/MarkdownBlocks"),
         .package(path: "Packages/SourceHighlights"),
+        .package(path: "Packages/LilCodeUpdates"),
     ],
     targets: [
         .target(
@@ -43,7 +44,12 @@ let package = Package(
                 ui, .product(name: "MarkdownBlocks", package: "MarkdownBlocks"),
                 .product(name: "SourceHighlights", package: "SourceHighlights"),
             ]),
-        .executableTarget(name: "LilCodeApp", dependencies: ["LilCodeClient"], linkerSettings: appLinkerSettings),
+        .executableTarget(
+            name: "LilCodeApp",
+            dependencies: ["LilCodeClient", .product(name: "LilCodeUpdates", package: "LilCodeUpdates")],
+            linkerSettings: appLinkerSettings + [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
+            ]),
         .executableTarget(
             name: "Pixelbook", dependencies: ["LilCodeClient", ui, transcript],
             linkerSettings: appLinkerSettings

@@ -1,6 +1,14 @@
 import AppKit
 
+/// Inject the app-only updater. Review, simulation and Pixelbook never instantiate it.
+@MainActor package protocol UpdateCommands: AnyObject {
+    func start()
+    func makeMenuItem() -> NSMenuItem
+    func canTerminate() -> Bool
+}
+
 @MainActor final class Application: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSWindowDelegate {
+    var updates: (any UpdateCommands)?
     let model: ConversationModel
     let preferences: WindowPreferences
     lazy var root = Content(model: model, preferences: preferences)
@@ -14,6 +22,7 @@ import AppKit
     private(set) var window: NSWindow!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        updates?.start()
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
         let size = CGSize(width: min(1240, screen.width - 60), height: min(860, screen.height - 50))
         prepare(size: size)
@@ -24,6 +33,13 @@ import AppKit
         window.makeFirstResponder(root.composer.editor)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        updates?.canTerminate() == false ? .terminateCancel : .terminateNow
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender !== window || updates?.canTerminate() != false
+    }
 
     func prepare(size: CGSize) {
         window = makeWindow(content: root, size: size)
@@ -56,6 +72,7 @@ import AppKit
         }
         let app = menu("Lil Code")
         app.bind(.settings, #selector(showSettings), target: self)
+        if let updates { app.addItem(updates.makeMenuItem()) }
         app.addItem(.separator())
         app.bind(.hide, #selector(NSApplication.hide(_:)), title: "Hide Lil Code")
         app.addItem(.separator())

@@ -57,7 +57,7 @@ bin=$(swift build --configuration release --show-bin-path)
 
 verify() {
     local app=$1 bundle_id=$2 details
-    /usr/bin/codesign --verify --strict "$app"
+    /usr/bin/codesign --verify --strict --deep "$app"
     details=$(/usr/bin/codesign --display --verbose=4 "$app" 2>&1)
     grep -Fxq "Identifier=$bundle_id" <<< "$details"
     [[ $(/usr/bin/plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == "$bundle_id" ]]
@@ -87,7 +87,7 @@ bundle() {
     printf '%s linked with macOS SDK %s, minimum %s\n' "$product" "$linked_sdk" "$minimum"
     cp "$bin/$product" "$app/Contents/MacOS/"
     local ui="LilCodeUI_LilCodeUI.bundle"
-    ditto "$bin/$ui" "$app/Contents/Resources/$ui"
+    ditto --noextattr --norsrc "$bin/$ui" "$app/Contents/Resources/$ui"
     local resources="$app/Contents/Resources/$ui/Contents/Resources"
     if [[ ! -d "$resources" ]]; then resources="$app/Contents/Resources/$ui"; fi
     # Swift Build processes asset catalogs. Older SwiftPM toolchains only copy them.
@@ -99,6 +99,14 @@ bundle() {
     test -f "$resources/Harness-Licenses.txt"
     ditto Packages/SourceHighlights/Licenses "$app/Contents/Resources/SourceHighlights"
     cp Packages/MarkdownBlocks/Sources/CMD4C/LICENSE.md "$app/Contents/Resources/MD4C-LICENSE.md"
+    if [[ $product == lil-code ]]; then
+        local framework="$app/Contents/Frameworks/Sparkle.framework"
+        mkdir -p "$app/Contents/Frameworks"
+        ditto --noextattr --norsrc "$bin/Sparkle.framework" "$framework"
+        test -L "$framework/Versions/Current"
+        test -L "$framework/Sparkle"
+        cp .build/artifacts/sparkle/Sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
+    fi
     if [[ -f ../LICENSE ]]; then cp ../LICENSE "$app/Contents/Resources/LICENSE"; fi
     swift -swift-version 6 Scripts/AppIcon.swift "$icons" "$product"
     iconutil --convert icns "$icons" --output "$app/Contents/Resources/AppIcon.icns"
