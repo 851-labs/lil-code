@@ -250,6 +250,21 @@ thread selection and drafts under Application Support.
 | Lil Code | `com.dylanplayer.lil-code` | `Lil Code` |
 | Lil Code Dev | `com.dylanplayer.lil-code.dev` | `Lil Code Dev` |
 
+To try a new build without opening an existing profile, use
+[Scripts/build-preview](Scripts/build-preview). Build a matching helper
+first, then supply a new directory outside synced folders.
+
+```sh
+(cd ../server && cargo build --locked -p lil-code)
+Scripts/build-preview "$PWD/../server/target/debug/lil-code" "$HOME/Downloads/Lil Code Preview"
+```
+
+Open the copy in that directory. Each build gets a unique bundle ID,
+preferences domain, Keychain service and Application Support directory.
+Reopening the same copy in Finder reuses that preview’s profile. The provider
+still uses its normal sign-in on this Mac. Keep older profiles with the
+versions that created them. The script refuses an existing destination.
+
 For local development, build the Rust CLI from this checkout. Pass its
 absolute path to stage it in an ad hoc bundle. The build only copies the
 executable. The tests below start disposable servers with in-memory

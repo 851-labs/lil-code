@@ -29,6 +29,27 @@ struct InstallationTests {
         #expect(KeychainServiceCredentials().service == LocalInstallation.current.keychainService)
     }
 
+    @Test func previewBundlesArePrivateToTheirOwnInstallation() {
+        let support = FileManager.default.temporaryDirectory
+        let prefix = AppEdition.development.rawValue + ".preview."
+        let id = prefix + UUID().uuidString.lowercased()
+        let first = LocalInstallation(.development, support: support, bundleID: id)
+        let again = LocalInstallation(.development, support: support, bundleID: id)
+        let other = LocalInstallation(.development, support: support, bundleID: prefix + UUID().uuidString)
+        let dev = LocalInstallation(.development, support: support)
+        let prod = LocalInstallation(.production, support: support)
+        #expect(first.root == again.root && first.keychainService == again.keychainService)
+        #expect(first.keychainService == id + ".local-service")
+        #expect(LocalInstallation(.production, support: support, bundleID: id).root == prod.root)
+        #expect(LocalInstallation(.development, support: support, bundleID: prefix + "../").root == dev.root)
+        for installation in [dev, prod, other] {
+            #expect(first.keychainService != installation.keychainService)
+            #expect(first.profile != installation.profile)
+            #expect(first.settings != installation.settings)
+            #expect(first.drafts != installation.drafts)
+        }
+    }
+
     @MainActor @Test func independentMenusAndDefaults() throws {
         _ = NSApplication.shared
         let app = LiveApplication()
