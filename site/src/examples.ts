@@ -170,6 +170,20 @@ export const examples = {
   },
   discover: shell('lil-code api list'),
   describeTurn: { language: 'Shell', code: 'lil-code api describe turn.start' },
+  testAccount: {
+    language: 'Shell',
+    testAgent: true,
+    code: call('account.save', {
+      requestId: 'demo-account', name: 'Practice', agent: 'fake', auth: 'none',
+    }),
+  },
+  chat: {
+    language: 'Shell',
+    testAgent: true,
+    code: call('thread.start', {
+      requestId: 'demo-chat', accountId: 'acct1', access: 'none', prompt: 'hello',
+    }),
+  },
   register: {
     language: 'Shell',
     code: [
@@ -182,9 +196,9 @@ export const examples = {
     testAgent: true,
     code: call('thread.start', {
       requestId: 'start-1',
+      accountId: 'acct1',
       projectId: 'p1',
       location: { kind: 'local' },
-      agent: 'fake',
       access: 'edit',
       prompt: 'ask',
     }),
@@ -210,7 +224,10 @@ export const examples = {
     testAgent: true,
     code: [
       call('changes.diff', { threadId: 't1' }),
-      call('turn.start', { threadId: 't1', requestId: 'follow-1', prompt: 'hello' }),
+      call('turn.start', {
+        requestId: 'follow-1', threadId: 't1', expectedHeadTurnId: 'u1',
+        access: 'none', prompt: 'hello',
+      }),
     ].join('\n'),
   },
   describe: {

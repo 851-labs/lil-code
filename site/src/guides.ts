@@ -95,7 +95,7 @@ export const guides: Guide[] = [
         id: 'first-thread',
         title: 'Your first thread',
         blocks: [
-          'Suppose a keyboard shortcut broke after a change. Select the repository as your **project** and start a **thread** to ask “Which test covers the new thread shortcut?” Your prompt and the agent’s response make up one **turn**.',
+          'A **thread** keeps a conversation together. Your prompt and the agent’s response make up one **turn**. To work with files, choose a folder as your **project** and decide [what the agent can do](/projects-and-threads#access).',
           'Ask a follow-up in the same thread to keep the investigation together. [Download the Mac preview](/mac-preview#install) to try it in your project, or explore an approval with sample data in the [Mac app tour](/mac-app).',
         ],
       },
@@ -103,7 +103,7 @@ export const guides: Guide[] = [
         id: 'explore',
         title: 'Try the CLI',
         blocks: [
-          '[Start the server](/server) and connect a second terminal. Ask it which methods are available, then follow the [CLI walkthrough](/cli) to register a project, review a simulated action and send a follow-up. The test agent needs no provider account.',
+          '[Start the development server](/server) and connect a second terminal. Follow the [CLI walkthrough](/cli) to chat without a project, then try an approval in a disposable checkout. The built-in test agent needs no provider login.',
           examples.discover,
         ],
       },
@@ -167,8 +167,26 @@ export const guides: Guide[] = [
     title: 'Projects and threads',
     group: 'Guides',
     icon: FolderGit2,
-    lead: 'A project points to a folder on your computer. A thread keeps the conversation, tool results and decisions for one task in that project.',
+    lead: 'A project points to a folder. A thread keeps your messages, tool results and decisions together. In development builds you can start a thread without a project.',
     sections: [
+      {
+        id: 'access',
+        title: 'Choose project permissions',
+        blocks: [
+          '**Development builds.** A new thread starts with no project access, even when you select a trusted folder. Choose what the agent may do before sending. The [Mac preview 0.1.0 (8)](/mac-preview#setup) uses Local Chat and Project Coding.',
+          {
+            caption: 'Project access on the development server',
+            columns: ['Permission', 'What the agent can do'],
+            rows: [
+              ['No project access', 'Reply to your messages without opening the checkout or running commands.'],
+              ['Read only', 'Inspect files in the selected trusted folder. File contents can go to your provider.'],
+              ['Ask before edits and commands', 'Read files and request individual changes or commands for your approval.'],
+            ],
+          },
+          'For example, choose **Read only** and ask “Which test covers the new thread shortcut?” Before asking for a fix, check the full path. If the thread uses a worktree, the edit belongs there. To work in a different folder, start another thread.',
+          'Choosing **No project access** on a reply prevents new file reads, edits and commands. It doesn’t erase messages, attachments or tool results already in the thread. Start a fresh thread to keep that history separate.',
+        ],
+      },
       {
         id: 'choose',
         title: 'Choose where edits go',
@@ -176,7 +194,7 @@ export const guides: Guide[] = [
           'Start a new thread in your project. Pick a location before sending the first prompt. In the [Mac app tour](/mac-app) these choices use sample files.',
           {
             caption: 'Where a new thread will run',
-            columns: ['Location', 'Files the agent sees'],
+            columns: ['Location', 'Files available with access'],
             rows: [
               ['Local', 'Your existing checkout, including uncommitted edits.'],
               ['New Worktree', 'A separate Git checkout from a chosen commit. Your uncommitted edits stay behind.'],
@@ -188,7 +206,7 @@ export const guides: Guide[] = [
         id: 'local',
         title: 'Investigate with Local',
         blocks: [
-          'If a shortcut broke after a local edit, save the file in your editor and choose **Local**. Use read access and ask the agent to compare the file with the last commit.',
+          'If a shortcut broke after a local edit, save the file in your editor and choose **Local**. Use read access and ask the agent to find where that shortcut is handled.',
           'Two threads in the same checkout see the same files. Overlapping folders cannot run concurrent edit turns. Each thread has one execution owner and at most one active turn.',
         ],
       },
@@ -197,7 +215,7 @@ export const guides: Guide[] = [
         title: 'Try a fix in New Worktree',
         blocks: [
           'To test a fix in parallel, choose **New Worktree** and a base such as `main`. The server resolves that local Git ref once and creates a detached checkout when you send the first prompt. A setup failure never runs the turn in your original folder.',
-          'For the CLI, use `location` set to `{"kind":"newWorktree","base":"HEAD"}` with `thread.start`. Access defaults to `read`. Request `edit` explicitly for writes. Separate worktrees can run in parallel but provide no security boundary.',
+          'On the development server, use `location` set to `{"kind":"newWorktree","base":"HEAD"}` with `thread.start`. Choose the trusted project and set `access` to `read` or `edit`. The default `none` can’t create a worktree. A worktree separates files but provides no security boundary.',
         ],
       },
       {
@@ -216,8 +234,9 @@ export const guides: Guide[] = [
     path: '/cli',
     title: 'CLI walkthrough',
     group: 'Server',
+    badge: 'Development build',
     icon: Terminal,
-    lead: 'Register a project and start a thread from a terminal. The built-in test agent simulates an approval without calling a real provider or editing files.',
+    lead: 'Start a conversation without a folder, then reuse one account in a project. The test agent simulates an approval without calling a provider or editing files.',
     sections: [
       {
         id: 'connect',
@@ -236,7 +255,19 @@ export const guides: Guide[] = [
           examples.discover,
           'A method can appear even if your client lacks permission to call it. Inspect the schema, required grant and example for a follow-up prompt.',
           examples.describeTurn,
+          'Check for `conversationAccess` in `server.hello` and `access` in the input schema. If they’re missing, check the [client and server builds](/compatibility#versions) before continuing.',
           '`api call` takes a JSON object, defaults to `{}` and accepts `-` for private stdin. Check the [API reference](/api) for field names. To inspect the installed CLI’s schemas offline, [export the catalog or OpenAPI document](/compatibility#offline).',
+        ],
+      },
+      {
+        id: 'account',
+        title: 'Chat without a project',
+        blocks: [
+          'In the fresh test profile, save one account for the built-in `fake` agent. Its `auth` is `none`. It needs no credential. Use a fresh `requestId` for each new action, including when you repeat a step.',
+          examples.testAccount,
+          'Replace `acct1` with the returned `accountId`. This first thread has no `projectId`. The agent receives your message without access to a folder.',
+          examples.chat,
+          'Read the reply with `thread.read` and the returned `threadId`. For a real provider, see [Agent accounts](/accounts). Keep using the test account for the next steps.',
         ],
       },
       {
@@ -245,14 +276,14 @@ export const guides: Guide[] = [
         blocks: [
           'This example uses the owner token. Choose an existing disposable Git repository, inspect it and replace `/tmp/demo` with its location. A project defaults to untrusted. Use an absolute path. Only set `trusted` to true for a folder you trust on this computer.',
           examples.register,
-          'Check the name, path and trust setting in the project list. Substitute the returned `projectId` for `p1` below. Use a fresh `requestId` for each new mutation, including when repeating this walkthrough.',
+          'Registration is independent of your account. Check the name, path and trust setting in the project list. Replace `p1` with the returned `projectId`. Registering the folder gives the first thread no file access.',
         ],
       },
       {
         id: 'start',
-        title: 'Send the first prompt',
+        title: 'Start a project thread',
         blocks: [
-          'The `fake` test agent treats `ask` as a request to record a simulated tool result. Choose [Local or New Worktree](/projects-and-threads) before starting the thread.',
+          'Start a second thread with the same test account. Substitute its ID for `acct1` again. This example explicitly requests `edit` in the [Local checkout](/projects-and-threads#choose). The test agent treats `ask` as a simulated action requiring your approval.',
           examples.start,
           'Keep the returned `threadId` and `turnId`. Substitute them for `t1` and `u1` in the remaining calls. Other fake prompts include `question` for a plan and questions, `wait` for a cancellable partial response and `crash` for a predictable failure.',
         ],
@@ -271,8 +302,9 @@ export const guides: Guide[] = [
         id: 'follow-up',
         title: 'Send a follow-up',
         blocks: [
-          'Read the thread again. Once the turn is `completed`, check the diff. In a clean project the file list should be empty. The next prompt should return a new turn ID in the same thread.',
+          'Read the thread again. Once the turn is `completed`, check the diff. In a clean project the file list should be empty. For this reply, set `access` to `none` and replace `u1` with the last turn ID you reviewed.',
           examples.followUp,
+          'Omitting `access` on a follow-up keeps the current permission. Sending `none` explicitly turns off checkout access. If another window has sent a message, `expectedHeadTurnId` lets the server reject your stale request. Refresh and check the folder and access before sending again.',
           'Read the thread to see the test agent echo `hello`. If a submission reply is lost, [check the thread before retrying](/compatibility#retry). Use the same server profile, client, method, request ID and parameters. A new request ID could start a second turn.',
           'Keep the server open to [try the Python client](/build-a-client). When you finish, unset `LIL_CODE_TOKEN` and `LIL_CODE_URL` in the client terminal. For a foreground test server, wait until it’s idle and press Control-C in its terminal. [Managed profiles and Linux services](/server-lifecycle#safe-stop) have separate stop commands.',
         ],

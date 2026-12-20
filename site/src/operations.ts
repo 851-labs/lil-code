@@ -20,7 +20,7 @@ export const operations: Guide[] = [
             requestId: 'note-upload-1', projectId: 'p1', name: 'note.txt',
             mediaType: 'text/plain', dataBase64: 'SGVsbG8=',
           })),
-          'Include the returned ID in `attachmentIds` with a nonblank prompt in `thread.start`, `turn.start` or `queue.add`. Limit turns to four distinct project files and 768 KiB total, including at most 128 KiB of text.',
+          'Use attachments only in a thread for that project. Include the returned ID in `attachmentIds` with a nonblank prompt in `thread.start`, `turn.start` or `queue.add`. Limit turns to four distinct project files and 768 KiB total, including at most 128 KiB of text.',
           {
             caption: 'Supported attachment formats',
             columns: ['Format', 'Limits'],
@@ -48,7 +48,7 @@ export const operations: Guide[] = [
             questionId: 'q1', answers: [{ fieldId: '1', value: 'Brief' }],
           })),
           'To skip, send the same IDs to `question.dismiss` with a new request ID and no answers. Questions expire within five minutes. Refresh on `stale_question`. Answers sync with history and never grant tool permissions. Omit secrets.',
-          'Codex supports ordinary questions with portable keys. [Local Chat](/subscriptions) runs without tools. Secret and app permission requests are declined. OpenCode shows plans and tool activity.',
+          'Codex supports ordinary questions with portable keys. A [subscription chat](/subscriptions) with no project access runs without project tools. Secret and app permission requests are declined. OpenCode shows plans and tool activity.',
         ],
       },
       {
@@ -65,6 +65,7 @@ export const operations: Guide[] = [
         id: 'queue-and-steer',
         title: 'Queue or steer',
         blocks: [
+          '**Development server.** Check the current permission before queuing. A queued prompt uses the access in effect when you add it. If you want less access, wait and [send a new turn](/protocol#follow-up) with that choice instead.',
           'Try the fake prompt `wait`. With `run`, queue a follow-up during a running or waiting turn. The returned `queueId` reserves its turn ID.',
           shell(
             call('queue.add', {
@@ -72,8 +73,8 @@ export const operations: Guide[] = [
             }),
             call('queue.list', { threadId: 't1' }),
           ),
-          'Refresh `queue.list` on changes and reconnects. Listing requires `read`. Named accounts also require `run` scoped to the project and account. Local sign-ins require the owner token. Up to 32 prompts and 1 MiB of text stay encrypted locally.',
-          'Only the submitter or owner may call `queue.update`, `queue.remove` or `queue.resume`. Positions start at 1. Clear files with `attachmentIds: []`. After success, the next prompt runs if the original grant, account and checkout still qualify.',
+          'Refresh `queue.list` on changes and reconnects. Listing requires `read`. For a named account you also need [permission to run that thread](/access#client-grants). Use the owner token for a subscription. Up to 32 prompts and 1 MiB of text stay encrypted locally.',
+          'Only the submitter or owner may call `queue.update`, `queue.remove` or `queue.resume`. Positions start at 1. Clear files with `attachmentIds: []`. Dispatch rechecks the grant, account, access and checkout. If access changed, remove the stale prompt and review it before submitting again.',
           'Failure, cancellation, interruption or uncertain steering pauses dispatch. Check `pausedReason`. Resume with the thread, latest finished turn and first queue IDs, or remove queued prompts before `turn.start`. After revocation, the owner can remove and resubmit under valid access.',
           'Use `turn.steer` with a running fake or Codex turn’s IDs and a prompt. Check `queue.list` for a matching `steerId` marked `applied`. After `interrupted`, delivery is uncertain. Restarting the server never resends it.',
         ],
@@ -82,17 +83,17 @@ export const operations: Guide[] = [
         id: 'retry-fork-or-rewind',
         title: 'Retry, fork or rewind',
         blocks: [
-          'With `run`, select an idle thread’s turn. Guard against newer turns with `expectedHeadTurnId`. Each choice returns new thread and turn IDs plus `origin`.',
+          'For a lost response, [recover the original receipt](/protocol#receipts). Use `turn.retry` only when you intend to run the prompt again. With `run`, select an idle thread’s turn. Guard against newer turns with `expectedHeadTurnId`.',
           {
             caption: 'Ways to continue from an earlier turn',
             columns: ['Action', 'Result'],
             rows: [
-              ['turn.retry', 'Copy earlier turns and run the chosen prompt once, after rechecking attachment access.'],
-              ['thread.fork', 'Copy history through the chosen turn and wait for a new prompt.'],
-              ['thread.rewind', 'Fork and archive the original. Clear any paused queue first.'],
+              ['turn.retry', 'Run the chosen prompt with the lower of its original permission and the thread’s current permission.'],
+              ['thread.fork', 'Copy history through that turn. Start with no project access and wait for a new prompt.'],
+              ['thread.rewind', 'Fork with no project access and archive the original. Clear any paused queue first.'],
             ],
           },
-          'The checkout stays shared. No files are restored. The fresh provider session keeps the sign-in method and receives only the next prompt and attachments. Approvals and queued prompts stay with the original. Find it via `thread.list` with `includeArchived: true`.',
+          'Each returns new thread and turn IDs plus `origin`. The account stays the same. No files are restored. Approvals and queued prompts stay with the original. Find it via `thread.list` with `includeArchived: true`.',
         ],
       },
       {
@@ -111,7 +112,8 @@ export const operations: Guide[] = [
         id: 'delegate-a-read-only-turn',
         title: 'Delegate a read-only turn',
         blocks: [
-          'During a running turn, use `run` and matching account access to call `subagent.start`. Supply `parentThreadId`, `parentTurnId`, the same agent and a prompt. Up to four children share the checkout, account, model and effort. Each starts fresh with only its prompt and may incur charges.',
+          'During a running turn, use `run` and matching account access to call `subagent.start`. Supply `parentThreadId`, `parentTurnId`, the same agent and a prompt. Up to four children share the account, model and effort. Each starts fresh with only its prompt and may incur charges.',
+          'On the development server a child gets no checkout access if the parent has none. Otherwise the child gets read-only access to the parent’s checkout.',
           'Children have separate questions and approvals. They cannot edit, delegate, branch or continue. With `read`, use `subagent.list` or `subagent.wait` for up to 30 seconds. Check `complete`, status and `truncated` before trusting 8 KiB previews. Open `thread.read` for full results. Parent links sync. The live list stays local.',
           'To stop one child, pass both thread and turn IDs for the parent and child to `subagent.cancel`. Cancelling the parent stops active children. Natural completion lets them finish.',
         ],
@@ -286,7 +288,7 @@ export const operations: Guide[] = [
         id: 'review-and-stop',
         title: 'Review and stop runs',
         blocks: [
-          'Each launch checks trust, original checkout identity, availability and account access. A busy checkout blocks launch. Successful starts create new Local threads with read access by default.',
+          'Each launch checks trust, original checkout identity, availability and account access. A busy checkout can block launch. A task creates a new Local thread with its configured access. On the development server, omitted `access` defaults to `none`.',
           shell(call('task.runs', { taskId: 'k1', limit: 10 })),
           'Follow the thread and turn IDs or inspect a blocked schedule’s failure code. Pass `before` for older runs, 1–100 per page.',
           'To stop one active run, call `task.cancel` with `taskId`, `runNumber` and a new request ID. Pausing, disabling dispatch and `task.delete` affect future starts. Deletion preserves run history.',

@@ -103,33 +103,26 @@ function payload(block, method) {
   return JSON.parse(block.code.split("call " + method + " '")[1].split("'")[0])
 }
 
-test('subscription intent is explicit on local and paired starts and fixed for follow-ups', () => {
-  const guide = guides.find(g => g.path === '/subscriptions')
-  const { blocks } = guide.sections.find(s => s.id === 'client-checks')
-  const [chat, project] = blocks.filter(block => block.language === 'JSON').map(block => JSON.parse(block.code))
-  assert.equal(chat.subscriptionMode, 'chat')
-  assert.equal(chat.access, 'read')
-  assert.deepEqual(chat.location, { kind: 'local' })
-  assert.equal(project.subscriptionMode, 'project')
-  assert.equal(project.access, 'edit')
+test('development subscriptions use the same saved account with and without a project', () => {
+  const sections = path => guides.find(g => g.path === path).sections
+  const { blocks } = sections('/subscriptions').find(s => s.id === 'client-checks')
+  const [chat, project] = blocks.filter(b => b.language === 'JSON').map(b => JSON.parse(b.code))
+  assert.deepEqual(Object.keys(chat).sort(), ['access', 'accountId', 'prompt', 'requestId'])
+  assert.equal(chat.access, 'none')
+  assert.ok(chat.accountId && project.accountId === chat.accountId)
+  assert.ok(project.projectId && project.access === 'read')
   assert.deepEqual(project.location, { kind: 'newWorktree', base: 'HEAD' })
   assert.notEqual(chat.requestId, project.requestId)
+  assert.ok(blocks.join(' ').includes('conversationAccess'))
+  const reply = sections('/protocol').find(s => s.id === 'follow-up')
+  const second = JSON.parse(reply.blocks.find(b => b.language === 'JSON').code)
+  assert.ok(second.threadId && second.expectedHeadTurnId)
+  assert.equal(second.access, 'none')
   for (const prefix of ['', 'remote.']) {
-    const start = catalog.find(method => method.name === prefix + 'thread.start')
-    const follow = catalog.find(method => method.name === prefix + 'turn.start')
-    assert.ok(start.optional.includes('subscriptionMode'))
-    for (const example of [chat, project]) {
-      const input = prefix ? { ...example, ownerId: 'device-b' } : example
-      assert.ok(input.agent === 'codex' && input.accountId)
-      assert.ok(start.required.every(key => input[key]))
-      assert.ok(Object.keys(input).every(key => [...start.required, ...start.optional].includes(key)))
-    }
-    assert.ok(![...follow.required, ...follow.optional].includes('subscriptionMode'))
-  }
-  for (const flag of ['codexSubscriptionProjects', 'claudeSubscriptionProjects']) {
-    const [result] = searchGuides(flag)
-    assert.equal(result.path, guide.path)
-    assert.equal(result.hash, 'client-checks')
+    const owner = prefix ? { ownerId: 'device-b' } : {}
+    assertInput(prefix + 'thread.start', { ...owner, ...chat })
+    assertInput(prefix + 'thread.start', { ...owner, ...project })
+    assertInput(prefix + 'turn.start', { ...owner, ...second })
   }
 })
 
@@ -151,6 +144,42 @@ test('account examples name the billing method and keep registration independent
   assert.ok(!section('using-a-local-sign-in').some(b => b.code?.includes('includeUsage')))
   const usage = section('checking-agent-readiness').find(b => b.code?.includes('includeUsage'))
   assert.deepEqual(payload(usage, 'agent.inspect'), { agent: 'codex', accountId: 'a1', includeUsage: true })
+})
+
+test('the CLI demo reuses the test account and explicitly reduces access on a follow-up', () => {
+  const account = payload(examples.testAccount, 'account.save')
+  const chat = payload(examples.chat, 'thread.start')
+  const start = payload(examples.start, 'thread.start')
+  const reply = payload(examples.followUp, 'turn.start')
+  assert.equal(account.agent, 'fake')
+  assert.equal(account.auth, 'none')
+  assert.ok(!('projectId' in chat))
+  assert.equal(chat.access, 'none')
+  assert.equal(start.accountId, chat.accountId)
+  assert.ok(start.projectId && start.access === 'edit')
+  assert.equal(reply.expectedHeadTurnId, 'u1')
+  assert.equal(reply.access, 'none')
+  for (const slug of ['/cli', '/accounts', '/protocol', '/api']) {
+    assert.equal(guides.find(g => g.path === slug).badge, 'Development build')
+  }
+})
+
+test('project permissions are searchable and distinguish new threads from replies', () => {
+  const project = guides.find(g => g.path === '/projects-and-threads')
+  const { blocks } = project.sections.find(s => s.id === 'access')
+  const choices = blocks.find(b => b.rows).rows.map(([choice]) => choice)
+  assert.deepEqual(choices, ['No project access', 'Read only', 'Ask before edits and commands'])
+  for (const term of ['Project permissions', ...choices]) {
+    assert.ok(searchGuides(term).slice(0, 6).some(r => r.path === project.path && r.hash === 'access'), term)
+  }
+  const protocol = guides.find(g => g.path === '/protocol')
+  const start = protocol.sections.find(s => s.id === 'start-a-thread')
+  const defaults = Object.fromEntries(start.blocks.find(b => b.rows).rows)
+  assert.match(defaults['thread.start'], /none/)
+  assert.match(defaults['turn.start'], /keeps.*current permission/)
+  for (const method of ['thread.start', 'turn.start', 'remote.thread.start', 'remote.turn.start']) {
+    assert.ok(catalog.find(m => m.name === method).optional.includes('access'), method)
+  }
 })
 
 test('offline command previews and results describe different stages', () => {
@@ -313,7 +342,7 @@ test('Mac setup separates subscriptions, key billing and one-time approval', () 
   assert.match(prose('connect'), /Use this separately billed Codex API account on this Mac/)
   assert.match(prose('approvals'), /Review and Decline…/)
   assert.match(prose('approvals'), /temporary offline copy/)
-  assert.ok(prose('recovery').includes('](/subscriptions#client-checks)'))
+  assert.ok(prose('recovery').includes('](/subscriptions#project-access)'))
 })
 
 test('the server update walkthrough reconnects without writing or approving work', () => {

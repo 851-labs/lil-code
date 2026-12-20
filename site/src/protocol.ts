@@ -6,6 +6,7 @@ export const protocol: Guide = {
   path: '/protocol',
   title: 'HTTP and SSE',
   group: 'Developers',
+  badge: 'Development build',
   icon: Radio,
   lead: 'The development server uses HTTP v1. Send JSON to call a method and use server-sent events to learn when to read fresh state. Methods and fields can change between builds.',
   sections: [
@@ -34,9 +35,37 @@ export const protocol: Guide = {
       id: 'start-a-thread',
       title: 'Start a thread',
       blocks: [
-        'Follow the [CLI walkthrough](/cli#register) to register a trusted project and choose an agent. `thread.start` creates a thread and submits its first prompt. The receipt contains a `threadId` for the conversation and a `turnId` for this run. Use `turn.start` for the next prompt on the same thread.',
+        'Check for `conversationAccess` in `server.hello`. Inspect `thread.start` and `turn.start` on the running server. If the required choices are missing, keep the draft and check your build.',
+        'Use `thread.start` with a new `requestId`, the chosen `accountId` and a `prompt`. The account selects the agent and billing. Omit `projectId` to chat without a folder. To work with files, choose a trusted project when creating the thread. See the [CLI walkthrough](/cli#account) for working examples.',
+        {
+          caption: 'How access applies to each message',
+          columns: ['Request', 'If you omit access'],
+          rows: [
+            ['thread.start', 'The new thread gets none, even when a project is selected.'],
+            ['turn.start', 'The next turn keeps the thread’s current permission, which could be edit.'],
+          ],
+        },
+        'Send `access` explicitly. Use `none` for no checkout access, `read` to inspect files and `edit` to request approval for edits and commands. Display the account and exact [folder or worktree](/projects-and-threads#choose) before increasing access.',
+        'The receipt contains a `threadId` for the conversation and a `turnId` for this run. Use `thread.read` to check `thread.access` and each turn’s `access`. A thread without a project has a null `projectId`. Don’t infer a folder from the currently open sidebar item.',
         'The server stores an accepted prompt before replying. A receipt does not guarantee provider completion. Look for `running`, `waiting` or `stopping` while work is active. A finished turn reports `completed`, `cancelled`, `failed` or `interrupted`.',
         'Read [Manage turns](/turns) for attachments, questions and approvals. The owner runs each thread. On another computer, [ask the live owner](/pairing#respond-on-another-device) for any pending approval.',
+      ],
+    },
+    {
+      id: 'follow-up',
+      title: 'Send from a second window',
+      blocks: [
+        'Suppose one window can edit a project. In a second window you want to ask a question without file access. Wait until the thread is idle, review its latest turn and send `turn.start` with `access` set to `none`. Use the last turn ID you reviewed for `expectedHeadTurnId`.',
+        {
+          language: 'JSON',
+          code: JSON.stringify({
+            requestId: 'reply-in-second-window', threadId: 't1', expectedHeadTurnId: 'u1',
+            access: 'none', prompt: 'Explain that answer in plain language.',
+          }, null, 2),
+        },
+        '**Swift clients.** For an optional enum such as `Access?`, writing `.none` can omit the field and keep the previous permission. Use `Access.none` and check that the JSON includes `"access":"none"`.',
+        'If the other window sent first, `stale_turn` means you need to reload. Preserve the draft and confirm the intended access again. For a lost reply, [check the original request](/protocol#receipts) before sending anything else.',
+        'Changing access starts a fresh provider session in the same thread. Finish or remove [queued work](/turns#queue-and-steer) first. Only the owner or a fully paired device can change access. To switch accounts or projects, start a new thread.',
       ],
     },
     {
