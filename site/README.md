@@ -82,7 +82,7 @@ Every deployment replaces the assets. `npm run deploy` runs `scripts/stage-updat
 
 - `src/guides.ts` defines the guide types, reading order and introductory guides. Keep public paths and section IDs stable.
 - `src/server.ts`, `src/operations.ts`, `src/integrations.ts` and `src/protocol.ts` cover user-facing server workflows. Keep the server’s build and test internals in its own directory.
-- `src/lifecycle.ts` covers [server updates](https://code.lil.tech/server-lifecycle). `src/compatibility.ts` explains [HTTP v1 guarantees](https://code.lil.tech/compatibility), including when to use live discovery, the native catalog or the offline OpenAPI document.
+- `src/lifecycle.ts` covers [server updates](https://code.lil.tech/server-lifecycle). `src/compatibility.ts` explains [working with development builds](https://code.lil.tech/compatibility), including when to use live discovery, the native catalog or the offline OpenAPI document.
 - `src/examples.ts` provides typed snippet helpers. Vite serves [watch.py](https://code.lil.tech/examples/watch.py) from the same source as the read-only client walkthrough. Use `shell(call(...))` for example calls so tests can check method names, parameters and request IDs.
 - `public/examples/` holds the [MCP bridge](https://code.lil.tech/examples/mcp_stdio.py) and [optional approval client](https://code.lil.tech/examples/review.py). Add a `download` block and a matching command to the relevant guide. Check the permission requirements before publishing a script.
 - `src/main.tsx` registers routes. `src/navigation.tsx` and `src/search.ts` use the same content to build navigation and search.

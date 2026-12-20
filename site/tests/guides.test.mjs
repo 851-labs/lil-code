@@ -326,16 +326,33 @@ test('profile helpers keep secrets on stdin and target one instance for calls an
   for (const helper of [ensure, api, external, stop]) assert.doesNotMatch(helper.code, /print\(|shell=True/)
 })
 
-test('the compatibility guide separates v1 guarantees and offline descriptions from live discovery', () => {
+test('the compatibility guide distinguishes development builds, profiles and live discovery', () => {
   const guide = guides.find(guide => guide.path === '/compatibility')
   assert.equal(searchGuides('api compatibility')[0].path, guide.path)
   assert.equal(guide.sections[0].id, 'guarantees')
+  assert.match(guide.lead, /API and database schema can change.*HTTP v1/)
+  assert.match(guide.sections[0].blocks.join(' '), /no guarantee of backward compatibility or database migration/)
+  assert.equal(reference.badge, 'Development build')
   const [result] = searchGuides('OpenAPI')
   assert.equal(result.path, guide.path)
   assert.equal(result.hash, 'offline')
   const offline = guide.sections.find(section => section.id === 'offline')
   assert.deepEqual(offline.blocks.filter(block => block.language === 'Shell').map(block => block.code),
     ['lil-code api openapi', 'lil-code api export'])
+})
+
+test('development walkthroughs start in new directories and distinguish the installed preview', () => {
+  for (const { code } of [examples.serve, serviceExamples.discover]) {
+    assert.match(code, /^profile=\$\(mktemp -d .*\) &&\nlil-code .*--profile "\$profile"$/)
+    assert.doesNotMatch(code, /\.local\/share|Application Support/)
+  }
+  const preview = guides.find(g => g.path === '/mac-preview')
+  assert.match(preview.lead, /0\.1\.0 \(8\)/)
+  const instructions = preview.sections.find(s => s.id === 'setup').blocks.join(' ')
+  assert.match(instructions, /Set Up Lil Code\*\* on build 8/)
+  assert.doesNotMatch(instructions, /Set Up Lil Code Dev/)
+  assert.deepEqual(preview.sections.find(s => s.id === 'setup').blocks.find(b => b.rows).rows.map(row => row[0]),
+    ['Local Chat', 'Project Coding'])
 })
 
 test('the compatibility walkthrough checks the steering contract without starting a turn', () => {

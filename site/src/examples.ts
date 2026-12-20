@@ -83,9 +83,11 @@ export function shell(...lines: string[]): Example {
   return { language: 'Shell', code: lines.join('\n') }
 }
 
+const freshProfile = 'profile=$(mktemp -d "${TMPDIR:-/tmp}/lil-code-dev.XXXXXXXX") &&'
+
 export const serviceExamples = {
   discover: shell(
-    'profile="$HOME/.local/share/lil-code/client-demo"',
+    freshProfile,
     'lil-code service discover --profile "$profile"',
   ),
   ensure: {
@@ -151,10 +153,7 @@ def ensure(profile, key, passphrase=None):
 
 export const examples = {
   build: shell('cd server', 'cargo build --locked', 'export PATH="$PWD/target/debug:$PATH"'),
-  serve: {
-    language: 'Shell',
-    code: 'lil-code serve --profile "$HOME/.local/share/lil-code/profile"',
-  },
+  serve: shell(freshProfile, 'lil-code serve --profile "$profile"'),
   inspect: {
     language: 'Shell',
     code: `{

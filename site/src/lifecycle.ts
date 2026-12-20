@@ -7,7 +7,7 @@ export const lifecycle: Guide = {
   title: 'Server lifecycle',
   group: 'Server',
   icon: Power,
-  lead: 'Closing a client leaves the server running. Reconnect to the same thread after an update, even while a turn is waiting for approval.',
+  lead: 'Closing a client leaves the server running. Reconnect to check a turn or answer a pending approval. Finish active work before replacing the server.',
   sections: [
     {
       id: 'installation',
@@ -31,7 +31,7 @@ export const lifecycle: Guide = {
       id: 'discover',
       title: 'Discover a managed profile',
       blocks: [
-        'Choose an absolute path for a new, private profile outside your projects. The examples below start a fresh profile with the built-in `fake` agent and loopback networking. They install no login service. For other agents or scheduled tasks that use them, see [optional providers](#providers).',
+        'Use an absolute path outside your projects. This example creates a disposable directory for the built-in `fake` agent. Keep the same path for the rest of the walkthrough. For persistent work or [other providers](#providers), choose a private folder outside temporary storage.',
         '`lil-code service discover` checks the profile without starting a server or creating files.',
         serviceExamples.discover,
         {
@@ -85,7 +85,7 @@ export const lifecycle: Guide = {
       id: 'external',
       title: 'Reuse an external server',
       blocks: [
-        'For a [foreground server](/server#connect) or an earlier build, use `lil-code service discover --external` or `lil-code service ensure --external`. Both check an existing session. Supply a trusted loopback `url`, a scoped `token` and the expected `deviceId` on one private line using the [service helper](/server-lifecycle#ensure).',
+        'For a [foreground server](/server#connect), use `lil-code service discover --external` or `lil-code service ensure --external`. Both check an existing session. Supply a trusted loopback `url`, a scoped `token` and the expected `deviceId` on one private line using the [service helper](/server-lifecycle#ensure).',
         serviceExamples.external,
         'The check verifies the device, HTTP v1, `thread.list` and `thread.read`. It can verify read access up front only when the server reports your [grant](/compatibility#discovery). The server still authorizes each call.',
         'On success, `state` is `external`. Continue with the original [HTTP session](/protocol). Both commands leave startup and shutdown to the existing owner.',
@@ -95,17 +95,17 @@ export const lifecycle: Guide = {
       id: 'update-during-a-turn',
       title: 'Update during a turn',
       blocks: [
-        'Suppose you update your client while an edit is waiting for approval. Leave the server running. For a managed profile, call `ensure(profile, key)` and check that the `instanceId` still matches. With a [foreground connection](/server#connect), run these checks using your thread ID in place of `t1`.',
+        'Suppose an edit is waiting for approval when you want to update. Leave the server running and use the matching client to finish the turn. For a managed profile, call `ensure(profile, key)` and check that the `instanceId` still matches. With a [foreground connection](/server#connect), run these checks using your thread ID in place of `t1`.',
         shell('lil-code api call server.hello', call('thread.read', { threadId: 't1' })),
         'For a managed instance, use [service api](/server-lifecycle#service-api) to make the same calls. If the edit is still in `pending`, [review its details](/turns#approve-continue-or-stop) before answering. Approvals can expire while you’re away. If it’s gone, check the result. Don’t resend the original prompt.',
-        'The older server may support approvals but lack steering. You can still review the edit with the right permissions. [Check compatibility](/compatibility#discovery) and wait until the server is idle before replacing it.',
+        'Wait until the server is idle before replacing it. [Check the client and server builds](/compatibility#versions) before sending more work.',
       ],
     },
     {
       id: 'safe-stop',
       title: 'Stop and restart safely',
       blocks: [
-        '**Mac app.** If setup reports different provider settings or missing Project Coding support, use [Stop Local Server… in setup](/mac-preview#stop-local-server) when offered. The app checks ownership and saves open drafts.',
+        '**Mac preview build 8.** If setup reports different provider settings or missing Project Coding support, use [Stop Local Server… in setup](/mac-preview#stop-local-server) when offered. The app checks ownership and saves open drafts.',
         '**Managed profile.** Stop only on an explicit request. Run `lil-code service stop` with `--profile PATH` and `--instance ID` for the original instance. Pipe a JSON line containing only `controlKey` using the [service helper](/server-lifecycle#ensure).',
         serviceExamples.stop,
         'The server rechecks its identity and refuses to stop while busy. If a new turn starts first, it keeps running. Wait for active turns, approvals and pairing to finish, or [cancel a turn](/turns#approve-continue-or-stop) deliberately. Close finished shells. Detaching from a [terminal](/terminal) leaves it running and blocks shutdown.',
@@ -120,15 +120,15 @@ export const lifecycle: Guide = {
       title: 'What the profile keeps',
       blocks: [
         'Reopen the same profile with its passphrase to find saved projects and threads. Device identity keys, checkout paths and request receipts [stay local](/what-syncs). A live terminal cannot resume across a server restart.',
-        'Back up the profile before updating. Tests reopened copies of older profiles after a clean stop. Device identity, trusted projects, scoped access, thread history and receipts survived. All used the same database format (schema 1).',
-        'The server refuses a newer schema it cannot read. These tests don’t cover migrations, interrupted upgrades or downgrades. Rolling back the executable leaves database changes in place.',
+        'The database schema can change during early development. Keep real data with the matching build. For a new revision, use a [fresh test profile](/server#profile) and a disposable checkout. Leave old profiles and their locks in place.',
+        'Back up important data after a clean stop. There’s no guaranteed upgrade, downgrade or migration path. Rolling back an executable leaves database changes in place.',
       ],
     },
     {
       id: 'mac-helper',
       title: 'Bundled Mac helper',
       blocks: [
-        'The packaged Mac app includes the Rust server. For a [local build](/mac-preview#build), [bundle a separate helper in Dev](/mac-dev#build). During [setup](/mac-preview#setup), each app starts or reuses a compatible server for its own profile. Windows in the same app share it. The [Mac app tour](/mac-app) and Pixelbook use sample data and skip startup.',
+        'The [Mac preview](/mac-preview#setup) includes its Rust server. For a [local build](/mac-preview#build), [bundle a separate helper in Dev](/mac-dev#build) from the same checkout. The apps have separate profiles. Windows in one app share a server. The [Mac app tour](/mac-app) and Pixelbook use sample data and skip startup.',
         'Closing a window or quitting Lil Code leaves the server running. An [update](/mac-preview#updates) can stop the specific server the app manages after it verifies that the server is idle. It leaves external and remote servers running.',
       ],
     },

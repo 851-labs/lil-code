@@ -8,7 +8,7 @@ export const macPreview: Guide = {
   title: 'Mac preview',
   group: 'Guides',
   icon: AppWindowMac,
-  lead: 'Use Codex or Claude Code to chat, review edits and run tests in a project. The signed Mac app includes its own local server.',
+  lead: 'These steps are for the signed Mac app, version 0.1.0 (8). It includes its own local server. Use Codex or Claude Code to chat, review edits and run tests.',
   sections: [
     {
       id: 'install',
@@ -53,7 +53,7 @@ export const macPreview: Guide = {
       id: 'setup',
       title: 'Mac setup and first launch',
       blocks: [
-        'Install the provider’s command-line tool separately. Choose how you want to work in **Set Up Lil Code** or **Set Up Lil Code Dev**. You can change your choice later in **Settings…** in the app menu.',
+        'In **Set Up Lil Code** on build 8, choose how you want to work. Install the provider’s command-line tool separately. You can change your choice later in **Settings…** in the app menu. Building from source? See [Lil Code Dev](/mac-dev).',
         {
           caption: 'Choose how to work',
           columns: ['Mode', 'Account and access'],

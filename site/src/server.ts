@@ -6,6 +6,7 @@ export const server: Guide = {
   path: '/server',
   title: 'Run the server',
   group: 'Server',
+  badge: 'Development build',
   icon: Server,
   lead: 'Run the Rust server in one terminal and connect from another. The built-in test agent works without a provider account, a subscription or the Mac app.',
   sections: [
@@ -22,11 +23,13 @@ export const server: Guide = {
     },
     {
       id: 'profile',
-      title: 'Unlock a private profile',
+      title: 'Start with a fresh profile',
       blocks: [
-        'Choose a directory outside every project. The server creates it for you. An existing directory must belong to you and have mode `0700`. One process can unlock a profile at a time.',
+        'This example uses `mktemp` to create a private test profile. Check that your temporary directory is outside all projects. Keep real accounts, paired devices and important work out of this profile.',
         examples.serve,
-        'Enter a strong passphrase of at least 12 UTF-8 bytes at the prompt. Keep a recovery copy somewhere safe. You need the same passphrase after a restart and there is no reset service.',
+        'Enter a strong passphrase of at least 12 UTF-8 bytes at the prompt. Keep it private. You need the same passphrase after a restart and there is no reset service.',
+        'Every run of the block creates a new profile. The system can remove temporary directories. For work you want to keep, choose a separate private folder outside all projects. An existing folder must belong to you and have mode `0700`. Only one process can open a profile at a time.',
+        '**Changing builds?** Use a fresh test profile. The [API and database schema](/compatibility) can change. Never point a development server at the Mac preview’s data.',
         'The server prints its loopback URL and a private owner token in the terminal. Leave it running. SQLCipher encrypts the profile database. Checkouts and provider session files live outside that database.',
         'If you intend to [pair two computers](/pairing), choose the peer address on the first start. The HTTP API always listens on `127.0.0.1`.',
       ],
@@ -46,7 +49,7 @@ export const server: Guide = {
       title: 'Stop and reconnect',
       blocks: [
         'Closing a client leaves the server and its work running. Use `unset LIL_CODE_TOKEN LIL_CODE_URL` in the client shell when finished. Wait for active work to finish before pressing **Control-C** in the server terminal. See [Server lifecycle](/server-lifecycle) for safe updates.',
-        'Start again with the same profile and passphrase. Reconnect with the new URL and owner token. The port may change and the owner token rotates on every start. Issued client tokens survive on this device until revoked.',
+        'To reopen the test profile with the same build, run `lil-code serve --profile "$profile"` in the original server shell while the directory still exists. Enter the original passphrase. Reconnect with the new URL and owner token. The port may change and the owner token rotates on every start. Issued client tokens survive on this device until revoked.',
         'On startup the server marks unfinished local turns as `interrupted` and drops pending approvals. Read the latest thread before deciding whether to retry. The server never resends the original prompt automatically.',
       ],
     },

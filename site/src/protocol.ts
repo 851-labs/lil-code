@@ -7,7 +7,7 @@ export const protocol: Guide = {
   title: 'HTTP and SSE',
   group: 'Developers',
   icon: Radio,
-  lead: 'HTTP API v1 connects the CLI and independent clients to the Rust server. Send JSON to invoke a method and use server-sent events to learn when to read fresh state.',
+  lead: 'The development server uses HTTP v1. Send JSON to call a method and use server-sent events to learn when to read fresh state. Methods and fields can change between builds.',
   sections: [
     {
       id: 'connect',
@@ -23,7 +23,7 @@ export const protocol: Guide = {
       id: 'describe',
       title: 'Inspect a method',
       blocks: [
-        '`api.list` returns method names, summaries, required grants and mutation flags. If advertised, use `client.current` to check your own grant. [Older servers](/compatibility#discovery) may omit it. The [API reference](/api) is a snapshot. Use `api.describe` against the running server for the current schema and example.',
+        '`api.list` returns method names, summaries, required grants and mutation flags. Use `client.current` to [check your own grant](/compatibility#discovery). The [API reference](/api) is a snapshot. Use `api.describe` against the running server for the current schema and example.',
         'For the installed binary, `lil-code api export` returns `version`, the `methods` catalog and the corresponding `descriptions` in the same order. Use [the offline OpenAPI export](/compatibility#offline) for code generation.',
         'The HTTP equivalent of `lil-code api describe project.list` is shown below. Your HTTP library should set the host and content length.',
         examples.describe,

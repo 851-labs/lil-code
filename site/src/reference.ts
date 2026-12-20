@@ -19,7 +19,8 @@ export const reference: Guide = {
   title: 'API reference',
   icon: BookMarked,
   group: 'Developers',
-  lead: 'Browse ' + catalog.length + ' methods in HTTP API v1. Open a method to see the required inputs, optional fields and result keys. The copyable commands inspect the schema without running the operation.',
+  badge: 'Development build',
+  lead: 'Browse ' + catalog.length + ' methods from the development server. Your installed build may differ. Open a method to see its inputs and result keys or copy the command to inspect it on your server.',
   sections: [
     {
       id: 'overview', title: 'Before you call', blocks: [
