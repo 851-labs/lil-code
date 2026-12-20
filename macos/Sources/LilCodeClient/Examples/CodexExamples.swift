@@ -127,7 +127,7 @@ enum CodexExample: CaseIterable {
         ("Alder Loop viewpoints morning light", "The east bank gets the earliest sun."),
     ]
 
-    private static let walk: Conversation = {
+    static let walk: Conversation = {
         var entries = [
             Entry(
                 .prompt(
