@@ -20,6 +20,13 @@ struct ReadingFrame: Codable, Sendable {
 }
 
 struct ReadingTrace: Codable, Sendable {
+    struct Interval: Codable, Sendable {
+        let begin: Double
+        let end: Double
+        let initial: Double
+        let expected: Int
+    }
+    var intervals = [String: Interval]()
     var phases = [String: [ReadingFrame]]()
     var events = [ReadingEvent]()
     var presentations = [Int: Double]()

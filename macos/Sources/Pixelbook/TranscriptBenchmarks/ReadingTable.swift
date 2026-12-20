@@ -19,7 +19,7 @@ struct ReadingColumn {
         .name, Self("Open", "cold", "Launch to the first readable screen, in milliseconds.", 0),
         Self("First", "firstGapMax", "Worst gap in the first six wheel steps, in milliseconds."),
         Self("Scrub", "scrubFPS", "Estimated moving frames per second. Goal 119 or higher."),
-        Self("Blanks", "scrubBlank", "Blank viewport samples during scrubbing.", 0),
+        Self("Blanks", "scrubBlank", "Total blank samples across the selected build's scrub visits.", 0),
         Self(
             "Resize", "resizeLatencyP95", "95th percentile of resize request to observed frame, in milliseconds."),
         Self("Misses", "scrubMissed", "Estimated missed refreshes while scrubbing.", 0),
@@ -150,7 +150,12 @@ struct ReadingColumn {
                         && (archive?.environment.hz ?? 0) >= 120 && !failed && !invalid
                     field.textColor = meetsTarget ? .systemGreen : .systemOrange
                 }
-                if info.key == "scrubBlank" && value > 0 { field.textColor = .systemRed }
+                if info.key == "scrubBlank" {
+                    let total = visits.filter { $0.build == 0 && $0.result.invalid.isEmpty }
+                        .reduce(0) { $0 + ($1.result.values[info.key] ?? 0) }
+                    field.stringValue = info.formatted(total)
+                    if total > 0 { field.textColor = .systemRed }
+                }
             } else {
                 let timedOut = visits.contains { $0.result.failures.contains { $0.contains("Timed out") } }
                 field.stringValue =

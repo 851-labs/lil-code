@@ -40,6 +40,17 @@ struct ReadingReportTests {
         #expect(result.values["scrubFPS"] == nil)
     }
 
+    @Test func savedTraceKeepsTheIntervalIncludingTheFinalStall() throws {
+        var trace = ReadingTrace()
+        trace.intervals["scrub"] = .init(begin: 3, end: 5, initial: 20, expected: 240)
+        let data = try JSONEncoder().encode(trace)
+        let saved = try JSONDecoder().decode(ReadingTrace.self, from: data)
+        let interval = try #require(saved.intervals["scrub"])
+        #expect(interval.end - interval.begin == 2)
+        #expect(interval.expected == 240)
+        #expect(interval.initial == 20)
+    }
+
     @Test func tailIsComputedOnlyWhenEnoughSamplesExist() {
         var result = ReadingResult(scenario: .history, kind: .primary)
         result.record("cold", [4, 2, 3])

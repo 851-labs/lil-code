@@ -63,6 +63,7 @@ extension ReadingVisit {
         result.motion("first", frames: frames, begin: begin, end: end, initial: initial, hz: clock.hz, expected: 6)
         result.values["firstDistance"] = initial - playback.offset
         check(initial - playback.offset > 0, "First wheel did not move")
+        trace.intervals["first"] = .init(begin: begin, end: end, initial: initial, expected: 6)
         trace.phases["first"] = frames
     }
 
@@ -170,6 +171,7 @@ extension ReadingVisit {
             result.values["narrow"] = frames.map(\.column).min()
             check((result.values["narrow"] ?? 736) < 500 && playback.column == 736, "Reading width did not change")
         }
+        trace.intervals[name] = .init(begin: begin, end: end, initial: initial, expected: count)
         trace.phases[name] = frames
     }
 }

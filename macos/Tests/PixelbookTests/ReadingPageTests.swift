@@ -41,6 +41,11 @@ import Testing
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
             var record = ReadingResult(scenario: .code, kind: .primary)
             record.values["scrubFPS"] = Double(number)
+            record.values["scrubSent"] = 500
+            record.values["scrubGapCount"] = 485
+            record.values["scrubWrong"] = 1
+            record.values["resizeSent"] = 32
+            record.values["resizeLatencyMax"] = 294.0
             var run = ReadingArchive(
                 version: ReadingArchive.format, id: dir.lastPathComponent,
                 date: Date(timeIntervalSince1970: Double(number)), mode: .baseline, environment: env,
@@ -61,6 +66,9 @@ import Testing
             scenario: .code, kind: .primary, run: current, history: history, pinned: previous.id)
         #expect(details.timeline("scrubFPS").contains("95.0 → 117.0"))
         #expect(!details.timeline("scrubFPS").contains("90.0"))
+        #expect(details.summary.contains("1 wrong in 500 checks"))
+        #expect(details.summary.contains("Too few gaps"))
+        #expect(details.summary.contains("worst 294.0 ms"))
         let page = BenchmarksPage(root: root)
         #expect(page.table.selected == .code)
         #expect(page.table.archive?.id == current.id)

@@ -40,21 +40,47 @@ struct ReadingDetails {
             parts.append(label + " " + String(format: "%.1f", value) + unit)
         }
         if kind == .primary {
+            add("firstGapMax", "At +200 ms", visit: .delayed200)
+            add("firstGapMax", "At +1 s", visit: .delayed1000)
             add("wheelFPS", "Wheel from end", " fps")
             add("readingFPS", "Reading", " fps")
             add("fastFPS", "Fast", " fps")
             add("scrubGapP99", "Scrub p99")
+            let values = rows.filter { $0.result.invalid.isEmpty }.map(\.result.values)
+            func total(_ key: String) -> Int { Int(values.reduce(0) { $0 + ($1[key] ?? 0) }) }
+            if total("scrubSent") > 0 {
+                parts.append(
+                    "\(total("scrubBlank")) blank, \(total("scrubWrong")) wrong in \(total("scrubSent")) checks")
+                if total("scrubMissing") > 0 { parts.append("\(total("scrubMissing")) missing signals") }
+                if !values.contains(where: { ($0["scrubGapCount"] ?? 0) >= 1000 }) {
+                    parts.append("Too few gaps per visit for a p99")
+                }
+            }
             if let worst = rows.filter({ $0.result.invalid.isEmpty }).max(by: {
                 ($0.result.values["scrubGapMax"] ?? 0) < ($1.result.values["scrubGapMax"] ?? 0)
             })?.result.values, let gap = worst["scrubGapMax"], let at = worst["scrubWorstAt"] {
                 parts.append(String(format: "Worst gap %.1f ms at %.2f s", gap, at / 1000))
             }
             add("resizeWorkP95", "Resize work p95")
+            if total("resizeSent") > 0 {
+                parts.append("\(total("resizeSkipped")) resize requests skipped")
+                if run.metric("resizeLatencyP95", for: scenario) == nil,
+                    let worst = values.compactMap({ $0["resizeLatencyMax"] }).max()
+                {
+                    parts.append(String(format: "Under 100 changes per visit, worst %.1f ms", worst))
+                }
+            }
             add("jumpMiddle", "Jump")
             add("select1", "Select", visit: .reopen)
             add("warm1", "Return", visit: .reopen)
+            if let before = run.metric("selectedLine1", for: scenario, kind: .reopen),
+                let after = run.metric("returnedLine1", for: scenario, kind: .reopen)
+            {
+                parts.append("Line \(Int(before)) → \(Int(after)) on return")
+            }
             add("updateP95", "Stream p95")
             add("typingP95", "Typing p95")
+            if total("edits") > 0 { parts.append("\(total("edits")) edits, \(total("packets")) updates") }
             add("catchUpMax", "Catch up")
             add("maxDrift", "Drift", " pt")
             add("work", "Open work")

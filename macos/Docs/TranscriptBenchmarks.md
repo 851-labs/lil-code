@@ -93,7 +93,16 @@ Use `--output DIRECTORY` to save elsewhere. A clean bundled build records its
 Git revision and toolchain. All builds record the binary hash. `--revision SHA`
 can label a known build. Each run writes `report.json` and `summary.csv`.
 Each visit has its own directory and `trace.json`. Trace times are seconds on
-one monotonic clock. Summary latencies are milliseconds.
+one monotonic clock. Summary latencies are milliseconds. The table uses the
+median of each visit's result, except for the total blank samples. Select a
+case to see the number of content checks, missing signals and skipped sizes.
+
+To check a rate from the trace, start with `intervals.scrub.initial`. Keep a
+frame only if its presentation follows its paint, advances the previous
+presentation time and changes the position by more than 0.01 pt. Divide the
+count by the seconds from `intervals.scrub.begin` to the later of
+`intervals.scrub.end` and the final accepted presentation. The first gap
+starts at the beginning of the interval.
 
 **Compare…** runs five alternating pairs with another trusted local Pixelbook
 app. For ten pairs use `--against /path/to/Pixelbook.app --repeat 10`.

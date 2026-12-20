@@ -83,7 +83,12 @@ struct ReadingRequest: Codable, Sendable {
         do {
             try await checkpoints()
         } catch let failure as ReadingError {
-            result.invalid.append(failure.localizedDescription)
+            let reason = failure.localizedDescription
+            if reason.hasPrefix("Timed out") {
+                result.failures.append(reason)
+            } else {
+                result.invalid.append(reason)
+            }
         }
         if clock.occluded { result.invalid.append("Window was obscured") }
         if clock.hot { result.invalid.append("System under thermal pressure") }
@@ -101,6 +106,7 @@ struct ReadingRequest: Codable, Sendable {
             try await waitForText()
             check(!playback.inspect().blank, "First screen was blank")
             let opened = try await clock.present()
+            trace.intervals["open"] = .init(begin: launch, end: opened, initial: playback.offset, expected: 1)
             result.values["cold"] = (opened - launch) * 1000
             result.values["openingPieces"] = Double(playback.mountedPieces)
             if scenario.motion {
