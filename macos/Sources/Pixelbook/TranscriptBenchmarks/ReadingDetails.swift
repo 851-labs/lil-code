@@ -1,0 +1,107 @@
+import Foundation
+
+extension ReadingCase {
+    var note: String {
+        switch self {
+        case .short: "Check a short conversation, type in the composer and open the thread again."
+        case .chat: "Read 180 replies with short code samples and formatted text."
+        case .history: "Scrub 5,000 turns with a small code block in every fifth reply."
+        case .mixed: "Open one answer with 467 alternating prose and code sections."
+        case .prose: "Use the same byte count as the mixed answer with no code blocks."
+        case .code: "Scroll immediately as the 10,000-line Swift block receives its colors."
+        case .markdown: "Reflow 132 sections with links, quotes, tasks, emoji and multilingual code."
+        case .blocks: "Check headings, tables, lists, references, diagrams and seven kinds of fence."
+        case .tools: "Open work, nine searches and delayed image strips. Review an approval and a failed run."
+        case .live, .cancel, .soak:
+            "Send 20 updates and eight composer edits per second. Read away from the end, then catch up."
+        case .massive: "Traverse 50,000 pairs of prompts and replies."
+        case .paragraph: "Reflow one very long paragraph with no Markdown breaks."
+        case .fences: "Scroll a single answer containing 640 small Swift blocks."
+        case .unicode: "Check Unicode selection, wrapping and horizontal scrolling with 4,000 lines."
+        case .longLine: "Toggle wrapping on a 64 KiB line of code."
+        }
+    }
+}
+
+struct ReadingDetails {
+    let scenario: ReadingCase
+    let kind: VisitKind
+    let run: ReadingArchive
+    let history: [ReadingArchive]
+    let pinned: String?
+
+    var rows: [ReadingRecord] { run.samples(scenario, kind: kind) }
+
+    var summary: String {
+        guard !rows.isEmpty else { return scenario.note }
+        var parts = [String]()
+        func add(_ key: String, _ label: String, _ unit: String = " ms", visit: VisitKind? = nil) {
+            guard let value = run.metric(key, for: scenario, kind: visit ?? kind) else { return }
+            parts.append(label + " " + String(format: "%.1f", value) + unit)
+        }
+        if kind == .primary {
+            add("wheelFPS", "Wheel from end", " fps")
+            add("readingFPS", "Reading", " fps")
+            add("fastFPS", "Fast", " fps")
+            add("scrubGapP99", "Scrub p99")
+            if let worst = rows.filter({ $0.result.invalid.isEmpty }).max(by: {
+                ($0.result.values["scrubGapMax"] ?? 0) < ($1.result.values["scrubGapMax"] ?? 0)
+            })?.result.values, let gap = worst["scrubGapMax"], let at = worst["scrubWorstAt"] {
+                parts.append(String(format: "Worst gap %.1f ms at %.2f s", gap, at / 1000))
+            }
+            add("resizeWorkP95", "Resize work p95")
+            add("jumpMiddle", "Jump")
+            add("select1", "Select", visit: .reopen)
+            add("warm1", "Return", visit: .reopen)
+            add("updateP95", "Stream p95")
+            add("typingP95", "Typing p95")
+            add("catchUpMax", "Catch up")
+            add("maxDrift", "Drift", " pt")
+            add("work", "Open work")
+            add("images48", "Images")
+            add("wrap", "Wrap")
+            add("peakMiB", "Peak", " MiB")
+        }
+        let failures = run.records.filter { $0.result.scenario == scenario }
+            .flatMap { record in
+                (record.result.failures + record.result.invalid).map {
+                    record.build == 0 ? $0 : "Other build · " + $0
+                }
+            }
+        if let problem = failures.first { parts.insert(problem, at: 0) }
+        if parts.isEmpty { return scenario.note }
+        return parts.joined(separator: "   ·   ")
+    }
+
+    func timeline(_ metric: String) -> String {
+        func number(_ value: Double) -> String { String(format: "%.1f", value) }
+        let available = history.filter {
+            $0.complete && $0.date <= run.date && run.compatible(with: $0, scenario, kind: kind)
+        }
+        guard let current = run.metric(metric, for: scenario, kind: kind) else {
+            return "No comparable samples for this metric."
+        }
+        var parts = [String]()
+        let samples = available.compactMap { $0.metric(metric, for: scenario, kind: kind) }.prefix(5)
+        if samples.count > 1 { parts.append(samples.reversed().map(number).joined(separator: " → ")) }
+        if let reference = available.first(where: { $0.id == pinned && $0.id != run.id }),
+            let before = reference.metric(metric, for: scenario, kind: kind), before > 0
+        {
+            parts.append(String(format: "%+.1f%% vs pinned", 100 * (current / before - 1)))
+        }
+        if let other = run.metric(metric, for: scenario, kind: kind, build: 1) {
+            parts.append("Other build " + number(other))
+            if let comparison = run.comparison(metric, for: scenario, history: history) {
+                let verdict =
+                    comparison.confirmed ? "Regression" : comparison.flagged ? "Recheck" : "Within tolerance"
+                parts.append("\(verdict) · \(comparison.worse) of \(comparison.pairs) slower")
+            }
+        }
+        let values = rows.compactMap { $0.result.invalid.isEmpty ? $0.result.values[metric] : nil }
+        if let worst = metric.hasSuffix("FPS") ? values.min() : values.max() {
+            let visits = values.count == 1 ? "1 visit" : "\(values.count) visits"
+            parts.append(visits + " · worst " + number(worst))
+        }
+        return parts.joined(separator: "   ·   ")
+    }
+}

@@ -179,6 +179,17 @@ bundle() {
 </dict>
 </plist>
 PLIST
+    # Attribute local Pixelbook measurements to the source that built them.
+    # An uncommitted build always falls back to the executable's fingerprint.
+    if [[ $product == pixelbook ]]; then
+        local revision compiler
+        if revision=$(git rev-parse --verify HEAD 2>/dev/null) &&
+            [[ -z $(git status --porcelain -- .) ]]; then
+            /usr/bin/plutil -insert PixelbookRevision -string "$revision" "$app/Contents/Info.plist"
+        fi
+        compiler=$(swiftc --version | sed -n '/Swift version/{p;q;}')
+        /usr/bin/plutil -insert PixelbookToolchain -string "$compiler / SDK $linked_sdk" "$app/Contents/Info.plist"
+    fi
     /usr/bin/plutil -lint "$app/Contents/Info.plist" > /dev/null
     /usr/bin/codesign "${sign_args[@]}" "$app"
     verify "$app" "$bundle_id"

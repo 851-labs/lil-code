@@ -3,7 +3,9 @@ import LilCodeClient
 
 let args = Array(CommandLine.arguments.dropFirst())
 let app = NSApplication.shared
-if args.first == "--benchmark" {
+if args.first == "--transcript" || args.first == "--transcript-visit" {
+    ReadingSuite.command(args)
+} else if args.first == "--benchmark" {
     do {
         try BenchmarkRun.run(args)
     } catch {
@@ -23,6 +25,7 @@ if args.first == "--benchmark" {
         Use \(Shortcut.palette.hint) to search all pages and \(Shortcut.resetExample.hint) to reset one example.
         Transcript has seven interactive Codex examples. Use Jump to state to go straight to one.
         Open playback for a streaming reply and a long conversation.
+        \(ReadingOptions.usage)
         --list shows the available IDs and sections.
         --review renders the requested components offscreen in .build/pixelbook-review/.
         Open transcript-stress to scroll a live reply, inspect nested tools or type in the composer.

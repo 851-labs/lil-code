@@ -134,6 +134,10 @@ package struct PlaybackTurn: Codable, Sendable {
     var replies: [MarkdownReply] { transcript.views.values.compactMap { $0 as? MarkdownReply } }
 
     package var mountedPieces: Int { replies.reduce(0) { $0 + $1.pieces.count } }
+    package var readingPoint: (index: Int, offset: Double)? {
+        guard let anchor = transcript.anchor, let index = indices[anchor.id.entry] else { return nil }
+        return (index, anchor.offset)
+    }
     package var lastReplyReady: Bool {
         guard let last = model.current?.entries.last, case .reply = last.block else {
             return !transcript.views.isEmpty
@@ -162,7 +166,7 @@ package struct PlaybackTurn: Codable, Sendable {
         var content = false
         var wrong = false
         for (id, view) in transcript.views where view.frame.intersects(rect) && !view.isHidden {
-            if let index = indices[id.entry] { first = min(first ?? index, index) }
+            if id.part == .content, let index = indices[id.entry] { first = min(first ?? index, index) }
             if let reply = view as? MarkdownReply {
                 if reply.pieces.isEmpty { continue }
                 let y = rect.minY - reply.frame.minY

@@ -46,7 +46,9 @@ import LilCodeClient
             [
                 CatalogItem(
                     .transcript,
-                    children: (ComponentStory.transcriptBlocks + [.approval, .failure, .working, .playback]).map {
+                    children: (ComponentStory.transcriptBlocks + [
+                        .approval, .failure, .working, .playback, .benchmarks,
+                    ]).map {
                         CatalogItem($0)
                     }),
                 CatalogItem(.composer), CatalogItem(.location),

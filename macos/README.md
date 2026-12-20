@@ -82,6 +82,9 @@ Choose **Playback** under Transcript for a streaming reply and a long history. R
 `swift run pixelbook --review transcript` to render all seven states,
 a dark appearance and a compact window under `.build/pixelbook-review/`.
 
+Choose **Transcript → Benchmarks** to run the [native transcript benchmark](Docs/TranscriptBenchmarks.md).
+Select a row to see the worst pause and compare local results. Use the Release build for timing.
+
 Open **Settings → Accounts** in simulation to compare hosts. In Pixelbook,
 choose **Accounts → Server Access** or run `swift run pixelbook server-access`.
 Use **Jump to state** to check older and newer API responses, unknown grants,
