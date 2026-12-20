@@ -6,6 +6,7 @@ import AppKit
 open class ToolbarSegments: NSSegmentedControl, HoverTracking {
     public var onPress: (Int) -> Void = { _ in }
     let feedback = Surface(.labelColor)
+    weak var glass: NSView?
     var divider: Surface? { nil }
     private var pointer: CGPoint?
     private var pressing = false
@@ -91,18 +92,10 @@ open class ToolbarSegments: NSSegmentedControl, HoverTracking {
     func trackPress(_ event: NSEvent, perform: () -> Void) {
         pressing = true
         point(at: event)
-        let pressed = feedback.alphaValue
         perform()
         pressing = false
         pointer = window.flatMap { hoverPoint($0.mouseLocationOutsideOfEventStream) }
         updateFeedback()
-        if pressed > 0, feedback.alphaValue > 0, FrameClock.canAnimate(self) {
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = pressed
-            fade.toValue = feedback.alphaValue
-            fade.duration = 0.14
-            feedback.layer?.add(fade, forKey: "release")
-        }
     }
 
     private func hoverPoint(_ location: CGPoint) -> CGPoint? {
@@ -122,23 +115,43 @@ open class ToolbarSegments: NSSegmentedControl, HoverTracking {
             width: diameter, height: diameter)
     }
 
-    private func updateFeedback() {
-        defer { divider?.isHidden = feedback.alphaValue > 0 }
-        feedback.layer?.removeAnimation(forKey: "release")
-        guard feedback.superview != nil, isEnabled, let pointer, bounds.contains(pointer), segmentCount > 0 else {
-            feedback.alphaValue = 0
-            return
-        }
+    func updateFeedback() {
+        guard glass != nil, segmentCount > 0 else { return }
         let width = bounds.width / CGFloat(segmentCount)
-        let column = min(segmentCount - 1, Int(pointer.x / width))
-        let index = userInterfaceLayoutDirection == .rightToLeft ? segmentCount - 1 - column : column
-        guard isEnabled(forSegment: index) else {
+        let column = pointer.flatMap { point -> Int? in
+            guard bounds.contains(point), width > 0 else { return nil }
+            return min(segmentCount - 1, Int(point.x / width))
+        }
+        let enabled: Bool
+        if let column {
+            let index = userInterfaceLayoutDirection == .rightToLeft ? segmentCount - 1 - column : column
+            enabled = isEnabled && isEnabled(forSegment: index)
+        } else {
+            enabled = isEnabled && (0..<segmentCount).contains(where: isEnabled(forSegment:))
+        }
+        guard let column, enabled else {
+            updateGlass(enabled: enabled, pressed: false)
+            divider?.isHidden = false
+            feedback.layer?.removeAnimation(forKey: "light")
             feedback.alphaValue = 0
             return
         }
+        divider?.isHidden = true
         feedback.frame = feedbackFrame(column: column, width: width)
         feedback.layer?.cornerRadius = feedback.frame.height / 2
+        updateGlass(enabled: true, pressed: pressing)
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        feedback.alphaValue = pressing ? (dark ? 0.30 : 0.17) : (dark ? 0.13 : 0.08)
+        let opacity: CGFloat = pressing ? (dark ? 0.30 : 0.17) : (dark ? 0.13 : 0.08)
+        guard feedback.alphaValue != opacity else { return }
+        let previous = feedback.alphaValue
+        feedback.alphaValue = opacity
+        if FrameClock.canAnimate(self) {
+            let light = CABasicAnimation(keyPath: "opacity")
+            light.fromValue = previous
+            light.toValue = opacity
+            light.duration = pressing ? 0.06 : 0.14
+            light.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            feedback.layer?.add(light, forKey: "light")
+        }
     }
 }

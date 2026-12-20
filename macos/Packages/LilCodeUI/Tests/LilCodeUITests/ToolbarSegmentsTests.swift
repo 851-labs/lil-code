@@ -17,6 +17,14 @@ struct ToolbarSegmentsTests {
         let glass = group.glassView()
         window.contentView?.addSubview(glass)
         window.layoutIfNeeded()
+        func checkInteraction(_ enabled: Bool) {
+            #if compiler(>=6.4)
+                if #available(macOS 27, *) {
+                    #expect((glass as? NSGlassEffectView)?.effectIsInteractive == enabled)
+                }
+            #endif
+        }
+        checkInteraction(false)
         let light = group.feedback
         let divider = try #require(group.divider)
         #expect(glass.bounds.size == CGSize(width: 73, height: 36))
@@ -53,11 +61,14 @@ struct ToolbarSegmentsTests {
         group.mouseMoved(with: try event(.mouseMoved, 10))
         #expect(light.alphaValue == 0 && !divider.isHidden)
         group.update(back: true, forward: false)
+        checkInteraction(true)
         #expect(light.alphaValue > 0 && light.frame == CGRect(x: 4, y: 4, width: 30, height: 28))
         #expect(divider.isHidden)
         group.mouseMoved(with: try event(.mouseMoved, 52))
         #expect(light.alphaValue == 0 && !divider.isHidden)
+        checkInteraction(false)
         group.update(back: true, forward: true)
+        checkInteraction(true)
         #expect(light.alphaValue > 0 && light.frame == CGRect(x: 39, y: 4, width: 30, height: 28))
         #expect(divider.isHidden)
         let exit = try #require(
@@ -87,7 +98,46 @@ struct ToolbarSegmentsTests {
         #expect(invoked == [-1, 1])
         group.mouseMoved(with: try event(.mouseMoved, 20))
         group.isEnabled = false
+        checkInteraction(false)
         #expect(light.alphaValue == 0 && !divider.isHidden)
         #expect(!window.isVisible)
+    }
+
+    @Test func threadActionsRespondToDirectPressWithoutMovingTheirHitTargets() throws {
+        guard #available(macOS 26, *) else { return }
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 260, height: 90),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let group = ToolbarSegments(
+            "Thread actions", items: [("magnifyingglass", "Search"), ("square.and.pencil", "New thread")],
+            width: 66)
+        let glass = group.glassView()
+        window.contentView?.addSubview(glass)
+        window.layoutIfNeeded()
+        let originalFrame = group.frame
+        for x in [CGFloat(16.5), 49.5] {
+            group.cancelHover()
+            let point = CGPoint(x: x, y: 18)
+            let down = try #require(
+                NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: group.convert(point, to: nil),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            #expect(group.feedback.alphaValue == 0)
+            group.trackPress(down) {
+                #expect(group.feedback.alphaValue > 0)
+                #expect(group.feedback.frame.midX == point.x)
+                #expect(group.feedback.frame.midY == point.y)
+                #expect(group.bounds.contains(group.feedback.frame))
+                #expect(group.frame == originalFrame)
+                group.isEnabled = false
+                #expect(group.feedback.alphaValue == 0)
+            }
+            group.isEnabled = true
+            #expect(group.frame == originalFrame)
+        }
     }
 }
