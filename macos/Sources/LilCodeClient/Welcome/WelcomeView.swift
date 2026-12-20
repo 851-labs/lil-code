@@ -120,9 +120,9 @@ package final class WelcomeView: Surface {
         let top = (bounds.height - Self.size.height) / 2
         let width = min(362, bounds.width - 40)
         material.frame = bounds
-        artwork.place(0, top, bounds.width, 220)
-        heading.place(0, top + 156, bounds.width, 39)
-        detail.place(0, top + 199, bounds.width, 22)
+        artwork.place(0, top, bounds.width, 166)
+        heading.place(0, top + 161, bounds.width, 39)
+        detail.place(0, top + 201, bounds.width, 22)
         codex.place(center - width / 2, top + 245, width, 64)
         claude.place(center - width / 2, top + 319, width, 64)
         more.place(center - 69, top + 396, 138, 30)

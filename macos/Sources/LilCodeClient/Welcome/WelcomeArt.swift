@@ -1,118 +1,195 @@
 import AppKit
 
-/// AppIcon.swift’s brackets open to let the slash draw itself. Only this
-/// illustration moves. The window and its controls are ready on frame one.
 final class WelcomeArt: NSView {
-    @objc dynamic var progress: CGFloat = 1 { didSet { needsDisplay = true } }
-    @objc dynamic var caret: CGFloat = 0 { didSet { needsDisplay = true } }
     private var presented = false
-    private var connecting = false
+    private var preparing = false
+    private var unavailable = false
+    private var openingCaret: CGFloat = 0
+    private(set) var motion = HeroMotion()
+    private var surface: HeroPresentation?
+    private var link: CADisplayLink?
+    private var dark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
 
-    override class func defaultAnimation(forKey key: NSAnimatablePropertyKey) -> Any? {
-        key == "progress" || key == "caret" ? CABasicAnimation() : super.defaultAnimation(forKey: key)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        setAccessibilityElement(false)
     }
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func animateIn(reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         guard !presented else { return }
         presented = true
-        guard !reduceMotion else { return }
-        progress = 0
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.55
-            context.timingFunction = CAMediaTimingFunction(name: .linear)
-            animator().progress = 1
-        }
+        if !reduceMotion { motion.begin(at: CACurrentMediaTime()) }
+        refresh()
     }
 
     func connect(_ active: Bool, reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
-        guard connecting != active else { return }
-        connecting = active
-        guard presented, !reduceMotion else {
-            caret = active && !reduceMotion ? 1 : 0
+        guard presented, !reduceMotion else { return }
+        motion.connect(active, at: CACurrentMediaTime())
+        refresh()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        stop()
+        guard let window else { return }
+        for name in [
+            NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification,
+            NSWindow.didResignKeyNotification, NSWindow.didChangeScreenNotification,
+        ] {
+            center.addObserver(self, selector: #selector(refresh), name: name, object: window)
+        }
+        center.addObserver(self, selector: #selector(pause), name: NSWindow.willCloseNotification, object: window)
+        center.addObserver(
+            self, selector: #selector(refresh), name: .NSProcessInfoPowerStateDidChange, object: nil)
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            center.addObserver(self, selector: #selector(refresh), name: name, object: NSApp)
+        }
+        if let clip = enclosingScrollView?.contentView {
+            center.addObserver(
+                self, selector: #selector(refresh), name: NSView.boundsDidChangeNotification, object: clip)
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(refresh),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        refresh()
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        pause()
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        refresh()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        stop()
+        refresh()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        stop()
+        refresh()
+    }
+
+    private var visible: Bool {
+        guard let window else { return false }
+        // The composer takes key focus as soon as the user chooses an account.
+        // Finish the brief caret turn behind it without taking focus back.
+        let handingOff = window.ignoresMouseEvents && motion.departing
+        return window.isVisible && (window.isKeyWindow || handingOff) && NSApp.isActive
+            && window.occlusionState.contains(.visible) && !isHiddenOrHasHiddenAncestor && !visibleRect.isEmpty
+    }
+
+    @objc private func refresh() {
+        guard presented, visible, let window else {
+            pause()
             return
         }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.18
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            animator().caret = active ? 1 : 0
+        let time = CACurrentMediaTime()
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            motion = HeroMotion()
+            openingCaret = 0
+        }
+        guard let artwork = WelcomeView.prepared else {
+            if !preparing && !unavailable {
+                preparing = true
+                Task { [weak self] in
+                    do { try await WelcomeView.prepareArtwork() } catch { self?.unavailable = true }
+                    self?.preparing = false
+                    self?.needsDisplay = true
+                    self?.refresh()
+                }
+            }
+            if motion.turning(at: time) { startClock(window) } else { pause() }
+            return
+        }
+        if !motion.moving(at: time) {
+            if motion.frame(at: time, dark: dark).caret == 0 {
+                if surface != nil || link != nil { stop() }
+                return
+            }
+            if surface != nil && link == nil { return }
+        }
+        if surface == nil {
+            let presentation = HeroPresentation(
+                renderer: artwork.renderer, bounds: bounds, scale: window.backingScaleFactor)
+            surface = presentation
+            layer?.addSublayer(presentation.layer)
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = 0.1
+            presentation.layer.add(fade, forKey: "opening")
+        }
+        startClock(window)
+    }
+
+    private func startClock(_ window: NSWindow) {
+        if link == nil {
+            let timer = displayLink(target: self, selector: #selector(tick(_:)))
+            timer.add(to: .main, forMode: .common)
+            link = timer
+        }
+        link?.preferredFrameRateRange = Self.frameRate(
+            maximum: window.screen?.maximumFramesPerSecond ?? 60,
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }
+
+    static func frameRate(maximum: Int, lowPower: Bool) -> CAFrameRateRange {
+        let rate = Float(max(1, min(lowPower ? 60 : 120, maximum)))
+        return CAFrameRateRange(minimum: min(lowPower ? 30 : 60, rate), maximum: rate, preferred: rate)
+    }
+
+    @objc private func tick(_ timer: CADisplayLink) {
+        guard visible else {
+            pause()
+            return
+        }
+        let time = timer.targetTimestamp
+        let frame = motion.frame(at: time, dark: dark)
+        guard let surface else {
+            // A subscription can be selected before Metal finishes compiling.
+            openingCaret = CGFloat(frame.caret)
+            needsDisplay = true
+            if !motion.turning(at: time) { pause() }
+            return
+        }
+        if !motion.moving(at: time) {
+            if frame.caret == 0 { stop() } else if surface.submit(frame) { pause() }
+        } else {
+            _ = surface.submit(frame)
         }
     }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    @objc private func pause() {
+        link?.invalidate()
+        link = nil
+    }
+
+    private func stop() {
+        pause()
+        surface?.layer.removeFromSuperlayer()
+        surface = nil
+        needsDisplay = true
+    }
 
     override func draw(_ dirtyRect: NSRect) {
-        let origin = NSPoint(x: bounds.midX, y: bounds.height - 91)
-        let glow = NSColor(srgbRed: 0.58, green: 0.44, blue: 1, alpha: 0.31)
-        NSGradient(starting: glow, ending: glow.withAlphaComponent(0))?.draw(
-            fromCenter: origin, radius: 0, toCenter: NSPoint(x: origin.x, y: origin.y + 80),
-            radius: 220, options: [])
-        let transform = NSAffineTransform()
-        transform.translateX(by: origin.x, yBy: origin.y)
-        transform.concat()
-        let bounce = sin(progress * .pi) * (1 - progress)
-        sparks(bounce)
-        let tile = NSBezierPath(
-            roundedRect: NSRect(x: -44, y: -44, width: 88, height: 88), xRadius: 21, yRadius: 21)
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor(srgbRed: 0.14, green: 0.08, blue: 0.35, alpha: 0.32)
-        shadow.shadowOffset = NSSize(width: 0, height: 4)
-        shadow.shadowBlurRadius = 14
-        shadow.set()
-        NSColor.black.setFill()
-        tile.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        NSGradient(
-            starting: NSColor(srgbRed: 0.27, green: 0.26, blue: 0.36, alpha: 1),
-            ending: NSColor(srgbRed: 0.1, green: 0.09, blue: 0.15, alpha: 1)
-        )?.draw(in: tile, angle: -90)
-        NSColor.white.withAlphaComponent(0.25).setStroke()
-        tile.stroke()
-
-        let brackets = NSBezierPath()
-        for side: CGFloat in [-1, 1] {
-            let offset = 10 * bounce - 6 * pow(1 - progress, 4)
-            brackets.move(to: NSPoint(x: side * (15 + offset), y: 13))
-            brackets.line(to: NSPoint(x: side * (28 + offset), y: 0))
-            brackets.line(to: NSPoint(x: side * (15 + offset), y: -13))
-        }
-        brackets.lineWidth = 8
-        brackets.lineCapStyle = .round
-        brackets.lineJoinStyle = .round
-        NSColor(srgbRed: 0.91, green: 0.90, blue: 1, alpha: 1).setStroke()
-        brackets.stroke()
-        let stroke = min(1, max(caret, (progress - 0.16) * 2))
-        let tilt = 6.5 * (1 - caret)
-        let slash = NSBezierPath()
-        slash.move(to: NSPoint(x: -tilt, y: -23))
-        slash.line(to: NSPoint(x: tilt * (2 * stroke - 1), y: 46 * stroke - 23))
-        slash.lineWidth = 8 - 2 * caret
-        slash.lineCapStyle = .round
-        NSColor(srgbRed: 0.66, green: 0.55, blue: 1, alpha: min(1, stroke * 4)).setStroke()
-        slash.stroke()
-    }
-
-    private func sparks(_ bounce: CGFloat) {
-        let sparks: [(CGFloat, CGFloat, CGFloat)] = [
-            (-76, 17, 9), (-93, 1, 3), (-64, -16, 4), (68, 27, 5), (86, 7, 3), (74, -12, 8),
-        ]
-        for (x, y, size) in sparks {
-            NSGraphicsContext.saveGraphicsState()
-            let transform = NSAffineTransform()
-            transform.translateX(by: x * (1 + bounce / 4), yBy: y * (1 + bounce / 2))
-            transform.scale(by: size * (1 + bounce / 2))
-            transform.concat()
-            let spark = NSBezierPath()
-            spark.move(to: NSPoint(x: 0, y: 1))
-            for point in [NSPoint(x: 1, y: 0), NSPoint(x: 0, y: -1), NSPoint(x: -1, y: 0), NSPoint(x: 0, y: 1)] {
-                let start = spark.currentPoint
-                spark.curve(
-                    to: point, controlPoint1: NSPoint(x: start.x * 0.23, y: start.y * 0.23),
-                    controlPoint2: NSPoint(x: point.x * 0.23, y: point.y * 0.23))
-            }
-            NSColor(srgbRed: 0.56, green: 0.43, blue: 1, alpha: 0.95).setFill()
-            spark.fill()
-            NSGraphicsContext.restoreGraphicsState()
+        if let artwork = WelcomeView.prepared, surface == nil {
+            NSGraphicsContext.current?.cgContext.draw(dark ? artwork.dark : artwork.light, in: bounds)
+        } else {
+            drawOpening(dark: dark, caret: openingCaret)
         }
     }
 }
