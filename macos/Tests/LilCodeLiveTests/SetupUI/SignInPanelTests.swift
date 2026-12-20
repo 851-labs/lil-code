@@ -115,6 +115,49 @@ import Testing
         #expect(form.installGuide.isHidden && form.connect.isEnabled && opened.count == 1)
     }
 
+    @Test func departureKeepsTheEditorInteractiveAndNeverCoversAnotherWindow() async throws {
+        _ = NSApplication.shared
+        let panel = LocalSetupPanel(
+            detected: [.codex: codex], onLoadAccounts: { _ in }, onConnect: { _ in })
+        let editor = ConnectedWindow(
+            state: ConnectedState(
+                project: "No project", provider: "Codex", accountID: "first", accountName: "Codex"))
+        defer {
+            panel.close()
+            editor.window.close()
+        }
+        // Exercise WindowServer ordering below the desktop, without activating
+        // this process or putting a test window over the user's applications.
+        for window in [editor.window, panel.window] {
+            window.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+            window.orderBack(nil)
+        }
+        editor.focus()
+        let input = try #require(editor.window.firstResponder as? NSTextView)
+        panel.depart(over: editor.window, reduceMotion: false)
+        let stack = try #require(NSWindow.windowNumbers(options: [.allSpaces]))
+        let welcomeIndex = try #require(stack.firstIndex(of: NSNumber(value: panel.window.windowNumber)))
+        let editorIndex = try #require(stack.firstIndex(of: NSNumber(value: editor.window.windowNumber)))
+        #expect(welcomeIndex < editorIndex)
+        #expect(panel.window.ignoresMouseEvents && !panel.window.canBecomeKey && !panel.window.canBecomeMain)
+        #expect(editor.window.firstResponder === input)
+        input.insertText("A", replacementRange: input.selectedRange())
+        #expect(editor.input == "A")
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: editor.window)
+        #expect(!panel.window.isVisible)
+
+        panel.showError("Try again.")
+        panel.window.orderBack(nil)
+        panel.depart(over: editor.window, reduceMotion: false)
+        panel.showError("Connection failed.")
+        try await Task.sleep(for: .milliseconds(260))
+        #expect(panel.window.isVisible && panel.window.canBecomeKey && !panel.window.ignoresMouseEvents)
+        #expect(panel.window.alphaValue == 1 && editor.input == "A")
+
+        panel.depart(over: editor.window, reduceMotion: true)
+        #expect(!panel.window.isVisible && editor.window.firstResponder === input)
+    }
+
     @Test func handoffAllowsRecoveryAndKeepsDraftDismissalSeparateFromSuccess() throws {
         _ = NSApplication.shared
         var confirmations = 0
@@ -126,7 +169,10 @@ import Testing
             return false
         }
         panel.welcome.codex.performClick(nil)
-        panel.depart()
+        let destination = NSWindow()
+        destination.isReleasedWhenClosed = false
+        defer { destination.close() }
+        panel.depart(over: destination)
         #expect(panel.window.ignoresMouseEvents && !panel.window.canBecomeKey)
         try escape(in: panel.window)
         #expect(confirmations == 0)

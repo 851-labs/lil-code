@@ -61,8 +61,8 @@ extension LiveApplication {
             dismissSetup()
             return false
         }
-        if presentWindows, !restoring { panel.depart() }
         draft.present(visible: presentWindows)
+        if presentWindows, !restoring { panel.depart(over: draft.surface.window) }
         return true
     }
 

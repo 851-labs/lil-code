@@ -103,16 +103,25 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         if !state.showsOptions { welcome.animateIn() }
     }
 
-    /// Give the composer input immediately. Keep the welcome alive just long
-    /// enough for its mark to finish turning into a caret behind the new window.
-    func depart() {
+    /// The editor already owns the keyboard. Keep the departing welcome
+    /// directly over that window without raising it above other apps.
+    func depart(
+        over editor: NSWindow, reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    ) {
         guard !closed, departure == nil else { return }
         let id = UUID()
         departure = id
         window.ignoresMouseEvents = true
-        guard window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard !reduceMotion, window.isVisible, editor.isVisible,
+            NSApp.keyWindow == nil || NSApp.keyWindow === editor
+        else {
             window.orderOut(nil)
             return
+        }
+        window.order(.above, relativeTo: editor.windowNumber)
+        for name in Self.endDeparture {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(finishDeparture), name: name, object: editor)
         }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
@@ -121,14 +130,30 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         } completionHandler: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, departure == id else { return }
-                window.orderOut(nil)
+                finishDeparture()
             }
         }
+    }
+
+    private static let endDeparture = [
+        NSWindow.didResignKeyNotification, NSWindow.willMiniaturizeNotification, NSWindow.willCloseNotification,
+    ]
+
+    private func stopObservingEditor() {
+        for name in Self.endDeparture {
+            NotificationCenter.default.removeObserver(self, name: name, object: nil)
+        }
+    }
+
+    @objc private func finishDeparture() {
+        stopObservingEditor()
+        window.orderOut(nil)
     }
 
     private func restoreWindow() {
         guard departure != nil else { return }
         departure = nil
+        stopObservingEditor()
         window.ignoresMouseEvents = false
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
@@ -151,6 +176,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         guard !closed else { return }
         closed = true
         departure = nil
+        stopObservingEditor()
         accountSheet?.cancel()
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
         window.close()
@@ -162,6 +188,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         guard !closed else { return }
         closed = true
         departure = nil
+        stopObservingEditor()
         accountSheet?.cancel()
         onCancel()
     }

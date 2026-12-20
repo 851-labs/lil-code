@@ -86,7 +86,7 @@ final class WelcomeArt: NSView {
     private var visible: Bool {
         guard let window else { return false }
         // The composer takes key focus as soon as the user chooses an account.
-        // Finish the brief caret turn behind it without taking focus back.
+        // The click-through welcome stays above that editor for the caret turn.
         let handingOff = window.ignoresMouseEvents && motion.departing
         return window.isVisible && (window.isKeyWindow || handingOff) && NSApp.isActive
             && window.occlusionState.contains(.visible) && !isHiddenOrHasHiddenAncestor && !visibleRect.isEmpty

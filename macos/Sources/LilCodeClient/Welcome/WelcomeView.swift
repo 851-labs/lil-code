@@ -80,6 +80,9 @@ package final class WelcomeView: Surface {
         }
         chosen = button
         onChoose(button.provider)
+        // Building the editor can take most of the short exit. Start the
+        // clock only once the editor has been ordered and can take input.
+        if chosen === button && !button.isEnabled { artwork.connect(true) }
     }
 
     package func render(available: Set<Provider>, busy: String? = nil, error: String? = nil) {
@@ -89,10 +92,10 @@ package final class WelcomeView: Surface {
             button.isEnabled = busy == nil
         }
         more.isEnabled = busy == nil
-        artwork.connect(busy != nil && chosen != nil)
         if busy != nil {
             spinner.startAnimation(nil)
         } else {
+            artwork.connect(false)
             spinner.stopAnimation(nil)
             if let chosen, let window, window.firstResponder === window {
                 window.makeFirstResponder(chosen)

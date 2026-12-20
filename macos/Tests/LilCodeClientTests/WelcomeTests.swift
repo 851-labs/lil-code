@@ -41,6 +41,21 @@ struct WelcomeTests {
         #expect(!window.isVisible)
     }
 
+    @Test func theCaretTurnStartsAfterTheEditorIsPrepared() throws {
+        let (window, view) = fixture([.codex])
+        defer { window.close() }
+        let art = try #require(view.subviews.compactMap { $0 as? WelcomeArt }.first)
+        view.animateIn()
+        view.onChoose = { [weak view] _ in
+            view?.render(available: [.codex], busy: "Connecting…")
+            #expect(!art.motion.departing)
+        }
+        view.codex.performClick(nil)
+        #expect(art.motion.departing == !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        view.render(available: [.codex], error: "Try again.")
+        #expect(!art.motion.departing)
+    }
+
     @Test func missingToolsAndMoreOptionsDoNotConnect() {
         let (window, view) = fixture([.claude])
         defer { window.close() }
