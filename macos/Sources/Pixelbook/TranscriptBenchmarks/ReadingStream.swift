@@ -88,13 +88,30 @@ extension ReadingVisit {
                             name: edit.name, index: edit.index, due: edit.due, sent: edit.sent, frame: frame))
                 }
             }
-            if sent == count && typed == edits && shown == count && elapsed >= Double(scenario.streamSeconds) {
+            if sent == count && typed == edits && (shown == count || scenario == .cancel)
+                && elapsed >= Double(scenario.streamSeconds)
+            {
                 break
             }
             if elapsed > Double(scenario.streamSeconds) + 5 { break }
         }
         result.values["beforeFinishEdits"] = Double(playback.editor.string.utf16.count)
+        result.values["finishAfter"] = (CACurrentMediaTime() - start) * 1000
         playback.finish(cancel: scenario == .cancel)
+        if scenario == .cancel {
+            // The last update might still be in flight when Stop was pressed.
+            // Give it a presentation timestamp only after observing the text.
+            let limit = CACurrentMediaTime() + 1
+            while shown < count && CACurrentMediaTime() < limit {
+                _ = await clock.refresh()
+                if displayedRevision == count {
+                    let final = try clock.mark()
+                    for index in (shown + 1)...count { visible[index] = final }
+                    merged += count - shown - 1
+                    shown = count
+                }
+            }
+        }
         try await Task.sleep(for: .milliseconds(450))
         for item in scheduled {
             trace.events.append(
@@ -125,6 +142,9 @@ extension ReadingVisit {
         result.values["edits"] = Double(typed)
         result.values["finalEdits"] = Double(playback.editor.string.utf16.count)
         check(shown == count && playback.following, "Last revision was not visible")
+        if scenario == .cancel {
+            check(displayedRevision == count, "Cancellation changed the visible partial answer")
+        }
         check(drift <= 1, "Reading position moved while the reply was streaming")
         check(playback.editor.string == expected && typed == edits, "Composer text diverged")
         check(

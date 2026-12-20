@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 extension ComponentStory {
     static let benchmarks = ComponentStory(
         "benchmarks", "Benchmarks", "gauge.with.dots.needle.67percent",
-        "Compare real AppKit conversations on this Mac. The 120 Hz target leaves 8.33 ms per refresh. Scroll rates are estimates from the same window.",
+        "Each refresh at 120 Hz takes 8.33 ms. Aim for 119 estimated FPS with 99% of gaps under 10 ms. Times are in ms and memory is in MiB.",
         keywords: ["transcript", "scrub", "FPS", "120 Hz", "memory", "resize", "latency", "baseline"]
     ) { _ in
         let page = BenchmarksPage()
@@ -28,6 +28,8 @@ extension ComponentStory {
     private let saved = NSPopUpButton()
     private let pin = NSButton()
     private let folder = NSButton()
+    private let expand = NSButton()
+    private var expanded = false
     private let metric = NSPopUpButton()
     private let progress = Chrome.label("", 12, color: .secondaryLabelColor)
     private let selection = Chrome.label("", 14, weight: .semibold)
@@ -48,7 +50,8 @@ extension ComponentStory {
         self.root = root
         super.init()
         add(
-            modes, action, replay, compare, saved, pin, folder, progress, table, selection, detail, metric, trend,
+            modes, action, replay, compare, saved, pin, folder, expand, progress, table, selection, detail, metric,
+            trend,
             machine, separator)
         modes.addItems(withTitles: ["Quick", "Baseline", "Memory", "Visual checks", "Limits"])
         for (popup, label, selector) in [
@@ -63,6 +66,7 @@ extension ComponentStory {
             (action, "Run", #selector(start)), (replay, "Replay row", #selector(repeatSelection)),
             (compare, "Compare…", #selector(compareBuilds)), (pin, "Pin", #selector(pinRun)),
             (folder, "Show files", #selector(showFiles)),
+            (expand, "More details", #selector(expandDetails)),
         ] {
             button.title = title
             button.bezelStyle = .rounded
@@ -71,12 +75,14 @@ extension ComponentStory {
             button.action = selector
         }
         action.bezelColor = .controlAccentColor
+        expand.bezelStyle = .inline
+        expand.controlSize = .small
         replay.toolTip = "Run the selected case in a new process."
         compare.toolTip = "Alternate this build with another trusted local copy of Pixelbook."
         pin.toolTip = "Use this run as the reference for this run type."
-        table.select = { [weak self] in self?.describe() }
+        table.select = { [weak self] in self?.selectCase() }
         table.replay = { [weak self] in self?.repeatSelection() }
-        reload()
+        reload(prefer: UserDefaults.standard.string(forKey: "Pixelbook.transcript.baseline"))
     }
     required init?(coder: NSCoder) { nil }
 
@@ -152,15 +158,21 @@ extension ComponentStory {
             }
             var counts = [String]()
             if !motion.isEmpty && run.mode != .quick && run.environment.hz >= 120 {
-                counts.append("\(pace.count) of \(motion.count) meet scrub pacing")
+                counts.append("\(pace.count) of \(motion.count) meet scrub pace")
             }
-            if failed + invalid > 0 { counts.append("\(failed) failed visits · \(invalid) invalid") }
+            let stream: ReadingCase = run.mode == .limits ? .soak : .live
+            if let live = run.metric("updateP95", for: stream), let edits = run.metric("typingP95", for: stream) {
+                counts.append(String(format: "p95 updates %.0f ms, typing %.0f ms", live, edits))
+            }
+            if failed > 0 { counts.append("\(failed) of \(run.records.count) visits failed") }
+            if invalid > 0 { counts.append("\(invalid) invalid") }
             if !counts.isEmpty {
-                progress.stringValue = counts.joined(separator: " · ") + " · Select a case for details."
+                progress.stringValue = counts.joined(separator: "   ·   ")
             }
         }
+        progress.toolTip = progress.stringValue
         enabled()
-        describe()
+        selectCase()
     }
 
     private var metricChoices: [(String, String)] {
@@ -170,20 +182,44 @@ extension ComponentStory {
         default:
             [
                 ("Scrub · FPS", "scrubFPS"), ("Open · ms", "cold"), ("First scroll · ms", "firstGapMax"),
+                ("Reading · FPS", "readingFPS"), ("Fast wheel · FPS", "fastFPS"),
+                ("Scrub p99 · ms", "scrubGapP99"), ("Jump · ms", "jumpMiddle"),
                 ("Resize p95 · ms", "resizeLatencyP95"), ("Settled · MiB", "settledMiB"),
                 ("Stream p95 · ms", "updateP95"), ("Typing p95 · ms", "typingP95"),
+                ("Signal p95 · ms", "controlSignalP95"),
             ]
         }
+    }
+
+    private func selectCase() {
+        expanded = false
+        if let run, let key = table.selected, table.kind == .primary,
+            let item = metric.selectedItem?.representedObject as? String, run.metric(item, for: key) == nil
+        {
+            let preferred = key.streaming ? "updateP95" : key.motion ? "scrubFPS" : "cold"
+            if let index = metricChoices.firstIndex(where: { $0.1 == preferred }) {
+                metric.selectItem(at: index)
+            }
+        }
+        describe()
+    }
+
+    @objc private func expandDetails() {
+        expanded.toggle()
+        describe()
     }
 
     @objc private func describe() {
         guard let key = table.selected else { return }
         selection.stringValue = key.title
         detail.stringValue = key.note
+        expand.isHidden = true
         trend.stringValue = "Run this case to begin its history."
         if let run {
             let info = ReadingDetails(scenario: key, kind: table.kind, run: run, history: history, pinned: pinned)
-            detail.stringValue = info.summary
+            expand.isHidden = !key.motion || table.kind != .primary || info.rows.isEmpty
+            expand.title = expanded ? "Less detail" : "More details"
+            detail.stringValue = expanded ? info.summary : info.overview
             if let item = metric.selectedItem?.representedObject as? String {
                 trend.stringValue = info.timeline(item)
             }
@@ -283,7 +319,8 @@ extension ComponentStory {
         progress.place(2, 35, w - 4, 19)
         table.place(0, 64, w, table.height)
         let y = table.frame.maxY + 18
-        selection.place(2, y, w - 4, 20)
+        selection.place(2, y, w - 110, 20)
+        expand.place(w - 100, y, 100, 20)
         let bottom = y + 24 + Chrome.placeParagraph(detail, at: y + 24, width: w)
         metric.place(0, bottom + 9, 148, 26)
         trend.place(158, bottom + 12, w - 162, 20)

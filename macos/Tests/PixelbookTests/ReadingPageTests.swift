@@ -75,4 +75,46 @@ import Testing
         let csv = try String(contentsOf: root.appendingPathComponent(current.id + "/summary.csv"), encoding: .utf8)
         #expect(csv.contains("scrubFPS") && csv.contains("117.0000"))
     }
+
+    @Test func failuresStayVisibleAlongsideFastScrolling() throws {
+        _ = NSApplication.shared
+        let executable = try #require(Bundle.main.executableURL)
+        let build = try ReadingBuild(executable: executable, revision: "b123456")
+        var archive = ReadingArchive(
+            version: ReadingArchive.format, id: "test", date: Date(), mode: .baseline,
+            environment: try ReadingEnvironment.current(), builds: [build])
+        var motion = ReadingResult(scenario: .code, kind: .primary)
+        motion.values = ["scrubFPS": 119.8, "wheelTravel": 0, "wheelRequested": 1800]
+        motion.failures = ["No visible wheel movement"]
+        var back = ReadingResult(scenario: .code, kind: .reopen)
+        back.values = ["selectedLine1": 4999, "returnedLine1": 9987]
+        back.failures = ["Return changed the visible code line"]
+        archive.records = [motion, back].map {
+            ReadingRecord(build: 0, round: 1, hash: "example", folder: "local", result: $0)
+        }
+        let details = ReadingDetails(scenario: .code, kind: .primary, run: archive, history: [], pinned: nil)
+        #expect(details.summary.contains("Moved 0 of 1800 pt"))
+        #expect(details.summary.contains("4999 → 9987"))
+        #expect(details.summary.contains("No visible wheel movement"))
+        #expect(details.summary.contains("Return changed the visible code line"))
+        #expect(details.overview.contains("No visible wheel movement"))
+        #expect(!details.overview.contains("Moved 0 of 1800 pt"))
+        #expect(details.overview.contains("4999 → 9987"))
+    }
+
+    @Test func differentCompiledExamplesCannotCountAsAMatchedPair() throws {
+        func build(_ digest: String, _ examples: String?) throws -> ReadingBuild {
+            var data = ["version": "a123456", "digest": digest]
+            data["examples"] = examples
+            return try JSONDecoder().decode(ReadingBuild.self, from: JSONEncoder().encode(data))
+        }
+        let a = try build("one", "stable")
+        let b = try build("two", "stable")
+        let c = try build("three", "changed")
+        let unbundled = try build("four", nil)
+        #expect(a.sharesExamples(with: b))
+        #expect(!a.sharesExamples(with: c))
+        #expect(!a.sharesExamples(with: unbundled))
+        #expect(unbundled.sharesExamples(with: unbundled))
+    }
 }

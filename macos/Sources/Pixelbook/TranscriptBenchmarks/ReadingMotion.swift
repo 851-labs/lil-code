@@ -98,6 +98,10 @@ extension ReadingVisit {
             check(entry == playback.inspect().first, "Resize changed the reading entry")
             if scenario == .code || scenario == .unicode || scenario == .blocks { try await wrapCode() }
         }
+        try await control()
+    }
+
+    func control() async throws {
         try await drive("control", duration: 1)
     }
 

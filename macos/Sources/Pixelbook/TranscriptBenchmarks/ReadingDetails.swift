@@ -32,10 +32,14 @@ struct ReadingDetails {
 
     var rows: [ReadingRecord] { run.samples(scenario, kind: kind) }
 
-    var summary: String {
+    var summary: String { describe(expanded: true) }
+    var overview: String { describe(expanded: !scenario.motion || kind != .primary) }
+
+    private func describe(expanded: Bool) -> String {
         guard !rows.isEmpty else { return scenario.note }
         var parts = [String]()
         func add(_ key: String, _ label: String, _ unit: String = " ms", visit: VisitKind? = nil) {
+            guard expanded || ["readingFPS", "fastFPS", "scrubGapP99"].contains(key) else { return }
             guard let value = run.metric(key, for: scenario, kind: visit ?? kind) else { return }
             parts.append(label + " " + String(format: "%.1f", value) + unit)
         }
@@ -43,6 +47,11 @@ struct ReadingDetails {
             add("firstGapMax", "At +200 ms", visit: .delayed200)
             add("firstGapMax", "At +1 s", visit: .delayed1000)
             add("wheelFPS", "Wheel from end", " fps")
+            if expanded, let distance = run.metric("wheelTravel", for: scenario),
+                let target = run.metric("wheelRequested", for: scenario), distance < target * 0.85
+            {
+                parts.append(String(format: "Moved %.0f of %.0f pt from the end", distance, target))
+            }
             add("readingFPS", "Reading", " fps")
             add("fastFPS", "Fast", " fps")
             add("scrubGapP99", "Scrub p99")
@@ -51,7 +60,9 @@ struct ReadingDetails {
             if total("scrubSent") > 0 {
                 parts.append(
                     "\(total("scrubBlank")) blank, \(total("scrubWrong")) wrong in \(total("scrubSent")) checks")
-                if total("scrubMissing") > 0 { parts.append("\(total("scrubMissing")) missing signals") }
+                if expanded && total("scrubMissing") > 0 {
+                    parts.append("\(total("scrubMissing")) missing signals")
+                }
                 if !values.contains(where: { ($0["scrubGapCount"] ?? 0) >= 1000 }) {
                     parts.append("Too few gaps per visit for a p99")
                 }
@@ -62,7 +73,7 @@ struct ReadingDetails {
                 parts.append(String(format: "Worst gap %.1f ms at %.2f s", gap, at / 1000))
             }
             add("resizeWorkP95", "Resize work p95")
-            if total("resizeSent") > 0 {
+            if expanded && total("resizeSent") > 0 {
                 parts.append("\(total("resizeSkipped")) resize requests skipped")
                 if run.metric("resizeLatencyP95", for: scenario) == nil,
                     let worst = values.compactMap({ $0["resizeLatencyMax"] }).max()
@@ -80,23 +91,41 @@ struct ReadingDetails {
             }
             add("updateP95", "Stream p95")
             add("typingP95", "Typing p95")
+            add("controlSignalP95", "Stationary signal p95")
+            add("controlSteadyFPS", "Stationary cadence", " fps")
             if total("edits") > 0 { parts.append("\(total("edits")) edits, \(total("packets")) updates") }
             add("catchUpMax", "Catch up")
             add("maxDrift", "Drift", " pt")
             add("work", "Open work")
+            add("type", "Edit")
             add("images48", "Images")
             add("wrap", "Wrap")
             add("peakMiB", "Peak", " MiB")
+        } else if kind == .verify {
+            add("checkedReplies", "Checked replies", "")
+            add("accessibleTextViews", "Accessible text views", "")
+            if let note = rows.flatMap(\.result.warnings).first { parts.append(note) }
+        } else if kind == .retention {
+            add("emptyMiB", "Empty window", " MiB")
+            add("growthMiB", "Growth after ten cycles", " MiB")
         }
-        let failures = run.records.filter { $0.result.scenario == scenario }
-            .flatMap { record in
-                (record.result.failures + record.result.invalid).map {
-                    record.build == 0 ? $0 : "Other build · " + $0
-                }
+        let visits = run.records.filter { $0.result.scenario == scenario }
+        var issues = [String]()
+        var seen = Set<String>()
+        for visit in visits {
+            for reason in visit.result.failures + visit.result.invalid {
+                guard seen.insert("\(visit.build)-\(visit.result.kind)-\(reason)").inserted else { continue }
+                let group = visits.filter { $0.build == visit.build && $0.result.kind == visit.result.kind }
+                let count = group.filter {
+                    $0.result.failures.contains(reason) || $0.result.invalid.contains(reason)
+                }.count
+                let label = visit.build == 0 ? "" : "Other build · "
+                let sample = group.count > 1 ? " (\(count)/\(group.count))" : ""
+                issues.append(label + reason + sample)
             }
-        if let problem = failures.first { parts.insert(problem, at: 0) }
-        if parts.isEmpty { return scenario.note }
-        return parts.joined(separator: "   ·   ")
+        }
+        let lines = [issues, parts].filter { !$0.isEmpty }.map { $0.joined(separator: "   ·   ") }
+        return lines.isEmpty ? scenario.note : lines.joined(separator: "\n")
     }
 
     func timeline(_ metric: String) -> String {
@@ -115,7 +144,9 @@ struct ReadingDetails {
         {
             parts.append(String(format: "%+.1f%% vs pinned", 100 * (current / before - 1)))
         }
-        if let other = run.metric(metric, for: scenario, kind: kind, build: 1) {
+        if run.builds.count == 2 && !run.canPair(scenario) {
+            parts.append("Cannot verify matching tool examples")
+        } else if let other = run.metric(metric, for: scenario, kind: kind, build: 1) {
             parts.append("Other build " + number(other))
             if let comparison = run.comparison(metric, for: scenario, history: history) {
                 let verdict =

@@ -32,6 +32,11 @@ struct ReadingComparison {
 }
 
 extension ReadingArchive {
+    func canPair(_ scenario: ReadingCase) -> Bool {
+        guard builds.count == 2 else { return false }
+        return scenario != .tools || builds[0].sharesExamples(with: builds[1])
+    }
+
     func metric(_ key: String, for scenario: ReadingCase, kind: VisitKind = .primary, build: Int = 0) -> Double? {
         samples(scenario, kind: kind, build: build).compactMap { item -> Double? in
             let result = item.result
@@ -41,7 +46,7 @@ extension ReadingArchive {
     }
 
     func pairs(_ key: String, for scenario: ReadingCase, kind: VisitKind = .primary) -> [(Double, Double)] {
-        guard builds.count == 2 else { return [] }
+        guard canPair(scenario) else { return [] }
         let a = samples(scenario, kind: kind)
         let b = samples(scenario, kind: kind, build: 1)
         return a.compactMap { item in

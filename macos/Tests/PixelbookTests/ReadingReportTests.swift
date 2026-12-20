@@ -40,6 +40,24 @@ struct ReadingReportTests {
         #expect(result.values["scrubFPS"] == nil)
     }
 
+    @Test func controlTimingStartsAtDispatchAndDoesNotRequireMovement() throws {
+        var result = ReadingResult(scenario: .live, kind: .primary)
+        let frames = (0..<120).map { i in
+            let start = 10 + Double(i) / 120
+            return ReadingFrame(
+                index: i, due: start - 0.006, start: start, submitted: start + 0.001, target: 42,
+                position: 42, extent: 1000, column: 736, firstEntry: 1, mounted: 1,
+                blank: false, wrong: false, paint: start + 0.005, presented: start + 0.025)
+        }
+        result.motion(
+            "control", frames: frames, begin: 10, end: 11, initial: 42, hz: 120, expected: 120, control: true)
+        let signal = try #require(result.values["controlSignalP95"])
+        let full = try #require(result.values["controlLatencyP95"])
+        #expect(abs(signal - 25) < 0.01)
+        #expect(abs(full - 31) < 0.01)
+        #expect(result.failures.isEmpty)
+    }
+
     @Test func savedTraceKeepsTheIntervalIncludingTheFinalStall() throws {
         var trace = ReadingTrace()
         trace.intervals["scrub"] = .init(begin: 3, end: 5, initial: 20, expected: 240)

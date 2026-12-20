@@ -182,13 +182,17 @@ PLIST
     # Attribute local Pixelbook measurements to the source that built them.
     # An uncommitted build always falls back to the executable's fingerprint.
     if [[ $product == pixelbook ]]; then
-        local revision compiler
+        local revision compiler examples
         if revision=$(git rev-parse --verify HEAD 2>/dev/null) &&
             [[ -z $(git status --porcelain -- .) ]]; then
             /usr/bin/plutil -insert PixelbookRevision -string "$revision" "$app/Contents/Info.plist"
         fi
         compiler=$(swiftc --version | sed -n '/Swift version/{p;q;}')
         /usr/bin/plutil -insert PixelbookToolchain -string "$compiler / SDK $linked_sdk" "$app/Contents/Info.plist"
+        # These inputs are compiled into the gallery, outside the JSON fixtures.
+        examples=$(/usr/bin/shasum -a 256 Sources/LilCodeClient/Examples/{CodexExamples,WorkExamples,SampleImages,PlaybackActions}.swift \
+            Sources/LilCodeClient/Conversation/MockClient.swift | /usr/bin/shasum -a 256 | cut -d ' ' -f 1)
+        /usr/bin/plutil -insert PixelbookExamples -string "$examples" "$app/Contents/Info.plist"
     fi
     /usr/bin/plutil -lint "$app/Contents/Info.plist" > /dev/null
     /usr/bin/codesign "${sign_args[@]}" "$app"

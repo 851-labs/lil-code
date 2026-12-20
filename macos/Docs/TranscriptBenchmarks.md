@@ -2,8 +2,10 @@
 
 In Pixelbook open **Transcript → Benchmarks**, choose **Quick** and click **Run**.
 Select a row to inspect a pause, change the history metric, or **Replay row**.
+**More details** shows the jump, resize, return and window control measurements.
 **Show files** opens the summary, raw timings, fixtures and any saved images.
-**Pin** marks a run as the local reference for that mode.
+**Pin** marks a run as the local reference for that mode. Pixelbook shows a
+pinned Baseline when you next open the page.
 
 Use an unlocked Mac on power. Keep the display mode, scaling and other workloads
 constant. Leave the test window visible. It ignores clicks and directs all
@@ -39,7 +41,14 @@ The baseline has seven families.
 - Streaming with 20 packets of 64 bytes and eight local composer edits per
   second. Read away from the end between seconds 10 and 20, then jump back.
   Include a split emoji, an unfinished fence, a late reference and a separate
-  cancellation at second 25.
+  cancellation at second 25 that uses the first 500 packets of the identical
+  stream, before its late reference definition.
+
+In Visual checks, the numbered responses must agree with their message IDs.
+Check the middle prompt and section 234 of the large mixed reply. The image
+tests preserve focus and the selection in the composer as thumbnails arrive.
+The replay inspects the accessibility order exposed by AppKit. Check any
+warning with VoiceOver, which can apply its own navigation order.
 
 ## Reading a result
 
@@ -61,8 +70,11 @@ streaming times. Jump uses a known destination. Text search is outside this suit
 **Presentation is estimated.** A tiny Metal marker in the window joins the
 AppKit transaction. Count only a changed viewport with a draw witness and
 a distinct nonzero presentation time. No transcript pixels are drawn by the
-marker. The stationary control measures the signal's own cadence. The overall
-rate includes startup delay. The trace separates steady cadence, input latency,
+marker. After scrolling or typing, a one-second control holds the viewport
+still. Its cadence and time from sampling to presentation show how quickly
+the signal can respond. Typing also includes the wait until input is sent.
+Keep these measures separate. Subtracting two p95s cannot isolate editor time.
+The overall rate includes startup delay. The trace separates steady cadence, input latency,
 work, gaps and missing receipts. An image replay samples particular checkpoints
 and cannot certify every displayed pixel.
 
@@ -92,6 +104,8 @@ Default storage is `~/Library/Application Support/Pixelbook/TranscriptBenchmarks
 Use `--output DIRECTORY` to save elsewhere. A clean bundled build records its
 Git revision and toolchain. All builds record the binary hash. `--revision SHA`
 can label a known build. Each run writes `report.json` and `summary.csv`.
+The bundled build also fingerprints the compiled work and image examples.
+Different example sources prevent a comparison of the Tools and images case.
 Each visit has its own directory and `trace.json`. Trace times are seconds on
 one monotonic clock. Summary latencies are milliseconds. The table uses the
 median of each visit's result, except for the total blank samples. Select a

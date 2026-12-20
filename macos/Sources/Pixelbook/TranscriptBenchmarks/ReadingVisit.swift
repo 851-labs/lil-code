@@ -117,6 +117,7 @@ struct ReadingRequest: Codable, Sendable {
             if request.kind == .primary {
                 if scenario.streaming {
                     try await stream()
+                    try await control()
                 } else if scenario == .tools {
                     try await tools()
                 } else if scenario.motion {

@@ -134,6 +134,25 @@ package struct PlaybackTurn: Codable, Sendable {
     var replies: [MarkdownReply] { transcript.views.values.compactMap { $0 as? MarkdownReply } }
 
     package var mountedPieces: Int { replies.reduce(0) { $0 + $1.pieces.count } }
+
+    /// Used only by the untimed replay to check that recycled views display the
+    /// numbered answer belonging to the entry. Reading the full text can be costly.
+    package var visibleReplyStarts: [Int: String] {
+        var result = [Int: String]()
+        for (id, view) in transcript.views {
+            guard let index = indices[id.entry], let reply = view as? MarkdownReply,
+                !reply.visibleRect.isEmpty, let text = reply.pieces.first as? NSTextView
+            else { continue }
+            result[index] = String(text.string.prefix(64))
+        }
+        return result
+    }
+
+    package func showsPiece(_ index: Int) -> Bool {
+        guard let reply = replies.first, reply.pieces.indices.contains(index) else { return false }
+        return !reply.pieces[index].visibleRect.isEmpty
+    }
+
     package var readingPoint: (index: Int, offset: Double)? {
         guard let anchor = transcript.anchor, let index = indices[anchor.id.entry] else { return nil }
         return (index, anchor.offset)

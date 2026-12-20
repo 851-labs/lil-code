@@ -117,6 +117,9 @@ struct ReadingResult: Codable, Sendable {
         if finish > last { gaps.append((finish - last) * 1000) }
         record(name + "Gap", gaps)
         record(name + "Latency", accepted.compactMap { f in f.presented.map { ($0 - f.due) * 1000 } })
+        if control {
+            record("controlSignal", accepted.compactMap { f in f.presented.map { ($0 - f.start) * 1000 } })
+        }
         let missed = gaps.reduce(0) { $0 + max(0, Int(($1 * Double(hz) / 1000).rounded()) - 1) }
         let worst = gaps.indices.max { gaps[$0] < gaps[$1] } ?? 0
         values[name + "WorstAt"] = (times[worst] - begin) * 1000

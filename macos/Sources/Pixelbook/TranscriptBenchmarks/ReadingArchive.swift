@@ -37,6 +37,7 @@ struct ReadingBuild: Codable, Sendable {
     var version: String
     let digest: String
     let toolchain: String?
+    let examples: String?
 
     init(executable: URL, revision: String?) throws {
         digest = readingDigest(try Data(contentsOf: executable, options: .mappedIfSafe))
@@ -46,10 +47,15 @@ struct ReadingBuild: Codable, Sendable {
             try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: Any]
         }
         toolchain = info?["PixelbookToolchain"] as? String
+        examples = info?["PixelbookExamples"] as? String
         let source = info?["PixelbookRevision"] as? String
         version =
             revision ?? source.flatMap { $0.count == 40 && $0.allSatisfy(\.isHexDigit) ? $0 : nil }
             ?? String(digest.prefix(10))
+    }
+
+    func sharesExamples(with other: Self) -> Bool {
+        digest == other.digest || (examples != nil && examples == other.examples)
     }
 }
 
@@ -153,6 +159,11 @@ struct ReadingArchive: Codable, Sendable {
     }
 
     func compatible(with other: Self, _ scenario: ReadingCase, kind: VisitKind = .primary) -> Bool {
+        if scenario == .tools {
+            guard let build = builds.first, let reference = other.builds.first,
+                build.sharesExamples(with: reference)
+            else { return false }
+        }
         guard version == other.version, environment == other.environment, mode == other.mode,
             builds.first?.toolchain == other.builds.first?.toolchain,
             let hash = samples(scenario, kind: kind).first?.hash

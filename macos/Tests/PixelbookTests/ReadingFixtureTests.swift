@@ -37,8 +37,17 @@ import Testing
             let text = (0..<count).map { input.chunk($0) }.joined()
             #expect(Data(text.utf8) == input.stream)
             #expect(text.contains("🚀"))
-            #expect(text.contains("[note]:"))
+            #expect(text.contains("[note]:") == (key != .cancel))
         }
+    }
+
+    @Test func stopCutsOffTheSameLiveReplyBeforeTheLateReference() {
+        let completed = ReadingInput(.live)
+        let partial = ReadingInput(.cancel)
+        #expect(partial.stream.count == 25 * 20 * 64)
+        #expect(partial.stream == completed.stream.prefix(partial.stream.count))
+        #expect(partial.chunk(499) == completed.chunk(499))
+        #expect(!String(decoding: partial.stream, as: UTF8.self).contains("All tests passed."))
     }
 
     @Test func conversationUsesRealClientAndPreservesTheReader() async throws {
@@ -53,6 +62,7 @@ import Testing
         playback.jumpToMiddle()
         let saved = playback.inspect().first
         #expect(saved == 180)
+        #expect(playback.visibleReplyStarts[181]?.hasPrefix("Change 90 fixes ") == true)
         #expect(playback.mounted < 25)
         playback.select(false)
         playback.select(true)
@@ -79,9 +89,21 @@ import Testing
         _ = NSApplication.shared
         let playback = TranscriptPlayback([], tools: true)
         defer { playback.window.close() }
+        var previous: Data?
         for action in TranscriptPlayback.Action.allCases {
             let valid = playback.perform(action)
             try #require(valid, "Failed at \(action.rawValue)")
+            if [.pan48, .images48, .pan15, .images15].contains(action) {
+                let images =
+                    action == .pan48 || action == .images48 ? SampleImages.landscapes : SampleImages.windows
+                let id = try #require(images.last?.id)
+                let sample = try #require(playback.transcript.assets.images[id]?()?.tiffRepresentation)
+                if action == .pan48 || action == .pan15 {
+                    previous = sample
+                } else {
+                    #expect(previous == sample)
+                }
+            }
         }
     }
 }

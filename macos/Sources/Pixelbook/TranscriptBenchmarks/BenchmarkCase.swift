@@ -46,7 +46,13 @@ struct ReadingInput: Codable, Sendable {
 
     init(_ scenario: ReadingCase) {
         self.scenario = scenario
-        stream = scenario.streaming ? Self.feed(count: scenario.streamSeconds * 20) : Data()
+        if scenario == .cancel {
+            // Stop at the same packet the live visit sees. A shorter generated
+            // answer would add its closing reference and completion message.
+            stream = Self.feed(count: ReadingCase.live.streamSeconds * 20).prefix(scenario.streamSeconds * 64 * 20)
+        } else {
+            stream = scenario.streaming ? Self.feed(count: scenario.streamSeconds * 20) : Data()
+        }
         switch scenario {
         case .chat, .short, .history, .massive, .live, .cancel, .soak:
             let count =

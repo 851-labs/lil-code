@@ -37,11 +37,16 @@ extension TranscriptPlayback {
             (strip.tiles[$0]?.frame.intersects(strip.scroll.documentVisibleRect) == true)
         })
         guard let first, x > 0 else { return false }
-        let assets =
-            loaded
-            ? items.enumerated().compactMap { $0.offset == first ? nil : $0.element }
-            : Array(items.suffix(items.count / 2))
-        transcript.assets = SampleImages.assets(for: assets)
+        // Art is seeded by its position in the full strip. Filtering the
+        // descriptors first would change an existing image when others arrive.
+        var assets = SampleImages.assets(for: items)
+        if loaded {
+            assets.images[items[first].id] = nil
+        } else {
+            for item in items.dropLast(items.count / 2) { assets.images[item.id] = nil }
+        }
+        assets.openWeb = { _ in }
+        transcript.assets = assets
         return strip.items == items && strip.scroll.documentVisibleRect.minX == x
             && (!loaded || (strip.tiles[first]?.isEnabled == false && strip.tiles[first + 1]?.isEnabled == true))
     }
