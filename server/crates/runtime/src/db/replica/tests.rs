@@ -85,7 +85,7 @@ fn an_intermediate_replica_can_restart_and_forward_without_the_original_device()
     a.put(
         "account",
         &account,
-        &json!({"accountId":account,"agent":"fake","name":"Sandbox"}),
+        &json!({"accountId":account,"agent":"fake","name":"Sandbox","auth":"none"}),
     )
     .unwrap();
     a.put(
@@ -234,6 +234,80 @@ fn removal_only_preserves_explicitly_accepted_versions() {
 }
 
 #[test]
+fn signed_updates_cannot_change_a_known_accounts_agent_or_auth() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = open(&dir, "sender");
+    let b = open(&dir, "receiver");
+    let founder = a.id();
+    let allowed = active(&founder, &[&a, &b]);
+    let id = crate::uid();
+    let profile = |agent: &str, auth: &str| json!({"accountId":id,"name":"Personal","agent":agent,"auth":auth});
+    let original = profile("codex", "subscription");
+    a.put("account", &id, &original).unwrap();
+    incoming(&b, export_allowed(&a, 0, &allowed).unwrap(), &allowed).unwrap();
+    let before = b.revision().unwrap();
+    change(&a, "theme", "dark");
+    for update in [
+        profile("claude", "subscription"),
+        profile("codex", "apiKey"),
+    ] {
+        a.put("account", &id, &update).unwrap();
+        let page = export_allowed(&a, 0, &allowed).unwrap();
+        assert!(matches!(incoming(&b, page, &allowed), Err(e) if e.code == "account_mismatch"));
+        assert_eq!(b.revision().unwrap(), before);
+        assert_eq!(b.get::<Value>("account", &id).unwrap(), original);
+    }
+}
+
+#[test]
+fn subscription_and_key_conflict_fails_in_both_orders_across_and_within_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = open(&dir, "sender");
+    let b = open(&dir, "profile-first");
+    let c = open(&dir, "key-first");
+    let founder = a.id();
+    let allowed = active(&founder, &[&a, &b, &c]);
+    let id = crate::uid();
+    let key = format!("credential:{id}");
+    let profile =
+        |auth: &str| json!({"accountId":id,"name":"Personal","agent":"codex","auth":auth});
+    a.put("account", &id, &profile("subscription")).unwrap();
+    a.put(
+        "account",
+        &key,
+        &json!({"agent":"codex","credential":"synthetic"}),
+    )
+    .unwrap();
+    let page = export_allowed(&a, 0, &allowed).unwrap();
+    let before = b.revision().unwrap();
+    for batch in [page.clone(), edit(&page, |r| r.reverse())] {
+        assert!(matches!(incoming(&b, batch, &allowed), Err(e) if e.code == "account_mismatch"));
+        assert_eq!(b.revision().unwrap(), before);
+    }
+
+    let profile_page = edit(&page, |r| r.retain(|v| v["id"] == id));
+    let key_page = edit(&page, |r| r.retain(|v| v["id"] == key));
+    for (target, first, second) in [
+        (&b, profile_page.clone(), key_page.clone()),
+        (&c, key_page, profile_page),
+    ] {
+        assert_eq!(incoming(target, first, &allowed).unwrap(), 1);
+        let before = target.revision().unwrap();
+        assert!(
+            matches!(incoming(target, second, &allowed), Err(e) if e.code == "account_mismatch")
+        );
+        assert_eq!(target.revision().unwrap(), before);
+    }
+    assert!(b.credential_agent(&key).unwrap().is_none());
+    assert!(!c.account_exists(&id).unwrap());
+    // A delayed compatible profile can still complete a key-first import.
+    a.put("account", &id, &profile("apiKey")).unwrap();
+    let compatible = export_allowed(&a, page.through, &allowed).unwrap();
+    assert_eq!(incoming(&c, compatible, &allowed).unwrap(), 1);
+    assert_eq!(c.get::<Value>("account", &id).unwrap(), profile("apiKey"));
+}
+
+#[test]
 fn profile_removal_beats_offline_rename_and_key_rotation_in_either_order() {
     let dir = tempfile::tempdir().unwrap();
     let original = open(&dir, "original");
@@ -242,7 +316,7 @@ fn profile_removal_beats_offline_rename_and_key_rotation_in_either_order() {
     let allowed = active(&founder, &[&original, &offline]);
     let id = crate::uid();
     let key = format!("credential:{id}");
-    let profile = |name: &str| json!({"accountId":id,"name":name,"agent":"fake"});
+    let profile = |name: &str| json!({"accountId":id,"name":name,"agent":"fake","auth":"none"});
     let secret = |credential: &str| json!({"credential":credential,"agent":"fake"});
     original.put("account", &id, &profile("Fixture")).unwrap();
     original

@@ -13,6 +13,7 @@ fn account(name: &str, id: Option<&str>, key: Option<&str>) -> SaveAccount {
         account_id: id.map(String::from),
         name: name.into(),
         agent: "codex".into(),
+        auth: None,
         credential: key.map(String::from),
         clear_credential: false,
     }
@@ -63,21 +64,81 @@ fn project_grants_cannot_list_group_settings_or_accounts() {
 fn missing_credentials_explain_only_the_supported_sign_in_options() {
     let dir = tempfile::tempdir().unwrap();
     let db = Db::open(&dir.path().join("profile"), PASSPHRASE).unwrap();
-    for (agent, sign_in, api_key) in [
-        ("codex", true, true),
-        ("claude", true, false),
-        ("opencode", false, true),
+    for (agent, method) in [
+        ("codex", AccountAuth::Subscription),
+        ("codex", AccountAuth::ApiKey),
+        ("claude", AccountAuth::Subscription),
+        ("opencode", AccountAuth::ApiKey),
     ] {
-        let mut input = account(agent, None, None);
+        let mut input = account(&format!("{agent} {method:?}"), None, None);
         input.agent = agent.into();
+        input.auth = Some(method);
         let saved = save(&db, input).unwrap();
+        assert_eq!(saved.auth, method);
         let Err(error) = credential(&db, &saved.account_id, agent) else {
             panic!("An unconnected account has no credentials");
         };
         assert_eq!(error.code, "reauth_required");
-        assert_eq!(error.message.contains("sign-in"), sign_in);
-        assert_eq!(error.message.contains("API key"), api_key);
+        assert_eq!(
+            error.message.contains("sign-in"),
+            method == AccountAuth::Subscription
+        );
+        assert_eq!(
+            error.message.contains("API key"),
+            method == AccountAuth::ApiKey
+        );
     }
+}
+
+#[test]
+fn unsupported_auth_combinations_never_write_a_profile_or_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("profile"), PASSPHRASE).unwrap();
+    let before = db.revision().unwrap();
+    for (agent, auth, key) in [
+        ("codex", AccountAuth::Subscription, Some(MARKER)),
+        ("codex", AccountAuth::None, None),
+        ("claude", AccountAuth::ApiKey, None),
+        ("claude", AccountAuth::Subscription, Some(MARKER)),
+        ("opencode", AccountAuth::Subscription, None),
+        ("fake", AccountAuth::Subscription, None),
+        ("fake", AccountAuth::ApiKey, Some(MARKER)),
+    ] {
+        let mut input = account(agent, None, key);
+        input.agent = agent.into();
+        input.auth = Some(auth);
+        assert!(save(&db, input).is_err());
+        assert_eq!(db.revision().unwrap(), before);
+    }
+}
+
+#[test]
+fn clearing_a_key_or_renaming_an_account_never_changes_billing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("profile"), PASSPHRASE).unwrap();
+    let mut input = account("Work", None, None);
+    input.auth = Some(AccountAuth::ApiKey);
+    let id = save(&db, input).unwrap().account_id;
+    let updated = save(&db, account("Renamed", Some(&id), Some(MARKER))).unwrap();
+    assert_eq!(updated.auth, AccountAuth::ApiKey);
+    let mut clear = account("Renamed", Some(&id), None);
+    clear.clear_credential = true;
+    let cleared = save(&db, clear).unwrap();
+    assert_eq!(cleared.auth, AccountAuth::ApiKey);
+    let before = db.revision().unwrap();
+    for connected in [false, true] {
+        assert!(matches!(connect(&db, &id, connected), Err(e) if e.code == "account_mismatch"));
+    }
+    let mut change = account("Another name", Some(&id), None);
+    change.auth = Some(AccountAuth::Subscription);
+    assert!(matches!(save(&db, change), Err(e) if e.code == "account_mismatch"));
+    let mut change = account("Another name", Some(&id), None);
+    change.agent = "opencode".into();
+    assert!(matches!(save(&db, change), Err(e) if e.code == "account_mismatch"));
+    assert_eq!(db.revision().unwrap(), before);
+    assert_eq!(profile(&db, &id).unwrap().name, "Renamed");
+    assert_eq!(auth(&db, &id).unwrap(), AccountAuth::ApiKey);
+    assert!(!native_bound(&db, &id, "codex").unwrap());
 }
 
 #[test]
@@ -87,6 +148,7 @@ fn account_remains_private_and_survives_restart() {
     let db = Db::open(&path, PASSPHRASE).unwrap();
     let saved = save(&db, account("Work", None, Some(MARKER))).unwrap();
     let public = serde_json::to_value(&saved).unwrap();
+    assert_eq!(public["auth"], "apiKey");
     assert_eq!(public["credentialStatus"], "apiKey");
     assert!(!public.to_string().contains(MARKER));
     assert!(!public.as_object().unwrap().contains_key("credential"));
@@ -179,6 +241,10 @@ fn paired_accounts_and_preferences_merge_offline() {
 
 #[test]
 fn malformed_settings_and_credential_shapes_fail_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("profile"), PASSPHRASE).unwrap();
+    let validate_record =
+        |kind: &str, id: &str, body: &str| super::validate_record(&db, kind, id, body, None);
     let id = uid();
     assert!(
         serde_json::from_value::<SetPreference>(json!({"requestId":"r","key":"theme"})).is_err()
@@ -205,6 +271,15 @@ fn malformed_settings_and_credential_shapes_fail_closed() {
     assert!(validate_record(ACCOUNT, &key, "null").is_ok());
     assert!(validate_record(ACCOUNT, &id, &secret).is_err());
     assert!(validate_record(ACCOUNT, "credential:bad", "null").is_err());
+    let positional_key = json!(["codex", MARKER]).to_string();
+    assert!(validate_record(ACCOUNT, &key, &positional_key).is_err());
+    for malformed in [
+        json!([id, "Personal", "codex", "subscription"]),
+        json!({"accountId":id,"name":"Personal","agent":"codex"}),
+        json!({"accountId":id,"name":"Personal","agent":"codex","auth":{"apiKey":null}}),
+    ] {
+        assert!(validate_record(ACCOUNT, &id, &malformed.to_string()).is_err());
+    }
     assert!(
         validate_record(
             PREFERENCE,
@@ -214,7 +289,8 @@ fn malformed_settings_and_credential_shapes_fail_closed() {
         .is_err()
     );
     for name in ["", "   ", "one\ntwo", "\u{202e}Work", " Work "] {
-        let body = json!({"name":name,"accountId":id,"agent":"codex"}).to_string();
+        let body =
+            json!({"name":name,"accountId":id,"agent":"codex","auth":"subscription"}).to_string();
         assert!(validate_record(ACCOUNT, &id, &body).is_err());
     }
     for text in ["", "bad\rkey", "has space"] {
@@ -255,22 +331,31 @@ fn native_bindings_are_local_and_never_silently_override_shared_keys() {
 
     transfer(&a, &b);
     assert!(!native_bound(&b, &id, "codex").unwrap());
-    save(&b, account("Local", Some(&id), Some(MARKER))).unwrap();
-    assert!(matches!(connect(&b, &id, true), Err(e) if e.code == "account_mismatch"));
+    let mut switch = account("Local", Some(&id), None);
+    switch.auth = Some(AccountAuth::ApiKey);
+    assert!(matches!(save(&b, switch), Err(e) if e.code == "account_mismatch"));
+    assert!(
+        matches!(save(&b, account("Local", Some(&id), Some(MARKER))), Err(e) if e.code == "account_mismatch")
+    );
+    let api = save(&b, account("Separate", None, Some(MARKER))).unwrap();
+    connect(&b, &id, true).unwrap();
     transfer(&b, &a);
 
     let view = account_view(&a, profile(&a, &id).unwrap()).unwrap();
     assert!(matches!(
         view.credential_status,
-        CredentialStatus::CredentialConflict
+        CredentialStatus::LocalLogin
     ));
-    assert!(matches!(validate_native(&a, &id, "codex"), Err(e) if e.code == "account_mismatch"));
+    validate_native(&a, &id, "codex").unwrap();
+    assert_eq!(view.auth, AccountAuth::Subscription);
     let disconnected = connect(&a, &id, false).unwrap();
     assert!(matches!(
         disconnected.credential_status,
-        CredentialStatus::ApiKey
+        CredentialStatus::ReauthenticationRequired
     ));
-    assert!(credential(&a, &id, "codex").unwrap().as_str() == MARKER);
+    assert!(matches!(credential(&a, &id, "codex"), Err(e) if e.code == "reauth_required"));
+    assert!(credential(&a, &api.account_id, "codex").unwrap().as_str() == MARKER);
+    assert!(native_bound(&b, &id, "codex").unwrap());
 
     connect(&a, &other, true).unwrap();
     remove(&a, &other).unwrap();

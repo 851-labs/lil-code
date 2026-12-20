@@ -2,7 +2,7 @@
 //! An absent parent may be on a later page. For known parents, a child must
 //! have the same writer. Snapshot queries enforce that relationship on reads.
 
-use super::wire::{Ownership, Record, Writers, valid_id};
+use super::wire::{Ownership, Page, Record, valid_id};
 use crate::{Db, Error, Result, SqlResult};
 use lil_code_protocol::{Item, Patch, Project, Thread, Turn};
 use rusqlite::OptionalExtension;
@@ -12,7 +12,9 @@ use rusqlite::OptionalExtension;
 /// calling these functions and checks ownership and parent links itself.
 pub struct Validators {
     /// Validate an account, credential or preference, including a tombstone.
-    pub settings: fn(kind: &str, id: &str, body: &str) -> Result<()>,
+    /// Credentials include the matching profile body if it is on this page.
+    pub settings:
+        fn(db: &Db, kind: &str, id: &str, body: &str, profile: Option<&str>) -> Result<()>,
     /// Verify attachment metadata, content identity and media limits.
     pub attachment: fn(id: &str, writer: &str, body: &str) -> Result<()>,
     /// Validate the attachment references on an item.
@@ -38,15 +40,16 @@ fn invalid() -> Error {
 }
 
 impl Record {
-    pub(super) fn validate(
-        &self,
-        db: &Db,
-        writers: &Writers<'_>,
-        rules: &Validators,
-    ) -> Result<()> {
+    pub(super) fn validate(&self, db: &Db, page: &Page<'_>, rules: &Validators) -> Result<()> {
         match self.kind.as_str() {
             "attachment" => (rules.attachment)(&self.id, &self.writer, &self.body),
-            "account" | "preference" => (rules.settings)(&self.kind, &self.id, &self.body),
+            "account" | "preference" => {
+                let profile = self
+                    .credential_for()
+                    .and_then(|id| page.get(&("account", id)))
+                    .map(|record| record.body.as_str());
+                (rules.settings)(db, &self.kind, &self.id, &self.body, profile)
+            }
             // Account and preference tombstones above have additional key rules.
             _ if self.body == "null" && self.ownership() == Ownership::AnyMember => Ok(()),
             "project" => {
@@ -73,28 +76,29 @@ impl Record {
             "turn" => {
                 let turn: Turn = self.parse()?;
                 self.check_identity(&turn.owner_id, &turn.turn_id)?;
-                self.check_parent(db, writers, "thread", &turn.thread_id)
+                self.check_parent(db, page, "thread", &turn.thread_id)
             }
             "item" => {
                 let item: Item = self.parse()?;
                 (rules.item)(&item)?;
                 self.check_identity(&item.owner_id, &item.item_id)?;
-                self.check_parents(db, writers, &item.thread_id, &item.turn_id)
+                self.check_parents(db, page, &item.thread_id, &item.turn_id)
             }
             "interaction" => {
                 let history = (rules.interaction)(&self.body)?;
                 self.check_identity(&history.owner_id, &history.turn_id)?;
-                self.check_parents(db, writers, &history.thread_id, &history.turn_id)
+                self.check_parents(db, page, &history.thread_id, &history.turn_id)
             }
             "patch" => {
                 let patch: Patch = self.parse()?;
                 self.check_identity(&patch.owner_id, &patch.turn_id)?;
-                self.check_parents(db, writers, &patch.thread_id, &patch.turn_id)
+                self.check_parents(db, page, &patch.thread_id, &patch.turn_id)
             }
             _ => Err(invalid()),
         }
     }
 
+    // Changing the project would expose earlier messages to another grant.
     fn check_identity(&self, owner: &str, id: &str) -> Result<()> {
         if self.writer != owner {
             return Err(Error::forbidden());
@@ -105,23 +109,17 @@ impl Record {
         Ok(())
     }
 
-    fn check_parents(
-        &self,
-        db: &Db,
-        writers: &Writers<'_>,
-        thread: &str,
-        turn: &str,
-    ) -> Result<()> {
-        self.check_parent(db, writers, "thread", thread)?;
-        self.check_parent(db, writers, "turn", turn)
+    fn check_parents(&self, db: &Db, page: &Page<'_>, thread: &str, turn: &str) -> Result<()> {
+        self.check_parent(db, page, "thread", thread)?;
+        self.check_parent(db, page, "turn", turn)
     }
 
-    fn check_parent(&self, db: &Db, writers: &Writers<'_>, kind: &str, id: &str) -> Result<()> {
+    fn check_parent(&self, db: &Db, page: &Page<'_>, kind: &str, id: &str) -> Result<()> {
         if !valid_id(id) {
             return Err(invalid());
         }
-        let mismatch = if let Some(&writer) = writers.get(&(kind, id)) {
-            writer != self.writer
+        let mismatch = if let Some(parent) = page.get(&(kind, id)) {
+            parent.writer != self.writer
         } else {
             let writer: Option<String> = db
                 .conn

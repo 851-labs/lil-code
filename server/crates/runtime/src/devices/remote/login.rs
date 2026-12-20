@@ -85,7 +85,7 @@ struct Pin {
 
 fn provider(db: &Db, id: &str) -> Result<Agent> {
     let agent = accounts::agent(db, id)?;
-    if accounts::key_agent(db, id)?.is_some() {
+    if accounts::auth(db, id)? != lil_code_protocol::AccountAuth::Subscription {
         return Err(mismatch());
     }
     match agent.as_str() {

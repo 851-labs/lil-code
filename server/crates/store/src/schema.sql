@@ -22,6 +22,6 @@ CREATE TABLE IF NOT EXISTS attestations(sig TEXT PRIMARY KEY, proof TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS local_clock(slot INTEGER PRIMARY KEY CHECK(slot=1), stamp INTEGER NOT NULL);
 INSERT INTO local_clock(slot,stamp) SELECT 1,coalesce(max(stamp),0) FROM records WHERE true
   ON CONFLICT(slot) DO UPDATE SET stamp=max(stamp,excluded.stamp);
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 CREATE INDEX IF NOT EXISTS turn_page ON records(writer,json_extract(body,'$.threadId'),json_extract(body,'$.number')) WHERE kind='turn';
 CREATE INDEX IF NOT EXISTS item_page ON records(writer,json_extract(body,'$.threadId'),json_extract(body,'$.turnId'),json_extract(body,'$.position')) WHERE kind='item';

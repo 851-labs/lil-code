@@ -10,7 +10,7 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
     db.put(
         "account",
         &id,
-        &json!({"accountId":id,"agent":"codex","name":"Sample"}),
+        &json!({"accountId":id,"agent":"codex","auth":"subscription","name":"Sample"}),
     )
     .unwrap();
     let check = |network| login_check(&db, "codex", Some(&id), network).unwrap();
@@ -25,8 +25,17 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
         LoginCheck::Skip(Status::NetworkDisabled)
     ));
     assert!(matches!(check(true), LoginCheck::Codex { profile } if profile == db.profile()));
+    super::verify_result(&db, "codex", Some(&id)).unwrap();
+    db.forget("nativeLogin", "codex").unwrap();
+    assert_eq!(
+        super::verify_result(&db, "codex", Some(&id))
+            .unwrap_err()
+            .code,
+        "reauth_required"
+    );
+    db.remember("nativeLogin", "codex", &id).unwrap();
 
-    // A replicated key can arrive after the owner binds a local login.
+    // A conflicting record must never allow a provider probe or a fallback.
     db.put(
         "account",
         &key,
@@ -39,6 +48,7 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
             LoginCheck::Skip(Status::CredentialConflict)
         ));
     }
+    assert!(super::verify_result(&db, "codex", Some(&id)).is_err());
     db.put(
         "account",
         &key,
@@ -47,6 +57,6 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
     .unwrap();
     assert!(matches!(
         login_check(&db,"codex",Some(&id), true),
-        Err(e) if e.code == "account_mismatch" && e.message == "Account belongs to another agent"
+        Err(e) if e.code == "account_mismatch"
     ));
 }

@@ -72,8 +72,8 @@ mod encoded_body {
     }
 }
 
-/// Index verified writers across the whole page so a child can precede its parent.
-pub(super) type Writers<'a> = BTreeMap<(&'a str, &'a str), &'a str>;
+/// Index verified records across the whole page so a child can precede its parent.
+pub(super) type Page<'a> = BTreeMap<(&'a str, &'a str), &'a Record>;
 
 impl Batch {
     /// Each record consumes one distinct SQL sequence number. Filtering
@@ -88,22 +88,22 @@ impl Batch {
             && (!self.more || (advance > 0 && self.through < i64::MAX))
     }
 
-    pub(super) fn authenticate(&self, allowed: &Authority<'_>) -> Result<Writers<'_>> {
+    pub(super) fn authenticate(&self, allowed: &Authority<'_>) -> Result<Page<'_>> {
         if !self.continues_from(0)
             || self.records.len() > MAX_ROWS
             || self.records.iter().map(Record::footprint).sum::<usize>() > MAX_BATCH
         {
             return Err(Error::invalid("Invalid replication page"));
         }
-        let mut writers = BTreeMap::new();
+        let mut page = BTreeMap::new();
         for record in &self.records {
             record.verify(allowed)?;
             let key = (record.kind.as_str(), record.id.as_str());
-            if writers.insert(key, record.writer.as_str()).is_some() {
+            if page.insert(key, record).is_some() {
                 return Err(Error::invalid("Duplicate key in replication page"));
             }
         }
-        Ok(writers)
+        Ok(page)
     }
 }
 

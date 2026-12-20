@@ -6,7 +6,8 @@ mod tests;
 
 use lil_code_agents::inspect::{self, LoginCheck};
 use lil_code_protocol::{
-    Agent, AgentInspection, Agents, Grant, InspectAgent, InspectionStatus as Status,
+    Agent, AgentInspection, Agents, CredentialStatus, Grant, InspectAgent,
+    InspectionStatus as Status,
 };
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -44,7 +45,7 @@ pub(crate) fn inspect_agent(
             providers.network,
         )?
     };
-    tokio::runtime::Handle::current().block_on(async {
+    let result = tokio::runtime::Handle::current().block_on(async {
         let probe = inspect::run(req.agent, executable, login);
         // Built-in and unconfigured agents need no subprocess slot.
         if executable.is_none() {
@@ -57,6 +58,23 @@ pub(crate) fn inspect_agent(
             _ = app.shutdown.cancelled() => Err(Error::conflict("stopping", "Server is stopping")),
             result = probe => Ok(result),
         }
+    })?;
+    if result.ready && result.agent != "fake" {
+        // A disconnect, removal, or conflicting sync can finish while the
+        // native CLI is running. Discard even the metadata from a stale login.
+        let db = app.lock()?;
+        verify_result(&db, &result.agent, req.account_id.as_deref())?;
+    }
+    Ok(result)
+}
+
+fn verify_result(db: &Db, agent: &str, account: Option<&str>) -> Result<()> {
+    let id = account.ok_or_else(Error::forbidden)?;
+    accounts::validate_native(db, id, agent).map_err(|_| {
+        Error::conflict(
+            "reauth_required",
+            "The account changed during the sign-in check",
+        )
     })
 }
 
@@ -66,29 +84,18 @@ fn login_check(db: &Db, agent: &str, id: Option<&str>, network: bool) -> Result<
     let Some(id) = id else {
         return Ok(LoginCheck::Skip(Status::AccountRequired));
     };
-    let mismatch = || Error::conflict("account_mismatch", "Account belongs to another agent");
-    if accounts::agent(db, id)? != agent {
-        return Err(mismatch());
+    let profile = accounts::profile(db, id)?;
+    if profile.agent != agent {
+        return Err(accounts::account_mismatch());
     }
-    let key_agent = accounts::key_agent(db, id)?;
-    let bound = accounts::native_bound(db, id, agent)?;
-    if key_agent.as_deref().is_some_and(|a| a != agent) {
-        return Err(mismatch());
-    }
-    if bound && key_agent.is_some() {
-        return Ok(LoginCheck::Skip(Status::CredentialConflict));
-    }
-    if !network {
-        return Ok(LoginCheck::Skip(Status::NetworkDisabled));
-    }
-    if key_agent.is_some() {
-        return Ok(LoginCheck::Skip(Status::KeyConfigured));
-    }
-    Ok(match agent {
-        "codex" if bound => LoginCheck::Codex {
+    Ok(match profile.status(db)? {
+        CredentialStatus::CredentialConflict => LoginCheck::Skip(Status::CredentialConflict),
+        _ if !network => LoginCheck::Skip(Status::NetworkDisabled),
+        CredentialStatus::ApiKey => LoginCheck::Skip(Status::KeyConfigured),
+        CredentialStatus::LocalLogin if agent == "codex" => LoginCheck::Codex {
             profile: db.profile().to_owned(),
         },
-        "claude" if bound => LoginCheck::Claude,
+        CredentialStatus::LocalLogin if agent == "claude" => LoginCheck::Claude,
         _ => LoginCheck::Skip(Status::ReauthenticationRequired),
     })
 }

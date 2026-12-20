@@ -199,7 +199,10 @@ async fn exercise(agent: &str) {
         .ok("project.register", json!({"path":cwd,"trusted":true}))
         .await;
     let account = server
-        .ok("account.save", json!({"agent":agent,"name":"Scripted"}))
+        .ok(
+            "account.save",
+            json!({"agent":agent,"name":"Scripted","auth":"apiKey"}),
+        )
         .await;
     let id = &account["accountId"];
     let codex = agent == "codex";
@@ -648,7 +651,10 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
     server
         .ok("account.bind", json!({"accountId":id,"connected":false}))
         .await;
-    server.ok("account.save", rotate).await;
+    let refused = server
+        .request("account.save", rotate, StatusCode::CONFLICT)
+        .await;
+    assert_eq!(refused["error"]["code"], "account_mismatch");
     for (mode, access) in [("chat", "read"), ("project", "edit")] {
         start["subscriptionMode"] = json!(mode);
         start["access"] = json!(access);

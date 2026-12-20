@@ -4,7 +4,7 @@
 
 use super::{
     Authority, Batch, Record, Validators, account_deleted, retention,
-    wire::{Ownership, Writers},
+    wire::{Ownership, Page},
 };
 use crate::{Db, Error, Result, SqlResult};
 use rusqlite::{OptionalExtension, Row, params};
@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 /// Authenticate the entire page and apply its winning versions.
 /// Call inside the transaction that also advances the sender's cursor.
 pub fn apply(db: &Db, batch: Batch, allowed: &Authority<'_>, rules: &Validators) -> Result<usize> {
-    let writers = batch.authenticate(allowed)?;
-    let plan = Merge::plan(db, &batch, &writers, rules)?;
+    let page = batch.authenticate(allowed)?;
+    let plan = Merge::plan(db, &batch, &page, rules)?;
     plan.install(db, &batch)
 }
 
@@ -64,7 +64,7 @@ struct Merge<'a> {
 }
 
 impl<'a> Merge<'a> {
-    fn plan(db: &Db, batch: &'a Batch, writers: &Writers<'_>, rules: &Validators) -> Result<Self> {
+    fn plan(db: &Db, batch: &'a Batch, page: &Page<'_>, rules: &Validators) -> Result<Self> {
         // A key rotation can precede the profile's tombstone on the page.
         let mut retired: BTreeSet<_> = batch
             .records
@@ -78,7 +78,7 @@ impl<'a> Merge<'a> {
             .safe()?;
         let mut winners = Vec::new();
         for record in &batch.records {
-            record.validate(db, writers, rules)?;
+            record.validate(db, page, rules)?;
             if record.private_patch(db, rules)? {
                 continue;
             }

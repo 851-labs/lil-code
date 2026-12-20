@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 // No application record format is admitted by this fixture.
 const RULES: Validators = Validators {
-    settings: |_, _, _| Err(Error::invalid("Unsupported fixture setting")),
+    settings: |_, _, _, _, _| Err(Error::invalid("Unsupported fixture setting")),
     attachment: |_, _, _| Err(Error::forbidden()),
     item: |_| Err(Error::forbidden()),
     interaction: |_| Err(Error::forbidden()),

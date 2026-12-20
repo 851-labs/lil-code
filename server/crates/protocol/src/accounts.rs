@@ -5,18 +5,39 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The fixed sign-in and billing method for a named account. Availability
+/// may vary by device, but changing the method requires a separate account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(description = "")]
+pub enum AccountAuth {
+    // A Codex or Claude Code subscription through the device's native CLI.
+    Subscription,
+    // A separately billed OpenAI API key for Codex or OpenCode.
+    ApiKey,
+    // The offline test agent.
+    None,
+}
+
 /// Create or update a named account and optionally supply a portable key.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(description = "")]
 pub struct SaveAccount {
     pub request_id: String,
-    /// Omit to create. An update keeps the existing agent.
+    /// Omit to create. An update preserves the agent and auth method.
     pub account_id: Option<String>,
     pub name: String,
-    /// fake, codex, opencode or claude. Codex and OpenCode support OpenAI API keys.
+    /// fake, codex, opencode or claude.
     pub agent: String,
-    /// A portable API key. Omit to preserve the stored key.
+    /// Omit on update to keep the original method. At creation Codex and
+    /// Claude default to subscription, OpenCode to apiKey and fake to none.
+    /// Supplying a Codex credential at creation selects apiKey if omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "crate::input::present_name")]
+    #[schemars(with = "AccountAuth")]
+    pub auth: Option<AccountAuth>,
+    /// A portable key for an apiKey account. Omit to preserve the stored key.
     /// Fake profiles accept synthetic values for replication tests only.
     pub credential: Option<String>,
     /// Forget the key on every paired device while retaining the profile.
@@ -65,6 +86,10 @@ pub struct Account {
     pub name: String,
     pub agent: String,
     pub provider: String,
+    /// Shared billing method, even if this device still needs a sign-in.
+    #[serde(deserialize_with = "crate::input::name")]
+    pub auth: AccountAuth,
+    /// Availability of this account's selected method on this device.
     pub credential_status: CredentialStatus,
 }
 

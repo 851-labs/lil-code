@@ -1,7 +1,7 @@
 //! This device's private binding maps one agent to one profile ID.
 //! No native login file or provider token is stored or copied here.
 
-use lil_code_protocol::{Account, BindAccount};
+use lil_code_protocol::{Account, AccountAuth, BindAccount};
 
 use super::{Profile, account_mismatch, account_view, key_agent, profile};
 use crate::{
@@ -17,10 +17,6 @@ pub(crate) fn native_bound(db: &Db, account_id: &str, agent: &str) -> Result<boo
     Ok(db.local::<String>(NATIVE_LOGIN, agent)?.as_deref() == Some(account_id))
 }
 
-fn native_supported(provider: &str) -> bool {
-    matches!(provider, "codex" | "claude")
-}
-
 pub(super) fn unbind(db: &Db, profile: &Profile) -> Result<()> {
     if native_bound(db, &profile.account_id, &profile.agent)? {
         db.forget(NATIVE_LOGIN, &profile.agent)?;
@@ -28,17 +24,10 @@ pub(super) fn unbind(db: &Db, profile: &Profile) -> Result<()> {
     Ok(())
 }
 
-fn connect(db: &Db, p: &Profile) -> Result<()> {
-    check_binding(db, &p.account_id, &p.agent)?;
-    db.remember(NATIVE_LOGIN, &p.agent, &p.account_id)
-}
-
 pub(crate) fn check_binding(db: &Db, account: &str, agent: &str) -> Result<()> {
+    profile(db, account)?.check_identity(agent, AccountAuth::Subscription)?;
     if key_agent(db, account)?.is_some() {
-        return Err(Error::conflict(
-            "account_mismatch",
-            "Use a separate named account without a portable key",
-        ));
+        return Err(account_mismatch());
     }
     // Replication can retire an account without touching this local binding.
     // A tombstoned profile no longer reserves the device's login.
@@ -56,11 +45,15 @@ pub(crate) fn check_binding(db: &Db, account: &str, agent: &str) -> Result<()> {
 
 pub(super) fn bind_login(db: &Db, input: BindAccount) -> Result<Account> {
     let p = profile(db, &input.account_id)?;
-    if !native_supported(&p.agent) {
+    if !matches!(p.agent.as_str(), "codex" | "claude") {
         return Err(Error::invalid("This agent does not have a local sign-in"));
     }
+    if p.auth != AccountAuth::Subscription {
+        return Err(account_mismatch());
+    }
     if input.connected {
-        connect(db, &p)?;
+        check_binding(db, &p.account_id, &p.agent)?;
+        db.remember(NATIVE_LOGIN, &p.agent, &p.account_id)?;
     } else {
         unbind(db, &p)?;
     }
@@ -68,11 +61,8 @@ pub(super) fn bind_login(db: &Db, input: BindAccount) -> Result<Account> {
 }
 
 pub(crate) fn validate_native(db: &Db, id: &str, agent: &str) -> Result<()> {
-    if !native_supported(agent)
-        || profile(db, id)?.agent != agent
-        || key_agent(db, id)?.is_some()
-        || !native_bound(db, id, agent)?
-    {
+    profile(db, id)?.check_identity(agent, AccountAuth::Subscription)?;
+    if key_agent(db, id)?.is_some() || !native_bound(db, id, agent)? {
         return Err(account_mismatch());
     }
     Ok(())

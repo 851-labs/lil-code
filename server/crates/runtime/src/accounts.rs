@@ -1,5 +1,5 @@
-//! A shared profile can have an independently replicated portable key or a
-//! device-local CLI binding. Public responses contain only status and metadata.
+//! A named account fixes its agent and billing method when created. Names
+//! and portable keys replicate independently. Native sign-ins stay local.
 
 pub(crate) mod inspect;
 mod native;
@@ -10,10 +10,13 @@ mod preferences;
 mod tests;
 
 use lil_code_protocol::{
-    Account, Accounts, Ack, BindAccount, CredentialStatus, Grant, Preferences, RemoveAccount,
-    SaveAccount, SetPreference,
+    Account, AccountAuth, Accounts, Ack, BindAccount, CredentialStatus, Grant, Preferences,
+    RemoveAccount, SaveAccount, SetPreference,
 };
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{DeserializeOwned, IntoDeserializer},
+};
 use uuid::Uuid;
 
 use crate::{
@@ -39,6 +42,41 @@ struct Profile {
     account_id: String,
     name: String,
     agent: String,
+    #[serde(deserialize_with = "auth_name")]
+    auth: AccountAuth,
+}
+
+fn auth_name<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<AccountAuth, D::Error> {
+    AccountAuth::deserialize(String::deserialize(d)?.into_deserializer())
+}
+
+impl Profile {
+    fn accepts_key(&self, agent: &str) -> bool {
+        self.agent == agent && (self.auth == AccountAuth::ApiKey || agent == "fake")
+    }
+
+    fn check_identity(&self, agent: &str, auth: AccountAuth) -> Result<()> {
+        if self.agent != agent || self.auth != auth {
+            return Err(account_mismatch());
+        }
+        Ok(())
+    }
+
+    fn status(&self, db: &Db) -> Result<CredentialStatus> {
+        let bound = native_bound(db, &self.account_id, &self.agent)?;
+        let key = key_agent(db, &self.account_id)?;
+        if key.as_deref().is_some_and(|agent| agent != self.agent) {
+            return Err(account_mismatch());
+        }
+        // Never fall back to another method if a binding or key conflicts.
+        Ok(match (self.auth, bound, key.is_some()) {
+            (AccountAuth::Subscription, true, false) => CredentialStatus::LocalLogin,
+            (AccountAuth::ApiKey | AccountAuth::None, false, true) => CredentialStatus::ApiKey,
+            (AccountAuth::None, false, false) => CredentialStatus::NotRequired,
+            (_, false, false) => CredentialStatus::ReauthenticationRequired,
+            _ => CredentialStatus::CredentialConflict,
+        })
+    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -59,29 +97,49 @@ fn agent_supported(s: &str) -> bool {
 }
 
 fn validate_profile(profile: &Profile) -> Result<()> {
-    if !valid_id(&profile.account_id)
-        || !agent_supported(&profile.agent)
-        || !label(&profile.name, 120)
-    {
+    if !valid_id(&profile.account_id) || !label(&profile.name, 120) {
         return Err(Error::invalid(
-            "Choose a supported agent and a nonempty account name up to 120 bytes",
+            "Choose a nonempty account name up to 120 bytes",
         ));
     }
-    Ok(())
+    match (profile.agent.as_str(), profile.auth) {
+        ("codex" | "claude", AccountAuth::Subscription)
+        | ("codex" | "opencode", AccountAuth::ApiKey)
+        | ("fake", AccountAuth::None) => Ok(()),
+        _ => Err(Error::invalid(
+            "Unsupported agent and authentication method",
+        )),
+    }
 }
 
 fn invalid_record() -> Error {
     Error::invalid("Invalid settings record")
 }
 
-/// A profile, its credential and a default may arrive in any order.
-/// Validate each record independently before accepting it from a replica.
-pub(crate) fn validate_record(kind: &str, id: &str, body: &str) -> Result<()> {
+// Serde also accepts positional arrays for structs. SQLite projects account
+// and credential fields by name, so signed records must be JSON objects.
+fn record_object<T: DeserializeOwned>(body: &str) -> Result<T> {
+    if !body.trim_start().starts_with('{') {
+        return Err(invalid_record());
+    }
+    serde_json::from_str(body).map_err(|_| invalid_record())
+}
+
+/// Either row may arrive first. Check the other row in the signed page or
+/// local store before admitting a profile or key. Never change a known ID's
+/// agent or billing method, even when the new version has a higher timestamp.
+pub(crate) fn validate_record(
+    db: &Db,
+    kind: &str,
+    id: &str,
+    body: &str,
+    page_profile: Option<&str>,
+) -> Result<()> {
     match kind {
         PREFERENCE => preferences::validate_record(id, body),
         ACCOUNT => {
             if let Some(account_id) = id.strip_prefix(portable::KEY_PREFIX) {
-                return portable::validate_record(account_id, body);
+                return portable::validate_record(db, account_id, body, page_profile);
             }
             if !valid_id(id) {
                 return Err(invalid_record());
@@ -89,11 +147,18 @@ pub(crate) fn validate_record(kind: &str, id: &str, body: &str) -> Result<()> {
             if body == "null" {
                 return Ok(());
             }
-            let profile: Profile = serde_json::from_str(body).map_err(|_| invalid_record())?;
-            if profile.account_id != id {
+            let incoming: Profile = record_object(body)?;
+            if incoming.account_id != id {
                 return Err(invalid_record());
             }
-            validate_profile(&profile)
+            validate_profile(&incoming)?;
+            if db.account_exists(id)? {
+                profile(db, id)?.check_identity(&incoming.agent, incoming.auth)?;
+            }
+            if key_agent(db, id)?.is_some_and(|agent| !incoming.accepts_key(&agent)) {
+                return Err(account_mismatch());
+            }
+            Ok(())
         }
         _ => Err(invalid_record()),
     }
@@ -110,23 +175,19 @@ pub(crate) fn agent(db: &Db, id: &str) -> Result<String> {
     profile(db, id).map(|p| p.agent)
 }
 
-fn account_mismatch() -> Error {
+pub(crate) fn auth(db: &Db, id: &str) -> Result<AccountAuth> {
+    profile(db, id).map(|p| p.auth)
+}
+
+pub(crate) fn account_mismatch() -> Error {
     Error::conflict(
         "account_mismatch",
-        "The selected account belongs to another agent",
+        "Choose a separate account for a different agent or billing method",
     )
 }
 
 fn account_view(db: &Db, p: Profile) -> Result<Account> {
-    let bound = native_bound(db, &p.account_id, &p.agent)?;
-    let credential_status = match key_agent(db, &p.account_id)? {
-        Some(_) if bound => CredentialStatus::CredentialConflict,
-        None if bound => CredentialStatus::LocalLogin,
-        Some(agent) if agent == p.agent => CredentialStatus::ApiKey,
-        Some(_) => return Err(account_mismatch()),
-        None if p.agent == "fake" => CredentialStatus::NotRequired,
-        None => CredentialStatus::ReauthenticationRequired,
-    };
+    let credential_status = p.status(db)?;
     Ok(Account {
         account_id: p.account_id,
         name: p.name,
@@ -137,6 +198,7 @@ fn account_view(db: &Db, p: Profile) -> Result<Account> {
         }
         .into(),
         agent: p.agent,
+        auth: p.auth,
         credential_status,
     })
 }
@@ -163,21 +225,42 @@ fn write_profile(db: &Db, profile: &Profile) -> Result<()> {
 }
 
 fn save(db: &Db, mut input: SaveAccount) -> Result<Account> {
-    let key = portable::take_key(db, &mut input)?;
+    let key = portable::take_key(&mut input)?;
     let existing = input
         .account_id
         .as_deref()
         .map(|id| profile(db, id))
         .transpose()?;
-    if existing.as_ref().is_some_and(|p| p.agent != input.agent) {
-        return Err(account_mismatch());
-    }
+    let auth = match &existing {
+        Some(profile) => {
+            profile.check_identity(&input.agent, input.auth.unwrap_or(profile.auth))?;
+            if key.is_some() && !profile.accepts_key(&input.agent) {
+                return Err(account_mismatch());
+            }
+            profile.auth
+        }
+        None => input.auth.unwrap_or(match input.agent.as_str() {
+            "fake" => AccountAuth::None,
+            "opencode" => AccountAuth::ApiKey,
+            "codex" if key.is_some() => AccountAuth::ApiKey,
+            _ => AccountAuth::Subscription,
+        }),
+    };
     let profile = Profile {
         account_id: input.account_id.unwrap_or_else(uid),
         agent: input.agent,
         name: input.name,
+        auth,
     };
     validate_profile(&profile)?;
+    if key.is_some() || input.clear_credential {
+        if !profile.accepts_key(&profile.agent) {
+            return Err(Error::invalid("A subscription cannot use an API key"));
+        }
+        if native_bound(db, &profile.account_id, &profile.agent)? {
+            return Err(account_mismatch());
+        }
+    }
     // Preserve independent revisions for renames and credential changes.
     if existing.as_ref().is_none_or(|p| p.name != profile.name) {
         write_profile(db, &profile)?;

@@ -13,7 +13,7 @@ use serde_json::json;
 pub const ACCOUNT_BIND: Method<BindAccount, Account> = Method::mutation(
     "account.bind",
     Owner,
-    "Use or disconnect the provider CLI login on this device",
+    "Connect or disconnect a subscription on this device for all projects",
     || json!({"requestId": "ab1", "accountId": "a1", "connected": true}),
 );
 
@@ -34,8 +34,8 @@ pub const ACCOUNT_REMOVE: Method<RemoveAccount, Ack> = Method::mutation(
 pub const ACCOUNT_SAVE: Method<SaveAccount, Account> = Method::mutation(
     "account.save",
     Owner,
-    "Create or update a named account and optional portable API key",
-    || json!({"requestId": "as1", "agent": "codex", "name": "Work"}),
+    "Create or rename an account, or update its API key without changing billing methods",
+    || json!({"requestId": "as1", "agent": "codex", "auth": "subscription", "name": "Work"}),
 );
 
 pub const AGENT_INSPECT: Method<InspectAgent, AgentInspection> = Method::query(

@@ -646,18 +646,32 @@ async fn shared_profile_keeps_each_machines_native_login_local() {
     b.join(&a.invite("pair").await).await;
     b.received(&account).await;
     assert_eq!(account["credentialStatus"], "reauthenticationRequired");
-    let portable=b.ok("account.save",json!({"requestId":"rotate","accountId":id,"agent":"codex","name":"Personal","credential":SAMPLE})).await;
-    a.until("account.list", json!({}), |v| {
-        v["accounts"][0]["credentialStatus"] == "credentialConflict"
-    })
-    .await;
+    assert_eq!(account["auth"], "subscription");
+    let (status, refused) = b
+        .request(
+            &b.token,
+            "account.save",
+            &json!({"requestId":"rotate","accountId":id,"agent":"codex","name":"Personal","credential":SAMPLE}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(refused["error"]["code"], "account_mismatch");
+    let portable = b
+        .ok(
+            "account.save",
+            json!({"requestId":"separate","agent":"codex","name":"Key","auth":"apiKey","credential":SAMPLE}),
+        )
+        .await;
+    assert_eq!(portable["auth"], "apiKey");
+    a.received(&portable).await;
+    a.received(&local).await;
     assert_eq!(
         a.ok(
             "account.bind",
             json!({"requestId":"disconnect","accountId":id,"connected":false})
         )
         .await,
-        portable
+        account
     );
     a.stop().await;
     b.stop().await;

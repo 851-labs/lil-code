@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use tempfile::TempDir;
 
 const RULES: Validators = Validators {
-    settings: |_, _, _| Err(Error::forbidden()),
+    settings: |_, _, _, _, _| Err(Error::forbidden()),
     attachment: |_, _, _| Err(Error::forbidden()),
     item: |_| Err(Error::forbidden()),
     interaction: |_| Err(Error::forbidden()),

@@ -123,15 +123,22 @@ fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
         status == rusqlite::ffi::SQLITE_OK,
         "Profile encryption failed"
     );
-    conn.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+    let objects: i64 = conn
+        .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
         .safe()
         .context("Could not unlock profile")?;
     let schema: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .safe()?;
+    // A legacy account cannot tell us which billing method its owner chose.
+    // Refuse it before schema setup or recovery can change the old profile.
     ensure!(
-        schema <= 1,
+        schema <= 2,
         "This profile needs a newer version of Lil Code"
+    );
+    ensure!(
+        schema == 2 || (schema == 0 && objects == 0),
+        "This profile uses an earlier data format. Choose a new profile for this build"
     );
     conn.execute_batch(include_str!("schema.sql")).safe()?;
     Ok(conn)
@@ -162,22 +169,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_newer_schema_is_never_reinitialized_or_downgraded() {
+    fn incompatible_profiles_are_left_intact() {
+        for version in [0, 1, 3] {
+            check_incompatible_profile(version);
+        }
+    }
+
+    fn check_incompatible_profile(version: i64) {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("profile");
         let password = "future profile fixture";
         let db = Db::open(&path, password).unwrap();
-        db.conn.pragma_update(None, "user_version", 2).unwrap();
+        let current: i64 = db
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(current, 2);
+        db.conn
+            .pragma_update(None, "user_version", version)
+            .unwrap();
         drop(db);
 
         let database = path.join("state.sqlite");
         let before = fs::read(&database).unwrap();
         for _ in 0..2 {
             let error = Db::open(&path, password).err().unwrap();
-            assert_eq!(
-                error.to_string(),
-                "This profile needs a newer version of Lil Code"
-            );
+            let expected = if version > current {
+                "newer version"
+            } else {
+                "earlier data format"
+            };
+            assert!(error.to_string().contains(expected));
             assert_eq!(fs::read(&database).unwrap(), before);
         }
     }

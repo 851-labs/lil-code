@@ -1,12 +1,13 @@
 //! Portable keys replicate separately from profile names. All reads of key
 //! material and validation of key records are confined to this module.
 
-use lil_code_protocol::SaveAccount;
+use lil_code_protocol::{AccountAuth, SaveAccount};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use super::{
-    ACCOUNT, account_mismatch, agent_supported, invalid_record, native_bound, profile, valid_id,
+    ACCOUNT, account_mismatch, agent_supported, invalid_record, native_bound, profile,
+    record_object, valid_id,
 };
 use crate::{
     db::Db,
@@ -48,20 +49,35 @@ fn validate_key(key: &ApiKey) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn validate_record(account_id: &str, body: &str) -> Result<()> {
+pub(super) fn validate_record(
+    db: &Db,
+    account_id: &str,
+    body: &str,
+    page_profile: Option<&str>,
+) -> Result<()> {
     if !valid_id(account_id) {
         return Err(invalid_record());
     }
     if body == "null" {
         return Ok(());
     }
-    let key: ApiKey = serde_json::from_str(body).map_err(|_| invalid_record())?;
-    validate_key(&key)
+    let key: ApiKey = record_object(body)?;
+    validate_key(&key)?;
+    let owner = match page_profile {
+        Some("null") => return Ok(()), // Removal discards the key.
+        Some(body) => record_object(body)?,
+        None if db.account_exists(account_id)? => profile(db, account_id)?,
+        None => return Ok(()), // Cross-check when the profile arrives.
+    };
+    if !owner.accepts_key(&key.agent) {
+        return Err(account_mismatch());
+    }
+    Ok(())
 }
 
 /// Move the secret into a zeroizing owner before checking for errors.
 /// Omission preserves the current key unless the caller explicitly clears it.
-pub(super) fn take_key(db: &Db, input: &mut SaveAccount) -> Result<Option<ApiKey>> {
+pub(super) fn take_key(input: &mut SaveAccount) -> Result<Option<ApiKey>> {
     let Some(credential) = input.credential.take() else {
         return Ok(None);
     };
@@ -73,14 +89,6 @@ pub(super) fn take_key(db: &Db, input: &mut SaveAccount) -> Result<Option<ApiKey
         return Err(Error::invalid("Choose credential or clearCredential"));
     }
     validate_key(&key)?;
-    if let Some(id) = input.account_id.as_deref()
-        && native_bound(db, id, &input.agent)?
-    {
-        return Err(Error::conflict(
-            "account_mismatch",
-            "Disconnect the local login before adding a key",
-        ));
-    }
     Ok(Some(key))
 }
 
@@ -97,24 +105,26 @@ pub(crate) fn key_agent(db: &Db, id: &str) -> Result<Option<String>> {
 /// Only the server's matching adapter may request a credential. Neither
 /// secret material nor the value's fingerprint is part of a public reply.
 pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroizing<String>> {
-    if profile(db, account_id)?.agent != agent {
+    let account = profile(db, account_id)?;
+    if account.agent != agent {
         return Err(account_mismatch());
     }
-    if agent == "claude" {
+    if account.auth == AccountAuth::Subscription {
         return Err(Error::conflict(
             "reauth_required",
-            "Bind this device's Claude Code sign-in first",
+            "Connect this account's subscription sign-in on the execution machine",
         ));
+    }
+    if native_bound(db, account_id, agent)? {
+        return Err(account_mismatch());
     }
     let mut key = match db.get::<ApiKey>(ACCOUNT, &key_id(account_id)) {
         Ok(key) => key,
         Err(e) if e.code == "not_found" => {
-            let message = if agent == "codex" {
-                "Connect the Codex sign-in on the execution machine for chat. Direct project access requires an OpenAI API key."
-            } else {
-                "Supply an authorized OpenAI API key for this account. Provider sessions stay local."
-            };
-            return Err(Error::conflict("reauth_required", message));
+            return Err(Error::conflict(
+                "reauth_required",
+                "Supply an authorized OpenAI API key for this separately billed account",
+            ));
         }
         Err(e) => return Err(e),
     };

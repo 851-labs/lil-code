@@ -303,10 +303,13 @@ async fn exercise(agent: &str) {
     assert_eq!(stopped["pending"], json!([]));
     assert!(!worktree.join("pending.txt").exists());
     if agent == "codex" {
-        host.ok(
+        rejected(
+            &host,
             "account.save",
-            json!({"requestId":"new-method","name":agent,"agent":agent,
+            &json!({"requestId":"new-method","name":agent,"agent":agent,
             "accountId":account_id,"credential":SAMPLE}),
+            StatusCode::CONFLICT,
+            "account_mismatch",
         )
         .await;
     }
