@@ -19,6 +19,7 @@ final class Gallery: Surface {
     private var sidebarWidth: CGFloat = 255
     private let splitter = PanelDivider(.leading)
     let jump = NSPopUpButton(frame: .zero, pullsDown: true)
+    private(set) var picker: ToolbarPicker?
     var toolbarControls: [NSView] { [toggle, jump, splitter] }
     private var availableSidebar: CGFloat { min(344, max(210, bounds.width - 542)) }
 
@@ -81,6 +82,7 @@ final class Gallery: Surface {
             stage.reveal(index)
         } else {
             stage.mount(story, section: index)
+            showPicker(stage.sections.first?.example.toolbarPicker)
         }
     }
 
@@ -151,12 +153,49 @@ final class Gallery: Surface {
             ceil((group.stringValue as NSString).size(withAttributes: [.font: group.font!]).width) + 9
         group.place(origin, bar.midY - 9, parentWidth, 20)
         arrow.place(group.frame.maxX + 4, bar.midY - 8, 12, 17)
-        let size = jump.fittingSize
-        jump.place(w - size.width - 16, bar.midY - size.height / 2, size.width, size.height)
-        let end = jump.isHidden ? w - 14 : jump.frame.minX
+        var end = w - 14 - (picker?.fittingSize.width ?? 0)
+        if !jump.isHidden {
+            let size = jump.fittingSize
+            jump.place(w - size.width - 16, bar.midY - size.height / 2, size.width, size.height)
+            end = jump.frame.minX
+        }
         name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, end - arrow.frame.maxX - 20), 21)
         stage.place(left, top, widthAvailable, h - top)
         palette.place(0, top, w, h - top)
         topRule.place(left, top, widthAvailable, 1)
+    }
+}
+
+/// A real toolbar item lets AppKit supply the glass, menu placement and
+/// control metrics that a pop-up in the content view would lack.
+extension Gallery: NSToolbarDelegate {
+    private static let pickerID = NSToolbarItem.Identifier("PagePicker")
+
+    private func showPicker(_ next: ToolbarPicker?) {
+        guard picker !== next, let toolbar = window?.toolbar else { return }
+        if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == Self.pickerID }) {
+            toolbar.removeItem(at: index)
+        }
+        picker = next
+        if next != nil {
+            if toolbar.items.isEmpty { toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: 0) }
+            toolbar.insertItem(withItemIdentifier: Self.pickerID, at: toolbar.items.count)
+        }
+        needsLayout = true
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.pickerID]
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        id == Self.pickerID ? picker?.toolbarItem(identifier: id) : nil
     }
 }

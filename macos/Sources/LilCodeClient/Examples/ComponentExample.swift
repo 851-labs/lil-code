@@ -13,6 +13,7 @@ package final class ComponentExample {
     package var didChange: (String) -> Void = { _ in }
     package var needsMeasurement: () -> Void = {}
     package var note = ""
+    package var toolbarPicker: ToolbarPicker?
     /// Only opt in if rebuilding this example restores meaningful state.
     /// Selection, copy feedback and code disclosure have their own controls.
     package let hasResettableState: Bool

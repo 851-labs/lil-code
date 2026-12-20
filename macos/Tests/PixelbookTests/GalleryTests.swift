@@ -69,12 +69,27 @@ struct GalleryTests {
         let icons = view.subviews.compactMap { $0 as? NSImageView }
         #expect(
             icons.count == HarnessSymbol.allCases.count * 4 && icons.allSatisfy { $0.image?.isTemplate == true })
-        let weight = try #require(view.find(SegmentPicker.self))
-        #expect(weight.selectedSegment == 1)
-        #expect(weight.cell?.isBordered == true)
+        window.layoutIfNeeded()
+        #expect(view.find(SegmentPicker.self) == nil)
+        let weight = try #require(gallery.picker)
+        let toolbar = try #require(window.toolbar)
+        let item = try #require(toolbar.items.last)
+        #expect(item.view === weight && item.label == "Weight" && gallery.jump.isHidden)
+        #expect(!weight.isDescendant(of: gallery))
+        #expect(!weight.pullsDown && weight.accessibilityLabel() == "Weight")
+        #expect(weight.titleOfSelectedItem == "Regular")
+        #expect(
+            weight.itemTitles == [
+                "Ultralight", "Thin", "Light", "Regular", "Medium", "Semibold", "Bold", "Heavy", "Black",
+            ])
         let first = try #require(icons.last?.image)
-        weight.selectedSegment = 3
-        #expect(weight.sendAction(weight.action, to: weight.target))
+        let frame = weight.frame
+        for i in weight.itemTitles.indices {
+            weight.selectItem(at: i)
+            #expect(weight.sendAction(weight.action, to: weight.target))
+            window.layoutIfNeeded()
+            #expect(weight.frame == frame && icons.allSatisfy { $0.image != nil })
+        }
         let heavy = try #require(icons.last?.image)
         #expect(heavy.size.width > first.size.width)
 
@@ -89,6 +104,9 @@ struct GalleryTests {
         for label in view.subviews.compactMap({ $0 as? NSTextField }) where label.isSelectable {
             #expect(label.fittingSize.width <= label.frame.width)
         }
+        gallery.choose(.transcript)
+        #expect(gallery.picker == nil && !gallery.jump.isHidden)
+        #expect(!toolbar.items.contains(item))
     }
 
     @Test func pickingABranchDoesNotExposeTheCodeButtonUnderTheMenu() throws {

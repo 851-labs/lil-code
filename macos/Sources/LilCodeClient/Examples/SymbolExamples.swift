@@ -10,7 +10,9 @@ extension ComponentStory {
     ) { _ in
         let items = HarnessSymbol.allCases.map { SymbolBrowser.Entry(name: $0.title, resource: $0.rawValue) }
         let view = SymbolBrowser(items)
-        return ComponentExample(view, widths: 460...ComponentExample.columnWidth) { _, _ in view.height }
+        let example = ComponentExample(view, widths: 460...ComponentExample.columnWidth) { _, _ in view.height }
+        example.toolbarPicker = view.weightPicker
+        return example
     }
 }
 
@@ -22,11 +24,14 @@ final class SymbolBrowser: Surface {
         let resource: String
     }
 
-    private let weights: [NSFont.Weight] = [.ultraLight, .regular, .bold, .black]
+    private static let weights: [(name: String, value: NSFont.Weight)] = [
+        ("Ultralight", .ultraLight), ("Thin", .thin), ("Light", .light),
+        ("Regular", .regular), ("Medium", .medium), ("Semibold", .semibold),
+        ("Bold", .bold), ("Heavy", .heavy), ("Black", .black),
+    ]
+    let weightPicker = ToolbarPicker(SymbolBrowser.weights.map(\.name), selected: 3, name: "Weight")
     private let sizes: [CGFloat] = [13, 20, 32, 48]
-    private let controls = SegmentPicker(
-        ["Ultralight", "Regular", "Bold", "Black"], selected: 1, name: "Symbol weight")
-    private let weightLabel = label("Weight", 13, .secondaryLabelColor)
+    private let headerHeight: CGFloat = 32
     private let names: [NSTextField]
     private let resources: [NSTextField]
     private var captions = [NSTextField]()
@@ -34,15 +39,14 @@ final class SymbolBrowser: Surface {
     private let symbols: [Entry]
     private var dividers = [NSBox]()
     private let rowHeight: CGFloat = 78
-    var height: CGFloat { 80 + CGFloat(symbols.count) * rowHeight }
+    var height: CGFloat { headerHeight + CGFloat(symbols.count) * rowHeight }
 
     init(_ symbols: [Entry]) {
         self.symbols = symbols
         names = symbols.map { label($0.name, 14, .labelColor, .semibold) }
         resources = symbols.map { label($0.resource, 12, .secondaryLabelColor) }
         super.init()
-        controls.onChange = { [weak self] index in self?.updateWeight(index) }
-        add(weightLabel, controls)
+        weightPicker.onChange = { [weak self] index in self?.updateWeight(index) }
         for size in sizes {
             let caption = label("\(Int(size)) pt", 12, .secondaryLabelColor)
             caption.alignment = .center
@@ -67,12 +71,12 @@ final class SymbolBrowser: Surface {
                     return view
                 })
         }
-        updateWeight(controls.selectedSegment)
+        updateWeight(weightPicker.indexOfSelectedItem)
     }
     required init?(coder: NSCoder) { nil }
 
     private func updateWeight(_ index: Int) {
-        let weight = weights[index]
+        let weight = Self.weights[index].value
         for (row, symbol) in symbols.enumerated() {
             let image = symbolImage(named: symbol.resource)
             for (index, size) in sizes.enumerated() {
@@ -84,19 +88,16 @@ final class SymbolBrowser: Surface {
     override func layout() {
         super.layout()
         let w = bounds.width
-        let controlSize = controls.intrinsicContentSize
-        weightLabel.place(0, 7, 56, 20)
-        controls.place(60, (34 - controlSize.height) / 2, controlSize.width, controlSize.height)
         let nameWidth: CGFloat = 164
         // Leave room for wide marks such as ACP at 48 pt in Black.
         let space = w - nameWidth
         let column = min(space / CGFloat(sizes.count), (space - 88) / CGFloat(sizes.count - 1))
         for (index, caption) in captions.enumerated() {
             let x = nameWidth + CGFloat(index) * column
-            caption.place(x, 48, index == captions.count - 1 ? w - x : column, 18)
+            caption.place(x, 0, index == captions.count - 1 ? w - x : column, 18)
         }
         for (row, views) in images.enumerated() {
-            let top = 80 + CGFloat(row) * rowHeight
+            let top = headerHeight + CGFloat(row) * rowHeight
             let center = top + rowHeight / 2
             dividers[row].place(0, top, w, 1)
             names[row].place(0, center - 21, nameWidth, 21)
