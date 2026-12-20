@@ -85,7 +85,7 @@ export const macPreview: Guide = {
       title: 'Connect a project',
       blocks: [
         '**Check the account.** A subscription uses the current CLI sign-in on this Mac. For an API key, open **Choose an account** and select the account to bill.',
-        '**Choose a project folder.** Check the path before selecting **I trust this project folder**. Project Coding can send file contents to the provider.',
+        '**Choose a project folder.** Check the path. In Local Chat, select **I trust this project folder**. In Project Coding, select **I trust this folder for project coding**. Project Coding can send file contents to the provider.',
         '**Confirm the subscription.** For Project Coding, check **Use my ChatGPT subscription for coding in this project** or the equivalent **Claude.ai** choice. Local Chat asks for permission to chat only.',
         '**If you chose an API key**, confirm **Use this separately billed Codex API account on this Mac**.',
         'Click **Connect** once you’ve checked the folder and billing choice. Changing providers or billing requires fresh consent.',

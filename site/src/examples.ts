@@ -154,6 +154,7 @@ def ensure(profile, key, passphrase=None):
 export const examples = {
   build: shell('cd server', 'cargo build --locked', 'export PATH="$PWD/target/debug:$PATH"'),
   serve: shell(freshProfile, 'lil-code serve --profile "$profile"'),
+  servePeer: shell(freshProfile, 'lil-code serve --peer-bind 192.168.1.20:47890 --profile "$profile"'),
   inspect: {
     language: 'Shell',
     code: `{

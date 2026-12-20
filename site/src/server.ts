@@ -25,7 +25,7 @@ export const server: Guide = {
       id: 'profile',
       title: 'Start with a fresh profile',
       blocks: [
-        'This example uses `mktemp` to create a private test profile. Check that your temporary directory is outside all projects. Keep real accounts, paired devices and important work out of this profile.',
+        'This example uses `mktemp` to create a private test profile. Check that your temporary directory is outside all projects. Keep real accounts and important work out of this profile. Never pair it with your everyday devices.',
         examples.serve,
         'Enter a strong passphrase of at least 12 UTF-8 bytes at the prompt. Keep it private. You need the same passphrase after a restart and there is no reset service.',
         'Every run of the block creates a new profile. The system can remove temporary directories. For work you want to keep, choose a separate private folder outside all projects. An existing folder must belong to you and have mode `0700`. Only one process can open a profile at a time.',
@@ -187,7 +187,9 @@ export const accounts: Guide = {
           ],
         },
         'Use `models[].id` for the model and choose an optional `effort` from the model’s `reasoningEfforts` or `cliReasoningEfforts`. Effort persists across turns. Check `inputModalities` before sending images. Claude aliases may be incomplete. Key-backed Codex and OpenCode probes supply no model catalog, quota or usage.',
-        'An empty `limits` array or absent `usage` means no usable data. Quota windows report `usedPercent` and optional `resetsAt` in Unix seconds. For `reauth_required`, renew the sign-in with the provider or supply an authorized replacement key.',
+        'For a sign-in check, leave usage off. To ask for limits and token usage separately, replace `a1` with a bound Codex subscription account ID.',
+        shell(call('agent.inspect', { agent: 'codex', accountId: 'a1', includeUsage: true })),
+        'An empty `limits` array or missing `usage` means there’s no estimate available. Quota windows report `usedPercent` and optional `resetsAt` in Unix seconds. For `reauth_required`, renew the sign-in with the provider or supply an authorized replacement key.',
       ],
     },
     {
@@ -214,8 +216,9 @@ export const pairing: Guide = {
       title: 'Prepare both computers',
       blocks: [
         '**Pair only fully trusted devices.** Each member automatically receives existing and future accounts, portable keys, attachments and shared history. If another app needs access to only one project, use a [client grant](/access) instead.',
-        'On each computer, start a separate [server profile](/server). Use a fresh profile on the joining computer. Choose a stable unicast IPv4 address on a private network and a UDP port reachable from the other device. Substitute that computer’s address for `192.168.1.20` below.',
-        shell('lil-code serve --profile "$HOME/.local/share/lil-code/profile" --peer-bind 192.168.1.20:47890'),
+        'To test pairing, use matching development builds and a [fresh test profile](/server#profile) on each computer. Pair only the two test profiles. For lasting use, choose separate private folders outside temporary storage. The joining profile must be new.',
+        'Choose a stable unicast IPv4 address on a private network and a UDP port reachable from the other device. Substitute each computer’s address for `192.168.1.20` in its terminal.',
+        examples.servePeer,
         'The authenticated, encrypted QUIC connection is separate from HTTP. Keep HTTP on loopback. Without `--peer-bind` the peer address also defaults to loopback. The profile remembers its peer address. A quick restart retries a busy port briefly and fails if it remains busy. Use `--offline` to unlock an initialized profile without a peer listener.',
       ],
     },

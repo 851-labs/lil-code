@@ -148,6 +148,9 @@ test('account examples name the billing method and keep registration independent
     assertInput('account.save', input)
   }
   assert.doesNotMatch(examples.register.code, /accountId|agent|access/)
+  assert.ok(!section('using-a-local-sign-in').some(b => b.code?.includes('includeUsage')))
+  const usage = section('checking-agent-readiness').find(b => b.code?.includes('includeUsage'))
+  assert.deepEqual(payload(usage, 'agent.inspect'), { agent: 'codex', accountId: 'a1', includeUsage: true })
 })
 
 test('offline command previews and results describe different stages', () => {
@@ -301,6 +304,7 @@ test('Mac setup separates subscriptions, key billing and one-time approval', () 
   assert.ok(setup.includes('](/subscriptions#build-five)'))
   assert.ok(setup.includes('](/mac-preview#connect)'))
   assert.ok(prose('add-codex-account').includes('**Codex API key**'))
+  assert.match(prose('connect'), /Local Chat.*I trust this project folder.*Project Coding.*I trust this folder for project coding/)
   assert.match(prose('connect'), /Use this separately billed Codex API account on this Mac/)
   assert.match(prose('approvals'), /Review and Decline…/)
   assert.match(prose('approvals'), /temporary offline copy/)
@@ -373,7 +377,7 @@ test('the compatibility guide distinguishes development builds, profiles and liv
 })
 
 test('development walkthroughs start in new directories and distinguish the installed preview', () => {
-  for (const { code } of [examples.serve, serviceExamples.discover]) {
+  for (const { code } of [examples.serve, examples.servePeer, serviceExamples.discover]) {
     assert.match(code, /^profile=\$\(mktemp -d .*\) &&\nlil-code .*--profile "\$profile"$/)
     assert.doesNotMatch(code, /\.local\/share|Application Support/)
   }
