@@ -12,6 +12,8 @@ final class Composer: Surface, NSTextViewDelegate {
     private let lock = NSImageView()
     let identity = ComboBox(
         "Account", placeholder: "Search accounts…", placement: .init(side: .above, alignment: .trailing))
+    let connecting = label("", 12, .secondaryLabelColor, .medium)
+    private let progress = NSProgressIndicator()
     let engine = ComboBox(
         "Model", placeholder: "Search models…", placement: .init(side: .above, alignment: .trailing))
     private let unavailable = NSButton(title: "", target: nil, action: nil)
@@ -92,6 +94,12 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         identity.onSelect = { [weak self] in self?.chooseAccount($0) }
         identity.lineBreakMode = .byTruncatingMiddle
+        connecting.toolTip = "You can type now. Send when the account is ready."
+        connecting.setAccessibilityHelp(connecting.toolTip)
+        progress.style = .spinning
+        progress.controlSize = .small
+        progress.isDisplayedWhenStopped = false
+        progress.setAccessibilityElement(false)
         engine.onSelect = { [weak model] in model?.perform(.model($0)) }
         unavailable.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)
         unavailable.imagePosition = .imageLeading
@@ -112,7 +120,8 @@ final class Composer: Surface, NSTextViewDelegate {
         noProject.toolTip = "Select a project in the sidebar, then choose access here."
         noProject.setAccessibilityHelp(noProject.toolTip)
         controls.add(
-            placeholder, scroll, access, lock, noProject, identity, engine, unavailable, submit)
+            placeholder, scroll, access, lock, noProject, identity, connecting, progress, engine, unavailable,
+            submit)
     }
     required init?(coder: NSCoder) { nil }
 
@@ -150,6 +159,14 @@ final class Composer: Surface, NSTextViewDelegate {
         noProject.isHidden = hasProject
         engine.isHidden = live != nil
         engine.isEnabled = live == nil
+        let pending = live?.connecting == true
+        identity.isHidden = pending
+        connecting.isHidden = !pending
+        if pending && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            progress.startAnimation(nil)
+        } else {
+            progress.stopAnimation(nil)
+        }
         if let live {
             refreshAccounts(live, modelName: value.identity.model)
         } else {
@@ -177,11 +194,8 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         if live.connecting {
             identity.isEnabled = false
-            identity.title = "Connecting to \(live.provider)…"
-            identity.image = symbolImage(named: symbol(live.provider))
-            identity.toolTip = "You can type now. Send when the account is ready."
-            identity.setAccessibilityValue(identity.title)
-            identity.setAccessibilityHelp(identity.toolTip)
+            identity.dismiss()
+            connecting.stringValue = "Connecting to \(live.provider)…"
             return
         }
         let accounts = live.accounts.map { account in
@@ -404,8 +418,15 @@ final class Composer: Surface, NSTextViewDelegate {
             engine.place(trailing - width, center - 13, width, 26)
             trailing = engine.frame.minX - gap
         }
-        let width = min(ceil(identity.fittingSize.width), max(0, trailing - leading))
-        identity.place(trailing - width, center - 13, width, 26)
+        if connecting.isHidden {
+            let width = min(ceil(identity.fittingSize.width), max(0, trailing - leading))
+            identity.place(trailing - width, center - 13, width, 26)
+        } else {
+            let inset: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 22
+            let width = min(ceil(connecting.fittingSize.width), max(0, trailing - leading - inset - gap))
+            connecting.place(trailing - width - gap, center - 8, width, 17)
+            progress.place(connecting.frame.minX - 22, center - 8, 16, 16)
+        }
         updateHeight()
     }
 }

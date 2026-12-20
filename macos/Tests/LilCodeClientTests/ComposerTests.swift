@@ -33,12 +33,20 @@ struct ComposerTests {
         live.window.layoutIfNeeded()
         let frame = composer.frame
         var connecting = state
+        connecting.connecting = true
+        connecting.locked = true
         connecting.canSend = false
         connecting.notice = "Connecting to the local server…"
         live.render(connecting)
         live.window.layoutIfNeeded()
         #expect(composer.frame == frame)
+        #expect(composer.identity.isHidden && !composer.connecting.isHidden)
+        #expect(composer.connecting.stringValue == "Connecting to Claude Code…")
+        #expect(composer.connecting.frame.minX > composer.noProject.frame.maxX)
+        #expect(
+            composer.editor.isEditable && composer.connecting.accessibilityHelp()?.contains("type now") == true)
         live.render(state)
+        #expect(!composer.identity.isHidden && composer.connecting.isHidden)
         composer.access.choose(Access.ask.rawValue)
         #expect(edits.isEmpty)
         #expect(live.window.makeFirstResponder(composer.editor))
