@@ -21,6 +21,7 @@ const USAGE_TIMEOUT: Duration = Duration::from_secs(2);
 pub(super) async fn check_login(
     path: &Path,
     profile: &Path,
+    include_usage: bool,
     out: &mut AgentInspection,
 ) -> anyhow::Result<bool> {
     let probe = native_codex::probe_dir(profile)?;
@@ -37,7 +38,9 @@ pub(super) async fn check_login(
         return Ok(false);
     }
     rpc.load_models(out).await?;
-    rpc.load_usage(out).await;
+    if include_usage {
+        rpc.load_usage(out).await;
+    }
     Ok(true)
 }
 

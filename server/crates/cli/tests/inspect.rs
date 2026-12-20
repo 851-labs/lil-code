@@ -248,7 +248,20 @@ async fn inspection_is_owner_only_and_requires_an_explicit_binding() {
                 json!({"requestId":format!("connect-{agent}"),"accountId":id,"connected":true}),
             )
             .await;
-        let inspected = server.call("agent.inspect", body.clone()).await;
+        let check = server.call("agent.inspect", body.clone()).await;
+        assert_eq!(check["limits"], json!([]));
+        assert!(check.get("usage").is_none());
+        let inspected = server
+            .call(
+                "agent.inspect",
+                json!({
+                    "agent":agent,"accountId":id,"includeUsage":true
+                }),
+            )
+            .await;
+        for field in ["ready", "status", "models", "available"] {
+            assert_eq!(check[field], inspected[field], "{field}");
+        }
         // A synthetic binary gets metadata, never a real user's login.
         if agent == "claude" {
             #[cfg(target_os = "macos")]
@@ -368,7 +381,7 @@ async fn native_probe_rejects_callbacks_and_oversized_frames_but_tolerates_missi
             .call(
                 "agent.inspect",
                 json!({
-                    "agent":"codex","accountId":id
+                    "agent":"codex","accountId":id,"includeUsage":true
                 }),
             )
             .await;

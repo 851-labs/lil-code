@@ -46,7 +46,7 @@ pub(crate) fn inspect_agent(
         )?
     };
     let result = tokio::runtime::Handle::current().block_on(async {
-        let probe = inspect::run(req.agent, executable, login);
+        let probe = inspect::run(req.agent, executable, login, req.include_usage);
         // Built-in and unconfigured agents need no subprocess slot.
         if executable.is_none() {
             return Ok(probe.await);

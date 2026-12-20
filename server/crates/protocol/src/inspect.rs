@@ -12,6 +12,10 @@ pub struct InspectAgent {
     pub agent: String,
     /// A native login probe requires a named account bound on this device.
     pub account_id: Option<String>,
+    /// Also request optional provider limits and token usage. Leave off for
+    /// sign-in checks and model discovery so slow quota requests cannot block them.
+    #[serde(default)]
+    pub include_usage: bool,
 }
 
 /// Outcome of a local agent readiness check.

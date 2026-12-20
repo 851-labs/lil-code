@@ -34,7 +34,12 @@ pub enum LoginCheck {
 /// Inspect a configured provider, or pass no executable for the built-in
 /// agent or an unconfigured provider. The caller owns admission and can
 /// cancel the probe by dropping this future.
-pub async fn run(agent: String, executable: Option<&Path>, login: LoginCheck) -> AgentInspection {
+pub async fn run(
+    agent: String,
+    executable: Option<&Path>,
+    login: LoginCheck,
+    include_usage: bool,
+) -> AgentInspection {
     let mut result = AgentInspection {
         agent,
         path: None,
@@ -56,12 +61,17 @@ pub async fn run(agent: String, executable: Option<&Path>, login: LoginCheck) ->
     let Some(path) = executable else {
         return result;
     };
-    result.status = inspect(path, login, &mut result).await;
+    result.status = inspect(path, login, include_usage, &mut result).await;
     result.ready = result.status == Status::Ready;
     result
 }
 
-async fn inspect(path: &Path, login: LoginCheck, out: &mut AgentInspection) -> Status {
+async fn inspect(
+    path: &Path,
+    login: LoginCheck,
+    include_usage: bool,
+    out: &mut AgentInspection,
+) -> Status {
     out.path = process::display_path(path);
     let args: &[&str] = if out.agent == "claude" {
         claude::VERSION_ARGS
@@ -79,19 +89,34 @@ async fn inspect(path: &Path, login: LoginCheck, out: &mut AgentInspection) -> S
     if incompatible {
         return Status::InvalidExecutable;
     }
-    if out.agent == "claude" {
+    if out.agent == "claude" && !claude::NATIVE_LOGIN_SUPPORTED {
         claude::capabilities(path, out).await;
-        if !claude::NATIVE_LOGIN_SUPPORTED {
-            return Status::UnsupportedPlatform;
-        }
+        return Status::UnsupportedPlatform;
     }
     out.available = true;
     let result = match (out.agent.as_str(), login) {
-        (_, LoginCheck::Skip(status)) if status != Status::Ready => return status,
-        ("codex", LoginCheck::Codex { profile }) => {
-            timeout(LOGIN_TIMEOUT, codex::check_login(path, &profile, out)).await
+        (_, LoginCheck::Skip(status)) if status != Status::Ready => {
+            if out.agent == "claude" {
+                claude::capabilities(path, out).await;
+            }
+            return status;
         }
-        ("claude", LoginCheck::Claude) => timeout(LOGIN_TIMEOUT, claude::check_login(path)).await,
+        ("codex", LoginCheck::Codex { profile }) => {
+            timeout(
+                LOGIN_TIMEOUT,
+                codex::check_login(path, &profile, include_usage, out),
+            )
+            .await
+        }
+        ("claude", LoginCheck::Claude) => {
+            // Offline help and the signed authentication command have
+            // independent scratch directories and no shared provider state.
+            let (_, status) = tokio::join!(
+                claude::capabilities(path, out),
+                timeout(LOGIN_TIMEOUT, claude::check_login(path)),
+            );
+            status
+        }
         // Never authorize a login for another provider or infer readiness
         // from a skipped check.
         _ => return Status::ProbeFailed,
