@@ -4,13 +4,20 @@ import LilCodeUI
 extension ComponentStory {
     package static let sidebar = ComponentStory(
         "sidebar", "Sidebar", "sidebar.left",
-        "Click headings to fold groups. Right-click a project to change grouping or properties.",
-        variants: ["New thread", "Selected", "Needs input"]
+        "Add a sample folder or switch projects. Choose Chats to return to conversations without a project.",
+        variants: ["Chats", "Saved projects", "New thread", "Selected", "Needs input"],
+        keywords: ["add project", "folders", "no project"]
     ) { variant in
+        if variant < 2 {
+            let workspace = ExampleWorkspace(project: variant == 0 ? nil : ExampleWorkspace.fieldbook)
+            let example = sidebarExample(Sidebar(model: workspace.model))
+            workspace.attach(to: example)
+            return example
+        }
         let model = ConversationModel(client: MockClient())
-        if variant != 0 {
+        if variant != 2 {
             let selection =
-                variant == 1
+                variant == 3
                 ? model.threads[0]
                 : model.threads.first {
                     if case .waiting = $0.phase { return true }
@@ -56,8 +63,7 @@ extension ComponentStory {
         model.changed = { [weak model, weak result, weak sidebar] in
             guard let model else { return }
             sidebar?.update()
-            result?.didChange(
-                model.current?.title ?? "New in \(model.project)")
+            result?.didChange(model.current?.title ?? model.connection?.state.projectPath ?? model.project)
         }
         sidebar.update()
         return result

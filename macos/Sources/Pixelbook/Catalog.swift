@@ -51,7 +51,7 @@ import LilCodeClient
                     ]).map {
                         CatalogItem($0)
                     }),
-                CatalogItem(.composer), CatalogItem(.location),
+                CatalogItem(.welcome), CatalogItem(.composer), CatalogItem(.location),
             ]),
         CatalogItem("Performance", [CatalogItem(.stress)]),
         CatalogItem(
@@ -114,5 +114,7 @@ extension ComponentStory {
         } ?? 0
     }
 
-    var hasStateMenu: Bool { id == Self.transcript.id || id == Self.serverAccess.id }
+    var hasStateMenu: Bool {
+        [Self.transcript, .welcome, .composer, .sidebar, .serverAccess].contains { $0.id == id }
+    }
 }

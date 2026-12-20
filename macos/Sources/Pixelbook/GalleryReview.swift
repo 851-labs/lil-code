@@ -10,6 +10,7 @@ import LilCodeClient
         let (window, gallery) = galleryWindow(size: CGSize(width: 1220, height: 870), story: .transcript)
         let stories = Catalog.all.filter { ids.isEmpty || ids.contains($0.id) }
         guard !stories.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+        if stories.contains(where: { $0.id == ComponentStory.welcome.id }) { prepareWelcome() }
         for story in stories {
             // Capture the reference appearance even when the Mac is in dark mode.
             if story.hasStateMenu { window.appearance = NSAppearance(named: .aqua) }
@@ -23,8 +24,19 @@ import LilCodeClient
                         window, gallery, url: folder.appendingPathComponent(story.id + "-" + slug + ".png"))
                 }
                 window.appearance = NSAppearance(named: .darkAqua)
-                gallery.stage.reveal(story.id == ComponentStory.transcript.id ? 5 : story.variants.count - 2)
+                let darkState =
+                    switch story.id {
+                    case ComponentStory.transcript.id: 5
+                    case ComponentStory.serverAccess.id: story.variants.count - 2
+                    default: 0
+                    }
+                gallery.stage.reveal(darkState)
                 try capture(window, gallery, url: folder.appendingPathComponent(story.id + "-dark.png"))
+                if story.id == ComponentStory.welcome.id {
+                    gallery.stage.reveal(1)
+                    try capture(
+                        window, gallery, url: folder.appendingPathComponent("welcome-first-thread-dark.png"))
+                }
                 window.appearance = nil
             }
         }
@@ -33,6 +45,22 @@ import LilCodeClient
         gallery.choose(.transcript)
         try capture(window, gallery, url: folder.appendingPathComponent("compact.png"))
         gallery.stage.clear()
+    }
+
+    /// Only --review waits for both stills. Live controls never wait for
+    /// shader compilation, and machines without Metal use the native fallback.
+    static func prepareWelcome() {
+        guard !WelcomeView.hasPreparedArtwork else { return }
+        var finished = false
+        let preparation = Task { @MainActor in
+            try? await WelcomeView.prepareArtwork()
+            finished = true
+        }
+        let deadline = Date().addingTimeInterval(8)
+        while !finished && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        preparation.cancel()
     }
 
     static func capture(_ window: NSWindow, _ gallery: Gallery, url: URL) throws {
@@ -46,15 +74,39 @@ import LilCodeClient
             }
             guard scene.canvas.prepared != nil else { throw CocoaError(.fileReadUnknown) }
         }
-        let view = gallery.superview ?? gallery
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let bitmap = try snapshot(gallery)
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             throw CocoaError(.fileWriteUnknown)
         }
         try data.write(to: url, options: .atomic)
         print(url.lastPathComponent)
+    }
+
+    static func snapshot(_ gallery: Gallery) throws -> NSBitmapImageRep {
+        precondition(gallery.window?.isVisible == false)
+        let view = gallery.superview ?? gallery
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        // The native split-view scroll edge can erase its entire scroll view
+        // in an unordered window. Keep the rows at their exact coordinates
+        // while excluding the area behind Search from the offscreen pass.
+        let navigator = gallery.navigator
+        let list = navigator.list
+        let frame = list.frame
+        let position = list.documentVisibleRect.origin
+        let top = navigator.search.convert(navigator.search.bounds, to: navigator).maxY
+        list.frame = frame.divided(atDistance: top, from: .minYEdge).remainder
+        list.contentView.scroll(to: CGPoint(x: position.x, y: position.y + top))
+        // Subsequent cacheDisplay passes can reuse a solid white search
+        // bezel in Dark Aqua. Rebuild the native bezel before each capture.
+        if navigator.search.isBezeled {
+            navigator.search.isBezeled = false
+            navigator.search.isBezeled = true
+        }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        list.frame = frame
+        list.contentView.scroll(to: position)
+        return bitmap
     }
 }

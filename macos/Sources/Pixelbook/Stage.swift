@@ -36,7 +36,7 @@ final class Stage: Surface {
     func mount(_ story: ComponentStory, section index: Int) {
         clear()
         isStress = story.id == ComponentStory.stress.id
-        hasStateMenu = story.id == ComponentStory.transcript.id
+        hasStateMenu = story.hasStateMenu
         let framed = !isStress && Catalog.path(story.id).first?.id != "Foundations"
         scroll.setAccessibilityLabel(story.title)
         title.stringValue = story.title
@@ -185,7 +185,7 @@ final class Stage: Surface {
             section.view.place(0, y, width, height)
             y += height + (isStress ? 14 : 32)
         }
-        // Give the last transcript state the same landing position as the others.
+        // Give the last state the same landing position as the others.
         let end = hasStateMenu ? (sections.last?.view.frame.minY ?? 0) + viewport.height - 20 : 0
         let height = max(viewport.height, end, y + (isStress ? 0 : 19))
         page.place(0, 0, viewport.width, height)

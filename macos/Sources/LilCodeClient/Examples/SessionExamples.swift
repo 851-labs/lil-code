@@ -1,6 +1,42 @@
 import AppKit
 import LilCodeUI
 
+private enum ComposerSample: String, CaseIterable {
+    case empty = "No project"
+    case draft = "Draft"
+    case multiline = "Multiline"
+    case disconnected = "Disconnected"
+    case read = "Read only"
+    case ask = "Ask before edits and commands"
+    case api = "API billing"
+
+    @MainActor var workspace: ExampleWorkspace? {
+        let folder = ExampleWorkspace.fieldbook
+        switch self {
+        case .empty: return ExampleWorkspace()
+        case .draft:
+            return ExampleWorkspace(project: folder, input: .init(text: "Test the new sidebar shortcuts."))
+        case .multiline:
+            let text = """
+                Review the latest draft.
+
+                • Preserve the cursor position
+                • Keep the active project visible
+                • Check undo after switching tabs
+                """
+            return ExampleWorkspace(project: folder, input: .init(text: text))
+        case .disconnected: return nil
+        case .read:
+            return ExampleWorkspace(
+                account: ExampleWorkspace.claude, project: folder,
+                input: .init(text: "How does the map choose colors?", access: .readOnly))
+        case .ask:
+            return ExampleWorkspace(project: folder, input: .init(text: "Run the tests.", access: .ask))
+        case .api: return ExampleWorkspace(account: ExampleWorkspace.api)
+        }
+    }
+}
+
 extension ComponentStory {
     package static let approval = ComponentStory(
         "approval", "Approval", "checkmark.shield",
@@ -65,43 +101,56 @@ extension ComponentStory {
 
     package static let composer = ComponentStory(
         "composer", "Composer", "square.and.pencil",
-        "Type a message. Return sends a sample turn, Shift-Return adds a line.",
-        variants: ["Empty", "Draft", "Multiline", "Disconnected"]
-    ) { variant in
-        composerExample(variant).sample
+        "Switch sample accounts or change access for a project. Return sends a sample turn. Shift-Return adds a line.",
+        variants: ComposerSample.allCases.map(\.rawValue),
+        keywords: ["permissions", "access", "account", "subscription"]
+    ) { index in
+        let sample = ComposerSample.allCases[index]
+        if let workspace = sample.workspace {
+            let example = composerExample(model: workspace.model, workspace: workspace).sample
+            if sample == .ask {
+                example.note = "Send to preview a request to run swift test in the sample folder."
+            }
+            return example
+        }
+        let model = ConversationModel(client: MockClient())
+        model.perform(.host(.mini))
+        model.draft.text = "Review my changes."
+        return composerExample(model: model).sample
     }
 
-    /// Tests and interactive previews share a real native composer. Its editor
-    /// and model are isolated from every app window and other example.
-    package static func composerExample(_ variant: Int = 0)
+    /// Keep the stress scene's local client independent of window snapshots.
+    package static func composerExample()
         -> (sample: ComponentExample, editor: NSTextView, draft: () -> String)
     {
-        let model = ConversationModel(client: MockClient())
-        if variant == 3 { model.perform(.host(.mini)) }
-        model.draft.text =
-            [
-                "", "Test the new sidebar shortcuts.",
-                "Review the latest draft.\n\n• Preserve the cursor position\n• Keep the active project visible\n• Check undo after switching tabs",
-                "Review my changes.",
-            ][variant]
+        composerExample(model: ConversationModel(client: MockClient()))
+    }
+
+    private static func composerExample(model: ConversationModel, workspace: ExampleWorkspace? = nil)
+        -> (sample: ComponentExample, editor: NSTextView, draft: () -> String)
+    {
         let group = ExampleGroup()
         let composer = Composer(model: model)
         let footer = TurnFooter()
-        let settings = SettingsPresenter(model: model, preferences: WindowPreferences())
-        composer.openAccounts = { [weak composer] in settings.open(.accounts, from: composer?.window) }
+        let context = workspace.map { ContextBar(model: $0.model) }
+        let settings = workspace == nil ? SettingsPresenter(model: model, preferences: WindowPreferences()) : nil
+        composer.openAccounts = { [weak composer] in settings?.open(.accounts, from: composer?.window) }
         group.add(composer, footer)
+        if let context { group.addSubview(context) }
         let example = ComponentExample(group, widths: 440...760, resettable: true) { _, _ in
-            return composer.height + (footer.isHidden ? 0 : footer.height + 16)
+            composer.height + (footer.isHidden ? 0 : footer.height + 16) + (context?.isHidden == false ? 36 : 0)
         }
         group.arrange = { size in
             footer.place(0, 0, size.width, footer.height)
+            context?.place(0, 0, size.width, 29)
             composer.place(0, size.height - composer.height, size.width, composer.height)
         }
         composer.heightChanged = { [weak example] in example?.needsMeasurement() }
-        let refresh = { [weak example, weak composer, weak settings, weak model, weak footer] in
+        let refresh = { [weak example, weak composer, weak settings, weak model, weak footer, weak context] in
             guard let model, let footer else { return }
             settings?.content.refresh()
             composer?.refresh()
+            context?.refresh()
             let phase = model.current?.phase ?? .idle
             footer.show(
                 phase, agent: model.draft.identity.provider,
@@ -122,27 +171,36 @@ extension ComponentStory {
         }
         model.changed = refresh
         refresh()
-        example.stop = { [weak model, weak settings] in
-            settings?.close()
-            model?.changed = {}
-            model?.perform(.stop)
+        if let workspace {
+            workspace.attach(to: example)
+        } else {
+            example.stop = { [weak model, weak settings] in
+                settings?.close()
+                model?.changed = {}
+                model?.perform(.stop)
+            }
         }
         return (example, composer.editor, { [weak model] in model?.draft.text ?? "" })
     }
 
     package static let location = ComponentStory(
         "context", "Project Bar", "arrow.triangle.branch",
-        "Choose a project, branch, location and host for a new thread.",
-        variants: ["Local", "Worktree"]
+        "Choose a location and base branch for a project from the sidebar.",
+        variants: ["Local", "Worktree", "Simulated host"]
     ) { variant in
-        let model = ConversationModel(client: MockClient())
-        if variant == 1 { model.perform(.location(.worktree)) }
+        let workspace =
+            variant == 2
+            ? nil
+            : ExampleWorkspace(
+                project: ExampleWorkspace.fieldbook, input: .init(worktree: variant == 1, access: .ask))
+        let model = workspace?.model ?? ConversationModel(client: MockClient())
         let bar = ContextBar(model: model)
         let example = ComponentExample(bar, widths: 380...760, resettable: true) { _, _ in 30 }
+        workspace?.attach(to: example)
         model.changed = { [weak bar, weak example, weak model] in
             bar?.refresh()
             guard let model else { return }
-            example?.didChange("\(model.project) · \(model.draft.identity.host.rawValue)")
+            example?.didChange("\(model.project) · \(model.draft.location.rawValue) · \(model.draft.branch)")
         }
         bar.refresh()
         return example
@@ -150,11 +208,17 @@ extension ComponentStory {
 
     package static let accounts = ComponentStory(
         "accounts", "Accounts", "person.crop.circle",
-        "Switch machines and try connecting an account. No credentials are used.",
-        variants: ["This Mac", "Mac mini"]
+        "Switch saved accounts in the composer or try a simulated host connection. No credentials are used.",
+        variants: ["Saved accounts", "This Mac", "Mac mini"]
     ) { variant in
+        if variant == 0 {
+            let workspace = ExampleWorkspace()
+            let example = composerExample(model: workspace.model, workspace: workspace).sample
+            example.note = "Choose the account next to Send. API keys are billed separately."
+            return example
+        }
         let model = ConversationModel(client: MockClient())
-        if variant == 1 { model.perform(.host(.mini)) }
+        if variant == 2 { model.perform(.host(.mini)) }
         let view = AccountsView(model: model)
         let example = ComponentExample(view, widths: 456...720, resettable: true) { _, _ in 421 }
         model.changed = { [weak view, weak example] in

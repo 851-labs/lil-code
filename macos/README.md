@@ -7,31 +7,51 @@ simulation and review modes use sample data and never start the server.
 
 ## Set up one Mac
 
-Open **Lil Code.app** or your helper-bundled **Lil Code Dev.app**.
-Choose a mode, verify the detected native executable and select a trusted
-project folder. Review the provider and account before choosing **Connect**.
-Open **Settings…** to change the setup.
+Open a helper-bundled **Lil Code Dev.app** from this checkout.
+Choose **Continue with Codex** to use your ChatGPT subscription or
+**Continue with Claude Code** to use your Claude subscription. You can type
+immediately. Send becomes available when the account is ready. Lil Code
+never submits the draft for you. Messages count toward the selected plan.
 
-- **Local Chat** uses a Codex or Claude Code subscription signed in on this
-  Mac. The provider gets your messages in an isolated, read-only session
-  without project files or shell commands. Usage counts toward your plan.
-- **Project Coding** offers **Codex · ChatGPT** or **Claude Code** with
-  the login on this Mac. The server must advertise project support for the
-  selected provider. Review project trust and plan usage before connecting.
-  Project reads can go to the provider. Approve or decline each proposed
-  file change and command. Commands run in a temporary offline copy.
-  Files written by a command stay there. Approved edits go to the selected
-  checkout. You can start in the local checkout or a new worktree from
-  `HEAD`. An existing conversation keeps its original access and account.
-- For separate API billing, choose **Project Coding** and **Codex API key**.
-  Choose **Load Accounts** or **Add Account…**. Adding a key requires
-  explicit consent to separate API
-  billing and sharing the key with all current and future fully paired
-  devices. The key goes to the app-managed server through private standard
-  input. Saving does not test the key with OpenAI or start a turn.
-  Select the account to bill and confirm project trust separately. A new
-  conversation can run locally or in a new worktree from `HEAD`. Check
-  the access control before sending.
+If sign-in is needed, choose **Sign In with ChatGPT** or **Sign In with
+Claude**. The signed provider tool opens its normal browser flow. After it exits successfully, Lil Code checks the
+account again. You can also copy the command, run it in Terminal and choose
+**Retry**. Missing tools have an **Installation Guide** and **Check Again**.
+Returning accounts open directly in **Chats**. Use the account picker in
+the composer to switch accounts or choose **Add Account…**. Each account
+keeps its own conversations and drafts.
+
+### Projects and access
+
+Start a conversation without a folder in **Chats**. To work with files,
+choose **Add Project…** in the sidebar and confirm **Trust and Add** for
+the folder shown. Selecting a folder does not share its files. Every new
+conversation starts with **No project access**. Use the composer to choose
+access for the next message.
+
+| Access | What the agent can do |
+| --- | --- |
+| No project access | Use the messages in this conversation without project files or shell commands. |
+| Read only | Read files in the selected project. File contents can go to the provider. |
+| Ask before edits and commands | Read files and request approval for each change or command. Review the folder and proposed action before deciding. |
+
+With project access, a new conversation can use the project folder or a
+worktree from `HEAD` or a selected branch. Approved edits affect that
+checkout. Commands run in a temporary offline copy and their writes stay
+there. Withdrawing access affects future work. It cannot remove content
+already shared with the provider. A new window starts with its own editor.
+A saved draft with text can restore its access for that same account and
+folder. Review it before sending.
+
+### Optional API billing
+
+Open **More Options… → Codex API key**. Choose **Load Accounts** or
+**Add Account…**. Saving a key requires explicit consent to separate API
+billing and sharing the key with all current and future fully paired devices.
+The key goes to the app-managed server through private standard input.
+Saving does not test the key with OpenAI or start a turn. Select the
+account to bill and confirm the billing choice. Switching to a subscription
+requires choosing that account explicitly.
 
 Lil Code keeps management credentials and scoped grants separately in
 Keychain. A missing helper, changed installation, expired login or rejected
@@ -42,7 +62,7 @@ An unconfirmed message requires an explicit retry with the same request ID.
 Use **Load Earlier Messages** for older turns.
 
 An earlier version of the local server can keep running after you quit.
-If setup reports different provider settings or missing Project Coding
+If setup reports different provider settings or missing conversation access
 support, choose **Stop Local Server…** and confirm **Stop Local Server**.
 Lil Code offers this only for the exact instance it started. It saves open
 drafts and refuses to interrupt active work. Choose **Connect** to start
@@ -51,7 +71,7 @@ the bundled server. For API billing, reload and select the account first.
 Quitting leaves the service and running agents alone. Drafts and selection
 are stored per window and grant in private files in Application Support.
 These files are checksummed and have owner-only permissions. They are not
-encrypted by the app. On launch, Lil Code reopens the last verified setup.
+encrypted by the app. On launch, Lil Code reopens the last verified account without selecting a folder.
 Configured builds require explicit approval before installing updates.
 Lil Code saves drafts and checks for busy turns, approvals and terminals
 before requesting an idle stop of its own instance. Dev never starts the
@@ -281,22 +301,32 @@ LIL_CODE_TEST_HELPER="$PWD/.build/Lil Code Dev.app/Contents/Helpers/lil-code" \
 swift test --package-path Packages/LilCodeUpdates --force-resolved-versions --no-parallel
 ```
 
+In Pixelbook, open **Conversation → Welcome** or run
+`swift run pixelbook welcome`. On **Ready to connect**, choose a sample
+subscription and start typing. Press **⌘R** (**View → Reset Example**)
+with that example focused to replay the Metal reveal. You can also use
+the circular reset button beside the example title. Try the recovery
+states without contacting a provider. Choose **Composer** and **Sidebar**
+for account, access and folder examples. Run `swift run pixelbook --review welcome composer sidebar`
+for offscreen review. On a machine without Metal, the AppKit prism stays
+visible. With Reduce Motion enabled, the scene is still.
+
 The tests run the bundled Rust helper and compile inert provider fixtures.
-Local Chat and subscription projects use a foreground server under a
+Subscription tests use a foreground server under a
 temporary home with synthetic lifecycle reports. The API account test uses
 the managed helper. For a packaged rehearsal, see
 [the release checks](../release/REHEARSAL.md).
 
-In `SubscriptionProjectTests`, `codexChatGPTProjectCodingWithBundledHelper`
+In `SubscriptionProjectTests`, `codexChatGPTTrustedProjectWithBundledHelper`
 and `codexChatGPTNewWorktreeWithBundledHelper` drive the Mac controls through
 edits, offline commands, reconnect and stop.
-`claudeCodeProjectCodingWithBundledHelper` expects macOS to reject the
+`claudeCodeTrustedProjectWithBundledHelper` expects macOS to reject the
 unsigned Claude fixture before sign-in. A separate
-`claudeCodeProjectCodingWithScriptedServer` test exercises the successful
+`claudeCodeTrustedProjectWithScriptedServer` test exercises the successful
 Mac flow with scripted responses. Neither test uses a real Claude account.
 
 To rehearse setup recovery, set `LIL_CODE_TEST_PREVIOUS_HELPER` to the
-absolute path of a trusted pre-Project Coding helper alongside
+absolute path of a trusted helper predating conversation access alongside
 `LIL_CODE_TEST_HELPER` and run `--filter SetupRecoveryTests`. Without the
 older binary, the test removes the new capabilities from a fixture response.
 
