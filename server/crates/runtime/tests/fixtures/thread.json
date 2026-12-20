@@ -1,16 +1,16 @@
 {
-  "thread.start":{"requestId":"start-1","projectId":"p1","agent":"fake","access":"edit","location":{"kind":"local"},"prompt":"ask"},
+  "thread.start":{"requestId":"start-1","agent":"fake","access":"none","prompt":"ask"},
   "receipt":{"threadId":"t1","turnId":"u1"},
   "thread.read":{
     "seq":7,
-    "thread":{"threadId":"t1","projectId":"p1","ownerId":"device-a","title":"ask","agent":"fake","model":null,"accountId":null,"location":{"kind":"local"},"access":"edit","baseCommit":null,"path":"/tmp/demo","status":"waiting","turnId":"u1","updatedAt":1800000000000,"pinned":false,"archived":false},
-    "turns":[{"threadId":"t1","ownerId":"device-a","turnId":"u1","number":1,"status":"waiting","error":null}],
+    "thread":{"threadId":"t1","projectId":null,"ownerId":"device-a","title":"ask","agent":"fake","model":null,"accountId":null,"location":{"kind":"local"},"access":"none","baseCommit":null,"path":null,"status":"waiting","turnId":"u1","updatedAt":1800000000000,"pinned":false,"archived":false},
+    "turns":[{"threadId":"t1","ownerId":"device-a","turnId":"u1","number":1,"access":"none","status":"waiting","error":null}],
     "items":[{"threadId":"t1","ownerId":"device-a","turnId":"u1","itemId":"m1","position":1,"role":"user","text":"ask"}],
-    "pending":[{"threadId":"t1","turnId":"u1","approvalId":"a1","agent":"fake","cwd":"/tmp/demo","action":{"kind":"demo","description":"Record a simulated tool result"},"scope":"once","choices":["allowOnce","deny"],"expiresAt":1800000300000}],
+    "pending":[{"threadId":"t1","turnId":"u1","approvalId":"a1","agent":"fake","cwd":"No project access","action":{"kind":"demo","description":"Record a simulated tool result"},"scope":"once","choices":["allowOnce","deny"],"expiresAt":1800000300000}],
     "before":null
   },
   "approval.respond":{"requestId":"answer-1","threadId":"t1","turnId":"u1","approvalId":"a1","decision":"deny"},
   "turn.start":{"requestId":"follow-1","threadId":"t1","prompt":"wait"},
   "turn.cancel":{"requestId":"stop-1","threadId":"t1","turnId":"u2"},
-  "changes.diff":{"threadId":"t1","turnId":"u1","ownerId":"device-a","files":[],"preexisting":[],"available":true}
+  "changes.diff":{"threadId":"t1","turnId":"u1","ownerId":"device-a","files":[],"preexisting":[],"available":false}
 }

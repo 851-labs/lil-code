@@ -54,12 +54,13 @@ impl Draft {
         }
 
         let thread = store_thread(db, input.project_id, &origin, messages)?;
+        let change = Change::thread(&thread);
         Ok(Pending::new(SessionImported {
             thread_id: thread.thread_id,
             existing: false,
             origin,
         })
-        .notify(Change::Project(thread.project_id)))
+        .notify(change))
     }
 
     fn reviewed(self, db: &Db, project_id: &str) -> Result<SessionPreview> {
@@ -126,7 +127,7 @@ fn store_thread(
     let last = last.ok_or_else(format_error)?;
     let thread = Thread {
         thread_id,
-        project_id,
+        project_id: Some(project_id),
         owner_id,
         title,
         agent: match origin.source {
@@ -141,7 +142,7 @@ fn store_thread(
         parent: None,
         location: Location::Local,
         base_commit: None,
-        access: Access::Read,
+        access: Access::None,
         turn_id: last.turn_id,
         status: last.status,
         updated_at: now(),
@@ -164,6 +165,7 @@ fn store_turn(
     messages: &mut [SessionMessage],
 ) -> Result<Turn> {
     let turn = Turn {
+        access: Access::None,
         thread_id: thread_id.into(),
         owner_id: owner_id.into(),
         turn_id: uid(),

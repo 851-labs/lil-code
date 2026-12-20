@@ -18,7 +18,7 @@ use crate::{
     error::{Error, Result},
     threads::{check_prompt, require_owner},
 };
-use lil_code_protocol::{Grant, Thread};
+use lil_code_protocol::{Access, Grant, Thread};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Serialize, Deserialize)]
@@ -33,6 +33,7 @@ struct Entry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachment_ids: Vec<String>,
     author: String,
+    access: Access,
     prompt: String,
 }
 
@@ -76,32 +77,57 @@ fn stale_turn() -> Error {
     )
 }
 
+// Use the same checks at admission, dequeue, steering and delivery. A run
+// grant cannot spend another account's budget or imply checkout permissions.
+pub(crate) fn authorize_run(grant: &Grant, thread: &Thread) -> Result<()> {
+    if !grant.allows("run")
+        || !grant.permits_thread(thread.project_id.as_deref(), thread.account_id.as_deref())
+    {
+        return Err(Error::forbidden());
+    }
+    // Only the owner and authenticated full members receive pairedRun.
+    if grant.allows("pairedRun") {
+        return Ok(());
+    }
+    if (thread.agent != "fake" || thread.account_id.is_some())
+        && (grant.account_id.is_none() || grant.account_id != thread.account_id)
+    {
+        return Err(Error::forbidden());
+    }
+    if thread.agent == "fake" {
+        return Ok(());
+    }
+    let permitted = match thread.access {
+        Access::None => true,
+        Access::Read => grant.allows("fileRead"),
+        Access::Edit => grant.allows("fileRead") && grant.allows("fileWrite"),
+    };
+    if !permitted {
+        return Err(Error::forbidden());
+    }
+    Ok(())
+}
+
 pub(crate) fn scope(db: &Db, grant: &Grant, thread: &Thread) -> Result<()> {
-    if grant.client_id != "owner"
+    authorize_run(grant, thread)?;
+    if !grant.allows("pairedRun")
         && db
             .local::<bool>("nativeSession", &thread.thread_id)?
             .unwrap_or(false)
     {
         return Err(Error::forbidden());
     }
-    if !grant.permits(&thread.project_id)
-        || (!grant.allows("admin")
-            && (thread.agent != "fake" || thread.account_id.is_some())
-            && (grant.account_id.is_none() || grant.account_id != thread.account_id))
-    {
-        return Err(Error::forbidden());
-    }
     Ok(())
 }
 
-fn original_grant(db: &Db, author: &str, thread: &Thread) -> Result<Grant> {
+pub(crate) fn original_grant(db: &Db, author: &str, thread: &Thread) -> Result<Grant> {
     let grant = if author == "owner" {
         owner_grant()
     } else {
         let hash: String = db.local("clientId", author)?.ok_or_else(Error::forbidden)?;
         db.local("client", &hash)?.ok_or_else(Error::forbidden)?
     };
-    if grant.client_id != author || !grant.allows("run") {
+    if grant.client_id != author {
         return Err(Error::forbidden());
     }
     scope(db, &grant, thread)?;

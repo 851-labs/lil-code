@@ -27,7 +27,7 @@ pub const CLIENT_CURRENT: Method<Empty, Grant> = Method::query(
 pub const CLIENT_ISSUE: Method<Issue, Issued> = Method::mutation(
     "client.issue",
     Owner,
-    "Grant limited API access to a client",
+    "Grant client scopes, optionally limited to a project, an account, or both",
     || json!({"requestId": "r1", "scopes": ["read"]}),
 );
 

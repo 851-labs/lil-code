@@ -42,10 +42,9 @@ pub(super) fn start() -> String {
         r#""ephemeral":true"#,
         r#""environments":[]"#,
         r#""sandbox":"read-only""#,
-        "run_command",
-        "write_file",
-        "create_file",
-        "read_file",
+        r#""name":"read_file""#,
+        r#""name":"list_files""#,
+        r#""name":"search_files""#,
     ] {
         assert!(start.contains(field));
     }
@@ -56,6 +55,11 @@ pub(super) fn start() -> String {
         r#"{"turn":{"id":"t","status":"inProgress"}}"#,
     );
     assert!(prompt.contains(r#""environments":[]"#));
+    let current = prompt.rsplit("Current request:").next().unwrap();
+    let edit = !current.contains("follow up read-only");
+    for name in ["run_command", "write_file", "create_file"] {
+        assert_eq!(start.contains(&format!(r#""name":"{name}""#)), edit);
+    }
     println!(
         "{}",
         r#"{"method":"item/agentMessage/delta","params":{"threadId":"fixture-thread","turnId":"t","itemId":"m","delta":"Working "}}"#

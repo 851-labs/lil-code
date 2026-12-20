@@ -64,9 +64,16 @@ impl StoredTask {
         threads::ensure_idle(db, &task.project_id)?;
 
         // No owner token, native session or permission to answer approvals.
+        let mut scopes = vec!["run".into()];
+        if task.access != lil_code_protocol::Access::None {
+            scopes.push("fileRead".into());
+        }
+        if task.access == lil_code_protocol::Access::Edit {
+            scopes.push("fileWrite".into());
+        }
         let grant = Grant {
             client_id: format!("task:{}", task.task_id),
-            scopes: vec!["run".into()],
+            scopes,
             project_id: Some(task.project_id.clone()),
             account_id: task.account_id.clone(),
         };
@@ -77,10 +84,9 @@ impl StoredTask {
 fn thread_input(task: &TaskInfo) -> StartThread {
     StartThread {
         request_id: format!("{}:{}", task.task_id, task.run_count + 1),
-        project_id: task.project_id.clone(),
+        project_id: Some(task.project_id.clone()),
         agent: Some(task.agent.clone()),
         account_id: task.account_id.clone(),
-        subscription_mode: None,
         model: task.model.clone(),
         effort: None,
         attachment_ids: vec![],

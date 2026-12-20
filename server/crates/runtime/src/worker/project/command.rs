@@ -109,7 +109,7 @@ impl Scratch {
         cmd.process_group(0);
         let mut child = {
             let db = sink.app.lock().map_err(|_| Interrupted)?;
-            sink.authorized(&db).map_err(|_| Interrupted)?;
+            sink.authorized_checkout(&db).map_err(|_| Interrupted)?;
             cmd.spawn()?
         };
         #[cfg(target_os = "macos")]

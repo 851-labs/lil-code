@@ -33,7 +33,7 @@ pub use native_codex::recover_logins as recover_codex_logins;
 pub use project::{ProjectResult, ProjectTool};
 pub use runtime::{Delivery, Event, Interrupted, Outcome, Runtime};
 
-use lil_code_protocol::{Patch, ReasoningEffort};
+use lil_code_protocol::{Access, Patch, ReasoningEffort};
 use lil_code_sandbox as sandbox;
 use peer::Peer;
 use std::{
@@ -96,20 +96,33 @@ pub enum Provider {
 }
 
 impl Provider {
-    /// Whether this login requires a private empty directory and no checkout.
+    /// Whether this turn uses the device owner's subscription sign-in.
     pub fn native(&self) -> bool {
-        matches!(self, Self::CodexLogin | Self::ClaudeLogin) || self.project()
+        matches!(
+            self,
+            Self::CodexLogin | Self::ClaudeLogin | Self::CodexProject | Self::ClaudeProject
+        )
     }
 
-    /// The provider may request scoped operations, never mount the checkout.
-    pub fn project(&self) -> bool {
-        matches!(self, Self::CodexProject | Self::ClaudeProject)
+    /// Whether the owner handles project operations through scoped callbacks.
+    pub fn project(&self, access: Access) -> bool {
+        access != Access::None
+            && matches!(
+                self,
+                Self::CodexProject | Self::ClaudeProject | Self::CodexKey(_)
+            )
     }
 
     /// Check a prompt or reply before storing or transmitting it.
     pub fn contains_credential(&self, text: &str) -> bool {
         let key = self.redaction_key();
         !key.is_empty() && text.contains(key)
+    }
+
+    /// Check decoded JSON keys and values, including escaped input.
+    pub fn contains_credential_in(&self, value: &serde_json::Value) -> bool {
+        let key = self.redaction_key();
+        !key.is_empty() && redaction::contains_key(value, key)
     }
 
     /// Suppress a complete patch if any path or content contains the key.
@@ -135,10 +148,11 @@ pub struct Task {
     pub prompt: String,
     /// Validated image data URLs for the selected model.
     pub image_urls: Vec<String>,
-    /// Authorized checkout. Native sign-in always substitutes an empty directory.
+    /// Authorized checkout. Only OpenCode with explicit project access uses it.
     pub cwd: PathBuf,
-    /// Whether the sandbox may allow writes within this checkout.
-    pub edit: bool,
+    /// This turn's permission. Native providers never mount the checkout,
+    /// even when the owner accepts approved changes through project tools.
+    pub access: Access,
     /// Locally persisted provider session to resume, if any.
     pub session: Option<String>,
     /// Selected provider model or its default.
@@ -147,6 +161,18 @@ pub struct Task {
     pub effort: Option<ReasoningEffort>,
     /// Authorized account and login method for this turn.
     pub provider: Provider,
+}
+
+impl Task {
+    fn project(&self) -> bool {
+        self.provider.project(self.access)
+    }
+
+    /// Permission to edit via a tool request is distinct from permission
+    /// to mount a writable checkout in a provider process.
+    fn writable_checkout(&self) -> bool {
+        matches!(self.provider, Provider::OpenCode(_)) && self.access == Access::Edit
+    }
 }
 
 /// Run one turn in a private worker home beneath the trusted, locked profile.

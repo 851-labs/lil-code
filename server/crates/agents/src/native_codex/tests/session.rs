@@ -77,16 +77,24 @@ pub(super) async fn exercise() {
         "interrupt",
         "cancel",
         "project",
+        "project-read",
+        "project-read-forced-command",
         "project-follow-up",
         "project-old",
         "project-persisted",
         "project-wrong-turn",
         "project-withdrawn",
+        "project-duplicate",
     ] {
         let session = case.starts_with("resume").then(|| saved.clone().unwrap());
         let mut task = seed_turn(&cwd, case, session);
         if case.starts_with("project") {
             task.provider = Provider::CodexProject;
+            task.access = if case.starts_with("project-read") {
+                lil_code_protocol::Access::Read
+            } else {
+                lil_code_protocol::Access::Edit
+            };
             if case == "project-follow-up" {
                 task.session = Some("codex-project-replay-v1".into());
             }
@@ -96,6 +104,7 @@ pub(super) async fn exercise() {
         let capture = Capture::default();
         let (mut child, mut peer) = start_peer(command, case, capture.clone()).await;
         peer.provider = task.provider.clone();
+        peer.access = task.access;
         let result = timeout(
             Duration::from_secs(4),
             run_turn(&capture, &mut peer, &task, case),
@@ -120,7 +129,7 @@ pub(super) async fn exercise() {
         );
         assert_eq!(fs::read(&login).unwrap(), b"sentinel");
         if case.starts_with("project") {
-            let allowed = matches!(case, "project" | "project-follow-up");
+            let allowed = matches!(case, "project" | "project-follow-up" | "project-read");
             assert_eq!(result.is_ok(), allowed, "{case}: {result:?}");
             assert_eq!(
                 capture.called.load(std::sync::atomic::Ordering::SeqCst),
@@ -189,7 +198,7 @@ fn seed_turn(cwd: &Path, case: &str, session: Option<String>) -> Task {
         prompt: "test message".into(),
         session,
         cwd: cwd.to_owned(),
-        edit: false,
+        access: lil_code_protocol::Access::None,
         provider: Provider::CodexLogin,
         effort: None,
         image_urls: vec![],
@@ -234,6 +243,7 @@ async fn start_peer(mut command: Command, case: &str, capture: Capture) -> (Chil
     .unwrap();
     let peer = Peer {
         provider: Provider::CodexLogin,
+        access: lil_code_protocol::Access::None,
         filter: Default::default(),
         metadata: Default::default(),
         buffer: Vec::new(),

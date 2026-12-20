@@ -1,12 +1,17 @@
 //! Exercise real admission, the host tool boundary and decisions. Only the
 //! compiled offline fixture ever runs. It cannot access a native login.
+mod permissions;
+
 use super::{App, Providers, Sink, register};
 use crate::{api::owner_grant, threads::pending, uid, worker::Transcript};
 use lil_code_agents::{Interrupted, ProjectResult, ProjectTool, Provider, Runtime};
-use lil_code_protocol::{Approval, ToolOutcome};
+use lil_code_protocol::{Access, AccountAuth, Approval, ToolOutcome};
 use serde_json::{Value, json};
 use std::{fs, os::unix::fs::symlink, path::Path, sync::Arc, time::Duration};
 use tokio::{task::JoinHandle, time::timeout};
+
+// Include a JSON escape so the checks also exercise decoded file contents.
+const TEST_KEY: &str = "isolated-fixture-\"credential";
 
 struct Fixture {
     sink: Sink,
@@ -19,6 +24,10 @@ impl Fixture {
     }
 
     async fn with_agent(parent: &Path, agent: &str) -> Self {
+        Self::with_policy(parent, agent, AccountAuth::Subscription, Access::Edit).await
+    }
+
+    async fn with_policy(parent: &Path, agent: &str, auth: AccountAuth, access: Access) -> Self {
         let providers = Providers {
             codex: Some(parent.join("never-launched")),
             claude: Some(parent.join("never-launched")),
@@ -37,17 +46,20 @@ impl Fixture {
         let app = control.app();
         let project = register(&app, parent);
         let call = |name, input| app.execute(app.owner, name, input).unwrap();
-        let account = call(
-            "account.save",
-            json!({"requestId":"save","agent":agent,"name":"Test"}),
-        );
-        call(
-            "account.bind",
-            json!({"requestId":"bind","accountId":account["accountId"],"connected":true}),
-        );
+        let mut save = json!({"requestId":"save","agent":agent,"auth":auth,"name":"Test"});
+        if auth == AccountAuth::ApiKey {
+            save["credential"] = json!(TEST_KEY);
+        }
+        let account = call("account.save", save);
+        if auth == AccountAuth::Subscription {
+            call(
+                "account.bind",
+                json!({"requestId":"bind","accountId":account["accountId"],"connected":true}),
+            );
+        }
         let input = json!({
             "requestId":"start","agent":agent,"accountId":account["accountId"],"projectId":project,
-            "access":"edit","subscriptionMode":"project","prompt":"Test"
+            "access":access,"prompt":"Test"
         });
         let job = {
             let db = app.lock().unwrap();
@@ -59,10 +71,8 @@ impl Fixture {
             tx.commit().unwrap();
             turn.job
         };
-        assert!(matches!(
-            (agent, &job.provider),
-            ("codex", Provider::CodexProject) | ("claude", Provider::ClaudeProject)
-        ));
+        assert_eq!(job.provider.native(), auth == AccountAuth::Subscription);
+        assert_eq!(job.provider.project(access), access != Access::None);
         Self {
             sink: Sink::new(app, &job),
             _runtime: runtime,
@@ -74,7 +84,7 @@ impl Fixture {
     }
 
     fn tool(&self, tool: ProjectTool) -> JoinHandle<anyhow::Result<ProjectResult>> {
-        let transcript = Transcript::new(self.sink.clone(), Provider::CodexProject);
+        let transcript = Transcript::new(self.sink.clone());
         tokio::spawn(transcript.project(tool))
     }
 
@@ -136,8 +146,8 @@ async fn claude_project_runs_node_tests_without_a_network_or_login_grant() {
         provider: Provider::ClaudeProject,
         prompt: "make change".into(),
         image_urls: vec![],
-        cwd: folder.clone(),
-        edit: false,
+        cwd: Default::default(),
+        access: Access::Edit,
         model: None,
         effort: None,
         session: None,
@@ -147,27 +157,27 @@ async fn claude_project_runs_node_tests_without_a_network_or_login_grant() {
         network: false,
         ..Default::default()
     };
-    let transcript = Transcript::new(test.sink.clone(), task.provider.clone());
+    let transcript = Transcript::new(test.sink.clone());
     let profile = root.join("profile");
     let id = &test.sink.thread.thread_id;
     let worker = lil_code_agents::run(&providers, &profile, id, task, transcript);
-    let decisions = async {
-        for (kind, decision) in [
-            ("fileChange", "deny"),
-            ("fileChange", "allowOnce"),
-            ("command", "allowOnce"),
-        ] {
-            let proposal = test.preview().await;
-            assert_eq!(proposal.action["kind"], kind);
-            test.answer(&proposal, decision);
-        }
-    };
-    let (outcome, ()) = timeout(Duration::from_secs(18), async {
-        tokio::join!(worker, decisions)
-    })
-    .await
-    .unwrap();
-    assert!(matches!(outcome, lil_code_agents::Outcome::Completed));
+    tokio::pin!(worker);
+    // An early fixture exit must report the adapter outcome immediately,
+    // instead of waiting for an approval that can no longer arrive.
+    for (kind, decision) in [
+        ("fileChange", "deny"),
+        ("fileChange", "allowOnce"),
+        ("command", "allowOnce"),
+    ] {
+        let proposal = tokio::select! {
+            outcome = &mut worker => panic!("Claude exited before {kind} {decision}: {outcome:?}"),
+            preview = test.preview() => preview,
+        };
+        assert_eq!(proposal.action["kind"], kind);
+        test.answer(&proposal, decision);
+    }
+    let outcome = timeout(Duration::from_secs(18), worker).await.unwrap();
+    assert_eq!(outcome, lil_code_agents::Outcome::Completed);
     assert_eq!(
         fs::read_to_string(folder.join("demo.txt")).unwrap(),
         "fixed\n"
@@ -192,7 +202,10 @@ async fn stale_file_and_client_grants_cannot_change_approved_data() {
     let read = || ProjectTool::ReadFile {
         path: "demo.txt".into(),
     };
-    let chat = Transcript::new(test.sink.clone(), Provider::CodexLogin);
+    let chat = Transcript::new(Sink {
+        provider: Provider::CodexLogin,
+        ..test.sink.clone()
+    });
     assert!(chat.project(read()).await.is_err());
     let value = test.tool(read()).await.unwrap().unwrap();
     assert!(value.outcome == ToolOutcome::Completed);

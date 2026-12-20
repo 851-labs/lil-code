@@ -4,7 +4,7 @@
 use super::busy;
 use crate::{
     db::Db,
-    error::Result,
+    error::{Error, Result},
     projects::checkout::{self, absent},
     sandbox, terminal,
     threads::delegation,
@@ -56,18 +56,45 @@ impl Target {
         thread: &Thread,
         number: u64,
     ) -> Result<Self> {
-        let (root, source) = checkout::root(db, &thread.project_id)?;
         let start = Start::classify(db, thread, number)?;
+        let active = db
+            .list::<Thread>("thread")?
+            .into_iter()
+            .filter(|other| other.owner_id == thread.owner_id && other.status.active())
+            .collect::<Vec<_>>();
+        if active.len() >= MAX_ACTIVE {
+            return Err(busy());
+        }
+        // Merely organizing a conversation under a project must never open
+        // its directory, create a checkout, or require a local path binding.
+        if thread.access == Access::None {
+            if start == Start::New && !matches!(thread.location, Location::Local) {
+                return Err(Error::invalid("A new worktree requires project access"));
+            }
+            return Ok(Self {
+                start,
+                folder: PathBuf::new(),
+                worktree: None,
+            });
+        }
+        let project = thread
+            .project_id
+            .as_deref()
+            .ok_or_else(|| Error::invalid("Choose a project for file access"))?;
+        let (root, source) = checkout::root(db, project)?;
         let base = match &thread.location {
             Location::NewWorktree { base } if thread.base_commit.is_none() => Some(base),
             _ => None,
         };
         let id = &thread.thread_id;
-        if start == Start::New {
+        // Bind an initially text-only conversation on first access. Keep
+        // this identity across downgrades, even if a worktree is removed.
+        let pinned = db.local::<(u64, u64)>("source", id)?;
+        let first_binding =
+            start == Start::New || (pinned.is_none() && matches!(thread.location, Location::Local));
+        if first_binding {
             db.remember("source", id, &source)?;
-        } else if db.local::<(u64, u64)>("source", id)? != Some(source)
-            || (start != Start::Branch && base.is_some())
-        {
+        } else if pinned != Some(source) || (start != Start::Branch && base.is_some()) {
             return Err(absent());
         }
         let target = if let Some(base) = base {
@@ -79,7 +106,7 @@ impl Target {
                     base: base.clone(),
                 }),
             }
-        } else if start == Start::New {
+        } else if first_binding {
             db.remember("checkoutIdentity", id, &source)?;
             Self {
                 start,
@@ -93,7 +120,9 @@ impl Target {
                 worktree: None,
             }
         };
-        target.check_writers(db, terminals, thread)?;
+        if thread.access == Access::Edit {
+            target.check_writers(db, terminals, active)?;
+        }
         Ok(target)
     }
 
@@ -101,22 +130,11 @@ impl Target {
         &self,
         db: &Db,
         terminals: &terminal::Registry,
-        thread: &Thread,
+        active: Vec<Thread>,
     ) -> Result<()> {
         let path = self.folder.to_str().ok_or_else(absent)?;
-        if thread.access == Access::Edit && terminal::overlaps(terminals, &self.folder)? {
+        if terminal::overlaps(terminals, &self.folder)? {
             return Err(busy());
-        }
-        let active = db
-            .list::<Thread>("thread")?
-            .into_iter()
-            .filter(|other| other.owner_id == thread.owner_id && other.status.active())
-            .collect::<Vec<_>>();
-        if active.len() >= MAX_ACTIVE {
-            return Err(busy());
-        }
-        if thread.access != Access::Edit {
-            return Ok(());
         }
         for other in active.into_iter().filter(|t| t.access == Access::Edit) {
             let other_path = db

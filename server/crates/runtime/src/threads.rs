@@ -111,11 +111,9 @@ pub(crate) fn check_prompt(s: &str) -> Result<()> {
 }
 
 pub(crate) fn ensure_idle(db: &Db, project: &str) -> Result<()> {
-    if db
-        .list::<Thread>("thread")?
-        .iter()
-        .any(|t| t.owner_id == db.id() && t.project_id == project && t.status.active())
-    {
+    if db.list::<Thread>("thread")?.iter().any(|t| {
+        t.owner_id == db.id() && t.project_id.as_deref() == Some(project) && t.status.active()
+    }) {
         return Err(busy());
     }
     Ok(())
@@ -129,7 +127,7 @@ impl Scope<'_> {
             return Err(Error::conflict("stale_turn", "Turn has already ended"));
         }
         let mut targets = delegation::active_children(self.db, &thread)?;
-        let change = Change::Project(thread.project_id.clone());
+        let change = Change::thread(&thread);
         targets.push(thread);
         let mut ids = Vec::with_capacity(targets.len());
         for mut target in targets {
@@ -168,6 +166,6 @@ impl Scope<'_> {
             ),
         )?;
         set_status(self.db, &mut thread, &mut turn, Status::Running)?;
-        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(thread.project_id)))
+        Ok(Pending::new(Ack { ok: true }).notify(Change::thread(&thread)))
     }
 }

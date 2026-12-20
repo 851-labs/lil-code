@@ -153,7 +153,7 @@ def private_input(env):
     """Explicit stdin can also be a terminal. No key should be echoed."""
     marker = "synthetic-terminal-marker"
     payload = json.dumps({
-        "requestId": "private-input", "agent": "codex",
+        "requestId": "private-input", "agent": "codex", "auth": "apiKey",
         "name": "Terminal test", "credential": marker,
     }).encode()
     with Outer(env, "call", "account.save", "-", command="api") as tty:

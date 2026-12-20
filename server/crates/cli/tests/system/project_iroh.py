@@ -90,9 +90,10 @@ def foreground(binary, root, home, flags):
 
 
 def host(call, project, agent):
-    assert agent + "SubscriptionProjects" in call("server.hello")["capabilities"]
+    assert "conversationAccess" in call("server.hello")["capabilities"]
     call("project.register", requestId="project", path=str(project), trusted=True)
-    account = call("account.save", requestId="account", name="Fixture", agent=agent)["accountId"]
+    account = call("account.save", requestId="account", name="Fixture", agent=agent,
+                   auth="subscription")["accountId"]
     bound = call("account.bind", requestId="connect", accountId=account, connected=True)
     assert bound["credentialStatus"] == "localLogin"
     print(call("device.invite", requestId="invite")["code"], flush=True)
@@ -101,6 +102,7 @@ def host(call, project, agent):
     thread, = call("thread.list")["threads"]
     view = call("thread.read", threadId=thread["threadId"])
     assert view["thread"]["accountId"] == account and view["thread"]["agent"] == agent
+    assert all(turn["access"] == "edit" for turn in view["turns"])
     assert [t["status"] for t in view["turns"]] == ["completed", "completed", "cancelled", "waiting"]
     waiting, = view["pending"]
     assert waiting["action"] == dict(kind="fileChange", cwd=waiting["cwd"], changes=[
@@ -146,10 +148,11 @@ def control(call, agent):
     assert group["deviceId"] != owner and len(group["devices"]) == 2
     project, = wait_for(call, "project.list", lambda v: v["projects"])["projects"]
     account, = wait_for(call, "account.list", lambda v: v["accounts"])["accounts"]
-    assert account["agent"] == agent and account["credentialStatus"] == "reauthenticationRequired"
+    assert account["auth"] == "subscription" and account["agent"] == agent
+    assert account["credentialStatus"] == "reauthenticationRequired"
     assert project["path"] is None and not project["trusted"]
     request = dict(ownerId=owner, projectId=project["projectId"], accountId=account["accountId"],
-                   agent=agent, prompt="make change", requestId="start", subscriptionMode="project",
+                   prompt="make change", requestId="start",
                    access="edit", location={"kind": "newWorktree", "base": "HEAD"})
     first = call("remote.thread.start", **request)
     assert call("remote.thread.start", **request) == first

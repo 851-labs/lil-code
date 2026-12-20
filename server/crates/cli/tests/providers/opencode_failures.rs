@@ -16,7 +16,7 @@ async fn partial_turns_keep_safe_output_and_resume_after_provider_errors() {
     let account = server
         .ok(
             "account.save",
-            json!({"agent":"opencode","name":"Scripted","credential":SAMPLE}),
+            json!({"agent":"opencode","name":"Scripted","auth":"apiKey","credential":SAMPLE}),
         )
         .await;
     let thread = server
@@ -24,7 +24,7 @@ async fn partial_turns_keep_safe_output_and_resume_after_provider_errors() {
             "thread.start",
             json!({
                 "agent":"opencode","projectId":project["projectId"],"accountId":account["accountId"],
-                "model":"openai/test","prompt":"hello"
+                "model":"openai/test","prompt":"hello","access":"read"
             }),
         )
         .await;

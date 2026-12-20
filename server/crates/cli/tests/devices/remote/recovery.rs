@@ -98,7 +98,7 @@ async fn lost_http_replies_survive_restart_without_answering_the_next_action() {
     hint(&mut stream, "ready").await;
     let start = json!({
         "requestId":"start", "ownerId":host.id, "projectId":project,
-        "agent":"fake", "prompt":"ask"
+        "agent":"fake", "prompt":"ask", "access":"edit"
     });
     let unread = send_unread(&controller, START, &start).await;
     let list = host

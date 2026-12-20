@@ -79,6 +79,65 @@ mod tests {
     use tempfile::tempdir;
 
     #[tokio::test]
+    async fn conversations_without_project_access_never_reserve_a_checkout() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("project");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("note.txt"), "original").unwrap();
+        let (_runtime, _, control) = open(
+            &tmp.path().join("profile"),
+            "isolated file test",
+            Providers::default(),
+            None,
+            false,
+        )
+        .await
+        .unwrap();
+        let app = control.app();
+        let call = |method, params| app.execute(app.owner, method, params).unwrap();
+        let project = call(
+            "project.register",
+            json!({"requestId":"add","path":root,"trusted":true}),
+        )["projectId"]
+            .clone();
+        let chat = call(
+            "thread.start",
+            json!({"requestId":"chat","agent":"fake","prompt":"wait"}),
+        );
+        let grouped = call(
+            "thread.start",
+            json!({"requestId":"grouped","projectId":project,"agent":"fake","prompt":"wait"}),
+        );
+        for turn in [&chat, &grouped] {
+            let thread = &turn["threadId"];
+            let snapshot = call("thread.read", json!({"threadId":thread}));
+            assert_eq!(snapshot["thread"]["access"], "none");
+            assert_eq!(snapshot["thread"]["status"], "running");
+            assert!(snapshot["thread"]["path"].is_null());
+            assert!(
+                app.lock()
+                    .unwrap()
+                    .local::<String>("checkout", thread.as_str().unwrap())
+                    .unwrap()
+                    .is_none()
+            );
+            let read = json!({"projectId":project,"threadId":thread,"path":"note.txt"});
+            assert!(app.execute(app.owner, "file.read", read).is_err());
+        }
+
+        let file = call("file.read", json!({"projectId":project,"path":"note.txt"}));
+        call(
+            "file.write",
+            json!({
+                "requestId":"save","projectId":project,"path":"note.txt",
+                "version":file["version"],"text":"saved"
+            }),
+        );
+        assert_eq!(fs::read_to_string(root.join("note.txt")).unwrap(), "saved");
+        control.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn a_save_requires_a_durable_request_before_replacing_the_file() {
         let tmp = tempdir().unwrap();
         let root = tmp.path().join("checkout");

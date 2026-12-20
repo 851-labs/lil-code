@@ -380,6 +380,48 @@ async fn parallel_worktrees_stay_isolated_and_rebinding_fences_existing_threads(
 }
 
 #[tokio::test]
+async fn worktree_access_is_explicit_and_cannot_follow_a_rebind_after_downgrade() {
+    let scratch = tempdir().unwrap();
+    let dir = scratch.path().canonicalize().unwrap();
+    let root = dir.join("source");
+    repository(&root).await;
+    let other = dir.join("replacement");
+    repository(&other).await;
+    let server = Server::launch(&dir).await;
+    let project = server.register(&root).await;
+    let mut start = json!({
+        "projectId":project,"agent":"fake","prompt":"hello",
+        "location":{"kind":"newWorktree","base":"main"}
+    });
+    let denied = server
+        .post("thread.start", start.clone(), StatusCode::BAD_REQUEST)
+        .await;
+    assert_eq!(denied["error"]["code"], "invalid_params");
+    start["access"] = json!("read");
+    let first = server.ok("thread.start", start).await;
+    let path = checkout(&server.until(&first, "completed").await);
+
+    let mut lower = follow(&first);
+    lower["access"] = json!("none");
+    lower["expectedHeadTurnId"] = first["turnId"].clone();
+    let chat = server.ok("turn.start", lower).await;
+    let view = server.until(&chat, "completed").await;
+    assert!(view["thread"]["path"].is_null());
+    let bind = |folder: &Path| json!({"projectId":project,"path":folder,"trusted":true});
+    server.ok("project.bind", bind(&other)).await;
+    let mut resume = follow(&chat);
+    resume["access"] = json!("read");
+    resume["expectedHeadTurnId"] = chat["turnId"].clone();
+    server
+        .conflict("turn.start", resume.clone(), "checkout_unavailable")
+        .await;
+    server.ok("project.bind", bind(&root)).await;
+    let restored = server.ok("turn.start", resume).await;
+    assert_eq!(checkout(&server.until(&restored, "completed").await), path);
+    server.shutdown().await;
+}
+
+#[tokio::test]
 async fn failed_worktree_setup_never_runs_the_agent_in_the_original_project() {
     let scratch = tempdir().unwrap();
     let dir = scratch.path().canonicalize().unwrap();

@@ -11,7 +11,9 @@ use crate::{
     uid,
 };
 use lil_code_agents::Delivery;
-use lil_code_protocol::{Item, Status, SteerReceipt, SteerStatus, SteerTurn, Steering, Thread};
+use lil_code_protocol::{
+    Access, Item, Status, SteerReceipt, SteerStatus, SteerTurn, Steering, Thread,
+};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::broadcast;
@@ -20,6 +22,7 @@ use tokio::sync::broadcast;
 struct Instruction {
     state: Steering,
     author: String,
+    access: Access,
     prompt: Option<String>,
 }
 
@@ -66,15 +69,17 @@ impl Scope<'_> {
                 status: SteerStatus::Pending,
             },
             author: self.grant.client_id.clone(),
+            access: thread.access,
             prompt: Some(input.prompt),
         };
         instruction.save(self.db, &thread.thread_id)?;
+        let change = Change::thread(&thread);
         Ok(Pending::new(SteerReceipt {
             thread_id: thread.thread_id,
             turn_id: thread.turn_id,
             steer_id,
         })
-        .notify(Change::Project(thread.project_id)))
+        .notify(change))
     }
 }
 
@@ -107,7 +112,8 @@ pub(crate) struct Inbox {
     app: Arc<App>,
     thread_id: String,
     turn_id: String,
-    project_id: String,
+    project_id: Option<String>,
+    access: Access,
     changes: broadcast::Receiver<Change>,
     inspect: bool,
 }
@@ -117,6 +123,7 @@ impl Inbox {
         Self {
             app: app.clone(),
             project_id: thread.project_id.clone(),
+            access: thread.access,
             thread_id: thread.thread_id.clone(),
             turn_id: thread.turn_id.clone(),
             changes: app.bus.subscribe(),
@@ -136,7 +143,8 @@ impl Inbox {
                 }
             }
             match self.changes.recv().await {
-                Ok(Change::Project(id)) if id != self.project_id => continue,
+                Ok(Change::Project(id)) if self.project_id.as_ref() != Some(&id) => continue,
+                Ok(Change::Thread { project, .. }) if self.project_id != project => continue,
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => self.inspect = true,
                 Err(broadcast::error::RecvError::Closed) => anyhow::bail!("Steering unavailable"),
             }
@@ -162,16 +170,19 @@ impl Inbox {
         }
         require_owner(&db, &thread)?;
         let prompt = instruction.prompt.take().ok_or_else(Error::internal)?;
-        if original_grant(&db, &instruction.author, &thread).is_err()
+        if thread.project_id != self.project_id
+            || thread.access != self.access
+            || instruction.access != thread.access
+            || original_grant(&db, &instruction.author, &thread).is_err()
             || validate_prompt(&db, &thread, &prompt).is_err()
         {
             instruction.end(&db, &thread.thread_id, SteerStatus::Rejected)?;
-            self.app.notify(Change::Project(thread.project_id));
+            self.app.notify(Change::thread(&thread));
             return Ok(None);
         }
         instruction.state.status = SteerStatus::Sending;
         instruction.save(&db, &thread.thread_id)?;
-        self.app.notify(Change::Project(thread.project_id));
+        self.app.notify(Change::thread(&thread));
         Ok(Some(Delivery {
             id: instruction.state.steer_id,
             prompt,
@@ -188,6 +199,7 @@ pub(crate) fn resolve(
 ) -> Result<()> {
     let mut instruction = Instruction::load(db, &thread.thread_id)?.ok_or_else(stale_turn)?;
     if instruction.state.turn_id != thread.turn_id
+        || instruction.access != thread.access
         || instruction.state.steer_id != id
         || instruction.state.status != SteerStatus::Sending
     {

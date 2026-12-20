@@ -117,20 +117,19 @@ async fn unknown_device_protocol_fails_before_the_application_sees_a_request() {
     }));
 
     // An HTTP v1 client says nothing about the paired device protocol.
-    // Exercise a real QUIC handshake with one unsupported protocol name.
-    let connection = timeout(
-        HANDSHAKE,
-        origin.endpoint.connect(peer, b"lil-code/device/2"),
-    )
-    .await
-    .expect("the endpoint should reject the handshake");
-    assert!(connection.is_err());
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    // Reject both an obsolete peer and an unknown future version.
+    for version in [b"lil-code/device/1", b"lil-code/device/3"] {
+        let connection = timeout(HANDSHAKE, origin.endpoint.connect(peer.clone(), version))
+            .await
+            .expect("the endpoint should reject the handshake");
+        assert!(connection.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
     let reply = origin
-        .request(target.endpoint.id(), target.address(), b"v1".to_vec())
+        .request(target.endpoint.id(), target.address(), b"v2".to_vec())
         .await
         .unwrap();
-    assert_eq!(reply, b"v1");
+    assert_eq!(reply, b"v2");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     target.close().await;
     origin.close().await;

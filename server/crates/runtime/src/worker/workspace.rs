@@ -8,7 +8,7 @@ use crate::{
     projects::{checkout, protection},
 };
 use lil_code_projects::{Baseline, Checkpoint};
-use lil_code_protocol::{Access, Location, Patch, Thread};
+use lil_code_protocol::{Access, Patch, Thread};
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
@@ -18,7 +18,7 @@ pub(super) enum Preparation {
 }
 
 pub(super) enum Workspace {
-    Native,
+    Isolated,
     Checkout(Baseline),
 }
 
@@ -30,19 +30,20 @@ pub(super) async fn prepare(
     if cancel.is_cancelled() {
         return Ok(Preparation::Interrupted);
     }
-    if job.provider.native() && !job.provider.project() {
-        if !matches!(job.thread.agent.as_str(), "codex" | "claude")
-            || job.thread.access != Access::Read
-            || !matches!(job.thread.location, Location::Local)
-            || job.worktree.is_some()
-        {
-            return Err(Error::invalid(
-                "Native sign-in requires a read-only Local thread",
-            ));
+    // Never let a missing path resolve to the server's current directory.
+    // A conversation may retain its project assignment while access is off.
+    if job.thread.access == Access::None {
+        if job.worktree.is_some() || !job.folder.as_os_str().is_empty() {
+            return Err(Error::forbidden());
         }
-        return Ok(Preparation::Ready(Workspace::Native));
+        return Ok(Preparation::Ready(Workspace::Isolated));
     }
-
+    if !job.folder.is_absolute()
+        || job.thread.project_id.is_none()
+        || (job.provider.native() && !job.provider.project(job.thread.access))
+    {
+        return Err(Error::forbidden());
+    }
     if let Some(worktree) = &job.worktree {
         create_worktree(worktree, sink, cancel).await?;
     }
@@ -54,12 +55,18 @@ pub(super) async fn prepare(
     let edit = job.thread.access == Access::Edit;
     let sink = sink.clone();
     spawn_blocking(move || {
-        let checkout = checkout::bound(
-            &*sink.app.lock()?,
-            folder,
-            &sink.thread.project_id,
-            Some(&sink.thread.thread_id),
-        )?;
+        let checkout = {
+            let db = sink.app.lock()?;
+            if !matches!(sink.provider, Provider::Fake) {
+                sink.authorize_turn(&db)?;
+            }
+            let project = sink
+                .thread
+                .project_id
+                .as_deref()
+                .ok_or_else(Error::forbidden)?;
+            checkout::bound(&db, folder, project, Some(&sink.thread.thread_id))?
+        };
         Ok(Preparation::Ready(Workspace::Checkout(
             checkout.baseline(edit)?,
         )))
@@ -97,7 +104,7 @@ async fn create_worktree(
 }
 
 impl Workspace {
-    pub(super) async fn review(self, sink: &Sink, provider: &Provider) -> Review {
+    pub(super) async fn review(self, sink: &Sink) -> Review {
         let mut review = Review::unavailable(&sink.thread);
         let Self::Checkout(baseline) = self else {
             return review;
@@ -113,7 +120,7 @@ impl Workspace {
             review.patch.files = changes.files;
             review.patch.preexisting = changes.preexisting;
             review.patch.available = true;
-            provider.protect_patch(&mut review.patch);
+            sink.provider.protect_patch(&mut review.patch);
         }
         review
     }
@@ -142,7 +149,7 @@ impl Review {
 
     /// Recheck links inside the final transaction, including on each retry.
     pub(super) fn save(&self, db: &Db, turn_id: &str) -> Result<()> {
-        if !protection::safe_patch(db, &self.patch)? {
+        if self.patch.available && !protection::safe_patch(db, &self.patch)? {
             return db.put("patch", turn_id, &protection::unavailable(&self.patch));
         }
         db.put("patch", turn_id, &self.patch)?;

@@ -157,7 +157,7 @@ def scenario(owner, forwarder, replica, folder):
     replica.call("stop")
     print("Paired three independent devices")
     account = owner.change(
-        "account.save", name="Peer fixture", agent="codex", credential="synthetic-peer-check"
+        "account.save", name="Peer fixture", agent="codex", auth="apiKey", credential="synthetic-peer-check"
     )
     assert account["credentialStatus"] == "apiKey"
     owner.change("preferences.set", key="theme", value="dark")

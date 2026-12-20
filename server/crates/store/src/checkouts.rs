@@ -26,7 +26,7 @@ impl Db {
             .execute(
                 "INSERT INTO private(kind,id,body)
                  SELECT kind,?1,body FROM private WHERE id=?2
-                 AND kind IN ('source','checkout','checkoutIdentity','nativeSession','subscriptionMode')",
+                 AND kind IN ('source','checkout','checkoutIdentity','nativeSession')",
                 [child, source],
             )
             .safe()?;

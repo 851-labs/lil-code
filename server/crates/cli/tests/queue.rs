@@ -73,8 +73,20 @@ impl Server {
             .clone()
     }
 
-    async fn start(&self, project: &Value, agent: &str, account: Option<&Value>) -> Value {
-        let thread=self.ok("thread.start",json!({"projectId":project,"agent":agent,"prompt":"wait","accountId":account,"model":"openai/test"})).await;
+    async fn start(
+        &self,
+        project: &Value,
+        agent: &str,
+        account: Option<&Value>,
+        access: &str,
+    ) -> Value {
+        let thread = self
+            .ok(
+                "thread.start",
+                json!({"projectId":project,"agent":agent,"prompt":"wait","accountId":account,
+                "model":"openai/test","access":access}),
+            )
+            .await;
         self.wait("thread.read", &thread, |s| {
             s["items"][1]["text"] == "waiting"
         })
@@ -126,11 +138,57 @@ fn users(s: &Value) -> Vec<&str> {
 }
 
 #[tokio::test]
+async fn folderless_steering_and_queue_keep_no_access_and_reject_project_clients() {
+    let root = tempfile::tempdir().unwrap();
+    let s = Server::boot(root.path()).await;
+    let project = s.project(&root.path().join("other")).await;
+    let restricted = s
+        .ok(
+            "client.issue",
+            json!({"projectId":project,"scopes":["read","run"]}),
+        )
+        .await;
+    let token = restricted["token"].as_str().unwrap();
+    let t = s
+        .ok("thread.start", json!({"agent":"fake","prompt":"wait"}))
+        .await;
+    s.wait("thread.read", &t, |v| v["items"][1]["text"] == "waiting")
+        .await;
+    for method in ["queue.add", "turn.steer"] {
+        s.call(token, method, message(&t, "wrong scope"), Some("forbidden"))
+            .await;
+        let mut escalation = message(&t, "unexpected");
+        escalation["access"] = json!("edit");
+        s.fails(method, escalation, "invalid_params").await;
+    }
+    s.call(
+        token,
+        "queue.list",
+        json!({"threadId":t["threadId"]}),
+        Some("forbidden"),
+    )
+    .await;
+    s.add(&t, "next").await;
+    s.ok("turn.steer", message(&t, "finish")).await;
+    let done = s
+        .wait("thread.read", &t, |v| {
+            v["turns"][1]["status"] == "completed"
+        })
+        .await;
+    assert_eq!(users(&done), ["wait", "finish", "next"]);
+    assert!(done["thread"]["projectId"].is_null());
+    assert!(done["thread"]["path"].is_null());
+    for turn in done["turns"].as_array().unwrap() {
+        assert_eq!(turn["access"], "none");
+    }
+}
+
+#[tokio::test]
 async fn durable_order_edit_move_remove_and_steer_without_a_second_live_turn() {
     let root = tempfile::tempdir().unwrap();
     let s = Server::boot(root.path()).await;
     let project = s.project(&root.path().join("project")).await;
-    let t = s.start(&project, "fake", None).await;
+    let t = s.start(&project, "fake", None, "read").await;
     let mut add = message(&t, "second");
     add["requestId"] = json!("once");
     let a = s.ok("queue.add", add.clone()).await;
@@ -196,7 +254,7 @@ async fn cancellation_and_process_loss_preserve_pending_work_without_replay() {
     let root = tempfile::tempdir().unwrap();
     let mut s = Server::boot(root.path()).await;
     let project = s.project(&root.path().join("project")).await;
-    let t = s.start(&project, "fake", None).await;
+    let t = s.start(&project, "fake", None, "read").await;
     let head = s.add(&t, "wait").await;
     let mut add = message(&t, "remaining private prompt");
     add["requestId"] = json!("durable");
@@ -264,7 +322,7 @@ async fn revalidate_original_account_grant_and_checkout_before_dispatch() {
         .ok("account.save", json!({"agent":"fake","name":"demo"}))
         .await;
     let id = &account["accountId"];
-    let t = s.start(&project, "fake", Some(id)).await;
+    let t = s.start(&project, "fake", Some(id), "read").await;
     for grant in [
         json!({"projectId":project,"scopes":["read"]}),
         json!({"projectId":project,"scopes":["run","read"]}),
@@ -469,10 +527,73 @@ async fn provider(s: &Server, project: &Value, agent: &str) -> Value {
     let account = s
         .ok(
             "account.save",
-            json!({"name":uuid::Uuid::new_v4().to_string(),"agent":agent,"credential":SAMPLE}),
+            json!({"name":uuid::Uuid::new_v4().to_string(),"agent":agent,"auth":"apiKey","credential":SAMPLE}),
         )
         .await;
-    s.start(project, agent, Some(&account["accountId"])).await
+    s.start(project, agent, Some(&account["accountId"]), "none")
+        .await
+}
+
+#[tokio::test]
+async fn scoped_clients_cannot_steer_or_queue_beyond_their_file_permissions() {
+    if !scripted_peers() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let s = Server::boot(root.path()).await;
+    let project = s.project(&root.path().join("project")).await;
+    let account = s
+        .ok(
+            "account.save",
+            json!({"name":"demo","agent":"codex","auth":"apiKey","credential":SAMPLE}),
+        )
+        .await;
+    let id = &account["accountId"];
+    let t = s.start(&project, "codex", Some(id), "edit").await;
+    for scopes in [
+        json!(["run"]),
+        json!(["run", "fileRead"]),
+        json!(["run", "fileWrite"]),
+    ] {
+        let client = s
+            .ok(
+                "client.issue",
+                json!({"projectId":project,"accountId":id,"scopes":scopes}),
+            )
+            .await;
+        for method in ["turn.steer", "queue.add"] {
+            s.call(
+                client["token"].as_str().unwrap(),
+                method,
+                message(&t, "wrong scope"),
+                Some("forbidden"),
+            )
+            .await;
+        }
+    }
+    let author = s
+        .ok(
+            "client.issue",
+            json!({"projectId":project,"accountId":id,"scopes":["run","fileRead","fileWrite"]}),
+        )
+        .await;
+    let head = s
+        .call(
+            author["token"].as_str().unwrap(),
+            "queue.add",
+            message(&t, "withdrawn"),
+            None,
+        )
+        .await;
+    s.ok("client.revoke", json!({"clientId":author["clientId"]}))
+        .await;
+    s.ok("turn.steer", message(&t, "finish")).await;
+    let queue = s
+        .wait("queue.list", &t, |v| v["pausedReason"] == "forbidden")
+        .await;
+    assert_eq!(queue["items"][0]["queueId"], head["queueId"]);
+    s.fails("queue.resume", resume(&t, &head), "forbidden")
+        .await;
 }
 
 #[tokio::test]

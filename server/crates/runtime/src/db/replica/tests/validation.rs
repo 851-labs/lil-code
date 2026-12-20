@@ -18,7 +18,7 @@ fn thread_ids_and_child_records_belong_to_their_original_owner() {
     a.put(
         "turn",
         "u",
-        &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"number":1,"status":"completed"}),
+        &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"number":1,"access":"read","status":"completed"}),
     )
     .unwrap();
     a.put("item", "m", &json!({"threadId":"t","turnId":"u","ownerId":a.id(),"itemId":"m","position":1,"role":"tool","text":"result"})).unwrap();
@@ -38,7 +38,7 @@ fn thread_ids_and_child_records_belong_to_their_original_owner() {
     b.put(
         "turn",
         "u2",
-        &json!({"threadId":"t","turnId":"u2","ownerId":b.id(),"number":2,"status":"completed"}),
+        &json!({"threadId":"t","turnId":"u2","ownerId":b.id(),"number":2,"access":"read","status":"completed"}),
     )
     .unwrap();
     assert!(incoming(&a, export_allowed(&b, after, &allowed).unwrap(), &allowed).is_err());

@@ -267,7 +267,7 @@ async fn nested_additions_keep_history_and_the_entire_pending_action() {
             }
         },
         "turns":[{
-            "threadId":"t1","ownerId":"d1","turnId":"u1","number":1,"status":"waiting","futureTurn":[2]
+            "threadId":"t1","ownerId":"d1","turnId":"u1","number":1,"access":"read","status":"waiting","futureTurn":[2]
         }],
         "items":[],
         "pending":[{

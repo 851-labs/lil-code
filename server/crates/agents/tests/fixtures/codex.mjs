@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Scripted Codex v2 peer. No provider, configuration files or network.
 import assert from "node:assert/strict"
-import { appendFileSync, existsSync, openSync } from "node:fs"
+import { appendFileSync, existsSync, openSync, readdirSync } from "node:fs"
 import { createInterface } from "node:readline"
 
 assert.equal(process.argv[2], "app-server")
@@ -13,6 +13,15 @@ for (const key of ["OPENAI_API_KEY", "CODEX_API_KEY", "LIL_CODE_TOKEN"]) {
 const write = (frame) => process.stdout.write(JSON.stringify(frame) + "\n")
 const notify = (method, params) => write({method, params})
 let resumed = false, missing = false, threadId, cwd, sandbox, pending, prompt, authenticated = false
+let model, names = [], dynamic, verified = false, updated = false
+const home = process.env.HOME
+async function waitFor(file) {
+  const deadline = Date.now() + 6000
+  while (!existsSync(home + "/" + file)) {
+    assert.ok(Date.now() < deadline)
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+}
 const turnId = "native-turn"
 const context = () => ({threadId, turnId})
 const finish = (status = "completed") =>
@@ -75,17 +84,9 @@ async function failureCase() {
   }
 }
 function request() {
-  const file = ["ask-file", "ask-root", "ask-outside", "ask-file-replaced", "ask-patch-updated"].includes(prompt)
-  const changes = [{path: prompt === "ask-outside" ? "../escape" : "README.md",
-                    kind:{type:"add"}, diff:"+sample\n"}]
-  const item = file ?
-    {id:"a", type:"fileChange", status:"inProgress", changes} :
-    {id:"a", type:"commandExecution", status:"inProgress", cwd, command:"make test"}
-  if (prompt !== "ask-missing-start") notify("item/started", {...context(), item})
   const params = {...context(), itemId:"a", reason:"Verify this task", startedAtMs:1}
-  let method = file ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval"
-  if (!file) Object.assign(params, {command:item.command, cwd, availableDecisions:["accept","decline"]})
-  if (prompt === "ask-mismatch") params.command = "make changed"
+  let method = prompt.startsWith("ask-file") ? "item/fileChange/requestApproval" : "item/commandExecution/requestApproval"
+  if (!prompt.startsWith("ask-file")) Object.assign(params, {command:"make test", cwd, availableDecisions:["accept","decline"]})
   if (prompt === "ask-stdin") params.kind = "writeStdin"
   if (prompt === "ask-root") params.grantRoot = cwd
   if (prompt === "ask-stale") params.turnId = "old"
@@ -96,22 +97,15 @@ function request() {
     params.permissions = {network:{enabled:true}}
   }
   if (prompt === "ask-unknown") method = "future/approval"
-  pending = prompt === "ask-file" ? 12 : "provider-ask"
+  pending = "provider-ask"
   write({id:pending, method, params})
-  if (prompt === "ask-replaced") {
-    notify("item/started", {...context(),item:{...item,command:"make changed"}})
-  }
-  if (prompt === "ask-file-replaced") {
-    notify("item/started", {...context(),item:{...item,changes:[{...changes[0],path:"other.md"}]}})
-  }
-  if (prompt === "ask-patch-updated") {
-    notify("item/fileChange/patchUpdated",{...context(),itemId:"a",changes:[{...changes[0],diff:"+changed\n"}]})
-  }
-  if (prompt === "ask-resolved") {
-    notify("serverRequest/resolved", {threadId,requestId:pending})
-    pending = undefined
-    reply("withdrawn")
-  }
+}
+
+function project(tool, args) {
+  pending = "provider-tool"
+  dynamic = {id:"a",type:"dynamicToolCall",tool,arguments:args,status:"inProgress"}
+  notify("item/started", {...context(),item:dynamic})
+  write({id:pending,method:"item/tool/call",params:{...context(),callId:"a",tool,arguments:args}})
 }
 
 function plan(status) {
@@ -134,12 +128,7 @@ function question() {
     notify("turn/plan/updated",{...context(),turnId:"old",plan:[{step:"WRONG",status:"pending"}]})
     notify("turn/plan/updated",{...context(),explanation:"local-synthetic-",plan:[{step:"test-key",status:"pending"}]})
     plan("inProgress")
-    const item = {type:"commandExecution",id:"private-call",command:"local-synthetic-test-key",cwd,status:"inProgress"}
-    notify("item/started",{...context(),item})
-    for (const delta of ["local-synthetic-", "test-key"]) {
-      notify("item/commandExecution/outputDelta",{...context(),itemId:item.id,delta})
-    }
-    notify("item/completed",{...context(),item:{...item,status:"completed",aggregatedOutput:"before local-synthetic-"}})
+    delta("before local-synthetic-")
     delta("test-key after")
   }
   pending = "private-request"
@@ -169,14 +158,24 @@ for await (const line of createInterface({input:process.stdin})) {
     assert.equal(id,undefined)
   } else if (method === "config/read") {
     cwd = params.cwd
-    missing = existsSync(cwd + "/missing-session")
-    ok({config:{cli_auth_credentials_store:"ephemeral"}})
+    assert.equal(cwd, process.cwd())
+    assert.deepEqual(readdirSync(cwd), [])
+    missing = existsSync(home + "/missing-session")
+    const config = {features:{}}
+    assert.ok(process.argv.includes("--strict-config"))
+    assert.ok(process.argv.includes("--stdio"))
+    for (const arg of process.argv.slice(3)) {
+      const [key, value] = arg.split("=")
+      if (!value) continue
+      if (key.startsWith("features.")) config.features[key.slice(9)] = JSON.parse(value)
+      else config[key] = JSON.parse(value)
+    }
+    ok({config})
   } else if (method === "account/login/start") {
     assert.equal(params.type,"apiKey")
     assert.ok(params.apiKey.length > 0)
-    if (params.apiKey === "expired-local-synthetic-test-key") {
-      // The queue test removes this gate only once the next prompt is durable.
-      while (existsSync(cwd + "/hold-login")) await new Promise(resolve => setTimeout(resolve, 10))
+    if (params.apiKey === "gated-expired-local-synthetic-test-key") await waitFor("release-login")
+    if (["expired-local-synthetic-test-key", "gated-expired-local-synthetic-test-key"].includes(params.apiKey)) {
       notify("account/login/completed", {loginId:null, success:false, error:"private provider error"})
       ok({type:"apiKey"})
       continue
@@ -185,35 +184,76 @@ for await (const line of createInterface({input:process.stdin})) {
       write({id,error:{code:-32000,message:"private provider error"}})
       continue
     }
+    if (params.apiKey === "fixture-refreshing") {
+      ok({type:"apiKey"})
+      setTimeout(() => {
+        authenticated = true
+        notify("account/login/completed", {loginId:null, success:true, error:null})
+      }, 50)
+      continue
+    }
+    if (params.apiKey === "fixture-other-login") {
+      ok({type:"apiKey"})
+      notify("account/login/completed", {loginId:"another", success:true, error:null})
+      continue
+    }
     authenticated = true
     ok({type:"apiKey"})
     notify("account/login/completed",{loginId:null, success:true,error:null})
   } else if (method === "thread/start" || method === "thread/resume") {
     assert.ok(authenticated)
     resumed = method === "thread/resume" && params.threadId === "sample-codex-thread"
-    assert.equal(params.approvalPolicy,"on-request")
+    assert.equal(params.approvalPolicy,"never")
     assert.equal(params.approvalsReviewer,"user")
     assert.equal(params.modelProvider,"openai")
     assert.equal(params.cwd,cwd)
-    assert.ok(["workspace-write","read-only"].includes(params.sandbox))
-    sandbox = {type:params.sandbox==="workspace-write"?"workspaceWrite":"readOnly",networkAccess:false}
-    if (method === "thread/start") assert.equal(params.allowProviderModelFallback,false)
-    else assert.ok(params.threadId)
+    assert.equal(params.sandbox,"read-only")
+    sandbox = {type:"readOnly",networkAccess:false}
+    if (method === "thread/start") {
+      assert.equal(params.allowProviderModelFallback,false)
+      assert.deepEqual(params.environments, [])
+    } else {
+      assert.ok(params.threadId)
+      assert.equal(params.excludeTurns, true)
+    }
+    if (params.dynamicTools) {
+      assert.equal(method, "thread/start")
+      assert.equal(params.ephemeral, true)
+      assert.equal(params.isolatedDynamicTools, true)
+      names = params.dynamicTools.map(tool => tool.name).sort()
+      const read = ["list_files", "read_file", "search_files"]
+      assert.deepEqual(names, names.length === 3 ? read : [...read,"create_file","run_command","write_file"].sort())
+    }
     if (params.threadId === "missing" || (resumed && missing)) {
       write({id,error:{code:-32602,message:"private provider error: unknown thread"}})
       continue
     }
     threadId = params.threadId === "wrong-resume" ? "wrong" : params.threadId ?? "sample-codex-thread"
-    ok({thread:{id:threadId},modelProvider:"openai",model:params.model??"default",
+    model = params.model ?? "default"
+    ok({thread:{id:threadId},modelProvider:"openai",model, isolatedDynamicTools:names.length > 0,
         sandbox,cwd,approvalPolicy:params.approvalPolicy,approvalsReviewer:"user"})
+  } else if (method === "thread/settings/update") {
+    assert.equal(params.threadId,threadId)
+    assert.deepEqual(params.environments, [])
+    assert.deepEqual(params.sandboxPolicy, sandbox)
+    assert.equal(params.approvalPolicy,"never")
+    updated = true
+    ok()
+  } else if (method === "thread/read") {
+    assert.equal(params.threadId,threadId)
+    assert.equal(params.includeTurns,false)
+    assert.equal(updated, resumed)
+    verified = true
+    ok({thread:{id:threadId,cwd,model,modelProvider:"openai",environments:[],ephemeral:names.length > 0}})
   } else if (method === "turn/start") {
+    assert.ok(verified)
     assert.equal(params.threadId,threadId)
     assert.equal(params.cwd,cwd)
-    assert.equal(params.sandboxPolicy.type,sandbox.type)
-    assert.equal(params.sandboxPolicy.networkAccess,false)
-    if (sandbox.type === "workspaceWrite") assert.deepEqual(params.sandboxPolicy.writableRoots,[cwd])
+    assert.deepEqual(params.sandboxPolicy, sandbox)
+    assert.equal(params.approvalPolicy,"never")
+    assert.deepEqual(params.environments, [])
     assert.equal(params.input[0].type,"text")
-    prompt = params.input[0].text
+    prompt = params.input[0].text.split("\n\nCurrent request:\n").at(-1)
     if (prompt.startsWith("inspect-inline")) {
       assert.equal(prompt, "inspect-inline\n\n[Text attachment: note.txt]\nsample")
       assert.equal(params.input.length, 3)
@@ -251,7 +291,8 @@ for await (const line of createInterface({input:process.stdin})) {
       // Stay alive even after the server's stdin writer disappears. Stop
       // independently after ten seconds if the supervisor fails its test.
       // Hold the only writer until the process actually exits.
-      openSync("fixture-lease", "w")
+      await waitFor("fixture-lease")
+      openSync(home + "/fixture-lease", "w")
       setTimeout(() => process.exit(0), 10000)
       delta("waiting")
     }
@@ -272,6 +313,14 @@ for await (const line of createInterface({input:process.stdin})) {
       notify("item/completed",{...context(),item:{...item,status:"completed",exitCode:0,aggregatedOutput:"sample tests passed"}})
       reply("done")
     } else if (prompt.startsWith("question")) question()
+    else if (prompt === "ask" && names.includes("run_command")) project("run_command", {command:"node --version"})
+    else if (prompt === "ask-file" && names.includes("create_file")) project("create_file", {path:"README.md",text:"sample\n"})
+    else if (prompt === "read" && names.includes("read_file")) project("read_file", {path:"README.md"})
+    else if (prompt === "forced-write") project("create_file", {path:"README.md",text:"sample\n"})
+    else if (prompt === "forced-command") project("run_command", {command:"node --version"})
+    else if (prompt === "secret-command") project("run_command", {command:"echo local-synthetic-test-key"})
+    else if (prompt === "secret-read") project("read_file", {path:"sensitive.txt"})
+    else if (prompt === "advertised") reply(JSON.stringify(names))
     else if (prompt.startsWith("ask")) request()
     else reply(prompt)
   } else if (method === "turn/steer") {
@@ -298,7 +347,16 @@ for await (const line of createInterface({input:process.stdin})) {
       } else assert.deepEqual(result, {answers:{}})
       notify("serverRequest/resolved",{threadId,requestId:pending})
       pending = undefined
-      reply(prompt === "question" ? "test-key after" : "declined")
+      reply(prompt === "question" ? "before local-synthetic-test-key after" : "declined")
+      continue
+    }
+    if (dynamic) {
+      assert.equal(result.contentItems[0].type, "inputText")
+      const text = result.contentItems[0].text
+      assert.ok(!text.includes("local-synthetic-test-key"))
+      notify("item/completed", {...context(),item:{...dynamic,status:"completed"}})
+      pending = undefined
+      reply(dynamic.tool === "read_file" ? text : (result.success ? "accept" : "decline"))
       continue
     }
     if (prompt === "ask-broad") assert.deepEqual(result,{permissions:{},scope:"turn"})

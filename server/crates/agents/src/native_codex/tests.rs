@@ -4,7 +4,8 @@ use super::{
     linux::linux_policy,
     native_configuration_valid, requested_model, validate_frame,
 };
-use lil_code_protocol::ReasoningEffort;
+use crate::Provider;
+use lil_code_protocol::{Access, ReasoningEffort};
 use serde_json::{Value, json};
 use std::path::Path;
 use tokio::process::Command;
@@ -61,6 +62,31 @@ fn reject_custom_providers_tools_and_missing_controls() {
 }
 
 #[test]
+fn key_login_keeps_the_same_tool_restrictions_and_requires_ephemeral_storage() {
+    let mut settings = config();
+    assert!(!super::key_configuration_valid(&settings));
+    settings["config"]["cli_auth_credentials_store"] = json!("ephemeral");
+    assert!(super::key_configuration_valid(&settings));
+    assert!(!native_configuration_valid(&settings));
+    for flag in DISABLED {
+        let mut changed = settings.clone();
+        changed["config"]["features"][*flag] = json!(true);
+        assert!(!super::key_configuration_valid(&changed), "{flag}");
+    }
+    let provider = Provider::CodexKey(std::sync::Arc::new(zeroize::Zeroizing::new(
+        "sample".into(),
+    )));
+    for frame in [
+        json!({"method":"account/updated","params":{"authMode":"chatgpt"}}),
+        json!({"id":"a","method":"account/chatgptAuthTokens/refresh"}),
+        json!({"method":"item/started","params":{"item":{"type":"commandExecution"}}}),
+        json!({"method":"turn/completed","params":{"turn":{"items":[{"type":"fileChange"}]}}}),
+    ] {
+        assert!(validate_frame(&frame, &provider, Some(Access::Edit)).is_err());
+    }
+}
+
+#[test]
 fn no_native_tools_callbacks_executor_drift_or_auth_mutation() {
     for frame in [
         json!({"id":1,"method":"item/commandExecution/requestApproval"}),
@@ -72,13 +98,13 @@ fn no_native_tools_callbacks_executor_drift_or_auth_mutation() {
         json!({"method":"turn/completed","params":{"turn":{"items":[{"type":"fileChange"}]}}}),
         json!({"id":5,"result":{"turn":{"items":[{"type":"commandExecution"}]}}}),
     ] {
-        assert!(validate_frame(&frame, true, false).is_err());
+        assert!(validate_frame(&frame, &Provider::CodexLogin, Some(Access::None)).is_err());
     }
     let text = json!({
         "method": "turn/completed",
         "params": {"turn": {"items": [{"type": "agentMessage"}]}}
     });
-    assert!(validate_frame(&text, true, false).is_ok());
+    assert!(validate_frame(&text, &Provider::CodexLogin, Some(Access::None)).is_ok());
 }
 
 #[test]
@@ -87,7 +113,7 @@ fn model_selection_requires_visibility_and_every_requested_capability() {
         prompt: "hello".into(),
         image_urls: vec![],
         cwd: "/empty".into(),
-        edit: false,
+        access: lil_code_protocol::Access::None,
         session: None,
         model: None,
         effort: None,

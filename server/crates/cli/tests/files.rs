@@ -211,7 +211,7 @@ async fn grants_are_independent_project_scoped_and_checkout_bound() {
     let thread = server
         .ok(
             "thread.start",
-            json!({"requestId":"start","agent":"fake","projectId":mine,"prompt":"hello"}),
+            json!({"requestId":"start","agent":"fake","projectId":mine,"access":"read","prompt":"hello"}),
         )
         .await;
     let scoped = json!({"projectId":mine,"threadId":thread["threadId"],"path":"data"});
@@ -429,7 +429,7 @@ async fn an_active_nested_checkout_blocks_overlapping_saves() {
     server
         .ok(
             "thread.start",
-            json!({"requestId":"run","projectId":nested,"agent":"fake","prompt":"wait"}),
+            json!({"requestId":"run","projectId":nested,"agent":"fake","access":"read","prompt":"wait"}),
         )
         .await;
     let save = json!({"requestId":"save","projectId":project,"path":"inner/shared","version":version,"text":"changed"});

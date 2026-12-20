@@ -39,7 +39,6 @@ pub(super) async fn run(
         super::Provider::ClaudeProject => PROJECT_REPLAY,
         _ => anyhow::bail!("reauth_required"),
     };
-    ensure!(!task.edit, "sandbox_unavailable");
     ensure!(
         task.session.as_deref().is_none_or(|s| s == replay),
         "resume_unavailable"
@@ -54,12 +53,12 @@ pub(super) async fn run(
         network,
         task.model.as_deref(),
         task.effort,
-        task.provider.project(),
+        task.access,
     )
     .await?;
-    if task.provider.project() {
+    if task.project() {
         let mut io = crate::Peer::connect(&mut worker.child, output, &task)?;
-        project::exchange(&mut io, &task.prompt).await?;
+        project::exchange(&mut io, &task.prompt, task.access).await?;
         // End stream-json input after the last result, before waiting for exit.
         drop(io);
         stream::wait(&mut worker.child).await

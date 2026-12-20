@@ -119,7 +119,16 @@ pub(super) fn run() {
                     assert!(p.get("threadId").is_none());
                     assert_eq!(p["ephemeral"], true);
                     assert_eq!(p["isolatedDynamicTools"], true);
-                    assert_eq!(p["dynamicTools"].as_array().unwrap().len(), 6);
+                    let tools = p["dynamicTools"].as_array().unwrap();
+                    if case.starts_with("project-read") {
+                        let names: Vec<_> = tools
+                            .iter()
+                            .map(|tool| tool["name"].as_str().unwrap())
+                            .collect();
+                        assert_eq!(names, ["list_files", "search_files", "read_file"]);
+                    } else {
+                        assert_eq!(tools.len(), 6);
+                    }
                     assert!(p["baseInstructions"].is_string());
                 } else {
                     assert!(p.get("dynamicTools").is_none());
@@ -203,9 +212,13 @@ pub(super) fn run() {
                     json!({"type":"readOnly","networkAccess":false})
                 );
                 if project {
-                    let args = json!({"path":"demo.txt"});
+                    let (tool, args) = if case == "project-read-forced-command" {
+                        ("run_command", json!({"command":"test"}))
+                    } else {
+                        ("read_file", json!({"path":"demo.txt"}))
+                    };
                     let mut request = json!({"method":"item/tool/call","id":0,"params":{
-                        "threadId":thread,"turnId":"t","callId":"call","tool":"read_file","arguments":args
+                        "threadId":thread,"turnId":"t","callId":"call","tool":tool,"arguments":args
                     }});
                     if case == "project-wrong-turn" {
                         request["params"]["turnId"] = json!("other");
@@ -214,7 +227,7 @@ pub(super) fn run() {
                         "{}",
                         json!({"method":"item/started","params":{
                             "threadId":thread,"turnId":"t","item":{
-                                "type":"dynamicToolCall","id":"call","tool":"read_file","arguments":args,"status":"inProgress"
+                                "type":"dynamicToolCall","id":"call","tool":tool,"arguments":args,"status":"inProgress"
                             }
                         }})
                     );
@@ -224,6 +237,9 @@ pub(super) fn run() {
                             "{}",
                             json!({"method":"serverRequest/resolved","params":{"threadId":thread,"requestId":0}})
                         );
+                    }
+                    if case == "project-duplicate" {
+                        println!("{request}");
                     }
                     reply(json!({"turn":{"id":"t","status":"inProgress"}}));
                 } else {

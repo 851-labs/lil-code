@@ -138,6 +138,7 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
     }))
     .unwrap();
     let turn = Turn {
+        access: thread.access,
         thread_id: thread.thread_id.clone(),
         turn_id: thread.turn_id.clone(),
         owner_id: thread.owner_id.clone(),
@@ -154,7 +155,8 @@ async fn a_failed_review_write_does_not_hide_a_known_provider_failure() {
         .put("turn", &thread.turn_id, &turn)
         .unwrap();
     let sink = Sink {
-        peer: None,
+        client_id: "owner".into(),
+        provider: crate::worker::Provider::Fake,
         app: app.clone(),
         thread: thread.clone(),
         folder: tmp.path().join("project"),

@@ -166,7 +166,7 @@ def exercise_work(app, project, shell_project, reader, *, replacement):
     try:
         with HTTP["events"](app.endpoint, reader["token"]) as event:
             active = app.owner("thread.start", requestId="run", projectId=project,
-                               agent="fake", prompt="wait")
+                               agent="fake", access="read", prompt="wait")
             assert event() == b"changed"
             wait(call, active, "running")
             app.busy()

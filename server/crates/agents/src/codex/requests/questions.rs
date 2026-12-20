@@ -1,5 +1,5 @@
 //! Only ordinary, non-secret questions may use Lil Code's answer channel.
-use super::{Peer, Pending, Reply};
+use super::{Peer, Pending};
 use lil_code_protocol::{QuestionField, QuestionOption};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -90,7 +90,7 @@ pub(super) fn question(io: &mut Peer, request: &Value, params: &Value) -> Option
     Some(Pending {
         id: request.clone(),
         item: input.item_id,
-        reply: Reply::Question(Box::pin(async move {
+        reply: Box::pin(async move {
             let mut replies = serde_json::Map::new();
             if let Some(answers) = answer.await? {
                 for (name, answer) in names.into_iter().zip(answers) {
@@ -98,6 +98,6 @@ pub(super) fn question(io: &mut Peer, request: &Value, params: &Value) -> Option
                 }
             }
             Ok(json!({ "answers": replies }))
-        })),
+        }),
     })
 }

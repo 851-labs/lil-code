@@ -44,6 +44,18 @@ Check the published descriptions against the built binary with `target/debug/lil
 
 Run `target/debug/lil-code api openapi` to write OpenAPI 3.1 JSON to stdout. Both exports run offline. The [contract test](crates/cli/tests/openapi.rs) compares every operation, example and schema with the registry. Method names determine the generated names, so `turn.start` becomes `turnStart` with `TurnStartInput` and `TurnStartResult`. The document preserves nullable fields and unsigned ranges. Keep language-specific conversions in the consuming client.
 
+## Accounts and conversation access
+
+Check `server.hello.capabilities` for `conversationAccess`. The [thread contract](crates/protocol/src/threads.rs) and [grant checks](crates/protocol/src/grants.rs) define the client inputs.
+
+1. Reuse a subscription from `account.list` or create one with `account.save`, `agent` and `auth: "subscription"`. Bind the existing local sign-in once with `account.bind`. Verify it with `agent.inspect` using the agent and account ID. Only `ready: true` confirms readiness. Recover `reauthenticationRequired` through the official provider. Neither a folder nor a model turn is needed. Request optional quota data separately with `includeUsage: true`.
+2. Keep a separately billed Codex API key on its own `auth: "apiKey"` account. Never switch billing when a login fails. `keyConfigured` means a key is present. Use `auth: "none"` for the built-in test agent.
+3. Send `requestId`, `accountId` and `prompt` to `thread.start`. The account selects the agent. Omit `projectId` for a folderless chat. Add and list projects independently with `project.register` and `project.list`. Each conversation can belong to one project. The same account works in several projects.
+4. Every new conversation defaults to `access: "none"`, including those in a project. In a trusted project, `read` permits listing, search and reading. `edit` adds edits and offline commands with separate approval for each operation. A new worktree requires project access.
+5. Send the desired `access` and last seen `expectedHeadTurnId` with `turn.start`. Omission keeps current access. Reload on `stale_turn`. Changing access starts a fresh provider session within the same conversation. A queued request retains its original access. A retry uses the narrower of the selected and current permissions. Forks and rewinds start with no access.
+
+A client grant with `accountId` requires `run` and matches that account and the exact project, including the absence of a project. Add `read` for lists, snapshots and events. Only an owner or a fully paired machine can use a native subscription or change an existing conversation’s access. Keep request IDs and complete input identical on retries.
+
 ## Tests
 
 Each crate owns its tests. Keep checks of private details in a `#[cfg(test)]` module under `src/`. Exercise public behavior in named integration tests under `tests/`, such as [peer connections](crates/transport/tests/peers.rs) and [turns without HTTP](crates/runtime/tests/turns.rs).
@@ -69,7 +81,7 @@ Repeat with `--agent claude` on both sides. Linux uses a private, synthetic logi
 
 Use `python3 -IB crates/cli/tests/system/live.py --managed --agent codex --executable /absolute/path/to/codex --inspect-only` to check a local sign-in. Substitute `claude` and its executable for Claude Code. Replace `--inspect-only` with `--allow-inference` for two short turns across a restart and a cancellation check. Each test creates its own profile.
 
-For the [packaged subscription check](crates/cli/tests/system/live_projects.py), set `APP` to a verified Mac app. Use the official native executables with active subscription sign-ins. Each provider uses three live turns and a separate temporary project and service. Omit one provider flag to test only the other.
+For the [packaged subscription check](crates/cli/tests/system/live_projects.py), set `APP` to a verified Mac app. Use the official native executables with active subscription sign-ins. Each provider uses three live turns and a separate temporary project and service. Add `--composer` for seven turns per provider covering a folderless start, two projects, scoped readers and permission changes in both directions. Omit one provider flag to test only the other.
 
 ```sh
 python3 -IB crates/cli/tests/system/live_projects.py \
@@ -91,7 +103,7 @@ python3 -IB crates/cli/tests/system/live_iroh.py controller --bind "$CONTROLLER_
 
 Repeat with `claude` and its executable for Claude Code. Both services use disposable profiles. The default chat check covers a reply, a follow-up that needs the first answer, duplicate requests, cancellation and revocation.
 
-For live Project Coding, add `--project` to **both** commands. The execution host needs Git, Node.js and a native subscription sign-in. The controller can use a packaged helper via `--binary "$APP/Contents/Helpers/lil-code"`. Use only the invitation from the temporary test owner.
+To verify approved file edits and commands, add `--project` to **both** commands. The execution host needs Git, Node.js and a native subscription sign-in. The controller can use a packaged helper via `--binary "$APP/Contents/Helpers/lil-code"`. Use only the invitation from the temporary test owner.
 
 For a fresh Linux guest, add `--authorize` on **both** sides. This checks cancellation and replay, opens the provider's own approval page in the Mac browser and verifies that another attempt cannot replace the login. Use a disposable Linux OS user. The provider's native sign-in outlives a temporary server profile. Sign out the test user or discard the guest afterward.
 
@@ -103,7 +115,7 @@ Run the [Linux service test](crates/cli/tests/system/linux_service.py) only in a
 
 ### Compatibility checks
 
-Run these checks from `server/` in a checkout with Git history. The [version test](crates/cli/tests/system/versions.py) runs each earlier CLI against the current server and the reverse with temporary profiles and the fake agent. The three HTTP v1 builds cover the first 27 methods, a build before steering and a build with strict catalog decoding.
+Run these checks from `server/` in a checkout with Git history. The [version test](crates/cli/tests/system/versions.py) runs each earlier CLI against the current server and the reverse with temporary profiles and the fake agent. The four HTTP v1 builds cover the first 27 methods, a build before steering, a build with strict catalog decoding and the last contract before composer permissions.
 
 ```sh
 cargo build --locked
@@ -113,7 +125,7 @@ cargo test --locked -p lil-code-runtime incompatible_device
 cargo test --locked -p lil-code-store newer_schema
 cargo test --locked -p lil-code --test service_lifecycle
 lab=$(mktemp -d)
-for rev in 50882560 7f48b8cc 5662e7ba; do
+for rev in 50882560 7f48b8cc 5662e7ba a7f16b0; do
   mkdir "$lab/$rev"
   git -C .. archive "${rev}:server" | tar -x -C "$lab/$rev"
   cargo build --locked --manifest-path "$lab/$rev/Cargo.toml" --target-dir "$lab/$rev/target"
@@ -121,13 +133,14 @@ done
 python3 -IB crates/cli/tests/system/versions.py \
   --first "$lab/50882560/target/debug/lil-code" \
   --before-steering "$lab/7f48b8cc/target/debug/lil-code" \
-  --older "$lab/5662e7ba/target/debug/lil-code"
+  --older "$lab/5662e7ba/target/debug/lil-code" \
+  --before-composer "$lab/a7f16b0/target/debug/lil-code"
 ```
 
 - **HTTP clients** can call [`Client::discover`](crates/client/src/discovery.rs) to check the API major, features, methods and available grant. Older servers may omit `client.current`. Inspect optional inputs through `api.describe`. The [v1 checks](crates/runtime/tests/discovery.rs) cover discovery, project and thread lists, thread reads, basic starts, cancellation and approval decisions.
 - **Typed responses** tolerate added fields on structs. Unknown enum values and malformed states fail decoding. Tagged enum payloads keep their own validation. Raw JSON preserves unfamiliar data. After an unreadable success, refresh before retrying. Keep the original client, method, request ID and complete input, including explicit nulls.
-- **Profiles** are reopened offline from copies made after a clean shutdown. The checks cover identity, project trust, scoped reads, history and replay of two starts and a denial under schema 1. The store refuses a higher schema number. Migrations, interrupted upgrades and downgrades need separate tests.
-- **Paired servers** use a separate `lil-code/device/1` connection. Both later builds test replication, remote start, approval and revocation in both directions. A real handshake rejects a simulated `lil-code/device/2` offer before a write reaches the owner. The first build lacks remote commands.
+- **Profiles** use a fresh schema. The version test verifies restart and receipt replay on the current build. The store refuses incompatible profiles without migrating them. Shut down the original build cleanly before copying a profile. Use a separate profile for development.
+- **Paired servers** use a separate `lil-code/device/2` connection. Tests reject earlier and unknown versions during the handshake. HTTP discovery alone cannot establish peer compatibility.
 - **Earlier servers** can be checked with `service discover --external` or reused with `service ensure --external`. Pipe one private JSON line with a trusted loopback `url`, scoped `token` and expected `deviceId`. Both commands check HTTP v1, thread methods and read permission when available. Neither starts, registers or stops a process. The version test repeats these probes while an approval is pending.
 
 ### Local process tests
@@ -139,9 +152,8 @@ The [lifecycle suite](crates/cli/tests/service_lifecycle.rs) runs real CLI proce
 - For a subscription, add `--codex /absolute/path/to/codex` or `--claude /absolute/path/to/claude` and `--provider-network` to each launch. You can supply both. Bind the [local sign-in](https://code.lil.tech/accounts#using-a-local-sign-in) to the matching account. A fresh profile defaults to loopback device transport. Use `--peer-bind ADDRESS:PORT` for a private device network. The profile remembers the device endpoint. The HTTP API always stays on loopback.
 - Linux uses the native Codex and Claude Code binaries. Codex keeps its usual `~/.codex/auth.json`. Only Claude Code manages its [separate sign-in directory](https://code.claude.com/docs/en/authentication) at `~/.local/share/lil-code/claude`. Keep it private and outside every profile and project. The ordinary `~/.claude` directory stays outside the sandbox.
 - To reattach, omit launch options or supply the same set. The service checks requested settings after authentication. A mismatch leaves the running instance unchanged. Stop the idle instance explicitly before changing settings. The caller retains the options across restarts.
-- Choose `agent` and `accountId` in `thread.start` or save `defaultAgent` and `defaultAccountId` with `preferences.set`. A new profile without a selection uses the offline test agent. A selected subscription that needs sign-in reports an error.
-- A full member can spend the execution machine’s bound subscription. From the controlling device’s owner session, call `remote.thread.start` with that machine’s `ownerId`, `projectId`, `agent` and `accountId`. Use `remote.turn.start` or `remote.turn.cancel` for subsequent turns. Both servers must be reachable over Iroh. The execution machine keeps its sign-in. Ordinary client tokens cannot invoke these methods.
-- For subscriptions, `subscriptionMode: "chat"` and `access: "read"` mean a Local conversation with **no** checkout access. Existing chats remain chats. For a trusted Local checkout or New Worktree, request `subscriptionMode: "project"` and `access: "edit"` explicitly with the agent and bound account. Check `server.hello.capabilities` for `codexSubscriptionProjects` or `claudeSubscriptionProjects`. On rejection by an older owner, keep the request intact. Never downgrade it or retry against an API key.
+- If the owner omits both `agent` and `accountId`, the server checks saved defaults. With no selection it runs the offline test agent. For predictable billing, select the account explicitly.
+- A full member can use the execution machine’s bound subscription. From the controlling owner session call `remote.thread.start` with `ownerId` and the ordinary thread inputs. Use `remote.turn.start` or `remote.turn.cancel` for subsequent turns. Both servers must be reachable over Iroh. The execution machine keeps its sign-in.
 - The provider runs in an empty directory. The owner handles bounded file reads, one approved revision at a time and offline test commands. A command approval has `isolatedCopy: true` and `network: false`. Its `cwd` identifies the selected source checkout. Command writes are discarded. The CLI needs [isolated dynamic tools](https://github.com/openai/codex/blob/def35dcf1e9d26e96d542cbe87d9db15d088cb6b/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental) for Codex projects. Follow-ups replay bounded completed messages from this branch.
 - Claude projects require [restricted CLI mode](https://code.claude.com/docs/en/cli-reference) and the [SDK MCP channel](https://github.com/anthropics/claude-agent-sdk-python/blob/a1ee24436e8d3e16ef8ae070d48df18142621372/src/claude_agent_sdk/_internal/query.py#L883-L916). Built-in tools stay disabled. Each call must match an item announced by the active session. The six operations are `list_files`, `search_files`, `read_file`, `create_file`, `write_file` and `run_command`. Protocol checks used Codex 0.179.0 and Claude Code 2.1.352 with isolated loopback model fixtures. This checks tool exchange independently of a real subscription.
 - `service api --profile PATH --instance ID call METHOD -` accepts a line containing only `controlKey` in a JSON object, then an API request on stdin. This is an owner operation. Use `client.issue` to give an app a scoped bearer. Never share the control key or include it in command arguments.

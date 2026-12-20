@@ -16,7 +16,8 @@ use crate::{
     worker::Job,
 };
 use lil_code_protocol::{
-    Grant, Item, ListSubagents, Project, Receipt, StartThread, StartTurn, Status, Thread, Turn,
+    Access, Grant, Item, ListSubagents, Project, Receipt, StartThread, StartTurn, Status, Thread,
+    Turn,
 };
 
 /// Turn admission needs provider availability and local writer checks.
@@ -54,20 +55,47 @@ impl Turns<'_> {
         parent: Option<&Thread>,
     ) -> Result<PreparedTurn> {
         check_prompt(&input.prompt)?;
-        if !self.scope.grant.permits(&input.project_id) {
+        let db = self.scope.db;
+        if !self
+            .scope
+            .grant
+            .permits_thread(input.project_id.as_deref(), input.account_id.as_deref())
+        {
             return Err(Error::forbidden());
         }
-        self.scope.db.get::<Project>("project", &input.project_id)?;
-        self.check_subscription(&input)?;
-        // An explicit agent must not inherit another agent's account or model.
-        let defaults = accounts::read_preferences(self.scope.db)?;
-        let (agent, account_id, model) = match input.agent {
-            Some(agent) => (agent, input.account_id, input.model),
-            None => (
-                defaults.default_agent.unwrap_or_else(|| "fake".into()),
-                input.account_id.or(defaults.default_account_id),
+        if let Some(project) = &input.project_id {
+            db.get::<Project>("project", project)?;
+        }
+        // Resolve the caller's choice before consulting defaults. Choosing
+        // one account must never pick a different agent or a saved model
+        // for another account.
+        let (agent, account_id, model) = if input.agent.is_none()
+            && input.account_id.is_none()
+            && self.scope.grant.allows("pairedRun")
+        {
+            let defaults = accounts::read_preferences(db)?;
+            (
+                defaults.default_agent,
+                defaults.default_account_id,
                 input.model.or(defaults.default_model),
-            ),
+            )
+        } else {
+            (input.agent, input.account_id, input.model)
+        };
+        let agent = match &account_id {
+            Some(id) => {
+                if !self.scope.grant.allows("pairedRun")
+                    && self.scope.grant.account_id.as_ref() != Some(id)
+                {
+                    return Err(Error::forbidden());
+                }
+                let selected = accounts::agent(db, id)?;
+                if agent.as_ref().is_some_and(|value| value != &selected) {
+                    return Err(accounts::account_mismatch());
+                }
+                selected
+            }
+            None => agent.unwrap_or_else(|| "fake".into()),
         };
         let thread = Thread {
             thread_id: uid(),
@@ -87,7 +115,9 @@ impl Turns<'_> {
             model,
             effort: input.effort,
             location: input.location,
-            base_commit: parent.and_then(|thread| thread.base_commit.clone()),
+            base_commit: parent
+                .filter(|_| input.access != Access::None)
+                .and_then(|thread| thread.base_commit.clone()),
             access: input.access,
             turn_id: uid(),
             status: Status::Running,
@@ -105,19 +135,12 @@ impl Turns<'_> {
         if let Some(parent) = parent {
             super::delegation::attach(self.scope.db, parent, &thread)?;
         }
-        // Billing intent belongs to the owner. Peers only replicate the
-        // immutable access level and route follow-ups to this same host.
-        if let Some(mode) = input.subscription_mode {
-            self.scope
-                .db
-                .remember("subscriptionMode", &thread.thread_id, &mode)?;
-        }
         self.begin(thread, input.prompt, input.attachment_ids, 1)
     }
 
     pub(crate) fn start_turn(&self, input: StartTurn) -> Result<PreparedTurn> {
         check_prompt(&input.prompt)?;
-        let thread = self.scope.thread(&input.thread_id)?;
+        let mut thread = self.scope.thread(&input.thread_id)?;
         if thread.imported.is_some() {
             return Err(Error::conflict(
                 "history_only",
@@ -129,6 +152,23 @@ impl Turns<'_> {
             return Err(busy());
         }
         super::queue::ensure_empty(self.scope.db, &input.thread_id)?;
+        if input
+            .expected_head_turn_id
+            .is_some_and(|head| head != thread.turn_id)
+        {
+            return Err(Error::conflict(
+                "stale_turn",
+                "Reload the conversation before sending",
+            ));
+        }
+        if let Some(access) = input.access
+            && access != thread.access
+        {
+            if !self.scope.grant.allows("pairedRun") {
+                return Err(Error::forbidden());
+            }
+            thread.access = access;
+        }
         self.follow_up(thread, input.prompt, input.attachment_ids, uid())
     }
 
@@ -151,24 +191,38 @@ impl Turns<'_> {
         attachment_ids: Vec<String>,
         number: u64,
     ) -> Result<PreparedTurn> {
+        super::queue::authorize_run(self.scope.grant, &thread)?;
         let target = Target::resolve(self.scope.db, self.terminals, &thread, number)?;
-        self.authorize_account(&thread)?;
         let inputs = self.scope.inputs(&thread, attachment_ids, prompt.clone())?;
-        let provider = self.provider(&thread, &inputs.prompt, target.start)?;
+        let provider = self.provider(&thread, &inputs.prompt)?;
         let session = match target.start {
             Start::New | Start::Branch | Start::Delegate => None,
             Start::Resume if thread.agent == "fake" => None,
-            Start::Resume => self.scope.db.resume_session(&thread.thread_id, number)?,
+            Start::Resume => {
+                let db = self.scope.db;
+                let previous = db.get::<Thread>("thread", &thread.thread_id)?;
+                if previous.access == thread.access {
+                    db.resume_session(&thread.thread_id, number)?
+                } else {
+                    // Never resume a provider process with its old tools.
+                    // This and the new policy commit together or roll back.
+                    db.reset_session(&thread.thread_id)?;
+                    None
+                }
+            }
         };
 
-        let path = target
-            .folder
-            .to_str()
-            .ok_or_else(crate::projects::checkout::absent)?;
-        self.scope
-            .db
-            .remember("checkout", &thread.thread_id, &path)?;
+        if thread.access != Access::None {
+            let path = target
+                .folder
+                .to_str()
+                .ok_or_else(crate::projects::checkout::absent)?;
+            self.scope
+                .db
+                .remember("checkout", &thread.thread_id, &path)?;
+        }
         let mut turn = Turn {
+            access: thread.access,
             thread_id: thread.thread_id.clone(),
             owner_id: thread.owner_id.clone(),
             turn_id: thread.turn_id.clone(),
@@ -193,12 +247,7 @@ impl Turns<'_> {
             turn_id: thread.turn_id.clone(),
         };
         let job = Box::new(Job {
-            peer: self
-                .scope
-                .grant
-                .client_id
-                .strip_prefix("device:")
-                .map(str::to_owned),
+            client_id: self.scope.grant.client_id.clone(),
             thread,
             prompt: inputs.prompt,
             image_urls: inputs.image_urls,

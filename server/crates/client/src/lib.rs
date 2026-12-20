@@ -16,7 +16,10 @@
 //!     thread_id: String,
 //!     prompt: String,
 //! ) -> Result<Receipt> {
-//!     let input = StartTurn { request_id, thread_id, prompt, attachment_ids: vec![] };
+//!     let input = StartTurn {
+//!         request_id, thread_id, prompt, access: None, expected_head_turn_id: None,
+//!         attachment_ids: vec![],
+//!     };
 //!     client.request(TURN_START, &input).await
 //! }
 //! ```

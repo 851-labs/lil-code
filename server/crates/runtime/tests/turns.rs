@@ -20,6 +20,18 @@ async fn offline(root: &Path) -> (Runtime, String, Control) {
     .unwrap()
 }
 
+async fn register(runtime: &Runtime, owner: &str, project: &Path, trusted: bool) -> Value {
+    std::fs::create_dir(project).unwrap();
+    runtime
+        .call(
+            owner,
+            "project.register",
+            json!({"requestId":"register","path":project,"trusted":trusted}),
+        )
+        .await
+        .unwrap()
+}
+
 async fn until(
     runtime: &Runtime,
     token: &str,
@@ -49,16 +61,8 @@ async fn until(
 async fn a_turn_and_its_approval_survive_retries_and_a_profile_reopen() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project");
-    std::fs::create_dir(&project).unwrap();
     let (runtime, owner, control) = offline(root.path()).await;
-    let registered = runtime
-        .call(
-            &owner,
-            "project.register",
-            json!({"requestId":"register","path":project,"trusted":true}),
-        )
-        .await
-        .unwrap();
+    let registered = register(&runtime, &owner, &project, true).await;
     let mut events = runtime.subscribe(&owner).await.unwrap();
     let request = json!({
         "requestId":"start","projectId":registered["projectId"],
@@ -123,6 +127,407 @@ async fn a_turn_and_its_approval_survive_retries_and_a_profile_reopen() {
         .unwrap();
     assert_eq!(history["items"], done["items"]);
     assert_eq!(history["turns"], done["turns"]);
+    control.shutdown().await;
+}
+
+#[tokio::test]
+async fn project_grants_cannot_see_or_control_unassigned_conversations() {
+    let root = tempfile::tempdir().unwrap();
+    let (runtime, owner, control) = offline(root.path()).await;
+    let project = root.path().join("project");
+    let registered = register(&runtime, &owner, &project, false).await;
+    let project_id = &registered["projectId"];
+    let client = runtime
+        .call(
+            &owner,
+            "client.issue",
+            json!({"requestId":"grant","scopes":["read","run","approve"],"projectId":project_id}),
+        )
+        .await
+        .unwrap();
+    let token = client["token"].as_str().unwrap();
+    let mut scoped = runtime.subscribe(token).await.unwrap();
+    let mut events = runtime.subscribe(&owner).await.unwrap();
+    let start = json!({"requestId":"chat","agent":"fake","prompt":"hello"});
+    let receipt = runtime
+        .call(&owner, "thread.start", start.clone())
+        .await
+        .unwrap();
+    assert!(
+        timeout(LIMIT, events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .project_id
+            .is_none()
+    );
+    let done = until(&runtime, &owner, &mut events, &receipt, "completed").await;
+    let thread = &done["thread"];
+    assert_eq!(thread.get("projectId"), Some(&Value::Null));
+    assert_eq!(thread.get("path"), Some(&Value::Null));
+    assert_eq!(thread["access"], "none");
+    let id = &receipt["threadId"];
+    let pin = json!({"requestId":"pin","threadId":id,"pinned":true});
+    runtime
+        .call(&owner, "thread.update", pin.clone())
+        .await
+        .unwrap();
+    for (method, params) in [
+        ("thread.start", start),
+        ("thread.read", json!({"threadId":id})),
+        ("thread.update", pin),
+        ("changes.diff", json!({"threadId":id})),
+        (
+            "turn.start",
+            json!({"requestId":"follow","threadId":id,"prompt":"again"}),
+        ),
+        (
+            "turn.cancel",
+            json!({"requestId":"cancel","threadId":id,"turnId":receipt["turnId"]}),
+        ),
+        (
+            "approval.respond",
+            json!({
+                "requestId":"respond","threadId":id,"turnId":receipt["turnId"],
+                "approvalId":"a1","decision":"deny"
+            }),
+        ),
+    ] {
+        assert_eq!(
+            runtime.call(token, method, params).await.unwrap_err().kind,
+            Kind::Forbidden,
+            "{method}"
+        );
+    }
+    for (reader, filter) in [
+        (token, json!({})),
+        (owner.as_str(), json!({"projectId":project_id})),
+    ] {
+        let list = runtime.call(reader, "thread.list", filter).await.unwrap();
+        assert_eq!(list["threads"], json!([]));
+    }
+    let list = runtime
+        .call(&owner, "thread.list", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(list["threads"][0]["threadId"], *id);
+    assert_eq!(list["threads"][0]["pinned"], true);
+
+    // A conversation assigned to this untrusted project needs no file access.
+    // Its hint must be the first one visible to the restricted reader.
+    let assigned = runtime
+        .call(
+            token,
+            "thread.start",
+            json!({
+                "requestId":"chat","projectId":project_id,"agent":"fake","prompt":"hello"
+            }),
+        )
+        .await
+        .unwrap();
+    let first = timeout(LIMIT, scoped.recv()).await.unwrap().unwrap();
+    assert_eq!(first.project_id.as_deref(), project_id.as_str());
+    let visible = until(&runtime, token, &mut scoped, &assigned, "completed").await;
+    assert_eq!(visible["thread"]["access"], "none");
+    assert_eq!(visible["thread"].get("path"), Some(&Value::Null));
+    let list = runtime.call(token, "thread.list", json!({})).await.unwrap();
+    assert_eq!(list["threads"], json!([visible["thread"]]));
+    control.shutdown().await;
+}
+
+#[tokio::test]
+async fn account_only_grants_cannot_reveal_projects_settings_or_files() {
+    let root = tempfile::tempdir().unwrap();
+    let (runtime, owner, control) = offline(root.path()).await;
+    let folder = root.path().join("project");
+    let project = register(&runtime, &owner, &folder, true).await;
+    std::fs::write(folder.join("sample.txt"), "private").unwrap();
+    let account = fake_account(&runtime, &owner, "a").await;
+    let mut issue = json!({"requestId":"grant","accountId":account,"scopes":["read","run"]});
+    for scopes in [
+        json!(["read"]),
+        json!(["read", "run", "fileRead"]),
+        json!(["run", "git"]),
+    ] {
+        issue["scopes"] = scopes;
+        let error = runtime
+            .call(&owner, "client.issue", issue.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, Kind::Invalid);
+    }
+    issue["scopes"] = json!(["read", "run"]);
+    let grant = runtime.call(&owner, "client.issue", issue).await.unwrap();
+    let token = grant["token"].as_str().unwrap();
+    let current = runtime
+        .call(token, "client.current", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(current["accountId"], account);
+    assert_eq!(current.get("projectId"), Some(&Value::Null));
+    let projects = runtime
+        .call(token, "project.list", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(projects["projects"], json!([]));
+    for (method, params) in [
+        ("account.list", json!({})),
+        ("preferences.read", json!({})),
+        (
+            "file.read",
+            json!({"projectId":project["projectId"],"path":"sample.txt"}),
+        ),
+        (
+            "thread.start",
+            json!({"requestId":"anonymous","agent":"fake","prompt":"hello"}),
+        ),
+    ] {
+        assert_eq!(
+            runtime.call(token, method, params).await.unwrap_err().kind,
+            Kind::Forbidden,
+            "{method}"
+        );
+    }
+    control.shutdown().await;
+}
+
+async fn fake_account(runtime: &Runtime, owner: &str, name: &str) -> Value {
+    let saved = runtime
+        .call(
+            owner,
+            "account.save",
+            json!({"requestId":name,"name":name,"agent":"fake","auth":"none"}),
+        )
+        .await
+        .unwrap();
+    saved["accountId"].clone()
+}
+
+struct Conversation {
+    token: String,
+    start: Value,
+    receipt: Value,
+}
+
+// Two accounts, each with a folderless conversation and a read-only
+// conversation in the same checkout. Each grant should cover one thread.
+async fn scoped_conversations(
+    runtime: &Runtime,
+    owner: &str,
+    project_id: &Value,
+) -> Vec<Conversation> {
+    let a = fake_account(runtime, owner, "a").await;
+    let b = fake_account(runtime, owner, "b").await;
+    let mut chats = Vec::new();
+    for account in [&a, &b] {
+        for project in [None, Some(project_id)] {
+            let mut issue = json!({
+                "requestId":format!("grant-{}", chats.len()),
+                "accountId":account,"scopes":["read","run"]
+            });
+            let mut start = json!({"requestId":"chat","accountId":account,"prompt":"hello"});
+            if let Some(id) = project {
+                issue["projectId"] = id.clone();
+                issue["scopes"] = json!(["read", "run", "fileRead"]);
+                start["projectId"] = id.clone();
+                start["access"] = json!("read");
+            }
+            let grant = runtime.call(owner, "client.issue", issue).await.unwrap();
+            let token = grant["token"].as_str().unwrap().to_owned();
+            let mut events = runtime.subscribe(&token).await.unwrap();
+            let receipt = runtime
+                .call(&token, "thread.start", start.clone())
+                .await
+                .unwrap();
+            let done = until(runtime, &token, &mut events, &receipt, "completed").await;
+            assert_eq!(done["thread"]["accountId"], *account);
+            assert_eq!(done["thread"]["projectId"], start["projectId"]);
+            chats.push(Conversation {
+                token,
+                start,
+                receipt,
+            });
+        }
+    }
+    chats
+}
+
+#[tokio::test]
+async fn file_reads_by_thread_require_the_matching_account_even_in_a_shared_project() {
+    let root = tempfile::tempdir().unwrap();
+    let (runtime, owner, control) = offline(root.path()).await;
+    let folder = root.path().join("project");
+    let project = register(&runtime, &owner, &folder, true).await;
+    std::fs::write(folder.join("sample.txt"), "example").unwrap();
+    let chats = scoped_conversations(&runtime, &owner, &project["projectId"]).await;
+    let readers: Vec<_> = chats
+        .iter()
+        .filter(|chat| chat.start["projectId"].is_string())
+        .collect();
+    assert_eq!(readers.len(), 2);
+    for reader in &readers {
+        for target in &readers {
+            let file = json!({"projectId":project["projectId"],
+                "threadId":target.receipt["threadId"],"path":"sample.txt"});
+            let result = runtime.call(&reader.token, "file.read", file).await;
+            if reader.start["accountId"] == target.start["accountId"] {
+                assert_eq!(result.unwrap()["text"], "example");
+            } else {
+                assert_eq!(result.unwrap_err().kind, Kind::Forbidden);
+            }
+        }
+    }
+    control.shutdown().await;
+}
+
+#[tokio::test]
+async fn account_grants_match_both_account_and_project_for_reads_runs_and_events() {
+    let root = tempfile::tempdir().unwrap();
+    let (runtime, owner, control) = offline(root.path()).await;
+    let project = register(&runtime, &owner, &root.path().join("project"), true).await;
+    let chats = scoped_conversations(&runtime, &owner, &project["projectId"]).await;
+    // All four writes commit before polling. Only the matching thread
+    // may trigger a hint, even for two accounts in the same project.
+    let mut subscriptions = Vec::new();
+    for chat in &chats {
+        subscriptions.push(runtime.subscribe(&chat.token).await.unwrap());
+    }
+    for chat in &chats {
+        let pin = json!({"requestId":"pin","threadId":chat.receipt["threadId"],"pinned":true});
+        runtime
+            .call(&chat.token, "thread.update", pin)
+            .await
+            .unwrap();
+    }
+    for (chat, mut events) in chats.iter().zip(subscriptions) {
+        let token = &chat.token;
+        let list = runtime.call(token, "thread.list", json!({})).await.unwrap();
+        let threads = list["threads"].as_array().unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0]["threadId"], chat.receipt["threadId"]);
+
+        for other in &chats {
+            let id = &other.receipt["threadId"];
+            if id == &chat.receipt["threadId"] {
+                continue;
+            }
+            let mut start = other.start.clone();
+            start["requestId"] = json!("other");
+            for (method, params) in [
+                ("thread.start", start),
+                ("thread.read", json!({"threadId":id})),
+                (
+                    "thread.update",
+                    json!({"requestId":"other","threadId":id,"archived":true}),
+                ),
+                (
+                    "turn.start",
+                    json!({"requestId":"other","threadId":id,"prompt":"again"}),
+                ),
+            ] {
+                assert_eq!(
+                    runtime.call(token, method, params).await.unwrap_err().kind,
+                    Kind::Forbidden,
+                    "{method}"
+                );
+            }
+        }
+        let hint = timeout(LIMIT, events.recv()).await.unwrap().unwrap();
+        assert_eq!(hint.project_id.as_deref(), chat.start["projectId"].as_str());
+        assert!(
+            timeout(Duration::from_millis(100), events.recv())
+                .await
+                .is_err()
+        );
+    }
+
+    control.shutdown().await;
+}
+
+#[tokio::test]
+async fn only_the_matching_account_and_project_can_cancel_a_live_turn() {
+    let root = tempfile::tempdir().unwrap();
+    let (runtime, owner, control) = offline(root.path()).await;
+    let project = register(&runtime, &owner, &root.path().join("project"), true).await;
+    let chats = scoped_conversations(&runtime, &owner, &project["projectId"]).await;
+    for chat in &chats {
+        let mut events = runtime.subscribe(&chat.token).await.unwrap();
+        let live = runtime
+            .call(
+                &chat.token,
+                "turn.start",
+                json!({
+                    "requestId":"wait","threadId":chat.receipt["threadId"],"prompt":"wait"
+                }),
+            )
+            .await
+            .unwrap();
+        let cancel =
+            json!({"requestId":live["turnId"],"threadId":live["threadId"],"turnId":live["turnId"]});
+        for other in &chats {
+            if chat.token != other.token {
+                let error = runtime
+                    .call(&other.token, "turn.cancel", cancel.clone())
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.kind, Kind::Forbidden);
+            }
+        }
+        runtime
+            .call(&chat.token, "turn.cancel", cancel)
+            .await
+            .unwrap();
+        until(&runtime, &chat.token, &mut events, &live, "cancelled").await;
+    }
+    control.shutdown().await;
+}
+
+#[tokio::test]
+async fn dropping_project_access_hides_the_checkout_but_preserves_turn_permissions() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    let (runtime, owner, control) = offline(root.path()).await;
+    let registered = register(&runtime, &owner, &project, true).await;
+    let mut events = runtime.subscribe(&owner).await.unwrap();
+    let first = runtime
+        .call(
+            &owner,
+            "thread.start",
+            json!({
+                "requestId":"start","projectId":registered["projectId"],
+                "agent":"fake","prompt":"hello","access":"read"
+            }),
+        )
+        .await
+        .unwrap();
+    let before = until(&runtime, &owner, &mut events, &first, "completed").await;
+    assert_eq!(
+        before["thread"]["path"],
+        json!(project.canonicalize().unwrap())
+    );
+    let second = runtime
+        .call(
+            &owner,
+            "turn.start",
+            json!({
+                "requestId":"follow","threadId":first["threadId"],
+                "expectedHeadTurnId":first["turnId"],"prompt":"again","access":"none"
+            }),
+        )
+        .await
+        .unwrap();
+    let after = until(&runtime, &owner, &mut events, &second, "completed").await;
+    let list = runtime
+        .call(&owner, "thread.list", json!({}))
+        .await
+        .unwrap();
+    for thread in [&after["thread"], &list["threads"][0]] {
+        assert_eq!(thread["projectId"], registered["projectId"]);
+        assert_eq!(thread["access"], "none");
+        assert_eq!(thread.get("path"), Some(&Value::Null));
+    }
+    assert_eq!(after["turns"][0]["access"], "read");
+    assert_eq!(after["turns"][1]["access"], "none");
     control.shutdown().await;
 }
 

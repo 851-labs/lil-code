@@ -187,8 +187,10 @@ pub(super) fn run(
                 })?,
                 change = events.recv() => {
                     // Revocation also interrupts a slow or unresponsive peer.
-                    if !matches!(change, Ok(Change::Project(id)) if id != ctx.project) {
-                        validate()?;
+                    match change {
+                        Ok(Change::Thread { project, .. }) if project.as_ref() != Some(&ctx.project) => {}
+                        Ok(Change::Project(id)) if id != ctx.project => {}
+                        _ => validate()?,
                     }
                 },
             }

@@ -3,7 +3,7 @@ use super::*;
 
 fn init() -> Value {
     json!({"type":"system","subtype":"init","session_id":"s","permissionMode":"dontAsk",
-        "tools":names(),"mcp_servers":[{"name":"lilcode","source":"sdk","status":"connected"}]})
+        "tools":names(Access::Edit),"mcp_servers":[{"name":"lilcode","source":"sdk","status":"connected"}]})
 }
 
 fn announce() -> Value {
@@ -52,8 +52,60 @@ fn handshake(tools: &mut Tools) -> Bridge {
 }
 
 #[test]
+fn read_only_has_exact_tools_in_the_cli_mcp_and_callback_paths() {
+    let mut tools = Tools::new(Access::Read);
+    let expected = [
+        "mcp__lilcode__list_files",
+        "mcp__lilcode__read_file",
+        "mcp__lilcode__search_files",
+    ];
+    let mut cmd = Command::new("fixture");
+    configure(&mut cmd, Access::Read);
+    let allowed = cmd
+        .as_std()
+        .get_args()
+        .skip(1)
+        .take_while(|arg| *arg != "--mcp-config")
+        .collect::<Vec<_>>();
+    assert_eq!(allowed, expected);
+    let mut frame = init();
+    assert!(tools.initialize(&frame).is_err());
+    frame["tools"] = json!(expected);
+    tools.initialize(&frame).unwrap();
+    let mut bridge = handshake(&mut tools);
+    let Ok(Next::Reply(frame)) = bridge.receive(&mut tools, &request(3, "tools/list", json!({})))
+    else {
+        panic!("missing MCP tools")
+    };
+    assert_eq!(
+        frame["response"]["response"]["mcp_response"]["result"]["tools"],
+        json!(definitions(Access::Read))
+    );
+    tools.observe(&announce()).unwrap();
+    assert!(matches!(
+        bridge.receive(&mut tools, &call(4)),
+        Ok(Next::Invoke(_))
+    ));
+    for (name, input) in [
+        (
+            "write_file",
+            json!({"path":"x","text":"change","version":"v"}),
+        ),
+        ("create_file", json!({"path":"x","text":"new"})),
+        ("run_command", json!({"command":"test"})),
+    ] {
+        let mut attempt = announce();
+        let block = &mut attempt["message"]["content"][0];
+        block["id"] = json!(name);
+        block["name"] = json!(format!("{PREFIX}{name}"));
+        block["input"] = input;
+        assert!(tools.observe(&attempt).is_err(), "{name}");
+    }
+}
+
+#[test]
 fn only_a_connected_private_sdk_server_with_the_exact_tools_is_accepted() {
-    let mut tools = Tools::default();
+    let mut tools = Tools::new(Access::Edit);
     for (key, invalid) in [
         ("/tools/1", json!("Bash")),
         ("/mcp_servers/0/name", json!("other")),
@@ -102,7 +154,7 @@ fn stale_replayed_or_changed_calls_cannot_be_dispatched() {
             json!("another"),
         ),
     ] {
-        let mut tools = Tools::default();
+        let mut tools = Tools::new(Access::Edit);
         let mut bridge = handshake(&mut tools);
         assert!(tools.observe(&announce()).unwrap());
         let mut frame = call(3);
@@ -113,7 +165,7 @@ fn stale_replayed_or_changed_calls_cannot_be_dispatched() {
         }
         assert!(bridge.receive(&mut tools, &frame).is_err(), "{path}");
     }
-    let mut tools = Tools::default();
+    let mut tools = Tools::new(Access::Edit);
     let mut bridge = handshake(&mut tools);
     assert!(bridge.receive(&mut tools, &call(3)).is_err());
     tools.observe(&announce()).unwrap();
@@ -130,7 +182,7 @@ fn stale_replayed_or_changed_calls_cannot_be_dispatched() {
 #[test]
 fn a_different_session_or_changed_streamed_input_cannot_announce_an_operation() {
     let mut reply = Reply::default();
-    let mut tools = Tools::default();
+    let mut tools = Tools::new(Access::Edit);
     let mut receive = |value: &Value| {
         reply.receive(
             value,
@@ -162,7 +214,7 @@ fn a_different_session_or_changed_streamed_input_cannot_announce_an_operation() 
 
 #[test]
 fn cancellation_and_forged_results_do_not_resolve_an_operation() {
-    let mut tools = Tools::default();
+    let mut tools = Tools::new(Access::Edit);
     let mut bridge = handshake(&mut tools);
     for frame in [
         request(3, "notifications/cancelled", json!({"requestId":3})),

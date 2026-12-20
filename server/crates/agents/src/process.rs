@@ -5,8 +5,8 @@
 use super::{Peer, Provider, Providers, Runtime, Task, claude, codex, native_codex, opencode};
 use crate::sandbox::{self, Checkout, Launch, Network};
 use anyhow::{Context, Result, bail, ensure};
+use lil_code_protocol::Access;
 use std::{
-    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::Stdio,
 };
@@ -19,7 +19,7 @@ pub(super) async fn run(
     mut task: Task,
     output: Box<dyn Runtime>,
 ) -> Result<()> {
-    let home = directories(profile, thread_id, &mut task)?;
+    let (home, _scratch) = directories(profile, thread_id, &mut task)?;
     let adapter = match &task.provider {
         Provider::ClaudeLogin | Provider::ClaudeProject => {
             return claude::run(providers, task, output, &home).await;
@@ -29,8 +29,10 @@ pub(super) async fn run(
         Provider::Fake => bail!("A test turn cannot launch a provider process"),
     };
     let (mut cmd, _login) = adapter.command(providers, home, &task).await?;
-    if let Provider::OpenCode(key) = &task.provider {
-        opencode::configure(&mut cmd, task.edit, key);
+    match &task.provider {
+        Provider::OpenCode(key) => opencode::configure(&mut cmd, task.access, key),
+        Provider::CodexKey(_) => native_codex::restrict(&mut cmd),
+        _ => {}
     }
     let mut child = spawn(cmd)?;
     #[cfg(target_os = "macos")]
@@ -44,32 +46,62 @@ pub(super) async fn run(
     io.finish()
 }
 
-fn directories(profile: &Path, thread_id: &str, task: &mut Task) -> Result<PathBuf> {
+fn directories(
+    profile: &Path,
+    thread_id: &str,
+    task: &mut Task,
+) -> Result<(PathBuf, Option<tempfile::TempDir>)> {
     // This ID names a private home. Never accept path components in its place.
     ensure!(
         uuid::Uuid::parse_str(thread_id)?.to_string() == thread_id,
         "Invalid thread ID"
     );
-    if !task.provider.native() {
-        let home = profile.join("workers").join(thread_id);
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&home)?;
-        return Ok(home);
+    let native = task.provider.native();
+    if native {
+        let project = matches!(
+            task.provider,
+            Provider::CodexProject | Provider::ClaudeProject
+        );
+        ensure!(
+            project == (task.access != Access::None),
+            "sandbox_unavailable"
+        );
     }
-
-    // Native workers receive a separate private home and an empty cwd.
-    ensure!(!task.edit, "sandbox_unavailable");
-    let root = profile.join("native-workers");
-    let private = root.join(thread_id);
-    let home = private.join("home");
-    let empty = private.join("empty");
-    for dir in [&root, &private, &home, &empty] {
+    // Subscription project turns replay approved history instead of resuming
+    // a provider session. Discard all of their private files between turns.
+    if native && task.project() {
+        let scratch = native_codex::probe_dir(profile).context("sandbox_unavailable")?;
+        task.cwd = scratch.path().join("empty");
+        native_codex::directory(&task.cwd).context("sandbox_unavailable")?;
+        return Ok((scratch.path().join("home"), Some(scratch)));
+    }
+    let root = profile.join(if native { "native-workers" } else { "workers" });
+    let thread = root.join(thread_id);
+    for dir in [&root, &thread] {
         native_codex::directory(dir).context("sandbox_unavailable")?;
     }
-    task.cwd = empty;
-    Ok(home)
+    // A provider with direct checkout access may leave state in its home.
+    // Never make those files visible to a less privileged turn.
+    let private = if native {
+        thread
+    } else {
+        let dir = thread.join(match task.access {
+            Access::None => "none",
+            Access::Read => "read",
+            Access::Edit => "edit",
+        });
+        native_codex::directory(&dir).context("sandbox_unavailable")?;
+        dir
+    };
+    let home = private.join("home");
+    native_codex::directory(&home).context("sandbox_unavailable")?;
+    if !matches!(task.provider, Provider::OpenCode(_)) || task.access == Access::None {
+        let empty = private.join("empty");
+        native_codex::directory(&empty).context("sandbox_unavailable")?;
+        ensure!(empty.read_dir()?.next().is_none(), "sandbox_unavailable");
+        task.cwd = empty;
+    }
+    Ok((home, None))
 }
 
 enum Adapter {
@@ -84,7 +116,7 @@ impl Adapter {
         home: PathBuf,
         task: &Task,
     ) -> Result<(Command, Option<native_codex::LoginView>)> {
-        let checkout = if task.edit {
+        let checkout = if task.writable_checkout() {
             Checkout::Edit
         } else {
             Checkout::ReadOnly
@@ -111,7 +143,7 @@ impl Adapter {
         if native_login {
             ensure!(
                 matches!(self, Self::Codex)
-                    && !task.edit
+                    && !task.writable_checkout()
                     && matches!(task.provider, Provider::CodexLogin | Provider::CodexProject),
                 "sandbox_unavailable"
             );

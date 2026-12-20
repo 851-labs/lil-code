@@ -1,7 +1,7 @@
 //! Resolve device-local checkout authority for both workers and public APIs.
 //! A replicated project or thread never carries a usable host path.
 use crate::{Error, Result, db::Db, sandbox, terminal, threads::busy};
-use lil_code_protocol::{Binding, Grant, Location, Project, Thread};
+use lil_code_protocol::{Access as ThreadAccess, Binding, Grant, Location, Project, Thread};
 use std::path::{Path, PathBuf};
 
 pub(crate) use lil_code_projects::identity;
@@ -13,6 +13,17 @@ pub(crate) struct Access<'a> {
     pub(crate) db: &'a Db,
     pub(crate) grant: &'a Grant,
     pub(crate) terminals: &'a terminal::Registry,
+}
+
+impl Access<'_> {
+    /// A project-wide grant includes all its threads. An account restriction
+    /// also applies when a client names a checkout through a thread ID.
+    pub(crate) fn permits_thread(&self, project: &str, thread: &Thread) -> bool {
+        thread.project_id.as_deref() == Some(project)
+            && self
+                .grant
+                .permits_thread(Some(project), thread.account_id.as_deref())
+    }
 }
 
 pub(crate) fn absent() -> Error {
@@ -74,7 +85,7 @@ pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
 
 pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> {
     let id = &thread.thread_id;
-    if thread.owner_id != db.id() || thread.imported.is_some() {
+    if thread.project_id.is_none() || thread.owner_id != db.id() || thread.imported.is_some() {
         return Err(Error::forbidden());
     }
     let source = identity(root)?;
@@ -101,6 +112,7 @@ pub(crate) fn current(db: &Db, thread: &Thread, root: &Path) -> Result<PathBuf> 
             }
             let original = db.get::<Thread>("thread", owner)?;
             if original.project_id != thread.project_id
+                || original.account_id != thread.account_id
                 || original.owner_id != db.id()
                 || !matches!(original.location, Location::NewWorktree { .. })
                 || db.local::<String>("checkout", owner)?.as_deref() != path.to_str()
@@ -129,7 +141,7 @@ pub(crate) fn resolve(
     let (root, _) = root(access.db, project)?;
     let path = if let Some(id) = thread {
         let t = access.db.get::<Thread>("thread", id)?;
-        if t.project_id != project {
+        if !access.permits_thread(project, &t) {
             return Err(Error::forbidden());
         }
         current(access.db, &t, &root)?
@@ -141,7 +153,12 @@ pub(crate) fn resolve(
             return Err(busy());
         }
         for other in access.db.list::<Thread>("thread")? {
-            if other.owner_id != access.db.id() || !other.status.active() {
+            // A conversation with no project access has no live checkout.
+            // A prior turn's saved checkout identity is only for future reuse.
+            if other.owner_id != access.db.id()
+                || !other.status.active()
+                || other.access == ThreadAccess::None
+            {
                 continue;
             }
             let active = access
@@ -151,7 +168,7 @@ pub(crate) fn resolve(
             let dir = Path::new(&active);
             // Setup can have an exclusive, reserved worktree name before
             // there is a directory to compare. Its source Git metadata is busy.
-            if other.project_id == project
+            if other.project_id.as_deref() == Some(project)
                 && other.base_commit.is_none()
                 && matches!(other.location, Location::NewWorktree { .. })
                 || sandbox::overlaps(&path, dir).unwrap_or(true)

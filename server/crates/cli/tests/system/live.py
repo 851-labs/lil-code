@@ -1,4 +1,4 @@
-"""Opt-in, billable checks. Send only generated text through the native clients."""
+"""Opt-in subscription checks without a project. Send only generated text."""
 
 import argparse
 from contextlib import contextmanager
@@ -144,14 +144,14 @@ def check(binary, agent, executable, model, inspect_only, *, managed=False):
     text = "OK_" + secrets.token_hex(4)
     with tempfile.TemporaryDirectory(prefix="lil-live-") as directory:
         root = Path(directory).resolve()
-        folder = root / "demo"
-        folder.mkdir(mode=0o700)
         with server(binary, agent, executable, root, password, managed=managed) as (call, event):
-            pid = call("project.register", requestId="register", path=str(folder), trusted=True)["projectId"]
-            account = call("account.save", requestId="save", agent=agent, name="Local test")
+            if call("account.list")["accounts"] or call("project.list")["projects"]:
+                raise RuntimeError("expected a clean test profile")
+            account = call("account.save", requestId="save", agent=agent, name="Local test",
+                           auth="subscription")
             aid = account["accountId"]
             bound = call("account.bind", requestId="bind", accountId=aid, connected=True)
-            if bound["credentialStatus"] != "localLogin":
+            if bound["auth"] != "subscription" or bound["credentialStatus"] != "localLogin":
                 raise RuntimeError("no local binding")
             info = call("agent.inspect", accountId=aid, agent=agent)
             print(agent, "version", info.get("version"), "readiness", info["status"],
@@ -159,17 +159,31 @@ def check(binary, agent, executable, model, inspect_only, *, managed=False):
                   "usage available", "usage" in info, flush=True)
             if not info["ready"] or info["status"] != "ready":
                 raise RuntimeError("native sign-in unavailable")
-            if inspect_only:
-                call("account.bind", requestId="detach", accountId=aid, connected=False)
-                return
-            if managed:
+            if managed and not inspect_only:
                 for key, value in (("defaultAgent", agent), ("defaultAccountId", aid), ("defaultModel", model)):
                     call("preferences.set", key=key, value=value, requestId="set-" + key)
         with server(binary, agent, executable, root, password, managed=managed) as (call, event):
-            data = dict(projectId=pid, requestId="first",
+            if inspect_only:
+                # Returning users choose an existing account. There is no
+                # save, rebind, login prompt, project requirement or model turn.
+                accounts = call("account.list")["accounts"]
+                if len(accounts) != 1 or accounts[0] != bound:
+                    raise RuntimeError("binding changed during restart")
+                info = call("agent.inspect", accountId=aid, agent=agent)
+                if not info["ready"] or info["status"] != "ready":
+                    raise RuntimeError("returning sign-in unavailable")
+                if call("project.list")["projects"] or call("thread.list")["threads"]:
+                    raise RuntimeError("inspection created project or conversation data")
+                call("account.bind", requestId="detach", accountId=aid, connected=False)
+                stale = call("agent.inspect", agent=agent, accountId=aid)
+                if stale["ready"] or stale["status"] != "reauthenticationRequired":
+                    raise RuntimeError("a disconnected login still reports ready")
+                print(agent, "restart and disconnect checks passed without a turn", flush=True)
+                return
+            data = dict(requestId="first",
                         prompt="Respond with exactly " + text + ". No tools or other text.")
             if not managed:
-                data.update(accountId=aid, agent=agent, model=model, access="read")
+                data.update(accountId=aid, model=model)
             receipt = call("thread.start", **data)
             if call("thread.start", **data) != receipt:
                 raise RuntimeError("request was not deduplicated")
@@ -177,7 +191,9 @@ def check(binary, agent, executable, model, inspect_only, *, managed=False):
             selected = call("thread.read", threadId=receipt["threadId"])["thread"]
             if selected["agent"] != agent or selected["accountId"] != aid:
                 raise RuntimeError("unexpected provider or account")
-            print(agent, "first turn and duplicate receipt passed", flush=True)
+            if selected["projectId"] is not None or selected["path"] is not None or selected["access"] != "none":
+                raise RuntimeError("unexpected project access")
+            print(agent, "folderless turn and duplicate receipt passed", flush=True)
         with server(binary, agent, executable, root, password, managed=managed) as (call, event):
             if call("thread.start", **data) != receipt:
                 raise RuntimeError("restart lost the original request identity")

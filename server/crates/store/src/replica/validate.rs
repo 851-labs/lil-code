@@ -4,7 +4,7 @@
 
 use super::wire::{Ownership, Page, Record, valid_id};
 use crate::{Db, Error, Result, SqlResult};
-use lil_code_protocol::{Item, Patch, Project, Thread, Turn};
+use lil_code_protocol::{Access, Item, Location, Patch, Project, Thread, Turn, error::Kind};
 use rusqlite::OptionalExtension;
 
 /// Required application checks for record formats owned outside the store.
@@ -65,13 +65,25 @@ impl Record {
             "pin" | "organization" => self.parse::<bool>().map(|_| ()),
             "thread" => {
                 let thread: Thread = self.parse()?;
+                let valid_project = match &thread.project_id {
+                    Some(id) => valid_id(id),
+                    None => {
+                        thread.access == Access::None
+                            && matches!(thread.location, Location::Local)
+                            && thread.base_commit.is_none()
+                            && thread.imported.is_none()
+                    }
+                };
                 if thread.path.is_some()
-                    || !valid_id(&thread.project_id)
+                    || !valid_project
                     || !valid_id(&thread.turn_id)
+                    || !valid_id(&thread.agent)
+                    || thread.account_id.as_deref().is_some_and(|id| !valid_id(id))
                 {
                     return Err(invalid());
                 }
-                self.check_identity(&thread.owner_id, &thread.thread_id)
+                self.check_identity(&thread.owner_id, &thread.thread_id)?;
+                self.check_thread_scope(db, &thread)
             }
             "turn" => {
                 let turn: Turn = self.parse()?;
@@ -99,6 +111,22 @@ impl Record {
     }
 
     // Changing the project would expose earlier messages to another grant.
+    // A permission change within a thread must also keep its billing identity.
+    fn check_thread_scope(&self, db: &Db, thread: &Thread) -> Result<()> {
+        let current = match db.get::<Thread>("thread", &self.id) {
+            Ok(current) => current,
+            Err(error) if error.kind == Kind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if current.project_id != thread.project_id
+            || current.account_id != thread.account_id
+            || current.agent != thread.agent
+        {
+            return Err(Error::forbidden());
+        }
+        Ok(())
+    }
+
     fn check_identity(&self, owner: &str, id: &str) -> Result<()> {
         if self.writer != owner {
             return Err(Error::forbidden());

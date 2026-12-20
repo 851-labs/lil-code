@@ -140,7 +140,7 @@ impl Bridge {
             }
             "tools/list" if matches!(self.phase, Phase::Initialized | Phase::Listed) => {
                 self.phase = Phase::Listed;
-                json!({"tools":definitions()})
+                json!({"tools":definitions(tools.calls.access())})
             }
             "ping" if self.phase != Phase::Start => json!({}),
             "tools/call" if self.ready() => {

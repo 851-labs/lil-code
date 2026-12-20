@@ -46,7 +46,7 @@ impl<T> Pending<T> {
     }
 
     pub(crate) fn launch(self, job: Box<Job>) -> Self {
-        self.notify(Change::Project(job.thread.project_id.clone()))
+        self.notify(Change::thread(&job.thread))
             .defer(Effect::Launch(job))
     }
 }

@@ -95,6 +95,11 @@ impl Subscription {
             let grant = self.reader().await.ok()?;
             let project_id = match event {
                 Ok(Change::Project(id)) if grant.permits(&id) => Some(id),
+                Ok(Change::Thread { project, account })
+                    if grant.permits_thread(project.as_deref(), account.as_deref()) =>
+                {
+                    project
+                }
                 Ok(Change::Refresh) | Err(RecvError::Lagged(_)) => None,
                 Err(RecvError::Closed) => return None,
                 _ => continue,

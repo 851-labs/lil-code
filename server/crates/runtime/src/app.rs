@@ -26,6 +26,20 @@ pub(crate) enum Change {
     Access,
     Refresh,
     Project(String),
+    Thread {
+        project: Option<String>,
+        account: Option<String>,
+    },
+}
+
+impl Change {
+    /// Filter before publishing a refresh hint, including folderless work.
+    pub(crate) fn thread(thread: &lil_code_protocol::Thread) -> Self {
+        Self::Thread {
+            project: thread.project_id.clone(),
+            account: thread.account_id.clone(),
+        }
+    }
 }
 
 /// Shared state for exactly one open profile. A command holding the database

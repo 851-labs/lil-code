@@ -55,6 +55,8 @@ fn destination_must_be_a_numeric_loopback_socket() {
 async fn typed_request_ties_input_and_result_to_the_wire_name() {
     let (client, server) = peer("200 OK", "", r#"{"threadId":"t","turnId":"second"}"#).await;
     let input = StartTurn {
+        access: Some(lil_code_protocol::Access::None),
+        expected_head_turn_id: Some("first".into()),
         thread_id: "t".into(),
         request_id: "stable".into(),
         prompt: "continue".into(),
@@ -64,6 +66,10 @@ async fn typed_request_ties_input_and_result_to_the_wire_name() {
     assert_eq!(receipt.turn_id, "second");
     let (head, body) = server.await.unwrap();
     assert!(head.starts_with("POST /v1/turn.start HTTP/"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap()["access"],
+        "none"
+    );
     assert_eq!(
         serde_json::from_slice::<Value>(&body).unwrap(),
         serde_json::to_value(&input).unwrap()

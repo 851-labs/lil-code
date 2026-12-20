@@ -1,17 +1,17 @@
-//! Resolve one subscription tool against the live owner. Provider processes
+//! Resolve one project tool against the live owner. Provider processes
 //! never get a checkout path, the owner bearer, or a handle to this executor.
 mod command;
 
 use super::Sink;
-use crate::{Change, accounts, db::Db, devices, projects::checkout};
+use crate::{db::Db, projects::checkout};
 use anyhow::{Result, ensure};
 use icu_properties::{CodePointMapData, props::GeneralCategory};
 use lil_code_agents::{Interrupted, ProjectResult, ProjectTool};
 use lil_code_projects::{Checkout, Error as FileError};
-use lil_code_protocol::{Access, FileSaved, Status, SubscriptionMode, Thread, ToolOutcome};
+use lil_code_protocol::{FileSaved, Status, ToolOutcome};
 use serde::Serialize;
 use serde_json::json;
-use tokio::{sync::broadcast::error::RecvError, task::spawn_blocking};
+use tokio::task::spawn_blocking;
 
 const MAX_REPLY: usize = 256 * 1024;
 const MAX_PREVIEW: usize = 128 * 1024;
@@ -67,71 +67,36 @@ impl Sink {
         self.folder.to_str().is_some_and(reviewable) && reviewable(value)
     }
 
-    // A worker can wait minutes for a decision or be inside a test when a
-    // device is revoked. The next file operation must not be the first time
-    // we notice. Subscribe before checking and re-read after missed events.
-    pub(super) async fn project_access_lost(&self) {
-        let mut changes = self.app.bus.subscribe();
-        while self
-            .app
-            .lock()
-            .is_ok_and(|db| self.project_identity(&db).is_ok())
-        {
-            loop {
-                match changes.recv().await {
-                    Ok(Change::Project(_)) => continue,
-                    Ok(Change::Access | Change::Refresh) | Err(RecvError::Lagged(_)) => break,
-                    Err(RecvError::Closed) => return,
-                }
-            }
-        }
-    }
-
-    fn project_identity(&self, db: &Db) -> crate::Result<Thread> {
-        let (thread, turn) = self.current(db)?;
-        let id = &thread.thread_id;
-        if !matches!(thread.status, Status::Running | Status::Waiting)
-            || turn.status != thread.status
-            || thread.access != Access::Edit
-            || thread.project_id != self.thread.project_id
-            || thread.agent != self.thread.agent
-            || thread.account_id != self.thread.account_id
-            || db.local::<bool>("nativeSession", id)? != Some(true)
-            || db.local::<SubscriptionMode>("subscriptionMode", id)?
-                != Some(SubscriptionMode::Project)
-        {
+    fn authorized_checkout(&self, db: &Db) -> crate::Result<Checkout> {
+        let thread = self.authorize_turn(db)?;
+        if thread.status != Status::Running || !self.provider.project(thread.access) {
             return Err(crate::Error::forbidden());
         }
-        if let Some(peer) = &self.peer {
-            devices::route(db, peer)?;
-        }
-        let account = thread
-            .account_id
+        let project = thread
+            .project_id
             .as_deref()
             .ok_or_else(crate::Error::forbidden)?;
-        accounts::validate_native(db, account, &thread.agent)?;
-        Ok(thread)
-    }
-
-    fn authorized(&self, db: &Db) -> crate::Result<Checkout> {
-        let thread = self.project_identity(db)?;
-        if thread.status != Status::Running {
-            return Err(crate::Error::forbidden());
-        }
-        let (root, _) = checkout::root(db, &thread.project_id)?;
+        let (root, _) = checkout::root(db, project)?;
         let path = checkout::current(db, &thread, &root)?;
         if path != self.folder {
             return Err(checkout::absent());
         }
-        checkout::bound(db, path, &thread.project_id, Some(&thread.thread_id))
+        checkout::bound(db, path, project, Some(&thread.thread_id))
     }
 
     fn checkout(&self) -> Result<Checkout> {
         let db = self.app.lock().map_err(|_| Interrupted)?;
-        self.authorized(&db).map_err(|_| Interrupted.into())
+        self.authorized_checkout(&db)
+            .map_err(|_| Interrupted.into())
     }
 
     pub(super) async fn project_tool(self, tool: ProjectTool) -> Result<ProjectResult> {
+        if !self.provider.project(self.thread.access)
+            || !tool.allowed(self.thread.access)
+            || tool.contains_credential(&self.provider)
+        {
+            return Err(Interrupted.into());
+        }
         let sink = self.clone();
         let root = spawn_blocking(move || sink.checkout()).await??;
         let reply = match tool {
@@ -165,6 +130,15 @@ impl Sink {
         };
         // Do not return data to the CLI after trust or membership changes.
         self.checkout()?;
+        if self.provider.contains_credential(&reply.text)
+            || self.provider.contains_credential(&reply.summary)
+            || (!self.provider.native()
+                && reply.text.contains('\\')
+                && serde_json::from_str(&reply.text)
+                    .is_ok_and(|value| self.provider.contains_credential_in(&value)))
+        {
+            return Err(Interrupted.into());
+        }
         Ok(reply)
     }
 
@@ -220,7 +194,7 @@ impl Sink {
         // cancellation, disconnect and revocation. Never hold a lock at await.
         spawn_blocking(move || {
             let db = sink.app.lock().map_err(|_| Interrupted)?;
-            let root = sink.authorized(&db).map_err(|_| Interrupted)?;
+            let root = sink.authorized_checkout(&db).map_err(|_| Interrupted)?;
             let saved = match version {
                 Some(version) => root.write_file(&path, &version, &text),
                 None => root.create_file(&path, &text),

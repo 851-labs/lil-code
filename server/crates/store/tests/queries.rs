@@ -1,6 +1,6 @@
 //! Query projections can be consumed without server implementation types.
 
-use lil_code_protocol::{Status, Thread, Turn};
+use lil_code_protocol::{Access, Status, Thread, Turn};
 use lil_code_store::Db;
 use serde::Deserialize;
 use serde_json::json;
@@ -52,16 +52,17 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
         "turnId":"three","status":"completed","updatedAt":1,
     }))
     .unwrap();
-    for (number, id, status) in [
-        (1, "one", "completed"),
-        (2, "two", "failed"),
-        (3, "three", "completed"),
+    for (number, id, status, access) in [
+        (1, "one", "completed", "none"),
+        (2, "two", "failed", "edit"),
+        (3, "three", "completed", "read"),
     ] {
         db.put(
             "turn",
             id,
             &json!({
                 "threadId":"t","turnId":id,"ownerId":db.id(),"number":number,"status":status,
+                "access":access,
             }),
         )
         .unwrap();
@@ -78,12 +79,15 @@ fn history_pages_filter_by_owner_and_status_before_counting_turns() {
     let page = db.page(&thread, None, 2).unwrap();
     assert_eq!(page.before, Some(2));
     assert_eq!(page.turns[0].turn_id, "two");
+    assert_eq!(page.turns[0].access, Access::Edit);
     assert_eq!(page.items[0].text, "a\0é");
     assert_eq!(db.assistant_text(&thread, 3).unwrap(), ("a\0".into(), true));
     let completed = db.completed_history(&thread, 0, 4, 2).unwrap();
     assert_eq!(completed.before, None);
     assert_eq!(completed.turns[0].turn_id, "one");
+    assert_eq!(completed.turns[0].access, Access::None);
     assert_eq!(completed.turns[1].turn_id, "three");
+    assert_eq!(completed.turns[1].access, Access::Read);
 
     thread.owner_id = "another writer".into();
     assert!(db.page(&thread, None, 2).unwrap().turns.is_empty());
@@ -104,6 +108,7 @@ fn turn(owner_id: String, number: u64, status: Status) -> Turn {
         owner_id,
         turn_id: number.to_string(),
         number,
+        access: Access::Read,
         status,
         error: None,
     }

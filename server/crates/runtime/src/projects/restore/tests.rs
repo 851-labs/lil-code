@@ -1,5 +1,7 @@
 //! Exercise undo and worktree cleanup through the real dispatcher and Git.
 //! The only injected failures are SQLite triggers on this profile.
+mod grants;
+
 use crate::{App, Change, Providers, open};
 use lil_code_store::testing::Faults;
 use serde_json::{Value, json};
@@ -162,6 +164,71 @@ async fn profile(tmp: &Path) -> (crate::Runtime, Arc<App>, crate::Control) {
     (runtime, control.app(), control)
 }
 
+#[tokio::test]
+async fn undo_requires_edit_access_both_now_and_on_the_reviewed_turn() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = repository(tmp.path());
+    let (_runtime, app, control) = profile(tmp.path()).await;
+    let call = |method, params| app.execute(app.owner, method, params).unwrap();
+    let project = call(
+        "project.register",
+        json!({"requestId":"add","path":root,"trusted":true}),
+    )["projectId"]
+        .clone();
+    let edit = call(
+        "thread.start",
+        json!({
+            "requestId":"edit","projectId":project,"agent":"fake","access":"edit","prompt":"ask"
+        }),
+    );
+    let thread = &edit["threadId"];
+    wait_for(&app, thread, "waiting").await;
+    let file = root.join("created.txt");
+    fs::write(&file, "reviewed").unwrap();
+    call(
+        "turn.cancel",
+        json!({"requestId":"cancel","threadId":thread,"turnId":edit["turnId"]}),
+    );
+    wait_for(&app, thread, "cancelled").await;
+
+    let preview = |turn: &Value| {
+        json!({
+            "projectId":project,"threadId":thread,"turnId":turn["turnId"],"path":"created.txt"
+        })
+    };
+    let follow = |prior: &Value, access: &str| {
+        call(
+            "turn.start",
+            json!({
+                "requestId":format!("next-{access}"),"threadId":thread,
+                "expectedHeadTurnId":prior["turnId"],"access":access,"prompt":"hello"
+            }),
+        )
+    };
+    let mut restore = preview(&edit);
+    restore["expectedState"] = call("changes.preview", restore.clone())["expectedState"].clone();
+    restore["requestId"] = json!("undo");
+    let read = follow(&edit, "read");
+    wait_for(&app, thread, "completed").await;
+    assert_eq!(
+        app.execute(app.owner, "changes.restore", restore)
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "reviewed");
+    follow(&read, "edit");
+    wait_for(&app, thread, "completed").await;
+    assert_eq!(
+        app.execute(app.owner, "changes.preview", preview(&read))
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+    assert_eq!(call("changes.preview", preview(&edit))["action"], "remove");
+    control.shutdown().await;
+}
+
 async fn managed_worktree(app: &Arc<App>, tmp: &Path) -> (Value, PathBuf) {
     let source = repository(tmp);
     fs::write(source.join("tracked.txt"), "baseline\n").unwrap();
@@ -177,7 +244,7 @@ async fn managed_worktree(app: &Arc<App>, tmp: &Path) -> (Value, PathBuf) {
     let turn = call(
         "thread.start",
         json!({
-            "requestId":"start","projectId":project,"agent":"fake","prompt":"hello",
+            "requestId":"start","projectId":project,"agent":"fake","prompt":"hello","access":"read",
             "location":{"kind":"newWorktree","base":"HEAD"}
         }),
     );
@@ -201,6 +268,34 @@ async fn managed_worktree(app: &Arc<App>, tmp: &Path) -> (Value, PathBuf) {
         "expectedState":tree["expectedState"].as_str().unwrap()
     });
     (request, path)
+}
+
+#[tokio::test]
+async fn a_downgraded_worktree_keeps_its_identity_for_explicit_cleanup() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_runtime, app, control) = profile(tmp.path()).await;
+    let (mut request, path) = managed_worktree(&app, tmp.path()).await;
+    let call = |method, params| app.execute(app.owner, method, params).unwrap();
+    let thread = request["threadId"].clone();
+    let snapshot = || call("thread.read", json!({"threadId":thread}));
+    call(
+        "turn.start",
+        json!({
+            "requestId":"downgrade","threadId":thread,"access":"none","prompt":"hello",
+            "expectedHeadTurnId":snapshot()["thread"]["turnId"]
+        }),
+    );
+    wait_for(&app, &thread, "completed").await;
+    assert!(snapshot()["thread"]["path"].is_null());
+    let list = call("worktree.list", json!({"projectId":request["projectId"]}));
+    let tree = &list["worktrees"][0];
+    assert_eq!(tree["threadId"], thread);
+    assert_eq!(tree["state"], "clean");
+    assert_ne!(tree["expectedState"], request["expectedState"]);
+    request["expectedState"] = tree["expectedState"].clone();
+    assert_eq!(call("worktree.remove", request)["ok"], true);
+    assert!(!path.exists());
+    control.shutdown().await;
 }
 
 #[tokio::test]
@@ -297,6 +392,19 @@ async fn failed_detach_restores_all_aliases_before_git_can_remove_the_worktree()
         "thread.fork",
         json!({"requestId":"fork","threadId":owner,"turnId":snapshot(&owner)["thread"]["turnId"]}),
     );
+    // The fork inherits the worktree identity. Its first prompt must
+    // explicitly request access before the thread can show that path.
+    let branch = &fork["threadId"];
+    let fresh = snapshot(branch);
+    assert!(fresh["thread"]["path"].is_null());
+    call(
+        "turn.start",
+        json!({
+            "requestId":"read","threadId":branch,"access":"read","prompt":"hello",
+            "expectedHeadTurnId":fresh["thread"]["turnId"]
+        }),
+    );
+    wait_for(&app, branch, "completed").await;
     let list = call("worktree.list", json!({"projectId":request["projectId"]}));
     let tree = &list["worktrees"][0];
     assert_eq!(tree["affectedThreadIds"].as_array().unwrap().len(), 2);

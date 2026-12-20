@@ -10,7 +10,7 @@ mod tests;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::{collections::VecDeque, path::Path};
+use std::{collections::VecDeque, time::Duration};
 
 use super::{Event, Peer, Task, native_codex};
 
@@ -59,13 +59,19 @@ pub(super) async fn rpc(
 ) -> Result<Value> {
     io.send(json!({"id":n,"method":method,"params":params}))
         .await?;
-    let signed_in = matches!(method, "thread/start" | "thread/resume" | "turn/start");
+    let signed_in = matches!(
+        method,
+        "thread/start" | "thread/resume" | "thread/settings/update" | "thread/read" | "turn/start"
+    );
+    // Codex acknowledges the key before refreshing session policy. Wait
+    // for the matching completion too, or the refresh may revoke a newly
+    // created isolated thread (account_processor.rs, rust-v0.179.0).
+    let mut awaiting_login = method == "account/login/start";
+    let mut acknowledged = None;
     let mut bytes = 0;
     loop {
         let frame = io.recv().await?;
-        if io.provider.native() {
-            native_codex::validate_frame(&frame, early.is_some(), io.provider.project())?;
-        }
+        native_codex::validate_frame(&frame, &io.provider, early.is_some().then_some(io.access))?;
         if frame.get("method").is_none() {
             ensure!(frame["id"] == n, "Unexpected Codex request ID");
             if frame["error"]["code"] == -32000 && method == "account/login/start" {
@@ -83,10 +89,29 @@ pub(super) async fn rpc(
                 frame.get("error").is_none() && frame["result"].is_object(),
                 "Unexpected or failed Codex response"
             );
-            return Ok(frame["result"].clone());
+            if !awaiting_login {
+                return Ok(frame["result"].clone());
+            }
+            ensure!(acknowledged.is_none(), "Duplicate Codex login response");
+            ensure!(
+                frame["result"]["type"] == "apiKey",
+                "Unexpected Codex login type"
+            );
+            acknowledged = Some(frame["result"].clone());
+            continue;
         }
-        check_account(&frame, signed_in)?;
+        check_account(&frame, signed_in || acknowledged.is_some())?;
         if frame["method"] == "account/login/completed" && frame.get("id").is_none() {
+            ensure!(
+                awaiting_login
+                    && frame["params"]["loginId"].is_null()
+                    && frame["params"]["error"].is_null(),
+                "Unexpected Codex login completion"
+            );
+            awaiting_login = false;
+            if let Some(result) = acknowledged {
+                return Ok(result);
+            }
             continue;
         }
         if let Some(queue) = &mut early {
@@ -105,29 +130,22 @@ pub(super) async fn rpc(
 }
 
 pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
-    if task.provider.project() {
-        ensure!(
-            task.session
-                .as_deref()
-                .is_none_or(|id| id == PROJECT_REPLAY),
-            "resume_unavailable"
-        );
-    }
+    ensure!(
+        task.session
+            .as_deref()
+            .is_none_or(|id| (id == PROJECT_REPLAY) == task.project()),
+        "resume_unavailable"
+    );
     let model = initialize(io, task).await?;
-    let policy = if task.provider.native() {
-        "never"
-    } else {
-        "on-request"
-    };
-    let thread = open_thread(io, task, model.as_deref(), policy).await?;
-    let session = if task.provider.project() {
+    let thread = open_thread(io, task, model.as_deref()).await?;
+    let session = if task.project() {
         PROJECT_REPLAY.into()
     } else {
         thread.clone()
     };
     io.event(Event::Session(session)).await?;
 
-    let params = turn_params(task, &thread, model.as_deref(), policy);
+    let params = turn_params(task, &thread, model.as_deref());
     let mut early = VecDeque::new();
     let started = rpc(io, 5, "turn/start", params, Some(&mut early)).await?;
     let turn = id(&started["turn"]["id"])?;
@@ -161,25 +179,26 @@ async fn initialize(io: &mut Peer, task: &Task) -> Result<Option<String>> {
             .await
             .map(Some);
     }
-    let config = &config["config"];
     ensure!(
-        config["cli_auth_credentials_store"] == "ephemeral"
-            && config["openai_base_url"].is_null()
-            && config["model_providers"]["openai"].is_null(),
+        native_codex::key_configuration_valid(&config),
         "Untrusted Codex configuration"
     );
     let super::Provider::CodexKey(key) = &task.provider else {
         bail!("Missing Codex API key");
     };
     ensure!(!key.is_empty(), "Missing Codex API key");
-    let login = rpc(
-        io,
-        3,
-        "account/login/start",
-        json!({"type":"apiKey","apiKey":key.as_str()}),
-        None,
+    let login = tokio::time::timeout(
+        Duration::from_secs(15),
+        rpc(
+            io,
+            3,
+            "account/login/start",
+            json!({"type":"apiKey","apiKey":key.as_str()}),
+            None,
+        ),
     )
-    .await?;
+    .await
+    .context("timeout")??;
     ensure!(
         login["type"] == "apiKey",
         "Unexpected Codex authentication method"
@@ -187,22 +206,17 @@ async fn initialize(io: &mut Peer, task: &Task) -> Result<Option<String>> {
     Ok(task.model.clone())
 }
 
-async fn open_thread(
-    io: &mut Peer,
-    task: &Task,
-    model: Option<&str>,
-    policy: &str,
-) -> Result<String> {
+async fn open_thread(io: &mut Peer, task: &Task, model: Option<&str>) -> Result<String> {
     let mut options = json!({
         "cwd": task.cwd,
         "model": model,
         "modelProvider": "openai",
-        "approvalPolicy": policy,
+        "approvalPolicy": "never",
         "approvalsReviewer": "user",
-        "sandbox": if task.edit { "workspace-write" } else { "read-only" },
+        "sandbox": "read-only",
         "useSearchMcp": false
     });
-    let method = if task.provider.project() {
+    let method = if task.project() {
         // openai/codex rust-v0.179.0, app-server/README.md, "Isolated
         // dynamic tools". Older peers may ignore the experimental field.
         options["allowProviderModelFallback"] = json!(false);
@@ -210,8 +224,8 @@ async fn open_thread(
         options["ephemeral"] = json!(true);
         options["isolatedDynamicTools"] = json!(true);
         options["baseInstructions"] = json!("Help the user work in their selected project.");
-        options["developerInstructions"] = json!(crate::project::INSTRUCTIONS);
-        let mut tools = crate::project::definitions();
+        options["developerInstructions"] = json!(crate::project::instructions(task.access));
+        let mut tools = crate::project::definitions(task.access);
         for tool in &mut tools {
             tool["type"] = json!("function");
         }
@@ -219,22 +233,17 @@ async fn open_thread(
         "thread/start"
     } else if let Some(saved) = &task.session {
         options["threadId"] = json!(saved);
-        if task.provider.native() {
-            options["excludeTurns"] = json!(true);
-        }
+        options["excludeTurns"] = json!(true);
         "thread/resume"
     } else {
         options["allowProviderModelFallback"] = json!(false);
-        if task.provider.native() {
-            options["environments"] = json!([]);
-            options["developerInstructions"] =
-                json!("Respond in text only. Tools, commands and the project are unavailable.");
-        }
+        options["environments"] = json!([]);
+        options["developerInstructions"] = json!(crate::project::instructions(task.access));
         "thread/start"
     };
     let opened = rpc(io, 4, method, options, None).await?;
     let thread = id(&opened["thread"]["id"])?;
-    if task.provider.project() {
+    if task.project() {
         ensure!(
             opened["isolatedDynamicTools"] == true,
             "sandbox_unavailable"
@@ -249,29 +258,20 @@ async fn open_thread(
         opened["modelProvider"] == "openai"
             && model.is_none_or(|model| opened["model"] == model)
             && opened["cwd"] == json!(task.cwd)
-            && matches_sandbox(&opened["sandbox"], task.edit, &task.cwd)
-            && opened["approvalPolicy"] == policy
+            && matches_sandbox(&opened["sandbox"])
+            && opened["approvalPolicy"] == "never"
             && opened["approvalsReviewer"] == "user",
         "Codex changed the requested policy"
     );
-    if task.provider.native() {
-        native_codex::verify_thread(io, thread, task, model.context("model_unavailable")?).await?;
-    }
+    let selected = opened["model"]
+        .as_str()
+        .filter(|v| !v.is_empty())
+        .context("model_unavailable")?;
+    native_codex::verify_thread(io, thread, task, selected).await?;
     Ok(thread.to_owned())
 }
 
-fn turn_params(task: &Task, thread: &str, model: Option<&str>, policy: &str) -> Value {
-    let sandbox = if task.edit {
-        json!({
-            "type": "workspaceWrite",
-            "networkAccess": false,
-            "writableRoots": [task.cwd],
-            "excludeTmpdirEnvVar": true,
-            "excludeSlashTmp": true
-        })
-    } else {
-        json!({"type":"readOnly","networkAccess":false})
-    };
+fn turn_params(task: &Task, thread: &str, model: Option<&str>) -> Value {
     let mut input = vec![json!({"type":"text","text":task.prompt})];
     input.extend(
         task.image_urls
@@ -282,12 +282,12 @@ fn turn_params(task: &Task, thread: &str, model: Option<&str>, policy: &str) -> 
         "threadId": thread,
         "input": input,
         "cwd": task.cwd,
-        "sandboxPolicy": sandbox,
-        "approvalPolicy": policy,
+        "sandboxPolicy": {"type":"readOnly","networkAccess":false},
+        "environments": [],
+        "approvalPolicy": "never",
         "approvalsReviewer": "user"
     });
-    if task.provider.native() {
-        params["environments"] = json!([]);
+    if let Some(model) = model {
         params["model"] = json!(model);
     }
     if let Some(level) = task.effort {
@@ -296,15 +296,10 @@ fn turn_params(task: &Task, thread: &str, model: Option<&str>, policy: &str) -> 
     params
 }
 
-fn matches_sandbox(sandbox: &Value, edit: bool, cwd: &Path) -> bool {
-    let expected = if edit { "workspaceWrite" } else { "readOnly" };
-    sandbox["type"] == expected
+fn matches_sandbox(sandbox: &Value) -> bool {
+    sandbox["type"] == "readOnly"
         && sandbox["networkAccess"] == false
-        && sandbox.get("writableRoots").is_none_or(|roots| {
-            roots.as_array().is_some_and(|paths| {
-                paths
-                    .iter()
-                    .all(|p| edit && p.as_str().is_some_and(|s| Path::new(s) == cwd))
-            })
-        })
+        && sandbox
+            .get("writableRoots")
+            .is_none_or(|roots| roots.as_array().is_some_and(Vec::is_empty))
 }

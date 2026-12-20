@@ -13,7 +13,7 @@ use crate::{
 };
 use lil_code_projects::{Checkpoint, Error as ProjectError, RestorePlan};
 use lil_code_protocol::{
-    Access, Ack, Grant, PreviewRestore, RestoreFile, RestorePreview, Review, Thread,
+    Access, Ack, Grant, PreviewRestore, RestoreFile, RestorePreview, Review, Thread, Turn,
 };
 use std::sync::{Arc, MutexGuard};
 
@@ -31,9 +31,20 @@ impl checkout::Access<'_> {
             return Err(busy());
         }
         if thread.owner_id != self.db.id()
-            || thread.project_id != request.project_id
+            || !self.permits_thread(&request.project_id, &thread)
             || thread.access != Access::Edit
         {
+            return Err(Error::forbidden());
+        }
+        // Today's permission cannot retroactively authorize a read-only turn.
+        let turn: Turn = self.db.get("turn", &request.turn_id)?;
+        if turn.thread_id != thread.thread_id
+            || turn.owner_id != thread.owner_id
+            || turn.turn_id != request.turn_id
+        {
+            return Err(Error::missing());
+        }
+        if turn.access != Access::Edit {
             return Err(Error::forbidden());
         }
         let patch = threads::review(

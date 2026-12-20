@@ -181,7 +181,7 @@ impl Pending {
             )
             .map_err(|_| anyhow::anyhow!("Could not record answer"))?;
             tx.commit()?;
-            self.sink.app.notify(Change::Project(thread.project_id));
+            self.sink.app.notify(Change::thread(&thread));
             return Ok(Some(answers));
         }
     }

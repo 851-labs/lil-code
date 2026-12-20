@@ -32,7 +32,8 @@ def check(args, replica):
             invite = call("device.invite", requestId="invite")
             replica.change("device.join", code=invite["code"])
             project = call("project.register", requestId="project", path=str(demo), trusted=True)
-            account = call("account.save", requestId="save", name="Test login", agent=args.agent)
+            account = call("account.save", requestId="save", name="Test login", agent=args.agent,
+                           auth="subscription")
             aid = account["accountId"]
             binding = call("account.bind", requestId="bind", accountId=aid, connected=True)
             assert binding["credentialStatus"] == "localLogin"
@@ -46,7 +47,7 @@ def check(args, replica):
             file = call("attachment.upload", requestId="upload", projectId=project["projectId"],
                         name="sample.txt", mediaType="text/plain", dataBase64=encoded)
             data = dict(requestId="start", projectId=project["projectId"], access="read",
-                        accountId=aid, agent=args.agent, model=args.model, attachmentIds=[file["attachmentId"]],
+                        accountId=aid, model=args.model, attachmentIds=[file["attachmentId"]],
                         prompt="Reply with the exact contents of sample.txt. No tools or other text.")
             receipt = replica.call("remote.thread.start", ownerId=owner, **data)
             assert "threadId" in receipt, receipt.get("error", {}).get("code")
@@ -57,6 +58,8 @@ def check(args, replica):
             copy = replica.until("thread.read", lambda t: t["items"] == complete["items"]
                                  and t["turns"] == complete["turns"], threadId=tid)
             assert copy["thread"]["ownerId"] == owner
+            assert copy["thread"]["agent"] == args.agent and copy["thread"]["accountId"] == aid
+            assert copy["thread"]["access"] == copy["turns"][-1]["access"] == "read"
             assert copy["thread"]["path"] is None and not copy["pending"]
             mirrored = replica.until("attachment.read", lambda value: value["dataBase64"] == encoded,
                                      attachmentId=file["attachmentId"])

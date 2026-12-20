@@ -48,17 +48,13 @@ pub(super) fn hello(device_id: String, direct_sync: bool) -> Hello {
         "attachments".into(),
         "interactions".into(),
         "localTasks".into(),
+        "conversationAccess".into(),
     ];
     if direct_sync {
         capabilities.push("directSync".into());
         capabilities.push("remoteCommands".into());
         capabilities.push("remoteLogin".into());
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    capabilities.extend([
-        "codexSubscriptionProjects".into(),
-        "claudeSubscriptionProjects".into(),
-    ]);
     Hello {
         version: HTTP_VERSION,
         device_id,

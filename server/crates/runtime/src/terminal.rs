@@ -13,7 +13,7 @@ use crate::{
     sandbox, threads, uid,
 };
 use lil_code_protocol::{
-    Access, Ack, CloseTerminal, Grant, ListTerminals, OpenTerminal, ReadTerminal, ResizeTerminal,
+    Access, Ack, CloseTerminal, ListTerminals, OpenTerminal, ReadTerminal, ResizeTerminal,
     Terminal, TerminalInput, TerminalOutput, Terminals, Thread,
 };
 use lil_code_terminal::{
@@ -110,9 +110,20 @@ pub(crate) fn open(access: &checkout::Access<'_>, p: OpenTerminal) -> Result<Pen
     Ok(Pending::new(info).defer(Effect::Open(opening)))
 }
 
-fn visible(grant: &Grant, origin: &Origin) -> bool {
-    grant.permits(&origin.project_id)
-        && (grant.allows("admin") || grant.client_id == origin.client_id)
+fn visible(access: &checkout::Access<'_>, origin: &Origin) -> Result<bool> {
+    let grant = access.grant;
+    if !grant.permits(&origin.project_id)
+        || (!grant.allows("admin") && grant.client_id != origin.client_id)
+    {
+        return Ok(false);
+    }
+    if grant.account_id.is_some()
+        && let Some(id) = &origin.thread_id
+    {
+        let thread = access.db.get("thread", id)?;
+        return Ok(access.permits_thread(&origin.project_id, &thread));
+    }
+    Ok(true)
 }
 
 pub(crate) fn list(access: &checkout::Access<'_>, p: ListTerminals) -> Result<Terminals> {
@@ -122,27 +133,26 @@ pub(crate) fn list(access: &checkout::Access<'_>, p: ListTerminals) -> Result<Te
     {
         return Err(Error::forbidden());
     }
-    let terminals = access
-        .terminals
-        .list()
-        .into_iter()
-        .filter(|s| visible(access.grant, s.origin()))
-        .filter(|s| {
-            p.project_id
-                .as_deref()
-                .is_none_or(|id| id == s.origin().project_id)
-        })
-        .map(|s| s.info())
-        .collect();
+    let mut terminals = Vec::new();
+    for session in access.terminals.list() {
+        let origin = session.origin();
+        if p.project_id
+            .as_deref()
+            .is_none_or(|id| id == origin.project_id)
+            && visible(access, origin)?
+        {
+            terminals.push(session.info());
+        }
+    }
     Ok(Terminals { terminals })
 }
 
 fn lookup(access: &checkout::Access<'_>, id: &str) -> Result<Arc<Session>> {
-    access
-        .terminals
-        .get(id)
-        .filter(|s| visible(access.grant, s.origin()))
-        .ok_or_else(Error::missing)
+    let session = access.terminals.get(id).ok_or_else(Error::missing)?;
+    if !visible(access, session.origin())? {
+        return Err(Error::missing());
+    }
+    Ok(session)
 }
 
 fn writable(access: &checkout::Access<'_>, id: &str) -> Result<Arc<Session>> {

@@ -196,7 +196,7 @@ pub const SUBAGENT_LIST: Method<ListSubagents, Subagents> = Method::query(
 pub const SUBAGENT_START: Method<StartSubagent, Receipt> = Method::mutation(
     "subagent.start",
     Scoped(Scope::Run),
-    "Start a read-only child using the running parent’s checkout, agent, account and model",
+    "Start a child with the parent’s account and model, with no project access or at most read",
     || {
         json!({
             "requestId": "child-1",
@@ -218,7 +218,7 @@ pub const SUBAGENT_WAIT: Method<WaitSubagents, Subagents> = Method::query(
 pub const THREAD_FORK: Method<ForkThread, HistoryReceipt> = Method::mutation(
     "thread.fork",
     Scoped(Scope::Run),
-    "Copy history through a turn without starting a run or restoring files",
+    "Copy history through a turn into a new conversation with no project access",
     || json!({"requestId": "fork-1", "threadId": "t1", "turnId": "u1"}),
 );
 
@@ -253,14 +253,12 @@ pub const THREAD_REWIND: Method<RewindThread, HistoryReceipt> = Method::mutation
 pub const THREAD_START: Method<StartThread, Receipt> = Method::mutation(
     "thread.start",
     Scoped(Scope::Run),
-    "Create a thread and send the first prompt",
+    "Start a conversation with optional project access",
     || {
         json!({
             "requestId": "start-1",
-            "projectId": "p1",
             "agent": "fake",
-            "access": "edit",
-            "location": {"kind": "local"},
+            "access": "none",
             "prompt": "ask"
         })
     },
@@ -283,14 +281,14 @@ pub const TURN_CANCEL: Method<Cancel, Ack> = Method::mutation(
 pub const TURN_RETRY: Method<RetryTurn, HistoryReceipt> = Method::mutation(
     "turn.retry",
     Scoped(Scope::Run),
-    "Retry a selected prompt once on a new thread with fresh provider context",
+    "Retry with fresh provider context using the narrower of the selected turn’s and current access",
     || json!({"requestId": "retry-1", "threadId": "t1", "turnId": "u1"}),
 );
 
 pub const TURN_START: Method<StartTurn, Receipt> = Method::mutation(
     "turn.start",
     Scoped(Scope::Run),
-    "Send a follow-up prompt",
+    "Send a follow-up and optionally change project access for this thread",
     || json!({"requestId": "follow-1", "threadId": "t1", "prompt": "wait"}),
 );
 

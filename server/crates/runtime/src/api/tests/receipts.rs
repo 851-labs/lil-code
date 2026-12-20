@@ -57,7 +57,9 @@ fn retry_launch(
     let receipt = submit().unwrap();
     let turn = receipt["turnId"].as_str().unwrap();
     assert!(app.lock().unwrap().has_receipt("owner", request).unwrap());
-    assert!(matches!(events.try_recv(), Ok(Change::Project(id)) if id == project));
+    assert!(
+        matches!(events.try_recv(), Ok(Change::Thread {project: Some(id), ..}) if id == project)
+    );
     let worker = app.running.lock().unwrap()[turn].clone();
     let committed = revision();
     assert!(committed > before);

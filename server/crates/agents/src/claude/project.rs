@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use bridge::{Address, Bridge, Next, Request};
-use lil_code_protocol::ToolOutcome;
+use lil_code_protocol::{Access, ToolOutcome};
 use serde_json::{Value, json};
 use std::{
     collections::{HashSet, VecDeque},
@@ -22,8 +22,8 @@ use tokio::{process::Command, time::timeout};
 const PREFIX: &str = "mcp__lilcode__";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(25);
 
-fn names() -> Vec<String> {
-    let mut names: Vec<_> = definitions()
+fn names(access: Access) -> Vec<String> {
+    let mut names: Vec<_> = definitions(access)
         .iter()
         .filter_map(|t| t["name"].as_str().map(|s| format!("{PREFIX}{s}")))
         .collect();
@@ -31,10 +31,10 @@ fn names() -> Vec<String> {
     names
 }
 
-pub(super) fn configure(cmd: &mut Command) {
+pub(super) fn configure(cmd: &mut Command, access: Access) {
     let config = json!({"mcpServers":{"lilcode":{"type":"sdk","name":"lilcode"}}});
     cmd.arg("--allowedTools")
-        .args(names())
+        .args(names(access))
         .arg("--mcp-config")
         .arg(config.to_string());
 }
@@ -51,7 +51,6 @@ fn name(block: &Value) -> Result<&str> {
         .context("Unexpected Claude tool")
 }
 
-#[derive(Default)]
 pub(super) struct Tools {
     calls: Calls,
     echoes: HashSet<String>,
@@ -59,6 +58,14 @@ pub(super) struct Tools {
 }
 
 impl Tools {
+    fn new(access: Access) -> Self {
+        Self {
+            calls: Calls::new(access),
+            echoes: HashSet::new(),
+            partial: None,
+        }
+    }
+
     pub(super) fn initialize(&self, frame: &Value) -> Result<()> {
         let mut actual: Vec<String> = serde_json::from_value(frame["tools"].clone())?;
         actual.sort_unstable();
@@ -66,7 +73,7 @@ impl Tools {
             .as_array()
             .context("Missing Claude tool servers")?;
         ensure!(
-            actual == names()
+            actual == names(self.calls.access())
                 && servers.len() == 1
                 && servers[0]["name"] == "lilcode"
                 && servers[0]["source"] == "sdk"
@@ -175,9 +182,9 @@ async fn initialize(io: &mut Peer, bridge: &mut Bridge, tools: &mut Tools) -> Re
     Ok(())
 }
 
-pub(super) async fn exchange(io: &mut Peer, prompt: &str) -> Result<()> {
+pub(super) async fn exchange(io: &mut Peer, prompt: &str, access: Access) -> Result<()> {
     let mut bridge = Bridge::default();
-    let mut tools = Tools::default();
+    let mut tools = Tools::new(access);
     timeout(SETUP_TIMEOUT, initialize(io, &mut bridge, &mut tools))
         .await
         .context("timeout")??;
@@ -206,7 +213,7 @@ pub(super) async fn exchange(io: &mut Peer, prompt: &str) -> Result<()> {
                 result = &mut tool.work => {
                     let result = result?;
                     let (address, id, done) = active.take().context("Missing operation")?;
-                    done.finish(io.output.as_mut(), &result)?;
+                    done.finish(io, &result).await?;
                     tools.echoes.insert(id);
                     io.send(address.reply(json!({
                         "content":[{"type":"text","text":result.text}],

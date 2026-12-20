@@ -103,13 +103,13 @@ def scenario(owner, controller):
 
     # Create both after pairing, on the controller with no installed adapter.
     # hosts.Peer also rejects a response containing the synthetic key.
-    missing = controller.change("account.save", name="No key", agent="codex")
-    account = controller.change("account.save", name="Scripted", agent="codex",
+    missing = controller.change("account.save", name="No key", agent="codex", auth="apiKey")
+    account = controller.change("account.save", name="Scripted", agent="codex", auth="apiKey",
                                 credential="synthetic-peer-check")
     assert account["credentialStatus"] == "apiKey"
     owner.until("account.list", lambda result: all(a in result["accounts"] for a in (missing, account)))
     start = dict(ownerId=owner.identity, requestId="scripted", projectId=project_id,
-                 agent="codex", accountId=account["accountId"], access="edit", prompt="tools")
+                 accountId=account["accountId"], access="edit", prompt="tools")
     remote.rejected(controller, remote.START, dict(start, requestId="empty", accountId=missing["accountId"]),
                     "reauth_required")
     first = remote.call(controller, remote.START, start)

@@ -67,19 +67,21 @@ impl Server {
         mut body: Value,
         expected: StatusCode,
     ) -> Value {
-        if matches!(
-            method,
-            "thread.start"
-                | "turn.start"
-                | "turn.cancel"
-                | "approval.respond"
-                | "account.save"
-                | "account.remove"
-                | "account.bind"
-                | "project.register"
-                | "client.issue"
-                | "client.revoke"
-        ) {
+        if body.get("requestId").is_none()
+            && matches!(
+                method,
+                "thread.start"
+                    | "turn.start"
+                    | "turn.cancel"
+                    | "approval.respond"
+                    | "account.save"
+                    | "account.remove"
+                    | "account.bind"
+                    | "project.register"
+                    | "client.issue"
+                    | "client.revoke"
+            )
+        {
             body["requestId"] = json!(uuid::Uuid::new_v4().to_string());
         }
         let res = self.send(token, method, &body).await;
@@ -115,13 +117,16 @@ impl Server {
         .await
     }
     async fn until(&self, receipt: &Value, target: &str) -> Value {
+        self.until_as(&self.owner, receipt, target).await
+    }
+    async fn until_as(&self, token: &str, receipt: &Value, target: &str) -> Value {
         timeout(LIMIT, async {
             // Reconnect like a real client. No polling or assumptions about
             // how HTTP chunks divide the server's SSE frames.
             let stream = self
                 .http
                 .get(format!("{}/v1/events", self.base))
-                .bearer_auth(&self.owner)
+                .bearer_auth(token)
                 .send()
                 .await
                 .unwrap()
@@ -141,9 +146,11 @@ impl Server {
                 let hint: Value =
                     serde_json::from_str(data.strip_prefix("data:").unwrap()).unwrap();
                 let snapshot = self
-                    .ok(
+                    .request_as(
+                        token,
                         "thread.read",
                         json!({"threadId":receipt["threadId"],"limit":1}),
+                        StatusCode::OK,
                     )
                     .await;
                 assert_eq!(snapshot["thread"]["turnId"], receipt["turnId"]);
@@ -185,6 +192,23 @@ fn text(snapshot: &Value) -> String {
         .collect()
 }
 
+// Scripted no-access workers rendezvous in their own private HOME. Their
+// working directory must stay empty, even when the thread names a project.
+async fn worker_home(profile: &Path, receipt: &Value) -> std::path::PathBuf {
+    let home = profile
+        .join("workers")
+        .join(receipt["threadId"].as_str().unwrap())
+        .join("none/home");
+    timeout(LIMIT, async {
+        while !home.is_dir() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("worker home was not created");
+    home
+}
+
 async fn exercise(agent: &str) {
     if !prerequisites() {
         return;
@@ -204,10 +228,11 @@ async fn exercise(agent: &str) {
             json!({"agent":agent,"name":"Scripted","auth":"apiKey"}),
         )
         .await;
+    assert_eq!(account["auth"], "apiKey");
     let id = &account["accountId"];
     let codex = agent == "codex";
     let mut start = json!({
-        "projectId": project["projectId"], "access": "edit",
+        "projectId": project["projectId"], "access": if codex { "none" } else { "edit" },
         "agent": agent, "accountId": id,
         "prompt": if codex { "early" } else { "hello" }
     });
@@ -257,15 +282,30 @@ async fn exercise(agent: &str) {
     server
         .reply(&receipt, "split", "before [redacted] after")
         .await;
-    let tools = server.reply(&receipt, "tools", "done").await;
-    let expected = if codex {
-        "sample tests passed"
+    // Direct command execution through the Codex process stays disabled
+    // even for approved work. Only the owner's project tools can run it.
+    let approval_thread = if codex {
+        let direct = server.next(&receipt, "tools").await;
+        let refused = server.until(&direct, "failed").await;
+        assert_eq!(refused["turns"][0]["error"], "sandbox_unavailable");
+        assert_eq!(refused["pending"], json!([]));
+        server.reply(&receipt, "ask", "decline").await;
+        server.reply(&receipt, "ask-file", "decline").await;
+        assert!(!cwd.join("README.md").exists());
+        let mut edit = start.clone();
+        edit["access"] = json!("edit");
+        edit["prompt"] = json!("hello");
+        let editable = server.ok("thread.start", edit).await;
+        let ready = server.until(&editable, "completed").await;
+        assert_eq!(ready["thread"]["access"], "edit");
+        editable
     } else {
-        "test output"
+        let tools = server.reply(&receipt, "tools", "done").await;
+        assert!(tools["items"].as_array().unwrap().iter().any(|item| {
+            item["role"] == "tool" && item["text"].as_str().unwrap().contains("test output")
+        }));
+        receipt.clone()
     };
-    assert!(tools["items"].as_array().unwrap().iter().any(|item| {
-        item["role"] == "tool" && item["text"].as_str().unwrap().contains(expected)
-    }));
 
     let ask = if codex { "ask" } else { "approve" };
     let denied = if codex { "decline" } else { "denied" };
@@ -274,15 +314,21 @@ async fn exercise(agent: &str) {
         ("deny", denied),
         ("cancel", ""),
     ] {
-        let turn = server.next(&receipt, ask).await;
+        let turn = server.next(&approval_thread, ask).await;
         let snapshot = server.until(&turn, "waiting").await;
         let action = &snapshot["pending"][0];
-        assert_eq!(action["threadId"], receipt["threadId"]);
+        assert_eq!(action["threadId"], approval_thread["threadId"]);
         assert_eq!(action["turnId"], turn["turnId"]);
         assert_eq!(action["agent"], agent);
         assert_eq!(action["scope"], "once");
         assert_eq!(action["choices"], json!(["allowOnce", "deny"]));
-        assert_eq!(action["action"]["command"], "make test");
+        if codex {
+            assert_eq!(action["action"]["command"], "node --version");
+            assert_eq!(action["action"]["network"], false);
+            assert_eq!(action["action"]["isolatedCopy"], true);
+        } else {
+            assert_eq!(action["action"]["command"], "make test");
+        }
         assert_eq!(action["action"]["cwd"], json!(cwd));
         let cancelling = decision == "cancel";
         let answer = json!({
@@ -306,30 +352,27 @@ async fn exercise(agent: &str) {
     }
     if codex {
         server.reply(&receipt, "suffix", "partial").await;
+        // Even a thread that can request owner-approved changes must
+        // decline the provider's native approvals and broader grants.
         for name in [
             "ask-session",
             "ask-broad",
-            "ask-outside",
             "ask-stale",
             "ask-root",
             "ask-network",
             "ask-unknown",
-            "ask-missing-start",
-            "ask-mismatch",
             "ask-stdin",
-            "ask-replaced",
-            "ask-file-replaced",
-            "ask-patch-updated",
+            "ask-file-native",
         ] {
-            server.reply(&receipt, name, denied).await;
+            server.reply(&approval_thread, name, denied).await;
         }
-        server.reply(&receipt, "ask-resolved", "withdrawn").await;
-        let edit = server.next(&receipt, "ask-file").await;
+        let edit = server.next(&approval_thread, "ask-file").await;
         let snapshot = server.until(&edit, "waiting").await;
         let approval = &snapshot["pending"][0];
         assert_eq!(approval["action"]["kind"], "fileChange");
         assert_eq!(approval["action"]["changes"][0]["path"], "README.md");
-        assert_eq!(approval["action"]["changes"][0]["diff"], "+sample\n");
+        assert_eq!(approval["action"]["changes"][0]["oldText"], Value::Null);
+        assert_eq!(approval["action"]["changes"][0]["newText"], "sample\n");
         server
             .ok(
                 "approval.respond",
@@ -340,6 +383,42 @@ async fn exercise(agent: &str) {
             )
             .await;
         assert_eq!(text(&server.until(&edit, "completed").await), "accept");
+        assert_eq!(
+            fs::read_to_string(cwd.join("README.md")).unwrap(),
+            "sample\n"
+        );
+        let read = server
+            .ok(
+                "turn.start",
+                json!({"threadId":edit["threadId"],"prompt":"read","access":"read",
+                "expectedHeadTurnId":edit["turnId"]}),
+            )
+            .await;
+        let narrower = server.until(&read, "completed").await;
+        assert_eq!(narrower["thread"]["access"], "read");
+        let contents: Value = serde_json::from_str(&text(&narrower)).unwrap();
+        assert_eq!(contents["text"], "sample\n");
+        let pair = server
+            .ok(
+                "thread.read",
+                json!({"threadId":read["threadId"],"limit":2}),
+            )
+            .await;
+        assert_eq!(pair["turns"][0]["access"], "edit");
+        assert_eq!(pair["turns"][1]["access"], "read");
+        server
+            .reply(
+                &read,
+                "advertised",
+                r#"["list_files","read_file","search_files"]"#,
+            )
+            .await;
+        server.reply(&read, "ask", denied).await;
+        server.reply(&read, "ask-file", denied).await;
+        assert_eq!(
+            fs::read_to_string(cwd.join("README.md")).unwrap(),
+            "sample\n"
+        );
     } else {
         for name in ["permanent", "stale", "withdrawn", "amended", "terminal"] {
             server.reply(&receipt, name, denied).await;
@@ -406,6 +485,183 @@ async fn opencode_scripted_turns() {
 }
 
 #[tokio::test]
+async fn an_account_can_chat_without_a_project_and_stays_outside_project_grants() {
+    if !prerequisites() {
+        return;
+    }
+    let root = tempdir().unwrap();
+    let profile = root.path().join("state");
+    let mut server = Server::boot(&profile).await;
+    let account = server
+        .ok(
+            "account.save",
+            json!({"agent":"codex","name":"Fixture","auth":"apiKey","credential":SAMPLE}),
+        )
+        .await;
+    let start = json!({"requestId":"first","accountId":account["accountId"],"prompt":"hello"});
+    let receipt = server.ok("thread.start", start.clone()).await;
+    let first = server.until(&receipt, "completed").await;
+    assert_eq!(text(&first), "hello");
+    let thread = &first["thread"];
+    assert_eq!(thread.get("projectId"), Some(&Value::Null));
+    assert_eq!(thread["path"], Value::Null);
+    assert_eq!(thread["agent"], "codex");
+    assert_eq!(thread["accountId"], account["accountId"]);
+    assert_eq!(thread["access"], "none");
+    assert_eq!(first["turns"][0]["access"], "none");
+    assert_eq!(
+        server.ok("project.list", json!({})).await["projects"],
+        json!([])
+    );
+    assert_eq!(
+        server.ok("thread.list", json!({})).await["threads"],
+        json!([thread])
+    );
+    let path = root.path().join("project");
+    fs::create_dir(&path).unwrap();
+    let project = server
+        .ok("project.register", json!({"path":path,"trusted":true}))
+        .await;
+    let grant = server
+        .ok(
+            "client.issue",
+            json!({"projectId":project["projectId"],"scopes":["read"]}),
+        )
+        .await;
+    let token = grant["token"].as_str().unwrap();
+    let hidden = server
+        .request_as(token, "thread.list", json!({}), StatusCode::OK)
+        .await;
+    assert_eq!(hidden["threads"], json!([]));
+    let id = &receipt["threadId"];
+    server
+        .request_as(
+            token,
+            "thread.read",
+            json!({"threadId":id}),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+
+    let mut follow = json!({"threadId":id,"prompt":"resume-check",
+        "expectedHeadTurnId":receipt["turnId"]});
+    for access in ["read", "edit"] {
+        follow["access"] = json!(access);
+        let rejected = server
+            .request("turn.start", follow.clone(), StatusCode::BAD_REQUEST)
+            .await;
+        assert_eq!(rejected["error"]["code"], "invalid_params");
+    }
+    follow["projectId"] = project["projectId"].clone();
+    server
+        .request("turn.start", follow, StatusCode::BAD_REQUEST)
+        .await;
+    server.child.kill().await.unwrap();
+    let mut server = Server::boot(&profile).await;
+    assert_eq!(server.ok("thread.start", start).await, receipt);
+    let resumed = server.reply(&receipt, "resume-check", "resumed").await;
+    assert_eq!(resumed["thread"].get("projectId"), Some(&Value::Null));
+    assert_eq!(resumed["thread"]["access"], "none");
+    server.child.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_account_only_client_can_run_and_read_just_its_folderless_conversations() {
+    if !prerequisites() {
+        return;
+    }
+    let root = tempdir().unwrap();
+    let mut server = Server::boot(&root.path().join("state")).await;
+    let save =
+        |name: &str| json!({"agent":"codex","name":name,"auth":"apiKey","credential":SAMPLE});
+    let account = server.ok("account.save", save("Primary")).await;
+    let id = &account["accountId"];
+    let grant = server
+        .ok(
+            "client.issue",
+            json!({"accountId":id,"scopes":["read","run"]}),
+        )
+        .await;
+    let token = grant["token"].as_str().unwrap();
+    let start = json!({"requestId":"chat","accountId":id,"prompt":"hello"});
+    let chat = server
+        .request_as(token, "thread.start", start.clone(), StatusCode::OK)
+        .await;
+    assert_eq!(
+        server
+            .request_as(token, "thread.start", start, StatusCode::OK)
+            .await,
+        chat
+    );
+    let completed = server.until_as(token, &chat, "completed").await;
+    assert_eq!(text(&completed), "hello");
+    assert_eq!(completed["thread"]["access"], "none");
+    let query = json!({"threadId":chat["threadId"]});
+    let follow = json!({"threadId":chat["threadId"],"prompt":"resume-check"});
+    let mut escalation = follow.clone();
+    escalation["access"] = json!("read");
+    server
+        .request_as(token, "turn.start", escalation, StatusCode::FORBIDDEN)
+        .await;
+    let next = server
+        .request_as(token, "turn.start", follow, StatusCode::OK)
+        .await;
+    let resumed = server.until_as(token, &next, "completed").await;
+    assert_eq!(text(&resumed), "resumed");
+
+    // Another name on the same provider and a project on the same account
+    // are both outside this grant, even if the project grants no file access.
+    let other = server.ok("account.save", save("Other")).await;
+    let path = root.path().join("checkout");
+    fs::create_dir(&path).unwrap();
+    let project = server.ok("project.register", json!({"path":path})).await;
+    for outside in [
+        json!({"accountId":other["accountId"],"prompt":"other account"}),
+        json!({"accountId":id,"projectId":project["projectId"],"prompt":"other project"}),
+    ] {
+        server
+            .request_as(
+                token,
+                "thread.start",
+                outside.clone(),
+                StatusCode::FORBIDDEN,
+            )
+            .await;
+        let hidden = server.ok("thread.start", outside).await;
+        server.until(&hidden, "completed").await;
+        let thread = &hidden["threadId"];
+        for (method, input) in [
+            ("thread.read", json!({"threadId":thread})),
+            ("turn.start", json!({"threadId":thread,"prompt":"hello"})),
+        ] {
+            server
+                .request_as(token, method, input, StatusCode::FORBIDDEN)
+                .await;
+        }
+    }
+    let visible = server
+        .request_as(token, "thread.list", json!({}), StatusCode::OK)
+        .await;
+    assert_eq!(visible["threads"], json!([resumed["thread"]]));
+    let visible = server
+        .request_as(token, "project.list", json!({}), StatusCode::OK)
+        .await;
+    assert_eq!(visible["projects"], json!([]));
+    for method in ["account.list", "preferences.read"] {
+        server
+            .request_as(token, method, json!({}), StatusCode::FORBIDDEN)
+            .await;
+    }
+    server
+        .ok("client.revoke", json!({"clientId":grant["clientId"]}))
+        .await;
+    server
+        .request_as(token, "thread.read", query, StatusCode::UNAUTHORIZED)
+        .await;
+    server.child.kill().await.unwrap();
+}
+
+#[tokio::test]
 async fn abrupt_server_death_ends_an_unresponsive_worker_before_restart() {
     use std::io::{ErrorKind, Read};
     use std::os::unix::fs::OpenOptionsExt;
@@ -414,11 +670,22 @@ async fn abrupt_server_death_ends_an_unresponsive_worker_before_restart() {
     }
     let root = tempdir().unwrap();
     let profile = root.path().join("state");
-    let cwd = root.path().join("fixture");
-    fs::create_dir(&cwd).unwrap();
+    let mut server = Server::boot(&profile).await;
+    let account = server
+        .ok(
+            "account.save",
+            json!({"agent":"codex","name":"Fixture","auth":"apiKey","credential":SAMPLE}),
+        )
+        .await;
+    let start = server
+        .ok(
+            "thread.start",
+            json!({"accountId":account["accountId"],"prompt":"orphan"}),
+        )
+        .await;
     // The worker's PID is scoped to its own namespace on Linux. Observe
     // process lifetime through an open FIFO instead, without looking up PIDs.
-    let lease = cwd.join("fixture-lease");
+    let lease = worker_home(&profile, &start).await.join("fixture-lease");
     let created = Command::new("/usr/bin/mkfifo")
         .arg(&lease)
         .env_clear()
@@ -436,25 +703,6 @@ async fn abrupt_server_death_ends_an_unresponsive_worker_before_restart() {
         Ok(0) => false,
         other => panic!("unexpected lease read: {other:?}"),
     };
-    let mut server = Server::boot(&profile).await;
-    let project = server
-        .ok("project.register", json!({"path":cwd,"trusted":true}))
-        .await;
-    let account = server
-        .ok(
-            "account.save",
-            json!({"agent":"codex","name":"Fixture","credential":SAMPLE}),
-        )
-        .await;
-    let start = server
-        .ok(
-            "thread.start",
-            json!({
-                "agent":"codex","projectId":project["projectId"],"accountId":account["accountId"],
-                "access":"edit","prompt":"orphan"
-            }),
-        )
-        .await;
     server.until(&start, "running").await;
     assert!(alive(), "worker did not acquire the lease");
     server.child.kill().await.unwrap();
@@ -473,7 +721,7 @@ async fn abrupt_server_death_ends_an_unresponsive_worker_before_restart() {
 }
 
 #[tokio::test]
-async fn running_a_provider_requires_a_named_account_and_project_grant() {
+async fn a_project_client_needs_the_matching_provider_account_and_cannot_change_access() {
     if !prerequisites() {
         return;
     }
@@ -488,22 +736,25 @@ async fn running_a_provider_requires_a_named_account_and_project_grant() {
     let account = server
         .ok(
             "account.save",
-            json!({"agent":"codex","name":"Test","credential":SAMPLE}),
+            json!({"agent":"codex","name":"Test","auth":"apiKey","credential":SAMPLE}),
         )
         .await;
     let other = server
-        .ok("account.save", json!({"agent":"codex","name":"Other"}))
+        .ok(
+            "account.save",
+            json!({"agent":"codex","name":"Other","auth":"apiKey"}),
+        )
         .await;
     let id = &account["accountId"];
-    let start =
-        json!({"agent":"codex","projectId":project["projectId"],"accountId":id,"prompt":"hello"});
+    let start = json!({"agent":"codex","projectId":project["projectId"],
+        "accountId":id,"access":"none","prompt":"hello"});
     let mut unsafe_input = start.clone();
     unsafe_input["prompt"] = json!(format!("accidentally pasted {SAMPLE}"));
     server
         .request("thread.start", unsafe_input, StatusCode::BAD_REQUEST)
         .await;
     for grant in [
-        json!({"scopes":["run"],"accountId":id}),
+        json!({"scopes":["read"],"accountId":id}),
         json!({"scopes":["read"],"accountId":id,"projectId":project["projectId"]}),
     ] {
         server
@@ -549,10 +800,18 @@ async fn running_a_provider_requires_a_named_account_and_project_grant() {
     server
         .request_as(token, "account.list", json!({}), StatusCode::FORBIDDEN)
         .await;
+    let mut escalation = follow.clone();
+    escalation["access"] = json!("edit");
+    escalation["expectedHeadTurnId"] = receipt["turnId"].clone();
+    server
+        .request_as(token, "turn.start", escalation, StatusCode::FORBIDDEN)
+        .await;
     let turn = server
         .request_as(token, "turn.start", follow.clone(), StatusCode::OK)
         .await;
-    assert_eq!(text(&server.until(&turn, "completed").await), "resumed");
+    let resumed = server.until(&turn, "completed").await;
+    assert_eq!(resumed["thread"]["access"], "none");
+    assert_eq!(text(&resumed), "resumed");
     server
         .ok("client.revoke", json!({"clientId":issued[2]["clientId"]}))
         .await;
@@ -568,14 +827,37 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
     let cwd = root.path().join("demo");
     fs::create_dir(&cwd).unwrap();
     let server = Server::isolated(&root.path().join("profile"), true).await;
+    let account = server
+        .ok(
+            "account.save",
+            json!({"name":"Personal","agent":"codex","auth":"subscription"}),
+        )
+        .await;
+    assert_eq!(account["auth"], "subscription");
+    let id = &account["accountId"];
+    let select = json!({"accountId":id,"connected":true});
+    // A subscription can be bound before the user has added any projects.
+    assert_eq!(
+        server.ok("account.bind", select.clone()).await["credentialStatus"],
+        "localLogin"
+    );
+    let client = server
+        .ok(
+            "client.issue",
+            json!({"accountId":id,"scopes":["read","run"]}),
+        )
+        .await;
+    server
+        .request_as(
+            client["token"].as_str().unwrap(),
+            "thread.start",
+            json!({"accountId":id,"prompt":"hello"}),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
     let project = server
         .ok("project.register", json!({"path":cwd,"trusted":true}))
         .await;
-    let account = server
-        .ok("account.save", json!({"name":"Personal","agent":"codex"}))
-        .await;
-    let id = &account["accountId"];
-    let select = json!({"accountId":id,"connected":true});
     let grant = server
         .ok(
             "client.issue",
@@ -586,12 +868,11 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
     server
         .request_as(token, "account.bind", select.clone(), StatusCode::FORBIDDEN)
         .await;
-    assert_eq!(
-        server.ok("account.bind", select).await["credentialStatus"],
-        "localLogin"
-    );
     let other = server
-        .ok("account.save", json!({"name":"Other","agent":"codex"}))
+        .ok(
+            "account.save",
+            json!({"name":"Other","agent":"codex","auth":"subscription"}),
+        )
         .await;
     let err = server
         .request(
@@ -605,26 +886,29 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
     server
         .request("account.save", rotate.clone(), StatusCode::CONFLICT)
         .await;
-    let mut start = json!({"agent":"codex","accountId":id,"projectId":project["projectId"],"prompt":"hello","access":"edit"});
-    server
-        .request("thread.start", start.clone(), StatusCode::BAD_REQUEST)
-        .await;
-    start["subscriptionMode"] = json!("chat");
-    server
-        .request("thread.start", start.clone(), StatusCode::BAD_REQUEST)
-        .await;
-    start["subscriptionMode"] = json!("project");
-    server
-        .request_as(token, "thread.start", start.clone(), StatusCode::FORBIDDEN)
-        .await;
+    let mut start = json!({"accountId":id,"projectId":project["projectId"],"prompt":"hello"});
+    // Even formerly valid combinations must be rejected, not ignored.
+    for (mode, access) in [("chat", "read"), ("project", "edit")] {
+        let mut old = start.clone();
+        old["agent"] = json!("codex");
+        old["access"] = json!(access);
+        old["subscriptionMode"] = json!(mode);
+        let error = server
+            .request("thread.start", old, StatusCode::BAD_REQUEST)
+            .await;
+        assert_eq!(error["error"]["code"], "invalid_params");
+    }
+    for access in ["none", "read", "edit"] {
+        start["access"] = json!(access);
+        server
+            .request_as(token, "thread.start", start.clone(), StatusCode::FORBIDDEN)
+            .await;
+    }
+    assert_eq!(
+        server.ok("thread.list", json!({})).await["threads"],
+        json!([])
+    );
     start["access"] = json!("read");
-    server
-        .request("thread.start", start.clone(), StatusCode::BAD_REQUEST)
-        .await;
-    start["subscriptionMode"] = json!("chat");
-    server
-        .request_as(token, "thread.start", start.clone(), StatusCode::FORBIDDEN)
-        .await;
     let receipt = server.ok("thread.start", start.clone()).await;
     server
         .request_as(
@@ -640,6 +924,8 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
         .await;
     // This is a fresh HOME with no provider cache. No process should start.
     let result = server.until(&receipt, "failed").await;
+    assert_eq!(result["thread"]["agent"], "codex");
+    assert_eq!(result["thread"]["access"], "read");
     assert_eq!(result["turns"][0]["error"], "reauth_required");
     let retry = server.ok("turn.retry",json!({"requestId":"new-attempt","threadId":receipt["threadId"],"turnId":receipt["turnId"]})).await;
     assert_ne!(retry["threadId"], receipt["threadId"]);
@@ -651,12 +937,26 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
     server
         .ok("account.bind", json!({"accountId":id,"connected":false}))
         .await;
-    let refused = server
-        .request("account.save", rotate, StatusCode::CONFLICT)
+    // Neither disconnecting the subscription nor explicitly selecting key
+    // billing can repurpose its account ID.
+    for replacement in [
+        rotate,
+        json!({"name":"Personal","agent":"codex","accountId":id,"auth":"apiKey"}),
+    ] {
+        let error = server
+            .request("account.save", replacement, StatusCode::CONFLICT)
+            .await;
+        assert_eq!(error["error"]["code"], "account_mismatch");
+    }
+    let separate = server
+        .ok(
+            "account.save",
+            json!({"name":"Metered","agent":"codex","auth":"apiKey","credential":SAMPLE}),
+        )
         .await;
-    assert_eq!(refused["error"]["code"], "account_mismatch");
-    for (mode, access) in [("chat", "read"), ("project", "edit")] {
-        start["subscriptionMode"] = json!(mode);
+    assert_eq!(separate["auth"], "apiKey");
+    assert_ne!(separate["accountId"], *id);
+    for access in ["none", "read", "edit"] {
         start["access"] = json!(access);
         let error = server
             .request("thread.start", start.clone(), StatusCode::CONFLICT)
@@ -677,9 +977,10 @@ async fn local_login_denies_issued_clients_and_cannot_fall_back_to_a_key() {
 async fn claude_profiles_only_accept_local_sign_in() {
     let tmp = tempdir().unwrap();
     let server = Server::boot(&tmp.path().join("private")).await;
-    let mut input = json!({"agent":"claude","name":"Local"});
+    let mut input = json!({"agent":"claude","name":"Local","auth":"subscription"});
     let account = server.ok("account.save", input.clone()).await;
     assert_eq!(account["provider"], "anthropic");
+    assert_eq!(account["auth"], "subscription");
     assert_eq!(account["credentialStatus"], "reauthenticationRequired");
     let id = &account["accountId"];
     input["credential"] = json!(SAMPLE);

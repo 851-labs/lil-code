@@ -9,7 +9,7 @@ use futures_util::{
     stream::{self, BoxStream},
 };
 use lil_code_agents::{Delivery, Event, ProjectResult, ProjectTool, Runtime};
-use lil_code_protocol::{Item, QuestionAnswer, QuestionField};
+use lil_code_protocol::{Access, Item, QuestionAnswer, QuestionField};
 use serde_json::Value;
 
 const TURN_BYTES: usize = 2 * 1024 * 1024;
@@ -19,7 +19,6 @@ const MERGE_BYTES: usize = 32 * 1024;
 
 pub(super) struct Transcript {
     sink: Sink,
-    provider: Provider,
     tail: Option<Item>,
     position: u64,
     bytes: usize,
@@ -40,13 +39,18 @@ impl Runtime for Transcript {
     }
 
     fn approve(&self, action: Value) -> BoxFuture<'static, Result<bool>> {
+        // Codex and Claude must use typed host tools. A raw provider request
+        // cannot substitute a different operation for a reviewed action.
+        if !(matches!(self.sink.provider, Provider::Fake)
+            || (matches!(self.sink.provider, Provider::OpenCode(_))
+                && self.sink.thread.access == Access::Edit))
+        {
+            return Box::pin(async { Ok(false) });
+        }
         Box::pin(self.sink.clone().approve(action))
     }
 
     fn project(&self, tool: ProjectTool) -> BoxFuture<'static, Result<ProjectResult>> {
-        if !self.provider.project() {
-            return Box::pin(async { anyhow::bail!("sandbox_unavailable") });
-        }
         Box::pin(self.sink.clone().project_tool(tool))
     }
 
@@ -56,7 +60,7 @@ impl Runtime for Transcript {
         wait_ms: Option<u64>,
     ) -> BoxFuture<'static, Result<Option<Vec<QuestionAnswer>>>> {
         let sink = self.sink.clone();
-        let provider = self.provider.clone();
+        let provider = sink.provider.clone();
         Box::pin(async move { sink.ask(fields, wait_ms, &provider).await })
     }
 
@@ -69,10 +73,9 @@ impl Runtime for Transcript {
 }
 
 impl Transcript {
-    pub(super) fn new(sink: Sink, provider: Provider) -> Self {
+    pub(super) fn new(sink: Sink) -> Self {
         Self {
             sink,
-            provider,
             tail: None,
             position: 1,
             bytes: 0,

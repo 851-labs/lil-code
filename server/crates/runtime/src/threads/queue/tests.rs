@@ -1,26 +1,31 @@
-use super::{settle, steering};
-use crate::db::Db;
-use lil_code_protocol::Thread;
+use super::{Inbox, Queue, advance, authorize_run, settle, steering};
+use crate::{App, Providers, db::Db};
+use futures_util::FutureExt;
+use lil_code_protocol::{Access, Grant, Status, Thread};
 use serde_json::{Value, json};
+
+fn fixture(owner: &str) -> Thread {
+    serde_json::from_value(json!({
+        "threadId":"thread", "projectId":"project", "ownerId":owner,
+        "agent":"fake", "title":"test", "location":{"kind":"local"}, "access":"read",
+        "turnId":"current", "status":"completed", "updatedAt":0
+    }))
+    .unwrap()
+}
 
 #[test]
 fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
     let root = tempfile::tempdir().unwrap();
     let db = Db::open(&root.path().join("profile"), "synthetic queue fixture").unwrap();
-    let thread: Thread = serde_json::from_value(json!({
-        "threadId":"thread", "projectId":"project", "ownerId":db.id(),
-        "agent":"fake", "title":"test", "location":{"kind":"local"}, "access":"read",
-        "turnId":"current", "status":"completed", "updatedAt":0
-    }))
-    .unwrap();
+    let thread = fixture(&db.id());
 
-    // Seed the existing private format, including an entry without attachments.
+    // Seed the private format, including an entry without attachments.
     let mut queue = json!({
-        "items":[{"id":"next","author":"owner","prompt":"follow-up"}], "paused":null
+        "items":[{"id":"next","author":"owner","access":"read","prompt":"follow-up"}], "paused":null
     });
     let mut steer = json!({
         "state":{"turnId":"current","steerId":"input","status":"sending"},
-        "author":"owner","prompt":null
+        "author":"owner","access":"read","prompt":null
     });
     db.remember("queue", &thread.thread_id, &queue).unwrap();
     db.remember("steer", &thread.thread_id, &steer).unwrap();
@@ -58,4 +63,90 @@ fn uncertain_steering_and_the_queue_checkpoint_commit_together() {
         db.get::<Value>("item", "input").unwrap_err().code,
         "not_found"
     );
+}
+
+#[test]
+fn scoped_provider_run_needs_the_exact_account_and_all_requested_file_permissions() {
+    let mut thread = fixture("owner");
+    thread.agent = "codex".into();
+    thread.account_id = Some("account".into());
+    let mut grant = Grant {
+        client_id: "client".into(),
+        scopes: vec!["run".into()],
+        project_id: thread.project_id.clone(),
+        account_id: thread.account_id.clone(),
+    };
+    let allowed = |thread: &Thread, grant: &Grant| authorize_run(grant, thread).is_ok();
+    thread.access = Access::None;
+    assert!(allowed(&thread, &grant));
+    thread.access = Access::Read;
+    assert!(!allowed(&thread, &grant));
+    grant.scopes.push("fileRead".into());
+    assert!(allowed(&thread, &grant));
+    thread.access = Access::Edit;
+    assert!(!allowed(&thread, &grant));
+    grant.scopes.push("fileWrite".into());
+    assert!(allowed(&thread, &grant));
+    grant.scopes.retain(|scope| scope != "fileRead");
+    assert!(!allowed(&thread, &grant));
+    grant.scopes.push("fileRead".into());
+    grant.account_id = Some("other".into());
+    assert!(!allowed(&thread, &grant));
+    grant.account_id = None;
+    assert!(!allowed(&thread, &grant));
+    grant.scopes = vec!["pairedRun".into()];
+    assert!(!allowed(&thread, &grant));
+    grant.scopes.push("run".into());
+    assert!(allowed(&thread, &grant));
+    thread.access = Access::None;
+    thread.project_id = None;
+    assert!(!allowed(&thread, &grant));
+}
+
+#[tokio::test]
+async fn permission_change_rejects_pending_steering_and_preserves_the_paused_head() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("profile"), "synthetic queue fixture").unwrap();
+    let mut thread = fixture(&db.id());
+    thread.status = Status::Running;
+    db.put("thread", &thread.thread_id, &thread).unwrap();
+    let app = App::new(db, Providers::default(), None, [0; 32]);
+    for method in ["turn.steer", "queue.add"] {
+        app.execute(
+            app.owner,
+            method,
+            json!({
+                "requestId":method,"threadId":thread.thread_id,
+                "turnId":thread.turn_id,"prompt":"submitted under read access"
+            }),
+        )
+        .unwrap();
+    }
+
+    // Simulate a changed policy while both requests are awaiting delivery.
+    // Even a new inbox for this turn cannot silently upgrade either prompt.
+    thread.access = Access::Edit;
+    app.lock()
+        .unwrap()
+        .put("thread", &thread.thread_id, &thread)
+        .unwrap();
+    let mut inbox = Inbox::new(&app, &thread);
+    assert!(inbox.next().now_or_never().is_none());
+    let db = app.lock().unwrap();
+    let steer = db
+        .local::<Value>("steer", &thread.thread_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(steer["state"]["status"], "rejected");
+    assert!(steer["prompt"].is_null());
+
+    thread.status = Status::Completed;
+    db.put("thread", &thread.thread_id, &thread).unwrap();
+    assert!(settle(&db, &thread).unwrap());
+    advance(&app, &db, &thread);
+    let queue = Queue::get(&db, &thread.thread_id).unwrap();
+    assert_eq!(queue.paused.as_deref(), Some("stale_queue"));
+    assert_eq!(queue.items.len(), 1);
+    assert_eq!(queue.items[0].access, Access::Read);
+    assert!(db.list::<Value>("turn").unwrap().is_empty());
 }

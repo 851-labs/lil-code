@@ -4,6 +4,7 @@
 //! task owns the provider lifetime, so cancellation stops it before review.
 //! Only the turn's fenced `Sink` may publish progress or advance the queue.
 
+mod access;
 mod approval;
 mod project;
 pub(crate) mod scratch;
@@ -35,7 +36,7 @@ pub(crate) struct Worktree {
 
 /// An authorized turn with its local checkout and any provider session.
 pub(crate) struct Job {
-    pub peer: Option<String>,
+    pub client_id: String,
     pub thread: Thread,
     pub prompt: String,
     pub image_urls: Vec<String>,
@@ -100,7 +101,6 @@ async fn execute(job: Job, sink: Sink, cancel: CancellationToken) -> (Outcome, R
     };
 
     // Changes may exist even on cancellation, timeout or provider failure.
-    let provider = job.provider.clone();
     let outcome = tokio::select! {
         biased;
         _ = cancel.cancelled() => Outcome::Interrupted,
@@ -108,7 +108,7 @@ async fn execute(job: Job, sink: Sink, cancel: CancellationToken) -> (Outcome, R
             result.unwrap_or(Outcome::Failed("timeout"))
         }
     };
-    let review = workspace.review(&sink, &provider).await;
+    let review = workspace.review(&sink).await;
     (outcome, review)
 }
 
@@ -116,28 +116,11 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
     let Ok(profile) = sink.app.lock().map(|db| db.profile().to_owned()) else {
         return Outcome::Interrupted;
     };
-    let prompt = if job.provider.project() || matches!(job.provider, Provider::ClaudeLogin) {
-        match replay_prompt(sink, &job.prompt) {
-            Ok(prompt) => prompt,
-            Err(error) => return error,
-        }
-    } else {
-        job.prompt
+    let task = match provider_task(job, sink) {
+        Ok(task) => task,
+        Err(outcome) => return outcome,
     };
-    let output = Transcript::new(sink.clone(), job.provider.clone());
-    // A native project provider receives the same empty, read-only working
-    // directory as a chat. Only its typed host callbacks can request edits.
-    let edit = !job.provider.native() && job.thread.access == Access::Edit;
-    let task = Task {
-        prompt,
-        cwd: job.folder,
-        image_urls: job.image_urls,
-        provider: job.provider,
-        edit,
-        session: job.session,
-        model: job.thread.model,
-        effort: job.thread.effort,
-    };
+    let output = Transcript::new(sink.clone());
     let providers = &sink.app.providers;
     // Unit tests exercise account admission with network enabled. Their
     // scripted workers must stay offline and never gain Keychain access.
@@ -146,12 +129,46 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
         network: false,
         ..providers.clone()
     };
-    let project = task.provider.project();
+    let authenticated = !matches!(task.provider, Provider::Fake);
     tokio::select! {
         biased;
-        _ = sink.project_access_lost(), if project => Outcome::Interrupted,
-        result = lil_code_agents::run(providers, &profile, &job.thread.thread_id, task, output) => result,
+        _ = sink.access_lost(), if authenticated => Outcome::Interrupted,
+        result = lil_code_agents::run(providers, &profile, &sink.thread.thread_id, task, output) => result,
     }
+}
+
+fn provider_task(job: Job, sink: &Sink) -> Result<Task, Outcome> {
+    let access = job.thread.access;
+    // Project tools use a fresh provider context. A permission change also
+    // discards a resumable session, so rebuild only the conversation text.
+    let prompt = if job.provider.project(access)
+        || matches!(job.provider, Provider::ClaudeLogin)
+        || (job.session.is_none() && !matches!(job.provider, Provider::Fake))
+    {
+        replay_prompt(sink, &job.prompt)?
+    } else {
+        job.prompt
+    };
+    if job.provider.contains_credential(&prompt) {
+        return Err(Outcome::Failed("worker_failed"));
+    }
+    // Only OpenCode uses a direct checkout. The other adapters receive
+    // an empty directory from the sandbox and operate via typed callbacks.
+    let cwd = if matches!(job.provider, Provider::OpenCode(_)) && access != Access::None {
+        job.folder
+    } else {
+        PathBuf::new()
+    };
+    Ok(Task {
+        prompt,
+        cwd,
+        image_urls: job.image_urls,
+        provider: job.provider,
+        access,
+        session: job.session,
+        model: job.thread.model,
+        effort: job.thread.effort,
+    })
 }
 
 // The owner fences the current turn before reading completed, branch-local
@@ -172,6 +189,14 @@ fn replay_prompt(sink: &Sink, prompt: &str) -> Result<String, Outcome> {
         )
         .map_err(|_| Outcome::Interrupted)?
     };
+    // A newly selected key can occur in older messages. Check the
+    // original strings before history is escaped for the provider.
+    if page.items.iter().any(|item| {
+        matches!(item.role.as_str(), "assistant" | "user")
+            && sink.provider.contains_credential(&item.text)
+    }) {
+        return Err(Outcome::Failed("worker_failed"));
+    }
     lil_code_agents::claude_prompt(prompt, &page.turns, &page.items, page.before.is_some())
         .map_err(|_| Outcome::Failed("worker_failed"))
 }

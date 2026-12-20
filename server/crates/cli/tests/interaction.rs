@@ -346,10 +346,7 @@ async fn normalized_provider_activity_and_nonsecret_codex_questions() {
         if agent == "codex" {
             codex = start.clone();
             let (_, pending) = s.wait(&start, "waiting").await;
-            assert_eq!(
-                kinds(&pending),
-                ["planUpdated", "toolStarted", "toolUpdated", "toolEnded"]
-            );
+            assert_eq!(kinds(&pending), ["planUpdated"]);
             let mut response = answers(&start, &pending);
             response["answers"]
                 .as_array_mut()
@@ -386,13 +383,27 @@ async fn normalized_provider_activity_and_nonsecret_codex_questions() {
         assert!(!text.contains("local-synthetic-"));
         assert!(!text.contains("test-key"));
         assert_eq!(activity["events"][0]["steps"][0]["status"], "inProgress");
-        assert_eq!(activity["events"][1]["tool"], "command");
-        assert_eq!(activity["events"][2]["progress"], "output");
-        assert_eq!(activity["events"][3]["outcome"], "completed");
-        assert_eq!(
-            activity["events"][1]["toolId"],
-            activity["events"][3]["toolId"]
-        );
+        if agent == "codex" {
+            assert_eq!(
+                kinds(&activity),
+                ["planUpdated", "questionAnswered", "planUpdated"]
+            );
+            assert!(
+                thread["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|item| item["role"] != "tool")
+            );
+        } else {
+            assert_eq!(activity["events"][1]["tool"], "command");
+            assert_eq!(activity["events"][2]["progress"], "output");
+            assert_eq!(activity["events"][3]["outcome"], "completed");
+            assert_eq!(
+                activity["events"][1]["toolId"],
+                activity["events"][3]["toolId"]
+            );
+        }
         assert_eq!(
             activity["events"].as_array().unwrap().last().unwrap()["steps"][0]["status"],
             "completed"

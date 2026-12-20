@@ -141,7 +141,8 @@ def check(args, peer, path):
                 return remote.call(peer, method, params)
             return local(method, **params)
 
-        aid = account("account.save", agent=args.agent, name="Live test", requestId="save")["accountId"]
+        aid = account("account.save", agent=args.agent, name="Live test", requestId="save",
+                      auth="subscription")["accountId"]
         account("account.bind", accountId=aid, connected=True, requestId="connect")
         assert account("agent.inspect", agent=args.agent, accountId=aid)["ready"]
         prompt = (
@@ -150,7 +151,7 @@ def check(args, peer, path):
             "Use two parenthesized comparisons with left first and a space around each operator. "
             "No Markdown, explanation or tools."
         )
-        request = dict(projectId=project, agent=args.agent, accountId=aid, access="read",
+        request = dict(projectId=project, accountId=aid, access="read",
                        attachmentIds=[attachment], model=args.model, prompt=prompt, requestId="fix")
         method = "thread.start"
         if args.linux_executable:
@@ -162,6 +163,7 @@ def check(args, peer, path):
             live.wait_for_reply(local, event, receipt, FIX)
         result = remote.snapshot(peer, receipt, "completed")
         assert result["thread"]["agent"] == args.agent and result["thread"]["accountId"] == aid
+        assert result["thread"]["access"] == result["turns"][-1]["access"] == "read"
         if args.linux_executable:
             verify_linux_owner(local, peer, result)
         account("account.bind", accountId=aid, connected=False, requestId="disconnect")

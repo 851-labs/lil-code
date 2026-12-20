@@ -20,7 +20,7 @@ pub(super) async fn consume(
     mut early: VecDeque<Value>,
 ) -> Result<()> {
     let mut requests = Requests::default();
-    let mut project = project::Project::default();
+    let mut project = project::Project::new(task.access);
     let mut items = Items::default();
     let mut inbox = io.output.steering().fuse();
     let mut steering = None;
@@ -29,7 +29,7 @@ pub(super) async fn consume(
     loop {
         let frame = if let Some(queued) = early.pop_front() {
             queued
-        } else if let Some(frame) = requests.while_pending(io, &task.cwd).await? {
+        } else if let Some(frame) = requests.while_pending(io).await? {
             frame
         } else {
             tokio::select! {
@@ -41,9 +41,7 @@ pub(super) async fn consume(
                 }
             }
         };
-        if task.provider.native() {
-            native_codex::validate_frame(&frame, true, task.provider.project())?;
-        }
+        native_codex::validate_frame(&frame, &io.provider, Some(io.access))?;
         check_account(&frame, true)?;
         if frame.get("method").is_none()
             && let Some(delivery) = steering.take()
@@ -60,11 +58,12 @@ pub(super) async fn consume(
         let p = &frame["params"];
         let ours = p["threadId"] == thread;
         let current = ours && p["turnId"] == turn;
-        if task.provider.project() && project.handle(io, &frame, current, &mut early).await? {
+        requests.register(&frame)?;
+        if task.project() && project.handle(io, &frame, current, &mut early).await? {
             continue;
         }
         // Even a callback for another thread needs a negative reply.
-        let is_request = requests.handle(io, task, &frame, method, current).await?;
+        let is_request = requests.handle(io, &frame, method, current).await?;
         if is_request || !ours {
             continue;
         }
@@ -80,12 +79,6 @@ pub(super) async fn consume(
             }
             _ if p["turnId"] != turn => continue,
             "error" => reported_error = failure::reported(p),
-            "item/started" => {
-                items.start(io, &p["item"])?;
-                if task.edit {
-                    requests.remember(&p["item"])?;
-                }
-            }
             _ => items.update(io, method, p).await?,
         }
     }

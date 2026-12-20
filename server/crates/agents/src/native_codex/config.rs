@@ -21,8 +21,16 @@ pub(super) const DISABLED: &[&str] = &[
 
 /// Check that the effective configuration matches the restricted launch.
 pub(crate) fn native_configuration_valid(result: &Value) -> bool {
+    restricted_configuration(result, "file")
+}
+
+pub(crate) fn key_configuration_valid(result: &Value) -> bool {
+    restricted_configuration(result, "ephemeral")
+}
+
+fn restricted_configuration(result: &Value, store: &str) -> bool {
     let c = &result["config"];
-    c["cli_auth_credentials_store"] == "file"
+    c["cli_auth_credentials_store"] == store
         && c["sandbox_mode"] == "read-only"
         && c["approval_policy"] == "never"
         && c["model_provider"] == "openai"
@@ -39,9 +47,25 @@ pub(crate) fn native_configuration_valid(result: &Value) -> bool {
 }
 
 pub(super) fn configure(cmd: &mut Command) {
-    cmd.args(["app-server", "--stdio", "--strict-config"]);
-    for config in [
+    cmd.args([
+        "app-server",
+        "--stdio",
+        "--strict-config",
+        "-c",
         r#"cli_auth_credentials_store="file""#,
+    ]);
+    restricted_options(cmd);
+}
+
+// The sandbox launcher already sets app-server and ephemeral authentication
+// for an API key. Never replace its credential store with the native login.
+pub(crate) fn restrict(cmd: &mut Command) {
+    cmd.args(["--stdio", "--strict-config"]);
+    restricted_options(cmd);
+}
+
+fn restricted_options(cmd: &mut Command) {
+    for config in [
         r#"model_provider="openai""#,
         r#"sandbox_mode="read-only""#,
         r#"approval_policy="never""#,

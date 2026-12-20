@@ -8,8 +8,8 @@ use crate::{
     threads::require_owner,
 };
 use lil_code_protocol::{
-    Access, Ack, Cancel, CancelSubagent, ListSubagents, Receipt, StartSubagent, StartThread,
-    Status, SubagentOutcome, Subagents, Thread, Turn, WaitSubagents,
+    Access, Ack, Cancel, CancelSubagent, ListSubagents, Location, Receipt, StartSubagent,
+    StartThread, Status, SubagentOutcome, Subagents, Thread, Turn, WaitSubagents,
 };
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
@@ -32,6 +32,13 @@ fn links(db: &Db, turn: &str) -> Result<Vec<Receipt>> {
     Ok(db.local("subagents", turn)?.unwrap_or_default())
 }
 
+fn child_access(parent: &Thread) -> Access {
+    match parent.access {
+        Access::None => Access::None,
+        Access::Read | Access::Edit => Access::Read,
+    }
+}
+
 // Called before begin, inside the same mutation as the prompt and receipt.
 // Any failed grant, account or checkout check rolls back the reservation.
 pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
@@ -41,7 +48,7 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
         || child.agent != parent.agent
         || child.model != parent.model
         || child.effort != parent.effort
-        || child.access != Access::Read
+        || child.access != child_access(parent)
     {
         return Err(Error::forbidden());
     }
@@ -65,6 +72,14 @@ pub(crate) fn attach(db: &Db, parent: &Thread, child: &Thread) -> Result<()> {
             parent_turn_id: parent.turn_id.clone(),
         },
     )?;
+    if child.access == Access::None {
+        // A downgraded parent can retain a worktree for a future turn. A
+        // single-turn child with no project access must never pin it.
+        if db.local::<bool>("nativeSession", &parent.thread_id)? == Some(true) {
+            db.remember("nativeSession", &child.thread_id, &true)?;
+        }
+        return Ok(());
+    }
     db.inherit_checkout(&parent.thread_id, &child.thread_id)
 }
 
@@ -111,6 +126,7 @@ impl super::Scope<'_> {
         if turn.owner_id != parent.owner_id
             || turn.thread_id != thread_id
             || turn.turn_id != turn_id
+            || (parent.turn_id == turn_id && turn.access != parent.access)
         {
             return Err(Error::missing());
         }
@@ -205,12 +221,15 @@ impl super::Turns<'_> {
                 project_id: parent.project_id.clone(),
                 agent: Some(p.agent),
                 account_id: parent.account_id.clone(),
-                subscription_mode: None,
                 model: parent.model.clone(),
                 effort: parent.effort,
                 attachment_ids: vec![],
-                location: parent.location.clone(),
-                access: Access::Read,
+                location: if parent.access == Access::None {
+                    Location::Local
+                } else {
+                    parent.location.clone()
+                },
+                access: child_access(&parent),
                 prompt: p.prompt,
             },
             Some(&parent),
@@ -248,6 +267,11 @@ impl App {
                 loop {
                     match events.recv().await {
                         Ok(Change::Project(id)) if snapshot["projectId"] != id => continue,
+                        Ok(Change::Thread { project, .. })
+                            if snapshot["projectId"].as_str() != project.as_deref() =>
+                        {
+                            continue;
+                        }
                         Ok(Change::Refresh) => continue,
                         _ => break,
                     }

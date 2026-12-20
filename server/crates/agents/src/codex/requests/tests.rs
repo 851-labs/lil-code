@@ -1,109 +1,22 @@
 use super::*;
 
 #[test]
-fn only_concrete_once_only_commands_reach_the_user() {
-    let dir = tempfile::tempdir().unwrap();
-    let cwd = dir.path().canonicalize().unwrap();
-    let item = json!({"type":"commandExecution","status":"inProgress","id":"one","command":"make test","cwd":cwd});
-    let request = json!({"command":"make test","cwd":cwd,"itemId":"one","availableDecisions":["accept","decline"]});
-    assert_eq!(
-        action(COMMAND, &request, &cwd, &item).unwrap()["command"],
-        "make test"
+fn project_callbacks_cannot_reuse_a_question_id_or_overlap_a_pending_question() {
+    let mut requests = Requests::default();
+    let question = json!({"id":1, "method":QUESTION});
+    let callback = json!({"id":1, "method":"item/tool/call"});
+    requests.register(&question).unwrap();
+    assert!(requests.register(&callback).is_err());
+    requests.pending = Some(Pending {
+        id: json!(1),
+        item: "a".to_owned(),
+        reply: Box::pin(std::future::pending()),
+    });
+    assert!(
+        requests
+            .register(&json!({"id":2,"method":"item/tool/call"}))
+            .is_err()
     );
-    for (field, value) in [
-        ("command", json!("")),
-        ("command", json!("changed")),
-        ("itemId", json!("other")),
-        ("kind", json!("writeStdin")),
-        ("environmentId", json!("other")),
-        ("unknownScope", json!("session")),
-        ("availableDecisions", json!(["acceptForSession", "decline"])),
-        ("availableDecisions", json!({"unknown":true})),
-        ("cwd", json!("/")),
-        ("networkApprovalContext", json!({"host":"example.test"})),
-        ("additionalPermissions", json!({"network":{"enabled":true}})),
-    ] {
-        let mut p = request.clone();
-        p[field] = value;
-        assert!(action(COMMAND, &p, &cwd, &item).is_none(), "{field}");
-    }
-    assert!(action("future/requestApproval", &request, &cwd, &item).is_none());
-    assert!(action(COMMAND, &request, &cwd, &Value::Null).is_none());
-    for (field, value) in [
-        ("status", "completed"),
-        ("type", "fileChange"),
-        ("cwd", "/"),
-    ] {
-        let mut changed = item.clone();
-        changed[field] = json!(value);
-        assert!(
-            action(COMMAND, &request, &cwd, &changed).is_none(),
-            "{field}"
-        );
-    }
-}
-
-#[test]
-fn file_grants_need_a_matching_patch_in_the_checkout() {
-    let dir = tempfile::tempdir().unwrap();
-    let cwd = dir.path().canonicalize().unwrap();
-    std::os::unix::fs::symlink("/", cwd.join("escape")).unwrap();
-    let request = json!({"itemId":"one"});
-    let mut item = json!({"type":"fileChange","status":"inProgress","id":"one"});
-    assert!(action(FILE, &request, &cwd, &item).is_none());
-    for (file, target, ok) in [
-        ("src/new.rs", None, true),
-        ("escape/etc/passwd", None, false),
-        ("../sibling", None, false),
-        ("a", Some("/outside"), false),
-        ("a", Some("b"), true),
-    ] {
-        item["changes"] =
-            json!([{"path":file,"diff":"+sample","kind":{"type":"update","move_path":target}}]);
-        assert_eq!(action(FILE, &request, &cwd, &item).is_some(), ok, "{file}");
-    }
-    assert!(action(FILE, &json!({"itemId":"one","grantRoot":cwd}), &cwd, &item).is_none());
-    assert!(action(FILE, &json!({"itemId":"one","changes":[]}), &cwd, &item).is_none());
-    let preview = action(FILE, &request, &cwd, &item).unwrap();
-    std::os::unix::fs::symlink("/", cwd.join("b")).unwrap();
-    assert!(!valid_paths(&cwd, &preview));
-}
-
-#[tokio::test]
-async fn replacing_an_item_withdraws_the_original_decision() {
-    for update in [
-        json!({"item":{"type":"commandExecution","id":"a","command":"changed"}}),
-        json!({"item":{"type":"commandExecution","id":"a","cwd":"/other"}}),
-        json!({"item":{"type":"fileChange","id":"a","changes":[{"path":"other"}]}}),
-        json!({"itemId":"a","changes":[{"diff":"+different"}]}),
-        json!({"itemId":"a","path":"new-target"}),
-        json!({"itemId":"a","command":"different"}),
-    ] {
-        let (send, recv) = tokio::sync::oneshot::channel();
-        let mut requests = Requests {
-            pending: Some(Pending {
-                id: json!(42),
-                item: "a".into(),
-                reply: Reply::Approval {
-                    action: json!({}),
-                    decision: Box::pin(async move { Ok(recv.await?) }),
-                },
-            }),
-            ..Requests::default()
-        };
-        assert!(
-            futures_util::poll!(Box::pin(
-                requests.pending.as_mut().unwrap().answer(Path::new("/"))
-            ))
-            .is_pending()
-        );
-        assert!(requests.invalidate("b").is_none());
-        let item = item_id("item/updated", &update).unwrap().unwrap();
-        assert_eq!(requests.invalidate(item), Some(decision(&json!(42), false)));
-        assert!(requests.pending.is_none());
-        assert!(send.send(true).is_err());
-        assert!(requests.invalidate(item).is_none());
-    }
 }
 
 #[test]
@@ -114,7 +27,7 @@ fn a_replaced_or_resolved_question_cannot_deliver_a_late_answer() {
             pending: Some(Pending {
                 id: json!("question"),
                 item: "a".into(),
-                reply: Reply::Question(Box::pin(async move { Ok(recv.await?) })),
+                reply: Box::pin(async move { Ok(recv.await?) }),
             }),
             ..Requests::default()
         };
@@ -152,6 +65,14 @@ fn replacement_updates_must_identify_one_item() {
 #[test]
 fn untrusted_input_and_tool_requests_cannot_delegate_permissions() {
     for (method, result) in [
+        (
+            "item/commandExecution/requestApproval",
+            json!({"decision":"decline"}),
+        ),
+        (
+            "item/fileChange/requestApproval",
+            json!({"decision":"decline"}),
+        ),
         ("item/tool/requestUserInput", json!({"answers":{}})),
         ("item/tool/call", json!({"success":false,"contentItems":[]})),
         (

@@ -22,7 +22,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{Peer, Task, codex::rpc};
-pub(crate) use config::native_configuration_valid;
+pub(crate) use config::{key_configuration_valid, native_configuration_valid, restrict};
 pub(crate) use launch::command;
 pub(super) use launch::directory;
 pub(super) use login::LoginView;
@@ -74,12 +74,10 @@ fn requested_model<'a>(model: &'a Value, task: &Task) -> Option<&'a str> {
 // device owner's currently signed-in Codex account, not a bearer credential.
 pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> Result<String> {
     ensure!(
-        !task.edit
-            && matches!(
-                task.provider,
-                super::Provider::CodexLogin | super::Provider::CodexProject
-            )
-            && native_configuration_valid(config),
+        matches!(
+            task.provider,
+            super::Provider::CodexLogin | super::Provider::CodexProject
+        ) && native_configuration_valid(config),
         "sandbox_unavailable"
     );
     let result = rpc(io, 3, "account/read", json!({"refreshToken":false}), None).await?;
@@ -134,7 +132,7 @@ pub(super) async fn verify_thread(
     task: &Task,
     model: &str,
 ) -> Result<()> {
-    if task.session.is_some() && !task.provider.project() {
+    if task.session.is_some() && !task.project() {
         rpc(
             io,
             6,
@@ -166,7 +164,7 @@ pub(super) async fn verify_thread(
             && live["modelProvider"] == "openai"
             && live["model"] == model
             && live["environments"] == json!([])
-            && (!task.provider.project() || live["ephemeral"] == true),
+            && (!task.project() || live["ephemeral"] == true),
         "sandbox_unavailable"
     );
     Ok(())
@@ -181,8 +179,13 @@ fn allowed_item(item: &Value, project: bool) -> bool {
 
 // User text is released only after verify_thread. Callback requests are
 // confined to the project tool protocol on an already verified turn.
-pub(super) fn validate_frame(frame: &Value, active: bool, project: bool) -> Result<()> {
-    let project = active && project;
+pub(super) fn validate_frame(
+    frame: &Value,
+    provider: &super::Provider,
+    turn: Option<lil_code_protocol::Access>,
+) -> Result<()> {
+    let native = provider.native();
+    let project = turn.is_some_and(|access| provider.project(access));
     // Some peers include snapshots of items in the acknowledgement or
     // terminal frame, without separate item/started notifications.
     for turn in [&frame["result"]["turn"], &frame["params"]["turn"]] {
@@ -201,12 +204,20 @@ pub(super) fn validate_frame(frame: &Value, active: bool, project: bool) -> Resu
     };
     let p = &frame["params"];
     match method {
-        "account/updated" => match p.get("authMode") {
+        "account/updated" if native => match p.get("authMode") {
             Some(Value::String(mode)) if mode == "chatgpt" => {}
             Some(Value::Null | Value::String(_)) => bail!(AuthenticationLost),
             _ => bail!("sandbox_unavailable"),
         },
-        "account/login/completed" | "account/chatgptAuthTokens/refresh" => {
+        "account/updated"
+            if p["authMode"]
+                .as_str()
+                .is_some_and(|mode| mode != "apikey" && mode != "apiKey") =>
+        {
+            bail!(AuthenticationLost)
+        }
+        "account/login/completed" if native => bail!(AuthenticationLost),
+        "account/chatgptAuthTokens/refresh" => {
             bail!(AuthenticationLost)
         }
         // Turn errors are scoped to the active thread and turn. Let
@@ -220,9 +231,14 @@ pub(super) fn validate_frame(frame: &Value, active: bool, project: bool) -> Resu
         );
         return Ok(());
     }
+    // Key-backed peers can ask ordinary questions. Their remaining built-in
+    // callbacks are refused, never treated as executable approvals.
+    if !native && frame.get("id").is_some() {
+        return Ok(());
+    }
     ensure!(frame.get("id").is_none(), "sandbox_unavailable");
     match method {
-        "thread/settings/updated" if active => {
+        "thread/settings/updated" if turn.is_some() => {
             let settings = &p["threadSettings"];
             ensure!(
                 settings["environments"] == json!([])
@@ -240,7 +256,8 @@ pub(super) fn validate_frame(frame: &Value, active: bool, project: bool) -> Resu
         | "item/reasoning/summaryTextDelta"
         | "item/reasoning/summaryPartAdded"
         | "item/reasoning/textDelta" => {}
-        "turn/diff/updated" | "turn/plan/updated" => bail!("sandbox_unavailable"),
+        "turn/diff/updated" => bail!("sandbox_unavailable"),
+        "turn/plan/updated" if native => bail!("sandbox_unavailable"),
         _ if method.starts_with("item/") || method.starts_with("hook/") => {
             bail!("sandbox_unavailable")
         }

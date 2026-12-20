@@ -138,7 +138,7 @@ async fn request(
             .await;
     }
     if let Some(task) = active
-        && task.edit
+        && task.writable_checkout()
         && pending.is_none()
         && let Some(action) = action(params, &task.cwd)
     {

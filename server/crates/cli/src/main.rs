@@ -21,8 +21,8 @@ use lil_code_client::Client;
 #[command(
     version,
     about = "Local Lil Code server and public API client",
-    after_help = "Use a Codex or Claude Code sign-in for Local Chat or Project Coding.
-Project Coding requires a trusted checkout and approval for each edit or test.
+    after_help = "Connect a Codex or Claude Code account once. No project is required to chat.
+Choose none, read or edit per conversation. Each edit or command needs approval.
 Use login to authorize the provider CLI on a paired Linux device.
 
 https://code.lil.tech/accounts"

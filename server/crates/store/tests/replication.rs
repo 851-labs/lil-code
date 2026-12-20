@@ -18,6 +18,79 @@ const RULES: Validators = Validators {
 };
 
 #[test]
+fn replicated_threads_preserve_project_and_account_boundaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let author = Db::open(&dir.path().join("author"), "temporary author").unwrap();
+    let reader = Db::open(&dir.path().join("reader"), "temporary reader").unwrap();
+    let id = author.id();
+    let roster = Authority {
+        founder: &id,
+        active: BTreeSet::from([id.clone(), reader.id()]),
+        removed: &BTreeSet::new(),
+    };
+    let send = |thread: &Value| {
+        let cursor = author.revision().unwrap();
+        author
+            .put("thread", thread["threadId"].as_str().unwrap(), thread)
+            .unwrap();
+        let page = export_allowed(&author, cursor, &roster, &RULES)?;
+        let tx = reader.transaction().unwrap();
+        let result = apply(&reader, page, &roster, &RULES);
+        tx.commit().unwrap();
+        result
+    };
+    let mut chat = json!({
+        "threadId":"t","projectId":null,"ownerId":id,"title":"conversation",
+        "agent":"codex","accountId":"account","location":{"kind":"local"},
+        "access":"none","turnId":"u","status":"completed","updatedAt":1
+    });
+    for (field, value) in [
+        ("access", json!("read")),
+        ("access", json!("edit")),
+        ("location", json!({"kind":"newWorktree","base":"main"})),
+        ("baseCommit", json!("abc")),
+        ("projectId", json!("")),
+        ("accountId", json!("")),
+        ("agent", json!("")),
+    ] {
+        let mut bad = chat.clone();
+        bad[field] = value;
+        assert_eq!(send(&bad).unwrap_err().code, "invalid_params");
+    }
+    let mut local_view = chat.clone();
+    local_view["path"] = json!("/private/checkout");
+    assert_eq!(send(&local_view).unwrap_err().code, "forbidden");
+    assert_eq!(reader.revision().unwrap(), 0);
+    assert_eq!(send(&chat).unwrap(), 1);
+    chat["turnId"] = json!("next");
+    assert_eq!(send(&chat).unwrap(), 1);
+    for (field, value) in [
+        ("projectId", json!("different-scope")),
+        ("accountId", json!("another-account")),
+        ("agent", json!("claude")),
+    ] {
+        let mut bad = chat.clone();
+        bad[field] = value;
+        assert_eq!(send(&bad).unwrap_err().code, "forbidden");
+    }
+    assert_eq!(reader.get::<Value>("thread", "t").unwrap(), chat);
+
+    // Changing the permission of a project thread must not detach its history.
+    chat["threadId"] = json!("bound");
+    chat["projectId"] = json!("p");
+    chat["access"] = json!("read");
+    assert_eq!(send(&chat).unwrap(), 1);
+    chat["turnId"] = json!("downgraded");
+    chat["access"] = json!("none");
+    assert_eq!(send(&chat).unwrap(), 1);
+    chat["projectId"] = Value::Null;
+    assert_eq!(send(&chat).unwrap_err().code, "forbidden");
+    let stored = reader.get::<Value>("thread", "bound").unwrap();
+    assert_eq!(stored["projectId"], "p");
+    assert_eq!(stored["access"], "none");
+}
+
+#[test]
 fn a_peer_page_and_its_cursor_survive_restart_only_after_commit() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reader");

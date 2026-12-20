@@ -34,11 +34,11 @@ fn typed_methods_advertise_their_wire_name_and_required_authority() {
 }
 
 #[test]
-fn thread_start_defaults_to_local_read_only_and_requires_an_explicit_worktree_base() {
+fn selecting_a_project_grants_no_access_and_worktrees_require_a_base() {
     let mut request = json!({"requestId":"r1", "projectId":"p1", "prompt":"Review"});
     let start: StartThread = from_value(request.clone()).unwrap();
     assert!(matches!(start.location, Location::Local));
-    assert!(matches!(start.access, Access::Read));
+    assert_eq!(start.access, Access::None);
 
     request["location"] = json!({"kind":"newWorktree"});
     assert!(from_value::<StartThread>(request.clone()).is_err());
@@ -48,31 +48,50 @@ fn thread_start_defaults_to_local_read_only_and_requires_an_explicit_worktree_ba
 }
 
 #[test]
-fn explicit_subscription_mode_is_strict_and_absent_on_legacy_writes() {
-    let mut request = json!({"requestId":"r","projectId":"p","prompt":"Review"});
-    let legacy: StartThread = from_value(request.clone()).unwrap();
-    assert!(to_value(legacy).unwrap().get("subscriptionMode").is_none());
-    for mode in ["chat", "project"] {
-        request["subscriptionMode"] = json!(mode);
-        let start: StartThread = from_value(request.clone()).unwrap();
-        assert_eq!(to_value(&start).unwrap()["subscriptionMode"], mode);
-        let mut paired = request.clone();
-        paired["ownerId"] = json!("host");
-        let remote: Remote<StartThread> = from_value(paired).unwrap();
-        assert_eq!(to_value(remote.command).unwrap(), to_value(start).unwrap());
+fn only_explicit_access_is_accepted_for_local_and_paired_requests() {
+    let start = json!({"requestId":"r","accountId":"a","prompt":"Hello"});
+    let parsed = from_value::<StartThread>(start.clone()).unwrap();
+    assert_eq!(parsed.access, Access::None);
+    assert!(parsed.project_id.is_none());
+    assert!(to_value(parsed).unwrap().get("projectId").is_none());
+    let follow = json!({"requestId":"r","threadId":"t","prompt":"Continue"});
+    assert!(
+        from_value::<StartTurn>(follow.clone())
+            .unwrap()
+            .access
+            .is_none()
+    );
+
+    fn check<T: serde::de::DeserializeOwned + serde::Serialize>(mut input: serde_json::Value) {
+        for access in ["none", "read", "edit"] {
+            input["access"] = json!(access);
+            let local: T = from_value(input.clone()).unwrap();
+            assert_eq!(to_value(&local).unwrap()["access"], access);
+            let mut paired = input.clone();
+            paired["ownerId"] = json!("host");
+            let remote: Remote<T> = from_value(paired).unwrap();
+            assert_eq!(to_value(remote.command).unwrap(), to_value(local).unwrap());
+        }
+        for invalid in [
+            json!(null),
+            json!("auto"),
+            json!({"edit":null}),
+            json!(true),
+        ] {
+            input["access"] = invalid;
+            assert!(from_value::<T>(input.clone()).is_err());
+            let mut paired = input.clone();
+            paired["ownerId"] = json!("host");
+            assert!(from_value::<Remote<T>>(paired).is_err());
+        }
+        input["access"] = json!("read");
+        input["subscriptionMode"] = json!("chat");
+        assert!(from_value::<T>(input.clone()).is_err());
+        input["ownerId"] = json!("host");
+        assert!(from_value::<Remote<T>>(input).is_err());
     }
-    for invalid in [
-        json!(null),
-        json!("auto"),
-        json!({"project":null}),
-        json!(true),
-    ] {
-        request["subscriptionMode"] = invalid;
-        assert!(from_value::<StartThread>(request.clone()).is_err());
-        let mut paired = request.clone();
-        paired["ownerId"] = json!("host");
-        assert!(from_value::<Remote<StartThread>>(paired).is_err());
-    }
+    check::<StartThread>(start);
+    check::<StartTurn>(follow);
 }
 
 #[test]

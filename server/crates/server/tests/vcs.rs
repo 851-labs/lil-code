@@ -414,7 +414,7 @@ impl Server {
 #[tokio::test]
 async fn detached_thread_changes_are_isolated_and_cannot_reuse_project_state() {
     let s = Server::launch(false).await;
-    let receipt = s.ok("thread.start",json!({"projectId":s.project,"location":{"kind":"newWorktree","base":"HEAD"},"agent":"fake","prompt":"hello"})).await;
+    let receipt = s.ok("thread.start",json!({"projectId":s.project,"location":{"kind":"newWorktree","base":"HEAD"},"agent":"fake","access":"read","prompt":"hello"})).await;
     let thread = s.wait(&receipt, "completed").await;
     let root = Path::new(thread["path"].as_str().unwrap());
     let query = json!({"threadId":receipt["threadId"]});

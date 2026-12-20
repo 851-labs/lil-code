@@ -156,7 +156,7 @@ def main():
             finally:
                 api("terminal.close", terminalId=terminal["terminalId"], requestId="close")
             receipt = api("thread.start", projectId=project, requestId="start",
-                          agent="fake", prompt="wait")
+                          agent="fake", access="read", prompt="wait")
             try:
                 cli("stop", fail=True)
                 assert json.loads(cli("status"))["healthy"]

@@ -16,24 +16,18 @@ pub enum Location {
     },
 }
 
-/// Requested checkout permissions for a thread.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
+/// Project access granted to an agent, independent of its account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 #[schemars(description = "")]
 pub enum Access {
+    // No project files, commands or checkout tools, even with a project selected.
     #[default]
+    None,
+    // Inspect files in the selected trusted project. No edits or commands.
     Read,
+    // Read files and ask for a separate approval for each edit or command.
     Edit,
-}
-
-/// Require the execution host's own provider login. An explicit mode must
-/// never fall back to an API key or a different account.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[schemars(description = "")]
-pub enum SubscriptionMode {
-    Chat,
-    Project,
 }
 
 /// Execution state of a turn or its thread.
@@ -93,31 +87,24 @@ impl ReasoningEffort {
 pub struct StartThread {
     /// Reuse only when retrying the same input against the same profile.
     pub request_id: String,
-    pub project_id: String,
+    /// Omit for a conversation without a folder. A project alone grants no access.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     /// Local by default. A new worktree starts at the selected Git commit.
     #[serde(default)]
     #[serde(deserialize_with = "crate::input::location")]
     pub location: Location,
-    /// Choose fake, codex, opencode or claude. Omit to use shared defaults.
+    /// Optional when selecting an account. Must match that account's agent.
     pub agent: Option<String>,
-    /// Explicit agents require an explicit matching account for provider runs.
+    /// Reuse one named account across projects. Its authentication method is fixed.
     pub account_id: Option<String>,
-    /// Require a bound Codex or Claude login on the execution host. Choose
-    /// chat for isolated read-only Local chat or project with explicit edit
-    /// access for a trusted Local checkout or New Worktree. Check the host's
-    /// codexSubscriptionProjects or claudeSubscriptionProjects capability.
-    /// Omit for legacy behavior. Never retry by removing this field.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[serde(deserialize_with = "crate::input::present_name")]
-    #[schemars(with = "SubscriptionMode")]
-    pub subscription_mode: Option<SubscriptionMode>,
     /// OpenCode requires an advertised openai/ model.
     pub model: Option<String>,
     /// Optional Codex or Claude reasoning effort from agent.inspect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "crate::input::optional_name")]
     pub effort: Option<ReasoningEffort>,
-    /// Read-only unless the caller explicitly requests edit access.
+    /// Defaults to none. Read and edit require an explicitly selected project.
     #[serde(default)]
     #[serde(deserialize_with = "crate::input::name")]
     pub access: Access,
@@ -136,6 +123,14 @@ pub struct StartThread {
 pub struct StartTurn {
     pub request_id: String,
     pub thread_id: String,
+    /// Omit to keep the thread's permission. Changes take effect at this idle boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "crate::input::present_name")]
+    #[schemars(with = "Access")]
+    pub access: Option<Access>,
+    /// Send the last seen turn ID to prevent a stale composer from changing access.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_head_turn_id: Option<String>,
     pub prompt: String,
     /// Up to four distinct uploads from this project. Images require Codex.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -202,7 +197,8 @@ pub struct ThreadUpdate {
 #[schemars(description = "")]
 pub struct Thread {
     pub thread_id: String,
-    pub project_id: String,
+    /// Null for a conversation without a folder. Fixed for the life of the thread.
+    pub project_id: Option<String>,
     /// Only this device may run, cancel or answer approvals on this thread.
     pub owner_id: String,
     pub title: String,
@@ -231,7 +227,7 @@ pub struct Thread {
     /// Present only for imported, read-only history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imported: Option<ImportOrigin>,
-    /// Local checkout path. Null on a replica.
+    /// Null on a replica or without project access.
     pub path: Option<String>,
 }
 
@@ -244,6 +240,8 @@ pub struct Turn {
     pub owner_id: String,
     pub turn_id: String,
     pub number: u64,
+    /// Effective permission for this turn, even if a later turn changes it.
+    pub access: Access,
     pub status: Status,
     /// Safe failure code. For reauth_required, reconnect the account. For
     /// rate_limited, wait before retrying. For usage_limit, check the account

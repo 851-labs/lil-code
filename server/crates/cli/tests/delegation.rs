@@ -104,6 +104,54 @@ fn outcome<'a>(snapshot: &'a Value, child: &Value) -> &'a Value {
 }
 
 #[tokio::test]
+async fn child_never_gains_project_access_from_selecting_a_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Server::boot(&tmp.path().join("state"), false).await;
+    let project = s.project(tmp.path(), "demo").await;
+    for (key, access, request) in [
+        (
+            "folderless",
+            "none",
+            json!({"requestId":"folderless","agent":"fake","prompt":"wait"}),
+        ),
+        (
+            "selected",
+            "none",
+            json!({"requestId":"selected","agent":"fake","projectId":project,"prompt":"wait"}),
+        ),
+        (
+            "read",
+            "read",
+            json!({"requestId":"read","agent":"fake","projectId":project,"prompt":"wait","access":"read"}),
+        ),
+    ] {
+        let parent = s.ok("thread.start", request.clone()).await;
+        let child = s
+            .ok(
+                "subagent.start",
+                launch(&parent, &format!("child-{key}"), "hello"),
+            )
+            .await;
+        let report = s.ok("subagent.wait", target(&parent)).await;
+        assert_eq!(outcome(&report, &child)["status"], "completed");
+        let snapshot = s.snapshot(&child, "completed").await;
+        assert_eq!(snapshot["thread"]["projectId"], request["projectId"]);
+        assert_eq!(snapshot["thread"]["access"], access);
+        assert_eq!(snapshot["turns"][0]["access"], access);
+        assert_eq!(snapshot["thread"]["path"].is_null(), access == "none");
+        s.reject(
+            "turn.start",
+            json!({"requestId":format!("escalate-{key}"),"threadId":child["threadId"],
+                "prompt":"edit","access":"edit","expectedHeadTurnId":child["turnId"]}),
+            "single_turn",
+        )
+        .await;
+        s.stop(&parent).await;
+        s.snapshot(&parent, "cancelled").await;
+    }
+}
+
+#[tokio::test]
 async fn four_children_are_bound_to_one_parent_and_cancel_together() {
     let tmp = tempfile::tempdir().unwrap();
     let s = Server::boot(&tmp.path().join("state"), false).await;
@@ -442,7 +490,7 @@ async fn named_provider_delegation_checks_the_callers_account_and_starts_fresh()
     let tmp = tempfile::tempdir().unwrap();
     let s = Server::boot(&tmp.path().join("state"), true).await;
     let project = s.project(tmp.path(), "demo").await;
-    let setup = |id: &str| json!({"requestId":id,"agent":"codex","name":id,"credential":"synthetic-delegation-value"});
+    let setup = |id: &str| json!({"requestId":id,"agent":"codex","name":id,"auth":"apiKey","credential":"synthetic-delegation-value"});
     let account = s.ok("account.save", setup("one")).await;
     let different = s.ok("account.save", setup("two")).await;
     let parent = s
@@ -455,12 +503,16 @@ async fn named_provider_delegation_checks_the_callers_account_and_starts_fresh()
     s.snapshot(&parent, "running").await;
     let mut request = launch(&parent, "child", "resume-check");
     request["agent"] = json!("codex");
-    for id in [Value::Null, different["accountId"].clone()] {
+    for (id, scopes) in [
+        (Value::Null, json!(["run", "fileRead"])),
+        (different["accountId"].clone(), json!(["run", "fileRead"])),
+        (account["accountId"].clone(), json!(["run"])),
+    ] {
         let grant = s
             .ok(
                 "client.issue",
                 json!({"requestId":uuid::Uuid::new_v4().to_string(),
-            "scopes":["run"],"projectId":project,"accountId":id}),
+            "scopes":scopes,"projectId":project,"accountId":id}),
             )
             .await;
         s.reject_as(
@@ -478,7 +530,7 @@ async fn named_provider_delegation_checks_the_callers_account_and_starts_fresh()
     let grant = s
         .ok(
             "client.issue",
-            json!({"requestId":"grant","scopes":["read","run"],
+            json!({"requestId":"grant","scopes":["read","run","fileRead"],
         "projectId":project,"accountId":account["accountId"]}),
         )
         .await;
@@ -495,9 +547,10 @@ async fn named_provider_delegation_checks_the_callers_account_and_starts_fresh()
         json!({"requestId":"remove","accountId":account["accountId"]}),
     )
     .await;
+    // Revoking the account interrupts its live worker. A removed account
+    // cannot be reused to launch another child from that terminal turn.
+    s.snapshot(&parent, "interrupted").await;
     request["requestId"] = json!("removed");
-    s.reject_as(token, "subagent.start", request, "not_found")
+    s.reject_as(token, "subagent.start", request, "stale_turn")
         .await;
-    s.stop(&parent).await;
-    s.snapshot(&parent, "cancelled").await;
 }

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::time::timeout;
 
-// The production client always offers v1. Vary only the ALPN here and send
+// The production client always offers v2. Vary only the ALPN here and send
 // the same length-prefixed writes if the handshake succeeds. A stream error,
 // timeout or malformed reply must never count as a rejected handshake.
 async fn exchange(
@@ -108,7 +108,7 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
                     ..
                 },
             ..
-        }) = exchange(&client, &target, b"lil-code/device/2", frame).await
+        }) = exchange(&client, &target, b"lil-code/device/1", frame).await
         else {
             panic!("expected the peer to reject protocol negotiation");
         };
@@ -129,8 +129,8 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
     let local = call(&host, "thread.start", start).await.unwrap();
     snapshot(&host, &local, "completed").await;
 
-    // The same paired key, socket and payloads must work under v1.
-    let Reply::Remote(Ok(receipt)) = exchange(&client, &target, b"lil-code/device/1", &remote)
+    // The same paired key, socket and payloads must work under v2.
+    let Reply::Remote(Ok(receipt)) = exchange(&client, &target, b"lil-code/device/2", &remote)
         .await
         .unwrap()
     else {
@@ -139,7 +139,7 @@ async fn incompatible_device_cannot_start_or_replicate_and_local_work_continues(
     assert_ne!(receipt["threadId"], local["threadId"]);
     snapshot(&host, &receipt, "completed").await;
     assert!(matches!(
-        exchange(&client, &target, b"lil-code/device/1", &push)
+        exchange(&client, &target, b"lil-code/device/2", &push)
             .await
             .unwrap(),
         Reply::Stored

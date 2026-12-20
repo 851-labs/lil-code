@@ -118,7 +118,7 @@ async fn named_events_require_opt_in_deduplicate_and_remain_cancellable_after_de
     let snapshot = s.ok("thread.read", json!({"threadId":a["threadId"]})).await;
     assert_eq!(snapshot["pending"][0]["scope"], "once");
     assert_eq!(snapshot["thread"]["accountId"], account["accountId"]);
-    assert_eq!(snapshot["thread"]["access"], "read");
+    assert_eq!(snapshot["thread"]["access"], "none");
     s.reject("task.trigger", event(&task, "job-2", "busy"), "busy")
         .await;
     s.stop().await;

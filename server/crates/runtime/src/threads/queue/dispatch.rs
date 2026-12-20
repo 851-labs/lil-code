@@ -24,6 +24,12 @@ pub(super) fn prepare(
         return Err(threads::busy());
     }
     let head = queue.items.first().ok_or_else(Error::missing)?;
+    if head.access != thread.access {
+        return Err(Error::conflict(
+            "stale_queue",
+            "Access changed. Remove the queued prompt and submit it again",
+        ));
+    }
     let grant = original_grant(db, &head.author, &thread)?;
     validate_prompt(db, &thread, &head.prompt)?;
     let entry = queue.items.remove(0);

@@ -1,14 +1,14 @@
 //! One-shot approvals. Subscribe before publishing a request and consume a
 //! matching decision only while the same turn is running and unexpired.
 
-use super::{Interrupted, Sink};
+use super::{Interrupted, Provider, Sink};
 use crate::{
     now,
     threads::{set_status, stale},
     uid,
 };
 use anyhow::{Result, ensure};
-use lil_code_protocol::{Approval, Status};
+use lil_code_protocol::{Access, Approval, Status};
 use serde_json::Value;
 use std::time::Duration;
 use tokio::time::timeout;
@@ -22,6 +22,15 @@ impl Sink {
             serde_json::to_vec(&action)?.len() <= MAX_ACTION_BYTES,
             "Oversized action"
         );
+        // The old file contents and folder come from the checkout, outside
+        // of the adapter's checks on provider-supplied arguments.
+        if self
+            .provider
+            .contains_credential(&self.folder.to_string_lossy())
+            || self.provider.contains_credential_in(&action)
+        {
+            return Err(Interrupted.into());
+        }
         let mut events = self.app.bus.subscribe();
         let pending = Pending::request(self, action)?;
         let poll = async {
@@ -59,12 +68,26 @@ impl Pending {
             if thread.status != Status::Running {
                 return Err(stale());
             }
+            if !matches!(sink.provider, Provider::Fake)
+                && sink.authorize_turn(db)?.access != Access::Edit
+            {
+                return Err(crate::Error::forbidden());
+            }
+            let cwd = if matches!(sink.provider, Provider::Fake) && thread.access == Access::None {
+                // A demo has no process or folder. Paired clients require a
+                // nonempty review label. Never substitute the server's cwd.
+                "No project access".into()
+            } else if sink.folder.is_absolute() {
+                sink.folder.display().to_string()
+            } else {
+                return Err(crate::Error::forbidden());
+            };
             let approval = Approval {
                 thread_id: thread.thread_id.clone(),
                 turn_id: thread.turn_id.clone(),
                 approval_id: id.clone(),
                 agent: thread.agent.clone(),
-                cwd: sink.folder.display().to_string(),
+                cwd,
                 action,
                 scope: "once".into(),
                 choices: vec!["allowOnce".into(), "deny".into()],
@@ -95,6 +118,9 @@ impl Pending {
             .ok_or(Interrupted)?;
         if id != self.id {
             return Err(Interrupted.into());
+        }
+        if !matches!(self.sink.provider, Provider::Fake) {
+            self.sink.authorize_turn(&db).map_err(|_| Interrupted)?;
         }
         db.forget("decision", &thread.turn_id)?;
         Ok(Some(allow && now() < self.expires_at))

@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use lil_code_protocol::ReasoningEffort;
+use lil_code_protocol::{Access, ReasoningEffort};
 use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 use zeroize::Zeroizing;
 
@@ -115,7 +115,7 @@ pub(super) async fn start(
     network: bool,
     model: Option<&str>,
     effort: Option<ReasoningEffort>,
-    project: bool,
+    access: Access,
 ) -> Result<Worker> {
     validate_model(model)?;
     let check = scratch
@@ -125,7 +125,7 @@ pub(super) async fn start(
     let mut cmd = scratch
         .prepare(executable, network, Purpose::Prompt)
         .await?;
-    configure_prompt(&mut cmd, model, effort, project);
+    configure_prompt(&mut cmd, model, effort, access);
     #[cfg(target_os = "macos")]
     cmd.process_group(0);
     let child = cmd
@@ -203,7 +203,7 @@ fn configure_prompt(
     cmd: &mut Command,
     model: Option<&str>,
     effort: Option<ReasoningEffort>,
-    project: bool,
+    access: Access,
 ) {
     cmd.args([
         "-p",
@@ -217,8 +217,8 @@ fn configure_prompt(
         "--tools",
         "",
         "--system-prompt",
-        if project {
-            crate::project::INSTRUCTIONS
+        if access != Access::None {
+            crate::project::instructions(access)
         } else {
             INSTRUCTIONS
         },
@@ -229,8 +229,8 @@ fn configure_prompt(
         "--verbose",
         "--include-partial-messages",
     ]);
-    if project {
-        project::configure(cmd);
+    if access != Access::None {
+        project::configure(cmd, access);
     }
     if let Some(name) = model {
         cmd.args(["--model", name]);

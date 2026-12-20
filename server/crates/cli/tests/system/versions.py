@@ -1,23 +1,19 @@
-"""Opt-in v1 compatibility check with trusted local builds and temporary profiles.
+"""Test the shared HTTP v1 subset in both directions using disposable profiles.
 
-The current CLI discovers and reuses each earlier server during a fake approval.
-After a clean stop it reopens a disposable schema 1 copy offline and retries
-the original requests.
-A separate fixture models an additive entry in a future discovery catalog.
+Restart and replay use the current server only. Earlier profiles must be refused
+unchanged. Paired device protocols have a separate Rust handshake test.
 """
 
 import argparse
 from contextlib import contextmanager
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from itertools import combinations
 import json
 from pathlib import Path
-import runpy
 import secrets
 import select
-import shutil
 import subprocess
-import sys
 import tempfile
 from threading import Thread
 import time
@@ -27,14 +23,31 @@ from urllib.parse import urlsplit
 FIRST = "50882560"
 PRE_STEER = "7f48b8cc"
 OLDER = "5662e7ba"
+BEFORE_COMPOSER = "a7f16b0"
+SHARED = {
+    "server.hello", "api.list", "api.describe", "project.register", "project.list",
+    "client.issue", "thread.start", "thread.list", "thread.read", "approval.respond",
+}
+
+
+def launch(executable, profile):
+    # A fresh profile needs to initialize its device identity once. Keep that
+    # listener on loopback. Reopens don't need peer networking at all.
+    flags = ["--offline"] if profile.exists() else ["--peer-bind", "127.0.0.1:0"]
+    return [executable, "serve", "--profile", profile, "--passphrase-stdin", "--print-token", *flags]
+
+
+def environment(home):
+    return {"HOME": str(home), "XDG_RUNTIME_DIR": str(home)}
 
 
 @contextmanager
-def isolated_server(executable, profile, passphrase, *, offline=False):
-    command = [executable, "serve", "--profile", profile, "--passphrase-stdin", "--print-token"]
-    command.extend(["--offline"] if offline else ["--peer-bind", "127.0.0.1:0"])
+def isolated_server(executable, profile, passphrase):
+    home = profile.parent / "home"
+    home.mkdir(mode=0o700, exist_ok=True)
     with subprocess.Popen(
-        command, env={}, cwd=profile.parent, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        launch(executable, profile), env=environment(home), cwd=home,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as child:
         try:
             child.stdin.write(passphrase + b"\n")
@@ -57,14 +70,35 @@ def isolated_server(executable, profile, passphrase, *, offline=False):
             assert child.returncode == 0
 
 
+def reject_legacy_profile(current, profile, passphrase):
+    """Check the whole disposable profile after its original server stops."""
+    def fingerprint():
+        return {
+            p.relative_to(profile): (p.stat().st_mode, sha256(p.read_bytes()).digest() if p.is_file() else None)
+            for p in profile.rglob("*")
+        }
+
+    before = fingerprint()
+    assert Path("state.sqlite") in before
+    with tempfile.TemporaryDirectory() as home:
+        result = subprocess.run(
+            launch(current, profile), env=environment(home), cwd=home,
+            input=passphrase + b"\n", capture_output=True, timeout=20,
+        )
+    assert result.returncode > 0 and not result.stdout, "Current server accepted an earlier profile"
+    assert b"earlier data format" in result.stderr, "Unexpected startup error"
+    assert fingerprint() == before, "Refusal changed the earlier profile"
+
+
 def api(binary, url, token, *arguments, reject=None, body=None):
-    result = subprocess.run(
-        [binary, "api", *arguments],
-        env={"LIL_CODE_URL": url, "LIL_CODE_TOKEN": token},
-        input=json.dumps(body).encode() if body is not None else b"",
-        capture_output=True,
-        timeout=20,
-    )
+    with tempfile.TemporaryDirectory() as home:
+        result = subprocess.run(
+            [binary, "api", *arguments], cwd=home,
+            env=dict(environment(home), LIL_CODE_URL=url, LIL_CODE_TOKEN=token),
+            input=json.dumps(body).encode() if body is not None else b"",
+            capture_output=True,
+            timeout=20,
+        )
     assert token.encode() not in result.stdout + result.stderr
     if reject is not None:
         assert result.returncode != 0 and reject.encode() in result.stderr, arguments
@@ -105,7 +139,7 @@ def external_reuse(binary, url, reader, device, other_device):
             for request, valid in ((wrong_device, False), (bad_bearer, False), (connection, True)):
                 result = subprocess.run(
                     [binary, "service", action, "--external"],
-                    env={"HOME": home, "XDG_RUNTIME_DIR": home},
+                    env=environment(home),
                     cwd=home,
                     input=json.dumps(request).encode(),
                     capture_output=True,
@@ -130,7 +164,7 @@ def seed(call, project, methods, fields, while_waiting=None):
     reader = grant["token"]
     if "client.current" in methods:
         assert methods["thread.start"]["grant"] not in call("client.current", reader)["scopes"]
-    start = dict(requestId="start", projectId=project_id, agent="fake", prompt="echo")
+    start = dict(requestId="start", projectId=project_id, agent="fake", access="read", prompt="echo")
     call("thread.start", reader, reject="forbidden", **start)
     ask = dict(start, requestId="ask", prompt="ask", access="edit")
     for field, value in (("effort", None), ("attachmentIds", [])):
@@ -180,7 +214,7 @@ def history(call, reader, project_id):
     threads = call("thread.list", projectId=project_id)["threads"]
     assert len(threads) == 2
     threads.sort(key=lambda thread: thread["threadId"])
-    # Reuse the original scoped grant, even across a change of server executable.
+    # Verify the scoped grant still works after the current server restarts.
     snapshots = [call("thread.read", reader, threadId=t["threadId"]) for t in threads]
     return dict(device=hello["deviceId"], project=projects[0], threads=threads, snapshots=snapshots)
 
@@ -198,8 +232,8 @@ def replay(call, reader, requests):
             call(method, **dict(params, decision="allowOnce"), reject="request_conflict")
 
 
-def pair(client, server, revision=None, other_device=None):
-    """A historical server is always paired with the current client."""
+def http_pair(client, server, revision=None, other_device=None):
+    """A revision identifies an earlier HTTP server and a current CLI."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
         project = root / "project"
@@ -212,9 +246,14 @@ def pair(client, server, revision=None, other_device=None):
             assert hello["version"] == 1
             catalog = api(client, url, owner, "list", "--json")
             methods = {entry["name"]: entry for entry in catalog["methods"]}
+            assert SHARED <= methods.keys(), "Missing shared HTTP method"
             description = api(client, url, owner, "describe", "thread.start", "--json")
             assert description["method"] == methods["thread.start"]
             fields = description["inputSchema"]["properties"]
+            assert ("conversationAccess" in hello["capabilities"]) == (revision is None)
+            assert ("projectId" in description["inputSchema"]["required"]) == (revision is not None)
+            if revision:
+                call("thread.start", requestId="no-folder", agent="fake", prompt="echo", reject="invalid_params")
             if revision == FIRST:
                 assert len(methods) == 27 and "remote.thread.start" not in methods
                 assert "effort" not in fields and "attachmentIds" not in fields
@@ -241,15 +280,14 @@ def pair(client, server, revision=None, other_device=None):
             assert {t["threadId"]: t["turnId"] for t in original["threads"]} == starts
 
         if revision:
-            # Copy only after the old process has exited. Never run two active replicas
-            # with the same identity or let an older build open a migrated profile.
-            copy = shutil.copytree(profile, root / "reopened")
-            with isolated_server(client, copy, passphrase, offline=True) as (url, owner):
-                call = commands(client, url, owner)
+            reject_legacy_profile(client, profile, passphrase)
+        else:
+            with isolated_server(server, profile, passphrase) as (url, owner):
+                call = commands(server, url, owner)
                 assert history(call, reader, project_id) == original, "Profile changed on reopen"
                 replay(call, reader, requests)
                 assert history(call, reader, project_id) == original, "Replay changed history"
-        catalog = {(m["name"], m["grant"], m["mutation"]) for m in methods.values()}
+        catalog = {name: (methods[name]["grant"], methods[name]["mutation"]) for name in SHARED}
         return catalog, hello["deviceId"]
 
 
@@ -278,77 +316,42 @@ def future_catalog(older, current):
         thread.start()
         try:
             args = (endpoint, "discovery-fixture", "list", "--json")
-            api(older, *args, reject="Invalid local API response")
+            if older:
+                api(older, *args, reject="Invalid local API response")
             assert api(current, *args) == catalog
         finally:
             fixture.shutdown()
             thread.join()
 
 
-def device_pair(controller_binary, owner_binary):
-    """Exercise the actual device link separately from both HTTP clients."""
-    script = Path(__file__).with_name("remote_hosts.py")
-    remote = runpy.run_path(str(script))
-
-    def peer(binary):
-        argv = [sys.executable, "-IB", script, "worker", binary, "127.0.0.1"]
-        return remote["Peer"](argv, "127.0.0.1")
-
-    with peer(controller_binary) as controller, peer(owner_binary) as owner:
-        folder = remote["start"](owner)
-        remote["start"](controller)
-        project = owner.change("project.register", path=folder, trusted=True)
-        controller.change("device.join", code=owner.change("device.invite")["code"])
-        view = controller.until("project.list", lambda result: result["projects"])["projects"][0]
-        assert view["projectId"] == project["projectId"] and view["path"] is None
-
-        start = dict(ownerId=owner.identity, requestId="remote", projectId=view["projectId"],
-                     agent="fake", prompt="ask")
-        receipt = remote["call"](controller, remote["START"], start)
-        assert remote["call"](controller, remote["START"], start) == receipt
-        approval = remote["live"](controller, owner, receipt)
-        answer = dict(
-            ownerId=owner.identity,
-            approvalId=approval["approvalId"],
-            decision="deny",
-            threadId=receipt["threadId"],
-            turnId=receipt["turnId"],
-        )
-        assert controller.change(remote["ANSWER"], **answer)["ok"]
-        done = remote["snapshot"](owner, receipt, "completed")
-        copied = remote["snapshot"](controller, receipt, "completed")
-        assert len(done["turns"]) == 1
-        assert any(item["text"] == "denied" for item in done["items"])
-        assert copied["items"] == done["items"]
-        owner.change("device.revoke", deviceId=controller.identity)
-        remote["rejected"](controller, remote["START"], start, "forbidden")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--older", type=Path, required=True, help=f"Build from {OLDER}")
+    parser.add_argument("--older", type=Path, help=f"Strict catalog build from {OLDER}")
+    parser.add_argument("--before-composer", type=Path, help=f"Build before per-conversation access ({BEFORE_COMPOSER})")
     parser.add_argument("--current", type=Path, default=Path("target/debug/lil-code"))
     parser.add_argument("--before-steering", type=Path, help=f"Additional v1 build from {PRE_STEER}")
     parser.add_argument("--first", type=Path, help=f"Original 27-method v1 build from {FIRST}")
     args = parser.parse_args()
     current = args.current.resolve(strict=True)
-    versions = [(FIRST, args.first), (PRE_STEER, args.before_steering), (OLDER, args.older)]
+    versions = [(FIRST, args.first), (PRE_STEER, args.before_steering), (OLDER, args.older),
+                (BEFORE_COMPOSER, args.before_composer)]
     builds = {rev: path.resolve(strict=True) for rev, path in versions if path}
+    if not builds:
+        parser.error("Supply at least one earlier build")
     pairs = combinations([current, *builds.values()], 2)
     if not __debug__ or any(a.samefile(b) for a, b in pairs):
         parser.error("Use distinct builds and enable Python assertions")
     for revision, earlier in builds.items():
         # Reuse a real, distinct device ID for the mismatched identity check.
-        current_methods, other_device = pair(earlier, current)
-        old_methods, _ = pair(current, earlier, revision, other_device)
-        assert old_methods <= current_methods, "Missing method or changed grant or mutation flag"
-        print(f"{revision} passed two-way HTTP, external reuse, profile reopen and receipt replay")
-        if revision != FIRST:
-            device_pair(earlier, current)
-            device_pair(current, earlier)
-            print(f"{revision} passed in both directions over the device link, including revocation")
-    future_catalog(builds[OLDER], current)
-    print("Simulated future catalog rejected by earlier typed client and preserved by current CLI")
+        current_methods, other_device = http_pair(earlier, current)
+        old_methods, _ = http_pair(current, earlier, revision, other_device)
+        assert old_methods == current_methods, "Changed grant or mutation flag in the shared subset"
+        print(f"{revision} passed two-way HTTP and external reuse. Earlier profile refused unchanged. "
+              "Current restart and receipt replay passed.")
+    future_catalog(builds.get(OLDER), current)
+    if OLDER in builds:
+        print(f"{OLDER} rejected the simulated future catalog")
+    print("Current CLI preserved the simulated future catalog")
 
 
 if __name__ == "__main__":

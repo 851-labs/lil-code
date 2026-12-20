@@ -19,6 +19,7 @@ fn only_whole_completed_turns_are_replayed_in_order() {
         turn_id: number.to_string(),
         number,
         status,
+        access: lil_code_protocol::Access::None,
         error: None,
     });
     let oversized = "a".repeat(192_000);

@@ -1,74 +1,16 @@
 //! Validate both the caller's authority and the provider's capabilities.
 //! Subscription credentials and provider sessions stay on the execution host.
 
-use super::location::Start;
 use crate::{
     accounts,
     error::{Error, Result},
     threads::Turns,
     worker::Provider,
 };
-use lil_code_protocol::{Access, Location, ReasoningEffort, StartThread, SubscriptionMode, Thread};
+use lil_code_protocol::{Access, AccountAuth, ReasoningEffort, Thread};
 use std::sync::Arc;
 
 impl Turns<'_> {
-    /// Resolve explicit billing intent before selecting any shared defaults.
-    pub(super) fn check_subscription(&self, input: &StartThread) -> Result<()> {
-        let Some(mode) = input.subscription_mode else {
-            return Ok(());
-        };
-        if !self.scope.grant.allows("pairedRun") {
-            return Err(Error::forbidden());
-        }
-        let (Some(agent @ ("codex" | "claude")), Some(id)) =
-            (input.agent.as_deref(), input.account_id.as_deref())
-        else {
-            return Err(Error::invalid("Select a subscription agent and account"));
-        };
-        match mode {
-            SubscriptionMode::Chat
-                if input.access != Access::Read || !matches!(input.location, Location::Local) =>
-            {
-                return Err(Error::invalid("Chat requires read-only Local access"));
-            }
-            SubscriptionMode::Project if input.access != Access::Edit => {
-                return Err(Error::invalid("Project coding requires edit access"));
-            }
-            _ => {}
-        }
-        if !accounts::native_bound(self.scope.db, id, agent)? {
-            return Err(Error::conflict(
-                "reauth_required",
-                "Connect the selected subscription on the execution machine",
-            ));
-        }
-        accounts::validate_native(self.scope.db, id, agent)?;
-        if mode == SubscriptionMode::Project && !cfg!(any(target_os = "linux", target_os = "macos"))
-        {
-            return Err(Error::conflict(
-                "agent_unavailable",
-                "This host does not support subscription project tools",
-            ));
-        }
-        Ok(())
-    }
-
-    pub(super) fn authorize_account(&self, thread: &Thread) -> Result<()> {
-        // A run grant alone must never spend an account's budget or expose
-        // the selected provider key to tools on another client's behalf.
-        // Only local owners and authenticated full members have pairedRun.
-        // It is intentionally absent from the public client Scope enum.
-        if thread.agent != "fake"
-            && !self.scope.grant.allows("pairedRun")
-            && (self.scope.grant.account_id.is_none()
-                || self.scope.grant.account_id != thread.account_id)
-        {
-            return Err(Error::forbidden());
-        }
-
-        Ok(())
-    }
-
     fn check_provider(&self, thread: &Thread) -> Result<()> {
         if !self.providers.available(&thread.agent) {
             return Err(Error::conflict(
@@ -98,52 +40,35 @@ impl Turns<'_> {
         Ok(())
     }
 
-    pub(super) fn provider(&self, thread: &Thread, prompt: &str, start: Start) -> Result<Provider> {
+    /// The account fixes the billing source. Unbinding a subscription or
+    /// clearing an API key cannot silently select an alternative.
+    pub(super) fn provider(&self, thread: &Thread, prompt: &str) -> Result<Provider> {
         self.check_provider(thread)?;
-        let native_login = match thread.account_id.as_deref() {
-            Some(id) => accounts::native_bound(self.scope.db, id, &thread.agent)?,
-            None => false,
-        };
-        if start != Start::New
-            && self
-                .scope
-                .db
-                .local::<bool>("nativeSession", &thread.thread_id)?
-                .unwrap_or(false)
-                != native_login
-        {
-            return Err(Error::conflict(
-                "reauth_required",
-                "Reconnect the original sign-in method for this thread",
-            ));
-        }
-        let mode = self
-            .scope
-            .db
-            .local::<SubscriptionMode>("subscriptionMode", &thread.thread_id)?;
-        if native_login {
-            // Every subscription thread created before explicit modes was a chat.
-            return self.native_provider(thread, mode.unwrap_or(SubscriptionMode::Chat));
-        }
-        if mode.is_some() {
-            return Err(Error::conflict(
-                "reauth_required",
-                "Reconnect the original subscription",
-            ));
-        }
         if thread.agent == "fake" {
-            if let Some(id) = &thread.account_id
-                && accounts::agent(self.scope.db, id)? != "fake"
-            {
-                return Err(Error::invalid("Account does not match agent"));
-            }
             return Ok(Provider::Fake);
         }
-
         let id = thread
             .account_id
             .as_deref()
             .ok_or_else(|| Error::invalid("Choose a named account"))?;
+        let db = self.scope.db;
+        let auth = accounts::auth(db, id)?;
+        let native = auth == AccountAuth::Subscription;
+        // A prior turn or a branch can already have pinned the billing
+        // method. Never overwrite that decision on a later admission.
+        match db.local::<bool>("nativeSession", &thread.thread_id)? {
+            Some(original) if original != native => return Err(accounts::account_mismatch()),
+            None => db.remember("nativeSession", &thread.thread_id, &native)?,
+            Some(_) => {}
+        }
+        match auth {
+            AccountAuth::Subscription => self.subscription(thread, id),
+            AccountAuth::ApiKey => self.api_key(thread, id, prompt),
+            AccountAuth::None => Err(Error::forbidden()),
+        }
+    }
+
+    fn api_key(&self, thread: &Thread, id: &str, prompt: &str) -> Result<Provider> {
         let key = accounts::credential(self.scope.db, id, &thread.agent)?;
         // Both fields become durable shared records.
         if prompt.contains(key.as_str())
@@ -163,42 +88,35 @@ impl Turns<'_> {
         }
     }
 
-    fn native_provider(&self, thread: &Thread, mode: SubscriptionMode) -> Result<Provider> {
-        // Even a project client with an explicit account grant cannot spend
-        // a subscription. Only the owner and authenticated members have pairedRun.
+    fn subscription(&self, thread: &Thread, id: &str) -> Result<Provider> {
+        // Issued client tokens cannot spend an owner's native subscription.
         if !self.scope.grant.allows("pairedRun") {
             return Err(Error::forbidden());
         }
+        if !accounts::native_bound(self.scope.db, id, &thread.agent)? {
+            return Err(Error::conflict(
+                "reauth_required",
+                "Connect this subscription on the execution machine",
+            ));
+        }
+        accounts::validate_native(self.scope.db, id, &thread.agent)?;
         if !self.providers.network {
             return Err(Error::conflict(
                 "network_disabled",
                 "The local provider needs network access",
             ));
         }
-        match mode {
-            SubscriptionMode::Chat
-                if thread.access != Access::Read || !matches!(thread.location, Location::Local) =>
-            {
-                return Err(Error::invalid(
-                    "A local chat requires a read-only Local thread",
-                ));
-            }
-            SubscriptionMode::Project if thread.access != Access::Edit => {
-                return Err(Error::forbidden());
-            }
-            _ => {}
+        if thread.access != Access::None && !cfg!(any(target_os = "linux", target_os = "macos")) {
+            return Err(Error::conflict(
+                "agent_unavailable",
+                "This host does not support subscription project tools",
+            ));
         }
-        let id = thread.account_id.as_deref().ok_or_else(Error::forbidden)?;
-        accounts::validate_native(self.scope.db, id, &thread.agent)?;
-        self.scope
-            .db
-            .remember("nativeSession", &thread.thread_id, &true)?;
-
-        match (thread.agent.as_str(), mode) {
-            ("codex", SubscriptionMode::Chat) => Ok(Provider::CodexLogin),
-            ("claude", SubscriptionMode::Chat) => Ok(Provider::ClaudeLogin),
-            ("codex", SubscriptionMode::Project) => Ok(Provider::CodexProject),
-            ("claude", SubscriptionMode::Project) => Ok(Provider::ClaudeProject),
+        match (thread.agent.as_str(), thread.access) {
+            ("codex", Access::None) => Ok(Provider::CodexLogin),
+            ("claude", Access::None) => Ok(Provider::ClaudeLogin),
+            ("codex", Access::Read | Access::Edit) => Ok(Provider::CodexProject),
+            ("claude", Access::Read | Access::Edit) => Ok(Provider::ClaudeProject),
             _ => Err(Error::forbidden()),
         }
     }

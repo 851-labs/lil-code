@@ -64,6 +64,17 @@ impl Server {
         )
         .await
     }
+
+    async fn next_with_access(&self, head: &Value, prompt: &str, access: &str) -> Value {
+        self.ok(
+            "turn.start",
+            json!({
+                "requestId":uuid::Uuid::new_v4().to_string(),"threadId":head["threadId"],
+                "expectedHeadTurnId":head["turnId"],"prompt":prompt,"access":access
+            }),
+        )
+        .await
+    }
 }
 
 fn point(source: &Value, request: &str) -> Value {
@@ -122,7 +133,9 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
     assert_eq!(branch["thread"]["origin"], fork["origin"]);
     assert_eq!(contents(&branch), contents(&two));
     assert_eq!(branch["pending"], json!([]));
-    assert_eq!(branch["thread"]["path"], two["thread"]["path"]);
+    assert_eq!(branch["thread"]["access"], "none");
+    assert!(branch["thread"]["path"].is_null());
+    assert_eq!(branch["turns"][1]["access"], "edit");
     for item in branch["items"].as_array().unwrap() {
         assert_eq!(item["threadId"], fork["threadId"]);
         assert!(
@@ -156,6 +169,8 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
     assert_eq!(contents(&retried), contents(&two));
     assert_eq!(retried["turns"][1]["turnId"], retry["turnId"]);
     assert_eq!(retried["turns"][1]["number"], 2);
+    assert_eq!(retried["thread"]["access"], "edit");
+    assert_eq!(retried["thread"]["path"], two["thread"]["path"]);
     s.reject("turn.retry", point(&last, "retry"), "request_conflict")
         .await;
     let mut rewind = point(&first, "rewind");
@@ -165,10 +180,11 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
     rewind["expectedHeadTurnId"] = last["turnId"].clone();
     let rewound = s.ok("thread.rewind", rewind.clone()).await;
     assert_eq!(s.ok("thread.rewind", rewind).await, rewound);
-    assert_eq!(
-        contents(&s.status(&rewound, "completed").await),
-        contents(&original)
-    );
+    let rewind_view = s.status(&rewound, "completed").await;
+    assert_eq!(contents(&rewind_view), contents(&original));
+    assert_eq!(rewind_view["thread"]["access"], "none");
+    assert!(rewind_view["thread"]["path"].is_null());
+    assert_eq!(rewind_view["turns"][0]["access"], "edit");
     assert_eq!(
         fs::read_to_string(&sentinel).unwrap(),
         "newer file contents"
@@ -192,6 +208,8 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
         .until(&fork, |r| r["items"] == branch["items"])
         .await;
     assert_eq!(remote["thread"]["origin"], fork["origin"]);
+    assert_eq!(remote["thread"]["access"], "none");
+    assert_eq!(remote["turns"], branch["turns"]);
     assert!(remote["thread"]["path"].is_null());
     assert_eq!(
         replica
@@ -247,6 +265,40 @@ async fn branches_preserve_history_and_replicate_without_replaying_work() {
 }
 
 #[tokio::test]
+async fn retry_uses_the_lower_permission_of_the_selected_turn_and_current_thread() {
+    let tmp = tempfile::tempdir().unwrap();
+    let s = Server::start(&tmp.path().join("state"), false).await;
+    let project = s.project(tmp.path(), "project").await;
+    let mut head = s
+        .ok(
+            "thread.start",
+            json!({"requestId":"start","projectId":project,"agent":"fake","prompt":"hello"}),
+        )
+        .await;
+    let initial = s.status(&head, "completed").await;
+    assert_eq!(initial["thread"]["access"], "none");
+    for (next, expected) in [
+        ("edit", "none"),
+        ("read", "read"),
+        ("edit", "read"),
+        ("none", "none"),
+    ] {
+        let previous = head;
+        head = s.next_with_access(&previous, "continue", next).await;
+        let current = s.status(&head, "completed").await;
+        assert_eq!(current["thread"]["access"], next);
+        let request = point(&previous, &uuid::Uuid::new_v4().to_string());
+        let retry = s.ok("turn.retry", request).await;
+        let retried = s.status(&retry, "completed").await;
+        assert_eq!(retried["thread"]["access"], expected);
+        assert_eq!(retried["thread"]["path"].is_null(), expected == "none");
+        let last = retried["turns"].as_array().unwrap().last().unwrap();
+        assert_eq!(last["turnId"], retry["turnId"]);
+        assert_eq!(last["access"], expected);
+    }
+}
+
+#[tokio::test]
 async fn project_turn_binding_and_writer_checks_apply_to_branches() {
     let tmp = tempfile::tempdir().unwrap();
     let s = Server::start(&tmp.path().join("state"), false).await;
@@ -296,7 +348,7 @@ async fn project_turn_binding_and_writer_checks_apply_to_branches() {
     }
     let (status, fork) = s.post(runner, "thread.fork", &point(&source, "fork")).await;
     assert_eq!(status, StatusCode::OK);
-    let active = s.next(&fork, "wait").await;
+    let active = s.next_with_access(&fork, "wait", "edit").await;
     s.until(&active, |v| {
         v["items"]
             .as_array()
@@ -408,13 +460,13 @@ async fn a_branch_starts_fresh_then_resumes_only_its_own_provider_session() {
         .ok(
             "account.save",
             json!({"requestId":"account","name":"Scripted fixture",
-        "agent":"codex","credential":"synthetic-history-sample"}),
+        "agent":"codex","auth":"apiKey","credential":"synthetic-history-sample"}),
         )
         .await;
     let source = s
         .ok(
             "thread.start",
-            json!({"requestId":"source","agent":"codex","accountId":account["accountId"],
+            json!({"requestId":"source","accountId":account["accountId"],
         "projectId":a,"prompt":"resume-check"}),
         )
         .await;

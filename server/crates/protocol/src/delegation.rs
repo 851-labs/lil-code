@@ -76,7 +76,7 @@ pub struct SubagentOutcome {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(description = "")]
 pub struct Subagents {
-    pub project_id: String,
+    pub project_id: Option<String>,
     pub parent_thread_id: String,
     pub parent_turn_id: String,
     /// Maximum starts per parent turn, including finished children.

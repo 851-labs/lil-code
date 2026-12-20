@@ -44,8 +44,8 @@ def wait_for(call, method, ready, *, timeout=100, **params):
 
 def host(call, agent, root, coding, authorize=False):
     folder = root / "demo"
+    assert "conversationAccess" in call("server.hello")["capabilities"]
     if coding:
-        assert agent + "SubscriptionProjects" in call("server.hello")["capabilities"]
         projects["repository"](folder, ORIGINAL)
     else:
         folder.mkdir(mode=0o700)
@@ -65,7 +65,7 @@ def host(call, agent, root, coding, authorize=False):
         account, = ready["accounts"]
         aid = account["accountId"]
     else:
-        account = call("account.save", requestId="save", agent=agent, name="Iroh test")
+        account = call("account.save", requestId="save", agent=agent, name="Iroh test", auth="subscription")
         aid = account["accountId"]
         bound = call("account.bind", requestId="bind", accountId=aid, connected=True)
         assert bound["credentialStatus"] == "localLogin"
@@ -92,6 +92,8 @@ def host(call, agent, root, coding, authorize=False):
         check_worktree(call, folder, thread, result)
         print(agent, "owner verified test results, worktree, original and saved patch", file=sys.stderr)
     else:
+        assert thread["access"] == "none" and thread["path"] is None
+        assert all(turn["access"] == "none" for turn in result["turns"])
         assert [t["status"] for t in result["turns"]] == ["completed", "completed", "cancelled"]
         print(agent, "verified one thread and three turns on the execution host", file=sys.stderr)
     call("account.bind", requestId="detach", accountId=aid, connected=False)
@@ -104,6 +106,7 @@ def verify_turn(call, receipt, owner, expected):
 
     view = wait_for(call, "thread.read", finished, threadId=receipt["threadId"])
     assert view["thread"]["ownerId"] == owner and view["thread"]["path"] is None
+    assert view["thread"]["access"] == view["turns"][-1]["access"] == "none"
     assert not view["pending"] and all(item["role"] != "tool" for item in view["items"])
     turn = view["turns"][-1]
     assert turn["status"] == ("cancelled" if expected is None else "completed"), turn["error"]
@@ -128,12 +131,11 @@ def check_worktree(call, folder, thread, view):
     projects["check_review"](view, patch, ORIGINAL)
 
 
-def project_turn(call, base):
-    request = dict(base, access="edit", subscriptionMode="project", prompt=projects["PROMPT"],
+def project_turn(call, base, agent):
+    request = dict(base, access="edit", prompt=projects["PROMPT"],
                    location={"kind": "newWorktree", "base": "HEAD"})
     first = call("remote.thread.start", **request)
     target = dict(ownerId=request["ownerId"], threadId=first["threadId"])
-    agent = request["agent"]
     seen = set()
     steps = ("edit", "test")
     folder = None
@@ -141,11 +143,11 @@ def project_turn(call, base):
     def finished(view):
         nonlocal folder
         thread = view["thread"]
-        assert thread["path"] is None
+        assert thread["path"] is None and thread["agent"] == agent
         assert all(thread[key] == request[key] for key in
-                   ("agent", "accountId", "projectId", "ownerId", "access", "location"))
+                   ("accountId", "projectId", "ownerId", "access", "location"))
         turn, = view["turns"]
-        assert turn["turnId"] == first["turnId"]
+        assert turn["turnId"] == first["turnId"] and turn["access"] == "edit"
         if turn["status"] != "waiting":
             return turn["status"] not in ("running", "stopping")
 
@@ -188,7 +190,7 @@ def project_turn(call, base):
 
 def authorize_linux(call, owner, agent):
     assert "remoteLogin" in call("server.hello")["capabilities"]
-    profile = call("account.save", requestId="save", agent=agent, name="Iroh test")
+    profile = call("account.save", requestId="save", agent=agent, name="Iroh test", auth="subscription")
     aid = profile["accountId"]
     start = dict(requestId="preflight", ownerId=owner, accountId=aid)
     receipt = call("remote.login.start", **start)
@@ -224,11 +226,13 @@ def control(call, agent, coding, authorize=False):
         if authorize:
             authorize_linux(call, owner, agent)
         account, = wait_for(call, "account.list", lambda v: v["accounts"])["accounts"]
-        assert account["agent"] == agent and account["credentialStatus"] == "reauthenticationRequired"
+        assert account["auth"] == "subscription" and account["agent"] == agent
+        assert account["credentialStatus"] == "reauthenticationRequired"
         base = dict(requestId="start", ownerId=owner, projectId=project["projectId"],
-                    accountId=account["accountId"], agent=agent)
+                    accountId=account["accountId"])
         assert project["name"] == ("Project QA" if coding else "Chat QA")
-        request, first = project_turn(call, base) if coding else chat_turns(call, base)
+        turn = project_turn if coding else chat_turns
+        request, first = turn(call, base, agent)
     except Exception:
         call("project.update", requestId="failed", projectId=project["projectId"], name="failed")
         raise
@@ -248,10 +252,10 @@ def control(call, agent, coding, authorize=False):
     raise RuntimeError("Expected revocation")
 
 
-def chat_turns(call, base):
-    owner, agent = base["ownerId"], base["agent"]
+def chat_turns(call, base, agent):
+    owner = base["ownerId"]
     marker = "OK_" + secrets.token_hex(5)
-    request = dict(base, access="read", prompt=f"Reply with exactly {marker}. No other text or tools.")
+    request = dict(base, access="none", prompt=f"Reply with exactly {marker}. No other text or tools.")
     first = call("remote.thread.start", **request)
     assert call("remote.thread.start", **request) == first
     verify_turn(call, first, owner, marker)

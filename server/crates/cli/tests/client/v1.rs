@@ -134,6 +134,8 @@ async fn from_discovery_through_approval_follow_up_and_stop() {
         .request(
             TURN_START,
             &StartTurn {
+                access: None,
+                expected_head_turn_id: Some(done.thread.turn_id.clone()),
                 request_id: "follow".into(),
                 thread_id: id.clone(),
                 prompt: "wait".into(),

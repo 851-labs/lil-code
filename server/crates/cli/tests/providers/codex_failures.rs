@@ -1,5 +1,5 @@
 //! Network-free Codex turns across the public HTTP API, SSE and a process restart.
-use super::{SAMPLE, Server, prerequisites, text};
+use super::{SAMPLE, Server, prerequisites, text, worker_home};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -17,7 +17,7 @@ async fn setup(root: &Path, credential: &str) -> (Server, Value) {
         .ok(
             "account.save",
             json!({
-                "name": "Fixture", "agent": "codex", "credential": credential
+                "name": "Fixture", "agent": "codex", "auth": "apiKey", "credential": credential
             }),
         )
         .await;
@@ -25,7 +25,7 @@ async fn setup(root: &Path, credential: &str) -> (Server, Value) {
         "projectId": project["projectId"],
         "agent": "codex",
         "accountId": account["accountId"],
-        "access": "read",
+        "access": "none",
         "prompt": "seed"
     });
     (server, start)
@@ -40,11 +40,72 @@ async fn history(server: &Server, receipt: &Value) -> Value {
         .await
 }
 
-fn attempts(profile: &Path, receipt: &Value) -> String {
-    let home = profile
-        .join("workers")
-        .join(receipt["threadId"].as_str().unwrap());
+async fn attempts(profile: &Path, receipt: &Value) -> String {
+    let home = worker_home(profile, receipt).await;
     fs::read_to_string(home.join("retry-attempts")).unwrap()
+}
+
+async fn check_tools(server: &Server, receipt: &Value, access: &str, expected: &[&str]) {
+    let result = server.until(receipt, "completed").await;
+    assert_eq!(result["thread"]["access"], access);
+    assert_eq!(result["turns"][0]["access"], access);
+    let names: Value = serde_json::from_str(&text(&result)).unwrap();
+    assert_eq!(names, json!(expected));
+}
+
+#[tokio::test]
+async fn retry_never_gives_the_original_prompt_more_tools_than_either_permission_allows() {
+    if !prerequisites() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let (mut server, mut start) = setup(root.path(), SAMPLE).await;
+    start["prompt"] = json!("advertised");
+    let none = server.ok("thread.start", start).await;
+    check_tools(&server, &none, "none", &[]).await;
+    let follow = |head: &Value, access: &str| {
+        json!({
+            "threadId":head["threadId"],"expectedHeadTurnId":head["turnId"],
+            "access":access,"prompt":"advertised"
+        })
+    };
+    let retry = |original: &Value, head: &Value, id: &str| {
+        json!({
+            "requestId":id,"threadId":head["threadId"],"expectedHeadTurnId":head["turnId"],
+            "turnId":original["turnId"]
+        })
+    };
+    let editable = server.ok("turn.start", follow(&none, "edit")).await;
+    check_tools(
+        &server,
+        &editable,
+        "edit",
+        &[
+            "create_file",
+            "list_files",
+            "read_file",
+            "run_command",
+            "search_files",
+            "write_file",
+        ],
+    )
+    .await;
+    // New permission cannot authorize tools for an older prompt.
+    let older = retry(&none, &editable, "original-none");
+    let replay = server.ok("turn.retry", older.clone()).await;
+    assert_eq!(server.ok("turn.retry", older).await, replay);
+    assert_ne!(replay["threadId"], none["threadId"]);
+    check_tools(&server, &replay, "none", &[]).await;
+    let read = server.ok("turn.start", follow(&editable, "read")).await;
+    let files = ["list_files", "read_file", "search_files"];
+    check_tools(&server, &read, "read", &files).await;
+    // Prior edit permission cannot revive edits after a downgrade.
+    let replay = server
+        .ok("turn.retry", retry(&editable, &read, "now-read"))
+        .await;
+    assert_ne!(replay["threadId"], read["threadId"]);
+    check_tools(&server, &replay, "read", &files).await;
+    server.child.kill().await.unwrap();
 }
 
 #[tokio::test]
@@ -111,7 +172,7 @@ async fn codex_failures_retain_history_and_retry_only_on_explicit_request() {
         assert_eq!(text(&recovered), "recovered");
         assert_eq!(recovered["items"][0]["text"], prompt);
         assert_eq!(text(&history(&server, &retry).await), "seedrecovered");
-        assert_eq!(attempts(&profile, &retry), "start\n");
+        assert_eq!(attempts(&profile, &retry).await, "start\n");
         saved.push((request, retry, source));
     }
     let first = &saved[0].1;
@@ -129,7 +190,7 @@ async fn codex_failures_retain_history_and_retry_only_on_explicit_request() {
         assert_eq!(original["turns"], source["turns"]);
         assert_eq!(original["items"], source["items"]);
         assert_eq!(restarted.ok("turn.retry", request).await, retry);
-        assert_eq!(attempts(&profile, &retry), "start\n");
+        assert_eq!(attempts(&profile, &retry).await, "start\n");
     }
     restarted.child.kill().await.unwrap();
 }
@@ -195,9 +256,7 @@ async fn a_rejected_first_login_does_not_strand_the_queue_after_reauthentication
         return;
     }
     let root = tempfile::tempdir().unwrap();
-    let (mut server, start) = setup(root.path(), &format!("expired-{SAMPLE}")).await;
-    let gate = root.path().join("checkout/hold-login");
-    fs::write(&gate, "").unwrap();
+    let (mut server, start) = setup(root.path(), &format!("gated-expired-{SAMPLE}")).await;
     let first = server.ok("thread.start", start.clone()).await;
     let query = json!({"threadId":first["threadId"]});
     let next = server
@@ -209,7 +268,8 @@ async fn a_rejected_first_login_does_not_strand_the_queue_after_reauthentication
             }),
         )
         .await;
-    fs::remove_file(gate).unwrap();
+    let home = worker_home(&root.path().join("state"), &first).await;
+    fs::write(home.join("release-login"), "").unwrap();
     let failed = server.until(&first, "failed").await;
     assert_eq!(failed["turns"][0]["error"], "reauth_required");
     server.child.kill().await.unwrap();
@@ -253,17 +313,14 @@ async fn a_missing_codex_session_never_falls_back_or_replays_a_prompt() {
     let receipt = server.ok("thread.start", start).await;
     let first = server.until(&receipt, "completed").await;
 
-    let missing = root.path().join("checkout/missing-session");
+    let home = worker_home(&root.path().join("state"), &receipt).await;
+    let missing = home.join("missing-session");
     fs::write(&missing, "").unwrap();
     let followup = server.next(&receipt, "do not replay").await;
     let failed = server.until(&followup, "failed").await;
     assert_eq!(failed["turns"][0]["error"], "resume_unavailable");
     assert!(text(&failed).is_empty());
-    let trace = root
-        .path()
-        .join("state/workers")
-        .join(receipt["threadId"].as_str().unwrap())
-        .join("resume-attempts");
+    let trace = home.join("resume-attempts");
     assert_eq!(fs::read_to_string(trace).unwrap(), "thread/resume\n");
     let source = history(&server, &receipt).await;
     assert_eq!(source["turns"][0], first["turns"][0]);

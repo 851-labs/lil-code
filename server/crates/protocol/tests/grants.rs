@@ -16,7 +16,43 @@ fn project_restrictions_and_scope_checks_are_independent() {
     assert!(!grant.allows("admin"));
     assert!(grant.permits("p1"));
     assert!(!grant.permits("p10"));
+    assert!(!grant.unrestricted());
+    assert!(grant.permits_thread(Some("p1"), Some("a1")));
+    assert!(!grant.permits_thread(Some("p1"), Some("a2")));
+    assert!(!grant.permits_thread(Some("p2"), Some("a1")));
+    assert!(!grant.permits_thread(Some("p1"), None));
+    assert!(!grant.permits_thread(None, Some("a1")));
     assert_eq!(grant.account_id.as_deref(), Some("a1"));
+}
+
+#[test]
+fn an_account_without_a_project_is_limited_to_that_accounts_folderless_threads() {
+    let grant: Grant = from_value(json!({
+        "clientId":"c1", "scopes":["read", "run"], "accountId":"a1"
+    }))
+    .unwrap();
+    assert!(!grant.unrestricted());
+    assert!(!grant.permits("p1"));
+    assert!(grant.permits_thread(None, Some("a1")));
+    assert!(!grant.permits_thread(None, Some("a2")));
+    assert!(!grant.permits_thread(None, None));
+    assert!(!grant.permits_thread(Some("p1"), Some("a1")));
+}
+
+#[test]
+fn ordinary_readers_keep_their_project_or_group_visibility() {
+    let mut grant: Grant = from_value(json!({"clientId":"reader","scopes":["read"]})).unwrap();
+    assert!(grant.unrestricted());
+    assert!(grant.permits("p1"));
+    assert!(grant.permits_thread(None, Some("a1")));
+    assert!(grant.permits_thread(Some("p1"), None));
+    assert!(!grant.allows("run"));
+    grant.project_id = Some("p1".into());
+    assert!(!grant.unrestricted());
+    assert!(!grant.permits_thread(None, Some("a1")));
+    assert!(grant.permits_thread(Some("p1"), Some("a1")));
+    assert!(grant.permits_thread(Some("p1"), Some("a2")));
+    assert!(grant.permits_thread(Some("p1"), None));
 }
 
 #[test]
@@ -25,6 +61,7 @@ fn owner_and_implicit_discovery_permissions_cannot_be_issued() {
     assert!(owner.allows("approve"));
     assert!(owner.allows("terminal"));
     assert!(owner.permits("any-project"));
+    assert!(owner.permits_thread(None, None));
     for scope in ["admin", "discover"] {
         let request = json!({"requestId":"r1", "scopes":["read", scope]});
         assert!(from_value::<Issue>(request).is_err());

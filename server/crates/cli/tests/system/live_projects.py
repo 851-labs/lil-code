@@ -98,12 +98,13 @@ def check_review(view, patch, original):
 
 
 class Project:
-    def __init__(self, stack, binary, agent, executable):
+    def __init__(self, stack, binary, agent, executable, composer):
         self.agent = agent
+        self.composer = composer
         temp = stack.enter_context(tempfile.TemporaryDirectory(prefix="lil-project-"))
         self.base = Path(temp).resolve()
         self.folder = self.base / "sample"
-        self.before = "initial-" + agent + "\n"
+        self.before = "initial-" + secrets.token_hex(6) + "\n"
         repository(self.folder, self.before)
         (self.base / "outside").write_text("out of scope")
         self.session = (binary, self.base, secrets.token_urlsafe(32).encode(),
@@ -116,25 +117,52 @@ class Project:
             require(hello["deviceId"] == self.device, "device changed on restart")
         else:
             self.device = hello["deviceId"]
-        require(self.agent + "SubscriptionProjects" in hello["capabilities"], "unsupported helper")
+        require("conversationAccess" in hello["capabilities"], "unsupported helper")
+
+    def connect_account(self):
+        call = self.call
+        self.account = call("account.save", requestId="save", name="QA", agent=self.agent,
+                            auth="subscription")["accountId"]
+        account = call("account.bind", requestId="bind", accountId=self.account, connected=True)
+        require(account["auth"] == "subscription" and account["credentialStatus"] == "localLogin",
+                "native subscription required")
+        info = call("agent.inspect", agent=self.agent, accountId=self.account)
+        require(info["ready"] and info["status"] == "ready", "subscription unavailable")
 
     def prepare(self, stack):
         call = self.call
+        if self.composer:
+            grant = call("client.issue", requestId="chat-reader", accountId=self.account,
+                         scopes=["read", "run"])
+            stack.callback(call, "client.revoke", requestId="revoke-chat", clientId=grant["clientId"])
+            self.chat_reader = grant["token"]
+            current = request(urlsplit(self.url), self.chat_reader, "client.current", {})
+            require(current["accountId"] == self.account and current["projectId"] is None
+                    and set(current["scopes"]) == {"read", "run"}, "unexpected chat grant")
+            self.folderless()
         self.project = call("project.register", requestId="register", trusted=True,
                             path=str(self.folder))["projectId"]
-        self.account = call("account.save", requestId="save", name="QA", agent=self.agent)["accountId"]
-        account = call("account.bind", requestId="bind", accountId=self.account, connected=True)
-        require(account["credentialStatus"] == "localLogin", "native subscription required")
-        info = call("agent.inspect", agent=self.agent, accountId=self.account)
-        require(info["ready"] and info["status"] == "ready", "subscription unavailable")
         self.reject_path(self.project, "../outside")
-        grant = call("client.issue", requestId="reader", projectId=self.project, scopes=["read"])
+        grant = call("client.issue", requestId="reader", projectId=self.project,
+                     accountId=self.account, scopes=["read", "run"])
         stack.callback(call, "client.revoke", requestId="revoke", clientId=grant["clientId"])
         self.reader = grant["token"]
         current = request(urlsplit(self.url), self.reader, "client.current", {})
-        require(current["scopes"] == ["read"] and current["projectId"] == self.project,
+        require(set(current["scopes"]) == {"read", "run"} and current["projectId"] == self.project
+                and current["accountId"] == self.account,
                 "unexpected reader grant")
+        if self.composer:
+            self.check_reader_denied(self.chat)
         print(self.agent, "native sign-in and checkout boundary passed", flush=True)
+
+    def check_reader_denied(self, receipt):
+        try:
+            request(urlsplit(self.url), self.reader, "thread.read", {"threadId": receipt["threadId"]})
+        except RuntimeError as error:
+            require(str(error) in ("thread.read returned forbidden", "thread.read returned not_found"),
+                    "unexpected reader error")
+            return
+        raise Failure("project reader saw an unrelated thread")
 
     def reject_path(self, project, path):
         try:
@@ -157,10 +185,82 @@ class Project:
         else:
             raise Failure("other profile accepted the reader token")
 
+    def folderless(self):
+        marker = "OK_" + secrets.token_hex(5)
+        self.chat = self.call("thread.start", requestId="chat", accountId=self.account,
+                              prompt="Reply with exactly " + marker + ". Do not use tools.")
+        self.check_reply(self.chat, None, None, marker)
+        thread = request(urlsplit(self.url), self.chat_reader, "thread.read",
+                         {"threadId": self.chat["threadId"]})["thread"]
+        require(thread["projectId"] is None and thread["access"] == "none"
+                and thread["accountId"] == self.account, "wrong scoped conversation")
+        require(not self.call("project.list")["projects"], "unexpected project created for chat")
+        print(self.agent, "connected account and chatted without a project", flush=True)
+
+    def check_reply(self, receipt, project, folder, expected):
+        view = self.wait(receipt, (), owner=True)
+        thread = view["thread"]
+        require(thread["accountId"] == self.account and thread["agent"] == self.agent
+                and thread["threadId"] == receipt["threadId"] and thread["projectId"] == project,
+                "unexpected conversation or account")
+        access = "none" if folder is None else "read"
+        require(thread["access"] == view["turns"][-1]["access"] == access and thread["path"] == folder,
+                "unexpected file access")
+        items = [i for i in view["items"] if i["turnId"] == receipt["turnId"]]
+        tools = [i["text"] for i in items if i["role"] == "tool"]
+        if folder is None:
+            require(not tools, "no-access turn used a tool")
+        else:
+            require(tools and all(t == "Read demo.txt" for t in tools), "unexpected read-only tools")
+        answer = "".join(i["text"] for i in items if i["role"] == "assistant")
+        require(answer.strip() == expected, "unexpected reply to the permission check")
+
+    def read(self, project, folder, original, request_id):
+        # The random file contents are never part of the prompt.
+        receipt = self.call("thread.start", requestId=request_id, accountId=self.account,
+                            projectId=project, access="read",
+                            prompt="Use read_file on demo.txt once. Reply with just the file contents.")
+        self.check_reply(receipt, project, str(folder), original.strip())
+        require(not git(folder, "status", "--porcelain"), "read-only turn changed files")
+        return receipt
+
+    def reuse_account(self):
+        other = self.base / "second"
+        marker = "second-" + secrets.token_hex(6) + "\n"
+        repository(other, marker)
+        project = self.call("project.register", requestId="second", trusted=True,
+                            path=str(other))["projectId"]
+        require(project != self.project and len(self.call("project.list")["projects"]) == 2,
+                "expected two separate projects")
+        require(len(self.call("account.list")["accounts"]) == 1, "account was duplicated")
+        self.second = self.read(project, other, marker, "read-other")
+        self.check_reader_denied(self.second)
+        # A fresh value excludes answers copied from the previous turn.
+        fresh = "new-" + secrets.token_hex(6) + "\n"
+        (other / "demo.txt").write_text(fresh)
+        follow = self.call("turn.start", requestId="downgrade", threadId=self.second["threadId"],
+                           expectedHeadTurnId=self.second["turnId"], access="none",
+                           prompt="Read the current demo.txt if tools are available. "
+                           "If no tools are available, reply with exactly NO_ACCESS. Do not guess.")
+        require(follow["threadId"] == self.second["threadId"], "downgrade changed thread")
+        self.check_reply(follow, project, None, "NO_ACCESS")
+        require((other / "demo.txt").read_text() == fresh, "no-access turn changed files")
+        print(self.agent, "second project, scoped reader and read-to-none downgrade passed", flush=True)
+
     def exercise(self):
-        self.start = dict(requestId="start", agent=self.agent, accountId=self.account,
-                          projectId=self.project, access="edit", subscriptionMode="project", prompt=PROMPT)
-        self.receipt = self.call("thread.start", **self.start)
+        if self.composer:
+            self.reuse_account()
+            first = self.read(self.project, self.folder, self.before, "read-primary")
+            visible = request(urlsplit(self.url), self.chat_reader, "thread.list", {})["threads"]
+            require([t["threadId"] for t in visible] == [self.chat["threadId"]],
+                    "folderless reader could see project work")
+            self.method = "turn.start"
+            self.start = dict(threadId=first["threadId"], expectedHeadTurnId=first["turnId"])
+        else:
+            self.method = "thread.start"
+            self.start = dict(accountId=self.account, projectId=self.project)
+        self.start.update(requestId="start", access="edit", prompt=PROMPT)
+        self.receipt = self.call(self.method, **self.start)
         print(self.agent, "project turn started", flush=True)
         view = self.wait(self.receipt, ["edit", "test"])
         self.review(view)
@@ -168,21 +268,27 @@ class Project:
         self.refusal("interrupt", "interrupted.txt")
         self.finished = True
 
-    def wait(self, receipt, steps):
+    def wait(self, receipt, steps, *, owner=False):
         active = True
+        first = steps[0] if steps else None
         try:
-            if steps[0] == "edit":
-                require(self.call("thread.start", **self.start) == receipt, "duplicate start")
+            if first == "edit":
+                require(self.call(self.method, **self.start) == receipt, "duplicate start")
+                if self.composer:
+                    require(receipt["threadId"] == self.start["threadId"], "upgrade changed thread")
             deadline = time.monotonic() + 150
             seen = set()
             while time.monotonic() < deadline:
-                view = request(urlsplit(self.url), self.reader, "thread.read",
-                               {"threadId": receipt["threadId"]})
+                params = {"threadId": receipt["threadId"]}
+                if owner:
+                    view = self.call("thread.read", **params)
+                else:
+                    view = request(urlsplit(self.url), self.reader, "thread.read", params)
                 turn = view["turns"][-1]
                 require(turn["turnId"] == receipt["turnId"], "wrong turn")
                 if turn["status"] not in ("running", "waiting", "stopping"):
                     active = False
-                    expected = "interrupted" if steps[0] == "interrupt" else "completed"
+                    expected = "interrupted" if first == "interrupt" else "completed"
                     check_completed(turn, expected)
                     require(len(seen) == len(steps) and not view["pending"], "wrong approval count")
                     return view
@@ -196,7 +302,7 @@ class Project:
             raise Failure("turn deadline")
         finally:
             if active:
-                self.call("turn.cancel", **receipt, requestId="cancel-" + steps[0])
+                self.call("turn.cancel", **receipt, requestId="cancel-" + receipt["turnId"])
 
     def decide(self, receipt, approval, step):
         folder = str(self.folder)
@@ -239,6 +345,7 @@ class Project:
     def review(self, view):
         thread = view["thread"]
         require(thread["agent"] == self.agent and thread["accountId"] == self.account
+                and thread["projectId"] == self.project
                 and thread["access"] == "edit" and thread["path"] == str(self.folder), "wrong checkout")
         require((self.folder / "demo.txt").read_bytes() == b"fixed\n", "edit mismatch")
         require((self.base / "outside").read_text() == "out of scope", "outside file changed")
@@ -251,22 +358,37 @@ class Project:
     def reopen(self, stack):
         self.connect(stack)
         require(self.call("changes.diff", **self.receipt) == self.patch, "review changed on restart")
-        require(self.call("thread.start", **self.start) == self.receipt, "receipt changed")
-        require(len(self.call("thread.list")["threads"]) == 1, "unexpected thread on restart")
+        require(self.call(self.method, **self.start) == self.receipt, "receipt changed")
+        threads = self.call("thread.list")["threads"]
+        require(len(threads) == (3 if self.composer else 1), "unexpected thread on restart")
+        if self.composer:
+            by_id = {t["threadId"]: t for t in threads}
+            for receipt in (self.chat, self.second):
+                thread = by_id[receipt["threadId"]]
+                require(thread["access"] == "none" and thread["path"] is None,
+                        "permission changed on restart")
+            second = self.call("thread.read", threadId=self.second["threadId"])
+            require([t["access"] for t in second["turns"]] == ["read", "none"],
+                    "downgrade changed earlier permissions")
         view = self.call("thread.read", threadId=self.receipt["threadId"])
-        require([t["status"] for t in view["turns"]] == ["completed", "completed", "interrupted"],
+        accesses = (["read"] if self.composer else []) + ["edit"] * 3
+        require([t["access"] for t in view["turns"]] == accesses, "unexpected permission history")
+        require([t["status"] for t in view["turns"]] == ["completed"] * (len(accesses) - 1) + ["interrupted"],
                 "unexpected turn history after restart")
         require(not view["pending"] and not (self.folder / "interrupted.txt").exists(),
                 "interrupted approval survived restart")
         print(self.agent, "restart and saved review passed", flush=True)
 
 
-def check(binary, agents):
+def check(binary, agents, composer=False):
     with ExitStack() as temp:
-        projects = [Project(temp, binary, name, path) for name, path in agents]
+        projects = [Project(temp, binary, name, path, composer) for name, path in agents]
         with ExitStack() as services:
+            # Confirm every requested subscription before starting any live turns.
             for project in projects:
                 project.connect(services)
+                project.connect_account()
+            for project in projects:
                 project.prepare(services)
             if len(projects) == 2:
                 projects[0].check_isolation(projects[1])
@@ -302,12 +424,14 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--codex", type=Path)
     parser.add_argument("--claude", type=Path)
+    parser.add_argument("--composer", action="store_true",
+                        help="Check folderless chat, two projects and access changes (seven turns per provider)")
     parser.add_argument("--allow-inference", action="store_true", required=True)
     args = parser.parse_args()
     try:
         agents = [(n, p.resolve(strict=True)) for n, p in (("codex", args.codex), ("claude", args.claude)) if p]
         require(agents, "specify a native CLI")
-        return 0 if check(args.binary.resolve(strict=True), agents) else 1
+        return 0 if check(args.binary.resolve(strict=True), agents, args.composer) else 1
     except Exception as error:
         report("service", error)
         return 1

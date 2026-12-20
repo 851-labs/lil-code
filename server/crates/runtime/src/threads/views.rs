@@ -9,11 +9,12 @@ use crate::{
     error::{Error, Result},
 };
 use lil_code_protocol::{
-    Ack, Grant, Patch, Review, Snapshot, Thread, ThreadQuery, ThreadUpdate, Threads, ThreadsQuery,
+    Access, Ack, Grant, Patch, Review, Snapshot, Thread, ThreadQuery, ThreadUpdate, Threads,
+    ThreadsQuery,
 };
 
 fn view(db: &Db, mut thread: Thread) -> Result<Thread> {
-    if thread.owner_id == db.id() {
+    if thread.access != Access::None && thread.project_id.is_some() && thread.owner_id == db.id() {
         thread.path = db.local::<String>("checkout", &thread.thread_id)?;
     } else {
         thread.path = None;
@@ -32,9 +33,14 @@ fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
 }
 
 impl super::Scope<'_> {
+    fn visible(&self, thread: &Thread) -> bool {
+        self.grant
+            .permits_thread(thread.project_id.as_deref(), thread.account_id.as_deref())
+    }
+
     pub(super) fn thread(&self, id: &str) -> Result<Thread> {
         let thread: Thread = self.db.get("thread", id)?;
-        if !self.grant.permits(&thread.project_id) {
+        if !self.visible(&thread) {
             return Err(Error::forbidden());
         }
         Ok(thread)
@@ -48,17 +54,14 @@ impl super::Scope<'_> {
         if let Some(archived) = input.archived {
             self.db.put("organization", &input.thread_id, &archived)?;
         }
-        Ok(Pending::new(Ack { ok: true }).notify(Change::Project(thread.project_id)))
+        Ok(Pending::new(Ack { ok: true }).notify(Change::thread(&thread)))
     }
 
     pub(crate) fn threads(&self, input: ThreadsQuery) -> Result<Threads> {
         let mut threads = vec![];
         for thread in self.db.list::<Thread>("thread")? {
-            if self.grant.permits(&thread.project_id)
-                && input
-                    .project_id
-                    .as_ref()
-                    .is_none_or(|id| id == &thread.project_id)
+            if self.visible(&thread)
+                && (input.project_id.is_none() || input.project_id == thread.project_id)
             {
                 let thread = view(self.db, thread)?;
                 if input.include_archived || !thread.archived {

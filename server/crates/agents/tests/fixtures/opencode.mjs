@@ -17,6 +17,8 @@ assert.equal(policy.snapshots, false)
 const rules = Object.fromEntries(policy.permissions.map(rule => [rule.action, rule.effect]))
 assert.equal(rules['*'], 'deny')
 assert.equal(rules.external_directory, 'deny')
+assert.equal(rules.glob, rules.read)
+assert.equal(rules.grep, rules.read)
 assert.equal(rules.shell, rules.edit)
 assert.ok(['ask', 'deny'].includes(rules.edit))
 const write = frame => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...frame}) + '\n')
@@ -113,6 +115,10 @@ for await (const line of createInterface({input: process.stdin})) {
   input = params.prompt[0].text
   say('wrong session', 'ses_unrelated')
   switch (input) {
+    case 'access':
+      say([rules.read, rules.edit, existsSync('private.txt') ? 'project' : 'empty'].join('/'))
+      finish()
+      break
     case 'split':
       say('before local-synthetic-')
       say('test-')

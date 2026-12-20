@@ -8,6 +8,7 @@ mod tests;
 mod updates;
 
 use anyhow::{Context, Result, bail, ensure};
+use lil_code_protocol::Access;
 use serde_json::{Value, json};
 
 use super::{Event, Interrupted, Peer, Task};
@@ -15,13 +16,19 @@ use super::{Event, Interrupted, Peer, Task};
 /// OpenCode v2 applies ordered permissions. Turn off checkout-supplied
 /// configuration and limit tools to reading the project and once-only edits.
 /// These provider settings supplement the OS sandbox.
-pub(super) fn configure(command: &mut tokio::process::Command, edit: bool, key: &str) {
+pub(super) fn configure(command: &mut tokio::process::Command, access: Access, key: &str) {
+    let read = if access == Access::None {
+        "deny"
+    } else {
+        "allow"
+    };
+    let edit = access == Access::Edit;
     let mut rules = Vec::new();
     for (action, effect) in [
         ("*", "deny"),
-        ("read", "allow"),
-        ("glob", "allow"),
-        ("grep", "allow"),
+        ("read", read),
+        ("glob", read),
+        ("grep", read),
         ("external_directory", "deny"),
         ("shell", if edit { "ask" } else { "deny" }),
         ("edit", if edit { "ask" } else { "deny" }),

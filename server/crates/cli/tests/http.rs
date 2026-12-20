@@ -719,6 +719,7 @@ async fn independent_clients_race_one_approval_and_follow_up() {
     assert_eq!(waiting["turns"].as_array().unwrap().len(), 1);
     assert_eq!(waiting["pending"].as_array().unwrap().len(), 1);
     let pending = &waiting["pending"][0];
+    assert_eq!(pending["cwd"], "No project access");
     assert_eq!(pending["turnId"], receipt["turnId"]);
     assert_eq!(pending["scope"], "once");
     assert_eq!(pending["choices"], json!(["allowOnce", "deny"]));
@@ -837,7 +838,7 @@ async fn cancel_and_recover_interrupted_work_without_redispatch() {
         .ok("project.register", json!({"requestId":"p","path":folder}))
         .await["projectId"]
         .clone();
-    let start = json!({"requestId":"initial","projectId":project,"agent":"fake","prompt":"wait"});
+    let start = json!({"requestId":"initial","projectId":project,"agent":"fake","access":"read","prompt":"wait"});
     let refused = server
         .request(
             &server.token,

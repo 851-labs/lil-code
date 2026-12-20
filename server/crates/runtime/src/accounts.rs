@@ -281,7 +281,7 @@ fn remove(db: &Db, id: &str) -> Result<()> {
 // A project grant only covers that project's records. Group metadata
 // requires an unrestricted read grant even though it excludes credentials.
 fn group_read(grant: &Grant) -> Result<()> {
-    if grant.project_id.is_some() || !grant.allows("read") {
+    if !grant.unrestricted() || !grant.allows("read") {
         return Err(Error::forbidden());
     }
     Ok(())

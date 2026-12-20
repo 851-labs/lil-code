@@ -3,7 +3,7 @@
 
 use super::{
     Event, Interrupted, Provider, Runtime, Task,
-    redaction::{Filter, MetadataGuard, contains_key},
+    redaction::{Filter, MetadataGuard},
 };
 use anyhow::{Context, Result, ensure};
 use futures_util::future::BoxFuture;
@@ -18,6 +18,7 @@ use zeroize::Zeroizing;
 
 pub(super) struct Peer {
     pub(super) provider: Provider,
+    pub(super) access: lil_code_protocol::Access,
     pub(super) filter: Filter,
     pub(super) metadata: MetadataGuard,
     pub(super) input: ChildStdin,
@@ -35,6 +36,7 @@ impl Peer {
     ) -> Result<Self> {
         Ok(Self {
             provider: task.provider.clone(),
+            access: task.access,
             filter: Filter::default(),
             metadata: MetadataGuard::default(),
             input: child.stdin.take().context("Missing worker stdin")?,
@@ -138,7 +140,9 @@ impl Peer {
     }
 
     pub(super) fn approve(&self, action: Value) -> BoxFuture<'static, Result<bool>> {
-        if self.provider.native() || contains_key(&action, self.provider.redaction_key()) {
+        if !matches!(self.provider, Provider::OpenCode(_))
+            || self.provider.contains_credential_in(&action)
+        {
             return Box::pin(async { Ok(false) });
         }
         self.output.approve(action)

@@ -44,7 +44,9 @@ impl Scope {
 pub struct Grant {
     pub client_id: String,
     pub scopes: Vec<String>,
+    /// With an account restriction, null means only conversations without a project.
     pub project_id: Option<String>,
+    /// When set, only conversations for this exact account are visible.
     pub account_id: Option<String>,
 }
 
@@ -54,9 +56,24 @@ impl Grant {
         scope == "discover" || self.scopes.iter().any(|s| s == "admin" || s == scope)
     }
 
-    /// Check only the project restriction, independently of the requested scope.
+    /// No project or account filter. The operation still requires its own scope.
+    pub fn unrestricted(&self) -> bool {
+        self.project_id.is_none() && self.account_id.is_none()
+    }
+
+    /// Check a project resource. An account-only grant covers no projects.
     pub fn permits(&self, project: &str) -> bool {
-        self.project_id.as_deref().is_none_or(|p| p == project)
+        self.unrestricted() || self.project_id.as_deref() == Some(project)
+    }
+
+    /// An account grant matches the exact account and project pair, including
+    /// the absence of a project. A project alone covers every thread in it.
+    pub fn permits_thread(&self, project: Option<&str>, account: Option<&str>) -> bool {
+        if self.unrestricted() {
+            return true;
+        }
+        self.project_id.as_deref() == project
+            && (self.account_id.is_none() || self.account_id.as_deref() == account)
     }
 }
 
@@ -76,7 +93,9 @@ pub struct Issue {
     pub allow_host_shell: bool,
     /// Required for all checkout permissions. Restricted clients cannot read group settings.
     pub project_id: Option<String>,
-    /// Explicitly allow runs with this named account. Requires run and projectId.
+    /// Requires run. Limit conversations to this account in the selected
+    /// project, or only those without a project when projectId is omitted.
+    /// This does not grant access to a provider's local subscription login.
     pub account_id: Option<String>,
 }
 

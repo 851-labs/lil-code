@@ -11,8 +11,8 @@ use crate::{
     uid,
 };
 use lil_code_protocol::{
-    BranchKind, ForkThread, HistoryOrigin, HistoryReceipt, Item, Patch, Project, ProviderContext,
-    RetryTurn, RewindThread, Thread, Turn,
+    Access, BranchKind, ForkThread, HistoryOrigin, HistoryReceipt, Item, Patch, Project,
+    ProviderContext, RetryTurn, RewindThread, Thread, Turn,
 };
 use std::collections::HashMap;
 
@@ -78,7 +78,9 @@ impl super::Turns<'_> {
                 "The source thread has advanced",
             ));
         }
-        db.get::<Project>("project", &source.project_id)?;
+        if let Some(project_id) = &source.project_id {
+            db.get::<Project>("project", project_id)?;
+        }
         let selected: Turn = db.get("turn", &turn_id)?;
         if selected.thread_id != thread_id
             || selected.owner_id != source.owner_id
@@ -99,6 +101,13 @@ impl super::Turns<'_> {
             files_restored: false,
         };
         let branch = Thread {
+            // A retry cannot recover a revoked permission or apply a subsequent
+            // promotion to an old prompt. Other branches await a new choice.
+            access: match (retry, source.access, selected.access) {
+                (false, _, _) | (_, Access::None, _) | (_, _, Access::None) => Access::None,
+                (_, Access::Read, _) | (_, _, Access::Read) => Access::Read,
+                (_, Access::Edit, Access::Edit) => Access::Edit,
+            },
             thread_id: uid(),
             turn_id: uid(),
             origin: Some(origin.clone()),
@@ -140,7 +149,7 @@ impl super::Turns<'_> {
         });
         Ok(match job {
             Some(job) => result.launch(job),
-            None => result.notify(Change::Project(source.project_id)),
+            None => result.notify(Change::thread(&source)),
         })
     }
 }

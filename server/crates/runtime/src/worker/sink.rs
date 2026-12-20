@@ -1,7 +1,7 @@
 //! Durable writes for one turn. Revalidate the turn and owner inside every
 //! transaction. A stopping turn can only finish setup or commit its result.
 
-use super::{Job, Outcome, Review};
+use super::{Job, Outcome, Provider, Review};
 use crate::{
     App, Change,
     db::Db,
@@ -9,13 +9,14 @@ use crate::{
     projects::checkout::{absent, bound, identity},
     threads::{queue, set_status, stale},
 };
-use lil_code_protocol::{Location, Status, Thread, Turn};
+use lil_code_protocol::{Access, Location, Status, Thread, Turn};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::time::sleep;
 
 #[derive(Clone)]
 pub(crate) struct Sink {
-    pub(super) peer: Option<String>,
+    pub(super) client_id: String,
+    pub(super) provider: Provider,
     pub(crate) app: Arc<App>,
     pub(super) thread: Thread,
     pub(super) folder: PathBuf,
@@ -24,7 +25,8 @@ pub(crate) struct Sink {
 impl Sink {
     pub(super) fn new(app: Arc<App>, job: &Job) -> Self {
         Self {
-            peer: job.peer.clone(),
+            client_id: job.client_id.clone(),
+            provider: job.provider.clone(),
             app,
             thread: job.thread.clone(),
             folder: job.folder.clone(),
@@ -57,7 +59,7 @@ impl Sink {
         }
         op(&db, &mut thread, &mut turn)?;
         tx.commit()?;
-        self.app.notify(Change::Project(thread.project_id));
+        self.app.notify(Change::thread(&thread));
         Ok(())
     }
 
@@ -72,7 +74,14 @@ impl Sink {
         if thread.status == Status::Stopping {
             return Ok(None);
         }
-        Ok(Some(bound(&db, root, &thread.project_id, None)?))
+        if thread.access == Access::None || thread.access != self.thread.access {
+            return Err(absent());
+        }
+        if !matches!(self.provider, Provider::Fake) {
+            self.authorize_turn(&db)?;
+        }
+        let project = thread.project_id.as_deref().ok_or_else(absent)?;
+        Ok(Some(bound(&db, root, project, None)?))
     }
 
     // Worktree creation can finish while the turn is stopping. Record that
@@ -93,7 +102,7 @@ impl Sink {
         thread.base_commit = Some(sha);
         db.put("thread", id, &thread)?;
         tx.commit()?;
-        self.app.notify(Change::Project(thread.project_id));
+        self.app.notify(Change::thread(&thread));
         Ok(())
     }
 
@@ -146,7 +155,7 @@ impl Sink {
         if advance {
             queue::advance(&self.app, &db, &thread);
         }
-        self.app.notify(Change::Project(thread.project_id));
+        self.app.notify(Change::thread(&thread));
         Ok(())
     }
 }

@@ -7,6 +7,12 @@ const SESSION: &str = "session";
 const LOGIN_REJECTED_AT: &str = "loginRejectedAt";
 
 impl Db {
+    /// Discard the old tool policy's resume handle inside the admission transaction.
+    pub fn reset_session(&self, thread: &str) -> Result<()> {
+        self.forget(SESSION, thread)?;
+        self.forget(LOGIN_REJECTED_AT, thread)
+    }
+
     /// Persist the provider session identifier only on its execution owner.
     pub fn save_session(&self, thread: &str, session: &str) -> Result<()> {
         self.remember(SESSION, thread, &session)

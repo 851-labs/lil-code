@@ -105,14 +105,10 @@ async fn exercise(agent: &str) {
     ];
     let host = Device::configured(&root, "host", &options).await;
     let controller = Device::start(peer_home.path(), "controller").await;
-    let capability = format!("{agent}SubscriptionProjects");
     let hello = host.ok("server.hello", json!({})).await;
-    assert!(
-        hello["capabilities"]
-            .as_array()
-            .unwrap()
-            .contains(&json!(capability))
-    );
+    let capabilities = hello["capabilities"].as_array().unwrap();
+    assert!(capabilities.contains(&json!("conversationAccess")));
+    assert!(!capabilities.contains(&json!(format!("{agent}SubscriptionProjects"))));
     controller.join(&host.invite("invite").await).await;
     let project = root.join("project");
     repository(&project);
@@ -125,23 +121,29 @@ async fn exercise(agent: &str) {
         .clone();
     let account = bind_subscription(&host, agent).await;
     let account_id = &account["accountId"];
-    for (mode, access) in [("chat", "edit"), ("project", "read")] {
+    for (mode, access) in [("chat", "read"), ("project", "edit")] {
         let input = json!({"requestId":mode,"ownerId":host.id,"projectId":id,"agent":agent,
             "accountId":account_id,"prompt":"must not start","access":access,"subscriptionMode":mode});
-        let (status, _) = controller.request(&controller.token, START, &input).await;
-        assert!(status.is_client_error());
+        rejected(
+            &controller,
+            START,
+            &input,
+            StatusCode::BAD_REQUEST,
+            "invalid_params",
+        )
+        .await;
     }
     assert_eq!(
         host.ok("thread.list", json!({})).await["threads"],
         json!([])
     );
-    let input = json!({"requestId":"controller-start","ownerId":host.id,"projectId":id,"agent":agent,
-        "accountId":account_id,"prompt":"make change","access":"edit","subscriptionMode":"project",
+    let input = json!({"requestId":"controller-start","ownerId":host.id,"projectId":id,
+        "accountId":account_id,"prompt":"make change","access":"edit",
         "location":{"kind":"newWorktree","base":"HEAD"}});
     let first = controller.ok(START, input.clone()).await;
     assert_eq!(controller.ok(START, input.clone()).await, first);
     let mut changed = input.clone();
-    changed["subscriptionMode"] = json!("chat");
+    changed["access"] = json!("read");
     rejected(
         &controller,
         START,
@@ -175,6 +177,9 @@ async fn exercise(agent: &str) {
         assert_eq!(controller.ok(ANSWER, answer).await["ok"], true);
     }
     let finished = state(&host, &first, "completed").await;
+    assert_eq!(finished["thread"]["agent"], agent);
+    assert_eq!(finished["thread"]["accountId"], *account_id);
+    assert_eq!(finished["thread"]["access"], "edit");
     assert!(
         finished["items"]
             .to_string()
@@ -238,7 +243,7 @@ async fn exercise(agent: &str) {
         state(&host, &crash, "interrupted").await["pending"],
         json!([])
     );
-    assert_eq!(controller.ok(START, input).await, first);
+    assert_eq!(controller.ok(START, input.clone()).await, first);
     let next=controller.ok(FOLLOW,json!({"requestId":"continue","ownerId":host.id,"threadId":thread,"prompt":"follow up"})).await;
     let resumed = state(&host, &next, "completed").await;
     assert_eq!(resumed["thread"]["accountId"], *account_id);
@@ -246,15 +251,70 @@ async fn exercise(agent: &str) {
     assert!(resumed["items"].to_string().contains("FOLLOW_OK"));
     assert_eq!(host.ok("changes.diff", first.clone()).await, patch);
 
+    // The CLI fixtures validate both the tools advertised to the model and
+    // the result of reading the edited worktree with the narrower permission.
+    let read = json!({"requestId":"read-only","ownerId":host.id,"threadId":thread,"expectedHeadTurnId":next["turnId"],
+        "prompt":"follow up read-only","access":"read"});
+    let narrower = controller.ok(FOLLOW, read.clone()).await;
+    let done = state(&host, &narrower, "completed").await;
+    assert_eq!(done["thread"]["access"], "read");
+    assert_eq!(done["thread"]["path"], json!(worktree));
+    let turns = done["turns"].as_array().unwrap();
+    assert_eq!(turns.last().unwrap()["access"], "read");
+    assert_eq!(turns[turns.len() - 2]["access"], "edit");
+    assert_eq!(done["pending"], json!([]));
+    assert!(done["items"].to_string().contains("FOLLOW_OK"));
+    assert_eq!(controller.ok(FOLLOW, read.clone()).await, narrower);
+    let mut changed = read.clone();
+    changed["access"] = json!("edit");
+    rejected(
+        &controller,
+        FOLLOW,
+        &changed,
+        StatusCode::CONFLICT,
+        "request_conflict",
+    )
+    .await;
+    changed["requestId"] = json!("stale-composer");
+    rejected(
+        &controller,
+        FOLLOW,
+        &changed,
+        StatusCode::CONFLICT,
+        "stale_turn",
+    )
+    .await;
+    // A replay of the original edit request must not restore edit permission.
+    assert_eq!(controller.ok(START, input).await, first);
+    let inherited = controller
+        .ok(
+            FOLLOW,
+            json!({"requestId":"inherit","ownerId":host.id,
+            "threadId":thread,"prompt":"follow up read-only"}),
+        )
+        .await;
+    let done = state(&host, &inherited, "completed").await;
+    assert_eq!(done["thread"]["access"], "read");
+    assert_eq!(done["thread"]["accountId"], *account_id);
+
     // A local owner can continue the same thread. A paired caller can
     // cancel the pending tool without having to take ownership.
     let cancel = host
         .ok(
             "turn.start",
-            json!({"requestId":"cancel-me","threadId":thread,"prompt":"pending"}),
+            json!({"requestId":"cancel-me","threadId":thread,"prompt":"pending","access":"edit",
+                "expectedHeadTurnId":inherited["turnId"]}),
         )
         .await;
-    state(&host, &cancel, "waiting").await;
+    let pending = state(&host, &cancel, "waiting").await;
+    assert_eq!(pending["thread"]["access"], "edit");
+    let mut busy = read;
+    busy["requestId"] = json!("while-waiting");
+    busy["expectedHeadTurnId"] = cancel["turnId"].clone();
+    rejected(&controller, FOLLOW, &busy, StatusCode::CONFLICT, "busy").await;
+    let unchanged = state(&host, &cancel, "waiting").await;
+    assert_eq!(unchanged["thread"]["access"], "edit");
+    assert_eq!(unchanged["pending"], pending["pending"]);
     controller.ok(STOP,json!({"ownerId":host.id,"requestId":"cancel","threadId":thread,"turnId":cancel["turnId"]})).await;
     state(&host, &cancel, "cancelled").await;
     assert!(!worktree.join("pending.txt").exists());

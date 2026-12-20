@@ -23,8 +23,15 @@ async fn execute(
     prompt: &str,
     emit: impl FnMut(String) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    let mut worker =
-        super::launch::start(executable, scratch, network, model, effort, false).await?;
+    let mut worker = super::launch::start(
+        executable,
+        scratch,
+        network,
+        model,
+        effort,
+        lil_code_protocol::Access::None,
+    )
+    .await?;
     super::stream::exchange(&mut worker.child, prompt, emit).await
 }
 
@@ -63,6 +70,7 @@ fn turn(number: u64, status: Status) -> Turn {
         turn_id: number.to_string(),
         number,
         status,
+        access: lil_code_protocol::Access::None,
         error: None,
     }
 }

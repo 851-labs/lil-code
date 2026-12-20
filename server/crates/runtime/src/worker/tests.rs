@@ -35,6 +35,54 @@ fn register(app: &Arc<App>, root: &Path) -> Value {
         .clone()
 }
 
+#[tokio::test]
+async fn no_access_never_prepares_a_checkout_even_for_the_fake_agent() {
+    use super::workspace::{Preparation, Workspace, prepare};
+    use crate::api::owner_grant;
+    use tokio_util::sync::CancellationToken;
+
+    let temp = tempfile::tempdir().unwrap();
+    let (_runtime, app, control) = offline(temp.path()).await;
+    let project = register(&app, temp.path());
+    std::fs::remove_dir(temp.path().join("project")).unwrap();
+    let cancel = CancellationToken::new();
+    for selected in [None, Some(project)] {
+        let mut input = json!({"requestId":uid(), "agent":"fake", "prompt":"ask"});
+        if let Some(id) = selected {
+            input["projectId"] = id;
+        }
+        let mut job = {
+            let db = app.lock().unwrap();
+            let tx = db.transaction().unwrap();
+            let turn = app
+                .turns(&db, &owner_grant())
+                .start_thread(serde_json::from_value(input).unwrap())
+                .unwrap();
+            tx.commit().unwrap();
+            turn.job
+        };
+        let sink = Sink::new(app.clone(), &job);
+        assert!(matches!(
+            prepare(&job, &sink, &cancel).await,
+            Ok(Preparation::Ready(Workspace::Isolated))
+        ));
+        let mut demo = Box::pin(sink.clone().approve(json!({"kind":"demo"})));
+        assert!(futures_util::poll!(&mut demo).is_pending());
+        {
+            let db = app.lock().unwrap();
+            let (thread, _) = sink.current(&db).unwrap();
+            let pending = crate::threads::pending(&db, &thread).unwrap().unwrap();
+            assert_eq!(pending.cwd, "No project access");
+        }
+        drop(demo);
+        // Even an erroneous caller supplying a stale path cannot trigger
+        // a baseline, a worktree or an operation relative to the server.
+        job.folder = temp.path().to_owned();
+        assert!(prepare(&job, &sink, &cancel).await.is_err());
+    }
+    control.shutdown().await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn withdrawing_an_answered_approval_preserves_the_next_request() {
     let temp = tempfile::tempdir().unwrap();
@@ -47,10 +95,11 @@ async fn withdrawing_an_answered_approval_preserves_the_next_request() {
     );
     let id = start["threadId"].as_str().unwrap();
     let sink = Sink {
-        peer: None,
+        client_id: "owner".into(),
+        provider: super::Provider::Fake,
         app: app.clone(),
         thread: app.lock().unwrap().get("thread", id).unwrap(),
-        folder: temp.path().join("project"),
+        folder: Default::default(),
     };
     let pending = || {
         let snapshot = call("thread.read", json!({"threadId":id}));
@@ -141,14 +190,15 @@ async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
         "thread.start",
         json!({
             "requestId":"start","agent":"fake","projectId":project,"prompt":"ask",
-            "location":{"kind":"newWorktree","base":"HEAD"}
+            "access":"edit","location":{"kind":"newWorktree","base":"HEAD"}
         }),
     );
     let id = start["threadId"].as_str().unwrap();
     let sink = {
         let db = app.lock().unwrap();
         Sink {
-            peer: None,
+            client_id: "owner".into(),
+            provider: super::Provider::Fake,
             app: app.clone(),
             thread: db.get("thread", id).unwrap(),
             folder: db.profile().join("worktrees").join(id),
@@ -200,7 +250,8 @@ async fn cancellation_during_setup_keeps_the_completed_worktree_identity() {
     let thread: Thread = db.get("thread", id).unwrap();
     assert!(thread.status == Status::Cancelled);
     assert_eq!(thread.base_commit.as_ref(), Some(&sha));
-    let (root, _) = crate::projects::checkout::root(&db, &thread.project_id).unwrap();
+    let (root, _) =
+        crate::projects::checkout::root(&db, thread.project_id.as_deref().unwrap()).unwrap();
     assert_eq!(
         crate::projects::checkout::current(&db, &thread, &root).unwrap(),
         folder

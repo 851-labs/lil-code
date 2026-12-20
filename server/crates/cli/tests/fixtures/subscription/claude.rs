@@ -42,6 +42,10 @@ pub(super) fn run(args: &[String]) {
         r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
     );
     let list = control(2, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
+    let prompt = next();
+    assert!(prompt.contains(r#""type":"user""#));
+    let current = prompt.rsplit("Current request:").next().unwrap();
+    let edit = !current.contains("follow up read-only");
     let names: Vec<_> = [
         "read_file",
         "search_files",
@@ -51,15 +55,14 @@ pub(super) fn run(args: &[String]) {
         "run_command",
     ]
     .into_iter()
-    .map(|operation| {
-        assert!(list.contains(operation));
+    .filter_map(|operation| {
+        let allowed = edit || matches!(operation, "read_file" | "list_files" | "search_files");
+        assert_eq!(list.contains(&format!(r#""name":"{operation}""#)), allowed);
         let name = format!("mcp__lilcode__{operation}");
-        assert!(args.contains(&name));
-        format!("{name:?}")
+        assert_eq!(args.contains(&name), allowed);
+        allowed.then(|| format!("{name:?}"))
     })
     .collect();
-    let prompt = next();
-    assert!(prompt.contains(r#""type":"user""#));
     let tools = names.join(",");
     println!(
         r#"{{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"s","mcp_servers":[{{"name":"lilcode","source":"sdk","status":"connected"}}],"tools":[{tools}]}}"#

@@ -6,10 +6,11 @@ use futures_util::{
     stream::{self, BoxStream},
 };
 use lil_code_agents::{
-    Delivery, Event, Interrupted, Outcome, Provider, Providers, Runtime, Task, run,
+    Delivery, Event, Interrupted, Outcome, ProjectResult, ProjectTool, Provider, Providers,
+    Runtime, Task, run,
 };
-use lil_code_protocol::{InteractionEvent, QuestionAnswer, QuestionField};
-use serde_json::Value;
+use lil_code_protocol::{Access, InteractionEvent, QuestionAnswer, QuestionField, ToolOutcome};
+use serde_json::{Value, json};
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
@@ -86,6 +87,36 @@ impl Runtime for Observer {
             report.lock().unwrap().approvals.push(action);
             Ok(true)
         })
+    }
+
+    fn project(&self, tool: ProjectTool) -> BoxFuture<'static, Result<ProjectResult>> {
+        let outcome = ToolOutcome::Completed;
+        match tool {
+            ProjectTool::RunCommand { command } => {
+                let approval = self.approve(json!({"command":command,"scope":"once"}));
+                Box::pin(async move {
+                    assert!(approval.await?);
+                    Ok(ProjectResult {
+                        outcome,
+                        text: "passed".into(),
+                        summary: "Command".into(),
+                    })
+                })
+            }
+            ProjectTool::ReadFile { path } => Box::pin(async move {
+                let reply = match path.as_str() {
+                    "README.md" => "sample",
+                    "sensitive.txt" => SAMPLE,
+                    _ => panic!("Wrong file"),
+                };
+                Ok(ProjectResult {
+                    outcome,
+                    text: reply.into(),
+                    summary: reply.into(),
+                })
+            }),
+            _ => panic!("Unexpected project callback"),
+        }
     }
 
     fn ask(
@@ -173,7 +204,7 @@ impl Fixture {
             prompt: prompt.into(),
             image_urls: vec![],
             cwd: self.checkout.clone(),
-            edit: false,
+            access: Access::None,
             session: None,
             model: match provider {
                 Provider::OpenCode(_) => Some("openai/test".into()),
@@ -213,16 +244,134 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn codex_waits_for_its_own_key_login_to_finish_before_opening_a_project() {
+    let Some(f) = Fixture::new() else { return };
+    for (key, expected) in [
+        ("fixture-refreshing", Outcome::Completed),
+        ("fixture-other-login", Outcome::Failed("worker_failed")),
+    ] {
+        let provider = Provider::CodexKey(Arc::new(Zeroizing::new(key.into())));
+        let mut task = f.task(provider, "advertised");
+        task.access = Access::Edit;
+        let report = f.turn(task, expected).await;
+        assert_eq!(report.session.is_some(), expected == Outcome::Completed);
+        assert!(report.approvals.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn codex_key_only_receives_scoped_tools_and_never_the_checkout() {
+    let Some(f) = Fixture::new() else { return };
+    for (access, count) in [(Access::None, 0), (Access::Read, 3), (Access::Edit, 6)] {
+        let mut task = f.task(Provider::CodexKey(key()), "advertised");
+        task.access = access;
+        let report = f.turn(task, Outcome::Completed).await;
+        assert_eq!(
+            serde_json::from_str::<Vec<String>>(&report.text)
+                .unwrap()
+                .len(),
+            count
+        );
+        assert_eq!(
+            report.session.as_deref(),
+            Some(if access == Access::None {
+                "sample-codex-thread"
+            } else {
+                "codex-project-replay-v1"
+            })
+        );
+        if access != Access::None {
+            let mut request = f.task(Provider::CodexKey(key()), "read");
+            request.access = access;
+            request.session = report.session;
+            let read = f.turn(request, Outcome::Completed).await;
+            assert_eq!(read.text, "sample");
+            assert!(read.approvals.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn codex_sessions_never_cross_project_permissions() {
+    let Some(f) = Fixture::new() else { return };
+    for (access, session) in [
+        (Access::None, "codex-project-replay-v1"),
+        (Access::Read, "sample-codex-thread"),
+        (Access::Edit, "sample-codex-thread"),
+    ] {
+        let mut task = f.task(Provider::CodexKey(key()), "hello");
+        task.access = access;
+        task.session = Some(session.into());
+        let report = f.turn(task, Outcome::Failed("resume_unavailable")).await;
+        assert!(report.session.is_none() && report.text.is_empty());
+    }
+    for (provider, access) in [
+        (Provider::CodexProject, Access::None),
+        (Provider::ClaudeProject, Access::None),
+        (Provider::CodexLogin, Access::Read),
+        (Provider::ClaudeLogin, Access::Edit),
+    ] {
+        let mut task = f.task(provider, "hello");
+        task.access = access;
+        let report = f.turn(task, Outcome::Failed("sandbox_unavailable")).await;
+        assert!(report.session.is_none() && report.text.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn codex_key_rejects_unauthorized_tools_and_credentials_before_dispatch() {
+    let Some(f) = Fixture::new() else { return };
+    for (access, prompt) in [
+        (Access::None, "forced-command"),
+        (Access::Read, "forced-command"),
+        (Access::Read, "forced-write"),
+        (Access::Edit, "secret-command"),
+        (Access::Edit, "tools"),
+    ] {
+        let mut task = f.task(Provider::CodexKey(key()), prompt);
+        task.access = access;
+        let report = f.turn(task, Outcome::Failed("sandbox_unavailable")).await;
+        assert!(report.approvals.is_empty() && report.activity.is_empty());
+    }
+    let mut request = f.task(Provider::CodexKey(key()), "secret-read");
+    request.access = Access::Read;
+    let report = f.turn(request, Outcome::Completed).await;
+    assert_eq!(report.text, "[redacted]");
+    assert_eq!(report.tools, ["Tool\n[redacted]"]);
+}
+
+#[tokio::test]
+async fn opencode_denies_reading_without_access_and_editing_without_permission() {
+    let Some(f) = Fixture::new() else { return };
+    for (access, reply) in [
+        (Access::Edit, "allow/ask/project"),
+        (Access::Read, "allow/deny/project"),
+        (Access::None, "deny/deny/empty"),
+    ] {
+        let mut task = f.task(Provider::OpenCode(key()), "access");
+        task.access = access;
+        assert_eq!(f.turn(task, Outcome::Completed).await.text, reply);
+        if access != Access::Edit {
+            let mut request = f.task(Provider::OpenCode(key()), "approve");
+            request.access = access;
+            let result = f.turn(request, Outcome::Completed).await;
+            assert_eq!(result.text, "denied");
+            assert!(result.approvals.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
 async fn codex_exposes_only_filtered_activity_and_public_question_fields() {
     let Some(f) = Fixture::new() else { return };
     let task = f.task(Provider::CodexKey(key()), "question");
     let report = f.turn(task, Outcome::Completed).await;
-    assert_eq!(report.tools, ["Tool\nbefore [redacted]"]);
-    assert_eq!(report.text, " after");
+    assert!(report.tools.is_empty());
+    assert_eq!(report.text, "before [redacted] after");
     assert_eq!(report.questions.len(), 2);
     assert_eq!(report.questions[0].field_id, "1");
     assert_eq!(report.questions[1].field_id, "2");
-    assert_eq!(report.activity.len(), 5);
+    assert_eq!(report.activity.len(), 2);
     let visible = serde_json::to_string(&(report.questions, report.activity)).unwrap();
     for hidden in [SAMPLE, "private-field", "private-call", "WRONG"] {
         assert!(!visible.contains(hidden));
@@ -261,15 +410,22 @@ async fn only_single_use_edit_requests_reach_the_approval_callback() {
         assert_eq!(read.text, denied);
         assert!(read.approvals.is_empty());
         let mut task = f.task(provider, prompt);
-        task.edit = true;
+        task.access = Access::Edit;
         let edit = f.turn(task, Outcome::Completed).await;
         assert_eq!(edit.text, accepted);
         assert_eq!(edit.approvals.len(), 1);
         assert_eq!(edit.approvals[0]["scope"], "once");
-        assert_eq!(edit.approvals[0]["command"], "make test");
+        assert_eq!(
+            edit.approvals[0]["command"],
+            if prompt == "ask" {
+                "node --version"
+            } else {
+                "make test"
+            }
+        );
     }
     let mut task = f.task(Provider::OpenCode(key()), "permanent");
-    task.edit = true;
+    task.access = Access::Edit;
     let invalid = f.turn(task, Outcome::Completed).await;
     assert_eq!(invalid.text, "denied");
     assert!(invalid.approvals.is_empty());
@@ -283,7 +439,7 @@ async fn provider_withdrawals_release_decisions_before_further_output() {
         (Provider::CodexKey(key()), "question-withdrawn", "withdrawn"),
     ] {
         let mut task = f.task(provider, prompt);
-        task.edit = true;
+        task.access = Access::Edit;
         let report = f.turn(task, Outcome::Completed).await;
         assert_eq!(report.text, reply);
         assert!(report.late_decision.unwrap().send(()).is_err());
@@ -327,7 +483,7 @@ async fn claude_uses_an_empty_checkout_and_a_private_replay_marker() {
     assert_eq!(report.session.as_deref(), Some("claude-replay-v1"));
     assert!(report.tools.is_empty() && report.activity.is_empty());
     let mut edit = f.task(Provider::ClaudeLogin, "hello");
-    edit.edit = true;
+    edit.access = Access::Edit;
     let blocked = f.turn(edit, Outcome::Failed("sandbox_unavailable")).await;
     assert!(blocked.session.is_none() && blocked.text.is_empty());
 }

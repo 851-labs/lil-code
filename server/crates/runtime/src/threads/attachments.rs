@@ -81,7 +81,8 @@ impl super::Scope<'_> {
             ..Inputs::default()
         };
         for id in ids {
-            let (file, bytes) = self.attachment(&id, Some(&thread.project_id))?;
+            let project = thread.project_id.as_deref().ok_or_else(invalid)?;
+            let (file, bytes) = self.attachment(&id, Some(project))?;
             inputs.push(&thread.agent, file, &bytes)?;
         }
         validation::check_refs(&inputs.refs)?;
@@ -144,7 +145,9 @@ pub(crate) fn resolve_history(db: &Db, thread: &Thread, items: &mut [Item]) -> R
     for item in items.iter_mut().filter(|item| !item.attachments.is_empty()) {
         let mut found = Vec::with_capacity(item.attachments.len());
         for meta in std::mem::take(&mut item.attachments) {
-            if meta.project_id == thread.project_id && db.matches_attachment(&meta)? {
+            if Some(&meta.project_id) == thread.project_id.as_ref()
+                && db.matches_attachment(&meta)?
+            {
                 found.push(meta);
             }
         }

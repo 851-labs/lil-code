@@ -60,10 +60,8 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
         db.get::<Project>("project", id)?;
     }
     if let Some(id) = &p.account_id {
-        if p.project_id.is_none() || !p.scopes.contains(&Scope::Run) {
-            return Err(Error::invalid(
-                "Provider execution requires a project and run scope",
-            ));
+        if !p.scopes.contains(&Scope::Run) {
+            return Err(Error::invalid("Account access requires run scope"));
         }
         crate::accounts::agent(db, id)?;
     }
