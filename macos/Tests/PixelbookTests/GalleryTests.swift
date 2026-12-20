@@ -201,6 +201,34 @@ struct GalleryTests {
         }
     }
 
+    @Test func weightsLeaveSidebarControlsAndJumpMenuClickable() throws {
+        let (window, gallery) = fixture()
+        defer { window.close() }
+        let split = try #require(gallery.subviews.compactMap { $0 as? PanelDivider }.first)
+        func checkHit(_ view: NSView) {
+            let middle = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+            #expect(view.receivesHover(at: view.convert(middle, to: nil)))
+        }
+        for width in [CGFloat(820), 1220] {
+            window.setContentSize(.init(width: width, height: 770))
+            gallery.choose(.symbols)
+            split.resize(344)
+            window.layoutIfNeeded()
+            let weight = try #require(gallery.picker)
+            checkHit(weight)
+            #expect(weight.convert(weight.bounds, to: gallery).minX > gallery.bounds.midX)
+            checkHit(gallery.toggle)
+            let point = CGPoint(x: split.bounds.midX, y: gallery.toggle.frame.midY)
+            #expect(split.receivesHover(at: split.convert(point, to: nil)))
+            gallery.choose(.transcript)
+            window.layoutIfNeeded()
+            #expect(window.toolbar?.items.isEmpty == true)
+            checkHit(gallery.jump)
+            checkHit(gallery.toggle)
+            #expect(split.receivesHover(at: split.convert(point, to: nil)))
+        }
+    }
+
     @Test func galleryUsesTheSameToolbarAndDraggableSplitAsTheClient() throws {
         let (window, gallery) = fixture()
         defer { window.close() }

@@ -169,33 +169,43 @@ final class Gallery: Surface {
 /// A real toolbar item lets AppKit supply the glass, menu placement and
 /// control metrics that a pop-up in the content view would lack.
 extension Gallery: NSToolbarDelegate {
+    private static let midpoint = NSToolbarItem.Identifier("PageMidpoint")
     private static let pickerID = NSToolbarItem.Identifier("PagePicker")
+    private static let pickerItems: [NSToolbarItem.Identifier] = [midpoint, .flexibleSpace, pickerID]
 
     private func showPicker(_ next: ToolbarPicker?) {
-        guard picker !== next, let toolbar = window?.toolbar else { return }
-        if let index = toolbar.items.firstIndex(where: { $0.itemIdentifier == Self.pickerID }) {
-            toolbar.removeItem(at: index)
+        guard let toolbar = window?.toolbar, picker !== next || (next == nil && !toolbar.items.isEmpty) else {
+            return
         }
+        for index in toolbar.items.indices.reversed() { toolbar.removeItem(at: index) }
         picker = next
         if next != nil {
-            if toolbar.items.isEmpty { toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: 0) }
-            toolbar.insertItem(withItemIdentifier: Self.pickerID, at: toolbar.items.count)
+            // AppKit hit-tests flexible space as a draggable toolbar item. Start
+            // it beyond the sidebar's entire resize range, even at minimum width.
+            toolbar.centeredItemIdentifiers = [Self.midpoint]
+            for (index, id) in Self.pickerItems.enumerated() {
+                toolbar.insertItem(withItemIdentifier: id, at: index)
+            }
         }
         needsLayout = true
     }
 
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace]
-    }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [] }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, Self.pickerID]
+        Self.pickerItems
     }
 
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
-        id == Self.pickerID ? picker?.toolbarItem(identifier: id) : nil
+        if id == Self.pickerID { return picker?.toolbarItem(identifier: id) }
+        guard id == Self.midpoint else { return nil }
+        let anchor = NSToolbarItem(itemIdentifier: id)
+        anchor.isBordered = false
+        anchor.view = NSView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+        anchor.view?.setAccessibilityElement(false)
+        return anchor
     }
 }
