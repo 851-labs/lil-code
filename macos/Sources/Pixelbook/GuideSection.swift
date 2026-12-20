@@ -39,7 +39,7 @@ import LilCodeUI
         if let wide { preview.addSubview(wide) }
         if let code {
             preview.addSubview(code)
-            code.onToggle = { [weak self] in self?.example.needsMeasurement() }
+            code.onHeightChange = { [weak self] in self?.example.needsMeasurement() }
         } else if let reset, !title.isEmpty {
             view.addSubview(reset)
         }

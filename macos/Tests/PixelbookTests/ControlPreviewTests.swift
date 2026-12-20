@@ -111,6 +111,39 @@ struct ControlPreviewTests {
         #expect(stage.resetTarget == nil)
     }
 
+    @Test func partialDisclosureMovesFollowingSectionsAndKeepsTheLiveControlInPlace() throws {
+        _ = NSApplication.shared
+        let stage = Stage()
+        stage.place(0, 0, 700, 620)
+        defer { stage.clear() }
+        stage.mount(.combo, section: 0)
+        let first = stage.sections[0]
+        let next = stage.sections[1]
+        let source = try #require(first.code)
+        let control = first.example.view.frame
+        let start = source.frame.height
+        let excerpt = source.excerpt.frame
+        let baseline = next.view.frame.minY
+        source.toggle.invoke()
+        stage.layoutSubtreeIfNeeded()
+        let end = source.frame.height
+        let target = source.reveal.target
+        // Sample the actual layout on both sides of a reversal without a visible window.
+        for fraction: CGFloat in [0.8, 0.25, 0.6, 1] {
+            source.reveal.move(to: CGPoint(x: 0, y: target.y * fraction), in: source, animated: false)
+            stage.layoutSubtreeIfNeeded()
+            let growth = source.frame.height - start
+            #expect(abs(growth - (end - start) * fraction) <= 1)
+            #expect(next.view.frame.minY == baseline + growth)
+            #expect(first.example.view.frame == control && source.excerpt.frame == excerpt)
+            #expect(source.example.text.isSelectable == (fraction == 1))
+            #expect(source.toggle.frame.maxY == source.bounds.maxY - 14)
+        }
+        source.toggle.invoke()
+        stage.layoutSubtreeIfNeeded()
+        #expect(next.view.frame.minY == baseline && source.frame.height == start)
+    }
+
     @Test func collapsedSourceFadesCompletelyBeforeTheCardEdge() throws {
         _ = NSApplication.shared
         let preview = SourcePreview(String(repeating: "let branch = 42\n", count: 12), name: "", reset: nil)

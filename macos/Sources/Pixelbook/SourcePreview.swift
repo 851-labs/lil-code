@@ -11,8 +11,14 @@ final class SourcePreview: Surface {
     private let reset: Tool?
     private let language = Chrome.label("Swift", 12, color: .secondaryLabelColor, weight: .medium)
     private let barHeight: CGFloat = 46
+    private let excerptHeight: CGFloat = 113
+    private let footerHeight: CGFloat = 55
+    let reveal = PanelMotion()
+    private var travel: CGFloat = 1
+    private var progress: CGFloat { reveal.value.y / travel }
+    private var followButton = false
     private(set) var expanded = false
-    var onToggle: () -> Void = {}
+    var onHeightChange: () -> Void = {}
     private let clip = Surface()
     private let fade = CAGradientLayer()
     private var confirmation: Task<Void, Never>?
@@ -44,19 +50,40 @@ final class SourcePreview: Surface {
         }
         toggle.invoke = { [weak self] in self?.toggleCode() }
         copyButton.invoke = { [weak self] in self?.copy(to: .general) }
+        reveal.changed = { [weak self] in self?.revealChanged() }
         updateDisclosure()
+        updateVisibility()
     }
     required init?(coder: NSCoder) { nil }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            followButton = false
+            reveal.finish()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     private func toggleCode() {
         expanded.toggle()
+        followButton = !expanded && toggle.visibleRect.intersects(toggle.bounds)
+        if expanded && progress == 0 {
+            // Use the same display clock as the sidebar. Preserve the travel
+            // across reversals so a resize can reflow the text independently.
+            travel = example.height(for: max(1, clip.bounds.width)) + footerHeight
+        }
         updateDisclosure()
-        let scroll = enclosingScrollView
-        onToggle()
-        // When collapsing a long example, keep the disclosure within reach.
-        if !expanded {
-            scroll?.superview?.layoutSubtreeIfNeeded()
+        reveal.move(to: CGPoint(x: 0, y: expanded ? travel : 0), in: self, animated: true)
+    }
+
+    private func revealChanged() {
+        updateVisibility()
+        onHeightChange()
+        // Collapse long examples without losing the button above the viewport.
+        if followButton {
+            enclosingScrollView?.superview?.layoutSubtreeIfNeeded()
             toggle.scrollToVisible(toggle.bounds.insetBy(dx: -8, dy: -8))
+            if progress == 0 { followButton = false }
         }
     }
 
@@ -64,11 +91,18 @@ final class SourcePreview: Surface {
         toggle.caption(expanded ? "Hide code" : "Show code")
         toggle.toolTip = nil
         toggle.setAccessibilityExpanded(expanded)
-        example.text.isHidden = !expanded
-        excerpt.isHidden = expanded
-        clip.layer?.mask = expanded ? nil : fade
-        example.text.isSelectable = expanded
-        example.text.setAccessibilityElement(expanded)
+    }
+
+    private func updateVisibility() {
+        let complete = progress == 1
+        example.text.isHidden = progress == 0
+        example.text.isSelectable = complete
+        example.text.setAccessibilityElement(complete)
+        if complete { clip.layer?.mask = nil } else if clip.layer?.mask == nil { clip.layer?.mask = fade }
+        let sharpness = min(1, progress * 2)
+        example.text.alphaValue = sharpness
+        excerpt.alphaValue = 1 - sharpness
+        excerpt.isHidden = sharpness == 1
     }
 
     func copy(to pasteboard: NSPasteboard) {
@@ -107,17 +141,21 @@ final class SourcePreview: Surface {
         copyButton.place(width - 42, 6, 34, 34)
         let textWidth = max(1, width - 2 * inset)
         let textTop = barHeight + 14
-        let height = expanded ? example.height(for: textWidth) : 113
-        let total = textTop + height + (expanded ? 55 : 0)
-        // Keep one more line laid out below the edge. TextKit can draw
-        // through a partial baseline and the card does the clipping.
+        let full = progress == 0 ? excerptHeight + 25 : example.height(for: textWidth)
+        let height = excerptHeight + ((full - excerptHeight) * progress).rounded()
+        let total = textTop + height + (footerHeight * progress).rounded()
+        // Clip the full-size TextKit view. The blurred excerpt never changes
+        // size during a disclosure, so its cached image can be reused.
         clip.place(inset, textTop, textWidth, height)
-        example.text.place(0, 0, textWidth, height + (expanded ? 0 : 25))
-        if !expanded {
-            excerpt.frame = clip.bounds
+        example.text.place(0, 0, textWidth, full)
+        excerpt.place(0, 0, textWidth, excerptHeight)
+        if progress < 1 {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            fade.frame = clip.bounds
+            // Keep the fade near the bottom as the button moves into its footer.
+            let end = height + excerptHeight * 0.6 * progress * progress * progress
+            fade.frame = CGRect(x: 0, y: 0, width: textWidth, height: end)
+            fade.startPoint = CGPoint(x: 0.5, y: 1 - excerptHeight / end)
             CATransaction.commit()
         }
         let buttonWidth = max(100, toggle.fitted)
