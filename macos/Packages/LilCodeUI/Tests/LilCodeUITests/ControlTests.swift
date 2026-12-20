@@ -5,6 +5,44 @@ import Testing
 
 @MainActor
 struct ControlTests {
+    @Test func embeddedDocumentsHandOffAtEitherEdgeWithoutChangingOrdinaryLists() throws {
+        final class Page: NSScrollView {
+            var ticks = 0
+            override func scrollWheel(with event: NSEvent) { ticks += 1 }
+        }
+
+        _ = NSApplication.shared
+        let page = Page(frame: .init(x: 0, y: 0, width: 360, height: 440))
+        let content = Surface()
+        content.place(0, 0, 360, 1000)
+        page.documentView = content
+        let text = Surface()
+        text.place(0, 0, 360, 500)
+        let transcript = scrollView(text, forwardsAtEdges: true)
+        content.addSubview(transcript)
+        transcript.place(0, 0, 360, 250)
+        page.layoutSubtreeIfNeeded()
+        func wheel(_ y: Int32) throws -> NSEvent {
+            let delta = try #require(
+                CGEvent(
+                    scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: y, wheel2: 0, wheel3: 0))
+            return try #require(NSEvent(cgEvent: delta))
+        }
+        transcript.scrollWheel(with: try wheel(45))
+        #expect(page.ticks == 1)
+        transcript.contentView.scroll(to: .init(x: 0, y: 250))
+        transcript.scrollWheel(with: try wheel(-45))
+        #expect(page.ticks == 2)
+        transcript.scrollWheel(with: try wheel(45))
+        #expect(page.ticks == 2)
+        let list = scrollView(Surface())
+        content.addSubview(list)
+        list.place(0, 250, 360, 250)
+        list.documentView?.place(0, 0, 360, 500)
+        list.scrollWheel(with: try wheel(45))
+        #expect(page.ticks == 2)
+    }
+
     @Test func separatorsUseOneNativePixelWithoutTintingTheJointTwice() {
         _ = NSApplication.shared
         let thin = NSSplitView()

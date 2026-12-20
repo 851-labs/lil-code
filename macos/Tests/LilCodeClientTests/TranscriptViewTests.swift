@@ -19,6 +19,7 @@ struct TranscriptViewTests {
         _ = NSApplication.shared
         let row = BlockRow()
         for text in [
+            "Yes",
             "Can we keep the sidebar open?",
             String(repeating: "Preserve the draft when I switch projects. ", count: 4),
             "Can we test these labels?\n日本語 · 新しい会話\nالعربية · محادثة جديدة\nRomână · Conversație nouă",
@@ -34,6 +35,7 @@ struct TranscriptViewTests {
                 let h = row.arrange(width: width)
                 let panel = row.panel.frame
                 #expect(panel.maxX == width && panel.height == h)
+                #expect(row.panel.cornerRadius == min(22, panel.height / 2, panel.width / 2))
                 #expect(panel.contains(body.frame))
                 #expect(body.frame.minX - panel.minX == panel.maxX - body.frame.maxX)
                 let last = manager.numberOfGlyphs - 1
@@ -49,6 +51,45 @@ struct TranscriptViewTests {
         }
     }
 
+    private func wheel(x: Int32, y: Int32) throws -> NSEvent {
+        let delta = CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: y, wheel2: x, wheel3: 0)
+        let event = delta.flatMap { NSEvent(cgEvent: $0) }
+        return try #require(event)
+    }
+
+    @Test func codeAndImageStripsLeaveVerticalScrollingToTheTranscript() throws {
+        final class TranscriptPage: NSScrollView {
+            var ticks = 0
+            override func scrollWheel(with event: NSEvent) { ticks += 1 }
+        }
+
+        _ = NSApplication.shared
+
+        let page = TranscriptPage(frame: .init(x: 0, y: 0, width: 360, height: 160))
+        let row = BlockRow()
+        page.documentView = row
+        row.show(.code(file: "Plain text", source: String(repeating: "wide line ", count: 24)), expanded: false)
+        row.frame = CGRect(x: 0, y: 0, width: 360, height: row.arrange(width: 360))
+        page.layoutSubtreeIfNeeded()
+        let strip = ImageStrip()
+        row.addSubview(strip)
+        for scroll in [row.codeScroll, strip.scroll] {
+            #expect(!scroll.hasVerticalScroller && scroll.verticalScrollElasticity == .none)
+        }
+        try #require(row.body.frame.width > row.codeScroll.contentSize.width)
+        row.body.scrollWheel(with: try wheel(x: -60, y: 0))
+        #expect(page.ticks == 0)
+        row.body.scrollWheel(with: try wheel(x: 1, y: -60))
+        strip.scroll.scrollWheel(with: try wheel(x: 0, y: 45))
+        #expect(page.ticks == 2)
+        row.setWrapped(true)
+        _ = row.arrange(width: 360)
+        row.body.scrollWheel(with: try wheel(x: -6, y: -3))
+        #expect(page.ticks == 3)
+        #expect(row.codeScroll.contentView.bounds.minY == 0)
+    }
+
     @Test func promptAndFenceResolveTheirPanelColorsInBothAppearances() throws {
         _ = NSApplication.shared
         let row = BlockRow()
@@ -59,9 +100,8 @@ struct TranscriptViewTests {
                 let appearance = try #require(NSAppearance(named: name))
                 appearance.performAsCurrentDrawingAppearance {
                     let fill = row.panel.fillColor.usingColorSpace(.sRGB)
-                    let border = row.panel.borderColor.usingColorSpace(.sRGB)
                     #expect(fill == NSColor.labelColor.withAlphaComponent(0.05).usingColorSpace(.sRGB))
-                    #expect(border == NSColor.labelColor.withAlphaComponent(0.06).usingColorSpace(.sRGB))
+                    #expect(row.panel.borderWidth == 0)
                 }
             }
         }

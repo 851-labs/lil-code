@@ -13,7 +13,7 @@ import LilCodeUI
     private let note: NSTextField
     let preview = ExampleFrame()
     let code: SourcePreview?
-    private let wide: HorizontalPreview?
+    private let wide: HorizontalScrollView?
     private var timeout: Task<Void, Never>?
 
     init(title: String, example: ComponentExample, framed: Bool, source: String?) {
@@ -25,7 +25,7 @@ import LilCodeUI
         self.example = example
         heading = Chrome.label(title, 17, weight: .semibold)
         note = Chrome.paragraph(example.note)
-        wide = example.widths.lowerBound > 480 ? HorizontalPreview() : nil
+        wide = example.widths.lowerBound > 480 ? HorizontalScrollView() : nil
         preview.framed = framed
         heading.isHidden = title.isEmpty
         if !title.isEmpty {
@@ -141,27 +141,6 @@ final class ExampleFrame: Surface {
         NSColor.separatorColor.setStroke()
         border.lineWidth = 1
         border.stroke()
-    }
-}
-
-/// Only a complete example window can be wider than the narrowest page.
-/// Keep its horizontal scrolling local, leaving the surrounding text in place.
-private final class HorizontalPreview: NSScrollView {
-    init() {
-        super.init(frame: .zero)
-        drawsBackground = false
-        hasHorizontalScroller = true
-        autohidesScrollers = true
-        scrollerStyle = .overlay
-        automaticallyAdjustsContentInsets = false
-    }
-    required init?(coder: NSCoder) { nil }
-    override func scrollWheel(with event: NSEvent) {
-        if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
-            nextResponder?.scrollWheel(with: event)
-        } else {
-            super.scrollWheel(with: event)
-        }
     }
 }
 

@@ -345,21 +345,9 @@ private actor CodeWorker {
     }
 }
 
-/// Preserve code indentation at narrow widths and pass vertical scrolling
-/// through to the parent transcript.
-final class HorizontalTranscriptScroll: NSScrollView {
-    override func scrollWheel(with event: NSEvent) {
-        if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
-            nextResponder?.scrollWheel(with: event)
-        } else {
-            super.scrollWheel(with: event)
-        }
-    }
-}
-
 final class BlockRow: Surface {
     let body = Reading()
-    let codeScroll = HorizontalTranscriptScroll()
+    let codeScroll = HorizontalScrollView()
     private var measurement: (width: CGFloat, height: CGFloat)?
     private let summary = NSButton(title: "", target: nil, action: nil)
     private let filename = NSTextField(labelWithString: "")
@@ -383,7 +371,7 @@ final class BlockRow: Surface {
         // Applying an alpha resolves labelColor immediately. Defer it so a
         // reused row also follows the appearance of its destination window.
         panel.fillColor = NSColor(name: nil) { _ in NSColor.labelColor.withAlphaComponent(0.05) }
-        panel.borderColor = NSColor(name: nil) { _ in NSColor.labelColor.withAlphaComponent(0.06) }
+        panel.borderWidth = 0
         codeIcon.image = NSImage(
             systemSymbolName: "chevron.left.forwardslash.chevron.right", accessibilityDescription: nil)
         codeIcon.contentTintColor = .labelColor
@@ -401,11 +389,6 @@ final class BlockRow: Surface {
             copy.copyText(body.string, name: "Copy code")
         }
         wrap.invoke = { [weak self] in self?.toggleWrap() }
-        codeScroll.drawsBackground = false
-        codeScroll.hasHorizontalScroller = true
-        codeScroll.autohidesScrollers = true
-        codeScroll.scrollerStyle = .overlay
-        codeScroll.automaticallyAdjustsContentInsets = false
         add(panel, summary, filename, codeIcon, wrap, copy, codeScroll, body)
     }
     required init?(coder: NSCoder) { nil }
@@ -476,8 +459,6 @@ final class BlockRow: Surface {
         switch block {
         case .prompt(let text):
             content = Typeset.text(text)
-            panel.cornerRadius = 22
-            panel.borderWidth = 0
             panel.isHidden = false
         case .reply(let text):
             content = styled(text, as: .reply)
@@ -495,7 +476,6 @@ final class BlockRow: Surface {
             }
             panel.isHidden = false
             panel.cornerRadius = 20
-            panel.borderWidth = 1
             codeIcon.isHidden = false
             wrap.isHidden = false
             copy.contentTintColor = .labelColor
@@ -544,6 +524,8 @@ final class BlockRow: Surface {
             // descenders. Center the visible text, keeping selection in its view.
             let top = 10 - floor((font.ascender - font.capHeight) / 2)
             panel.place(w - width - 32, 0, width + 32, h + 20)
+            // NSBox lets opposing arcs cross when the radius exceeds half the bubble.
+            panel.cornerRadius = min(22, panel.bounds.height / 2, panel.bounds.width / 2)
             body.place(w - width - 16, top, width, h)
             return h + 20
         case .code:

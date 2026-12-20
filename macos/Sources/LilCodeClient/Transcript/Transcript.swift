@@ -7,7 +7,7 @@ final class Transcript: Surface {
     static let columnWidth: CGFloat = 736
     let canvas = Surface()
     let footer = TurnFooter()
-    lazy var scroll = scrollView(canvas)
+    lazy var scroll = scrollView(canvas, forwardsAtEdges: true)
     let latest = TranscriptButton("arrow.down", "Jump to latest", circular: true)
     private var thread: UUID?
     private(set) var plan = TranscriptPlan()

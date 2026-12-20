@@ -60,7 +60,7 @@ final class Thumbnail: NSButton {
 /// Widths are available before pixels. Only visible tiles and one small
 /// prefetch margin are mounted, regardless of the number of calls in a run.
 final class ImageStrip: Surface {
-    let scroll = HorizontalTranscriptScroll()
+    let scroll = HorizontalScrollView()
     private let track = Surface()
     private let fade = StripFade()
     private var assets = TranscriptAssets()
@@ -73,11 +73,6 @@ final class ImageStrip: Surface {
 
     init() {
         super.init()
-        scroll.drawsBackground = false
-        scroll.hasHorizontalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
-        scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = track
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
