@@ -117,17 +117,17 @@ Run the [Linux service test](crates/cli/tests/system/linux_service.py) only in a
 
 ### Compatibility checks
 
-Run these checks from `server/` in a checkout with Git history. The [version test](crates/cli/tests/system/versions.py) runs each earlier CLI against the current server and the reverse with temporary profiles and the fake agent. The four HTTP v1 builds cover the first 27 methods, a build before steering, a build with strict catalog decoding and the last contract before composer permissions.
+Run these checks from `server/` in a checkout with Git history. The [version test](crates/cli/tests/system/versions.py) runs each earlier CLI against the current server and the reverse with temporary profiles and the fake agent. The five HTTP v1 builds cover the first 27 methods, a build before steering, a build with strict catalog decoding and the last contracts before explicit account billing and composer permissions.
 
 ```sh
 cargo build --locked
 cargo test --locked -p lil-code-client --test compatibility
 cargo test --locked -p lil-code-transport unknown_device_protocol
 cargo test --locked -p lil-code-runtime incompatible_device
-cargo test --locked -p lil-code-store newer_schema
+cargo test --locked -p lil-code-store incompatible_profile
 cargo test --locked -p lil-code --test service_lifecycle
 lab=$(mktemp -d)
-for rev in 50882560 7f48b8cc 5662e7ba a7f16b0; do
+for rev in 50882560 7f48b8cc 5662e7ba a7f16b0 a54c710; do
   mkdir "$lab/$rev"
   git -C .. archive "${rev}:server" | tar -x -C "$lab/$rev"
   cargo build --locked --manifest-path "$lab/$rev/Cargo.toml" --target-dir "$lab/$rev/target"
@@ -136,12 +136,13 @@ python3 -IB crates/cli/tests/system/versions.py \
   --first "$lab/50882560/target/debug/lil-code" \
   --before-steering "$lab/7f48b8cc/target/debug/lil-code" \
   --older "$lab/5662e7ba/target/debug/lil-code" \
-  --before-composer "$lab/a7f16b0/target/debug/lil-code"
+  --before-accounts "$lab/a7f16b0/target/debug/lil-code" \
+  --before-composer "$lab/a54c710/target/debug/lil-code"
 ```
 
 - **HTTP clients** can call [`Client::discover`](crates/client/src/discovery.rs) to check the API major, features, methods and available grant. Older servers may omit `client.current`. Inspect optional inputs through `api.describe`. The [v1 checks](crates/runtime/tests/discovery.rs) cover discovery, project and thread lists, thread reads, basic starts, cancellation and approval decisions.
 - **Typed responses** tolerate added fields on structs. Unknown enum values and malformed states fail decoding. Tagged enum payloads keep their own validation. Raw JSON preserves unfamiliar data. After an unreadable success, refresh before retrying. Keep the original client, method, request ID and complete input, including explicit nulls.
-- **Profiles** use a fresh schema. The version test verifies restart and receipt replay on the current build. The store refuses incompatible profiles without migrating them. Shut down the original build cleanly before copying a profile. Use a separate profile for development.
+- **Profiles** use schema 3 to record the account’s billing method and each turn’s permissions. The version test verifies restart and receipt replay on the current build. The store refuses incompatible profiles without migrating them. Shut down the original build cleanly before copying a profile. Use a separate profile for development.
 - **Paired servers** use a separate `lil-code/device/2` connection. Tests reject earlier and unknown versions during the handshake. HTTP discovery alone cannot establish peer compatibility.
 - **Earlier servers** can be checked with `service discover --external` or reused with `service ensure --external`. Pipe one private JSON line with a trusted loopback `url`, scoped `token` and expected `deviceId`. Both commands check HTTP v1, thread methods and read permission when available. Neither starts, registers or stops a process. The version test repeats these probes while an approval is pending.
 
@@ -198,12 +199,16 @@ Run `cargo test --locked -p lil-code-runtime worker::tests::project` and `cargo 
 3. On ordinary quit leave the service running. On relaunch reconnect to the compatible instance, even if the bundle changed. `version` is the HTTP major. Save the profile, device and instance IDs when `started` is true. A successful attach proves control-key access but leaves the original launcher unknown.
 4. For **Install and Relaunch**, recheck the saved IDs. Only request a stop for the same owned instance. The service checks for work atomically. Wait for a confirmed stop before replacing a managed helper. Defer the install if the instance is busy, changed or uncertain. Leave external and remote services running.
 
-The [upgrade test](crates/cli/tests/system/mac_upgrade.py) checks both a planned install after an idle stop and recovery when the bundle changes during a turn, a pending approval and a live terminal. It uses two trusted helper builds, temporary app directories and a scripted agent. Run it on a Mac. It does not run the Swift app, access Keychain or install an update.
+The [upgrade test](crates/cli/tests/system/mac_upgrade.py) checks both a planned install after an idle stop and recovery when the bundle changes during a turn, a pending approval and a live terminal. Run it on a Mac with two trusted helper builds that share a profile format. It uses temporary app directories and a scripted agent. It never runs the Swift app, accesses Keychain or installs an update.
+
+To exercise replacement on one revision, compile the CLI twice with different optimization levels. For a release rehearsal, pass the two compatible helper binaries directly.
 
 ```sh
 cargo build --locked
 lab=$(mktemp -d)
-git -C .. archive 6f820ab666d6d90b5fdd5ad41b66893dd29b64bf:server | tar -x -C "$lab"
-cargo build --locked --manifest-path "$lab/Cargo.toml" --target-dir "$lab/target"
-python3 -IB crates/cli/tests/system/mac_upgrade.py --older "$lab/target/debug/lil-code"
+cp target/debug/lil-code "$lab/older"
+cargo build --locked --config 'profile.dev.package.lil-code.opt-level=1'
+python3 -IB crates/cli/tests/system/mac_upgrade.py --older "$lab/older"
+rm "$lab/older"
+rmdir "$lab"
 ```

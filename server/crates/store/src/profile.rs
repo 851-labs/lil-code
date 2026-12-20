@@ -5,13 +5,16 @@ use crate::{Db, SqlResult};
 use anyhow::{Context, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use iroh_base::{PublicKey, SecretKey};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE};
 use std::{
     fs::{self, File, TryLockError},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 use zeroize::Zeroizing;
+
+// The schema also covers the typed records within the encrypted tables.
+const PROFILE_VERSION: i64 = 3;
 
 // A concurrent process launch can retain a duplicate descriptor briefly
 // between fork and exec. Explicit unlocking after the connection closes keeps
@@ -102,6 +105,7 @@ fn lock_profile(path: &Path) -> anyhow::Result<(PathBuf, ProfileLock)> {
 }
 
 fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
+    let had_wal = profile.join("state.sqlite-wal").try_exists()?;
     let conn = Connection::open_with_flags(
         profile.join("state.sqlite"),
         rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -123,6 +127,13 @@ fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
         status == rusqlite::ffi::SQLITE_OK,
         "Profile encryption failed"
     );
+    // Closing the last SQLite connection normally checkpoints any outstanding
+    // WAL. Leave recovery to the profile's own version. For a clean profile,
+    // normal close still removes empty sidecars created by the schema check.
+    if had_wal {
+        conn.set_db_config(SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .safe()?;
+    }
     let objects: i64 = conn
         .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
         .safe()
@@ -130,16 +141,20 @@ fn unlock(profile: &Path, passphrase: &str) -> anyhow::Result<Connection> {
     let schema: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .safe()?;
-    // A legacy account cannot tell us which billing method its owner chose.
-    // Refuse it before schema setup or recovery can change the old profile.
+    // Earlier records lack either fixed billing or per-turn access. Guessing
+    // either value could give a conversation powers its owner never granted.
     ensure!(
-        schema <= 2,
+        schema <= PROFILE_VERSION,
         "This profile needs a newer version of Lil Code"
     );
     ensure!(
-        schema == 2 || (schema == 0 && objects == 0),
+        schema == PROFILE_VERSION || (schema == 0 && objects == 0),
         "This profile uses an earlier data format. Choose a new profile for this build"
     );
+    if had_wal {
+        conn.set_db_config(SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)
+            .safe()?;
+    }
     conn.execute_batch(include_str!("schema.sql")).safe()?;
     Ok(conn)
 }
@@ -170,9 +185,35 @@ mod tests {
 
     #[test]
     fn incompatible_profiles_are_left_intact() {
-        for version in [0, 1, 3] {
+        for version in [0, 1, 2, PROFILE_VERSION + 1] {
             check_incompatible_profile(version);
         }
+    }
+
+    #[test]
+    fn incompatible_profile_keeps_uncheckpointed_history_in_its_own_log() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("profile");
+        let password = "isolated WAL test";
+        let db = Db::open(&path, password).unwrap();
+        // Model an earlier server exiting before its last checkpoint.
+        db.conn
+            .set_db_config(SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+            .unwrap();
+        db.conn.pragma_update(None, "user_version", 1).unwrap();
+        drop(db);
+
+        let snapshot = || {
+            [
+                fs::read(path.join("state.sqlite")).unwrap(),
+                fs::read(path.join("state.sqlite-wal")).unwrap(),
+            ]
+        };
+        let before = snapshot();
+        assert!(!before[1].is_empty());
+        let error = Db::open(&path, password).err().unwrap();
+        assert!(error.to_string().contains("earlier data format"));
+        assert!(snapshot() == before);
     }
 
     fn check_incompatible_profile(version: i64) {
@@ -184,7 +225,7 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(current, 2);
+        assert_eq!(current, PROFILE_VERSION);
         db.conn
             .pragma_update(None, "user_version", version)
             .unwrap();
@@ -192,6 +233,7 @@ mod tests {
 
         let database = path.join("state.sqlite");
         let before = fs::read(&database).unwrap();
+        assert!(!path.join("state.sqlite-wal").exists());
         for _ in 0..2 {
             let error = Db::open(&path, password).err().unwrap();
             let expected = if version > current {
@@ -201,6 +243,8 @@ mod tests {
             };
             assert!(error.to_string().contains(expected));
             assert_eq!(fs::read(&database).unwrap(), before);
+            assert!(!path.join("state.sqlite-wal").exists());
+            assert!(!path.join("state.sqlite-shm").exists());
         }
     }
 

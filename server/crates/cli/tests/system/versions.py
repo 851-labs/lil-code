@@ -23,7 +23,8 @@ from urllib.parse import urlsplit
 FIRST = "50882560"
 PRE_STEER = "7f48b8cc"
 OLDER = "5662e7ba"
-BEFORE_COMPOSER = "a7f16b0"
+BEFORE_ACCOUNTS = "a7f16b0"
+BEFORE_COMPOSER = "a54c710"
 SHARED = {
     "server.hello", "api.list", "api.describe", "project.register", "project.list",
     "client.issue", "thread.start", "thread.list", "thread.read", "approval.respond",
@@ -327,6 +328,7 @@ def future_catalog(older, current):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--older", type=Path, help=f"Strict catalog build from {OLDER}")
+    parser.add_argument("--before-accounts", type=Path, help=f"Build before explicit account billing ({BEFORE_ACCOUNTS})")
     parser.add_argument("--before-composer", type=Path, help=f"Build before per-conversation access ({BEFORE_COMPOSER})")
     parser.add_argument("--current", type=Path, default=Path("target/debug/lil-code"))
     parser.add_argument("--before-steering", type=Path, help=f"Additional v1 build from {PRE_STEER}")
@@ -334,7 +336,7 @@ def main():
     args = parser.parse_args()
     current = args.current.resolve(strict=True)
     versions = [(FIRST, args.first), (PRE_STEER, args.before_steering), (OLDER, args.older),
-                (BEFORE_COMPOSER, args.before_composer)]
+                (BEFORE_ACCOUNTS, args.before_accounts), (BEFORE_COMPOSER, args.before_composer)]
     builds = {rev: path.resolve(strict=True) for rev, path in versions if path}
     if not builds:
         parser.error("Supply at least one earlier build")
