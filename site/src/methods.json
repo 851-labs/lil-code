@@ -1,8 +1,8 @@
 [
-  {"name":"account.bind","summary":"Use or disconnect the provider CLI login on this device","grant":"admin","mutation":true,"required":["requestId","accountId","connected"],"optional":[],"result":["accountId","agent","credentialStatus","name","provider"]},
+  {"name":"account.bind","summary":"Connect or disconnect a subscription on this device for all projects","grant":"admin","mutation":true,"required":["requestId","accountId","connected"],"optional":[],"result":["accountId","agent","auth","credentialStatus","name","provider"]},
   {"name":"account.list","summary":"List named accounts without credentials","grant":"read","mutation":false,"required":[],"optional":[],"result":["accounts"]},
   {"name":"account.remove","summary":"Remove a named account and credential from the group","grant":"admin","mutation":true,"required":["requestId","accountId"],"optional":[],"result":["ok"]},
-  {"name":"account.save","summary":"Create or update a named account and optional portable API key","grant":"admin","mutation":true,"required":["requestId","name","agent"],"optional":["accountId","clearCredential","credential"],"result":["accountId","agent","credentialStatus","name","provider"]},
+  {"name":"account.save","summary":"Create or rename an account, or update its API key without changing billing methods","grant":"admin","mutation":true,"required":["requestId","name","agent"],"optional":["accountId","auth","clearCredential","credential"],"result":["accountId","agent","auth","credentialStatus","name","provider"]},
   {"name":"agent.inspect","summary":"Inspect a local agent and optional account without starting a turn","grant":"admin","mutation":false,"required":["agent"],"optional":["accountId"],"result":["agent","available","cliReasoningEfforts","limits","models","path","ready","status","usage","version"]},
   {"name":"agent.list","summary":"Discover configured agents","grant":"read","mutation":false,"required":[],"optional":[],"result":["agents"]},
   {"name":"api.describe","summary":"Read one method's schemas and example","grant":"discover","mutation":false,"required":["method"],"optional":[],"result":["example","inputSchema","method","resultSchema"]},

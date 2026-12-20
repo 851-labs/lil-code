@@ -91,6 +91,18 @@ test('subscription sign-in instructions keep build 5 and both provider logins fi
   }
 })
 
+function assertInput(name, input) {
+  const method = catalog.find(item => item.name === name)
+  assert.ok(method, 'Unknown method ' + name)
+  for (const key of method.required) assert.ok(key in input, name + ' requires ' + key)
+  for (const key of Object.keys(input)) assert.ok([...method.required, ...method.optional].includes(key), name + ' does not accept ' + key)
+  return method
+}
+
+function payload(block, method) {
+  return JSON.parse(block.code.split("call " + method + " '")[1].split("'")[0])
+}
+
 test('subscription intent is explicit on local and paired starts and fixed for follow-ups', () => {
   const guide = guides.find(g => g.path === '/subscriptions')
   const { blocks } = guide.sections.find(s => s.id === 'client-checks')
@@ -119,6 +131,23 @@ test('subscription intent is explicit on local and paired starts and fixed for f
     assert.equal(result.path, guide.path)
     assert.equal(result.hash, 'client-checks')
   }
+})
+
+test('account examples name the billing method and keep registration independent', () => {
+  const accounts = guides.find(g => g.path === '/accounts')
+  const section = id => accounts.sections.find(s => s.id === id).blocks
+  const saved = section('using-a-local-sign-in').find(b => b.code?.includes('call account.save'))
+  const subscription = payload(saved, 'account.save')
+  const key = JSON.parse(section('portable-key').find(b => b.language === 'JSON').code)
+  assert.equal(subscription.auth, 'subscription')
+  assert.equal(key.auth, 'apiKey')
+  assert.equal(key.credential, 'EXAMPLE_ONLY')
+  assert.ok(!('credential' in subscription))
+  for (const input of [subscription, key]) {
+    assert.ok(!('projectId' in input))
+    assertInput('account.save', input)
+  }
+  assert.doesNotMatch(examples.register.code, /accountId|agent|access/)
 })
 
 test('offline command previews and results describe different stages', () => {
@@ -332,6 +361,8 @@ test('the compatibility guide distinguishes development builds, profiles and liv
   assert.equal(guide.sections[0].id, 'guarantees')
   assert.match(guide.lead, /API and database schema can change.*HTTP v1/)
   assert.match(guide.sections[0].blocks.join(' '), /no guarantee of backward compatibility or database migration/)
+  const profile = guides.find(g => g.path === '/server-lifecycle').sections.find(s => s.id === 'profile')
+  assert.match(profile.blocks.join(' '), /earlier data format.*preview build 8.*original build.*\(\/server#profile\)/)
   assert.equal(reference.badge, 'Development build')
   const [result] = searchGuides('OpenAPI')
   assert.equal(result.path, guide.path)
@@ -375,11 +406,8 @@ test('CLI calls have valid JSON and each mutation has its own request ID', () =>
   for (const block of blocks) {
     if (typeof block === 'string' || block.language !== 'Shell') continue
     for (const [, name, json] of block.code.matchAll(/lil-code api call ([\w.]+) '([^']+)'/g)) {
-      const method = catalog.find(item => item.name === name)
-      assert.ok(method, 'Unknown method ' + name)
       const params = JSON.parse(json)
-      for (const key of method.required) assert.ok(key in params, name + ' requires ' + key)
-      for (const key of Object.keys(params)) assert.ok([...method.required, ...method.optional].includes(key), name + ' does not accept ' + key)
+      const method = assertInput(name, params)
       if (!method.mutation) continue
       assert.ok(params.requestId && !requests.has(params.requestId), name)
       requests.add(params.requestId)

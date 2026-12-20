@@ -120,7 +120,7 @@ export const lifecycle: Guide = {
       title: 'What the profile keeps',
       blocks: [
         'Reopen the same profile with its passphrase to find saved projects and threads. Device identity keys, checkout paths and request receipts [stay local](/what-syncs). A live terminal cannot resume across a server restart.',
-        'The database schema can change during early development. Keep real data with the matching build. For a new revision, use a [fresh test profile](/server#profile) and a disposable checkout. Leave old profiles and their locks in place.',
+        '**“This profile uses an earlier data format.”** The development server refuses a profile created by preview build 8. Keep the profile and its lock in place. Reopen it with its original build. Try the development server with a [fresh test profile](/server#profile) and a disposable checkout.',
         'Back up important data after a clean stop. There’s no guaranteed upgrade, downgrade or migration path. Rolling back an executable leaves database changes in place.',
       ],
     },

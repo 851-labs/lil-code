@@ -29,7 +29,7 @@ export const compatibility: Guide = {
           rows: [
             ['Client or server', 'Reconnect and inspect the live methods. If their behavior differs, use matching builds before sending.'],
             ['A required field or permission', 'Explain what is missing. Never drop an access choice or switch accounts to make a request succeed.'],
-            ['Profile format', 'Leave the original profile untouched. Start the development server with a fresh profile.'],
+            ['Profile format', 'Keep the original profile with its build. Start the development server with a fresh profile.'],
           ],
         },
       ],
@@ -93,7 +93,7 @@ export const compatibility: Guide = {
       title: 'Device and profile versions',
       blocks: [
         'The [HTTP API](/protocol) connects a client to its local server. [Paired devices](/pairing#run-on-a-paired-machine) use a separate protocol, `lil-code/device/1`. An incompatible peer cannot establish that connection. Local work remains available. Remote commands require a live owner and never queue for an offline peer.',
-        'The [profile format](/server-lifecycle#profile) has its own version. Changing the executable won’t roll back your database. Device identity keys, checkout paths and request receipts stay on their own machines.',
+        'The [profile format](/server-lifecycle#profile) has its own version. The current development server and preview build 8 each refuse the other’s profile. Device identity keys, checkout paths and request receipts stay on their own machines.',
       ],
     },
   ],
