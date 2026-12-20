@@ -24,6 +24,11 @@ MODEL = "gpt-5.2"
 TEXT = "local fixture response"
 COMMAND = "printf fixture_tool"
 PROFILE = Path("/tmp/profile")
+# Each test has its own network namespace. The bridge must work even when
+# the sandbox gives the CLI an empty directory and never mounts /work.
+ENDPOINT = ("127.0.0.1", 18183)
+PROGRAM = "/usr/libexec/lil-code-fixture"
+EDIT_TOOLS = {"list_files", "read_file", "search_files", "create_file", "write_file", "run_command"}
 
 
 def isolated():
@@ -35,22 +40,32 @@ def bridge():
     # Preserve provider stdin/stdout and the server's policies. Supply only an
     # isolated endpoint. Production builds do not need any test configuration.
     isolated()
-    url = "http://127.0.0.1:" + Path("/work/port").read_text() + "/v1"
-    program = "/work/provider"
+    url = f"http://{ENDPOINT[0]}:{ENDPOINT[1]}/v1"
     if sys.argv[1] == "acp":
         assert os.environ["OPENAI_API_KEY"] == SAMPLE
         config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
+        rules = {rule["action"]: rule["effect"] for rule in config["permissions"]}
+        if Path.cwd() != Path("/work"):
+            assert not Path("/work").exists()
+            assert all(rules[tool] == "deny" for tool in ("read", "glob", "grep", "shell", "edit"))
+        else:
+            assert rules["shell"] == rules["edit"] == "ask"
         config["providers"] = {"openai": {"settings": {"baseURL": url}}}
         os.environ["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
-        os.execv(program, [program, "acp"])
+        os.execv(PROGRAM, [PROGRAM, "acp"])
 
-    child = subprocess.Popen([program, *sys.argv[1:]], stdin=subprocess.PIPE)
+    assert not Path("/work").exists()
+    child = subprocess.Popen([PROGRAM, *sys.argv[1:]], stdin=subprocess.PIPE)
     for line in sys.stdin:
         frame = json.loads(line)
         if frame.get("method") == "account/login/start":
             assert frame["params"]["apiKey"] == SAMPLE
         if frame.get("method") in ("thread/start", "thread/resume"):
-            frame["params"].setdefault("config", {})["openai_base_url"] = url
+            params = frame["params"]
+            if params.get("dynamicTools"):
+                assert params["isolatedDynamicTools"] is True and params["ephemeral"] is True
+                assert {tool["name"] for tool in params["dynamicTools"]} == EDIT_TOOLS
+            params.setdefault("config", {})["openai_base_url"] = url
         child.stdin.write(json.dumps(frame).encode() + b"\n")
         child.stdin.flush()
     child.stdin.close()
@@ -87,8 +102,8 @@ def events(first_agent):
         # The first request exercises an actual harmless tool. No provider
         # reply or user-supplied text is ever interpreted as a command.
         if first_agent == "codex":
-            name = "exec_command"
-            arguments = dict(cmd=COMMAND, workdir="/work", login=False)
+            name = "run_command"
+            arguments = dict(command=COMMAND)
         else:
             name = "shell"
             arguments = dict(command=COMMAND, workdir="/work")
@@ -141,6 +156,7 @@ class Backend(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(size))
         first_agent = self.server.agent if not self.server.requests else None
         self.server.requests.append((request["model"], request["input"]))
+        self.server.tools.append({tool.get("name", tool["type"]) for tool in request.get("tools", [])})
         if self.server.failure:
             status, kind, code = self.server.failure
             body = json.dumps(dict(error=dict(message=PRIVATE, type=kind, code=code))).encode()
@@ -201,18 +217,22 @@ def server(agent, password):
         assert status == 0
 
 
-def wait_for_turn(call, receipt, allow_command=False):
+def wait_for_turn(call, receipt, command_agent=None):
     deadline = time.monotonic() + 50
     approved = False
     while time.monotonic() < deadline:
         snapshot = call("thread.read", threadId=receipt["threadId"])
         if snapshot["pending"]:
             (prompt,) = snapshot["pending"]
-            assert allow_command and not approved
+            assert command_agent and not approved and prompt["agent"] == command_agent
+            assert prompt["threadId"] == receipt["threadId"] and prompt["cwd"] == "/work"
             assert prompt["scope"] == "once" and prompt["turnId"] == receipt["turnId"]
             action = prompt["action"]
             assert action["kind"] == "command" and action["cwd"] == "/work"
             assert action["command"] == COMMAND
+            if command_agent == "codex":
+                assert set(action) == {"kind", "cwd", "command", "isolatedCopy", "network"}
+                assert action["isolatedCopy"] is True and action["network"] is False
             call(
                 "approval.respond",
                 **receipt,
@@ -222,7 +242,7 @@ def wait_for_turn(call, receipt, allow_command=False):
             approved = True
         elif snapshot["thread"]["status"] != "running":
             assert snapshot["turns"][-1]["turnId"] == receipt["turnId"]
-            assert approved == allow_command
+            assert approved == (command_agent is not None)
             return snapshot
         time.sleep(0.1)
     raise TimeoutError("Provider did not finish the turn")
@@ -256,25 +276,64 @@ def check_recovery(backend, password, thread, failure, expected):
     return retry["threadId"]
 
 
+def check_command(agent, results, output):
+    if agent == "opencode":
+        assert sum(text.endswith("\nfixture_tool") for text in results) == 1
+        assert output.strip().endswith("fixture_tool")
+        return
+
+    # Codex dynamic tool results carry the owner's bounded command report.
+    # Responses accepts either a string or a list of input text items.
+    if isinstance(output, list):
+        item, = output
+        assert item["type"] == "input_text"
+        output = item["text"]
+    summary, = results
+    prefix = f"Tool\nTest command\n{COMMAND}\n"
+    assert summary.startswith(prefix)
+    result = json.loads(summary[len(prefix):])
+    assert json.loads(output) == result
+    assert result["isolatedCopy"] is True and result["network"] is False
+    assert result["writesPersist"] is False and result["exitCode"] == 0
+    assert result["stdout"] == "fixture_tool" and not result["stderr"]
+
+
+def check_no_access(backend, password, account_id, model):
+    count = len(backend.requests)
+    with server(backend.agent, password) as call:
+        receipt = call("thread.start", accountId=account_id, model=model, prompt="Text only sample")
+        view = wait_for_turn(call, receipt)
+        thread = view["thread"]
+        assert thread["agent"] == backend.agent and thread["accountId"] == account_id
+        assert thread["projectId"] is None and thread["path"] is None
+        assert thread["access"] == view["turns"][-1]["access"] == "none"
+        assert thread["status"] == "completed"
+        assert [i["text"] for i in view["items"] if i["role"] == "assistant"] == [TEXT]
+        assert not any(i["role"] == "tool" for i in view["items"])
+    assert len(backend.requests) == count + 1
+    if backend.agent == "codex":
+        assert backend.tools[-1].isdisjoint(EDIT_TOOLS | {"exec_command", "shell", "shell_command"})
+
+
 def check(agent):
     isolated()
     password = secrets.token_urlsafe(32).encode() + b"\n"
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend:
+    with http.server.ThreadingHTTPServer(ENDPOINT, Backend) as backend:
         backend.requests = []
+        backend.tools = []
         backend.agent = agent
         backend.failure = None
-        Path("/work/port").write_text(str(backend.server_port))
+        Path("/work/sample.txt").write_text("sample\n")
         threading.Thread(target=backend.serve_forever, daemon=True).start()
         for n in (1, 2):
             with server(agent, password) as call:
                 if n == 1:
                     project = call("project.register", path="/work", trusted=True)
-                    account = call("account.save", name="Fixture", agent=agent, credential=SAMPLE)
+                    account = call("account.save", name="Fixture", agent=agent, auth="apiKey", credential=SAMPLE)
                     model = MODEL if agent == "codex" else "openai/" + MODEL
                     receipt = call(
                         "thread.start",
                         projectId=project["projectId"],
-                        agent=agent,
                         access="edit",
                         accountId=account["accountId"],
                         model=model,
@@ -283,19 +342,23 @@ def check(agent):
                     thread = receipt["threadId"]
                 else:
                     receipt = call("turn.start", threadId=thread, prompt="Second sample")
-                snapshot = wait_for_turn(call, receipt, allow_command=agent == "opencode" and n == 1)
+                snapshot = wait_for_turn(call, receipt, command_agent=agent if n == 1 else None)
                 assert snapshot["thread"]["status"] == "completed", snapshot["turns"][-1]["error"]
+                assert snapshot["thread"]["access"] == snapshot["turns"][-1]["access"] == "edit"
                 assert [i["text"] for i in snapshot["items"] if i["role"] == "assistant"] == [TEXT] * n
-                results = [i["text"] for i in snapshot["items"] if i["role"] == "tool"]
-                assert (
-                    sum(text.endswith("\nfixture_tool") for text in results) == 1
-                ), "Missing or split tool output"
+                if n == 1:
+                    results = [i["text"] for i in snapshot["items"] if i["role"] == "tool"]
+                else:
+                    assert [i["text"] for i in snapshot["items"] if i["role"] == "tool"] == results
         assert [m for m, _ in backend.requests] == [MODEL] * 3, "Unexpected model or extra request"
+        if agent == "codex":
+            assert all(names == EDIT_TOOLS for names in backend.tools)
         first, result, follow_up = (items for _, items in backend.requests)
         assert "First sample" in json.dumps(first)
-        outputs = [i["output"] for i in result if i.get("type") == "function_call_output"]
-        assert len(outputs) == 1 and outputs[0].strip().endswith("fixture_tool")
+        output, = (i["output"] for i in result if i.get("type") == "function_call_output")
+        check_command(agent, results, output)
         assert TEXT in json.dumps(follow_up) and "Second sample" in json.dumps(follow_up)
+        check_no_access(backend, password, account["accountId"], model)
         for failure, expected in [
             ((401, "invalid_request_error", "invalid_api_key"), "reauth_required"),
             ((429, "insufficient_quota", "insufficient_quota"), "usage_limit"),
@@ -306,7 +369,7 @@ def check(agent):
         if not path.is_symlink() and path.is_file():
             assert SAMPLE.encode() not in path.read_bytes(), "Synthetic credential written to disk"
     print(
-        f"{agent} passed command, output, approval policy, streaming, restart, resume, "
+        f"{agent} passed approved edit command, no-access chat, streaming, restart, resume, "
         "sign-in, quota, retry and credential checks"
     )
 
@@ -337,7 +400,10 @@ def main():
             "--tmpfs",
             "/tmp",
         ]
-        for directory in ("/bin", "/lib", "/lib64", "/usr", "/etc/ld.so.cache"):
+        # Keep /usr/libexec private in this outer namespace. Only this fixture
+        # executable is visible there, even to a worker without a checkout.
+        for directory in ("/bin", "/lib", "/lib64", "/usr/bin", "/usr/lib", "/usr/lib64",
+                          "/usr/share", "/etc/ld.so.cache"):
             cmd.extend(["--ro-bind-try", directory, directory])
         cmd.extend(
             [
@@ -346,10 +412,12 @@ def main():
                 "/server",
                 "--ro-bind",
                 path.resolve(strict=True),
-                "/work/provider",
+                PROGRAM,
                 "--ro-bind",
                 Path(__file__).resolve(),
                 "/driver",
+                "--dir",
+                "/work",
                 "--chdir",
                 "/work",
                 "/driver",

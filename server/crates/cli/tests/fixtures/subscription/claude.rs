@@ -21,13 +21,21 @@ pub(super) fn run(args: &[String]) {
         ["--tools", ""],
         ["--permission-mode", "dontAsk"],
         ["--permission-prompts", "none"],
-        [
-            "--mcp-config",
-            r#"{"mcpServers":{"lilcode":{"name":"lilcode","type":"sdk"}}}"#,
-        ],
     ] {
         assert!(args.windows(2).any(|a| a == pair));
     }
+    if !args.iter().any(|a| a == "--mcp-config") {
+        assert!(!args.iter().any(|a| a == "--allowedTools" || a.starts_with("mcp__")));
+        let prompt = next();
+        assert!(prompt.contains("text only"));
+        let answer = scenario(&prompt, |_, _, _, _| panic!("Unexpected project tool"));
+        println!("{}", r#"{"type":"system","subtype":"init","permissionMode":"dontAsk","session_id":"s","mcp_servers":[],"tools":[]}"#);
+        return finish(answer);
+    }
+    assert!(args.windows(2).any(|a| a == [
+        "--mcp-config",
+        r#"{"mcpServers":{"lilcode":{"name":"lilcode","type":"sdk"}}}"#
+    ]));
     assert!(next().contains(r#""subtype":"initialize""#));
     control(
         0,
@@ -71,7 +79,10 @@ pub(super) fn run(args: &[String]) {
         "{}",
         r#"{"type":"stream_event","session_id":"s","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Working "}}}"#
     );
-    let text = scenario(&prompt, call);
+    finish(scenario(&prompt, call));
+}
+
+fn finish(text: &str) {
     println!(
         "{}",
         r#"{"type":"stream_event","session_id":"s","event":{"type":"message_start"}}"#

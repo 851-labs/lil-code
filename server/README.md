@@ -68,7 +68,7 @@ The [CLI integration tests](crates/cli/tests/) run the executable with temporary
 
 For subscription project QA without a login, run `cargo test --locked -p lil-code --test devices subscription_project_across`. An offline CLI fixture requests real operations on a temporary worktree. The test denies a creation, approves an edit and runs `node --test` in a disposable copy. It also checks the patch, restart, cancellation and revocation.
 
-For [two-machine project QA](crates/cli/tests/system/project_iroh.py), build the CLI on both hosts. Run the owner on Linux with Rust, Node.js and Bubblewrap. Enter its one-time invitation privately on the controller. The controller runs a temporary managed service without a provider. Both HTTP endpoints stay on loopback. Only the authenticated Iroh link crosses machines.
+For [two-machine project QA](crates/cli/tests/system/project_iroh.py), build the CLI on both hosts. Run the owner on Linux with Rust, Node.js and Bubblewrap. Enter its one-time invitation privately on the controller. The controller runs a temporary managed service without a provider. Both HTTP endpoints stay on loopback. Only the authenticated Iroh link crosses machines. The test switches one worktree from edit to read to no access, rejects stale messages and restores editing only on explicit request.
 
 ```sh
 # Linux owner with a compiled fixture and an empty temporary home
@@ -78,6 +78,8 @@ python3 -IB crates/cli/tests/system/project_iroh.py controller --bind "$CONTROLL
 ```
 
 Repeat with `--agent claude` on both sides. Linux uses a private, synthetic login directory. On macOS only the official signed Claude binary can receive a Keychain grant. Run `cargo test --locked -p lil-code-runtime claude_project_runs_node_tests` to check the actual adapter and approvals with networking and login access disabled.
+
+To check the API key path on Linux without a real key, use `python3 -IB crates/cli/tests/system/installed.py --codex /path/to/codex --opencode /path/to/opencode2`. The harness uses synthetic credentials and a loopback model in a separate network namespace. It covers an approved command, a folderless conversation, restart, sign-in failure, quota and retry. Tested with Codex 0.179.0 and OpenCode 2.6.5. A provider that omits the tool name cannot receive approval.
 
 Use `python3 -IB crates/cli/tests/system/live.py --managed --agent codex --executable /absolute/path/to/codex --inspect-only` to check a local sign-in. Substitute `claude` and its executable for Claude Code. Replace `--inspect-only` with `--allow-inference` for two short turns across a restart and a cancellation check. Each test creates its own profile.
 

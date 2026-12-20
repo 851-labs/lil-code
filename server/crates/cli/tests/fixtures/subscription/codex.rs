@@ -27,26 +27,26 @@ pub(super) fn start() -> String {
         r#"{"data":[{"model":"sample","isDefault":true,"hidden":false,"inputModalities":["text"]}],"nextCursor":null}"#,
     );
     let cwd = std::env::current_dir().unwrap();
+    let start = next();
+    assert!(start.contains(r#""method":"thread/start""#));
+    assert!(start.contains(r#""id":4"#));
+    let project = start.contains(r#""dynamicTools":"#);
     let thread = format!(
-        r#"{{"id":"fixture-thread","model":"sample","modelProvider":"openai","ephemeral":true,"environments":[],"cwd":{cwd:?}}}"#
+        r#"{{"id":"fixture-thread","model":"sample","modelProvider":"openai","ephemeral":{project},"environments":[],"cwd":{cwd:?}}}"#
     );
-    let start = request(
-        4,
-        "thread/start",
-        &format!(
-            r#"{{"isolatedDynamicTools":true,"thread":{thread},"cwd":{cwd:?},"model":"sample","modelProvider":"openai","approvalPolicy":"never","approvalsReviewer":"user","sandbox":{{"type":"readOnly","networkAccess":false}}}}"#
-        ),
+    println!(
+        r#"{{"id":4,"result":{{"isolatedDynamicTools":{project},"thread":{thread},"cwd":{cwd:?},"model":"sample","modelProvider":"openai","approvalPolicy":"never","approvalsReviewer":"user","sandbox":{{"type":"readOnly","networkAccess":false}}}}}}"#
     );
+    assert!(start.contains(r#""environments":[]"#));
+    assert!(start.contains(r#""sandbox":"read-only""#));
     for field in [
         r#""isolatedDynamicTools":true"#,
         r#""ephemeral":true"#,
-        r#""environments":[]"#,
-        r#""sandbox":"read-only""#,
         r#""name":"read_file""#,
         r#""name":"list_files""#,
         r#""name":"search_files""#,
     ] {
-        assert!(start.contains(field));
+        assert_eq!(start.contains(field), project);
     }
     request(7, "thread/read", &format!(r#"{{"thread":{thread}}}"#));
     let prompt = request(
@@ -56,7 +56,8 @@ pub(super) fn start() -> String {
     );
     assert!(prompt.contains(r#""environments":[]"#));
     let current = prompt.rsplit("Current request:").next().unwrap();
-    let edit = !current.contains("follow up read-only");
+    assert_eq!(project, !current.contains("text only"));
+    let edit = project && !current.contains("follow up read-only");
     for name in ["run_command", "write_file", "create_file"] {
         assert_eq!(start.contains(&format!(r#""name":"{name}""#)), edit);
     }

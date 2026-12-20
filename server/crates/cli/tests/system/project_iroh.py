@@ -102,8 +102,8 @@ def host(call, project, agent):
     thread, = call("thread.list")["threads"]
     view = call("thread.read", threadId=thread["threadId"])
     assert view["thread"]["accountId"] == account and view["thread"]["agent"] == agent
-    assert all(turn["access"] == "edit" for turn in view["turns"])
-    assert [t["status"] for t in view["turns"]] == ["completed", "completed", "cancelled", "waiting"]
+    assert [t["access"] for t in view["turns"]] == ["edit", "read", "none", "edit", "edit"]
+    assert [t["status"] for t in view["turns"]] == ["completed"] * 3 + ["cancelled", "waiting"]
     waiting, = view["pending"]
     assert waiting["action"] == dict(kind="fileChange", cwd=waiting["cwd"], changes=[
         dict(type="diff", path="pending.txt", oldText=None, newText="unwanted")])
@@ -191,9 +191,26 @@ def control(call, agent):
     patch = wait_for(call, "changes.diff", lambda v: v["available"], **first)
     change, = patch["files"]
     assert "+fixed" in change["patch"]
-    follow = call("remote.turn.start", **target, requestId="again", prompt="follow up")
+    read = dict(target, requestId="again", prompt="follow up read-only",
+                expectedHeadTurnId=first["turnId"], access="read")
+    follow = call("remote.turn.start", **read)
     assert "FOLLOW_OK" in finished(call, follow)
-    last = call("remote.turn.start", **target, requestId="wait", prompt="pending")
+    assert call("remote.turn.start", **read) == follow
+    for request_id, code in (("again", "request_conflict"), ("stale", "stale_turn")):
+        try:
+            call("remote.turn.start", **dict(read, requestId=request_id, access="edit"))
+        except lab["Rejected"] as error:
+            assert error.code == code
+        else:
+            raise AssertionError("A stale or changed request restored write access")
+    chat = call("remote.turn.start", **target, requestId="chat", prompt="text only",
+                expectedHeadTurnId=follow["turnId"], access="none")
+    assert "TEXT_ONLY_OK" in finished(call, chat)
+    view = call("thread.read", threadId=chat["threadId"])
+    assert view["thread"]["access"] == "none" and view["thread"]["path"] is None
+    assert all(i["role"] != "tool" for i in view["items"] if i["turnId"] == chat["turnId"])
+    last = call("remote.turn.start", **target, requestId="wait", prompt="pending",
+                expectedHeadTurnId=chat["turnId"], access="edit")
     pending(last)
     assert call("remote.turn.cancel", **target, requestId="cancel", turnId=last["turnId"])["ok"]
     finished(call, last, "cancelled")
@@ -208,7 +225,7 @@ def control(call, agent):
         except lab["Rejected"] as error:
             if error.code != "forbidden":
                 raise
-            print(agent, "Iroh approval, denial, edit, test, patch, follow-up, cancel and revoke passed")
+            print(agent, "Iroh edit, test, patch, read, no access, stale requests, cancel and revoke passed")
             return
         time.sleep(0.25)
     raise RuntimeError("Owner did not confirm completion")

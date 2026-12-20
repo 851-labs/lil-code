@@ -297,13 +297,33 @@ async fn exercise(agent: &str) {
     assert_eq!(done["thread"]["access"], "read");
     assert_eq!(done["thread"]["accountId"], *account_id);
 
+    let chat = controller
+        .ok(
+            FOLLOW,
+            json!({"requestId":"text-only","ownerId":host.id,"threadId":thread,
+                "expectedHeadTurnId":inherited["turnId"],"access":"none","prompt":"text only"}),
+        )
+        .await;
+    let done = state(&host, &chat, "completed").await;
+    assert_eq!(done["thread"]["access"], "none");
+    assert!(done["thread"]["path"].is_null());
+    assert_eq!(done["thread"]["accountId"], *account_id);
+    assert!(done["items"].to_string().contains("TEXT_ONLY_OK"));
+    assert!(
+        done["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["turnId"] != chat["turnId"] || item["role"] != "tool")
+    );
+
     // A local owner can continue the same thread. A paired caller can
     // cancel the pending tool without having to take ownership.
     let cancel = host
         .ok(
             "turn.start",
             json!({"requestId":"cancel-me","threadId":thread,"prompt":"pending","access":"edit",
-                "expectedHeadTurnId":inherited["turnId"]}),
+                "expectedHeadTurnId":chat["turnId"]}),
         )
         .await;
     let pending = state(&host, &cancel, "waiting").await;
