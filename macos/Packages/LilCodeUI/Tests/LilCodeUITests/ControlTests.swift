@@ -5,6 +5,13 @@ import Testing
 
 @MainActor
 struct ControlTests {
+    private func wheel(_ y: Int32) throws -> NSEvent {
+        let delta = try #require(
+            CGEvent(
+                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: y, wheel2: 0, wheel3: 0))
+        return try #require(NSEvent(cgEvent: delta))
+    }
+
     @Test func embeddedDocumentsHandOffAtEitherEdgeWithoutChangingOrdinaryLists() throws {
         final class Page: NSScrollView {
             var ticks = 0
@@ -22,12 +29,6 @@ struct ControlTests {
         content.addSubview(transcript)
         transcript.place(0, 0, 360, 250)
         page.layoutSubtreeIfNeeded()
-        func wheel(_ y: Int32) throws -> NSEvent {
-            let delta = try #require(
-                CGEvent(
-                    scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: y, wheel2: 0, wheel3: 0))
-            return try #require(NSEvent(cgEvent: delta))
-        }
         transcript.scrollWheel(with: try wheel(45))
         #expect(page.ticks == 1)
         transcript.contentView.scroll(to: .init(x: 0, y: 250))
