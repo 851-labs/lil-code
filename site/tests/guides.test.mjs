@@ -221,6 +221,31 @@ test('the Mac preview links to the Dev build and keeps the update exercise offli
   }
 })
 
+test('Mac welcome, project permissions and recovery are findable separately from preview setup', () => {
+  const dev = guides.find(g => g.path === '/mac-dev')
+  const section = id => dev.sections.find(s => s.id === id).blocks.join(' ')
+  assert.equal(dev.sections[0].id, 'first-run')
+  assert.ok(section('first-run').includes('](/mac-preview#setup)'))
+  assert.match(section('first-run'), /Chats.*No project access/)
+  assert.doesNotMatch(section('first-run'), /Local Chat|Project Coding|API key/)
+  assert.match(section('add-project'), /Trust and Add.*No project access.*Read only/)
+  assert.match(section('next-message'), /blank reply.*No project access.*draft/)
+  assert.match(section('next-message'), /Folder.*Allow Once/)
+  assert.match(section('accounts'), /billed separately.*fully paired devices/)
+  for (const [query, hash] of [
+    ['Continue with Codex', 'first-run'], ['Continue with Claude Code', 'first-run'],
+    ['Trust and Add', 'add-project'], ['New messages arrived', 'next-message'],
+    ['Welcome', 'first-run'], ['Switch accounts', 'accounts'],
+  ]) {
+    const [result] = searchGuides(query)
+    assert.equal(result.path, dev.path, query)
+    assert.equal(result.hash, hash, query)
+  }
+  const retry = searchGuides('Message unconfirmed').slice(0, 2)
+  assert.ok(retry.some(r => r.path === '/mac-preview' && r.hash === 'relaunch'))
+  assert.ok(retry.some(r => r.path === dev.path && r.hash === 'next-message'))
+})
+
 test('the Dev guide checks app identity and keeps the build separate from distribution', () => {
   const guide = guides.find(g => g.path === '/mac-dev')
   assert.equal(guide.badge, 'Development build')

@@ -97,6 +97,7 @@ export const guides: Guide[] = [
         blocks: [
           'A **thread** keeps a conversation together. Your prompt and the agent’s response make up one **turn**. To work with files, choose a folder as your **project** and decide [what the agent can do](/projects-and-threads#access).',
           'Ask a follow-up in the same thread to keep the investigation together. [Download the Mac preview](/mac-preview#install) to try it in your project, or explore an approval with sample data in the [Mac app tour](/mac-app).',
+          'Building from source? [Start a chat in Lil Code Dev](/mac-dev#first-run) without choosing a folder. You can add a project later in the sidebar.',
         ],
       },
       {
@@ -173,7 +174,7 @@ export const guides: Guide[] = [
         id: 'access',
         title: 'Choose project permissions',
         blocks: [
-          '**Development builds.** A new thread starts with no project access, even when you select a trusted folder. Choose what the agent may do before sending. The [Mac preview 0.1.0 (8)](/mac-preview#setup) uses Local Chat and Project Coding.',
+          '**Development builds.** A new thread starts with no project access, even after you [add a folder in Lil Code Dev](/mac-dev#add-project). Choose what the agent may do before sending. The [Mac preview 0.1.0 (8)](/mac-preview#setup) uses Local Chat and Project Coding.',
           {
             caption: 'Project access on the development server',
             columns: ['Permission', 'What the agent can do'],
@@ -191,7 +192,7 @@ export const guides: Guide[] = [
         id: 'choose',
         title: 'Choose where edits go',
         blocks: [
-          'Start a new thread in your project. Pick a location before sending the first prompt. In the [Mac app tour](/mac-app) these choices use sample files.',
+          'In [Lil Code Dev](/mac-dev#add-project), choose **Read only** or **Ask before edits and commands** in a new thread to see the location picker. **Project folder** means **Local**. The [Mac app tour](/mac-app) uses sample files.',
           {
             caption: 'Where a new thread will run',
             columns: ['Location', 'Files available with access'],

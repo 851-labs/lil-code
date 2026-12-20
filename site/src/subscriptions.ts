@@ -15,7 +15,7 @@ export const subscriptions: Guide = {
       blocks: [
         'Sign in with [ChatGPT for Codex](/subscriptions#chatgpt) or [Claude.ai for Claude Code](/subscriptions#claude). Your plan covers subscription turns. A [Codex API account](/accounts#portable-key) uses separate billing.',
         '**Mac preview 0.1.0 (8).** In [Set Up Lil Code](/mac-preview#setup), choose **Project Coding** and the matching subscription. Start a new thread in a trusted project. An existing Local Chat stays isolated. [Local build 5](/subscriptions#build-five) supports subscription chat only.',
-        '**Development builds.** [Connect an account](/accounts#using-a-local-sign-in) once. You can chat without a folder or use that account in several projects. Choose [project access](/projects-and-threads#access) before sending. The table shows what each action allows when enabled.',
+        '**Development builds.** Connect once in [Lil Code Dev](/mac-dev#first-run) or with the [CLI](/accounts#using-a-local-sign-in). Chat without a folder or use the same account in several projects. Choose [project access](/projects-and-threads#access) before sending.',
         {
           caption: 'What subscription project access allows',
           columns: ['Action', 'What happens'],

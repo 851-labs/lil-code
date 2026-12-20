@@ -124,7 +124,7 @@ export const accounts: Guide = {
       id: 'accounts-and-preferences',
       title: 'Choose an agent',
       blocks: [
-        'Run `lil-code api call account.list` as the owner. Check the name, `agent`, `auth` and `credentialStatus`. Reuse the matching `accountId` if it exists. You don’t need a project to connect an account.',
+        'On Mac, [choose an account in Lil Code Dev](/mac-dev#accounts). With the CLI, run `lil-code api call account.list` as the owner. Check the name, `agent`, `auth` and `credentialStatus`. Reuse the matching `accountId` if it exists. You don’t need a project to connect an account.',
         'Choose a [local subscription](/accounts#using-a-local-sign-in) or a [separately billed API key](/accounts#portable-key). An account keeps its agent and billing method. To change either, select another account or create one and start a new thread.',
         'You can use [local files and Git](/project-tools) or a [terminal](/terminal) through the CLI with the right Lil Code permissions, independently of any model API key.',
         'Start with `lil-code api call agent.list` to see which agents are configured locally. The `fake` agent runs without a key. For providers, give `serve` the trusted absolute path to each native executable and explicitly enable `--provider-network`. Provider tools can use the network, but [subscription project commands](/subscriptions#review) run offline. Real turns can incur charges.',

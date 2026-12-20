@@ -8,7 +8,15 @@ Lil Code is a local-first development environment for working with coding agents
 2. For subscription access, install a supported [Codex or Claude Code CLI](https://code.lil.tech/subscriptions#project-access) and sign in on that Mac. A Codex API key uses separate billing.
 3. Open **Lil Code** from Applications. In [Set Up Lil Code](https://code.lil.tech/mac-preview#setup), choose **Local Chat** to ask a question or **Project Coding** to work with files. Check the provider and project folder, then choose **Connect** and start a thread.
 
-To try local changes alongside the installed app, [build Lil Code Dev with a fresh profile](https://code.lil.tech/mac-dev#build). Open the copy in the new folder. It keeps its own settings, drafts, Keychain entries and local server data. To explore the interface without a server or account, use the [simulated Mac app](https://code.lil.tech/mac-app) or [Pixelbook, the component gallery](macos/README.md#explore-with-sample-data).
+## Try the development build
+
+[Build Lil Code Dev with a fresh profile](https://code.lil.tech/mac-dev#build) and open the copy in the new folder. It has its own settings, drafts, Keychain entries and server data. The installed preview still uses the setup above.
+
+1. [Choose Codex or Claude Code](https://code.lil.tech/mac-dev#first-run) and start typing. Your account determines the provider and billing. No folder is required.
+2. [Add a project in the sidebar](https://code.lil.tech/mac-dev#add-project) when you want to work with files. Check the folder before trusting it.
+3. Choose [project access](https://code.lil.tech/projects-and-threads#access) in the composer. A new conversation starts with **No project access**, even in a trusted folder.
+
+To explore the interface without a server or account, use the [simulated Mac app](https://code.lil.tech/mac-app) or [Pixelbook, the component gallery](macos/README.md#explore-with-sample-data).
 
 ## Explore the project
 

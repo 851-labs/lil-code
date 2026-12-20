@@ -15,8 +15,48 @@ export const macDev: Guide = {
   group: 'Guides',
   icon: AppWindow,
   badge: 'Development build',
-  lead: 'Keep Lil Code.app for everyday work. Use Lil Code Dev.app to try local changes with its own settings, drafts and server.',
+  lead: 'Choose an account and start typing. Add a project when you want help with files.',
   sections: [
+    {
+      id: 'first-run',
+      title: 'Start a chat',
+      blocks: [
+        'Open [Lil Code Dev built from source](/mac-dev#build). If you downloaded the signed 0.1.0 (8) preview, follow [Set Up Lil Code](/mac-preview#setup) instead.',
+        'Already signed in on this Mac? On the welcome screen, choose **Continue with Codex** for ChatGPT or **Continue with Claude Code** for Claude.ai.',
+        'Start typing while Lil Code connects. Try “When would I use a Git worktree?” In **Chats**, the agent has **No project access**. When the account is ready, press **Send**. Your message goes to the provider and counts toward your subscription.',
+        'Next time, Lil Code tries to reopen **Chats** with your saved account. To install a tool, sign in or switch accounts, see [account options](/mac-dev#accounts).',
+      ],
+    },
+    {
+      id: 'add-project',
+      title: 'Add a project in the sidebar',
+      blocks: [
+        'Click the **+** button (**Add Project…**) in the sidebar. Select a folder and click **Choose**. Check the full path before clicking **Trust and Add**. The folder appears in the sidebar. The agent still can’t read its files.',
+        'With the project selected, choose **Thread → New Thread**. Open **No project access** in the composer and choose **Read only**. File contents may go to your provider.',
+        'For a new thread with file access, choose **Project folder** to use the current checkout or **New Worktree** for a [separate checkout](/projects-and-threads#choose). Try “Find the instructions for running tests in the README.”',
+        'Select **Chats** in the sidebar to return to conversations without a project.',
+      ],
+    },
+    {
+      id: 'next-message',
+      title: 'Choose access for the next message',
+      blocks: [
+        'A blank reply starts with **No project access**, even after a turn that could edit files. Choose [what the agent can do](/projects-and-threads#access) for the next message. Each window keeps its own draft. A draft with text can retain its access for that account and folder.',
+        'To ask for a fix, check the selected folder or worktree and choose **Ask before edits and commands**. In a compact window, look for **Ask to edit or run**.',
+        'Choose **Review and Allow…** or **Review and Decline…** to check **Folder**, billing and the exact change or command. **Allow Once** covers one request. An approved edit changes that checkout. An approved command runs in a [temporary offline copy](/subscriptions#offline-tests).',
+        'If **New messages arrived** appears, choose **Thread → Refresh**, read the latest reply and choose access again. For **Message unconfirmed**, check the thread first. Retry the unchanged request only if needed.',
+      ],
+    },
+    {
+      id: 'accounts',
+      title: 'Sign in or switch accounts',
+      blocks: [
+        '**Missing tool.** Choose **Set up Codex** or **Set up Claude Code**, then **Installation Guide**. After installing the native tool, choose **Check Again** and **Connect**.',
+        '**Sign-in needed.** Choose **Sign In with ChatGPT** or **Sign In with Claude**. Complete the provider’s sign-in in your browser. Lil Code checks the account again. See the [Codex](/subscriptions#chatgpt) and [Claude Code](/subscriptions#claude) requirements.',
+        '**Switch accounts.** Open the account menu in the composer. Select a saved account or choose **Add Account…** to connect another. Check **Subscription** or **API billing** before sending. Existing threads keep their original account and billing method.',
+        '**Codex API key.** From the welcome screen, open **More Options… → Codex API key**. Choose **Load Accounts** to reuse a key or **Add Account…** to save one. API usage is billed separately. Saving a key shares it with all current and future [fully paired devices](/what-syncs). You still need to select the account, confirm separate billing and choose **Connect**.',
+      ],
+    },
     {
       id: 'side-by-side',
       title: 'Run both apps side by side',

@@ -46,6 +46,7 @@ export const protocol: Guide = {
           ],
         },
         'Send `access` explicitly. Use `none` for no checkout access, `read` to inspect files and `edit` to request approval for edits and commands. Display the account and exact [folder or worktree](/projects-and-threads#choose) before increasing access.',
+        '[Lil Code Dev](/mac-dev#next-message) sends the composer’s choice on every message. A blank reply starts with `none`. A saved draft can restore its own choice.',
         'The receipt contains a `threadId` for the conversation and a `turnId` for this run. Use `thread.read` to check `thread.access` and each turn’s `access`. A thread without a project has a null `projectId`. Don’t infer a folder from the currently open sidebar item.',
         'The server stores an accepted prompt before replying. A receipt does not guarantee provider completion. Look for `running`, `waiting` or `stopping` while work is active. A finished turn reports `completed`, `cancelled`, `failed` or `interrupted`.',
         'Read [Manage turns](/turns) for attachments, questions and approvals. The owner runs each thread. On another computer, [ask the live owner](/pairing#respond-on-another-device) for any pending approval.',
