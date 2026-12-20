@@ -11,9 +11,15 @@ import LilCodeSDK
     let safety = InstallSafety()
     let makeService: (ServiceLaunch) -> LocalService
     var service: LocalService?
+    var catalog = WorkspaceCatalog()
+    var switching: [UUID: Task<Void, Never>] = [:]
+    var chooseProject: @MainActor (NSWindow) async -> URL? = ProjectPicker.choose
+    var confirmProject: @MainActor (NSWindow, URL) async -> Bool = ProjectPicker.confirm
     var updates: (any UpdateCommands)?
     var windows: [UUID: LiveWindow] = [:]
     var panel: LocalSetupPanel?
+    var firstDraft: FirstDraft?
+    var signIn: @Sendable (LocalSelection) async throws -> Void = { try await ProviderSignIn.run($0) }
     var opening: Task<Void, Never>?
     var openingID = UUID()
     var reconnecting: [DraftScope: Task<Void, Never>] = [:]
@@ -56,7 +62,13 @@ import LilCodeSDK
 
     package func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag, !quitting && !safety.frozen {
-            if let window = windows.values.first { window.surface.show() } else { presentSetup(restoring: false) }
+            if let window = windows.values.first {
+                window.surface.show()
+            } else if let firstDraft, opening != nil, !firstDraft.suspended {
+                firstDraft.surface.show()
+            } else {
+                presentSetup(restoring: false)
+            }
         }
         return true
     }
@@ -87,7 +99,8 @@ import LilCodeSDK
     }
 
     var readyForReplacement: Bool {
-        !quitting && opening == nil && panel == nil && closing.isEmpty && reconnecting.isEmpty
+        !quitting && opening == nil && panel == nil && firstDraft == nil && closing.isEmpty && reconnecting.isEmpty
+            && switching.isEmpty
     }
 
     package func prepareForInstall() async -> String? {
@@ -109,12 +122,15 @@ import LilCodeSDK
     }
 
     package func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !quitting, closing.isEmpty, updates?.canTerminate() != false else { return .terminateCancel }
+        guard !quitting, closing.isEmpty, switching.isEmpty, updates?.canTerminate() != false else {
+            return .terminateCancel
+        }
         if safety.frozen {
             guard installationBlocker() == nil else { return .terminateCancel }
             quitting = true
             return .terminateNow
         }
+        guard mayDiscardFirstDraft() else { return .terminateCancel }
         guard !windows.isEmpty else { return .terminateNow }
         let all = Array(windows.values)
         if let reason = safety.canPause(all) {
@@ -138,6 +154,7 @@ import LilCodeSDK
     package func applicationWillTerminate(_ notification: Notification) {
         opening?.cancel()
         for task in reconnecting.values { task.cancel() }
+        for task in switching.values { task.cancel() }
         for window in windows.values { window.disconnect() }
         // A resumed server must keep its running turns, approvals and terminals.
     }

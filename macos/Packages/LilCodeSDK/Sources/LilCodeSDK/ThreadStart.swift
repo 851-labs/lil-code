@@ -48,29 +48,11 @@ private struct ValidatedStart: Decodable {
         let fields = try decoder.container(keyedBy: Input.CodingKeys.self)
         // Generated optionals cannot distinguish a defaulted non-null key
         // from a nullable key. Only the latter may be explicitly null.
-        for key in [Input.CodingKeys.access, .location, .attachmentIds, .subscriptionMode]
+        for key in [Input.CodingKeys.access, .location, .attachmentIds]
         where fields.contains(key) {
             if try fields.decodeNil(forKey: key) { throw LilCodeAPI.Failure.invalidRequest }
         }
-        if let mode = input.subscriptionMode {
-            guard input.agent == "codex" || input.agent == "claude",
-                let account = input.accountId, !account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else { throw LilCodeAPI.Failure.invalidRequest }
-            switch mode {
-            case .chat:
-                if case .case2 = input.location { throw LilCodeAPI.Failure.invalidRequest }
-                guard (input.access ?? .read) == .read else { throw LilCodeAPI.Failure.invalidRequest }
-            case .project:
-                guard input.access == .edit else { throw LilCodeAPI.Failure.invalidRequest }
-            }
-        }
-        let attachments = input.attachmentIds ?? []
-        guard
-            [input.projectId, input.requestId, input.prompt].allSatisfy({
-                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }), input.prompt.utf8.count <= 128 * 1024, attachments.count <= 4,
-            Set(attachments).count == attachments.count
-        else { throw LilCodeAPI.Failure.invalidRequest }
+        try input.validateStart()
         if let value = input.effort {
             effort = .value(value.rawValue)
         } else {

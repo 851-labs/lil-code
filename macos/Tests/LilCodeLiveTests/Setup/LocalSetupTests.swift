@@ -15,7 +15,7 @@ struct LocalSetupTests {
         #expect(detected == [.codex: codex, .claude: claude])
         for (provider, file) in detected {
             let selection = LocalSelection(
-                provider: provider, executable: file, project: fixture.project, detected: detected)
+                provider: provider, executable: file, detected: detected)
             #expect(selection.launch == ServiceLaunch(codex: codex, claude: claude, providerNetwork: true))
         }
 
@@ -35,21 +35,22 @@ struct LocalSetupTests {
     }
 
     @Test(arguments: LocalProvider.allCases)
-    func firstRunAndReopenUseServerIDsAndTheSameLocalBinding(_ provider: LocalProvider) async throws {
+    func firstRunAndReopenUseTheSameAccountWithoutAProject(_ provider: LocalProvider) async throws {
         let fixture = try SetupFixture()
         defer { fixture.remove() }
         let selection = try fixture.selection(provider)
         let first = SetupPeer(selection)
         let setup = fixture.setup
         #expect(try setup.saved() == nil)
-        let workspace = try await setup.connect(selection, using: first, trustingProject: true)
-        #expect(workspace.projectID == "project-1")
+        let workspace = try await setup.connect(selection, using: first)
+        #expect(workspace.projectID == nil && workspace.projectURL == nil)
         #expect(workspace.accountID == "account-1")
+        #expect(workspace.accountName == "\(provider.title) on this Mac")
         #expect(
             await first.calls == [
-                "project.list", "account.list", "account.save", "account.bind",
-                "agent.inspect", "project.register", "session",
+                "server.hello", "account.list", "account.save", "account.bind", "agent.inspect", "session",
             ])
+        #expect(try setup.savedProjects().isEmpty)
         let contents = try String(contentsOf: setup.settingsURL, encoding: .utf8)
         #expect(!contents.contains("synthetic-private-value"))
         #expect(!contents.contains("discard-this-marker"))
@@ -60,67 +61,61 @@ struct LocalSetupTests {
         let reopened = LocalSetup(settingsURL: setup.settingsURL)
         let saved = try #require(try reopened.saved())
         #expect(saved == selection)
-        let next = SetupPeer(saved, credential: "localLogin", trusted: true)
-        let restored = try await reopened.connect(saved, using: next, trustingProject: false)
-        #expect(restored.projectID == workspace.projectID)
-        #expect(restored.accountID == workspace.accountID)
-        #expect(await next.calls == ["project.list", "account.list", "agent.inspect", "session"])
+        let next = SetupPeer(saved, credential: "localLogin", port: 23456)
+        let restored = try await reopened.connect(saved, using: next, restoring: true)
+        #expect(restored.projectID == nil && restored.accountID == workspace.accountID)
+        #expect(await next.calls == ["server.hello", "account.list", "agent.inspect", "session"])
     }
 
     @Test(arguments: LocalProvider.allCases)
-    func failedLoginCannotTrustOrIssueAndRetryReusesTheAccount(_ provider: LocalProvider) async throws {
+    func failedLoginCannotIssueAndRetryReusesTheAccount(_ provider: LocalProvider) async throws {
         let fixture = try SetupFixture()
         defer { fixture.remove() }
         let selection = try fixture.selection(provider)
         let setup = fixture.setup
         let initial = SetupPeer(selection, status: "reauthenticationRequired")
         await #expect(throws: LocalSetupError.signInRequired(provider)) {
-            try await setup.connect(selection, using: initial, trustingProject: true)
+            try await setup.connect(selection, using: initial)
         }
         #expect(await initial.calls.last == "agent.inspect")
         #expect(try setup.saved() == nil)
-        let retry = SetupPeer(selection, credential: "localLogin", trusted: false)
-        _ = try await setup.connect(selection, using: retry, trustingProject: true)
-        #expect(await retry.calls == ["project.list", "account.list", "agent.inspect", "project.bind", "session"])
+        let retry = SetupPeer(selection, credential: "localLogin")
+        _ = try await setup.connect(selection, using: retry)
+        #expect(await retry.calls == ["server.hello", "account.list", "agent.inspect", "session"])
     }
 
-    @Test func reopeningCannotGrantTrustOrBindAnotherAccount() async throws {
+    @Test func restoringDoesNotRebindARevokedAccountOrChangeBilling() async throws {
         let fixture = try SetupFixture()
         defer { fixture.remove() }
         let selection = try fixture.selection()
         let setup = fixture.setup
         let initial = SetupPeer(selection, credential: "reauthenticationRequired")
-        _ = try await setup.connect(selection, using: initial, trustingProject: true)
+        _ = try await setup.connect(selection, using: initial)
         #expect(await !initial.calls.contains("account.save"))
 
+        let revoked = SetupPeer(selection, credential: "reauthenticationRequired")
         for peer in [
-            SetupPeer(selection, credential: "localLogin", trusted: false),
-            SetupPeer(selection, credential: "localLogin", trusted: true, device: "other"),
-            SetupPeer(selection, credential: "localLogin", trusted: true, projectID: "other"),
-        ] {
-            await #expect(throws: LocalSetupError.trustRequired) {
-                try await setup.connect(selection, using: peer, trustingProject: false)
-            }
-            #expect(await !peer.calls.contains("account.list"))
-        }
-        for peer in [
-            SetupPeer(selection, credential: "reauthenticationRequired", trusted: true),
-            SetupPeer(selection, credential: "localLogin", trusted: true, accountID: "other-local"),
-            SetupPeer(selection, credential: "credentialConflict", trusted: true),
+            revoked, SetupPeer(selection),
+            SetupPeer(selection, credential: "localLogin", accountID: "other-local"),
+            SetupPeer(selection, credential: "credentialConflict"),
+            SetupPeer(selection, credential: "localLogin", auth: "apiKey"),
+            SetupPeer(selection, credential: "reauthenticationRequired", auth: "apiKey"),
         ] {
             await #expect(throws: LocalSetupError.accountChanged) {
-                try await setup.connect(selection, using: peer, trustingProject: false)
+                try await setup.connect(selection, using: peer, restoring: true)
             }
-            #expect(await peer.calls == ["project.list", "account.list"])
+            #expect(await peer.calls == ["server.hello", "account.list"])
         }
 
-        try FileManager.default.moveItem(at: fixture.project, to: fixture.root.appending(path: "old"))
-        try FileManager.default.createDirectory(at: fixture.project, withIntermediateDirectories: false)
-        let changed = SetupPeer(selection, credential: "localLogin", trusted: true)
-        await #expect(throws: LocalSetupError.trustRequired) {
-            try await setup.connect(selection, using: changed, trustingProject: false)
+        // Only a deliberate fresh connection can restore the local binding.
+        let repaired = try await setup.connect(selection, using: revoked)
+        #expect(repaired.accountID == "account-1")
+        #expect(await revoked.calls.suffix(3) == ["account.bind", "agent.inspect", "session"])
+        let replaced = SetupPeer(selection, credential: "localLogin", device: "other")
+        await #expect(throws: ServiceFailure.changed) {
+            try await setup.connect(selection, using: replaced, restoring: true)
         }
-        #expect(await changed.calls.isEmpty)
+        #expect(await replaced.calls.isEmpty)
     }
 
     @Test func errorsNeverFallBackOrSaveUnconfirmedSettings() async throws {
@@ -130,7 +125,7 @@ struct LocalSetupTests {
         let setup = fixture.setup
         let replaced = SetupPeer(selection, replaced: true)
         await #expect(throws: ServiceFailure.changed) {
-            try await setup.connect(selection, using: replaced, trustingProject: true)
+            try await setup.connect(selection, using: replaced)
         }
         for (status, error) in [
             ("unknown", LocalSetupError.inspectionFailed(.codex)), ("invalidExecutable", .missingTool(.codex)),
@@ -138,14 +133,19 @@ struct LocalSetupTests {
         ] {
             let peer = SetupPeer(selection, status: status, credential: "localLogin")
             await #expect(throws: error) {
-                try await setup.connect(selection, using: peer, trustingProject: true)
+                try await setup.connect(selection, using: peer)
             }
             #expect(await peer.calls.last == "agent.inspect")
         }
+        let unverified = SetupPeer(selection, credential: "localLogin", ready: false)
+        await #expect(throws: LocalSetupError.inspectionFailed(.codex)) {
+            try await setup.connect(selection, using: unverified)
+        }
+        #expect(await unverified.calls.last == "agent.inspect")
         try FileManager.default.removeItem(at: selection.executable)
         let missing = SetupPeer(selection)
         await #expect(throws: LocalSetupError.missingTool(.codex)) {
-            try await setup.connect(selection, using: missing, trustingProject: true)
+            try await setup.connect(selection, using: missing)
         }
         #expect(await missing.calls.isEmpty)
         #expect(try setup.saved() == nil)
@@ -153,7 +153,7 @@ struct LocalSetupTests {
 }
 
 extension LocalSetupTests {
-    @Test func projectCodingRequiresTheChosenExistingCodexAccount() async throws {
+    @Test func explicitKeyBillingRequiresTheChosenExistingCodexAccount() async throws {
         let fixture = try SetupFixture()
         defer { fixture.remove() }
         let setup = fixture.setup
@@ -161,38 +161,41 @@ extension LocalSetupTests {
         let discovery = SetupPeer(local, credential: "localLogin")
         let choices = try await setup.keyAccounts(using: discovery)
         #expect(choices == [LocalKeyAccount(id: "other", name: "Work")])
-        #expect(await discovery.calls == ["account.list"])
+        #expect(await discovery.calls == ["server.hello", "account.list"])
         #expect(try setup.saved() == nil)
 
         let choice = try #require(choices.first)
-        let coding = LocalSelection(
-            provider: .codex, executable: local.executable, project: local.project, keyAccountID: choice.id)
-        let peer = SetupPeer(coding, status: "keyConfigured", credential: "localLogin")
-        let workspace = try await setup.connect(coding, using: peer, trustingProject: true)
-        #expect(workspace.accountID == choice.id)
-        #expect(
-            await peer.calls == ["project.list", "account.list", "agent.inspect", "project.register", "session"])
+        let api = LocalSelection(provider: .codex, executable: local.executable, keyAccountID: choice.id)
+        let peer = SetupPeer(api, status: "keyConfigured", credential: "localLogin")
+        let workspace = try await setup.connect(api, using: peer)
+        #expect(workspace.accountID == choice.id && workspace.accountName == choice.name)
+        #expect(workspace.projectID == nil)
+        #expect(await peer.calls == ["server.hello", "account.list", "agent.inspect", "session"])
         let saved = try #require(try setup.saved())
-        #expect(saved.keyAccountID == choice.id)
-        let next = SetupPeer(coding, status: "keyConfigured", trusted: true)
-        let reopened = try await setup.connect(saved, using: next, trustingProject: false)
+        #expect(saved.keyAccountID == choice.id && !saved.isSubscription)
+        let next = SetupPeer(api, status: "keyConfigured")
+        let reopened = try await setup.connect(saved, using: next, restoring: true)
         #expect(reopened.accountID == choice.id)
-        #expect(await next.calls == ["project.list", "account.list", "agent.inspect", "session"])
+        #expect(await next.calls == ["server.hello", "account.list", "agent.inspect", "session"])
 
-        // A native login is ready for chat, never a substitute for coding.
-        let changed = SetupPeer(coding, status: "ready", credential: "localLogin", trusted: true)
-        await #expect(throws: LocalSetupError.keyAccountUnavailable) {
-            try await setup.connect(saved, using: changed, trustingProject: false)
+        for changed in [
+            SetupPeer(api, status: "ready", credential: "localLogin"),
+            SetupPeer(api, status: "keyConfigured", ready: true),
+            SetupPeer(api, status: "keyConfigured", keyAuth: "subscription"),
+            SetupPeer(api, status: "keyConfigured", keyStatus: "reauthenticationRequired"),
+        ] {
+            await #expect(throws: LocalSetupError.keyAccountUnavailable) {
+                try await setup.connect(saved, using: changed, restoring: true)
+            }
+            #expect(await !changed.calls.contains("session"))
         }
-        #expect(await changed.calls.last == "agent.inspect")
         for key in ["", "a0", "a2", "account-1", "removed"] {
-            let invalid = LocalSelection(
-                provider: .codex, executable: local.executable, project: local.project, keyAccountID: key)
+            let invalid = LocalSelection(provider: .codex, executable: local.executable, keyAccountID: key)
             let unavailable = SetupPeer(invalid, credential: "localLogin")
             await #expect(throws: LocalSetupError.keyAccountUnavailable) {
-                try await setup.connect(invalid, using: unavailable, trustingProject: true)
+                try await setup.connect(invalid, using: unavailable)
             }
-            #expect(await unavailable.calls == (key.isEmpty ? [] : ["project.list", "account.list"]))
+            #expect(await unavailable.calls == (key.isEmpty ? [] : ["server.hello", "account.list"]))
         }
         #expect(try setup.saved() == saved)
     }
@@ -205,7 +208,7 @@ extension LocalSetupTests {
         let selection = try fixture.selection()
         let setup = fixture.setup
         let first = SetupPeer(selection)
-        _ = try await setup.connect(selection, using: first, trustingProject: true)
+        _ = try await setup.connect(selection, using: first)
 
         let manager = FileManager.default
         let saved = fixture.root.appending(path: "copy")
@@ -222,8 +225,69 @@ extension LocalSetupTests {
         _ = try fixture.install("bin/codex")
         let peer = SetupPeer(selection, credential: "localLogin", trusted: true)
         await #expect(throws: LocalSetupError.missingTool(.codex)) {
-            try await setup.connect(selection, using: peer, trustingProject: false)
+            try await setup.connect(selection, using: peer, restoring: true)
         }
         #expect(await peer.calls.isEmpty)
+    }
+}
+
+extension LocalSetupTests {
+    @Test func reconnectingACustomProfileKeepsItsIdentityAndName() async throws {
+        let fixture = try SetupFixture()
+        defer { fixture.remove() }
+        let setup = fixture.setup
+        let selection = try fixture.selection()
+        let first = SetupPeer(selection, credential: "localLogin", name: "Personal")
+        let previous = try await setup.connect(selection, using: first)
+        let revoked = SetupPeer(selection, credential: "reauthenticationRequired", name: "Renamed")
+        await #expect(throws: LocalSetupError.accountChanged) {
+            try await setup.connect(selection, using: revoked, restoring: true)
+        }
+        #expect(await revoked.calls == ["server.hello", "account.list"])
+        let restored = try await setup.connect(selection, using: revoked)
+        #expect(restored.accountName == "Renamed" && restored.accountID == previous.accountID)
+        #expect(await !revoked.calls.contains("account.save"))
+        #expect(try setup.savedAccounts().map(\.name) == ["Renamed"])
+    }
+
+    @Test func addingASecondToolPreservesLaunchOptionsForEverySavedAccount() async throws {
+        let fixture = try SetupFixture()
+        defer { fixture.remove() }
+        let setup = fixture.setup
+        let first = try fixture.selection(.codex)
+        _ = try await setup.connect(first, using: SetupPeer(first))
+        let second = LocalSelection(
+            provider: .claude, executable: try fixture.install("bin/claude"), detected: [.codex: first.executable])
+        _ = try await setup.connect(second, using: SetupPeer(second, accountID: "second"))
+        let saved = try setup.savedAccounts()
+        #expect(saved.map(\.selection.launch) == [second.launch, second.launch])
+        let original = try #require(saved.first { $0.id == "account-1" })
+        let peer = SetupPeer(original.selection, credential: "localLogin")
+        let reopened = try await setup.connect(original.selection, using: peer, restoring: true)
+        #expect(reopened.accountID == original.id)
+        #expect(reopened.selection.executable == first.executable)
+        #expect(await peer.calls == ["server.hello", "account.list", "agent.inspect", "session"])
+    }
+
+    @Test func aDamagedKeySelectionCannotBecomeASubscription() async throws {
+        let fixture = try SetupFixture()
+        defer { fixture.remove() }
+        let setup = fixture.setup
+        let key = LocalSelection(
+            provider: .codex, executable: try fixture.install("bin/codex"), keyAccountID: "other")
+        _ = try await setup.connect(key, using: SetupPeer(key, status: "keyConfigured"))
+        let original = try Data(contentsOf: setup.settingsURL)
+        for field in ["auth", "keyAccountID"] {
+            var settings = try #require(JSONSerialization.jsonObject(with: original) as? [String: Any])
+            var accounts = try #require(settings["accounts"] as? [[String: Any]])
+            var account = try #require(accounts[0]["value"] as? [String: Any])
+            var selection = try #require(account["selection"] as? [String: Any])
+            selection[field] = nil
+            account["selection"] = selection
+            accounts[0]["value"] = account
+            settings["accounts"] = accounts
+            try JSONSerialization.data(withJSONObject: settings).write(to: setup.settingsURL)
+            #expect(throws: LocalSetupError.settingsUnavailable) { try setup.saved() }
+        }
     }
 }

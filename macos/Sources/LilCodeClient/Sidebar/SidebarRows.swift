@@ -120,12 +120,13 @@ struct SidebarLayout {
             for thread in groups[group, default: []] {
                 // Don't strand a pending approval behind a folded project.
                 if !open && (group.isSection || thread.phase == .idle) { continue }
-                rows.append(row(for: thread, in: group))
+                rows.append(row(for: thread, in: group, connected: model.connection != nil))
             }
         }
 
         if groups[.pinned] != nil { add(.pinned, "Pinned") }
         for section in model.sections { add(.custom(section.id), section.name) }
+        if model.connection != nil && groups[.main] == nil { return rows }
         add(.main, grouping.heading)
         if !collapsed.contains(.main) {
             switch grouping {
@@ -146,7 +147,7 @@ struct SidebarLayout {
         return thread.age
     }
 
-    private func row(for thread: Conversation, in group: SidebarGroup) -> SidebarRow {
+    private func row(for thread: Conversation, in group: SidebarGroup, connected: Bool) -> SidebarRow {
         let host = thread.draft.identity.host
         var row = SidebarRow(
             item: .thread(thread.id), title: thread.title, harness: thread.draft.identity.provider)
@@ -178,7 +179,7 @@ struct SidebarLayout {
         if properties.contains(.project), group != .project(thread.project) { details.append(thread.project) }
         if properties.contains(.branch) { details.append(thread.draft.branch) }
         if properties.contains(.worktree), thread.draft.location == .worktree {
-            details.append(thread.project + "-demo")
+            details.append(connected ? "Worktree" : thread.project + "-demo")
         }
         if properties.contains(.host), group != .host(host) { row.host = host }
         row.detail = timestamp(for: thread)

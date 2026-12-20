@@ -13,7 +13,10 @@ struct ProviderFixture: Sendable {
     var setup: LocalSetup { LocalSetup(settingsURL: root.appending(path: "local.json")) }
     var home: URL { root.appending(path: "home") }
     var login: URL { home.appending(path: ".codex/auth.json") }
-    var marker: URL { selection.project.appending(path: "fixture.txt") }
+    var project: URL { root.appending(path: "project") }
+    var secondProject: URL { root.appending(path: "another-project") }
+    var marker: URL { project.appending(path: "fixture.txt") }
+    var secondMarker: URL { secondProject.appending(path: "fixture.txt") }
 
     init(provider: LocalProvider = .codex) throws {
         guard let path = ProcessInfo.processInfo.environment["LIL_CODE_TEST_HELPER"],
@@ -22,15 +25,14 @@ struct ProviderFixture: Sendable {
         helper = URL(filePath: path)
         root = try serviceTestDirectory()
         profile = ServiceProfile(url: root.appending(path: "profile"), store: MemoryServiceCredentials())
-        selection = LocalSelection(
-            provider: provider, executable: root.appending(path: provider.rawValue),
-            project: root.appending(path: "project"))
+        selection = LocalSelection(provider: provider, executable: root.appending(path: provider.rawValue))
         do {
-            for url in [home, login.deletingLastPathComponent(), selection.project] {
+            for url in [home, login.deletingLastPathComponent(), project, secondProject] {
                 try FileManager.default.createDirectory(
                     at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             }
             try Data("before\n".utf8).write(to: marker)
+            try Data("second\n".utf8).write(to: secondMarker)
             let source = URL(filePath: #filePath).deletingLastPathComponent()
             let files =
                 provider == .codex
@@ -55,6 +57,13 @@ struct ProviderFixture: Sendable {
         }
     }
 
+    /// Only the synthetic foreground HOME gets an inert login marker. The
+    /// compiled fixture answers account/read without opening the marker.
+    func signIn() throws {
+        try Data("{}".utf8).write(to: login, options: .withoutOverwriting)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: login.path)
+    }
+
     func trackMarker() throws {
         for arguments in [
             ["init", "--quiet", "--template=", "--initial-branch=main"],
@@ -66,7 +75,7 @@ struct ProviderFixture: Sendable {
         ] {
             let git = Process()
             git.executableURL = URL(filePath: "/usr/bin/git")
-            git.currentDirectoryURL = selection.project
+            git.currentDirectoryURL = project
             git.environment = [
                 "HOME": home.path, "PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null",
                 "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
@@ -80,24 +89,26 @@ struct ProviderFixture: Sendable {
         }
     }
 
-    /// A managed host clears HOME, then resolves the real macOS user's home.
-    /// Exercise managed launch only for an explicitly configured API account.
-    /// This seed travels on the private control pipe and never through setup.
-    func seedCodingAccount(instanceID: String) async throws {
-        let body = try JSONEncoder().encode([
-            "requestId": "fixture-seed", "agent": "codex", "name": "Fixture", "credential": "inert-test-value",
-        ])
-        let command = [
-            "api", "--profile", profile.url.path, "--instance", instanceID, "call", "account.save", "-",
-        ]
-        _ = try await ServiceHelper(url: helper).invoke(command, profile.controlLine() + body)
-    }
-
+    /// A managed host clears HOME. Forbid binding a login in this disposable
+    /// profile even if setup accidentally takes the subscription path.
     func managed<Result: Sendable>(
         isolation: isolated (any Actor)? = #isolation, _ operation: (LocalService, String) async throws -> Result
     ) async throws -> Result {
-        let service = LocalService(
-            helperURL: helper, profileURL: profile.url, credentials: profile.store, launch: selection.launch)
+        let controller = ServiceHelper(url: helper)
+        let apiOnly = ServiceHelper { args, input in
+            if args.first == "api" {
+                guard args.count == 8, args[6] != "account.bind" else { throw ServiceFailure.denied }
+                if args[6] == "account.save" {
+                    guard let end = input.firstIndex(of: 10),
+                        let body = try JSONSerialization.jsonObject(with: input.suffix(from: end + 1))
+                            as? [String: String],
+                        body["auth"] == "apiKey", body["credential"] == "inert-test-value"
+                    else { throw ServiceFailure.denied }
+                }
+            }
+            return try await controller.invoke(args, input)
+        }
+        let service = LocalService(helper: apiOnly, target: .profile(profile), launch: selection.launch)
         let endpoint = try await Task.detached { try await service.ensure() }.value
         let id = try #require(endpoint.instanceID)
         let result: Swift.Result<Result, any Error>

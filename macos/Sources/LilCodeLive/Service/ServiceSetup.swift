@@ -21,9 +21,10 @@ enum ServiceSetup {
                 let agent = input["agent"] as? String, ["codex", "claude"].contains(agent)
             else { throw ServiceFailure.denied }
         case "account.save":
-            // Only create a local provider label. Do not accept credentials,
-            // edit an existing account or clear its portable key.
-            guard Set(input.keys) == ["requestId", "name", "agent"],
+            // The secure key sheet has its own single-purpose command.
+            guard Set(input.keys) == ["requestId", "name", "agent", "auth"],
+                input["auth"] as? String == "subscription", input["requestId"] is String,
+                (input["name"] as? String)?.isEmpty == false,
                 let agent = input["agent"] as? String, ["codex", "claude"].contains(agent)
             else { throw ServiceFailure.denied }
         default:
@@ -33,29 +34,38 @@ enum ServiceSetup {
 }
 
 struct NativeScope {
-    let projectID: String
+    let projectID: String?
     let accountID: String
     let agent: String
-    var projectSubscription = false
+    let isSubscription: Bool
 
     func followUp(method: String, body: Data) throws -> String? {
         let input = try object(body)
-        guard ["codex", "claude"].contains(agent), !projectID.isEmpty, !accountID.isEmpty else {
+        guard LocalProvider(rawValue: agent) != nil, projectID?.isEmpty != true, !accountID.isEmpty else {
             throw ServiceFailure.denied
         }
+        // The server can inherit a previous turn's access. The Mac always
+        // commits to the composer's explicit choice, including on retries.
+        guard (input["requestId"] as? String)?.isEmpty == false, input["prompt"] is String,
+            permits(input["access"]), projectID != nil || input["attachmentIds"] == nil
+        else { throw ServiceFailure.invalidRequest }
         switch method {
         case "thread.start":
-            let intent = input["subscriptionMode"]
-            guard matches(input) else { throw ServiceFailure.denied }
-            if projectSubscription {
-                guard intent as? String == "project" else { throw ServiceFailure.denied }
-            } else if intent != nil && intent as? String != "chat" {
-                throw ServiceFailure.denied
-            }
+            let allowed: Set<String> = [
+                "requestId", "accountId", "projectId", "access", "location", "model", "effort",
+                "prompt", "attachmentIds",
+            ]
+            guard Set(input.keys).isSubset(of: allowed), matches(input, starting: true)
+            else { throw ServiceFailure.denied }
             return nil
         case "turn.start":
-            guard let id = input["threadId"] as? String, !id.isEmpty,
-                Set(input.keys).isSubset(of: ["threadId", "requestId", "prompt", "attachmentIds"])
+            // Compare the head atomically on the server. A successful request
+            // whose reply was lost must still replay with its original head.
+            let allowed: Set<String> = [
+                "threadId", "requestId", "prompt", "access", "expectedHeadTurnId", "attachmentIds",
+            ]
+            guard Set(input.keys).isSubset(of: allowed), let id = input["threadId"] as? String, !id.isEmpty,
+                (input["expectedHeadTurnId"] as? String)?.isEmpty == false
             else { throw ServiceFailure.invalidRequest }
             return id
         default:
@@ -66,37 +76,55 @@ struct NativeScope {
     func checkThread(_ data: Data, threadID: String, ownerID: String) throws {
         let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let thread = reply?["thread"] as? [String: Any],
-            thread["threadId"] as? String == threadID, thread["ownerId"] as? String == ownerID, matches(thread)
+            thread["threadId"] as? String == threadID, thread["ownerId"] as? String == ownerID,
+            thread["archived"] as? Bool != true, thread["imported"] == nil || thread["imported"] is NSNull,
+            thread["agent"] as? String == agent, permits(thread["access"]), matches(thread, starting: false)
         else { throw ServiceFailure.denied }
     }
 
-    private func matches(_ thread: [String: Any]) -> Bool {
-        guard thread["projectId"] as? String == projectID, thread["accountId"] as? String == accountID,
-            thread["agent"] as? String == agent,
-            thread["access"] as? String == (projectSubscription ? "edit" : "read"),
+    private func permits(_ access: Any?) -> Bool {
+        switch access as? String {
+        case "none": true
+        case "read", "edit": projectID != nil
+        default: false
+        }
+    }
+
+    private func matches(_ thread: [String: Any], starting: Bool) -> Bool {
+        guard thread["accountId"] as? String == accountID,
             let location = thread["location"] as? [String: String]
         else { return false }
+        if let projectID {
+            guard thread["projectId"] as? String == projectID else { return false }
+        } else {
+            guard thread["projectId"] == nil || (!starting && thread["projectId"] is NSNull) else { return false }
+        }
         if location == ["kind": "local"] { return true }
-        return projectSubscription && location.count == 2 && location["kind"] == "newWorktree"
+        // A later turn can withdraw access to an existing worktree.
+        return projectID != nil && (!starting || thread["access"] as? String != "none")
+            && location.count == 2 && location["kind"] == "newWorktree"
             && location["base"]?.isEmpty == false
     }
 
     func checkAccount(_ data: Data) throws {
         struct List: Decodable {
-            struct Account: Decodable {
-                let accountId: String
-                let agent: String
-                let credentialStatus: String
-            }
-            let accounts: [Account]
+            let accounts: [SetupOwner.Account]
         }
         guard let list = try? JSONDecoder().decode(List.self, from: data) else {
             throw ServiceFailure.invalidResponse
         }
         let matches = list.accounts.filter { $0.accountId == accountID }
-        guard matches.count == 1, matches.first?.agent == agent, matches.first?.credentialStatus == "localLogin"
-        else {
-            throw ServiceFailure.denied
+        guard let provider = LocalProvider(rawValue: agent), matches.count == 1, let account = matches.first,
+            account.matches(provider)
+        else { throw ServiceFailure.denied }
+        if isSubscription {
+            guard account.auth == "subscription", account.credentialStatus == "localLogin" else {
+                throw ServiceFailure.denied
+            }
+        } else {
+            guard provider == .codex, account.auth == "apiKey", account.credentialStatus == "apiKey" else {
+                throw ServiceFailure.denied
+            }
         }
     }
 }

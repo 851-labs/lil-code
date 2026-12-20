@@ -1,23 +1,61 @@
 import AppKit
 import LilCodeClient
+import LilCodeUI
+
+private final class SetupWindow: NSWindow {
+    var escape: () -> Void = {}
+    override var canBecomeKey: Bool { !ignoresMouseEvents && super.canBecomeKey }
+    override var canBecomeMain: Bool { !ignoresMouseEvents && super.canBecomeMain }
+
+    override func cancelOperation(_ sender: Any?) {
+        if !ignoresMouseEvents, attachedSheet == nil { escape() }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !ignoresMouseEvents else { return false }
+        guard attachedSheet == nil else { return super.performKeyEquivalent(with: event) }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        switch (event.charactersIgnoringModifiers, modifiers) {
+        case ("\u{1b}", []):
+            if !event.isARepeat { escape() }
+        case ("w", .command):
+            if !event.isARepeat { performClose(nil) }
+        default:
+            return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+}
 
 @MainActor
 package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     package let window: NSWindow
-    let form = LocalSetupForm()
+    package let welcome = WelcomeView()
+    // A normal subscription connection needs only the welcome controls.
+    private(set) lazy var form: LocalSetupForm = {
+        let form = LocalSetupForm()
+        form.send = { [weak self] in self?.send($0) }
+        form.pick = { [weak self] in self?.pick($0) }
+        form.stop.invoke = { [weak self] in self?.confirmStop() }
+        return form
+    }()
     private var state: LocalSetupState
+    private let detectProviders: @Sendable () -> [LocalProvider: URL]
     private let onLoadAccounts: @MainActor (ServiceLaunch) -> Void
     private let onConnect: @MainActor (LocalSelection) -> Void
     private let onCancel: @MainActor () -> Void
     private var closed = false
+    private var departure: UUID?
     private(set) var accountSheet: CodexAccountSheet?
+    var shouldDismiss: @MainActor () -> Bool = { true }
     var onAddAccount: @MainActor (ServiceLaunch) -> Void = { _ in }
+    var onSignIn: @MainActor (LocalSelection) -> Void = { _ in }
+    var onCancelSignIn: @MainActor () -> Void = {}
+    var openInstallationGuide: @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) }
     private var onStop: (@MainActor () -> Void)?
+    private var stopID: UUID?
     private var stopping = false {
-        didSet {
-            form.cancel.isEnabled = !stopping
-            window.standardWindowButton(.closeButton)?.isEnabled = !stopping
-        }
+        didSet { window.standardWindowButton(.closeButton)?.isEnabled = !stopping }
     }
     var presentStop: (NSAlert, NSWindow, @escaping @MainActor (Bool) -> Void) -> Void = { alert, window, reply in
         alert.beginSheetModal(for: window) { reply($0 == .alertSecondButtonReturn) }
@@ -25,64 +63,122 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
 
     package init(
         detected: [LocalProvider: URL], selection: LocalSelection? = nil,
+        detectProviders: @escaping @Sendable () -> [LocalProvider: URL] = { LocalSetup().detect() },
         onLoadAccounts: @escaping @MainActor (ServiceLaunch) -> Void,
         onConnect: @escaping @MainActor (LocalSelection) -> Void,
         onCancel: @escaping @MainActor () -> Void = {}
     ) {
         state = LocalSetupState(detected: detected, selection: selection)
+        self.detectProviders = detectProviders
         self.onLoadAccounts = onLoadAccounts
         self.onConnect = onConnect
         self.onCancel = onCancel
-        window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: LocalSetupForm.size),
-            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let panel = SetupWindow(
+            contentRect: NSRect(origin: .zero, size: WelcomeView.size),
+            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        window = panel
         super.init()
-        window.title = "Set Up \(AppEdition.current.name)"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
+        window.isRestorable = false
         window.tabbingMode = .disallowed
         window.autorecalculatesKeyViewLoop = true
-        window.contentView = form
-        window.initialFirstResponder = form.modes
         window.delegate = self
-        form.send = { [weak self] in self?.send($0) }
-        form.pick = { [weak self] in self?.pick($0) }
-        form.cancel.invoke = { [weak self] in self?.window.performClose(nil) }
-        form.stop.invoke = { [weak self] in self?.confirmStop() }
-        form.render(state)
+        panel.escape = { [weak self] in self?.escape() }
+        welcome.onChoose = { [weak self] in self?.send(.subscription($0.local)) }
+        welcome.onSetup = { [weak self] in self?.send(.options($0.local)) }
+        welcome.onMoreOptions = { [weak self] in self?.send(.options()) }
+        render()
         window.center()
     }
 
     package func show() {
         guard !closed else { return }
+        restoreWindow()
         window.makeKeyAndOrderFront(nil)
+        if !state.showsOptions { welcome.animateIn() }
+    }
+
+    /// Give the composer input immediately. Keep the welcome alive just long
+    /// enough for its mark to finish turning into a caret behind the new window.
+    func depart() {
+        guard !closed, departure == nil else { return }
+        let id = UUID()
+        departure = id
+        window.ignoresMouseEvents = true
+        guard window.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window.orderOut(nil)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.55, 0, 0.9, 0.3)
+            window.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, departure == id else { return }
+                window.orderOut(nil)
+            }
+        }
+    }
+
+    private func restoreWindow() {
+        guard departure != nil else { return }
+        departure = nil
+        window.ignoresMouseEvents = false
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            window.animator().alphaValue = 1
+        }
+    }
+
+    private func escape() {
+        guard !closed, !stopping else { return }
+        if state.signingIn {
+            send(.cancelSignIn)
+        } else if state.showsOptions, state.progress == nil {
+            send(.back)
+        } else {
+            window.performClose(nil)
+        }
     }
 
     package func close() {
         guard !closed else { return }
         closed = true
+        departure = nil
         accountSheet?.cancel()
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
         window.close()
     }
 
-    package func windowShouldClose(_ sender: NSWindow) -> Bool { !stopping }
+    package func windowShouldClose(_ sender: NSWindow) -> Bool { !stopping && shouldDismiss() }
 
     package func windowWillClose(_ notification: Notification) {
         guard !closed else { return }
         closed = true
+        departure = nil
         accountSheet?.cancel()
         onCancel()
     }
 
     package func setBusy(_ message: String) { send(.busy(message)) }
+    func finishedSignIn() { send(.finishedSignIn) }
     package func showAccounts(_ accounts: [LocalKeyAccount]) { send(.accounts(accounts)) }
-    package func showError(_ message: String) {
+    package func showError(
+        _ message: String, missingTool: LocalProvider? = nil, signIn: LocalProvider? = nil
+    ) {
         stopping = false
-        send(.error(message))
+        send(.error(message, missingTool: missingTool, signIn: signIn))
     }
 
     func offerStop(_ message: String, action: @escaping @MainActor () -> Void) {
         onStop = action
+        stopID = UUID()
         send(.error(message, canStop: true))
     }
 
@@ -97,7 +193,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     }
 
     private func confirmStop() {
-        guard !closed, state.canStop, window.attachedSheet == nil, let action = onStop else { return }
+        guard !closed, state.canStop, window.attachedSheet == nil, let id = stopID else { return }
         let alert = NSAlert()
         alert.messageText = "Stop the local server?"
         alert.informativeText =
@@ -105,8 +201,8 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
         alert.addButton(withTitle: "Stop Local Server").hasDestructiveAction = true
         presentStop(alert, window) { [weak self] confirmed in
-            guard let self, confirmed, !closed, state.canStop, onStop != nil else { return }
-            action()
+            guard let self, confirmed, !closed, state.canStop, stopID == id else { return }
+            onStop?()
         }
     }
 
@@ -121,12 +217,57 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         if window.isVisible { window.beginSheet(sheet.window) }
     }
 
+    private func render() {
+        let previous = window.contentView
+        let target: NSView = state.showsOptions ? form : welcome
+        let changed = previous !== target
+        if changed { window.contentView = target }
+        window.title =
+            state.showsOptions
+            ? (state.needsSignIn ? "Sign in to \(state.provider.title)" : "Account Options")
+            : "Welcome to \(AppEdition.current.name)"
+        let available = Set<WelcomeView.Provider>(state.available.map { $0 == .codex ? .codex : .claude })
+        if state.showsOptions {
+            if previous === welcome { welcome.render(available: available) }
+            form.render(state)
+        } else {
+            // Drop API details and consent when returning to the welcome.
+            (previous as? LocalSetupForm)?.render(state)
+            welcome.render(available: available, busy: state.progress, error: state.error)
+        }
+        if changed || ((state.progress == nil || state.canCancelSignIn) && window.firstResponder === window) {
+            let first: NSView = state.showsOptions ? form.initialFirstResponder : welcome.initialFirstResponder
+            window.initialFirstResponder = first
+            window.makeFirstResponder(first)
+        }
+        if changed { target.fadeIn() }
+    }
+
     private func send(_ action: LocalSetupState.Action) {
         guard !closed else { return }
+        if case .error = action { restoreWindow() }
         let effect = state.apply(action)
-        if !state.canStop { onStop = nil }
-        form.render(state)
+        if !state.canStop {
+            onStop = nil
+            stopID = nil
+        }
+        render()
         switch effect {
+        case .detect(let provider):
+            Task { [weak self, detectProviders] in
+                let url = await Task.detached { detectProviders()[provider] }.value
+                self?.send(.found(provider, url))
+            }
+        case .signIn(let selection): onSignIn(selection)
+        case .cancelSignIn: onCancelSignIn()
+        case .installGuide(let provider):
+            let page =
+                provider == .codex
+                ? "https://learn.chatgpt.com/docs/codex/cli" : "https://code.claude.com/docs/en/quickstart"
+            guard let url = URL(string: page), openInstallationGuide(url) else {
+                showError("Couldn’t open the installation guide. Check your default browser and try again.")
+                return
+            }
         case .addAccount(let launch): onAddAccount(launch)
         case .loadAccounts(let launch): onLoadAccounts(launch)
         case .connect(let selection): onConnect(selection)
@@ -134,37 +275,24 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         }
     }
 
-    enum Choice: Equatable {
-        case project
-        case executable(LocalProvider)
-
-        func action(for url: URL) -> LocalSetupState.Action {
-            switch self {
-            case .project: .project(url)
-            case .executable(let provider): .executable(provider, url)
-            }
-        }
-    }
-
-    private func pick(_ choice: Choice) {
-        guard !closed, state.progress == nil, window.attachedSheet == nil else { return }
+    private func pick(_ provider: LocalProvider) {
+        guard !closed, state.showsOptions, state.progress == nil, window.attachedSheet == nil else { return }
         let picker = NSOpenPanel()
         picker.prompt = "Choose"
         picker.allowsMultipleSelection = false
-        picker.canChooseDirectories = choice == .project
-        picker.canChooseFiles = choice != .project
-        switch choice {
-        case .project:
-            picker.message = "Choose a project folder you trust."
-        case .executable(let provider):
-            picker.message = "Choose the native \(provider.title) executable for Apple silicon."
-            picker.canCreateDirectories = false
-            picker.treatsFilePackagesAsDirectories = true
-            picker.showsHiddenFiles = true
-        }
+        picker.canChooseDirectories = false
+        picker.canChooseFiles = true
+        picker.message = "Choose the native \(provider.title) executable for Apple silicon."
+        picker.canCreateDirectories = false
+        picker.treatsFilePackagesAsDirectories = true
+        picker.showsHiddenFiles = true
         picker.beginSheetModal(for: window) { [weak self] result in
             guard result == .OK, let url = picker.url else { return }
-            self?.send(choice.action(for: url))
+            self?.send(.executable(provider, url))
         }
     }
+}
+
+extension WelcomeView.Provider {
+    fileprivate var local: LocalProvider { self == .codex ? .codex : .claude }
 }

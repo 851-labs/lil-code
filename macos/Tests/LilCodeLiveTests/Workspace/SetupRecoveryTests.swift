@@ -14,11 +14,7 @@ struct SetupRecoveryTests {
         let panel = try #require(app.panel)
         let form = panel.form
         #expect(form.stop.isHidden)
-        form.send(.mode(.coding))
-        form.send(.project(fixture.selection.project))
-        form.trust.performClick(nil)
-        form.allow.performClick(nil)
-        form.connect.performClick(nil)
+        panel.welcome.codex.performClick(nil)
         try await eventually("Show the setup result") { app.opening == nil }
         try #require(!form.stop.isHidden && form.stop.isEnabled, Comment(rawValue: form.status.stringValue))
         #expect(form.stop.title == "Stop Local Server…")

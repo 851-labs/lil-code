@@ -52,6 +52,7 @@ extension LiveApplication {
     @MainActor func closeHiddenWindows() {
         precondition(!presentWindows)
         opening?.cancel()
+        discardFirstDraft()
         panel?.close()
         for window in Array(windows.values) { window.surface.window.close() }
     }
@@ -127,7 +128,7 @@ struct ApplicationFlowTests {
         }
     }
 
-    @Test func codingSetupUsesChosenAccountAndReopensRealThreadAndDraft() async throws {
+    @Test func explicitAPIAccountReopensTrustedProjectThreadAndDraft() async throws {
         let fixture = try ProviderFixture()
         try fixture.trackMarker()
         let saved = try await fixture.managed { service, _ in
@@ -137,9 +138,8 @@ struct ApplicationFlowTests {
             app.presentSetup(restoring: true)
             try await eventually("First run should display account setup") { app.panel != nil }
             let form = try #require(app.panel?.form)
-            form.send(.mode(.coding))
+            app.panel?.welcome.more.performClick(nil)
             form.send(.apiBilling)
-            form.send(.project(fixture.selection.project))
             form.load.performClick(nil)
             try await eventually("A fresh profile starts without API accounts") { app.opening == nil }
             try #require(form.accounts.numberOfItems == 1 && form.addAccount.isEnabled)
@@ -158,13 +158,12 @@ struct ApplicationFlowTests {
             }
             try #require(form.accounts.numberOfItems == 2 && form.accounts.item(at: 1)?.title == "Codex API 1")
             #expect(sheet.key.stringValue.isEmpty && !sheet.save.isEnabled)
-            #expect(form.allow.state == .off && form.trust.state == .off)
+            #expect(form.allow.state == .off)
             #expect(try fixture.setup.saved() == nil)
             #expect(app.windows.isEmpty)
             #expect(!form.connect.isEnabled && form.accounts.indexOfSelectedItem == 0)
             let accountID = try #require(form.accounts.item(at: 1)?.representedObject as? String)
             form.send(.account(accountID))
-            form.trust.performClick(nil)
             form.allow.performClick(nil)
             form.connect.performClick(nil)
             try await eventually("Connect should open the real workspace") { app.opening == nil }
@@ -173,12 +172,32 @@ struct ApplicationFlowTests {
             #expect(window.display.accountName == "Codex API 1")
             let settings = try Data(contentsOf: fixture.setup.settingsURL)
             #expect(settings.range(of: Data("inert-test-value".utf8)) == nil)
-            try await eventually("A coding account can send") { window.display.canSend }
+            try await eventually("The explicitly selected API account can send") { window.display.canSend }
             #expect(try await window.access.api.listThreads(projectID: window.access.scope.projectID).isEmpty)
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "before\n")
             let root = try #require(window.surface.window.contentView as? Content)
+            #expect(!window.display.subscription && window.display.projectID == nil)
+            app.chooseProject = { _ in fixture.project }
+            app.confirmProject = { _, folder in folder == fixture.project }
+            root.model.perform(.addProject)
+            try await eventually("An explicit trust decision registers the chosen project") {
+                app.switching.isEmpty && window.display.projectID != nil && window.display.canSend
+            }
+            let projectID = try #require(window.display.projectID)
+            #expect(root.model.draft.access == .none)
+            root.model.perform(.access(.ask))
             root.composer.editor.insertText("Edit marker", replacementRange: .init(location: 0, length: 0))
             root.composer.send()
+            try await eventually("The provider needs permission to write to the selected project") {
+                window.display.canDecide && !window.busy
+            }
+            #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "before\n")
+            window.confirm = { _, details, allow, reply in
+                let expected = allow && details.contains("fixture.txt") && details.contains(fixture.project.path)
+                #expect(expected)
+                reply(expected)
+            }
+            root.transcript.footer.primary.performClick(nil)
             try await eventually("The service should report a real, completed provider turn and file patch") {
                 window.display.canSend && window.display.selected != nil && !window.busy
                     && window.display.threads.first?.files.first?.patch.contains("+after") == true
@@ -187,7 +206,7 @@ struct ApplicationFlowTests {
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "after\n")
             root.composer.editor.insertText("Follow up later", replacementRange: .init(location: 0, length: 0))
             #expect(await app.safety.saveForQuit([window]) == nil)
-            return (window.id, selected, accountID)
+            return (window.id, selected, accountID, projectID)
         }
         try await fixture.managed { service, _ in
             let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
@@ -195,9 +214,11 @@ struct ApplicationFlowTests {
             app.presentSetup(restoring: true)
             try await eventually("Restore the last verified account without new consent") { app.opening == nil }
             let window = try #require(app.windows[saved.0])
+            #expect(app.panel == nil && window.display.projectID == nil)
+            window.handle(.chooseProject(saved.3))
             try await eventually("The existing prompt and response should appear with the newer draft") {
                 window.display.canSend && window.surface.input == "Follow up later"
-                    && window.display.threads.first?.messages.count == 2
+                    && (window.display.threads.first?.messages.count ?? 0) >= 2
             }
             #expect(window.display.selected == saved.1 && window.access.scope.accountID == saved.2)
             #expect(try await window.access.api.readTranscript(id: saved.1).turns.count == 1)

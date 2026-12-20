@@ -72,7 +72,9 @@ extension Content {
                         if model?.selected == id { model?.perform(.stop) }
                     }, at: 1)
             }
-        } else if model.connection?.state.coding != false {
+        } else if model.connection == nil
+            || (model.connection?.state.canChooseAccess == true && model.draft.access != .none)
+        {
             let place: Location = model.draft.location == .local ? .worktree : .local
             items.append(
                 PaletteAction(
@@ -81,10 +83,9 @@ extension Content {
                     model?.perform(.location(place))
                 })
         }
-        let allowsAccess =
-            model.connection == nil || (model.selected == nil && model.connection?.state.canChooseAccess == true)
+        let allowsAccess = model.connection?.state.canChooseAccess ?? true
         for access in Access.allCases where allowsAccess && model.draft.access != access {
-            let title = model.connection != nil && access == .ask ? "Read and edit" : access.rawValue
+            let title = access.rawValue
             items.append(
                 PaletteAction(title, icon: "checkmark.shield", hint: "Access") { [weak model] in
                     model?.perform(.access(access))

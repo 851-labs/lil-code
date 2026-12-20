@@ -52,15 +52,28 @@ history pages. Review the complete current action and allowed choices before
 preparing an approval, and keep the server's thread and turn IDs for Stop
 and saved changes. Unavailable or truncated reviews are explicitly marked.
 
+Before writing, check that `hello()` advertises `conversationAccess` and verify
+the current client's grants. The host manages saved accounts. Each account
+determines the provider and billing method. A local subscription start requires
+the host's separate, verified owner channel. Never retry a rejected scoped call
+with that authority.
+
+Start a conversation with `prepareThreadStart(accountID:prompt:)`. A project is
+optional and selecting one grants no file access. In a trusted project the user
+can choose `.read` to read files or `.edit` to request approval for edits and
+commands. Keep the default `.none` on every new conversation until they choose.
+
+For each follow-up, call
+`prepareTurnStart(threadID:prompt:access:expectedHeadTurnID:)` with the user's
+current choice and the last turn ID they saw. This prevents an older window
+from silently inheriting or changing another window's permissions. After a stale
+turn error, refresh the transcript and let the user review before sending again.
+`ThreadRecord.access` gives the current permission. `Turn.access` records the
+permission used for that specific turn.
+
 The typed start, follow-up, cancel and approval helpers generate a request ID
 unless the caller is restoring an existing attempt. They freeze the input
-before the first send. The caller must explicitly choose a provider and
-account. A local subscription start requires the host's separate, verified
-owner channel. Never retry a rejected scoped call with that authority.
-Use explicit `subscriptionMode: .project` and `access: .edit` only after checking
-the selected provider's project capability. Explicit `.chat` requires read-only
-Local access. Omit the mode for API accounts and legacy Local Chat sessions.
-Never drop the mode after a failure.
+before the first send.
 
 Use `prepareThreadStart(json:)` with the original UTF-8 input. It validates
 the input and binds it to this client. The resulting value distinguishes

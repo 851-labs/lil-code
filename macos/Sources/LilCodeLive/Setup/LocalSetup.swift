@@ -17,99 +17,124 @@ package struct LocalSetup: Sendable {
     }
 
     package func saved() throws -> LocalSelection? {
-        try readSettings()?.selection
+        try readSettings()?.accounts.first?.value.selection
     }
 
-    /// Called only after an explicit request to list existing coding accounts.
-    package func keyAccounts(using service: any LocalSetupService) async throws -> [LocalKeyAccount] {
+    package func savedAccounts() throws -> [LocalAccount] {
+        try readSettings()?.accounts.map(\.value) ?? []
+    }
+
+    package func savedProjects() throws -> [LocalProject] {
+        try readSettings()?.projects.map(\.value) ?? []
+    }
+
+    private func owner(using service: any LocalSetupService, deviceID: String?) async throws
+        -> (ServiceEndpoint, SetupOwner)
+    {
         try Task.checkCancellation()
+        let endpoint = try await service.ensure()
+        guard let instanceID = endpoint.instanceID else { throw ServiceFailure.denied }
+        guard deviceID == nil || deviceID == endpoint.deviceID else { throw ServiceFailure.changed }
+        let owner = SetupOwner(service: service, instanceID: instanceID)
+        try await owner.requireConversationAccess(on: endpoint)
+        return (endpoint, owner)
+    }
+
+    /// Called only after an explicit request to list separately billed accounts.
+    package func keyAccounts(using service: any LocalSetupService) async throws -> [LocalKeyAccount] {
         guard let codex = service.launch.codex, FileIdentity.executable(codex) != nil,
             service.launch.providerNetwork
         else { throw LocalSetupError.missingTool(.codex) }
-        let endpoint = try await service.ensure()
-        guard let instanceID = endpoint.instanceID else { throw ServiceFailure.denied }
-        return try await SetupOwner(service: service, instanceID: instanceID).keyAccounts()
+        let (_, owner) = try await owner(using: service, deviceID: readSettings()?.deviceID)
+        return try await owner.keyAccounts()
     }
 
-    /// Set trustingProject only for a user-confirmed selection. Reopening
-    /// must never grant trust, reconnect a revoked login or create a project.
+    /// Call only after the user has confirmed trust for the indicated folder.
+    /// Registration neither selects an account nor issues a client grant.
+    func register(
+        _ url: URL, using service: any LocalSetupService,
+        confirmed: (path: String, identity: FileIdentity)? = nil
+    ) async throws -> LocalProject {
+        let folder = try FileIdentity.project(url)
+        if let confirmed {
+            guard folder.identity == confirmed.identity, folder.path.utf8.elementsEqual(confirmed.path.utf8)
+            else { throw LocalSetupError.trustRequired }
+        }
+        let (endpoint, owner) = try await owner(using: service, deviceID: readSettings()?.deviceID)
+        let existing = try await owner.project(at: folder.path, restoring: nil)
+        let current = try FileIdentity.project(url)
+        guard current.identity == folder.identity, current.path.utf8.elementsEqual(folder.path.utf8) else {
+            throw LocalSetupError.trustRequired
+        }
+        let id = try await owner.trust(path: folder.path, projectID: existing)
+        _ = try await owner.project(at: folder.path, restoring: id)
+        let project = LocalProject(id: id, url: URL(filePath: folder.path, directoryHint: .isDirectory))
+        let record = LocalSettings.Project(value: project, folder: folder.identity)
+        try updateSettings(deviceID: endpoint.deviceID) { settings in
+            try record.verify()
+            settings.projects.removeAll { $0.value.id == project.id || $0.value.url == project.url }
+            settings.projects.append(record)
+        }
+        return project
+    }
+
+    /// Restoring an account (including a switch to a saved one) must never
+    /// rebind a revoked login. Only a fresh user connection may create one.
     package func connect(
-        _ selection: LocalSelection, using service: any LocalSetupService, trustingProject: Bool
+        _ selection: LocalSelection, using service: any LocalSetupService, restoring: Bool = false,
+        projectID: String? = nil
     ) async throws -> LocalWorkspace {
         try Task.checkCancellation()
         guard selection.launch == service.launch else { throw ServiceFailure.configurationMismatch }
+        guard selection.isValid else { throw LocalSetupError.keyAccountUnavailable }
         guard let tool = FileIdentity.executable(selection.executable) else {
             throw LocalSetupError.missingTool(selection.provider)
         }
-        guard selection.isValid else {
-            throw LocalSetupError.keyAccountUnavailable
+
+        let saved = try readSettings()
+        let previous = saved?.accounts.first {
+            $0.value.selection.provider == selection.provider
+                && $0.value.selection.keyAccountID == selection.keyAccountID
         }
-        let folder = try FileIdentity.project(selection.project)
-        let saved: LocalSettings?
-        if trustingProject {
-            saved = nil
-        } else {
-            guard let previous = try readSettings(), previous.selection == selection,
-                previous.folder == folder.identity
-            else { throw LocalSetupError.trustRequired }
+        if restoring {
+            guard let previous, previous.value.selection == selection else { throw LocalSetupError.accountChanged }
             guard previous.tool == tool else { throw LocalSetupError.missingTool(selection.provider) }
-            saved = previous
         }
+        let project = saved?.projects.first { $0.value.id == projectID }
+        guard projectID == nil || project != nil else { throw LocalSetupError.trustRequired }
+        try project?.verify()
 
-        let endpoint = try await service.ensure()
-        guard let instanceID = endpoint.instanceID else { throw ServiceFailure.denied }
-        if let saved, saved.deviceID != endpoint.deviceID { throw LocalSetupError.trustRequired }
-        let owner = SetupOwner(service: service, instanceID: instanceID)
-        if selection.mode == .subscriptionProject {
-            try await owner.requireProjectSupport(for: selection.provider, on: endpoint)
+        let (endpoint, owner) = try await owner(using: service, deviceID: saved?.deviceID)
+        if let project {
+            _ = try await owner.project(at: project.value.url.path, restoring: project.value.id)
         }
-        let project = try await owner.project(at: folder.path, restoring: saved?.projectID)
-        let accountID: String
-        let accountName: String
-        if let keyID = selection.keyAccountID {
-            guard saved == nil || saved?.accountID == keyID,
-                let account = try await owner.keyAccounts().first(where: { $0.id == keyID })
-            else { throw LocalSetupError.keyAccountUnavailable }
-            accountID = keyID
-            accountName = account.name.hasPrefix("Codex API ") ? account.name : "API · " + account.name
-        } else {
-            accountID = try await owner.account(for: selection.provider, restoring: saved?.accountID)
-            accountName = selection.provider.loginTitle
-        }
-        try await owner.inspect(selection.provider, accountID: accountID, usingKey: selection.keyAccountID != nil)
+        let account = try await owner.account(for: selection, savedID: previous?.value.id, restoring: restoring)
+        try await owner.inspect(selection.provider, accountID: account.id, usingKey: !selection.isSubscription)
 
-        // Verify the chosen login or local key configuration before granting trust.
-        guard try FileIdentity.project(selection.project).identity == folder.identity else {
-            throw LocalSetupError.trustRequired
-        }
+        // The client needs run to cancel a turn, and approve only for a
+        // trusted project. Every turn separately specifies file access.
+        try project?.verify()
         guard FileIdentity.executable(selection.executable) == tool else {
             throw LocalSetupError.missingTool(selection.provider)
         }
-        let projectID: String
-        if let saved {
-            projectID = saved.projectID
-        } else {
-            projectID = try await owner.trust(path: folder.path, projectID: project)
-        }
-
-        // turn.cancel needs run. Only an owner can start a native login turn.
         try Task.checkCancellation()
         let session = try await service.session(
-            projectID: projectID, accountID: accountID,
-            scopes: selection.mode.scopes)
-        try Task.checkCancellation()
-        guard session.endpoint.deviceID == endpoint.deviceID, session.endpoint.instanceID == instanceID,
-            session.endpoint.url == endpoint.url
-        else { throw ServiceFailure.changed }
-        if trustingProject {
-            try save(
-                LocalSettings(
-                    selection: selection, deviceID: endpoint.deviceID, projectID: projectID,
-                    accountID: accountID, folder: folder.identity, tool: tool))
+            projectID: projectID, accountID: account.id,
+            scopes: projectID == nil ? ["read", "run"] : ["read", "run", "approve"])
+        guard session.endpoint.sameInstance(as: endpoint) else { throw ServiceFailure.changed }
+        try updateSettings(deviceID: endpoint.deviceID) { settings in
+            if restoring, let previous, !settings.accounts.contains(previous) {
+                throw LocalSetupError.accountChanged
+            }
+            if let project {
+                guard settings.projects.contains(project) else { throw LocalSetupError.trustRequired }
+                try project.verify()
+            }
+            try settings.remember(account, tool: tool)
         }
         return LocalWorkspace(
-            selection: selection, projectID: projectID, accountID: accountID, accountName: accountName,
-            session: session)
+            selection: selection, project: project,
+            accountID: account.id, accountName: account.name, session: session)
     }
 }
 

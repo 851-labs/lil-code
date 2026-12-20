@@ -33,7 +33,7 @@ struct MutationTests {
     private func body(extra: String = "") -> Data {
         Data(
             """
-            { "prompt" : "Summarize café notes", "projectId": "p", "requestId" : "r-1"\(extra) }
+            { "prompt" : "Summarize café notes", "accountId": "a", "requestId" : "r-1"\(extra) }
 
             """.utf8)
     }
@@ -62,7 +62,8 @@ struct MutationTests {
     @Test func missingNullAndValueStayDistinct() async throws {
         let cases: [(String, Effort)] = [
             ("", .omitted), (#","effort":null"#, .null), (#","effort":"high""#, .value("high")),
-            (#","access":"read","model":null,"agent":null,"accountId":null"#, .omitted),
+            (#","access":"read","projectId":"p","model":null"#, .omitted),
+            (#","access":"none","projectId":null"#, .omitted),
         ]
         let recorder = RecordingTransport(receipt)
         let api = try fixtureAPI(recorder)
@@ -82,17 +83,22 @@ struct MutationTests {
             #""effort":"unknown""#, #""effort":true"#, #""access":"owner""#, #""access":null"#,
             #""location":null"#, #""location":{"kind":"remote"}"#, #""location":{"kind":"local","new":1}"#,
             #""attachmentIds":null"#, #""attachmentIds":["a","a"]"#, #""attachmentIds":["a","b","c","d","e"]"#,
-            #""subscriptionMode":null"#, #""subscriptionMode":"unknown""#,
-            #""subscriptionMode":"project""#, #""subscriptionMode":"chat","access":"edit""#,
+            #""subscriptionMode":"project""#, #""access":"read""#, #""access":"edit""#,
+            #""projectId":" ""#, #""projectId":"p","location":{"kind":"newWorktree","base":"main"}"#,
+            #""projectId":"p","access":"edit","location":{"kind":"newWorktree","base":"-b"}"#,
+            #""attachmentIds":["\#(String(repeating: "a", count: 64))"]"#,
             #""future":true"#,
         ] {
             #expect(throws: Failure.invalidRequest) { try api.prepareThreadStart(json: body(extra: ", " + field)) }
         }
         for raw in [
-            "{}", #"{"projectId":"p","prompt":"hi"}"#,
-            #"{"projectId":"p","requestId":"r","prompt":" "}"#,
-            #"{"projectId":"p","requestId":"","prompt":"hi"}"#,
-            #"{"projectId":"p","requestId":"r","prompt":"\#(String(repeating: "é",count:65_537))"}"#,
+            "{}", #"{"accountId":"a","prompt":"hi"}"#,
+            #"{"projectId":"p","requestId":"r","prompt":"hi"}"#,
+            #"{"accountId":" ","requestId":"r","prompt":"hi"}"#,
+            #"{"accountId":null,"requestId":"r","prompt":"hi"}"#,
+            #"{"accountId":"a","requestId":"r","prompt":" "}"#,
+            #"{"accountId":"a","requestId":"","prompt":"hi"}"#,
+            #"{"accountId":"a","requestId":"r","prompt":"\#(String(repeating: "é",count:65_537))"}"#,
         ] {
             #expect(throws: Failure.invalidRequest) { try api.prepareThreadStart(json: Data(raw.utf8)) }
         }

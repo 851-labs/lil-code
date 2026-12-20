@@ -27,7 +27,7 @@ struct LocalInstallation: Sendable {
         }
     }
 
-    var settings: URL { root.appending(path: "Workspace.json") }
+    var settings: URL { root.appending(path: "Accounts.json") }
     var drafts: URL { root.appending(path: "Drafts", directoryHint: .isDirectory) }
     var profile: URL { root.appending(path: "Local Service", directoryHint: .isDirectory) }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeSDK
 
 /// Every command runs the short-lived controller. The Rust service detaches
 /// itself and owns its own lifetime, including after a cancelled launch.
@@ -68,7 +69,16 @@ struct ServiceHelper: Sendable {
                 let status = await iterator.next()
                 let (output, error, written) = await (response, diagnostic, sent)
                 try Task.checkCancellation()
-                guard status == 0 else { throw ServiceFailure(diagnostic: error) }
+                guard status == 0 else {
+                    // The same head conflict as a scoped SDK call. Never
+                    // forward any server-supplied diagnostic to the composer.
+                    if arguments.first == "api", arguments.suffix(3) == ["call", "turn.start", "-"],
+                        error?.starts(with: "Error: HTTP 409 stale_turn ".utf8) == true
+                    {
+                        throw LilCodeAPI.Failure.server(status: 409, code: "stale_turn", message: nil)
+                    }
+                    throw ServiceFailure(diagnostic: error)
+                }
                 guard written, let output else { throw ServiceFailure.invalidResponse }
                 return output
             } onCancel: {
@@ -107,7 +117,8 @@ extension ServiceFailure {
         let message = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
         if message.contains("Service busy") {
             self = .busy
-        } else if message.contains("authentication failed") || message.contains("lacks thread read access")
+        } else if message.hasPrefix("Error: HTTP 409 reauth_required ")
+            || message.contains("authentication failed") || message.contains("lacks thread read access")
             || message.contains("HTTP 401 ") || message.contains("HTTP 403 ")
         {
             self = .denied

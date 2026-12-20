@@ -18,7 +18,7 @@ struct SetupOwner {
     }
 
     /// Reject older hosts before registering a project or binding an account.
-    func requireProjectSupport(for provider: LocalProvider, on endpoint: ServiceEndpoint) async throws {
+    func requireConversationAccess(on endpoint: ServiceEndpoint) async throws {
         struct Hello: Decodable {
             let deviceId: String
             let version: Int
@@ -28,8 +28,8 @@ struct SetupOwner {
         guard hello.deviceId == endpoint.deviceID, hello.version == endpoint.version else {
             throw ServiceFailure.changed
         }
-        guard hello.capabilities?.contains(provider.projectCapability) == true else {
-            throw LocalSetupError.projectsUnsupported(provider, endpoint)
+        guard hello.capabilities?.contains("conversationAccess") == true else {
+            throw LocalSetupError.conversationAccessUnsupported(endpoint)
         }
     }
 
@@ -43,8 +43,12 @@ struct SetupOwner {
             let projects: [Project]
         }
         let list: List = try await call("project.list", [String: String]())
+        let ids = Set(list.projects.map(\.projectId))
+        guard !ids.contains(""), ids.count == list.projects.count else { throw ServiceFailure.invalidResponse }
         let matches = list.projects.filter { $0.path == path }
-        guard matches.count <= 1, matches.first?.projectId.isEmpty != true else {
+        // Swift strings compare equivalent Unicode spellings as equal.
+        // Require the exact bytes that realpath and the server confirmed.
+        guard matches.count <= 1, matches.first?.path?.utf8.elementsEqual(path.utf8) != false else {
             throw LocalSetupError.trustRequired
         }
         if let expectedID {
@@ -73,11 +77,12 @@ struct SetupOwner {
         return result.projectId
     }
 
-    private struct Account: Decodable {
+    struct Account: Decodable, Sendable {
         let accountId: String
         let agent: String
         let provider: String
         let name: String
+        let auth: String
         let credentialStatus: String
 
         func matches(_ choice: LocalProvider) -> Bool {
@@ -103,12 +108,27 @@ struct SetupOwner {
 
     func keyAccounts() async throws -> [LocalKeyAccount] {
         try await accounts().compactMap {
-            guard $0.matches(.codex), $0.credentialStatus == "apiKey", !$0.name.isEmpty else { return nil }
+            guard $0.matches(.codex), $0.auth == "apiKey", $0.credentialStatus == "apiKey", !$0.name.isEmpty
+            else { return nil }
             return LocalKeyAccount(id: $0.accountId, name: $0.name)
         }
     }
 
-    func account(for provider: LocalProvider, restoring expectedID: String?) async throws -> String {
+    func account(for selection: LocalSelection, savedID: String?, restoring: Bool) async throws -> LocalAccount {
+        let provider = selection.provider
+        if let keyID = selection.keyAccountID {
+            guard !restoring || savedID == keyID,
+                let key = try await keyAccounts().first(where: { $0.id == keyID })
+            else { throw LocalSetupError.keyAccountUnavailable }
+            return LocalAccount(id: key.id, name: key.name, selection: selection)
+        }
+        let account = try await subscription(for: provider, savedID: savedID, restoring: restoring)
+        return LocalAccount(id: account.accountId, name: account.name, selection: selection)
+    }
+
+    private func subscription(for provider: LocalProvider, savedID: String?, restoring: Bool) async throws
+        -> Account
+    {
         struct Bind: Encodable {
             let requestId = UUID().uuidString
             let accountId: String
@@ -121,32 +141,35 @@ struct SetupOwner {
             throw LocalSetupError.accountChanged
         }
         if let local = bound.first {
-            guard !local.accountId.isEmpty, expectedID == nil || local.accountId == expectedID else {
-                throw LocalSetupError.accountChanged
-            }
-            return local.accountId
+            guard local.auth == "subscription", !local.name.isEmpty,
+                !restoring || local.accountId == savedID
+            else { throw LocalSetupError.accountChanged }
+            return local
         }
-        guard expectedID == nil else { throw LocalSetupError.accountChanged }
+        guard !restoring else { throw LocalSetupError.accountChanged }
 
-        // A provider can have many shared accounts, including ones with API
-        // keys. Only resume setup of our specifically named unbound account.
-        let name = "\(provider.title) on this Mac"
+        // Reconnect an explicitly chosen saved profile by ID, even if it was
+        // renamed. A first connection may resume this Mac's unfinished setup.
+        let previous = matching.first { $0.accountId == savedID }
+        let name = previous?.name ?? "\(provider.title) on this Mac"
+        let candidates = matching.filter { $0.name == name }
+        guard !name.isEmpty, candidates.count <= 1 else { throw LocalSetupError.accountChanged }
         let account: Account
-        if let existing = matching.first(where: { $0.name == name }) {
+        if let existing = candidates.first {
             account = existing
         } else {
             account = try await call(
                 "account.save",
-                ["requestId": UUID().uuidString, "agent": provider.rawValue, "name": name])
+                ["requestId": UUID().uuidString, "agent": provider.rawValue, "name": name, "auth": "subscription"])
         }
         guard account.matches(provider), account.name == name, !account.accountId.isEmpty,
-            account.credentialStatus == "reauthenticationRequired"
+            account.auth == "subscription", account.credentialStatus == "reauthenticationRequired"
         else { throw LocalSetupError.accountChanged }
         let result: Account = try await call("account.bind", Bind(accountId: account.accountId))
-        guard result.accountId == account.accountId, result.matches(provider),
-            result.credentialStatus == "localLogin"
+        guard result.accountId == account.accountId, result.matches(provider), result.name == name,
+            result.auth == "subscription", result.credentialStatus == "localLogin"
         else { throw LocalSetupError.accountChanged }
-        return result.accountId
+        return result
     }
 
     func inspect(_ provider: LocalProvider, accountID: String, usingKey: Bool) async throws {

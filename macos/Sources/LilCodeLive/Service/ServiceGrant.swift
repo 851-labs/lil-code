@@ -12,8 +12,14 @@ struct ServiceGrant: Hashable, Encodable, Sendable {
         let permissions = Set(scopes)
         guard permissions.contains("read"), permissions.isSubset(of: ["read", "run", "approve"]),
             projectID?.isEmpty != true, accountID?.isEmpty != true,
-            projectID != nil || permissions == ["read"], accountID == nil || permissions.contains("run")
+            accountID == nil || permissions.contains("run")
         else { throw ServiceFailure.invalidRequest }
+        if projectID == nil {
+            // An account may run a conversation without a checkout. Never
+            // grant unscoped execution or project approvals in that case.
+            let allowed: Set<String> = accountID == nil ? ["read"] : ["read", "run"]
+            guard permissions == allowed else { throw ServiceFailure.invalidRequest }
+        }
         self.projectId = projectID
         self.accountId = accountID
         self.scopes = permissions.sorted()

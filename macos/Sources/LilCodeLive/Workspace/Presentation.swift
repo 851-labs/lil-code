@@ -4,12 +4,24 @@ import LilCodeSDK
 
 extension SavedDraft {
     var input: ConnectedState.Input {
-        .init(text: text, worktree: location == .newWorktree, base: baseBranch, edit: access == .edit)
+        let permission: LilCodeClient.Access =
+            switch access {
+            case .none: .none
+            case .read: .readOnly
+            case .edit: .ask
+            }
+        return .init(text: text, worktree: location == .newWorktree, base: baseBranch, access: permission)
     }
 
     init(_ input: ConnectedState.Input) {
+        let permission: Access =
+            switch input.access {
+            case .none: .none
+            case .readOnly: .read
+            case .ask: .edit
+            }
         self.init(
-            text: input.text, location: input.worktree ? .newWorktree : .local, access: input.edit ? .edit : .read,
+            text: input.text, location: input.worktree ? .newWorktree : .local, access: permission,
             baseBranch: input.base)
     }
 }
@@ -30,12 +42,21 @@ extension WorkspaceAccess {
     ) -> ConnectedState {
         let title = agent == "claude" ? "Claude Code" : (agent == "codex" ? "Codex" : agent)
         var state = ConnectedState(
-            project: project, provider: title, accountID: scope.accountID ?? scope.clientID,
-            accountName: account, coding: mode.isCoding, subscription: mode.isSubscription)
+            project: project, provider: title, accountID: scope.accountID,
+            accountName: account, subscription: isSubscription, projectID: scope.projectID,
+            projectPath: projectURL?.path)
         state.fresh = saved.fresh.input
         state.selected = saved.selected
         state.locked = locked
-        state.branches = ["HEAD"] + (snapshot.branches[scope.projectID]?.branches.map(\.name) ?? [])
+        state.projectBinding = scope.projectBinding
+        state.projectAvailable =
+            snapshot.phase == .ready
+            && snapshot.projects.contains {
+                $0.projectID == scope.projectID && $0.trusted
+            }
+        if let projectID = scope.projectID {
+            state.branches = ["HEAD"] + (snapshot.branches[projectID]?.branches.map(\.name) ?? [])
+        }
         let rows = snapshot.threads.filter {
             !$0.archived && $0.projectID == scope.projectID && $0.ownerID == scope.deviceID
                 && $0.accountID == scope.accountID && $0.agent == agent
@@ -48,13 +69,13 @@ extension WorkspaceAccess {
             item.age = Self.age(row.updatedAt)
             item.input = .init(
                 text: saved.threads[id]?.text ?? "", worktree: row.location.kind == "newWorktree",
-                base: row.location.base ?? "HEAD", edit: row.access == "edit")
+                base: row.location.base ?? "HEAD", access: saved.threads[id]?.input.access ?? .none)
             let history = snapshot.transcripts[id]
             switch row.knownStatus {
             case .running, .stopping:
                 item.status = .working
             case .waiting:
-                let shown = review(row, pending: history?.pending ?? [])
+                let shown = review(row, turn: history?.turns.last, pending: history?.pending ?? [])
                 item.status = .approval(
                     id: shown.approval?.approvalID ?? "", summary: shown.summary,
                     folder: shown.approval?.cwd ?? shown.details, details: shown.details)
@@ -84,7 +105,7 @@ extension WorkspaceAccess {
         case .unsupported: feedback = WindowNotice("This server needs an update · Review setup", .setup)
         case .ready:
             let unavailable: WindowNotice?
-            if !snapshot.projects.contains(where: { $0.projectID == scope.projectID && $0.trusted }) {
+            if scope.projectID != nil && !state.projectAvailable {
                 unavailable = WindowNotice("Project unavailable · Review setup", .setup)
             } else if let id = saved.selected {
                 unavailable = permissions(for: id, row: selected, snapshot: snapshot, state: &state)
@@ -118,12 +139,6 @@ extension WorkspaceAccess {
     ) -> WindowNotice? {
         guard let row else { return WindowNotice("Conversation unavailable · Refresh", .refresh) }
         guard permits(row) else {
-            if mode == .chat, row.access == "edit" {
-                return WindowNotice("Open Project Coding to continue this thread", .setup)
-            }
-            if mode == .subscriptionProject, row.access == "read" {
-                return WindowNotice("Open Local Chat to continue this conversation", .setup)
-            }
             return WindowNotice("This conversation is read-only")
         }
         guard let history = snapshot.transcripts[id], history.thread == row else {
@@ -132,7 +147,7 @@ extension WorkspaceAccess {
         switch row.knownStatus {
         case .waiting:
             state.canStop = canStop
-            let shown = review(row, pending: history.pending)
+            let shown = review(row, turn: history.turns.last, pending: history.pending)
             if let reason = shown.refusal { return WindowNotice(reason, .refresh) }
             state.canDecide = hasApproval
             return hasApproval ? nil : WindowNotice("Approval requires additional access", .setup)

@@ -1,8 +1,8 @@
 import Foundation
 import LilCodeSDK
 
-/// A managed subscription is a distinct owner operation. It is never the
-/// fallback for a rejected or unavailable scoped request.
+/// Every window holds an exact account and optional project grant. An
+/// authenticated local start is chosen up front, never on a grant failure.
 struct WorkspaceAccess: Sendable {
     let service: LocalService
     let session: ServiceSession
@@ -13,10 +13,11 @@ struct WorkspaceAccess: Sendable {
     let agent: String
     let project: String
     let account: String
-    let mode: WorkspaceMode
-    let explicitChat: Bool
+    let isSubscription: Bool
+    let projectURL: URL?
+    let verifiedProject: LocalSettings.Project?
 
-    var hasApproval: Bool { supports("approval.respond", grant: "approve") }
+    var hasApproval: Bool { scope.projectID != nil && supports("approval.respond", grant: "approve") }
     var canStart: Bool { supports("thread.start", grant: "run") }
     var canContinue: Bool { supports("turn.start", grant: "run") }
     var canStop: Bool { supports("turn.cancel", grant: "run") }
@@ -31,14 +32,16 @@ struct WorkspaceAccess: Sendable {
         return try await open(
             service: service, session: workspace.session, projectID: workspace.projectID,
             accountID: workspace.accountID, agent: selection.provider.rawValue,
-            project: selection.project.lastPathComponent,
+            project: workspace.projectURL?.lastPathComponent ?? "No project",
             account: workspace.accountName,
-            mode: selection.mode)
+            isSubscription: selection.isSubscription, projectURL: workspace.projectURL,
+            verifiedProject: workspace.project)
     }
 
     static func open(
-        service: LocalService, session: ServiceSession, projectID: String, accountID: String?,
-        agent: String, project: String, account: String, mode: WorkspaceMode
+        service: LocalService, session: ServiceSession, projectID: String?, accountID: String,
+        agent: String, project: String, account: String, isSubscription: Bool, projectURL: URL? = nil,
+        verifiedProject: LocalSettings.Project? = nil
     ) async throws -> Self {
         let endpoint = session.endpoint
         let api = try LilCodeAPI(loopback: endpoint.url, token: session.token)
@@ -48,49 +51,56 @@ struct WorkspaceAccess: Sendable {
         }
         guard info.deviceID == endpoint.deviceID else { throw ServiceFailure.changed }
         let grant = try await api.currentClient()
-        let allowed = Set(mode.scopes)
-        let provider = LocalProvider(rawValue: agent)
-        let supported = provider.map { info.capabilities.contains($0.projectCapability) } ?? false
-        if mode == .subscriptionProject, let provider, !supported {
-            throw LocalSetupError.projectsUnsupported(provider, endpoint)
+        guard info.capabilities.contains("conversationAccess") else {
+            throw LocalSetupError.conversationAccessUnsupported(endpoint)
         }
-        guard grant.clientID != "owner", grant.projectID == projectID, grant.accountID == accountID,
+        let allowed: Set<String> = projectID == nil ? ["read", "run"] : ["read", "run", "approve"]
+        guard grant.clientID != "owner", !accountID.isEmpty,
+            grant.projectID == projectID, grant.accountID == accountID,
             session.clientID == nil || session.clientID == grant.clientID,
-            grant.scopes.contains("read"), grant.scopes.isSubset(of: allowed),
-            !mode.isSubscription || (provider != nil && accountID != nil && endpoint.instanceID != nil),
-            mode != .subscriptionProject || grant.scopes == allowed
+            grant.scopes.contains("read"), grant.scopes.isSubset(of: allowed)
         else { throw ServiceFailure.denied }
         let methods = try await api.listMethods()
-        if mode == .subscriptionProject {
-            for (name, scope) in [
-                ("thread.start", "run"), ("turn.start", "run"), ("turn.cancel", "run"),
-                ("approval.respond", "approve"),
-            ] {
-                guard methods.contains(where: { $0.name == name && $0.grant == scope && $0.mutation }) else {
+        if isSubscription || LocalProvider(rawValue: agent) != nil {
+            guard LocalProvider(rawValue: agent) != nil, endpoint.instanceID != nil,
+                grant.scopes == allowed, session.clientID == grant.clientID
+            else { throw ServiceFailure.denied }
+            var required = [("thread.start", "run"), ("turn.start", "run"), ("turn.cancel", "run")]
+            if projectID != nil { required.append(("approval.respond", "approve")) }
+            for (name, permission) in required {
+                guard methods.contains(where: { $0.name == name && $0.grant == permission && $0.mutation }) else {
                     throw ServiceFailure.incompatible
                 }
             }
         }
         let scope = DraftScope(
             deviceID: info.deviceID, clientID: grant.clientID, projectID: projectID, accountID: accountID,
-            subscriptionProject: mode == .subscriptionProject)
+            projectBinding: verifiedProject.map { "\($0.folder.device):\($0.folder.inode)" })
         return Self(
             service: service, session: session, scope: scope, api: api, grant: grant, methods: methods,
-            agent: agent, project: project, account: account, mode: mode,
-            explicitChat: mode == .chat && supported)
+            agent: agent, project: project, account: account,
+            isSubscription: isSubscription, projectURL: projectURL, verifiedProject: verifiedProject)
     }
 
-    func recheck() async throws {
+    func recheck(checkProject: Bool = false) async throws {
         let info = try await api.hello()
         guard info.deviceID == scope.deviceID, info.version == 1, info.capabilities.contains("sse") else {
             throw ServiceFailure.changed
         }
-        if mode == .subscriptionProject, let provider = LocalProvider(rawValue: agent),
-            !info.capabilities.contains(provider.projectCapability)
-        {
-            throw LocalSetupError.projectsUnsupported(provider, session.endpoint)
+        guard info.capabilities.contains("conversationAccess") else {
+            throw LocalSetupError.conversationAccessUnsupported(session.endpoint)
         }
         guard try await api.currentClient() == grant else { throw ServiceFailure.denied }
+        if checkProject, let verifiedProject {
+            // A refresh can race a send. The folder under this path and its
+            // server trust must still be the ones the user selected.
+            let id = verifiedProject.value.id
+            guard scope.projectID == id,
+                let project = try await api.listProjects().first(where: { $0.projectID == id }),
+                project.trusted, project.path?.utf8.elementsEqual(verifiedProject.value.url.path.utf8) != false
+            else { throw LocalSetupError.trustRequired }
+            try verifiedProject.verify()
+        }
         try Task.checkCancellation()
     }
 
@@ -98,63 +108,60 @@ struct WorkspaceAccess: Sendable {
         guard row.projectID == scope.projectID, row.ownerID == scope.deviceID,
             row.accountID == scope.accountID, agent == row.agent, !row.archived,
             row.imported == nil, row.knownStatus != nil, ["local", "newWorktree"].contains(row.location.kind),
-            ["read", "edit"].contains(row.access)
+            LilCodeAPI.ThreadAccess(rawValue: row.access) != nil
         else { return false }
-        switch mode {
-        case .chat: return row.access == "read" && row.location.kind == "local"
-        case .subscriptionProject: return row.access == "edit"
-        case .apiProject: return true
-        }
+        if scope.projectID == nil { return row.access == "none" && row.location.kind == "local" }
+        return row.access != "edit" || hasApproval
     }
 
     func feed() -> WorkspaceFeed {
         WorkspaceFeed(
-            api: api, access: grant, methods: methods, accountID: scope.accountID, projectID: scope.projectID)
+            api: api, access: grant, methods: methods, accountID: scope.accountID, projectID: scope.projectID,
+            ownerID: scope.deviceID)
     }
 
     func prepare(_ input: SavedDraft, threadID: String?) throws -> LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>
     {
-        guard let requestID = input.requestID else { throw ServiceFailure.invalidRequest }
+        guard let requestID = input.requestID,
+            let permission = LilCodeAPI.ThreadAccess(rawValue: input.access.rawValue)
+        else { throw ServiceFailure.invalidRequest }
+        guard scope.projectID != nil || (permission == .none && input.location == .local),
+            permission != .edit || hasApproval
+        else { throw ServiceFailure.denied }
         if let threadID {
-            guard canContinue else { throw ServiceFailure.denied }
-            return try api.prepareTurnStart(requestID: requestID, threadID: threadID, prompt: input.text)
+            guard canContinue, let head = input.expectedHeadTurnID else { throw ServiceFailure.denied }
+            return try api.prepareTurnStart(
+                requestID: requestID, threadID: threadID, prompt: input.text, access: permission,
+                expectedHeadTurnID: head)
         }
-        guard canStart else { throw ServiceFailure.denied }
-        let intent: LilCodeAPI.SubscriptionMode?
-        switch mode {
-        case .chat:
-            guard input.location == .local, input.access == .read else { throw ServiceFailure.denied }
-            intent = input.explicitChat == true ? .chat : nil
-        case .subscriptionProject:
-            guard input.access == .edit else { throw ServiceFailure.denied }
-            intent = .project
-        case .apiProject:
-            intent = nil
-        }
+        guard canStart, input.expectedHeadTurnID == nil,
+            permission != .none || input.location == .local
+        else { throw ServiceFailure.denied }
         return try api.prepareThreadStart(
-            requestID: requestID, projectID: scope.projectID, prompt: input.text,
+            requestID: requestID, accountID: scope.accountID, prompt: input.text, projectID: scope.projectID,
             location: input.location == .local ? .local : .newWorktree(base: input.baseBranch),
-            agent: agent, accountID: scope.accountID, access: input.access == .edit ? .edit : .read,
-            subscriptionMode: intent)
+            access: permission)
     }
 
     func submit(_ request: LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>) async throws -> LilCodeAPI.Receipt {
-        try await recheck()
-        if !mode.isSubscription { return try await request.send() }
-        guard let instance = session.endpoint.instanceID, let accountID = scope.accountID else {
+        try await recheck(checkProject: true)
+        if agent == "fake" && !isSubscription { return try await request.send() }
+        guard let instance = session.endpoint.instanceID, LocalProvider(rawValue: agent) != nil else {
             throw ServiceFailure.denied
         }
         return try await request.sendNative { method, body in
             try await service.nativeStart(
                 method: method, body: body, instanceID: instance, projectID: scope.projectID,
-                accountID: accountID, agent: agent, projectSubscription: mode == .subscriptionProject)
+                accountID: scope.accountID, agent: agent, isSubscription: isSubscription)
         }
     }
 
-    func review(_ row: LilCodeAPI.ThreadRecord, pending: [LilCodeAPI.Approval]) -> ApprovalReview {
+    func review(_ row: LilCodeAPI.ThreadRecord, turn: LilCodeAPI.Turn?, pending: [LilCodeAPI.Approval])
+        -> ApprovalReview
+    {
         ApprovalReview(
-            pending: pending, thread: row, ownerID: scope.deviceID, projectID: scope.projectID,
-            accountID: scope.accountID, now: Self.now, subscriptionProject: mode == .subscriptionProject)
+            pending: pending, thread: row, turn: turn, ownerID: scope.deviceID, projectID: scope.projectID,
+            accountID: scope.accountID, now: Self.now, subscription: isSubscription)
     }
 
     static var now: UInt64 { UInt64(max(0, Date().timeIntervalSince1970 * 1000)) }
@@ -162,7 +169,7 @@ struct WorkspaceAccess: Sendable {
     func decide(
         _ decision: LilCodeAPI.ApprovalDecision, shown: ApprovalReview
     ) async throws {
-        if mode == .subscriptionProject {
+        if isSubscription {
             try await service.nativeApproval(in: self, decision: decision, shown: shown)
         } else {
             try await verifiedDecision(decision, shown: shown).send()
@@ -173,9 +180,9 @@ struct WorkspaceAccess: Sendable {
         _ decision: LilCodeAPI.ApprovalDecision, shown: ApprovalReview
     ) async throws -> LilCodeAPI.PreparedMutation<Void> {
         guard hasApproval, let request = shown.approval else { throw ServiceFailure.denied }
-        try await recheck()
+        try await recheck(checkProject: decision == .allowOnce)
         let page = try await api.readTranscript(id: request.threadID, limit: 1)
-        let current = review(page.thread, pending: page.pending)
+        let current = review(page.thread, turn: page.turns.last, pending: page.pending)
         guard permits(page.thread), shown.permits(decision, current: current, now: Self.now) else {
             throw ServiceFailure.changed
         }

@@ -8,8 +8,8 @@ final class Composer: Surface, NSTextViewDelegate {
     let controls = Surface()
     private let placeholder = NSTextField(labelWithString: "")
     let access = ComboBox("Access", placeholder: "Search access levels…", placement: .init(side: .above))
-    let subscriptionMode = label("", 12, .labelColor, .medium)
-    private let modeIcon = NSImageView()
+    let noProject = label(Access.none.rawValue, 12, .secondaryLabelColor, .medium)
+    private let lock = NSImageView()
     let identity = ComboBox(
         "Account", placeholder: "Search accounts…", placement: .init(side: .above, alignment: .trailing))
     let engine = ComboBox(
@@ -20,6 +20,7 @@ final class Composer: Surface, NSTextViewDelegate {
     private let stopIcon = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "Stop")
     private let model: ConversationModel
     private var previousKey: DraftKey?
+    private var awaitingConnection = false
     private var selections: [DraftKey: NSRange] = [:]
     private var undoHistory: [DraftKey: UndoManager] = [:]
     var openAccounts: () -> Void = {}
@@ -28,9 +29,21 @@ final class Composer: Surface, NSTextViewDelegate {
     private(set) var height: CGFloat = 104
 
     struct DraftKey: Hashable {
-        var project: String
-        var thread: UUID?
-        var scope: UpdateScope?
+        let project: String
+        let thread: UUID?
+        let scope: UpdateScope?
+        let accountID: String?
+        let projectID: String?
+        let projectBinding: String?
+
+        @MainActor init(_ model: ConversationModel) {
+            project = model.project
+            thread = model.selected
+            scope = model.updates?.scope
+            accountID = model.connection?.state.accountID
+            projectID = model.connection?.state.projectID
+            projectBinding = model.connection?.state.projectBinding
+        }
     }
 
     init(model: ConversationModel) {
@@ -77,10 +90,8 @@ final class Composer: Surface, NSTextViewDelegate {
         access.onSelect = { [weak model] value in
             if let item = Access(rawValue: value) { model?.perform(.access(item)) }
         }
-        identity.onSelect = { [weak self] id in
-            guard let self, model.selected == nil else { return }
-            if id == Self.manageID { openAccounts() } else { model.perform(.account(id)) }
-        }
+        identity.onSelect = { [weak self] in self?.chooseAccount($0) }
+        identity.lineBreakMode = .byTruncatingMiddle
         engine.onSelect = { [weak model] in model?.perform(.model($0)) }
         unavailable.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)
         unavailable.imagePosition = .imageLeading
@@ -95,14 +106,30 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         submit.target = self
         submit.action = #selector(submitMessage)
-        modeIcon.setAccessibilityElement(false)
-        modeIcon.contentTintColor = .secondaryLabelColor
+        lock.setAccessibilityElement(false)
+        lock.contentTintColor = .secondaryLabelColor
+        lock.image = symbolImage(named: "lock")
+        noProject.toolTip = "Select a project in the sidebar, then choose access here."
+        noProject.setAccessibilityHelp(noProject.toolTip)
         controls.add(
-            placeholder, scroll, access, modeIcon, subscriptionMode, identity, engine, unavailable, submit)
+            placeholder, scroll, access, lock, noProject, identity, engine, unavailable, submit)
     }
     required init?(coder: NSCoder) { nil }
 
     private static let manageID = "action:manage"
+
+    private func chooseAccount(_ id: String) {
+        if let state = model.connection?.state {
+            guard !state.locked else { return }
+            if id == Self.manageID {
+                model.perform(.addAccount)
+            } else if id != state.accountID {
+                model.perform(.account(id))
+            }
+        } else if model.selected == nil {
+            if id == Self.manageID { openAccounts() } else { model.perform(.account(id)) }
+        }
+    }
 
     @objc private func connect() {
         if let connection = model.connection {
@@ -116,6 +143,74 @@ final class Composer: Surface, NSTextViewDelegate {
     }
 
     private func refreshChoices(_ value: Draft) {
+        let live = model.connection?.state
+        let hasProject = live == nil || live?.projectID != nil
+        access.isHidden = !hasProject
+        lock.isHidden = hasProject
+        noProject.isHidden = hasProject
+        engine.isHidden = live != nil
+        engine.isEnabled = live == nil
+        if let live {
+            refreshAccounts(live, modelName: value.identity.model)
+        } else {
+            refreshPreviewChoices(value)
+        }
+
+        let project = live?.projectPath ?? model.project
+        let section = "Next message in \(live?.composerProjectName ?? model.project)"
+        let options = hasProject ? Access.allCases : [.none]
+        access.update(
+            options.map { item in
+                ComboOption(item.rawValue, item.rawValue, symbol: item.symbol, section: section)
+            }, selected: value.access.rawValue)
+        access.isEnabled = live?.canChooseAccess ?? true
+        access.toolTip = value.access.help(for: project)
+        access.setAccessibilityHelp(access.toolTip)
+    }
+
+    private func refreshAccounts(_ live: ConnectedState, modelName: String) {
+        func title(_ name: String, subscription: Bool) -> String {
+            subscription ? "\(name) · Subscription" : "\(name) · API billing"
+        }
+        func symbol(_ provider: String) -> String {
+            HarnessSymbol(provider: provider)?.rawValue ?? "person.crop.circle"
+        }
+        if live.connecting {
+            identity.isEnabled = false
+            identity.title = "Connecting to \(live.provider)…"
+            identity.image = symbolImage(named: symbol(live.provider))
+            identity.toolTip = "You can type now. Send when the account is ready."
+            identity.setAccessibilityValue(identity.title)
+            identity.setAccessibilityHelp(identity.toolTip)
+            return
+        }
+        let accounts = live.accounts.map { account in
+            ComboOption(
+                account.id, title(account.name, subscription: account.subscription),
+                symbol: symbol(account.provider), section: "Accounts", keywords: account.provider)
+        }
+        let add = ComboOption(Self.manageID, "Add Account…", symbol: "plus.circle", keywords: "connect sign in")
+        let choices = accounts + [add]
+        // Never leave Return targeting a different billing source after a refresh.
+        if identity.options != choices { identity.dismiss() }
+        identity.update(choices, selected: live.accountID)
+        // The account list can be empty while reconnecting. Keep the actual
+        // billing source visible without offering an unavailable account.
+        let current = title(live.accountName, subscription: live.subscription)
+        if identity.selectedID == nil {
+            identity.title = current
+            identity.image = symbolImage(named: symbol(live.provider))
+        }
+        let provider = live.accountName == live.provider ? "" : "\(live.provider) · "
+        let name = modelName == "Default" ? "" : " · \(modelName)"
+        let description = provider + current + name
+        identity.isEnabled = !live.locked
+        identity.toolTip = "\(description)\nSwitch accounts or add an account"
+        identity.setAccessibilityValue(description)
+        identity.setAccessibilityHelp("Switch accounts or add an account")
+    }
+
+    private func refreshPreviewChoices(_ value: Draft) {
         let host = value.identity.host
         let accounts = model.accounts.map { account in
             let info = account.provider + (account.connected.contains(host) ? "" : " · Disconnected")
@@ -135,45 +230,24 @@ final class Composer: Surface, NSTextViewDelegate {
         let options = (model.account?.models ?? []).map { ComboOption($0, $0, symbol: icon, section: provider) }
         engine.update(options, selected: value.identity.model)
         engine.toolTip = "Choose a \(provider) model"
-        access.update(
-            Access.allCases.map { item in
-                ComboOption(
-                    item.rawValue, accessTitle(item), symbol: item == .ask ? "checkmark.shield" : "eye",
-                    section: "Access")
-            }, selected: value.access.rawValue)
-        access.toolTip = "Access for the next message — \(accessTitle(value.access))"
-        let fixedMode = model.connection?.state.subscription == true
-        access.isHidden = fixedMode
-        subscriptionMode.isHidden = !fixedMode
-        modeIcon.isHidden = !fixedMode
-        if let live = model.connection?.state {
-            engine.isEnabled = false
-            engine.toolTip = "Model selected by \(live.provider)"
-            access.isEnabled = live.canChooseAccess && model.selected == nil && !live.locked
-            identity.isEnabled = model.selected == nil && !live.locked
-            if live.subscription {
-                let edits = value.access == .ask
-                subscriptionMode.setAccessibilityLabel(accessTitle(value.access))
-                modeIcon.image = access.image
-                subscriptionMode.toolTip =
-                    edits
-                    ? "Read and edit the trusted project on this Mac with approval"
-                    : "Isolated chat on this Mac, without project files or commands"
-                identity.toolTip = "\(live.subscriptionName) subscription on this Mac"
-            }
-        }
-    }
-
-    private func accessTitle(_ value: Access) -> String {
-        if model.connection?.state.subscription == true {
-            return value == .ask ? "Project Coding" : "Local Chat"
-        }
-        return model.connection != nil && value == .ask ? "Read and edit" : value.rawValue
     }
 
     func refresh() {
-        let key = DraftKey(project: model.project, thread: model.selected, scope: model.updates?.scope)
+        let key = DraftKey(model)
         let value = model.draft
+        let connecting = model.connection?.state.connecting == true
+        // Adopt this editor only for its own unsent project-free draft. Leave
+        // the selected range, undo stack and any marked input in AppKit.
+        if awaitingConnection, !connecting, let pending = previousKey,
+            key.thread == nil, key.projectID == nil, editor.string == value.text
+        {
+            undoHistory[key] = undoHistory.removeValue(forKey: pending)
+            previousKey = key
+        }
+        awaitingConnection = connecting
+        if previousKey != key {
+            for box in [access, identity, engine] { box.dismiss() }
+        }
         if previousKey != key || (!editor.hasMarkedText() && editor.string != value.text) {
             if let previousKey { selections[previousKey] = editor.selectedRange() }
             editor.breakUndoCoalescing()
@@ -186,17 +260,15 @@ final class Composer: Surface, NSTextViewDelegate {
             editor.scrollRangeToVisible(editor.selectedRange())
             updateHeight()
         }
-        placeholder.stringValue = model.selected == nil ? "Describe a task or ask a question…" : "Ask a follow-up…"
+        placeholder.stringValue = model.selected == nil ? "Ask anything…" : "Ask a follow-up…"
+        editor.setAccessibilityPlaceholderValue(placeholder.stringValue)
         refreshChoices(value)
         if let live = model.connection?.state {
-            editor.isEditable = !live.locked
+            editor.isEditable = !live.locked || live.connecting
             unavailable.isHidden = live.notice == nil
             unavailable.isEnabled = live.recovery != nil && !live.locked
             unavailable.title = live.notice ?? ""
-            unavailable.lineBreakMode = .byTruncatingTail
-            if !live.coding && model.selected == nil {
-                placeholder.stringValue = "Ask a question in an isolated chat…"
-            }
+            unavailable.lineBreakMode = .byTruncatingMiddle
         } else {
             unavailable.isHidden = model.available
             unavailable.title = "Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts"
@@ -271,12 +343,20 @@ final class Composer: Surface, NSTextViewDelegate {
         return true
     }
 
+    private var noticeHeight: CGFloat {
+        if unavailable.isHidden { return 0 }
+        return model.connection == nil ? 28 : 20
+    }
+
     private func updateHeight() {
         guard scroll.bounds.width > 1, let manager = editor.layoutManager, let container = editor.textContainer
         else { return }
         manager.ensureLayout(for: container)
         let used = max(manager.usedRect(for: container).height, manager.extraLineFragmentRect.maxY)
-        let next = max(104, min(212, ceil(used) + 66)) + (unavailable.isHidden ? 0 : 28)
+        // A one-line message and a connection notice fit in the resting
+        // composer. Keep the insertion point still while the server connects.
+        let minimum: CGFloat = model.connection == nil ? 104 + noticeHeight : 104
+        let next = max(minimum, min(212, ceil(used) + 66) + noticeHeight)
         if height != next {
             height = next
             heightChanged()
@@ -290,7 +370,7 @@ final class Composer: Surface, NSTextViewDelegate {
         material.frame = bounds
         controls.frame = material.bounds
         placeholder.place(14, 14, w - 28, 20)
-        scroll.place(16, 14, w - 32, h - 64 - (unavailable.isHidden ? 0 : 28))
+        scroll.place(16, 14, w - 32, h - 64 - noticeHeight)
         editor.minSize = NSSize(width: 0, height: scroll.contentSize.height)
         editor.setFrameSize(
             NSSize(width: scroll.contentSize.width, height: max(editor.frame.height, scroll.contentSize.height)))
@@ -300,35 +380,50 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         let value = model.draft
         let compact = w < 490
-        let accessTitle =
-            !access.isHidden && w < 465 && value.access == .ask
-            ? (model.connection == nil ? "Ask" : "Edit") : accessTitle(value.access)
-        let modelTitle = compact ? value.identity.model : "\(value.identity.provider) · \(value.identity.model)"
-        if access.title != accessTitle { access.title = accessTitle }
-        if engine.title != modelTitle { engine.title = modelTitle }
         let center = h - 26
         submit.place(w - 42, center - 15, 30, 30)
         let gap: CGFloat = compact ? 3 : 8
-        let accountWidth = min(ceil(identity.fittingSize.width), w * 0.25)
-        let accessWidth = min(ceil(access.fittingSize.width), w * 0.32)
-        let available = submit.frame.minX - 12 - 3 * gap
-        let modelWidth = min(ceil(engine.fittingSize.width), available - accountWidth - accessWidth)
-        engine.place(submit.frame.minX - gap - modelWidth, center - 13, modelWidth, 26)
-        identity.place(engine.frame.minX - gap - accountWidth, center - 13, accountWidth, 26)
-        access.place(12, center - 13, accessWidth, 26)
-        if !subscriptionMode.isHidden {
-            let space = max(0, identity.frame.minX - gap - 40)
-            let full =
-                ceil(
-                    (accessTitle as NSString).size(withAttributes: [
-                        .font: subscriptionMode.font ?? NSFont.systemFont(ofSize: 12)
-                    ]).width) + 4
-            let short = value.access == .ask ? "Coding" : "Chat"
-            let title = full <= space ? accessTitle : short
-            if subscriptionMode.stringValue != title { subscriptionMode.stringValue = title }
-            modeIcon.place(19, center - 8, 16, 16)
-            subscriptionMode.place(40, center - 8, min(space, ceil(subscriptionMode.fittingSize.width)), 17)
+        let leading: CGFloat
+        if access.isHidden {
+            lock.place(16, center - 8, 16, 16)
+            noProject.place(36, center - 8, ceil(noProject.fittingSize.width), 17)
+            leading = noProject.frame.maxX + gap
+        } else {
+            let short = value.access == .ask && (compact || !engine.isHidden && w < 560)
+            let title = short ? "Ask to edit or run" : value.access.rawValue
+            if access.title != title { access.title = title }
+            access.place(12, center - 13, ceil(access.fittingSize.width), 26)
+            leading = access.frame.maxX + gap
         }
+        var trailing = submit.frame.minX - gap
+        if !engine.isHidden {
+            let title = compact ? value.identity.model : "\(value.identity.provider) · \(value.identity.model)"
+            if engine.title != title { engine.title = title }
+            let reserved = min(ceil(identity.fittingSize.width), w * 0.25)
+            let width = min(ceil(engine.fittingSize.width), max(0, trailing - leading - reserved - gap))
+            engine.place(trailing - width, center - 13, width, 26)
+            trailing = engine.frame.minX - gap
+        }
+        let width = min(ceil(identity.fittingSize.width), max(0, trailing - leading))
+        identity.place(trailing - width, center - 13, width, 26)
         updateHeight()
+    }
+}
+
+extension Access {
+    fileprivate var symbol: String {
+        switch self {
+        case .none: "lock"
+        case .readOnly: "eye"
+        case .ask: "checkmark.shield"
+        }
+    }
+
+    fileprivate func help(for project: String) -> String {
+        switch self {
+        case .none: "No file access or commands in \(project)."
+        case .readOnly: "Read files in \(project). No edits or commands."
+        case .ask: "Read files in \(project). Ask before each edit or command."
+        }
     }
 }

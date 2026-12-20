@@ -26,12 +26,11 @@ actor ClaudeProjectScript: ClientTransport {
         let endpoint = try await service.ensure()
         let api = LilCodeAPI(serverURL: endpoint.url, transport: self)
         let session = ServiceSession(endpoint: endpoint, token: "fixture", clientID: "c")
-        let scope = DraftScope(
-            deviceID: owner, clientID: "c", projectID: "p", accountID: "a", subscriptionProject: true)
+        let scope = DraftScope(deviceID: owner, clientID: "c", projectID: "p", accountID: "a")
         return try await WorkspaceAccess(
             service: service, session: session, scope: scope, api: api, grant: api.currentClient(),
             methods: api.listMethods(), agent: "claude", project: "Sample", account: "Claude Code",
-            mode: .subscriptionProject, explicitChat: false)
+            isSubscription: true, projectURL: URL(filePath: "/project"), verifiedProject: nil)
     }
 
     private func call(_ args: [String], _ input: Data) throws -> Data {
@@ -47,13 +46,18 @@ actor ClaudeProjectScript: ClientTransport {
             JSONSerialization.jsonObject(with: input.suffix(from: start + 1)) as? [String: Any])
         switch args[6] {
         case "account.list":
-            return Data(
-                #"{"accounts":[{"accountId":"a","agent":"claude","credentialStatus":"\#(binding)"}]}"#.utf8)
+            try #require(request.isEmpty)
+            let account = """
+                {"accountId":"a","agent":"claude","name":"Claude Code","provider":"anthropic",
+                 "auth":"subscription","credentialStatus":"\(binding)"}
+                """
+            return Data(#"{"accounts":[\#(account)]}"#.utf8)
         case "thread.start":
-            try #require(step == .idle && request["agent"] as? String == "claude")
-            try #require(request["accountId"] as? String == "a" && request["projectId"] as? String == "p")
+            try #require(step == .idle && (request["requestId"] as? String)?.isEmpty == false)
             try #require(
-                request["access"] as? String == "edit" && request["subscriptionMode"] as? String == "project")
+                Set(request.keys) == ["requestId", "accountId", "projectId", "prompt", "location", "access"])
+            try #require(request["accountId"] as? String == "a" && request["projectId"] as? String == "p")
+            try #require(request["access"] as? String == "edit")
             try #require(request["location"] as? [String: String] == ["kind": "local"])
             try #require(request["prompt"] as? String == "Review the notes")
             step = .decline
@@ -117,7 +121,7 @@ actor ClaudeProjectScript: ClientTransport {
         switch operationID {
         case "serverHello":
             json = """
-                {"version":1,"deviceId":"\(owner)","capabilities":["sse","claudeSubscriptionProjects"],"maxRequestBytes":1048576}
+                {"version":1,"deviceId":"\(owner)","capabilities":["sse","conversationAccess"],"maxRequestBytes":1048576}
                 """
         case "apiList":
             let methods = [
@@ -135,7 +139,7 @@ actor ClaudeProjectScript: ClientTransport {
             let answer = step == .completed ? "Review complete" : "Reviewing"
             json = """
                 {"seq":\(step.rawValue),"thread":\(thread),"pending":[\(pending)],
-                 "turns":[{\(ids),"number":1,"status":"\(status)"}],
+                 "turns":[{\(ids),"number":1,"access":"edit","status":"\(status)"}],
                  "items":[{\(ids),"itemId":"answer","position":1,"role":"assistant","text":"\(answer)"}]}
                 """
         case "events", "projectList", "clientCurrent":

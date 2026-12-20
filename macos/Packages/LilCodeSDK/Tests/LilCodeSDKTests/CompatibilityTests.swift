@@ -57,6 +57,7 @@ struct CompatibilityTests {
             let api = try fixtureAPI(transport)
             let data = try await api.readThread(id: String(UInt64.max))
             #expect(data.knownStatus == .completed)
+            #expect(data.turnID == "9223372036854775808")
             #expect(data.before == nil && data.effort == nil)
             let sent = try #require(await transport.requests.first?.body)
             let json = try JSONSerialization.jsonObject(with: sent)

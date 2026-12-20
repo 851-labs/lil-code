@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeSDK
 import Testing
 
 @testable import LilCodeLive
@@ -46,6 +47,36 @@ struct ServiceProcessTests {
         #expect(result == largeInput)
         await #expect(throws: ServiceFailure.unavailable) {
             try await helper.invoke(["ensure", "--external"], Data("private-test-value".utf8))
+        }
+    }
+
+    @Test func onlyAStaleTurnReturnsTheHeadConflictWithoutItsDiagnostic() async throws {
+        let root = try serviceTestDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try writeHelper(
+            """
+            echo 'Error: HTTP 409 stale_turn — private diagnostic' >&2
+            exit 1
+            """, inside: root)
+        let helper = ServiceHelper(url: fixture)
+        let arguments = ["api", "--profile", root.path, "--instance", ServiceScript.id, "call"]
+        await #expect(throws: LilCodeAPI.Failure.server(status: 409, code: "stale_turn", message: nil)) {
+            try await helper.invoke(arguments + ["turn.start", "-"], Data())
+        }
+        await #expect(throws: ServiceFailure.unavailable) {
+            try await helper.invoke(arguments + ["thread.start", "-"], Data())
+        }
+    }
+
+    @Test func aRevokedLoginLetsTheComposerOfferAccountRecovery() async throws {
+        let root = try serviceTestDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = try writeHelper("echo 'Error: HTTP 409 reauth_required — private' >&2; exit 1", inside: root)
+        let helper = ServiceHelper(url: fixture)
+        await #expect(throws: ServiceFailure.denied) {
+            try await helper.invoke(
+                ["api", "--profile", root.path, "--instance", ServiceScript.id, "call", "thread.start", "-"],
+                Data())
         }
     }
 

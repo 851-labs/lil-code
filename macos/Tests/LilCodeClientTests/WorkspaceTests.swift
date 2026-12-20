@@ -285,6 +285,7 @@ private final class ControlledUpdates: UpdateClient {
         try await eventually { sender.model.current?.phase == .idle }
         #expect(sender.model.current?.entries.last?.block == .status("Stopped"))
         sender.model.perform(.new(sender.model.project))
+        sender.model.perform(.access(.ask))
         sender.model.draft.text = "Close while streaming"
         sender.model.perform(.send)
         let second = try #require(sender.model.selected)
@@ -378,6 +379,7 @@ private final class ControlledUpdates: UpdateClient {
             reader.window.close()
             restricted.window.close()
         }
+        sender.model.perform(.access(.ask))
         sender.model.draft.text = "Sample request"
         sender.model.perform(.send)
         let id = try #require(sender.model.selected)

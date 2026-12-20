@@ -21,44 +21,28 @@ extension LilCodeAPI {
     }
 
     public enum ThreadAccess: String, Sendable {
-        case read, edit
-    }
-
-    public enum SubscriptionMode: String, Sendable {
-        case chat, project
+        case none, read, edit
     }
 
     public enum ApprovalDecision: String, Sendable {
         case allowOnce, deny
     }
 
-    /// Bind the provider explicitly. The server's shared defaults can change
-    /// between attempts and can select a simulated provider if no agent is set.
+    /// The saved account selects the provider and billing method. Selecting a
+    /// project alone never grants the agent access to its files.
     public func prepareThreadStart(
-        requestID: String = UUID().uuidString, projectID: String, prompt: String,
-        location: ThreadLocation = .local, agent: String, accountID: String? = nil,
-        model: String? = nil, effort: String? = nil, access: ThreadAccess = .read,
-        attachmentIDs: [String] = [], subscriptionMode: SubscriptionMode? = nil
+        requestID: String = UUID().uuidString, accountID: String, prompt: String,
+        projectID: String? = nil, location: ThreadLocation = .local,
+        model: String? = nil, effort: String? = nil, access: ThreadAccess = .none,
+        attachmentIDs: [String] = []
     ) throws -> PreparedMutation<Receipt> {
-        guard present(projectID), present(agent), accountID.map(present) ?? (agent == "fake"),
-            model.map(present) ?? true
+        guard let permission = Components.Schemas.ThreadStartInputAccess(rawValue: access.rawValue)
         else { throw Failure.invalidRequest }
-        let supportsLogin = agent == "codex" || agent == "claude"
-        let readOnlyChat = location == .local && access == .read
-        if let subscriptionMode {
-            guard supportsLogin, accountID != nil, subscriptionMode == .chat ? readOnlyChat : access == .edit
-            else { throw Failure.invalidRequest }
-        }
         let target: Components.Schemas.ThreadStartInputLocation
         switch location {
         case .local:
             target = .case1(.init(kind: .local))
         case .newWorktree(let base):
-            guard !base.isEmpty, base.utf8.count <= 1024, !base.hasPrefix("-"), !base.contains(".."),
-                base.unicodeScalars.allSatisfy({
-                    CharacterSet.alphanumerics.contains($0) || "-_./".unicodeScalars.contains($0)
-                })
-            else { throw Failure.invalidRequest }
             target = .case2(.init(base: base, kind: .newWorktree))
         }
         let reasoning = try effort.map { value in
@@ -66,27 +50,31 @@ extension LilCodeAPI {
             else { throw Failure.invalidRequest }
             return level
         }
-        try validatePrompt(prompt, attachmentIDs: attachmentIDs)
         let input = Components.Schemas.ThreadStartInput(
-            access: access == .edit ? .edit : .read, accountId: accountID, agent: agent,
+            access: permission, accountId: accountID,
             attachmentIds: attachmentIDs.isEmpty ? nil : attachmentIDs, effort: reasoning,
-            location: target, model: model, projectId: projectID, prompt: prompt, requestId: requestID,
-            subscriptionMode: subscriptionMode.map { $0 == .chat ? .chat : .project })
-        let native = supportsLogin && (readOnlyChat || subscriptionMode == .project)
-        return try prepare(requestID, Operations.ThreadStart.id, input, native: native ? .thread : nil) {
+            location: target, model: model, projectId: projectID, prompt: prompt, requestId: requestID)
+        try input.validateStart()
+        return try prepare(requestID, Operations.ThreadStart.id, input, native: .thread) {
             client, input in
             let result = try await client.threadStart(body: .json(input)).ok.body.json
             return try receipt(result.threadId, result.turnId)
         }
     }
 
+    /// Always freeze the composer's explicit permission. An omitted access field
+    /// would silently inherit the latest choice made in any other window.
     public func prepareTurnStart(
-        requestID: String = UUID().uuidString, threadID: String, prompt: String, attachmentIDs: [String] = []
+        requestID: String = UUID().uuidString, threadID: String, prompt: String,
+        access: ThreadAccess, expectedHeadTurnID: String, attachmentIDs: [String] = []
     ) throws -> PreparedMutation<Receipt> {
-        guard present(threadID) else { throw Failure.invalidRequest }
+        guard present(threadID), present(expectedHeadTurnID),
+            let permission = Components.Schemas.TurnStartInputAccess(rawValue: access.rawValue)
+        else { throw Failure.invalidRequest }
         try validatePrompt(prompt, attachmentIDs: attachmentIDs)
         let input = Components.Schemas.TurnStartInput(
-            attachmentIds: attachmentIDs.isEmpty ? nil : attachmentIDs, prompt: prompt,
+            access: permission, attachmentIds: attachmentIDs.isEmpty ? nil : attachmentIDs,
+            expectedHeadTurnId: expectedHeadTurnID, prompt: prompt,
             requestId: requestID, threadId: threadID)
         return try prepare(requestID, Operations.TurnStart.id, input, native: .turn(threadID)) { client, input in
             let result = try await client.turnStart(body: .json(input)).ok.body.json
@@ -145,7 +133,6 @@ private enum NativeRoute: Sendable {
     case thread
     case turn(String)
     case approval
-
 }
 
 extension LilCodeAPI.PreparedMutation where Output == LilCodeAPI.Receipt {
@@ -201,6 +188,28 @@ private func receipt(_ threadID: String, _ turnID: String, matching expected: St
 
 private func present(_ value: String) -> Bool {
     !value.contains("\0") && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+}
+
+extension Components.Schemas.ThreadStartInput {
+    /// Raw and typed starts must make the same authorization checks.
+    func validateStart() throws {
+        let permission = access ?? .none
+        let attachments = attachmentIds ?? []
+        guard present(requestId), requestId.utf8.count <= 128, let accountId, present(accountId),
+            projectId.map(present) ?? true, model.map(present) ?? true,
+            projectId != nil || (permission == .none && attachments.isEmpty)
+        else { throw LilCodeAPI.Failure.invalidRequest }
+        if case .case2(let worktree) = location {
+            let base = worktree.base
+            guard permission != .none, !base.isEmpty, base.utf8.count <= 1024, !base.hasPrefix("-"),
+                !base.contains(".."),
+                base.unicodeScalars.allSatisfy({
+                    CharacterSet.alphanumerics.contains($0) || "-_./".unicodeScalars.contains($0)
+                })
+            else { throw LilCodeAPI.Failure.invalidRequest }
+        }
+        try validatePrompt(prompt, attachmentIDs: attachments)
+    }
 }
 
 private func validatePrompt(_ prompt: String, attachmentIDs: [String]) throws {

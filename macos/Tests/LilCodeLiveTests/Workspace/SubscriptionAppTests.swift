@@ -17,28 +17,54 @@ struct SubscriptionAppTests {
             app.presentSetup(restoring: true)
             try await eventually("Load setup without an account") { app.panel != nil }
             let form = try #require(app.panel?.form)
-            form.send(.project(fixture.selection.project))
-            form.trust.performClick(nil)
-            form.allow.performClick(nil)
-            form.connect.performClick(nil)
+            app.signIn = { _ in
+                try await Task.sleep(for: .seconds(10))
+                Issue.record("A canceled login should not finish")
+            }
+            app.panel?.welcome.codex.performClick(nil)
+            let pending = try #require(app.firstDraft?.surface)
+            let content = try #require(pending.window.contentView as? Content)
+            let editor = content.composer.editor
+            #expect(editor.isEditable && pending.window.firstResponder === editor)
+            #expect(content.model.connection?.state.connecting == true && !content.model.available)
+            editor.insertText("Hello", replacementRange: NSRange(location: 0, length: 0))
+            editor.setSelectedRange(NSRange(location: 1, length: 2))
+            content.composer.send()
+            #expect(pending.input == "Hello" && app.windows.isEmpty)
             try await eventually("Missing sign-in should return to setup") { app.opening == nil }
             #expect(app.windows.isEmpty && form.connect.isEnabled)
-            #expect(form.status.stringValue.contains("codex login"))
+            #expect(!form.signIn.isHidden && form.signIn.isEnabled)
             #expect(try fixture.setup.saved() == nil)
+            #expect(app.firstDraft?.suspended == true)
+            #expect(app.applicationShouldTerminate(NSApp) == .terminateCancel)
 
-            try Data("{}".utf8).write(to: fixture.login)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fixture.login.path)
-            form.connect.performClick(nil)
+            form.signIn.performClick(nil)
+            #expect(!form.cancelSignIn.isHidden)
+            form.cancelSignIn.performClick(nil)
+            try await eventually("Canceled login should not reconnect or discard input") { app.opening == nil }
+            #expect(!FileManager.default.fileExists(atPath: fixture.login.path))
+            #expect(app.windows.isEmpty && form.signIn.isEnabled && pending.input == "Hello")
+            app.signIn = { choice in
+                #expect(choice == fixture.selection)
+                try fixture.signIn()
+            }
+            form.signIn.performClick(nil)
             try await eventually("Signed-in subscription opens one window") { app.opening == nil }
             let window = try #require(app.windows.values.first)
-            try await eventually("Local Chat should be ready") { window.display.canSend }
-            #expect(!window.display.coding && !window.display.fresh.edit && !window.display.fresh.worktree)
+            try await eventually("A project-free conversation should be ready") { window.display.canSend }
+            #expect(
+                window.display.projectID == nil && window.display.fresh.access == .none
+                    && !window.display.fresh.worktree)
             #expect(window.access.grant.scopes == ["read", "run"])
             let root = try #require(window.surface.window.contentView as? Content)
             root.model.perform(.location(.worktree))
             root.model.perform(.access(.ask))
-            #expect(root.model.draft.location == .local && root.model.draft.access == .readOnly)
-            root.composer.editor.insertText("Hello", replacementRange: .init(location: 0, length: 0))
+            #expect(root.model.draft.location == .local && root.model.draft.access == .none)
+            #expect(root === content && root.composer.editor === editor)
+            #expect(editor.selectedRange() == NSRange(location: 1, length: 2))
+            #expect(editor.string == "Hello" && editor.undoManager?.canUndo == true)
+            #expect(window.display.threads.isEmpty && window.drafts.value.fresh.text == "Hello")
+            #expect(app.firstDraft == nil)
             root.composer.send()
             try await eventually("Verified native response should arrive in the mounted transcript") {
                 window.display.selected != nil && window.display.canSend && !window.busy
@@ -47,8 +73,95 @@ struct SubscriptionAppTests {
             let selected = try #require(window.display.selected)
             let transcript = try await window.access.api.readTranscript(id: selected)
             #expect(transcript.items.map(\.text) == ["Hello", "Native started"])
-            #expect(transcript.thread.location.kind == "local" && transcript.thread.access == "read")
+            #expect(transcript.thread.location.kind == "local" && transcript.thread.access == "none")
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "before\n")
+        }
+    }
+
+    @Test func oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.signIn()
+        try await fixture.foreground { service in
+            @MainActor func makeApp() -> LiveApplication {
+                let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
+                app.detectProviders = { [.codex: fixture.selection.executable] }
+                return app
+            }
+            let app = makeApp()
+            defer { app.closeHiddenWindows() }
+            app.presentSetup(restoring: true)
+            try await eventually("First launch presents the welcome") { app.panel != nil }
+            let welcome = try #require(app.panel?.welcome)
+            welcome.codex.performClick(nil)
+            let surface = try #require(app.firstDraft?.surface)
+            let content = try #require(surface.window.contentView as? Content)
+            let editor = content.composer.editor
+            #expect(surface.window.firstResponder === editor)
+            #expect(app.windows.isEmpty && !content.model.available && !content.composer.identity.isEnabled)
+            editor.insertText("First keystrokes", replacementRange: NSRange(location: 0, length: 0))
+            content.composer.send()
+            try await eventually("The same window becomes ready without sending") {
+                app.windows.values.first?.display.canSend == true
+            }
+            let first = try #require(app.windows.values.first)
+            #expect(first.surface === surface && app.panel == nil)
+            #expect(editor.string == "First keystrokes" && first.drafts.value.fresh.text == editor.string)
+            #expect(first.display.projectID == nil && first.display.threads.isEmpty)
+            #expect(first.display.projects.isEmpty && first.display.fresh.access == .none)
+            first.newWindow()
+            let second = try #require(app.windows.values.first { $0 !== first })
+            try await eventually("Second chat is independent") { second.display.canSend }
+            #expect(second.surface.input.isEmpty && second.display.fresh.access == .none)
+            app.chooseProject = { _ in fixture.project }
+            app.confirmProject = { _, _ in false }
+            content.model.perform(.addProject)
+            try await eventually("Cancel folder trust") { app.switching.isEmpty }
+            #expect(first.display.projects.isEmpty && editor.string == "First keystrokes")
+            app.confirmProject = { _, url in url == fixture.project }
+            content.model.perform(.addProject)
+            try await eventually("Trusted project is visible with a fresh composer") {
+                first.display.projectID != nil && first.display.canSend
+            }
+            let projectID = try #require(first.display.projectID)
+            #expect(editor.string.isEmpty && first.display.fresh.access == .none)
+            let canonical = try FileIdentity.project(fixture.project)
+            #expect(first.display.projectPath == canonical.path)
+            content.model.perform(.access(.ask))
+            editor.insertText("For this folder", replacementRange: NSRange(location: 0, length: 0))
+            #expect(content.model.draft.access == .ask && first.drafts.value.fresh.access == .edit)
+            #expect(second.display.fresh.access == .none && second.display.projectID == nil)
+            second.navigate(.project(projectID))
+            try await eventually("Opening the same project grants nothing in window two") {
+                second.display.projectID == projectID && second.display.canSend
+            }
+            #expect(second.surface.input.isEmpty && second.display.fresh.access == .none)
+            content.model.perform(.chooseProject(nil))
+            try await eventually("Chats preserve their own draft") {
+                first.display.projectID == nil && first.display.canSend
+            }
+            #expect(editor.string == "First keystrokes" && first.display.fresh.access == .none)
+            content.model.perform(.chooseProject(projectID))
+            try await eventually("Restore the exact project's draft") {
+                first.display.projectID == projectID && first.display.canSend
+            }
+            #expect(editor.string == "For this folder" && first.display.fresh.access == .ask)
+            #expect(second.surface.input.isEmpty && second.display.fresh.access == .none)
+            try await first.drafts.flush()
+            try await second.drafts.flush()
+            app.closeHiddenWindows()
+
+            let reopened = makeApp()
+            defer { reopened.closeHiddenWindows() }
+            reopened.presentSetup(restoring: true)
+            try await eventually("Restore a verified account without another click") {
+                reopened.windows[first.id]?.display.canSend == true
+            }
+            let restored = try #require(reopened.windows[first.id])
+            #expect(reopened.panel == nil && restored.display.projectID == nil)
+            #expect(restored.surface.input == "First keystrokes" && restored.display.fresh.access == .none)
+            #expect(restored.display.projects.map(\.id) == [projectID])
+            #expect(reopened.windows[second.id]?.surface.input == "")
         }
     }
 }

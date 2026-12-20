@@ -66,10 +66,20 @@ extension Sidebar {
         case nil: break
         }
 
-        if model.connection == nil {
+        if let state = model.connection?.state {
+            menu.item("Add Project…", "folder.badge.plus", enabled: !state.locked) { [weak self] in
+                self?.model.perform(.addProject)
+            }
+        } else {
             menu.item("New Section…", "folder.badge.plus") { [weak self] in self?.promptForSection() }
             menu.divide()
+            addGrouping(to: menu)
         }
+        addProperties(to: menu)
+        return menu
+    }
+
+    private func addGrouping(to menu: SidebarMenu) {
         let grouping = menu.submenu("Grouping", "rectangle.3.group")
         for mode in SidebarGrouping.allCases {
             let symbol =
@@ -82,6 +92,9 @@ extension Sidebar {
                 self?.groupBy(mode)
             }
         }
+    }
+
+    private func addProperties(to menu: SidebarMenu) {
         let properties = menu.submenu("Properties", "list.bullet")
         for property in SidebarProperty.allCases {
             if property == .status { properties.divide() }
@@ -98,7 +111,6 @@ extension Sidebar {
                 [weak self] in self?.toggleProperty(property)
             }
         }
-        return menu
     }
 
     private func threadActions(_ thread: Conversation, in menu: SidebarMenu) {

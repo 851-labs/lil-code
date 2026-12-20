@@ -36,7 +36,7 @@ final class Content: Surface {
         actionView = actions.glassView()
         self.model = model
         history = NavigationHistory(
-            Composer.DraftKey(project: model.project, thread: model.selected, scope: model.updates?.scope))
+            Composer.DraftKey(model))
         sidebar = Sidebar(model: model)
         self.preferences = preferences
         composer = Composer(model: model)
@@ -110,21 +110,29 @@ final class Content: Surface {
         pendingOutput?.cancel()
         pendingOutput = nil
         let thread = model.current
-        let key = Composer.DraftKey(project: model.project, thread: model.selected, scope: model.updates?.scope)
+        let key = Composer.DraftKey(model)
         let switched = key != previous
         let wasFresh = previous?.thread == nil
-        if previous?.scope != key.scope {
+        if previous?.scope != key.scope || previous?.accountID != key.accountID
+            || previous?.projectID != key.projectID
+        {
             history = NavigationHistory(key)
         } else if switched {
             history.visit(key)
         }
         previous = key
         header.stringValue = thread?.title ?? "New Thread"
+        if let live = model.connection?.state, live.projectID != nil {
+            header.stringValue = "\(live.project)  ›  \(header.stringValue)"
+            header.toolTip = live.projectPath
+        } else {
+            header.toolTip = nil
+        }
         if model.connection == nil, CommandLine.arguments.contains("--simulate") {
             header.stringValue += " · Simulation"
         }
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
-        window?.title = "\(header.stringValue) — \(AppEdition.current.name)"
+        if window?.contentView === self { window?.title = "\(header.stringValue) — \(AppEdition.current.name)" }
         heading.isHidden = thread != nil
         rule.isHidden = thread == nil
         transcript.isHidden = thread == nil
@@ -280,11 +288,11 @@ final class Content: Surface {
         rule.place(left, bar.height, main, 1)
         let width = min(main - 68, fresh ? 636 : Transcript.columnWidth)
         let x = left + (main - width) / 2
-        let y = fresh ? (h - composer.height) / 2 + 42 : h - composer.height - 20
+        let y = fresh ? (h - composer.height) / 2 + (context.isHidden ? 25 : 42) : h - composer.height - 20
         composer.place(x, y, width, composer.height)
         if fresh {
             context.place(x, y - 36, width, 29)
-            heading.place(x, y - 108, width, 44)
+            heading.place(x, y - (context.isHidden ? 70 : 108), width, 44)
         } else {
             transcript.place(left, bar.height, main, y - bar.height - 6)
         }

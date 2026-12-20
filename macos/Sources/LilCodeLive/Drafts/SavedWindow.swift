@@ -5,27 +5,29 @@ import Foundation
 package struct DraftScope: Hashable, Codable, Sendable, CustomStringConvertible {
     package let deviceID: String
     package let clientID: String
-    package let projectID: String
-    package let accountID: String?
-    private let subscriptionProject: Bool?
+    package let projectID: String?
+    package let accountID: String
+    /// Re-trusting a replacement folder at the same path must not carry
+    /// private input or a pending permission from the previous directory.
+    let projectBinding: String?
 
     package init(
-        deviceID: String, clientID: String, projectID: String, accountID: String? = nil,
-        subscriptionProject: Bool = false
+        deviceID: String, clientID: String, projectID: String? = nil, accountID: String,
+        projectBinding: String? = nil
     ) {
         self.deviceID = deviceID
         self.clientID = clientID
         self.projectID = projectID
         self.accountID = accountID
-        self.subscriptionProject = subscriptionProject ? true : nil
+        self.projectBinding = projectBinding
     }
 
     // Opaque IDs compare byte-for-byte. Neither ':' nor the nil marker can
     // appear in a base64 field, even for IDs containing separators or paths.
     var identity: String {
-        [deviceID, clientID, projectID, accountID]
+        [deviceID, clientID, projectID, accountID, projectBinding]
             .map { $0.map { Data($0.utf8).base64EncodedString() } ?? "-" }
-            .joined(separator: ":") + (subscriptionProject == true ? ":project" : "")
+            .joined(separator: ":")
     }
 
     package static func == (lhs: Self, rhs: Self) -> Bool { lhs.identity == rhs.identity }
@@ -35,36 +37,59 @@ package struct DraftScope: Hashable, Codable, Sendable, CustomStringConvertible 
 
 package struct SavedDraft: Codable, Equatable, Sendable, CustomStringConvertible {
     package enum Location: String, Codable, Sendable { case local, newWorktree }
-    package enum Access: String, Codable, Sendable { case read, edit }
+    package enum Access: String, Codable, Sendable { case none, read, edit }
 
     package var text: String
     package var location: Location
     package var access: Access
     package var baseBranch: String
     /// An unconfirmed submission must be reconciled before any explicit retry.
-    package var requestID: String?
-    // Keep a pre-upgrade Local Chat request byte-identical, even when
-    // reconnecting to a newer server that understands explicit chat.
-    var explicitChat: Bool?
+    package var requestID: String? {
+        didSet {
+            if requestID == nil { expectedHeadTurnID = nil }
+        }
+    }
+    /// A retry must target the same head even if another window has moved the thread forward.
+    package var expectedHeadTurnID: String?
 
     package init(
-        text: String = "", location: Location = .local, access: Access = .read, baseBranch: String = "main",
-        requestID: String? = nil
+        text: String = "", location: Location = .local, access: Access = .none, baseBranch: String = "HEAD",
+        requestID: String? = nil, expectedHeadTurnID: String? = nil
     ) {
         self.text = text
         self.location = location
         self.access = access
         self.baseBranch = baseBranch
         self.requestID = requestID
+        self.expectedHeadTurnID = expectedHeadTurnID
+    }
+
+    /// An edit to any submission field, including access, starts a new request.
+    package mutating func preserveRequestID(from previous: Self?) {
+        guard let previous, previous.requestID != nil, matchesInput(previous) else {
+            requestID = nil
+            return
+        }
+        requestID = previous.requestID
+        expectedHeadTurnID = previous.expectedHeadTurnID
     }
 
     // A visually identical Unicode edit can change the submitted UTF-8 bytes.
+    private func matchesInput(_ other: Self) -> Bool {
+        location == other.location && access == other.access
+            && text.utf8.elementsEqual(other.text.utf8)
+            && baseBranch.utf8.elementsEqual(other.baseBranch.utf8)
+    }
+
     package static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.location == rhs.location && lhs.access == rhs.access
-            && lhs.explicitChat == rhs.explicitChat
-            && lhs.text.utf8.elementsEqual(rhs.text.utf8)
-            && lhs.baseBranch.utf8.elementsEqual(rhs.baseBranch.utf8)
+        lhs.matchesInput(rhs)
             && lhs.requestID.map { Data($0.utf8) } == rhs.requestID.map { Data($0.utf8) }
+            && lhs.expectedHeadTurnID.map { Data($0.utf8) } == rhs.expectedHeadTurnID.map { Data($0.utf8) }
+    }
+
+    fileprivate var forRecovery: Self {
+        guard requestID == nil, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return self }
+        return Self(text: text)
     }
 
     package var description: String { "SavedDraft(<private>)" }
@@ -91,16 +116,19 @@ package struct SavedWindow: Codable, Equatable, Sendable, Identifiable, CustomSt
     @discardableResult
     package mutating func acknowledge(_ submitted: SavedDraft, threadID: String?) -> Bool {
         let current = threadID.map { threads[$0] } ?? fresh
-        guard var current, current == submitted else { return false }
-        current.text = ""
-        current.requestID = nil
-        current.explicitChat = nil
+        guard submitted.requestID != nil, current == submitted else { return false }
         if let threadID {
-            threads[threadID] = current
+            threads[threadID] = SavedDraft()
         } else {
-            fresh = current
+            fresh = SavedDraft()
         }
         return true
+    }
+
+    /// A choice made before typing applies only while this composer is active.
+    /// Only a draft with content or a pending retry can restore project access.
+    package var forRecovery: Self {
+        Self(id: id, selected: selected, fresh: fresh.forRecovery, threads: threads.mapValues(\.forRecovery))
     }
 
     package var description: String { "SavedWindow(<private>)" }

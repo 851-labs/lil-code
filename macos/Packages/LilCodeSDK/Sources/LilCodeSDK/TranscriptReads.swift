@@ -46,7 +46,7 @@ extension LilCodeAPI {
             else { throw Failure.invalidResponse }
             return Turn(
                 threadID: id, ownerID: turn.ownerId, turnID: turn.turnId,
-                number: turn.number, status: turn.status, error: turn.error)
+                number: turn.number, access: turn.access, status: turn.status, error: turn.error)
         }
         var itemIDs = Set<String>()
         let items = try page.items.map { item in

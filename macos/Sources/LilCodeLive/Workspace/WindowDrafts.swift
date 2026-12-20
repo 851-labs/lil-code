@@ -19,6 +19,7 @@ import LilCodeClient
 
     func select(_ id: String?) {
         guard value.selected != id else { return }
+        value = value.forRecovery
         value.selected = id
         changed()
     }
@@ -31,7 +32,7 @@ import LilCodeClient
     func edit(_ draft: SavedDraft, in id: String?) {
         guard draft != input(id) else { return }
         if let id {
-            if draft.text.isEmpty && draft.requestID == nil {
+            if draft.text.isEmpty && draft.access == .none && draft.requestID == nil {
                 value.threads[id] = nil
             } else {
                 value.threads[id] = draft

@@ -4,67 +4,76 @@ import Testing
 @testable import LilCodeLive
 
 struct SubscriptionChoiceTests {
-    let project = URL(filePath: "/Example/Repository")
     let tools: [LocalProvider: URL] = [
         .codex: URL(filePath: "/Example/bin/codex"), .claude: URL(filePath: "/Example/bin/claude"),
     ]
 
     @Test(arguments: LocalProvider.allCases)
-    func projectCodingRequiresANewChoiceAndNeverBillsAnAPIAccount(_ provider: LocalProvider) throws {
-        var setup = LocalSetupState(detected: tools, selection: nil)
-        _ = setup.apply(.project(project))
-        _ = setup.apply(.trust(true))
-        _ = setup.apply(.allow(true))
-        _ = setup.apply(.mode(.coding))
-        _ = setup.apply(.provider(provider))
-        #expect(!setup.usesAPI && !setup.trustsProject && !setup.allowsProvider)
-        #expect(setup.apply(.loadAccounts) == nil && setup.apply(.addAccount) == nil)
-        _ = setup.apply(.trust(true))
-        _ = setup.apply(.allow(true))
-        #expect(setup.canConnect)
-        _ = setup.apply(.apiBilling)
-        #expect(setup.usesAPI && !setup.canConnect && !setup.canAllow)
-        _ = setup.apply(.loadAccounts)
-        _ = setup.apply(.accounts([LocalKeyAccount(id: "paid", name: "Team")]))
-        _ = setup.apply(.account("paid"))
-        _ = setup.apply(.trust(true))
-        _ = setup.apply(.allow(true))
-        #expect(setup.canConnect)
-        _ = setup.apply(.provider(provider))
-        #expect(!setup.usesAPI && !setup.canConnect && setup.accountID == nil && setup.accounts.isEmpty)
-        _ = setup.apply(.trust(true))
-        _ = setup.apply(.allow(true))
-        _ = setup.apply(.project(project.appending(path: "Another")))
-        #expect(!setup.trustsProject && !setup.allowsProvider)
-        _ = setup.apply(.trust(true))
-        #expect(setup.apply(.connect) == nil)
-        _ = setup.apply(.allow(true))
-        guard case .connect(let selected) = setup.apply(.connect) else {
-            Issue.record("Expected a confirmed subscription selection")
+    func choosingASubscriptionNeverUsesAnAPIAccount(_ provider: LocalProvider) throws {
+        let saved = LocalSelection(
+            provider: .codex, executable: try #require(tools[.codex]), detected: tools, keyAccountID: "paid")
+        var state = LocalSetupState(detected: tools, selection: saved)
+        #expect(state.apply(.loadAccounts) == nil && state.apply(.addAccount) == nil)
+        #expect(state.apply(.connect) == nil)
+        guard case .connect(let selected) = state.apply(.subscription(provider)) else {
+            Issue.record("Choosing an installed provider should connect immediately")
             return
         }
-        #expect(selected.provider == provider && selected.keyAccountID == nil)
-        #expect(selected.mode == .subscriptionProject && selected.executable == tools[provider])
+        #expect(selected.isSubscription && selected.keyAccountID == nil)
+        #expect(selected.provider == provider && selected.executable == tools[provider])
+        #expect(selected.launch == saved.launch)
         let restored = try JSONDecoder().decode(LocalSelection.self, from: JSONEncoder().encode(selected))
         #expect(restored == selected)
-        let panel = LocalSetupState(detected: [:], selection: restored)
-        #expect(panel.mode == .coding && panel.provider == provider && !panel.canConnect && !panel.usesAPI)
+        #expect(state.apply(.subscription(provider)) == nil)
+        #expect(state.apply(.connect) == nil)
     }
 
-    @Test func oldLoginsRestoreOnlyAsChatAndBillingMismatchIsRejected() throws {
+    @Test func switchingBillingOrGoingBackClearsTheSelectedAPIAccount() {
+        var state = LocalSetupState(detected: tools, selection: nil)
+        _ = state.apply(.options())
+        _ = state.apply(.apiBilling)
+        for action: LocalSetupState.Action in [.provider(.claude), .back] {
+            _ = state.apply(.loadAccounts)
+            _ = state.apply(.accounts([.init(id: "paid", name: "Team")]))
+            _ = state.apply(.account("paid"))
+            _ = state.apply(.allow(true))
+            #expect(state.canConnect)
+            _ = state.apply(action)
+            #expect(!state.usesAPI && !state.allowsAPI && state.accountID == nil && state.accounts.isEmpty)
+            #expect(state.apply(.loadAccounts) == nil && state.apply(.addAccount) == nil)
+            _ = state.apply(.options())
+            _ = state.apply(.apiBilling)
+            _ = state.apply(.allow(true))
+            #expect(!state.canConnect && state.apply(.connect) == nil)
+        }
+    }
+
+    @Test func failedDetectionDoesNotConnectOrAcceptLateResults() {
+        var state = LocalSetupState(detected: [:], selection: nil)
+        #expect(state.apply(.subscription(.claude)) == nil)
+        #expect(state.showsOptions && !state.canConnect)
+        _ = state.apply(.checkAgain)
+        _ = state.apply(.found(.codex, tools[.codex]))
+        #expect(state.progress != nil && state.executable == nil)
+        _ = state.apply(.found(.claude, nil))
+        #expect(state.progress == nil && state.error != nil && !state.canConnect)
+        _ = state.apply(.found(.claude, tools[.claude]))
+        #expect(state.executable == nil && state.apply(.connect) == nil)
+    }
+
+    @Test func aChangedCredentialCannotSilentlyChangeBilling() throws {
         for key: String? in [nil, "key"] {
             let saved = LocalSelection(
-                provider: .codex, executable: try #require(tools[.codex]), project: project, keyAccountID: key)
+                provider: .codex, executable: try #require(tools[.codex]), keyAccountID: key)
             var json = try #require(
                 JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
-            json.removeValue(forKey: "mode")
             func decode() throws -> LocalSelection {
                 try JSONDecoder().decode(LocalSelection.self, from: JSONSerialization.data(withJSONObject: json))
             }
             #expect(try decode() == saved)
-            json["mode"] = key == nil ? "apiProject" : "subscriptionProject"
-            #expect(throws: (any Error).self) { try decode() }
-            json["mode"] = "unknown-mode"
+            json["auth"] = key == nil ? "apiKey" : "subscription"
+            #expect(try !decode().isValid)
+            json.removeValue(forKey: "auth")
             #expect(throws: (any Error).self) { try decode() }
         }
     }

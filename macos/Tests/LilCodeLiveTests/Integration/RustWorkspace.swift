@@ -10,10 +10,12 @@ struct RustWorkspace: Sendable {
     static let enabled = ProcessInfo.processInfo.environment["LIL_CODE_TEST_HELPER"] != nil
 
     let service: LocalService
+    let helperURL: URL
     let instanceID: String
     let profileURL: URL
     let projectURL: URL
     let projectID: String
+    let accountID: String
     let seedCommit: String
     let session: ServiceSession
     let api: LilCodeAPI
@@ -34,8 +36,9 @@ struct RustWorkspace: Sendable {
         let profile = root.appending(path: "profile")
         let project = root.appending(path: "project")
         let credentials = MemoryServiceCredentials()
+        let helperURL = URL(fileURLWithPath: path)
         let service = LocalService(
-            helperURL: URL(fileURLWithPath: path), profileURL: profile, credentials: credentials,
+            helperURL: helperURL, profileURL: profile, credentials: credentials,
             launch: ServiceLaunch(providerNetwork: false))
         var instanceID: String?
         var fixture: RustWorkspace?
@@ -48,18 +51,19 @@ struct RustWorkspace: Sendable {
             let endpoint = try await Task.detached { try await service.ensure() }.value
             let id = try #require(endpoint.instanceID)
             instanceID = id
-            let body = try JSONSerialization.data(withJSONObject: [
-                "requestId": UUID().uuidString, "path": project.path, "trusted": true,
-            ])
-            let reply = try await service.ownerCall("project.register", body: body, instanceID: id)
-            struct Project: Decodable { let projectId: String }
-            let projectID = try JSONDecoder().decode(Project.self, from: reply).projectId
-            let session = try await service.session(projectID: projectID, scopes: ["read", "run", "approve"])
+            let accountID = try await saveFakeAccount(
+                helper: ServiceHelper(url: helperURL),
+                profile: ServiceProfile(url: profile, store: credentials), instanceID: id)
+            let owner = SetupOwner(service: service, instanceID: id)
+            let projectID = try await owner.trust(path: project.path, projectID: nil)
+            let session = try await service.session(
+                projectID: projectID, accountID: accountID, scopes: ["read", "run", "approve"])
             try #require(session.endpoint.instanceID == id && session.endpoint.deviceID == endpoint.deviceID)
             let api = try LilCodeAPI(loopback: session.endpoint.url, token: session.token)
             let workspace = RustWorkspace(
-                service: service, instanceID: id, profileURL: profile, projectURL: project,
-                projectID: projectID, seedCommit: commit, session: session, api: api, credentials: credentials)
+                service: service, helperURL: helperURL, instanceID: id, profileURL: profile, projectURL: project,
+                projectID: projectID, accountID: accountID, seedCommit: commit,
+                session: session, api: api, credentials: credentials)
             fixture = workspace
             try await test(workspace)
         } catch {
@@ -72,6 +76,42 @@ struct RustWorkspace: Sendable {
         if let failure { throw failure }
     }
 
+    // Only the test fixture can create a fake provider. Keep the application's
+    // setup channel restricted to supported sign-ins and the secure key sheet.
+    private static func saveFakeAccount(
+        helper: ServiceHelper, profile: ServiceProfile, instanceID: String
+    ) async throws -> String {
+        let body = try JSONEncoder().encode([
+            "requestId": UUID().uuidString, "agent": "fake", "auth": "none", "name": "Test fixture",
+        ])
+        let command = [
+            "api", "--profile", profile.url.path, "--instance", instanceID, "call", "account.save", "-",
+        ]
+        let reply = try await helper.invoke(command, profile.controlLine() + body)
+        let account = try JSONDecoder().decode(SetupOwner.Account.self, from: reply)
+        try #require(!account.accountId.isEmpty && account.agent == "fake")
+        try #require(account.auth == "none" && account.credentialStatus == "notRequired")
+        return account.accountId
+    }
+
+    /// Simulate the owner withdrawing access from a second window. Scoped
+    /// clients issue their own requests and never retry through this route.
+    func withdrawProjectAccess(
+        after head: LilCodeAPI.Receipt, requestID: String
+    ) async throws -> LilCodeAPI.Receipt {
+        let helper = ServiceHelper(url: helperURL)
+        let profile = ServiceProfile(url: profileURL, store: credentials)
+        let request = try api.prepareTurnStart(
+            requestID: requestID, threadID: head.threadID, prompt: "continue without files",
+            access: .none, expectedHeadTurnID: head.turnID)
+        return try await request.sendNative { method, body in
+            guard method == "turn.start" else { throw ServiceFailure.denied }
+            return try await helper.invoke(
+                ["api", "--profile", profileURL.path, "--instance", instanceID, "call", method, "-"],
+                profile.controlLine() + body)
+        }
+    }
+
     func waitFor(
         _ receipt: LilCodeAPI.Receipt, status: LilCodeAPI.ThreadSummary.Status,
         matching predicate: @Sendable (LilCodeAPI.Transcript) -> Bool = { _ in true }
@@ -80,6 +120,7 @@ struct RustWorkspace: Sendable {
         repeat {
             let page = try await api.readTranscript(id: receipt.threadID)
             guard page.thread.turnID == receipt.turnID, page.thread.projectID == projectID,
+                page.thread.accountID == accountID, page.thread.agent == "fake",
                 page.thread.ownerID == session.endpoint.deviceID
             else { throw Failure.unexpectedTurn }
             if page.thread.knownStatus == status && predicate(page) { return page }
@@ -128,7 +169,8 @@ struct RustWorkspace: Sendable {
 
     private func cancelUnfinishedTurns() async throws {
         let rows = try await api.listThreads(projectID: projectID, includeArchived: true)
-        for row in rows where row.agent == "fake" && row.ownerID == session.endpoint.deviceID {
+        for row in rows
+        where row.agent == "fake" && row.accountID == accountID && row.ownerID == session.endpoint.deviceID {
             guard row.knownStatus == .running || row.knownStatus == .waiting else { continue }
             do {
                 try await api.prepareTurnCancel(threadID: row.threadID, turnID: row.turnID).send()

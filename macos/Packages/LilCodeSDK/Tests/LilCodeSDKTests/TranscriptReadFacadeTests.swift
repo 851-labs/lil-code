@@ -34,7 +34,7 @@ struct TranscriptReadFacadeTests {
             {"seq":9223372036854775807,"before":\(older ? "null" : "2"),"futureSnapshot":{},
              "thread":\(head),
              "turns":[{"threadId":"t1","ownerId":"d1","turnId":"\(turn)","number":\(older ? 1 : 2),
-                       "status":"\(status)","error":null,"futureTurn":[2]}],
+                       "status":"\(status)","access":"\(older ? "none" : "read")","error":null,"futureTurn":[2]}],
              "items":[\(contents)],
              "pending":[{"threadId":"t1","turnId":"u2","approvalId":"a1","agent":"fake","cwd":".",
                "action":\(action),"scope":"once","choices":["allowOnce","deny"],
@@ -63,14 +63,38 @@ struct TranscriptReadFacadeTests {
         #expect(filter == ["projectId": "p1", "includeArchived": true] as NSDictionary)
     }
 
+    @Test(arguments: ["", #""projectId":null,"#])
+    func conversationsWithoutProjectsRetainAccountAndAccess(_ projectField: String) async throws {
+        let thread = """
+            {"threadId":"t1",\(projectField)"ownerId":"d1","title":"First question","agent":"codex",
+             "accountId":"a1","turnId":"u1","status":"completed","updatedAt":1,
+             "access":"none","location":{"kind":"local"}}
+            """
+        let list = try fixtureAPI(RecordingTransport(#"{"threads":[\#(thread)]}"#))
+        let records = try await list.listThreads()
+        let record = try #require(records.first)
+        #expect(record.projectID == nil && record.path == nil)
+        #expect(record.accountID == "a1" && record.access == "none")
+        await #expect(throws: LilCodeAPI.Failure.invalidResponse) { try await list.listThreads(projectID: "p") }
+        let page = """
+            {"seq":1,"thread":\(thread),"turns":[{"threadId":"t1","ownerId":"d1","turnId":"u1",
+                "number":1,"access":"none","status":"completed"}],"items":[],"pending":[]}
+            """
+        let transcript = try await fixtureAPI(RecordingTransport(page)).readTranscript(id: "t1")
+        #expect(transcript.thread == record)
+        #expect(transcript.turns.first?.access == "none")
+    }
+
     @Test func olderPagesKeepTheHeadApprovalAndPublicToolOutput() async throws {
         let newest = try await fixtureAPI(RecordingTransport(page(demo))).readTranscript(id: "t1", limit: 1)
         #expect(newest.sequence == Int64.max && newest.before == 2)
         #expect(newest.turns.first?.turnID == "u2" && newest.turns.first?.knownStatus == .waiting)
+        #expect(newest.turns.first?.access == "read")
         let transport = RecordingTransport(page(demo, older: true))
         let older = try await fixtureAPI(transport).readTranscript(id: "t1", before: newest.before, limit: 1)
         #expect(older.before == nil && older.thread == newest.thread && older.pending == newest.pending)
         #expect(older.turns.first?.turnID == "u1" && older.turns.first?.knownStatus == .completed)
+        #expect(older.turns.first?.access == "none" && older.thread.access == "read")
         let approval = try #require(older.pending.first)
         #expect(approval.threadID == "t1" && approval.turnID == "u2" && approval.approvalID == "a1")
         #expect(approval.kind == "demo" && approval.scope == "once" && approval.expiresAt == UInt64.max)
@@ -91,11 +115,13 @@ struct TranscriptReadFacadeTests {
     @Test func unknownValuesAndNestedActionSurviveWithoutImplyingCompletionOrConsent() async throws {
         let reply = page(action)
             .replacingOccurrences(of: "waiting", with: "futureState")
+            .replacingOccurrences(of: #""access":"read""#, with: #""access":"futureAccess""#)
             .replacingOccurrences(of: "allowOnce", with: "futureChoice")
             .replacingOccurrences(of: "once", with: "futureScope")
         let transport = RecordingTransport(reply)
         let transcript = try await fixtureAPI(transport).readTranscript(id: "t1", before: .max, limit: 100)
         #expect(transcript.thread.knownStatus == nil && transcript.thread.status == "futureState")
+        #expect(transcript.thread.access == "futureAccess" && transcript.turns.first?.access == "futureAccess")
         #expect(transcript.turns.first?.knownStatus == nil && transcript.turns.first?.status == "futureState")
         let approval = try #require(transcript.pending.first)
         #expect(approval.kind == "futureAction" && approval.scope == "futureScope")

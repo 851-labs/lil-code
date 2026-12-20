@@ -42,5 +42,14 @@ import AppKit
         window.makeFirstResponder(application.root.composer.editor)
     }
 
+    package func focus() {
+        window.makeFirstResponder(application.root.composer.editor)
+    }
+
+    package func welcome() {
+        focus()
+        WelcomeTransition.reveal(application.root)
+    }
+
     package func menus() -> NSMenu { application.makeMenus() }
 }

@@ -198,6 +198,24 @@ struct ServiceLifecycleTests {
         #expect(try first != different.body(deviceID: Script.device))
         #expect(try first != same.body(deviceID: "other"))
     }
+
+    @Test func accountOnlyGrantsAreDistinctFromProjectGrantsAndCannotApprove() throws {
+        let grant = try ServiceGrant(projectID: nil, accountID: "a", scopes: ["read", "run"])
+        let request = try grant.body(deviceID: Script.device)
+        let body = try #require(try JSONSerialization.jsonObject(with: request) as? [String: Any])
+        #expect(Set(body.keys) == ["requestId", "accountId", "scopes"])
+        #expect(body["accountId"] as? String == "a")
+        #expect(body["scopes"] as? [String] == ["read", "run"])
+        for (project, account) in [("p", "a"), (nil, "b")] {
+            let other = try ServiceGrant(projectID: project, accountID: account, scopes: ["read", "run"])
+            #expect(try request != other.body(deviceID: Script.device))
+        }
+        for permissions in [["read"], ["read", "approve"], ["read", "run", "approve"]] {
+            #expect(throws: Failure.invalidRequest) {
+                try ServiceGrant(projectID: nil, accountID: "a", scopes: permissions)
+            }
+        }
+    }
 }
 
 extension ServiceLifecycleTests {

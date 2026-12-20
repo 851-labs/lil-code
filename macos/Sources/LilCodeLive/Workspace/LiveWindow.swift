@@ -3,7 +3,7 @@ import LilCodeClient
 import LilCodeSDK
 
 @MainActor final class LiveWindow {
-    let drafts: WindowDrafts
+    private(set) var drafts: WindowDrafts
     let surface: ConnectedWindow
     var id: UUID { drafts.value.id }
     private(set) var access: WorkspaceAccess
@@ -20,20 +20,31 @@ import LilCodeSDK
     var locked = false { didSet { render() } }
     var busy: Bool { action != nil || reviewOpen }
     var newWindow: () -> Void = {}
+    var navigate: (WorkspaceDestination) -> Void = { _ in }
+    var catalog = WorkspaceCatalog() { didSet { render() } }
     var reconnect: () -> Void = {}
     var setup: () -> Void = {}
     var confirm = confirmApproval
 
     init(
         access: WorkspaceAccess, feed: WorkspaceFeed, store: DraftStore, saved: SavedWindow,
-        defaults: UserDefaults? = nil, updates: (any UpdateCommands)? = nil
+        defaults: UserDefaults? = nil, updates: (any UpdateCommands)? = nil, initial: ConnectedWindow? = nil
     ) {
         self.access = access
         self.feed = feed
         drafts = WindowDrafts(saved, store: store, scope: access.scope)
         display = access.presentation(
             snapshot: snapshot, saved: saved, mutation: false, locked: false, notice: nil)
-        surface = ConnectedWindow(state: display, defaults: defaults, updates: updates)
+        if let initial {
+            surface = initial
+            if !initial.input.isEmpty {
+                drafts.edit(SavedDraft(text: initial.input), in: nil)
+                display.fresh = .init(text: initial.input)
+            }
+            surface.render(display)
+        } else {
+            surface = ConnectedWindow(state: display, defaults: defaults, updates: updates)
+        }
         surface.onIntent = { [weak self] intent in self?.handle(intent) }
         drafts.onError = { [weak self] in self?.render() }
         observe()
@@ -43,7 +54,7 @@ import LilCodeSDK
         throws
     {
         guard !closed, !busy, replacement.scope == access.scope, replacement.agent == access.agent,
-            replacement.mode == access.mode
+            replacement.isSubscription == access.isSubscription
         else { throw ServiceFailure.changed }
         observer?.cancel()
         selection?.cancel()
@@ -53,6 +64,25 @@ import LilCodeSDK
         notice = nil
         render()
         observe(after: retiring)
+    }
+
+    /// Keep the real editor, its undo managers and the physical window. The
+    /// old observer cannot publish after this swap, even if it was mid-refresh.
+    func switchWorkspace(
+        _ next: WorkspaceAccess, feed nextFeed: WorkspaceFeed, saved: SavedWindow, store: DraftStore
+    ) throws {
+        guard locked, !closed, !busy, saved.id == id else { throw ServiceFailure.busy }
+        selection?.cancel()
+        observer?.cancel()
+        drafts = WindowDrafts(saved, store: store, scope: next.scope)
+        drafts.onError = { [weak self] in self?.render() }
+        navigation &+= 1
+        access = next
+        feed = nextFeed
+        snapshot = WorkspaceView()
+        notice = nil
+        render()
+        observe()
     }
 
     private func observe(after retiring: Task<Void, Never>? = nil) {
@@ -83,6 +113,8 @@ import LilCodeSDK
         let feedback = drafts.problem ? WindowNotice("Draft not saved · Try again", .refresh) : notice
         display = access.presentation(
             snapshot: snapshot, saved: drafts.value, mutation: busy, locked: locked, notice: feedback)
+        display.accounts = catalog.accounts
+        display.projects = catalog.projects
         surface.render(display)
     }
 
@@ -102,14 +134,23 @@ import LilCodeSDK
         guard !locked, !closed else { return }
         let current = drafts.value.selected
         switch intent {
+        case .addAccount: setup()
+        case .chooseAccount(let account):
+            guard catalog.accounts.contains(where: { $0.id == account }) else { return }
+            navigate(.account(account))
+        case .chooseProject(let project):
+            guard project == nil || catalog.projects.contains(where: { $0.id == project }) else { return }
+            navigate(.project(project))
+        case .addProject: navigate(.addProject)
         case .edit(let id, let input):
             guard id == current else { return }
             let prior = drafts.input(id)
             var changed = SavedDraft(input)
-            if let prior, prior.input == input, prior.text.utf8.elementsEqual(input.text.utf8) {
-                changed.requestID = prior.requestID
-                changed.explicitChat = prior.explicitChat
-            }
+            guard access.scope.projectID != nil || (input.access == .none && !input.worktree),
+                input.access != .ask || access.hasApproval,
+                id != nil || !input.worktree || input.access != .none
+            else { return }
+            changed.preserveRequestID(from: prior)
             drafts.edit(changed, in: id)
             if notice != nil || prior?.requestID != nil {
                 notice = nil
@@ -126,7 +167,7 @@ import LilCodeSDK
             perform { [access] in try await access.cancel(row) }
         case .decide(let id, let request, let details, let allow):
             guard id == current, display.canDecide, !busy, let history = snapshot.transcripts[id] else { return }
-            let shown = access.review(history.thread, pending: history.pending)
+            let shown = access.review(history.thread, turn: history.turns.last, pending: history.pending)
             guard shown.approval?.approvalID == request, shown.details.utf8.elementsEqual(details.utf8) else {
                 refresh()
                 return
@@ -171,7 +212,7 @@ import LilCodeSDK
         }
         if input.requestID == nil {
             input.requestID = UUID().uuidString
-            if id == nil && access.explicitChat { input.explicitChat = true }
+            if let id { input.expectedHeadTurnID = snapshot.transcripts[id]?.thread.turnID }
         }
         let request: LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>
         do {
@@ -187,7 +228,22 @@ import LilCodeSDK
         perform { [self] in
             // A lost response can be retried under the same scope, even after relaunch.
             try await drafts.flush()
-            let result = try await access.submit(request)
+            let result: LilCodeAPI.Receipt
+            do {
+                result = try await access.submit(request)
+            } catch LilCodeAPI.Failure.server(409, "stale_turn", _) {
+                // This request definitely didn't run. Keep the text for review
+                // and never turn it into an automatic retry on a newer head.
+                if drafts.input(id) == submitted {
+                    var reviewed = submitted
+                    reviewed.requestID = nil
+                    reviewed.access = .none
+                    drafts.edit(reviewed, in: id)
+                    try await drafts.flush()
+                }
+                notice = WindowNotice("New messages arrived · Review the conversation before sending", .refresh)
+                return
+            }
             try Task.checkCancellation()
             if drafts.acknowledge(submitted, in: id), intent == navigation, !surface.composing {
                 selected(result.threadID)
@@ -206,8 +262,10 @@ import LilCodeSDK
             } catch {
                 if !Task.isCancelled {
                     switch error {
-                    case LocalSetupError.projectsUnsupported:
-                        notice = WindowNotice("Project Coding needs a server update · Review setup", .setup)
+                    case LocalSetupError.trustRequired:
+                        notice = WindowNotice("Project changed · Add the folder again from the sidebar")
+                    case LocalSetupError.conversationAccessUnsupported:
+                        notice = WindowNotice("This server needs an update · Review setup", .setup)
                     case ServiceFailure.changed:
                         notice = WindowNotice("The request changed · Refresh", .refresh)
                     case ServiceFailure.denied, LilCodeAPI.Failure.server(401, _, _),

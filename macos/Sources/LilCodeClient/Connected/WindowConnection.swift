@@ -3,7 +3,16 @@ import Foundation
 /// The view's UUIDs live only in this window. Outgoing intents always carry
 /// the corresponding opaque server identity, never a view-generated ID.
 @MainActor final class WindowConnection {
-    var state: ConnectedState
+    var state: ConnectedState {
+        didSet {
+            if oldValue.accountID != state.accountID || oldValue.projectID != state.projectID
+                || oldValue.projectBinding != state.projectBinding
+            {
+                threadIDs.removeAll()
+                itemIDs.removeAll()
+            }
+        }
+    }
     var send: (WindowIntent) -> Void = { _ in }
     private var threadIDs: [String: UUID] = [:]
     private var itemIDs: [ItemKey: UUID] = [:]
@@ -18,7 +27,7 @@ import Foundation
         let models = Set(state.threads.map(\.model)).union(["Default"])
         let account = Account(
             id: state.accountID, name: state.accountName, provider: state.provider, models: models.sorted(),
-            connected: [.mac])
+            connected: state.connecting ? [] : [.mac])
         var ids: [String: UUID] = [:]
         var items: [ItemKey: UUID] = [:]
         let previousItems = itemIDs
@@ -64,14 +73,14 @@ import Foundation
     private func draft(_ input: ConnectedState.Input, model: String) -> Draft {
         Draft(
             text: input.text, location: input.worktree ? .worktree : .local, branch: input.base,
-            access: input.edit ? .ask : .readOnly,
+            access: state.projectID == nil ? .none : input.access,
             identity: Identity(accountID: state.accountID, provider: state.provider, host: .mac, model: model))
     }
 
     func edit(_ value: Draft) {
         guard !state.locked else { return }
         let input = ConnectedState.Input(
-            text: value.text, worktree: value.location == .worktree, base: value.branch, edit: value.access == .ask
+            text: value.text, worktree: value.location == .worktree, base: value.branch, access: value.access
         )
         send(.edit(state.selected, input))
     }
@@ -79,18 +88,35 @@ import Foundation
     func perform(_ command: Command, model: ConversationModel) {
         guard !state.locked else { return }
         switch command {
+        case .chooseProject(let id) where id == nil || state.projects.contains(where: { $0.id == id }):
+            if id == state.projectID { send(.select(nil)) } else { send(.chooseProject(id)) }
+        case .addProject:
+            send(.addProject)
+        case .account(let id) where id != state.accountID && state.accounts.contains(where: { $0.id == id }):
+            send(.chooseAccount(id))
+        case .addAccount:
+            send(.addAccount)
         case .new(let project) where project == state.project:
             send(.select(nil))
         case .select(let id):
             guard let row = state.threads.first(where: { threadIDs[$0.id] == id }) else { return }
             send(.select(row.id))
-        case .access(let value) where state.canChooseAccess && state.selected == nil:
-            model.draft.access = value
+        case .access(let value) where state.canChooseAccess:
+            var input = model.draft
+            input.access = value
+            if value == .none && state.selected == nil {
+                input.location = .local
+                input.branch = "HEAD"
+            }
+            model.draft = input
             model.changed()
-        case .branch(let base) where state.coding && state.selected == nil && state.branches.contains(base):
+        case .branch(let base)
+        where state.canChooseAccess && model.draft.access != .none && state.selected == nil
+            && state.branches.contains(base):
             model.draft.branch = base
             model.changed()
-        case .location(let location) where state.coding && state.selected == nil:
+        case .location(let location)
+        where state.canChooseAccess && model.draft.access != .none && state.selected == nil:
             model.draft.location = location
             model.changed()
         case .send:

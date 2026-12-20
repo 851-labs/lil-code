@@ -25,18 +25,18 @@ package actor DraftStore {
         if pending[scope] != nil { try commit(scope) }
         let snapshot = try withFolder { folder in try read(scope, in: folder) }
         expected[scope] = snapshot.digest
-        return snapshot.windows
+        return snapshot.windows.map(\.forRecovery)
     }
 
     package func save(_ window: SavedWindow, for scope: DraftScope) throws {
         try validate(scope, [window])
-        try stage(id: window.id, value: window, for: scope)
+        try stage(id: window.id, value: window.forRecovery, for: scope)
     }
 
     /// Replace this scope's complete list, retaining the caller's window order.
     package func save(_ windows: [SavedWindow], for scope: DraftScope) throws {
         try validate(scope, windows)
-        pending[scope] = [.replace(windows)]
+        pending[scope] = [.replace(windows.map(\.forRecovery))]
         try commit(scope)
     }
 
@@ -91,7 +91,8 @@ package actor DraftStore {
                     }
                 }
             }
-            let payload = try JSONEncoder().encode(Archive(version: 1, scope: scope, windows: windows))
+            let archive = Archive(version: Archive.currentVersion, scope: scope, windows: windows)
+            let payload = try JSONEncoder().encode(archive)
             guard payload.count <= DraftFolder.limit - SHA256.byteCount else { throw Failure.tooLarge }
             let digest = Data(SHA256.hash(data: payload))
             try folder.replace(name(for: scope), bytes: digest + payload)
@@ -102,13 +103,16 @@ package actor DraftStore {
     }
 
     private struct Archive: Codable {
+        static let currentVersion = 2
         let version: Int
         let scope: DraftScope
         let windows: [SavedWindow]
     }
 
     private func name(for scope: DraftScope) -> String {
-        SHA256.hash(data: Data(scope.identity.utf8)).map { String(format: "%02x", $0) }.joined() + ".drafts"
+        // An incompatible archive must neither restore permissions nor be overwritten.
+        let identity = "\(Archive.currentVersion):\(scope.identity)"
+        return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined() + ".drafts"
     }
 
     private func read(_ scope: DraftScope, in folder: DraftFolder) throws -> (
@@ -122,7 +126,7 @@ package actor DraftStore {
         let digest = Data(SHA256.hash(data: payload))
         guard bytes.prefix(SHA256.byteCount).elementsEqual(digest),
             let archive = try? JSONDecoder().decode(Archive.self, from: payload),
-            archive.version == 1, archive.scope == scope,
+            archive.version == Archive.currentVersion, archive.scope == scope,
             (try? validate(scope, archive.windows)) != nil
         else { throw Failure.corrupt }
         return (archive.windows, digest)
@@ -130,13 +134,23 @@ package actor DraftStore {
 
     private func validate(_ scope: DraftScope, _ windows: [SavedWindow] = []) throws {
         func present(_ id: String) -> Bool { !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        guard [scope.deviceID, scope.clientID, scope.projectID].allSatisfy(present),
-            scope.accountID.map(present) ?? true, Set(windows.map(\.id)).count == windows.count
+        func valid(_ draft: SavedDraft, followUp: Bool) -> Bool {
+            guard scope.projectID != nil || (draft.access == .none && draft.location == .local) else {
+                return false
+            }
+            guard let requestID = draft.requestID else { return draft.expectedHeadTurnID == nil }
+            guard present(requestID) else { return false }
+            return followUp ? draft.expectedHeadTurnID.map(present) == true : draft.expectedHeadTurnID == nil
+        }
+        guard [scope.deviceID, scope.clientID, scope.accountID].allSatisfy(present),
+            scope.projectID.map(present) ?? true,
+            scope.projectBinding.map({ scope.projectID != nil && present($0) }) ?? true,
+            Set(windows.map(\.id)).count == windows.count
         else { throw Failure.invalidInput }
         for window in windows {
             guard window.selected.map(present) ?? true, window.threads.keys.allSatisfy(present),
-                window.fresh.requestID.map(present) ?? true,
-                window.threads.values.allSatisfy({ $0.requestID.map(present) ?? true })
+                valid(window.fresh, followUp: false),
+                window.threads.values.allSatisfy({ valid($0, followUp: true) })
             else { throw Failure.invalidInput }
         }
     }

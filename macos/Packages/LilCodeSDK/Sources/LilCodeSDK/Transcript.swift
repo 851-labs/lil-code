@@ -28,7 +28,7 @@ extension LilCodeAPI {
         }
 
         public let threadID: String
-        public let projectID: String
+        public let projectID: String?
         public let ownerID: String
         public let title: String
         public let agent: String
@@ -67,6 +67,7 @@ extension LilCodeAPI {
         public let ownerID: String
         public let turnID: String
         public let number: UInt64
+        public let access: String
         public let status: String
         public let error: String?
 

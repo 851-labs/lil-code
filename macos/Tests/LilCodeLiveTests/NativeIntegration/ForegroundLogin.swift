@@ -102,7 +102,15 @@ private struct ForegroundLogin: Decodable, Sendable {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(for: request, delegate: NoRedirects())
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ServiceFailure.denied }
+        let status = (response as? HTTPURLResponse)?.statusCode
+        // Verify an actual head conflict separately from client-side rejection.
+        // Keep arbitrary server messages and the owner token out of diagnostics.
+        if status == 409, let error = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let problem = error["error"] as? [String: Any], problem["code"] as? String == "stale_turn"
+        {
+            throw LilCodeAPI.Failure.server(status: 409, code: "stale_turn", message: nil)
+        }
+        guard status == 200 else { throw ServiceFailure.denied }
         return data
     }
 

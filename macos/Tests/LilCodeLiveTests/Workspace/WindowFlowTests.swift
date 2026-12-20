@@ -8,8 +8,8 @@ import Testing
 extension RustWorkspace {
     func access() async throws -> WorkspaceAccess {
         try await WorkspaceAccess.open(
-            service: service, session: session, projectID: projectID, accountID: nil, agent: "fake",
-            project: "Example", account: "Test fixture", mode: .apiProject)
+            service: service, session: session, projectID: projectID, accountID: accountID, agent: "fake",
+            project: "Example", account: "Test fixture", isSubscription: false)
     }
 
     var draftStore: DraftStore {
@@ -53,6 +53,7 @@ struct WindowFlowTests {
             }
             let text = "A different window’s draft"
             secondary.handle(.edit(nil, .init(text: text)))
+            root.model.perform(.access(.ask))
             editor.insertText("ask", replacementRange: .init(location: 0, length: 0))
             #expect(primary.drafts.value.fresh.text == "ask")
             root.composer.send()
@@ -87,6 +88,8 @@ struct WindowFlowTests {
             root.toggleChanges()
             #expect(root.changes.displayedPatch.contains("+changed in the fixture"))
             root.toggleChanges()
+            #expect(root.model.draft.access == .none)
+            root.model.perform(.access(.ask))
             editor.insertText("wait", replacementRange: .init(location: 0, length: 0))
             root.composer.send()
             try await eventually("A running follow-up should enable Stop") {
@@ -127,8 +130,8 @@ struct WindowFlowTests {
             }
             try await eventually("Ready to send") { window.display.canSend }
             let root = try #require(window.surface.window.contentView as? Content)
-            root.model.perform(.location(.worktree))
             root.model.perform(.access(.ask))
+            root.model.perform(.location(.worktree))
             root.model.draft.text = "Build it"
             root.model.perform(.send)
             root.model.draft.text = "Keep this"

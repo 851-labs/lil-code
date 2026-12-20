@@ -12,17 +12,22 @@ package struct ApprovalReview: Sendable, Equatable {
 
     /// Both now and expiresAt are Unix milliseconds on the execution owner.
     package init(
-        pending: [LilCodeAPI.Approval], thread: LilCodeAPI.ThreadRecord,
-        ownerID: String, projectID: String, accountID: String?, now: UInt64, subscriptionProject: Bool = false
+        pending: [LilCodeAPI.Approval], thread: LilCodeAPI.ThreadRecord, turn: LilCodeAPI.Turn?,
+        ownerID: String, projectID: String?, accountID: String, now: UInt64, subscription: Bool
     ) {
         guard pending.count == 1, let item = pending.first else {
             self.init(refusing: "Refresh the conversation to check which action is still pending.")
             return
         }
-        guard thread.knownStatus == .waiting, thread.imported == nil,
-            ["read", "edit"].contains(thread.access),
+        guard let projectID, let turn, thread.access == "edit", turn.access == "edit" else {
+            self.init(refusing: "This turn has no permission to request edits or commands.")
+            return
+        }
+        guard thread.knownStatus == .waiting, turn.knownStatus == .waiting, thread.imported == nil,
+            !thread.archived, Self.matches(turn.ownerID, ownerID),
+            Self.matches(turn.threadID, thread.threadID), Self.matches(turn.turnID, thread.turnID),
             Self.matches(thread.ownerID, ownerID), Self.matches(thread.projectID, projectID),
-            Self.matches(thread.accountID, accountID), accountID != nil || thread.agent == "fake",
+            Self.matches(thread.accountID, accountID),
             Self.matches(thread.threadID, item.threadID), Self.matches(thread.turnID, item.turnID),
             Self.matches(thread.agent, item.agent), Self.matches(thread.path, item.cwd),
             Self.valid(item.approvalID)
@@ -35,13 +40,12 @@ package struct ApprovalReview: Sendable, Equatable {
             return
         }
         guard item.scope == "once", item.choices.count == 2, Set(item.choices) == ["allowOnce", "deny"],
-            let preview = ApprovalPreview(
-                item, canEdit: thread.access == "edit", subscriptionProject: subscriptionProject)
+            let preview = ApprovalPreview(item, subscription: subscription)
         else {
             self.init(refusing: "Lil Code cannot verify this one-time action. Stop the turn or let it expire.")
             return
         }
-        self.init(item: item, thread: thread, preview: preview)
+        self.init(item: item, ownerID: ownerID, projectID: projectID, accountID: accountID, preview: preview)
     }
 
     /// Compare the full displayed request, including the profile and checkout. Swift string
@@ -68,19 +72,25 @@ package struct ApprovalReview: Sendable, Equatable {
         refusal = reason
     }
 
-    private init(item: LilCodeAPI.Approval, thread: LilCodeAPI.ThreadRecord, preview: ApprovalPreview) {
+    private init(
+        item: LilCodeAPI.Approval, ownerID: String, projectID: String, accountID: String, preview: ApprovalPreview
+    ) {
         approval = item
         summary = preview.summary
         refusal = nil
         let expiration = Date(timeIntervalSince1970: Double(item.expiresAt) / 1000)
-        let account = thread.accountID.map(Self.quoted) ?? "None"
+        let label = item.kind == "command" ? "Command" : "File"
+        let target = preview.target.map { "\n\(label)  \(Self.quoted($0))" } ?? ""
         details = """
+            \(preview.summary)
+            Folder  \(Self.quoted(item.cwd))\(target)
+
             \(preview.explanation)Agent  \(Self.quoted(item.agent))
-            Owner device  \(Self.quoted(thread.ownerID))
-            Project  \(Self.quoted(thread.projectID))
-            Account  \(account)
-            Checkout  \(Self.quoted(item.cwd))
-            Access  \(thread.access)
+            Billing  \(preview.billing)
+            Owner device  \(Self.quoted(ownerID))
+            Project  \(Self.quoted(projectID))
+            Account  \(Self.quoted(accountID))
+            Access  Ask before edits and commands
             Thread  \(Self.quoted(item.threadID))
             Turn  \(Self.quoted(item.turnID))
             Approval  \(Self.quoted(item.approvalID))
@@ -93,14 +103,14 @@ package struct ApprovalReview: Sendable, Equatable {
             """
     }
 
-    private static func matches(_ actual: String?, _ expected: String?) -> Bool {
-        guard let actual, let expected else { return actual == nil && expected == nil }
+    private static func matches(_ actual: String?, _ expected: String) -> Bool {
+        guard let actual else { return false }
         return valid(actual) && actual.utf8.elementsEqual(expected.utf8)
     }
 
     private static func valid(_ field: String) -> Bool {
         !field.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && field.rangeOfCharacter(from: .controlCharacters) == nil
+            && field.rangeOfCharacter(from: CharacterSet.controlCharacters.union(.newlines)) == nil
     }
 
     private static func quoted(_ value: String) -> String {

@@ -7,6 +7,7 @@ extension LilCodeAPI {
         }
 
         public let threadID: String
+        public let turnID: String
         public let title: String
         public let updatedAt: UInt64
         public let status: String
@@ -28,9 +29,9 @@ extension LilCodeAPI {
                 .json
         }
         let thread = page.thread
-        guard thread.threadId == id else { throw Failure.invalidResponse }
+        guard thread.threadId == id, Self.hasReadIDs(thread.turnId) else { throw Failure.invalidResponse }
         return ThreadSummary(
-            threadID: thread.threadId, title: thread.title, updatedAt: thread.updatedAt,
+            threadID: thread.threadId, turnID: thread.turnId, title: thread.title, updatedAt: thread.updatedAt,
             status: thread.status, effort: thread.effort, access: thread.access,
             sequence: page.seq, before: page.before)
     }

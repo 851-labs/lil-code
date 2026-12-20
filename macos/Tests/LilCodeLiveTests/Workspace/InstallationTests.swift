@@ -16,7 +16,7 @@ struct InstallationTests {
         let base = URL.temporaryDirectory
         let original = LocalInstallation(production, support: base)
         let dev = LocalInstallation(.development, support: base)
-        #expect(original.settings.path == base.appending(path: "Lil Code/Workspace.json").path)
+        #expect(original.settings.path == base.appending(path: "Lil Code/Accounts.json").path)
         #expect(original.drafts.path == base.appending(path: "Lil Code/Drafts").path)
         #expect(original.profile.path == base.appending(path: "Lil Code/Local Service").path)
         #expect(original.keychainService == "com.dylanplayer.lil-code.local-service")
@@ -94,7 +94,7 @@ struct InstallationTests {
             #expect(try setup.saved() == nil)
             let drafts = DraftStore(directory: installation.drafts)
             #expect(try await drafts.load(scope).isEmpty)
-            _ = try await setup.connect(selection, using: SetupPeer(selection), trustingProject: true)
+            _ = try await setup.connect(selection, using: SetupPeer(selection))
             try await drafts.save([sample], for: scope)
             try await drafts.flush()
         }

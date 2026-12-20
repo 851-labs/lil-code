@@ -14,14 +14,14 @@ struct SetupStopTests {
         let service = script.service()
         let attached = try await service.ensure()
         #expect(!attached.started)
-        #expect(await service.setupStop(after: LocalSetupError.projectsUnsupported(.codex, attached)) == nil)
+        #expect(await service.setupStop(after: LocalSetupError.conversationAccessUnsupported(attached)) == nil)
         await #expect(throws: ServiceFailure.configurationMismatch) { try await service.ensure() }
         #expect(await service.setupStop(after: ServiceFailure.configurationMismatch) == nil)
         let external = LocalService(
             helper: script.helper,
             target: .external(ExternalService(url: attached.url, deviceId: attached.deviceID, token: "fixture")))
         #expect(await external.setupStop(after: ServiceFailure.configurationMismatch) == nil)
-        #expect(await external.setupStop(after: LocalSetupError.projectsUnsupported(.claude, attached)) == nil)
+        #expect(await external.setupStop(after: LocalSetupError.conversationAccessUnsupported(attached)) == nil)
         #expect(await script.calls.map { $0.args[0] } == ["discover", "ensure", "discover", "ensure"])
     }
 
@@ -41,7 +41,7 @@ struct SetupStopTests {
 
             let next = LocalService(helper: script.helper, target: .profile(profile))
             await #expect(throws: ServiceFailure.configurationMismatch) { try await next.ensure() }
-            #expect(await next.setupStop(after: LocalSetupError.projectsUnsupported(.claude, launched)) == nil)
+            #expect(await next.setupStop(after: LocalSetupError.conversationAccessUnsupported(launched)) == nil)
             let request = try #require(await next.setupStop(after: ServiceFailure.configurationMismatch))
             // The failed attachment never confers ordinary owner API authority.
             await #expect(throws: ServiceFailure.denied) { try await next.stop(instanceID: Script.id) }
@@ -68,9 +68,9 @@ struct SetupStopTests {
         let other = ServiceEndpoint(
             url: original.url, deviceID: original.deviceID, instanceID: UUID().uuidString.lowercased(),
             version: original.version, started: false)
-        #expect(await service.setupStop(after: LocalSetupError.projectsUnsupported(.codex, other)) == nil)
+        #expect(await service.setupStop(after: LocalSetupError.conversationAccessUnsupported(other)) == nil)
         let request = try #require(
-            await service.setupStop(after: LocalSetupError.projectsUnsupported(.codex, original)))
+            await service.setupStop(after: LocalSetupError.conversationAccessUnsupported(original)))
         await #expect(throws: ServiceFailure.busy) { try await service.stopForSetup(request) }
         try profile.remember(
             ServiceEndpoint(

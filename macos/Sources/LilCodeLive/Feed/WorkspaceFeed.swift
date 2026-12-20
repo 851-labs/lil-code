@@ -23,9 +23,11 @@ package actor WorkspaceFeed {
 
     package init(
         api: LilCodeAPI, access: LilCodeAPI.ClientAccess, methods: [LilCodeAPI.Method],
-        accountID: String? = nil, projectID: String? = nil
+        accountID: String, projectID: String?, ownerID: String
     ) {
-        source = FeedSource(api: api, access: access, methods: methods, accountID: accountID, projectID: projectID)
+        source = FeedSource(
+            api: api, access: access, methods: methods, accountID: accountID, projectID: projectID,
+            ownerID: ownerID)
         if let issue = source.issue { view.phase = issue }
     }
 
@@ -146,7 +148,9 @@ package actor WorkspaceFeed {
         switch event {
         case .ready: connected = true
         case .changed(let projectID):
-            if let projectID, let wanted = source.projectID, projectID != wanted { return }
+            // A hint without a project invalidates all snapshots. A specific
+            // project's changes never refresh a conversation without a project.
+            if let projectID, projectID != source.projectID { return }
         }
         refresh()
     }

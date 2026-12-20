@@ -2,41 +2,55 @@ import AppKit
 import LilCodeClient
 
 extension LiveApplication {
-    func open(_ access: WorkspaceAccess, restoring saved: [SavedWindow]) throws {
+    func open(_ access: WorkspaceAccess, restoring saved: [SavedWindow], initial: ConnectedWindow? = nil) throws {
         guard !quitting, !safety.frozen else { throw ServiceFailure.busy }
         if let existing = windows.values.first(where: { $0.access.scope == access.scope }) {
             try replace(access)
             if presentWindows { existing.surface.window.makeKeyAndOrderFront(nil) }
             return
         }
-        let restored = saved.isEmpty ? [fresh(access)] : saved
+        let available = saved.filter { windows[$0.id] == nil }
+        var restored = available.isEmpty ? [SavedWindow()] : available
+        // Prefer a new editor over replacing a saved draft, selected thread
+        // or unresolved send. Keep every restored window independently.
+        if let initial, !initial.input.isEmpty, !available.isEmpty {
+            if let empty = restored.firstIndex(where: { $0.selected == nil && $0.fresh == SavedDraft() }) {
+                restored.append(restored.remove(at: empty))
+            } else {
+                restored.append(SavedWindow())
+            }
+        }
         guard Set(restored.map(\.id)).count == restored.count,
             restored.allSatisfy({ windows[$0.id] == nil })
         else { throw DraftStore.Failure.corrupt }
         let feed = access.feed()
         var previous: LiveWindow?
         for item in restored {
-            previous = mount(access, feed: feed, saved: item, after: previous)
+            previous = mount(
+                access, feed: feed, saved: item, after: previous,
+                initial: item.id == restored.last?.id ? initial : nil)
         }
-    }
-
-    private func fresh(_ access: WorkspaceAccess) -> SavedWindow {
-        SavedWindow(fresh: .init(access: access.mode.isCoding ? .edit : .read, baseBranch: "HEAD"))
     }
 
     @discardableResult
     private func mount(
-        _ access: WorkspaceAccess, feed: WorkspaceFeed, saved: SavedWindow, after previous: LiveWindow?
+        _ access: WorkspaceAccess, feed: WorkspaceFeed, saved: SavedWindow, after previous: LiveWindow?,
+        initial: ConnectedWindow? = nil
     ) -> LiveWindow {
         let window = LiveWindow(
             access: access, feed: feed, store: store, saved: saved,
-            defaults: presentWindows ? .standard : nil, updates: updates)
+            defaults: presentWindows ? .standard : nil, updates: updates, initial: initial)
         windows[window.id] = window
+        window.catalog = catalog
+        window.navigate = { [weak self, weak window] destination in
+            guard let self, let window else { return }
+            navigate(destination, in: window)
+        }
         window.newWindow = { [weak self, weak window] in
             guard let self, let window, windows[window.id] === window, !quitting, !safety.frozen,
                 !closing.contains(window.id)
             else { return }
-            mount(window.access, feed: window.feed, saved: fresh(window.access), after: window)
+            mount(window.access, feed: window.feed, saved: SavedWindow(), after: window)
         }
         window.reconnect = { [weak self, weak window] in
             guard let self, let window else { return }
@@ -56,13 +70,18 @@ extension LiveApplication {
                 let frame = $0.surface.window.frame
                 return NSPoint(x: frame.minX + 20, y: frame.maxY - 20)
             }
-            window.surface.show(cascadeFrom: point)
+            if let initial {
+                if previous != nil { initial.window.makeKeyAndOrderFront(nil) }
+                initial.focus()
+            } else {
+                window.surface.show(cascadeFrom: point)
+            }
         }
         return window
     }
 
     private func requestClose(_ window: LiveWindow) -> Bool {
-        guard !quitting, !closing.contains(window.id) else { return false }
+        guard !quitting, !window.locked, !closing.contains(window.id) else { return false }
         if windows.count == 1, panel == nil {
             guard updates?.canTerminate() != false else { return false }
             // Preserve the last window until the application has accepted quit.
@@ -93,6 +112,7 @@ extension LiveApplication {
 
     private func didClose(_ window: LiveWindow) {
         guard windows.removeValue(forKey: window.id) === window else { return }
+        switching.removeValue(forKey: window.id)?.cancel()
         window.disconnect()
         let scope = window.access.scope
         if !windows.values.contains(where: { $0.access.scope == scope }) {
@@ -117,7 +137,8 @@ extension LiveApplication {
                 let next = try await WorkspaceAccess.open(
                     service: access.service, session: session, projectID: scope.projectID,
                     accountID: scope.accountID, agent: access.agent, project: access.project,
-                    account: access.account, mode: access.mode)
+                    account: access.account, isSubscription: access.isSubscription, projectURL: access.projectURL,
+                    verifiedProject: access.verifiedProject)
                 try Task.checkCancellation()
                 guard let self, !quitting else { return }
                 guard next.scope == scope else { throw ServiceFailure.changed }
@@ -133,7 +154,7 @@ extension LiveApplication {
         guard let head = group.first, !quitting, !safety.frozen,
             group.allSatisfy({
                 !$0.busy && !$0.locked && $0.access.agent == next.agent
-                    && $0.access.mode == next.mode && $0.feed === head.feed
+                    && $0.access.isSubscription == next.isSubscription && $0.feed === head.feed
             })
         else { throw ServiceFailure.busy }
         let old = head.feed

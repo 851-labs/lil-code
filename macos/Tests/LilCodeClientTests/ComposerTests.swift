@@ -6,56 +6,187 @@ import Testing
 
 @MainActor
 struct ComposerTests {
-    @Test func subscriptionAccessStaysVisibleAcrossLayoutAndApprovalChanges() throws {
+    @Test func firstMessageNeedsNoProjectOrPermissionPicker() throws {
         _ = NSApplication.shared
-        for coding in [true, false] {
+        var state = ConnectedState(
+            project: "No project", provider: "Claude Code", accountID: "a", accountName: "Claude Code")
+        state.canSend = true
+        let live = ConnectedWindow(state: state)
+        defer { live.window.close() }
+        let root = try #require(live.window.contentView as? Content)
+        let composer = root.composer
+        var edits: [ConnectedState.Input] = []
+        var sent = false
+        live.onIntent = { intent in
+            switch intent {
+            case .edit(nil, let input): edits.append(input)
+            case .send(nil): sent = true
+            default: Issue.record("Unexpected action from a project-free conversation")
+            }
+        }
+        #expect(root.context.isHidden && composer.engine.isHidden)
+        #expect(composer.access.isHidden && !composer.access.isEnabled)
+        #expect(!composer.noProject.isHidden && composer.noProject.stringValue == "No project access")
+        #expect(!composer.noProject.isEditable && !composer.noProject.isSelectable)
+        #expect(composer.identity.title == "Claude Code · Subscription")
+        #expect(composer.editor.accessibilityPlaceholderValue() == "Ask anything…")
+        live.window.layoutIfNeeded()
+        let frame = composer.frame
+        var connecting = state
+        connecting.canSend = false
+        connecting.notice = "Connecting to the local server…"
+        live.render(connecting)
+        live.window.layoutIfNeeded()
+        #expect(composer.frame == frame)
+        live.render(state)
+        composer.access.choose(Access.ask.rawValue)
+        #expect(edits.isEmpty)
+        #expect(live.window.makeFirstResponder(composer.editor))
+        composer.editor.insertText("Hello", replacementRange: composer.editor.selectedRange())
+        composer.editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(edits == [.init(text: "Hello", access: .none)])
+        #expect(sent && live.window.firstResponder === composer.editor)
+    }
+
+    @Test func projectAccessAppliesToNewAndExistingConversations() throws {
+        _ = NSApplication.shared
+        for subscription in [true, false] {
             var state = ConnectedState(
-                project: "Sample", provider: "Claude Code", accountID: "a", accountName: "Claude Code",
-                coding: coding, subscription: true)
-            state.fresh.edit = coding
+                project: "Sample", provider: "Codex", accountID: "a", accountName: "Codex",
+                subscription: subscription, projectID: "p", projectPath: "/work/Sample")
             state.canSend = true
+            state.branches = ["HEAD", "main", "feature"]
             let live = ConnectedWindow(state: state)
             defer { live.window.close() }
             let root = try #require(live.window.contentView as? Content)
             let composer = root.composer
-            let mode = composer.subscriptionMode
-            for width in [1180, 710, 960] {
-                live.window.setContentSize(.init(width: CGFloat(width), height: 590))
-                live.window.layoutIfNeeded()
-                #expect(!mode.isHidden && !mode.isEditable && !mode.isSelectable)
-                #expect(composer.access.isHidden && !composer.access.isEnabled)
-                #expect(mode.stringValue == (coding ? "Project Coding" : "Local Chat"))
-                #expect(mode.frame.width >= mode.fittingSize.width.rounded(.down))
-                #expect(mode.frame.maxX < composer.identity.frame.minX)
+            let context = root.context
+            var edits: [(String?, ConnectedState.Input)] = []
+            live.onIntent = { intent in
+                if case .edit(let id, let input) = intent { edits.append((id, input)) }
             }
+            #expect(!context.isHidden && context.project.isHidden && context.host.isHidden)
+            #expect(context.projectName.stringValue == "Sample" && context.projectName.toolTip == "/work/Sample")
+            #expect(context.location.isHidden && context.branch.isHidden)
+            #expect(composer.access.isEnabled && !composer.access.isHidden)
+            #expect(composer.access.selectedID == Access.none.rawValue)
+            #expect(
+                composer.access.options.map(\.title) == [
+                    "No project access", "Read only", "Ask before edits and commands",
+                ])
+            #expect(composer.access.options.allSatisfy { $0.section.contains("Sample") })
+            #expect(composer.access.toolTip?.contains("/work/Sample") == true)
+            #expect(composer.identity.title == (subscription ? "Codex · Subscription" : "Codex · API billing"))
+            composer.access.choose(Access.readOnly.rawValue)
+            #expect(edits.last?.1.access == .readOnly && edits.last?.0 == nil)
+            #expect(!context.location.isHidden && context.location.isEnabled && context.branch.isHidden)
+            context.location.choose(Location.worktree.rawValue)
+            #expect(!context.branch.isHidden && context.branch.isEnabled)
+            context.branch.choose("feature")
+            #expect(edits.last?.1 == .init(worktree: true, base: "feature", access: .readOnly))
+            composer.access.choose(Access.none.rawValue)
+            #expect(edits.last?.1 == .init(access: .none))
+            #expect(context.location.isHidden && context.branch.isHidden)
+
             var row = ConnectedState.Row(id: "thread", title: "Review notes", model: "Default")
-            row.input = state.fresh
-            row.status = .approval(id: "once", summary: "Read notes", folder: "/project", details: "cat notes")
+            row.input = .init(text: "Follow up", access: .readOnly)
             state.threads = [row]
             state.selected = row.id
-            state.canDecide = true
             live.render(state)
-            live.window.layoutIfNeeded()
-            let labels = root.transcript.footer.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
-            #expect(labels.contains("Claude Code on this Mac requests approval"))
-            #expect(composer.identity.toolTip == "Claude Code subscription on this Mac")
-            #expect(mode.stringValue == (coding ? "Project Coding" : "Local Chat"))
+            #expect(context.isHidden && composer.access.isEnabled)
+            composer.access.choose(Access.ask.rawValue)
+            #expect(edits.last?.0 == row.id && edits.last?.1 == .init(text: "Follow up", access: .ask))
+            for width in [1180, 760, 960] {
+                live.window.setContentSize(.init(width: CGFloat(width), height: 590))
+                live.window.layoutIfNeeded()
+                #expect(composer.access.frame.maxX < composer.identity.frame.minX)
+                #expect(composer.access.frame.width >= composer.access.fittingSize.width.rounded(.down))
+                #expect(composer.access.accessibilityValue() as? String == "Ask before edits and commands")
+                #expect(composer.editor.string == "Follow up")
+            }
+            composer.access.choose(Access.none.rawValue)
+            #expect(edits.last?.0 == row.id && edits.last?.1 == .init(text: "Follow up", access: .none))
         }
     }
 
-    @Test func apiBillingKeepsItsAccessPicker() throws {
+    @Test func accountChangesAreExplicitEvenOnAnExistingThread() throws {
         _ = NSApplication.shared
         var state = ConnectedState(
-            project: "Sample", provider: "Codex", accountID: "a", accountName: "Example API",
-            coding: true, subscription: false)
-        state.fresh.edit = true
+            project: "Sample", provider: "Claude Code", accountID: "a", accountName: "Claude Code",
+            projectID: "p", projectPath: "/work/Sample")
+        state.accounts = [
+            .init(id: "a", name: "Claude Code", provider: "Claude Code", subscription: true),
+            .init(id: "b", name: "Work", provider: "Codex", subscription: false),
+        ]
+        var row = ConnectedState.Row(id: "thread", title: "Review notes", model: "Default")
+        row.input = .init(text: "Draft", access: .ask)
+        row.status = .approval(id: "once", summary: "Read notes", folder: "/work/Sample", details: "cat notes")
+        state.threads = [row]
+        state.selected = row.id
+        state.canDecide = true
         let live = ConnectedWindow(state: state)
         defer { live.window.close() }
         let root = try #require(live.window.contentView as? Content)
-        live.window.layoutIfNeeded()
-        #expect(root.composer.subscriptionMode.isHidden)
-        #expect(!root.composer.access.isHidden && root.composer.access.isEnabled)
-        #expect(root.composer.access.title == "Read and edit")
+        let account = root.composer.identity
+        let labels = root.transcript.footer.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
+        #expect(labels.contains("Claude Code on this Mac requests approval"))
+        #expect(
+            account.options.map(\.title) == ["Claude Code · Subscription", "Work · API billing", "Add Account…"])
+        #expect(account.accessibilityValue() as? String == "Claude Code · Subscription")
+        var received: [String] = []
+        live.onIntent = { intent in
+            switch intent {
+            case .chooseAccount(let id): received.append(id)
+            case .addAccount: received.append("add")
+            default: Issue.record("Account selection must leave the draft and approval untouched")
+            }
+        }
+        let add = try #require(account.options.last)
+        account.choose("a")
+        account.choose("b")
+        account.choose(add.id)
+        #expect(received == ["b", "add"])
+        #expect(root.composer.editor.string == "Draft" && account.selectedID == "a")
+        state.locked = true
+        live.render(state)
+        #expect(!account.isEnabled && !root.composer.access.isEnabled && !root.composer.editor.isEditable)
+        account.choose("b")
+        account.choose(add.id)
+        root.composer.access.choose(Access.readOnly.rawValue)
+        #expect(received == ["b", "add"])
+    }
+
+    @Test func editorHistoryIsolatedByAccountAndProjectID() throws {
+        _ = NSApplication.shared
+        func snapshot(account: String, project: String) -> ConnectedState {
+            var state = ConnectedState(
+                project: "Sample", provider: "Codex", accountID: account, accountName: "Work",
+                projectID: project, projectPath: "/work/\(project)/Sample")
+            state.projects = ["one", "two"].map { .init(id: $0, name: "Sample", path: "/work/\($0)/Sample") }
+            state.fresh.text = "Same text"
+            return state
+        }
+        let first = snapshot(account: "a", project: "one")
+        let live = ConnectedWindow(state: first)
+        defer { live.window.close() }
+        let root = try #require(live.window.contentView as? Content)
+        let composer = root.composer
+        let editor = composer.editor
+        let undo = try #require(composer.undoManager(for: editor))
+        #expect(root.context.projectName.stringValue == "/work/one/Sample")
+        let selection = NSRange(location: 1, length: 2)
+        editor.setSelectedRange(selection)
+        for other in [snapshot(account: "a", project: "two"), snapshot(account: "b", project: "one")] {
+            live.render(other)
+            let path = try #require(other.projectPath)
+            #expect(root.context.projectName.stringValue == path)
+            #expect(composer.access.options.allSatisfy { $0.section.contains(path) })
+            #expect(composer.undoManager(for: editor) !== undo)
+            #expect(editor.selectedRange() != selection)
+            live.render(first)
+            #expect(composer.editor === editor && composer.undoManager(for: editor) === undo)
+            #expect(editor.selectedRange() == selection)
+        }
     }
 
     @Test func materialHostsTheNativeEditorThroughThreadChanges() throws {

@@ -10,18 +10,27 @@ actor FeedFixture: ClientTransport {
     struct Row: Sendable {
         var id = "visible"
         var title = "Original"
-        var account = "a"
+        var owner = "owner"
+        var account: String? = "a"
+        var project: String? = "p"
+        var access = "read"
+        var path: String?
+        var worktree = false
         var status = "completed"
         var turns: [UInt64] = [2]
         var older: [UInt64] = [1]
         var cursor: UInt64?
         var sequence: Int64 = 1
 
-        var fields: String { #""threadId":"\#(id)","ownerId":"owner""# }
+        var fields: String { #""threadId":"\#(id)","ownerId":"\#(owner)""# }
+        var location: String {
+            worktree ? #"{"kind":"newWorktree","base":"main"}"# : #"{"kind":"local"}"#
+        }
         var record: String {
             """
-            {\(fields),"projectId":"p","title":"\(title)","turnId":"u\(turns.last!)","status":"\(status)",
-            "accountId":"\(account)","agent":"fixture","location":{"kind":"local"},"access":"read","updatedAt":1}
+            {\(fields),"projectId":\(jsonID(project)),"title":"\(title)","turnId":"u\(turns.last!)","status":"\(status)",
+            "accountId":\(jsonID(account)),"agent":"fixture","location":\(location),
+            "path":\(jsonID(path)),"access":"\(access)","updatedAt":1}
             """
         }
 
@@ -29,7 +38,7 @@ actor FeedFixture: ClientTransport {
             let numbers = before == nil ? turns : older
             let next = before == nil ? cursor.map(String.init) ?? "null" : "null"
             let turns = numbers.map {
-                #"{\#(fields),"turnId":"u\#($0)","number":\#($0),"status":"\#(status)"}"#
+                #"{\#(fields),"turnId":"u\#($0)","number":\#($0),"access":"\#(access)","status":"\#(status)"}"#
             }.joined(separator: ",")
             let items = numbers.map {
                 """
@@ -57,17 +66,21 @@ actor FeedFixture: ClientTransport {
 
     private var channel: AsyncStream<ArraySlice<UInt8>>.Continuation?
     private var rows: [Row]
-    private let account: String
+    private let account: String?
+    private let project: String?
     private let scopes: [String]
     private let omitted: Set<String>
     private let manualReady: Bool
     private var failures: [String: Int] = [:]
+    private var trusted = true
+    private var readOverride: Row?
     private var suspendRead = false
     private var gate: CheckedContinuation<Void, Never>?
     private(set) var subscriptions = 0
     private(set) var ended = 0
     private(set) var frames = 0
     private(set) var listCount = 0
+    private(set) var projectCount = 0
     private(set) var branchCount = 0
     private(set) var reads: [String] = []
     private(set) var cursors: [UInt64] = []
@@ -77,24 +90,27 @@ actor FeedFixture: ClientTransport {
 
     init(
         _ rows: [Row] = [Row()], scopes: [String] = ["read", "git"], omitted: Set<String> = [],
-        manualReady: Bool = false, account: String = "a"
+        manualReady: Bool = false, account: String? = "a", project: String? = "p"
     ) {
         self.rows = rows
         self.account = account
+        self.project = project
         self.scopes = scopes
         self.omitted = omitted
         self.manualReady = manualReady
     }
 
-    func feed(accountID: String? = nil, projectID: String? = nil) async throws -> WorkspaceFeed {
+    func feed(accountID: String = "a", projectID: String? = "p") async throws -> WorkspaceFeed {
         let url = try #require(URL(string: "https://example.invalid"))
         let api = LilCodeAPI(serverURL: url, transport: self)
         return try await WorkspaceFeed(
             api: api, access: api.currentClient(), methods: api.listMethods(),
-            accountID: accountID, projectID: projectID)
+            accountID: accountID, projectID: projectID, ownerID: "owner")
     }
 
     func replace(_ rows: [Row]) { self.rows = rows }
+    func overrideRead(with row: Row?) { readOverride = row }
+    func revokeTrust() { trusted = false }
     func pause() { suspendRead = true }
     func resume() {
         gate?.resume()
@@ -102,7 +118,10 @@ actor FeedFixture: ClientTransport {
     }
     func fail(_ operation: String, status: Int) { failures[operation] = status }
     func ready() { emit("event: ready\ndata: {}\n\n") }
-    func change(_ project: String = "p") { emit("event: changed\ndata: {\"projectId\":\"\(project)\"}\n\n") }
+    func change(_ project: String? = "p") {
+        let hint = project.map { #"{ "projectId": "\#($0)" }"# } ?? "{}"
+        emit("event: changed\ndata: \(hint)\n\n")
+    }
     func disconnect() { channel?.finish() }
 
     func burst(_ count: Int) {
@@ -153,7 +172,9 @@ actor FeedFixture: ClientTransport {
         switch operationID {
         case "clientCurrent":
             let scopes = scopes.map { "\"" + $0 + "\"" }.joined(separator: ",")
-            json = #"{"clientId":"c","projectId":"p","accountId":"\#(account)","scopes":[\#(scopes)]}"#
+            json = """
+                {"clientId":"c","projectId":\(jsonID(project)),"accountId":\(jsonID(account)),"scopes":[\(scopes)]}
+                """
         case "apiList":
             let names = ["project.list", "thread.list", "thread.read", "changes.diff", "git.branch.list"]
             let entries = names.filter { !omitted.contains($0) }.map { name in
@@ -162,12 +183,13 @@ actor FeedFixture: ClientTransport {
             }
             json = #"{"methods":[\#(entries.joined(separator: ","))]}"#
         case "projectList":
+            projectCount += 1
             json = """
-                {"projects":[{"projectId":"p","name":"Sample","path":"example","trusted":true},
+                {"projects":[{"projectId":"p","name":"Sample","path":"/project","trusted":\(trusted)},
                 {"projectId":"outside","name":"Other","path":"elsewhere","trusted":true}]}
                 """
         case "threadList":
-            #expect(input.projectId == "p")
+            #expect(input.projectId == project)
             listCount += 1
             json = #"{"threads":[\#(rows.map(\.record).joined(separator: ","))]}"#
         case "gitBranchList":
@@ -178,7 +200,7 @@ actor FeedFixture: ClientTransport {
             let row = try #require(rows.first { $0.id == input.threadId })
             reads.append(row.id)
             if let cursor = input.before { cursors.append(cursor) }
-            json = row.transcript(before: input.before)
+            json = (readOverride ?? row).transcript(before: input.before)
             if suspendRead {
                 suspendRead = false
                 // Intentionally return a success even after cancellation.
@@ -201,4 +223,8 @@ actor FeedFixture: ClientTransport {
         }
         return (HTTPResponse(status: .ok, headerFields: [.contentType: "application/json"]), HTTPBody(json))
     }
+}
+
+private func jsonID(_ value: String?) -> String {
+    value.map { #""\#($0)""# } ?? "null"
 }

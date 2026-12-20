@@ -49,7 +49,7 @@ struct LoopbackTests {
         #expect(thread.threadID == "server-id" && thread.sequence == Int64.max)
         #expect(thread.before == UInt64.max && thread.updatedAt == UInt64.max)
 
-        let raw = #"{ "projectId":"p", "requestId":"same", "prompt":"café", "effort":null }"#
+        let raw = #"{ "accountId":"a", "requestId":"same", "prompt":"café", "effort":null }"#
         let write = try api.prepareThreadStart(json: Data(raw.utf8))
         async let dropped = peer.reply(nil)
         await #expect(throws: Failure.transport) { try await write.send() }

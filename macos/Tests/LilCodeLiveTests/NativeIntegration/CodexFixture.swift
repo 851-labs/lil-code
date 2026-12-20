@@ -18,16 +18,15 @@
                 return
             }
             let native = args.contains("cli_auth_credentials_store=\"file\"")
-            guard args.contains("app-server"),
-                native || args.contains("cli_auth_credentials_store=\"ephemeral\"")
+            guard args.contains("app-server"), args.contains("sandbox_mode=\"read-only\""),
+                args.contains("approval_policy=\"never\""),
+                native != args.contains("cli_auth_credentials_store=\"ephemeral\"")
             else { exit(1) }
 
             let cwd = FileManager.default.currentDirectoryPath
-            let policy = native ? "never" : "on-request"
-            let sandbox = native ? "readOnly" : "workspaceWrite"
             var signedIn = false
             var resumed = false
-            var project = false
+            var project: ProjectScenario?
             while let line = readLine() {
                 guard let message = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? Object,
                     let method = message["method"] as? String
@@ -60,63 +59,62 @@
                 case "thread/start", "thread/resume":
                     resumed = method == "thread/resume"
                     guard signedIn, !resumed || params["threadId"] as? String == thread,
-                        params["approvalPolicy"] as? String == policy,
-                        params["sandbox"] as? String == (native ? "read-only" : "workspace-write")
+                        params["approvalPolicy"] as? String == "never",
+                        params["sandbox"] as? String == "read-only",
+                        params["cwd"] as? String == cwd
                     else { exit(1) }
                     result = [
                         "thread": ["id": thread], "cwd": cwd, "model": model, "modelProvider": "openai",
-                        "approvalPolicy": policy, "approvalsReviewer": "user",
-                        "sandbox": ["type": sandbox, "networkAccess": false],
+                        "approvalPolicy": "never", "approvalsReviewer": "user",
+                        "sandbox": ["type": "readOnly", "networkAccess": false],
                     ]
-                    project = params["isolatedDynamicTools"] as? Bool == true
-                    if project {
-                        guard native, !resumed, params["ephemeral"] as? Bool == true,
+                    if params["isolatedDynamicTools"] as? Bool == true {
+                        guard !resumed, params["ephemeral"] as? Bool == true,
                             (params["environments"] as? [Any])?.isEmpty == true,
-                            let tools = params["dynamicTools"] as? [Object],
-                            Set(tools.compactMap { $0["name"] as? String }) == [
-                                "list_files", "search_files", "read_file", "create_file", "write_file",
-                                "run_command",
-                            ]
+                            let tools = params["dynamicTools"] as? [Object]
                         else { exit(1) }
+                        project = ProjectScenario(tools: tools)
                         result["isolatedDynamicTools"] = true
                         result["thread"] = projectThread(cwd)
+                    } else {
+                        guard params["dynamicTools"] == nil else { exit(1) }
+                        project = nil
                     }
                 case "thread/settings/update":
-                    guard native, resumed else { exit(1) }
+                    guard resumed, (params["environments"] as? [Any])?.isEmpty == true else { exit(1) }
                     result = [:]
                 case "thread/read":
                     let record: Object = [
                         "id": thread, "cwd": cwd, "model": model,
                         "modelProvider": "openai", "environments": [],
                     ]
-                    result = ["thread": project ? projectThread(cwd) : record]
+                    result = ["thread": project != nil ? projectThread(cwd) : record]
                 case "turn/start":
                     guard signedIn, params["threadId"] as? String == thread,
-                        params["approvalPolicy"] as? String == policy,
+                        params["approvalPolicy"] as? String == "never", params["cwd"] as? String == cwd,
                         let access = params["sandboxPolicy"] as? Object,
-                        access["type"] as? String == sandbox, access["networkAccess"] as? Bool == false
+                        access["type"] as? String == "readOnly", access["networkAccess"] as? Bool == false,
+                        try FileManager.default.contentsOfDirectory(atPath: cwd).isEmpty,
+                        (params["environments"] as? [Any])?.isEmpty == true
                     else { exit(1) }
-                    if native {
-                        guard try FileManager.default.contentsOfDirectory(atPath: cwd).isEmpty,
-                            (params["environments"] as? [Any])?.isEmpty == true
-                        else { exit(1) }
+                    if let project {
+                        try projectTurn(id: id, params: params, scenario: project)
                     } else {
-                        // The test seeds this marker in its disposable project.
-                        let marker = URL(filePath: cwd).appending(path: "fixture.txt")
-                        guard try String(contentsOf: marker, encoding: .utf8) == "before\n" else { exit(1) }
-                        try Data("after\n".utf8).write(to: marker)
+                        let text = (native ? "Native" : "API") + (resumed ? " resumed" : " started")
+                        try complete(id: id, text: text)
                     }
-                    if project {
-                        try projectTurn(id: id, params: params)
-                        continue
-                    }
-                    let text = native ? (resumed ? "Native resumed" : "Native started") : "Project edited"
-                    try complete(id: id, text: text)
                     continue
                 default:
                     exit(1)
                 }
                 try send(["id": id, "result": result])
+                // API auth finishes after Codex refreshes the session policy.
+                if method == "account/login/start" {
+                    try send([
+                        "method": "account/login/completed",
+                        "params": ["loginId": NSNull(), "success": true, "error": NSNull()] as Object,
+                    ])
+                }
             }
         }
 
@@ -129,7 +127,7 @@
 
         // This process stays in an empty sandbox. Only the host may perform
         // an edit or run a command after the user's decision in the app.
-        private static func projectTurn(id: Int, params: Object) throws {
+        private static func projectTurn(id: Int, params: Object, scenario: ProjectScenario) throws {
             guard let input = params["input"] as? [Object], let prompt = input.first?["text"] as? String,
                 let current = prompt.components(separatedBy: "Current request:").last
             else { exit(1) }
@@ -137,7 +135,7 @@
             try send(["id": id, "result": ["turn": ["id": turn, "status": "inProgress"]]])
             let delta: Object = ["threadId": thread, "turnId": turn, "itemId": "m", "delta": "Working "]
             try send(["method": "item/agentMessage/delta", "params": delta])
-            let text = try ProjectScenario.run(current: current, history: prompt) { number, tool, args, expected in
+            let text = try scenario.run(current: current, history: prompt) { number, tool, args, expected in
                 let call = "c\(number)"
                 func item(_ status: String) throws {
                     let item: Object = [
@@ -172,13 +170,13 @@
         }
 
         private static func configuration(native: Bool) -> Object {
-            guard native else { return ["cli_auth_credentials_store": "ephemeral"] }
             let disabled = [
                 "shell_tool", "unified_exec", "view_image", "hooks", "apps", "plugins", "multi_agent",
                 "code_mode", "js_repl", "memories", "image_generation", "browser_use", "computer_use",
             ]
             return [
-                "cli_auth_credentials_store": "file", "sandbox_mode": "read-only", "approval_policy": "never",
+                "cli_auth_credentials_store": native ? "file" : "ephemeral",
+                "sandbox_mode": "read-only", "approval_policy": "never",
                 "model_provider": "openai", "web_search": "disabled",
                 "features": Dictionary(uniqueKeysWithValues: disabled.map { ($0, false) }),
             ]

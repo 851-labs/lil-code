@@ -12,46 +12,64 @@ struct FeedSource: Sendable {
     let api: LilCodeAPI
     let projectID: String?
     let issue: WorkspaceView.Phase?
-    private let accountID: String?
+    private let accountID: String
+    private let ownerID: String
     private let branches: Bool
     private let reviews: Bool
 
     init(
         api: LilCodeAPI, access: LilCodeAPI.ClientAccess, methods: [LilCodeAPI.Method],
-        accountID: String?, projectID: String?
+        accountID: String, projectID: String?, ownerID: String
     ) {
         self.api = api
-        self.accountID = accountID ?? access.accountID
-        self.projectID = projectID ?? access.projectID
-        func allows(_ grant: String) -> Bool {
-            access.scopes.contains("admin") || access.scopes.contains(grant)
-        }
+        self.accountID = accountID
+        self.projectID = projectID
+        self.ownerID = ownerID
         func supports(_ name: String, grant: String = "read") -> Bool {
             methods.contains { $0.name == name && $0.grant == grant && !$0.mutation }
         }
 
-        if !allows("read") || (access.accountID != nil && self.accountID != access.accountID)
-            || (access.projectID != nil && self.projectID != access.projectID)
+        if !access.scopes.contains("read") || !sameID(access.accountID, accountID)
+            || !sameID(access.projectID, projectID)
         {
             issue = .denied
-        } else if !supports("project.list") || !supports("thread.list") || !supports("thread.read") {
+        } else if (projectID != nil && !supports("project.list"))
+            || !supports("thread.list") || !supports("thread.read")
+        {
             issue = .unsupported
         } else {
             issue = nil
         }
-        branches = allows("git") && supports("git.branch.list", grant: "git")
-        reviews = supports("changes.diff")
+        branches = access.scopes.contains("git") && supports("git.branch.list", grant: "git")
+        reviews = projectID != nil && supports("changes.diff")
+    }
+
+    /// An omitted thread.list filter can return every project. Apply the
+    /// exact scope before fetching transcripts, active turns or patches.
+    private func includes(_ row: LilCodeAPI.ThreadRecord, in project: LilCodeAPI.Project?) -> Bool {
+        guard sameID(row.ownerID, ownerID), sameID(row.accountID, accountID), sameID(row.projectID, projectID)
+        else { return false }
+        if row.access == "none" {
+            return row.path == nil && (project != nil || row.location.kind == "local")
+        }
+        guard let project else { return false }
+        // The server hides inactive checkouts. A local turn can only
+        // expose its bound folder. A worktree has its own checkout.
+        if row.location.kind == "local", let path = row.path { return sameID(path, project.path) }
+        return true
     }
 
     func read(_ request: Request) async throws -> WorkspaceView {
         var next = WorkspaceView()
         next.phase = .ready
         next.generation = request.view.generation
-        next.projects = try await api.listProjects().filter { projectID == nil || $0.projectID == projectID }
-        let projects = Set(next.projects.map(\.projectID))
+        if let projectID {
+            next.projects = try await api.listProjects().filter { sameID($0.projectID, projectID) }
+            guard next.projects.first?.trusted == true else { return next }
+        }
+        let project = next.projects.first
         let threads = try await api.listThreads(projectID: projectID, includeArchived: true)
-        for row in threads
-        where projects.contains(row.projectID) && (accountID == nil || row.accountID == accountID) {
+        for row in threads where includes(row, in: project) {
             try Task.checkCancellation()
             let id = row.threadID
             let previous = request.view.transcripts[id].flatMap { $0.thread.matches(row) ? $0 : nil }
@@ -67,23 +85,24 @@ struct FeedSource: Sendable {
                 continue
             }
 
-            let history = try await history(for: row, previous: previous, older: request.older[id])
+            let history = try await history(for: row, in: project, previous: previous, older: request.older[id])
             next.threads.append(history.thread)
             next.transcripts[id] = history
-            if reviews && !history.thread.isActive {
+            if reviews, ["read", "edit"].contains(history.thread.access), !history.thread.isActive,
+                let latest = history.turns.last, sameID(latest.turnID, history.thread.turnID),
+                latest.access == history.thread.access
+            {
                 let turn = history.thread.turnID
                 if let patch = try await optionalRead({ try await api.changesDiff(threadID: id, turnID: turn) }),
-                    patch.ownerID == row.ownerID
+                    sameID(patch.ownerID, row.ownerID)
                 {
                     next.changes[id] = patch
                 }
             }
         }
-        if branches {
-            for project in next.projects where project.trusted && project.path != nil {
-                next.branches[project.projectID] = try await optionalRead {
-                    try await api.listBranches(projectID: project.projectID)
-                }
+        if branches, let project, project.path != nil {
+            next.branches[project.projectID] = try await optionalRead {
+                try await api.listBranches(projectID: project.projectID)
             }
         }
         return next
@@ -103,12 +122,14 @@ struct FeedSource: Sendable {
     }
 
     private func history(
-        for row: LilCodeAPI.ThreadRecord, previous: FeedTranscript?, older: UInt64?
+        for row: LilCodeAPI.ThreadRecord, in project: LilCodeAPI.Project?, previous: FeedTranscript?,
+        older: UInt64?
     ) async throws -> FeedTranscript {
         var result = previous
         func page(before: UInt64?) async throws -> LilCodeAPI.Transcript {
             let page = try await api.readTranscript(id: row.threadID, before: before)
-            guard page.thread.matches(row), page.sequence >= (result?.sequence ?? .min)
+            guard includes(page.thread, in: project), page.thread.matches(row),
+                page.sequence >= (result?.sequence ?? .min)
             else { throw LilCodeAPI.Failure.invalidResponse }
             return page
         }
@@ -122,10 +143,17 @@ struct FeedSource: Sendable {
     }
 }
 
+/// Opaque identifiers can differ even when Swift compares the strings as
+/// canonically equivalent. Missing IDs only match other missing IDs.
+private func sameID(_ actual: String?, _ expected: String?) -> Bool {
+    guard let actual, let expected else { return actual == nil && expected == nil }
+    return actual.utf8.elementsEqual(expected.utf8)
+}
+
 extension LilCodeAPI.ThreadRecord {
     fileprivate func matches(_ other: Self) -> Bool {
-        threadID == other.threadID && projectID == other.projectID
-            && ownerID == other.ownerID && accountID == other.accountID
+        sameID(threadID, other.threadID) && sameID(projectID, other.projectID)
+            && sameID(ownerID, other.ownerID) && sameID(accountID, other.accountID) && agent == other.agent
     }
 
     fileprivate var isActive: Bool {

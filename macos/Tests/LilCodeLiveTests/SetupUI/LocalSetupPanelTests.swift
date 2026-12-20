@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeClient
 import Testing
 
 @testable import LilCodeLive
@@ -7,30 +8,94 @@ import Testing
 struct LocalSetupPanelTests {
     private let codex = URL(filePath: "/Example/bin/codex")
     private let claude = URL(filePath: "/Example/bin/claude")
-    private let project = URL(filePath: "/Example/Project")
 
-    @Test func newSelectionOrClosingSetupInvalidatesAnEarlierStopSheet() throws {
-        _ = NSApplication.shared
-        let panel = LocalSetupPanel(
-            detected: [.codex: codex], onLoadAccounts: { _ in }, onConnect: { _ in })
-        var reply: (@MainActor (Bool) -> Void)?
-        panel.presentStop = { _, _, answer in reply = answer }
-        let form = panel.form
-        panel.showError("Retry sign-in")
-        #expect(form.stop.isHidden && !form.stop.isEnabled)
-        panel.offerStop("Earlier version") { Issue.record("Stale approval") }
-        form.stop.performClick(nil)
-        let earlier = try #require(reply)
-        form.send(.mode(.coding))
-        #expect(form.stop.isHidden)
-        earlier(true)
-        panel.offerStop("Other options") { Issue.record("Closed panel") }
-        form.stop.performClick(nil)
-        panel.close()
-        reply?(true)
+    private func key(
+        _ value: String, _ code: UInt16, in window: NSWindow, modifiers: NSEvent.ModifierFlags = []
+    ) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: value,
+                charactersIgnoringModifiers: value, isARepeat: false, keyCode: code))
     }
 
-    @Test func explicitConsentFollowsEachChoice() throws {
+    @Test(arguments: LocalProvider.allCases)
+    func firstClickUsesTheChosenSubscriptionAndNeverLoadsAPIAccounts(_ provider: LocalProvider) throws {
+        _ = NSApplication.shared
+        var submissions = [LocalSelection]()
+        let tools: [LocalProvider: URL] = [.codex: codex, .claude: claude]
+        let panel = LocalSetupPanel(
+            detected: tools, onLoadAccounts: { _ in Issue.record("Unexpected account load") },
+            onConnect: { submissions.append($0) })
+        defer { panel.close() }
+        let welcome = panel.welcome
+        let button = provider == .codex ? welcome.codex : welcome.claude
+        #expect(panel.window.contentView === welcome)
+        #expect(!panel.window.isRestorable && panel.window.styleMask.contains(.fullSizeContentView))
+        #expect(button.accessibilityLabel()?.contains("subscription") == true)
+        button.performClick(nil)
+        try #require(submissions.count == 1)
+        let tool = try #require(tools[provider])
+        #expect(submissions[0] == LocalSelection(provider: provider, executable: tool, detected: tools))
+        #expect(submissions[0].isSubscription && submissions[0].keyAccountID == nil)
+        #expect(!welcome.codex.isEnabled && !welcome.claude.isEnabled && !welcome.more.isEnabled)
+        panel.form.send(.subscription(provider))
+        panel.form.send(.options())
+        panel.form.send(.connect)
+        #expect(submissions.count == 1 && panel.window.contentView === welcome)
+        panel.showError("Try again")
+        #expect(panel.window.firstResponder === button)
+        #expect(welcome.codex.isEnabled && welcome.claude.isEnabled && welcome.more.isEnabled)
+        #expect(!panel.window.isVisible)
+    }
+
+    @Test(arguments: LocalProvider.allCases)
+    func keyboardSubmissionAndSignInRepairRetryOnlyTheRequestedSubscription(_ provider: LocalProvider) throws {
+        _ = NSApplication.shared
+        let tool = provider == .codex ? codex : claude
+        let login = provider == .codex ? "codex login" : "claude auth login --claudeai"
+        var copies = [String]()
+        var submissions = [LocalSelection]()
+        let panel = LocalSetupPanel(
+            detected: [provider: tool], onLoadAccounts: { _ in Issue.record("Unexpected account load") },
+            onConnect: { submissions.append($0) })
+        defer { panel.close() }
+        let window = panel.window
+        let form = panel.form
+        form.copyCommand = {
+            copies.append($0)
+            return true
+        }
+        let first = provider == .codex ? panel.welcome.codex : panel.welcome.claude
+        #expect(window.initialFirstResponder === first && window.firstResponder === first)
+        let event = try key("\r", 36, in: window)
+        window.firstResponder?.keyDown(with: event)
+        let saved = LocalSelection(provider: provider, executable: tool)
+        #expect(submissions == [saved])
+        panel.showError(LocalSetupError.signInRequired(provider).localizedDescription, signIn: provider)
+        #expect(window.contentView === form && form.providers.isHidden)
+        #expect(form.accounts.isHidden && form.allow.isHidden && form.copyLogin.isEnabled)
+        #expect(form.status.stringValue.contains(login) && form.connect.title == "Retry")
+        #expect(copies.isEmpty)
+        form.copyLogin.performClick(nil)
+        #expect(copies == [login] && submissions == [saved])
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            window.layoutIfNeeded()
+            form.layoutSubtreeIfNeeded()
+            let full = NSRect(x: 0, y: 0, width: form.status.bounds.width, height: 1_000)
+            let size = try #require(form.status.cell?.cellSize(forBounds: full))
+            #expect(size.height <= form.status.bounds.height)
+            #expect(!form.status.frame.intersects(form.copyLogin.frame))
+            #expect(form.status.visibleRect.contains(form.status.bounds))
+        }
+        _ = window.performKeyEquivalent(with: event)
+        _ = window.performKeyEquivalent(with: event)
+        #expect(submissions == [saved, saved])
+        #expect(!form.copyLogin.isEnabled && !form.connect.isEnabled && !form.back.isEnabled)
+    }
+
+    @Test func missingToolCanBeChosenWithoutGrantingProjectAccess() throws {
         _ = NSApplication.shared
         var submissions = [LocalSelection]()
         let panel = LocalSetupPanel(
@@ -39,93 +104,51 @@ struct LocalSetupPanelTests {
         defer { panel.close() }
         let form = panel.form
         let custom = URL(filePath: "/Example/native/codex")
-        var folder = project
-        form.pick = { [weak form] choice in
-            form?.send(choice.action(for: choice == .project ? folder : custom))
-        }
-        #expect(form.providers.selectedSegment == 1)
-        #expect(form.status.stringValue.contains("claude auth login"))
-        #expect(!form.trust.isEnabled && !form.connect.isEnabled)
-        form.project.button.performClick(nil)
-        form.trust.performClick(nil)
-        form.allow.performClick(nil)
-        #expect(form.connect.isEnabled)
-
-        form.providers.selectedSegment = 0
-        #expect(form.providers.sendAction(form.providers.action, to: form.providers.target))
-        #expect(form.trust.state == .on && form.allow.state == .off)
-        #expect(!form.allow.isEnabled)
+        form.pick = { [weak form] provider in form?.send(.executable(provider, custom)) }
+        panel.welcome.codex.performClick(nil)
+        #expect(panel.window.contentView === form)
+        #expect(form.providers.selectedSegment == 0 && form.status.stringValue.contains("Check Again"))
+        #expect(!form.connect.isEnabled && form.accounts.isHidden && form.allow.isHidden)
         form.send(.executable(.claude, claude))
-        #expect(!form.allow.isEnabled)
         form.send(.connect)
         #expect(submissions.isEmpty)
         form.executable.button.performClick(nil)
-        form.allow.performClick(nil)
-        #expect(form.connect.isEnabled)
-        folder = URL(filePath: "/Example/New Project")
-        form.project.button.performClick(nil)
-        #expect(form.trust.state == .off && form.allow.state == .on)
-        #expect(!form.connect.isEnabled)
-        form.trust.performClick(nil)
-        form.executable.button.performClick(nil)
-        #expect(form.allow.state == .off && !form.connect.isEnabled)
-        form.allow.performClick(nil)
+        #expect(form.connect.isEnabled && submissions.isEmpty)
         form.connect.performClick(nil)
         let selected = try #require(submissions.first)
-        #expect(selected.project == folder && selected.provider == .codex)
+        #expect(selected.provider == .codex && selected.isSubscription)
         #expect(selected.launch == ServiceLaunch(codex: custom, claude: claude, providerNetwork: true))
-        #expect(!panel.window.isVisible)
+        panel.showError("Choose an installed Codex tool.", missingTool: .codex)
+        #expect(!form.connect.isEnabled && form.executable.check.isEnabled)
+        form.back.performClick(nil)
+        #expect(panel.window.contentView === panel.welcome)
+        panel.welcome.codex.performClick(nil)
+        #expect(panel.window.contentView === form && submissions.count == 1)
     }
 
-    @Test func savedSelectionRequiresFreshConsentAndRetryIsExplicit() throws {
+    @Test func checkingAgainFindsANewInstallationButNeverStartsIt() async throws {
         _ = NSApplication.shared
-        let saved = LocalSelection(provider: .codex, executable: codex, project: project)
+        let tool = claude
         var submissions = [LocalSelection]()
         let panel = LocalSetupPanel(
-            detected: [:], selection: saved, onLoadAccounts: { _ in Issue.record("Unexpected account load") },
+            detected: [:], detectProviders: { [.claude: tool] },
+            onLoadAccounts: { _ in Issue.record("Unexpected account load") },
             onConnect: { submissions.append($0) })
         defer { panel.close() }
         let form = panel.form
-        #expect(form.trust.state == .off && form.allow.state == .off)
-        form.send(.connect)
-        form.trust.performClick(nil)
-        form.send(.connect)
-        #expect(submissions.isEmpty)
-        form.allow.performClick(nil)
-        form.connect.performClick(nil)
-        panel.setBusy("Checking your sign-in…")
-        #expect(form.status.stringValue == "Checking your sign-in…")
+        panel.welcome.claude.performClick(nil)
+        form.executable.check.performClick(nil)
         #expect(!form.connect.isEnabled && !form.providers.isEnabled)
-        #expect(!form.trust.isEnabled && !form.allow.isEnabled)
-        #expect(!form.executable.button.isEnabled && !form.project.button.isEnabled)
-        #expect(form.cancel.isEnabled)
-        form.send(.connect)
-        form.send(.provider(.claude))
-        form.send(.project(URL(filePath: "/Example/Other")))
-        let failure = try #require(LocalSetupError.signInRequired(.codex).errorDescription)
-        panel.showError(failure)
-        #expect(submissions == [saved])
-        #expect(form.connect.isEnabled && form.connect.title == "Retry")
-        #expect(form.status.stringValue == failure)
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            panel.window.appearance = NSAppearance(named: appearance)
-            panel.window.layoutIfNeeded()
-            form.layoutSubtreeIfNeeded()
-            let full = NSRect(x: 0, y: 0, width: form.status.bounds.width, height: 1_000)
-            let size = try #require(form.status.cell?.cellSize(forBounds: full))
-            #expect(size.height <= form.status.bounds.height)
-            #expect(!form.status.frame.intersects(form.cancel.frame))
-            #expect(form.status.visibleRect.contains(form.status.bounds))
-            #expect(!panel.window.isVisible)
-        }
+        try await eventually("Detect the newly installed tool") { form.connect.isEnabled }
+        #expect(form.status.stringValue.contains("Found Claude Code") && submissions.isEmpty)
         form.connect.performClick(nil)
-        #expect(submissions == [saved, saved])
+        #expect(submissions == [LocalSelection(provider: .claude, executable: tool)])
     }
 
-    @Test func codingNeedsAnExplicitLoadAndSpecificBillingAccount() throws {
+    @Test func explicitAPIBillingNeedsALoadAndSpecificAccount() throws {
         _ = NSApplication.shared
         let saved = LocalSelection(
-            provider: .claude, executable: URL(filePath: "/Example/custom/claude"), project: project,
+            provider: .claude, executable: URL(filePath: "/Example/custom/claude"),
             detected: [.codex: URL(filePath: "/Example/custom/codex")])
         var launches = [ServiceLaunch]()
         var submissions = [LocalSelection]()
@@ -134,25 +157,22 @@ struct LocalSetupPanelTests {
             onLoadAccounts: { launches.append($0) }, onConnect: { submissions.append($0) })
         defer { panel.close() }
         let form = panel.form
-        form.trust.performClick(nil)
-        form.allow.performClick(nil)
-        form.modes.selectedSegment = 1
-        #expect(form.modes.sendAction(form.modes.action, to: form.modes.target))
+        panel.welcome.more.performClick(nil)
         #expect(form.providers.segmentCount == 3 && form.providers.selectedSegment == 1)
-        #expect(form.accounts.isHidden && form.source.stringValue.contains("Claude.ai"))
+        #expect(form.accounts.isHidden && form.source.stringValue.contains("Claude subscription"))
         form.providers.selectedSegment = 2
         #expect(form.providers.sendAction(form.providers.action, to: form.providers.target))
-        #expect(!form.accounts.isHidden && form.source.isHidden)
-        #expect(form.trust.state == .off && form.allow.state == .off)
+        #expect(!form.accounts.isHidden && form.source.stringValue.contains("separately"))
+        #expect(form.allow.state == .off && !form.connect.isEnabled)
         #expect(launches.isEmpty && !form.allow.isEnabled)
         form.load.performClick(nil)
         form.send(.loadAccounts)
         #expect(launches == [saved.launch])
-        #expect(!form.load.isEnabled && !form.modes.isEnabled)
+        #expect(!form.load.isEnabled && !form.providers.isEnabled)
         panel.showAccounts([.init(id: "first", name: "Team"), .init(id: "second", name: "Team")])
+        #expect(panel.window.firstResponder === form.accounts)
         #expect(form.accounts.indexOfSelectedItem == 0 && !form.allow.isEnabled)
         #expect(form.accounts.itemTitle(at: 1) != form.accounts.itemTitle(at: 2))
-        form.trust.performClick(nil)
         form.send(.account("unknown"))
         form.send(.allow(true))
         form.send(.connect)
@@ -167,13 +187,14 @@ struct LocalSetupPanelTests {
         form.connect.performClick(nil)
         let selected = try #require(submissions.first)
         #expect(selected.provider == .codex && selected.keyAccountID == "second")
-        #expect(selected.launch == launches.first)
-        #expect(selected.project == project && submissions.count == 1)
+        #expect(selected.launch == launches.first && submissions.count == 1)
+        panel.showError("Account temporarily unavailable.")
+        #expect(form.allow.state == .off && !form.connect.isEnabled)
     }
 
     @Test func reloadingAccountsAndChangingToolsNeverFallBackToSubscription() {
         _ = NSApplication.shared
-        let saved = LocalSelection(provider: .codex, executable: codex, project: project, keyAccountID: "old")
+        let saved = LocalSelection(provider: .codex, executable: codex, keyAccountID: "old")
         var launches = [ServiceLaunch]()
         let panel = LocalSetupPanel(
             detected: [:], selection: saved, onLoadAccounts: { launches.append($0) },
@@ -181,6 +202,9 @@ struct LocalSetupPanelTests {
         defer { panel.close() }
         let form = panel.form
         let old = LocalKeyAccount(id: "old", name: "Work")
+        panel.setBusy("Checking the saved account…")
+        panel.showError("The saved API account is unavailable.")
+        #expect(panel.window.contentView === form)
         #expect(!form.accounts.isHidden && launches.isEmpty)
         form.load.performClick(nil)
         panel.showError("Couldn’t list accounts.")
@@ -194,65 +218,83 @@ struct LocalSetupPanelTests {
         panel.showAccounts([old])
         #expect(form.accounts.indexOfSelectedItem == 0)
         form.send(.account(old.id))
-        form.trust.performClick(nil)
         form.allow.performClick(nil)
         #expect(form.connect.isEnabled)
         form.send(.executable(.codex, URL(filePath: "/Example/custom/codex")))
         #expect(!form.accounts.isEnabled && form.allow.state == .off)
         #expect(!form.connect.isEnabled && form.providers.selectedSegment == 2)
         form.send(.connect)
-        form.send(.mode(.chat))
-        #expect(!form.providers.isHidden && form.allow.state == .off && form.trust.state == .off)
+        form.back.performClick(nil)
         form.send(.connect)
-        #expect(launches.count == 3)
+        #expect(launches.count == 3 && panel.window.contentView === panel.welcome)
     }
 
-    @Test func returnRequiresConsentAndEscapeCancelsWhileBusy() throws {
+    @Test func newSelectionOrClosingSetupInvalidatesAnEarlierStopSheet() throws {
         _ = NSApplication.shared
-        let saved = LocalSelection(provider: .codex, executable: codex, project: project)
-        var submissions = [LocalSelection]()
+        let panel = LocalSetupPanel(
+            detected: [.codex: codex], onLoadAccounts: { _ in }, onConnect: { _ in })
+        var reply: (@MainActor (Bool) -> Void)?
+        panel.presentStop = { _, _, answer in reply = answer }
+        let form = panel.form
+        panel.showError("Retry sign-in")
+        #expect(form.stop.isHidden && !form.stop.isEnabled)
+        panel.offerStop("Earlier version") { Issue.record("Stale approval") }
+        #expect(panel.window.contentView === form && form.stop.isEnabled)
+        form.stop.performClick(nil)
+        let earlier = try #require(reply)
+        form.send(.provider(.claude))
+        #expect(form.stop.isHidden)
+        panel.offerStop("Other options") { Issue.record("Closed panel") }
+        earlier(true)
+        form.stop.performClick(nil)
+        panel.close()
+        reply?(true)
+    }
+
+    @Test func escapeGoesBackOrCancelsOnceAndCannotInterruptAnIdleStop() throws {
+        _ = NSApplication.shared
         var cancellations = 0
         let panel = LocalSetupPanel(
-            detected: [:], selection: saved, onLoadAccounts: { _ in Issue.record("Unexpected account load") },
-            onConnect: { submissions.append($0) }, onCancel: { cancellations += 1 })
-        defer { panel.close() }
+            detected: [.codex: codex], onLoadAccounts: { _ in }, onConnect: { _ in },
+            onCancel: { cancellations += 1 })
         let window = panel.window
-        #expect(!window.isExcludedFromWindowsMenu && window.styleMask.contains(.closable))
-        func key(_ value: String, _ code: UInt16) throws {
-            let event = try #require(
-                NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                    windowNumber: window.windowNumber, context: nil, characters: value,
-                    charactersIgnoringModifiers: value, isARepeat: false, keyCode: code))
-            _ = window.performKeyEquivalent(with: event)
-        }
-        try key("\r", 36)
-        #expect(submissions.isEmpty)
-        panel.form.trust.performClick(nil)
-        panel.form.allow.performClick(nil)
-        try key("\r", 36)
-        try key("\r", 36)
-        #expect(submissions == [saved])
-        try key("\u{1b}", 53)
-        #expect(cancellations == 1)
-        #expect(!window.isVisible)
+        let escape = try key("\u{1b}", 53, in: window)
+        panel.offerStop("Local server needs an update.") { panel.beginStop() }
+        panel.presentStop = { _, _, reply in reply(true) }
+        panel.form.stop.performClick(nil)
+        _ = window.performKeyEquivalent(with: escape)
+        #expect(cancellations == 0 && !panel.windowShouldClose(window))
+        panel.stopped()
+        #expect(panel.form.connect.isEnabled && panel.form.status.stringValue.contains("Server stopped"))
+        _ = window.performKeyEquivalent(with: escape)
+        #expect(cancellations == 0 && window.contentView === panel.welcome)
+        panel.setBusy("Starting…")
+        _ = window.performKeyEquivalent(with: escape)
+        panel.close()
+        window.close()
+        panel.showError("Late completion")
+        #expect(cancellations == 1 && !window.isVisible)
     }
 
-    @Test func userDismissalCancelsOnceAndProgrammaticCloseDoesNot() {
+    @Test func commandWCanCloseFromOptions() throws {
         _ = NSApplication.shared
         var cancellations = 0
-        for userClose in [true, false] {
-            let panel = LocalSetupPanel(
-                detected: [:], onLoadAccounts: { _ in Issue.record("Unexpected account load") },
-                onConnect: { _ in Issue.record("Unexpected connection") },
-                onCancel: { cancellations += 1 })
-            panel.setBusy("Starting…")
-            if userClose { panel.form.cancel.performClick(nil) }
-            panel.close()
-            panel.window.close()
-            panel.showError("Late completion")
-            #expect(panel.form.status.stringValue == "Starting…")
-            #expect(cancellations == 1)
-        }
+        let panel = LocalSetupPanel(
+            detected: [:], onLoadAccounts: { _ in }, onConnect: { _ in },
+            onCancel: { cancellations += 1 })
+        panel.welcome.more.performClick(nil)
+        let close = try key("w", 13, in: panel.window, modifiers: .command)
+        #expect(panel.window.performKeyEquivalent(with: close))
+        panel.close()
+        #expect(cancellations == 1)
+    }
+
+    @Test func programmaticCloseNeverCallsUserCancellation() {
+        _ = NSApplication.shared
+        let panel = LocalSetupPanel(
+            detected: [:], onLoadAccounts: { _ in }, onConnect: { _ in },
+            onCancel: { Issue.record("Unexpected cancellation") })
+        panel.close()
+        panel.window.close()
     }
 }

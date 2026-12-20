@@ -5,7 +5,8 @@ final class Sidebar: MaterialPane {
     static let defaultWidth: CGFloat = 254
     let toggle = GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     let model: ConversationModel
-    let list = NavigationList<SidebarRow.Item>("Projects and threads")
+    let projects: SidebarProjects?
+    let list = NavigationList<SidebarRow.Item>("Threads")
     private var organizing = false
     private var selection: UUID?
     private var selectedGroup: SidebarGroup?
@@ -23,10 +24,25 @@ final class Sidebar: MaterialPane {
 
     init(model: ConversationModel) {
         self.model = model
+        projects = model.connection == nil ? nil : SidebarProjects(model: model)
         arrangement = SidebarLayout(projects: model.projects)
         super.init()
+        if let projects {
+            arrangement.grouping = .none
+            arrangement.properties = [.timestamp, .status, .worktree]
+            projects.focusEditor = { [weak self] in self?.focusEditor() }
+            projects.list.menuForItem = { [weak self] _ in self?.contextMenu(for: nil) }
+            projects.chats.menuForItem = projects.list.menuForItem
+            content.addSubview(projects)
+        } else {
+            list.setAccessibilityLabel("Projects and threads")
+        }
         list.onSelect = { [weak self] item, source in
             guard let self else { return }
+            if model.connection?.state.locked == true {
+                list.apply(list.items, selected: selection.map(SidebarRow.Item.thread))
+                return
+            }
             switch item {
             case .thread(let id):
                 model.perform(.select(id))
@@ -68,6 +84,11 @@ final class Sidebar: MaterialPane {
 
     func update(reveal id: UUID? = nil) {
         guard !organizing else { return }
+        if let state = model.connection?.state, let projects {
+            let oldHeight = projects.listHeight
+            projects.update(state, animated: list.animationsEnabled)
+            if projects.listHeight != oldHeight { needsLayout = true }
+        }
         // Replying from Archived can move a thread without changing its ID.
         let current = model.current
         let group = current.map(arrangement.parent(of:))
@@ -79,6 +100,7 @@ final class Sidebar: MaterialPane {
         selectedGroup = group
         let selected = selection.map(SidebarRow.Item.thread)
         let reveal = id.map(SidebarRow.Item.thread) ?? (switched ? selected : nil)
+        if projects != nil && next.isEmpty != rows.isEmpty { needsLayout = true }
         rows = next
         visibleThreads = rows.compactMap { row in
             if case .thread(let id) = row.item { return id }
@@ -86,7 +108,7 @@ final class Sidebar: MaterialPane {
         }
         var parent: SidebarGroup?
         let items = rows.map { row in
-            let item = row.navigationItem(parent: parent)
+            let item = row.navigationItem(parent: parent, connected: projects != nil)
             if case .group(let group) = row.item { parent = group }
             return item
         }
@@ -136,6 +158,14 @@ final class Sidebar: MaterialPane {
         super.layout()
         let bar = ToolbarLayout(in: window)
         if toggle.superview === content { bar.position(toggle, x: 12) }
-        layoutSidebar(list, below: bar.height + 8)
+        if let projects {
+            let top = bar.height + 4
+            let height = projects.height(available: bounds.height - top, hasThreads: !rows.isEmpty)
+            projects.place(0, top, bounds.width, height)
+            let bottom = projects.frame.maxY
+            list.place(0, bottom, bounds.width, bounds.height - bottom)
+        } else {
+            layoutSidebar(list, below: bar.height + 8)
+        }
     }
 }

@@ -158,7 +158,7 @@ package actor LocalService {
         case ServiceFailure.configurationMismatch:
             candidate = mismatch
             differentOptions = true
-        case LocalSetupError.projectsUnsupported(_, let checked):
+        case LocalSetupError.conversationAccessUnsupported(let checked):
             guard managed == checked else { return nil }
             candidate = checked
             differentOptions = false
@@ -253,7 +253,9 @@ extension LocalService {
         guard let instance = endpoint.instanceID else { throw ServiceFailure.denied }
         let (profile, _) = try owner(instance)
         try profile.requireOwnership(endpoint)
-        let label = try await SetupOwner(service: self, instanceID: instance).nextCodexLabel()
+        let setup = SetupOwner(service: self, instanceID: instance)
+        try await setup.requireConversationAccess(on: endpoint)
+        let label = try await setup.nextCodexLabel()
         return NewCodexAccount(instance: instance, name: label)
     }
 
@@ -273,15 +275,12 @@ extension LocalService {
         try Task.checkCancellation()
         let body = try JSONEncoder().encode([
             "agent": "codex", "name": destination.name, "requestId": destination.requestID.uuidString,
-            "credential": String(decoding: key, as: UTF8.self),
+            "auth": "apiKey", "credential": String(decoding: key, as: UTF8.self),
         ])
         let data = try await api("account.save", body: body, instanceID: destination.instance)
-        struct Receipt: Decodable {
-            let accountId, agent, name, provider, credentialStatus: String
-        }
-        guard let result = try? JSONDecoder().decode(Receipt.self, from: data),
-            result.agent == "codex", result.provider == "openai", result.name == destination.name,
-            result.credentialStatus == "apiKey", !result.accountId.isEmpty
+        guard let result = try? JSONDecoder().decode(SetupOwner.Account.self, from: data),
+            result.matches(.codex), result.name == destination.name, !result.accountId.isEmpty,
+            result.auth == "apiKey", result.credentialStatus == "apiKey"
         else { throw ServiceFailure.invalidResponse }
         return LocalKeyAccount(id: result.accountId, name: destination.name)
     }
@@ -300,8 +299,8 @@ extension LocalService {
     func nativeApproval(
         in workspace: WorkspaceAccess, decision: LilCodeAPI.ApprovalDecision, shown: ApprovalReview
     ) async throws {
-        guard workspace.service === self, workspace.mode == .subscriptionProject,
-            let instance = workspace.session.endpoint.instanceID, let account = workspace.scope.accountID
+        guard workspace.service === self, workspace.isSubscription, let project = workspace.scope.projectID,
+            let instance = workspace.session.endpoint.instanceID
         else { throw ServiceFailure.denied }
         try begin()
         defer { finish() }
@@ -313,8 +312,8 @@ extension LocalService {
             throw ServiceFailure.changed
         }
         let scope = NativeScope(
-            projectID: workspace.scope.projectID, accountID: account, agent: workspace.agent,
-            projectSubscription: true)
+            projectID: project, accountID: workspace.scope.accountID, agent: workspace.agent,
+            isSubscription: true)
         let accounts = try await api("account.list", body: Data("{}".utf8), instanceID: instance)
         try scope.checkAccount(accounts)
         let request = try await workspace.verifiedDecision(decision, shown: shown)
@@ -323,19 +322,23 @@ extension LocalService {
         }
     }
 
-    /// A device-local CLI login cannot be delegated to an issued run grant.
-    /// Recheck the current account and the original thread on the exact host.
+    /// Only the owner may start a subscription or change a turn's access.
+    /// Verify the exact billing method, account and host on every attempt.
     package func nativeStart(
-        method: String, body: Data, instanceID: String, projectID: String, accountID: String, agent: String,
-        projectSubscription: Bool = false
+        method: String, body: Data, instanceID: String, projectID: String?, accountID: String, agent: String,
+        isSubscription: Bool
     ) async throws -> Data {
         try begin()
         defer { finish() }
         let (_, endpoint) = try owner(instanceID)
         let scope = NativeScope(
-            projectID: projectID, accountID: accountID, agent: agent, projectSubscription: projectSubscription)
+            projectID: projectID, accountID: accountID, agent: agent, isSubscription: isSubscription)
         if let threadID = try scope.followUp(method: method, body: body) {
-            let request = try JSONEncoder().encode(["threadId": threadID])
+            struct Latest: Encodable {
+                let threadId: String
+                let limit = 1
+            }
+            let request = try JSONEncoder().encode(Latest(threadId: threadID))
             let snapshot = try await api("thread.read", body: request, instanceID: instanceID)
             try scope.checkThread(snapshot, threadID: threadID, ownerID: endpoint.deviceID)
         }

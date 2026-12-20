@@ -74,6 +74,7 @@ struct TurnTests {
     @Test func decisionDoesNotSubmitDraftOrReplayOldConsent() async throws {
         let client = ControlledClient()
         let model = ConversationModel(client: client)
+        model.perform(.access(.ask))
         model.draft.text = "test"
         model.perform(.send)
         let id = try #require(model.selected)
@@ -134,6 +135,7 @@ struct TurnTests {
         let content = Content(model: model)
         let window = makeWindow(content: content, size: .init(width: 1160, height: 780))
         let editor = content.composer.editor
+        model.perform(.access(.ask))
         model.perform(.location(.worktree))
         editor.insertText("add a test", replacementRange: NSRange(location: 0, length: 0))
         content.composer.send()

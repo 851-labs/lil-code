@@ -94,10 +94,16 @@ lockfiles and runs the tests serially with a private home. SwiftPM can fetch
 the pinned dependencies. `LilCodeLiveTests` receives `LIL_CODE_TEST_HELPER`
 set to the absolute path of the package's `Contents/Helpers/lil-code`.
 Disposable profiles, in-memory credentials and local provider fixtures
-exercise service reuse, reconnect, cancellation, approvals, subscription
-chat and coding without a real account or provider request.
+exercise service reuse, reconnect, cancellation, approvals and permission
+changes without a real account or provider request. The client must open
+a conversation with one subscription choice and no folder. Adding a trusted
+folder from the sidebar must leave project access off. The suite checks
+explicit access changes, stale sends, retries, draft isolation and separate
+API billing. The sign-in checks reject untrusted executables and cancel an
+inert child process. Replacing a folder while the trust prompt is open
+must prevent registration.
 
-`SubscriptionProjectTests` requires four separate Project Coding results.
+`SubscriptionProjectTests` requires four separate trusted project results.
 The packaged helper runs the ChatGPT flow with an inert Codex executable
 in a local checkout and a new worktree. Both tests exercise approvals,
 patch review and draft recovery. The worktree test also checks that the
@@ -107,7 +113,7 @@ On macOS the helper must refuse the unsigned Claude Code fixture. It
 grants Keychain access only to the official signed Claude Code executable.
 A scripted server exercises the successful Claude Code flow in the Mac client.
 
-For release, also record successful [authorized Project Coding runs](../server/crates/cli/tests/system/live_projects.py)
+For release, also record successful [authorized project runs](../server/crates/cli/tests/system/live_projects.py)
 with real ChatGPT and Claude Code subscriptions, including the signed
 Claude Code executable on macOS. The offline suite cannot establish this.
 
@@ -125,7 +131,8 @@ reopens the saved thread and draft without repeating the turn.
 The required `InstallationTests` check that Lil Code and Lil Code Dev have
 separate profiles, menus, defaults, selections, drafts and service credentials.
 Two instances of the packaged helper must reconnect and restart independently.
-The Dev app must never construct an updater.
+Each isolated Dev preview must have its own profile. The Dev app must
+never construct an updater.
 
 `LilCodeUpdatesTests` runs separately with a fake updater. It requires
 unconfigured builds, Dev and Pixelbook to stay offline. It also covers busy

@@ -24,7 +24,7 @@ import LilCodeUI
             contentRect: NSRect(x: 0, y: 0, width: 482, height: 323),
             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         super.init()
-        window.title = "Add Codex Account"
+        window.title = "Add Codex API Account"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -33,7 +33,7 @@ import LilCodeUI
         window.autorecalculatesKeyViewLoop = true
         let content = Surface(.windowBackgroundColor)
         window.contentView = content
-        let title = label("Add Codex Account", 18, .labelColor, .semibold)
+        let title = label(window.title, 18, .labelColor, .semibold)
         let detail = NSTextField(
             wrappingLabelWithString:
                 "Save \(name) on this Mac’s \(AppEdition.current.name) server. Saving the key won’t contact OpenAI, verify the key or start a task."
@@ -86,6 +86,14 @@ import LilCodeUI
         guard (1...4096).contains(bytes.count), bytes.allSatisfy({ (33...126).contains($0) }) else {
             validation.stringValue = "Enter a single key without spaces or line breaks."
             window.makeFirstResponder(key)
+            if window.isVisible {
+                NSAccessibility.post(
+                    element: window, notification: .announcementRequested,
+                    userInfo: [
+                        .announcement: validation.stringValue,
+                        .priority: NSAccessibilityPriorityLevel.high.rawValue,
+                    ])
+            }
             return
         }
         finish(bytes)

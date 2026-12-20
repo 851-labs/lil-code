@@ -10,7 +10,7 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct SubscriptionProjectTests {
-    @Test(.enabled(if: RustWorkspace.enabled)) func codexChatGPTProjectCodingWithBundledHelper() async throws {
+    @Test(.enabled(if: RustWorkspace.enabled)) func codexChatGPTTrustedProjectWithBundledHelper() async throws {
         try await exerciseProject(worktree: false)
     }
 
@@ -20,16 +20,18 @@ struct SubscriptionProjectTests {
 
     // A refused native login is a required result on macOS. The separate
     // scripted-server test covers a successful flow without a personal login.
-    @Test(.enabled(if: RustWorkspace.enabled)) func claudeCodeProjectCodingWithBundledHelper() async throws {
+    @Test(.enabled(if: RustWorkspace.enabled)) func claudeCodeTrustedProjectWithBundledHelper() async throws {
         let fixture = try ProviderFixture(provider: .claude)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.foreground { service in
             let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
             defer { app.closeHiddenWindows() }
             let form = try await connect(app, fixture)
-            #expect(app.windows.isEmpty && app.panel != nil && form.connect.isEnabled)
+            #expect(app.windows.isEmpty && app.panel?.window.contentView === form)
+            #expect(!form.connect.isEnabled && form.executable.check.isEnabled)
             #expect(form.status.stringValue.contains("signed native Claude Code"))
             #expect(try fixture.setup.saved() == nil)
+            #expect(try fixture.setup.savedProjects().isEmpty)
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "before\n")
 
             // The offline probe succeeded. The login probe is the one that
@@ -37,8 +39,8 @@ struct SubscriptionProjectTests {
             let endpoint = try await service.ensure()
             let instance = try #require(endpoint.instanceID)
             let owner = SetupOwner(service: service, instanceID: instance)
-            let id = try await owner.account(for: .claude, restoring: nil)
-            let input = try JSONEncoder().encode(["agent": "claude", "accountId": id])
+            let account = try await owner.account(for: fixture.selection, savedID: nil, restoring: false)
+            let input = try JSONEncoder().encode(["agent": "claude", "accountId": account.id])
             let data = try await service.ownerCall("agent.inspect", body: input, instanceID: instance)
             let report = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
             #expect(report["version"] as? String == "2.1.99")
@@ -47,7 +49,7 @@ struct SubscriptionProjectTests {
         }
     }
 
-    @Test func claudeCodeProjectCodingWithScriptedServer() async throws {
+    @Test func claudeCodeTrustedProjectWithScriptedServer() async throws {
         _ = NSApplication.shared
         let directory = try serviceTestDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -55,7 +57,7 @@ struct SubscriptionProjectTests {
         let access = try await server.workspace(root: directory)
         let window = LiveWindow(
             access: access, feed: access.feed(), store: DraftStore(directory: directory.appending(path: "drafts")),
-            saved: SavedWindow(fresh: .init(access: .edit, baseBranch: "HEAD")))
+            saved: SavedWindow())
         defer {
             window.disconnect()
             window.surface.window.close()
@@ -63,6 +65,7 @@ struct SubscriptionProjectTests {
         let root = try #require(window.surface.window.contentView as? Content)
         try await eventually("Scripted project should be ready") { window.display.canSend }
         #expect(window.display.subscription && window.display.provider == "Claude Code")
+        try chooseAccess(.ask, in: root)
         root.composer.editor.insertText("Review the notes", replacementRange: .init(location: 0, length: 0))
         root.composer.send()
         try await decide(window, root, "t", allow: false, matching: ["claude", "denied.txt"])
@@ -84,7 +87,7 @@ struct SubscriptionProjectTests {
         let draft = SavedDraft(text: "Review the notes", access: .edit, requestID: "once")
         let receipt = try await access.submit(access.prepare(draft, threadID: nil))
         let page = try await access.api.readTranscript(id: receipt.threadID)
-        let shown = access.review(page.thread, pending: page.pending)
+        let shown = access.review(page.thread, turn: page.turns.last, pending: page.pending)
         try #require(shown.canDecide)
         await server.changeBinding()
         await #expect(throws: ServiceFailure.denied) {
@@ -98,19 +101,58 @@ struct SubscriptionProjectTests {
         app.detectProviders = { [provider: fixture.selection.executable] }
         app.presentSetup(restoring: true)
         try await eventually("First run should offer a choice of account") { app.panel != nil }
-        let form = try #require(app.panel?.form)
-        form.modes.selectedSegment = 1
-        form.modes.sendAction(form.modes.action, to: form.modes.target)
-        form.providers.selectedSegment = provider == .codex ? 0 : 1
-        form.providers.sendAction(form.providers.action, to: form.providers.target)
-        form.send(.project(fixture.selection.project))
-        #expect(!form.connect.isEnabled && form.accounts.isHidden)
-        form.trust.performClick(nil)
-        form.allow.performClick(nil)
-        try #require(form.connect.isEnabled)
-        form.connect.performClick(nil)
+        let panel = try #require(app.panel)
+        try #require(panel.window.contentView === panel.welcome)
+        let button = provider == .codex ? panel.welcome.codex : panel.welcome.claude
+        try #require(button.isEnabled && button.title.contains("subscription"))
+        button.performClick(nil)
         try await eventually("Connect with the selected subscription") { app.opening == nil }
-        return form
+        return panel.form
+    }
+
+    private func chooseAccess(_ choice: Access, in root: Content) throws {
+        let picker = root.composer.access
+        try #require(!picker.isHidden && picker.isEnabled && root.model.draft.access == .none)
+        try #require(picker.options.map(\.id) == Access.allCases.map(\.rawValue))
+        picker.choose(choice.rawValue)
+        try #require(picker.selectedID == choice.rawValue && root.model.draft.access == choice)
+    }
+
+    private func addProject(_ fixture: ProviderFixture, to window: LiveWindow, in app: LiveApplication)
+        async throws -> String
+    {
+        let root = try #require(window.surface.window.contentView as? Content)
+        try #require(window.access.scope.projectID == nil && window.access.grant.scopes == ["read", "run"])
+        #expect(window.display.projects.isEmpty && root.composer.access.isHidden)
+        root.model.perform(.access(.ask))
+        #expect(root.model.draft.access == .none)
+        root.composer.editor.insertText("No folder draft", replacementRange: .init(location: 0, length: 0))
+        var declined: URL?
+        app.chooseProject = { _ in fixture.project }
+        app.confirmProject = { _, url in
+            declined = url
+            return false
+        }
+        let projects = try #require(root.sidebar.projects)
+        try #require(projects.addProject.isEnabled)
+        projects.addProject.performClick(nil)
+        try await eventually("Dismiss trust without registering the folder") {
+            declined == fixture.project && app.switching.isEmpty
+        }
+        #expect(window.access.scope.projectID == nil && window.surface.input == "No folder draft")
+        #expect(try fixture.setup.savedProjects().isEmpty)
+        app.confirmProject = { _, url in url == fixture.project }
+        try #require(projects.addProject.isEnabled)
+        projects.addProject.performClick(nil)
+        try await eventually("Open the trusted folder with the same account") {
+            app.switching.isEmpty && window.access.scope.projectID != nil && window.display.canSend
+        }
+        let project = try #require(window.access.scope.projectID)
+        #expect(window.display.projects.map(\.id) == [project] && window.display.projectID == project)
+        #expect(window.display.fresh.access == .none && window.surface.input.isEmpty)
+        #expect(root.model.draft.access == .none && window.display.subscription)
+        #expect(try await window.access.api.listThreads(projectID: project).isEmpty)
+        return project
     }
 
     private func exerciseProject(worktree: Bool) async throws {
@@ -118,8 +160,7 @@ struct SubscriptionProjectTests {
         let provider = fixture.selection.provider
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try fixture.trackMarker()
-        try Data("{}".utf8).write(to: fixture.login)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fixture.login.path)
+        try fixture.signIn()
         let saved = try await fixture.foreground { service in
             let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
             defer { app.closeHiddenWindows() }
@@ -127,27 +168,36 @@ struct SubscriptionProjectTests {
             try #require(
                 form.status.stringValue.isEmpty || app.panel == nil, Comment(rawValue: form.status.stringValue))
             let window = try #require(app.windows.values.first)
-            try await eventually("Project Coding should be ready") { window.display.canSend }
-            let account = try #require(window.access.scope.accountID)
-            #expect(window.access.mode == .subscriptionProject)
+            try await eventually("The account can send without selecting a folder") { window.display.canSend }
+            try #require(app.panel == nil)
+            let account = window.access.scope.accountID
+            let project = try await addProject(fixture, to: window, in: app)
+            #expect(window.access.isSubscription && window.access.scope.accountID == account)
             #expect(window.access.grant.scopes == ["read", "run", "approve"])
-            #expect(window.display.coding && window.display.fresh.edit && window.display.subscription)
             let root = try #require(window.surface.window.contentView as? Content)
-            if worktree { root.model.perform(.location(.worktree)) }
-            root.model.perform(.access(.readOnly))
+            root.model.perform(.location(.worktree))
+            #expect(root.model.draft.location == .local)
+            try chooseAccess(.ask, in: root)
+            if worktree {
+                let location = root.context.location
+                try #require(!location.isHidden && location.isEnabled)
+                location.choose(Location.worktree.rawValue)
+            }
             #expect(root.model.draft.location == (worktree ? .worktree : .local))
             #expect(root.model.draft.access == .ask)
-            #expect(window.drafts.value.fresh.input.worktree == worktree && window.drafts.value.fresh.input.edit)
+            #expect(
+                window.drafts.value.fresh.input.worktree == worktree && window.drafts.value.fresh.access == .edit)
             root.composer.editor.insertText("Edit the marker", replacementRange: .init(location: 0, length: 0))
             root.composer.send()
-            try await eventually("A new coding thread should open") { window.display.selected != nil }
+            try await eventually("A new project conversation should open") { window.display.selected != nil }
             let id = try #require(window.display.selected)
             try await eventually("Wait for a project approval or terminal status") {
                 guard let thread = window.snapshot.transcripts[id]?.thread else { return false }
                 return thread.knownStatus == .waiting || thread.knownStatus == .failed
             }
             let row = try #require(window.snapshot.transcripts[id]?.thread)
-            #expect(row.accountID == account && row.access == "edit" && row.agent == provider.rawValue)
+            #expect(row.accountID == account && row.projectID == project)
+            #expect(row.access == "edit" && row.agent == provider.rawValue)
             #expect(row.location.kind == (worktree ? "newWorktree" : "local"))
             let checkout = URL(filePath: try #require(row.path)).resolvingSymlinksInPath()
             try #require(checkout.path.hasPrefix(fixture.root.resolvingSymlinksInPath().path + "/"))
@@ -172,6 +222,7 @@ struct SubscriptionProjectTests {
             root.toggleChanges()
             #expect(root.changes.displayedPatch.contains("+after"))
             root.toggleChanges()
+            #expect(root.model.draft.access == .none)
             root.composer.editor.insertText("follow up", replacementRange: .init(location: 0, length: 0))
             let old = window.feed
             window.handle(.recover(.reconnect))
@@ -180,26 +231,41 @@ struct SubscriptionProjectTests {
             }
             #expect(window.surface.input == "follow up" && window.display.selected == id)
             #expect(await app.safety.saveForQuit([window]) == nil)
-            return (window.id, id, account, checkout)
+            return (window: window.id, thread: id, account: account, checkout: checkout, project: project)
         }
         try await fixture.foreground { service in
             let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
             defer { app.closeHiddenWindows() }
             app.presentSetup(restoring: true)
-            try await eventually("Restore project access on a new instance") { app.opening == nil }
-            let window = try #require(app.windows[saved.0])
-            let id = saved.1
-            try await eventually("Restore the original project thread and unsent draft") {
-                window.display.selected == id && window.surface.input == "follow up" && window.display.canSend
+            try await eventually("Restore the account on a new instance") { app.opening == nil }
+            let window = try #require(app.windows[saved.window])
+            let id = saved.thread
+            try await eventually("Reopen the separate draft without a folder") {
+                app.panel == nil && window.display.canSend && window.surface.input == "No folder draft"
             }
-            #expect(window.access.scope.accountID == saved.2 && window.access.mode == .subscriptionProject)
+            #expect(window.access.scope.projectID == nil && window.display.selected == nil)
+            #expect(window.display.projects.map(\.id) == [saved.project] && window.display.threads.isEmpty)
             let root = try #require(window.surface.window.contentView as? Content)
+            let projects = try #require(root.sidebar.projects)
+            projects.list.activate(.init(id: saved.project))
+            try await eventually("Restore the original project thread and unsent draft") {
+                app.switching.isEmpty && window.access.scope.projectID == saved.project
+                    && window.display.selected == id && window.surface.input == "follow up"
+                    && window.display.canSend
+            }
+            #expect(window.access.scope.accountID == saved.account && window.access.isSubscription)
+            #expect(projects.list.selectedID == .init(id: saved.project))
+            try chooseAccess(.readOnly, in: root)
             root.composer.send()
             try await eventually("Use the same checkout for the follow-up") {
                 window.snapshot.transcripts[id]?.items.last?.text.contains("FOLLOW_OK") == true
                     && window.display.canSend
             }
-            #expect(try await window.access.api.readTranscript(id: id).turns.count == 2)
+            let resumed = try await window.access.api.readTranscript(id: id)
+            #expect(resumed.turns.map(\.access) == ["edit", "read"])
+            let checkout = URL(filePath: try #require(resumed.thread.path)).resolvingSymlinksInPath()
+            #expect(checkout.path == saved.checkout.path)
+            try chooseAccess(.ask, in: root)
             root.composer.editor.insertText("pending", replacementRange: .init(location: 0, length: 0))
             root.composer.send()
             try await eventually("The final proposal can be stopped") {
@@ -209,7 +275,7 @@ struct SubscriptionProjectTests {
             try await eventually("Wait for cancellation from the helper") {
                 window.snapshot.transcripts[id]?.thread.knownStatus == .cancelled && window.display.canSend
             }
-            #expect(!FileManager.default.fileExists(atPath: saved.3.appending(path: "pending.txt").path))
+            #expect(!FileManager.default.fileExists(atPath: saved.checkout.appending(path: "pending.txt").path))
         }
     }
 
@@ -220,9 +286,10 @@ struct SubscriptionProjectTests {
             window.display.canDecide && !window.busy && window.snapshot.transcripts[id]?.pending.count == 1
         }
         let shown = try #require(window.snapshot.transcripts[id]?.pending.first?.approvalID)
+        let folder = try #require(window.snapshot.transcripts[id]?.thread.path)
         var confirmed = false
         window.confirm = { _, details, approving, reply in
-            confirmed = approving == allow && parts.allSatisfy { details.contains($0) }
+            confirmed = approving == allow && details.contains(folder) && parts.allSatisfy { details.contains($0) }
             reply(confirmed)
         }
         let footer = root.transcript.footer

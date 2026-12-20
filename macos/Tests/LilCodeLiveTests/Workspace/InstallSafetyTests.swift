@@ -12,13 +12,12 @@ extension RustWorkspace {
         guard ["terminal.open", "terminal.close", "client.revoke"].contains(method) else {
             throw ServiceFailure.denied
         }
-        let path = try #require(ProcessInfo.processInfo.environment["LIL_CODE_TEST_HELPER"])
         let profile = ServiceProfile(url: profileURL, store: credentials)
         let input =
             try profile.controlLine()
             + JSONEncoder().encode(
                 parameters.merging(["requestId": UUID().uuidString]) { _, new in new })
-        let helper = ServiceHelper(url: URL(fileURLWithPath: path))
+        let helper = ServiceHelper(url: helperURL)
         return try await helper.invoke(
             ["api", "--profile", profileURL.path, "--instance", instanceID, "call", method, "-"], input)
     }
@@ -43,7 +42,8 @@ struct InstallSafetyTests {
             window.handle(.edit(nil, .init(text: draft)))
             for prompt in ["wait", "ask"] {
                 let turn = try await fixture.api.prepareThreadStart(
-                    projectID: fixture.projectID, prompt: prompt, agent: "fake"
+                    accountID: fixture.accountID, prompt: prompt, projectID: fixture.projectID,
+                    access: prompt == "ask" ? .edit : .none
                 ).send()
                 try await eventually("A run or pending approval must block installation") {
                     window.snapshot.transcripts[turn.threadID]?.thread.knownStatus
@@ -113,14 +113,14 @@ struct InstallSafetyTests {
         _ = NSApplication.shared
         try await RustWorkspace.withWorkspace { fixture in
             let endpoint = fixture.session.endpoint
-            let path = try #require(ProcessInfo.processInfo.environment["LIL_CODE_TEST_HELPER"])
             let service = LocalService(
-                helperURL: URL(fileURLWithPath: path), externalURL: endpoint.url,
+                helperURL: fixture.helperURL, externalURL: endpoint.url,
                 deviceID: endpoint.deviceID, token: fixture.session.token)
             let session = try await service.session()
             let access = try await WorkspaceAccess.open(
-                service: service, session: session, projectID: fixture.projectID, accountID: nil,
-                agent: "fake", project: "Example", account: "External", mode: .apiProject)
+                service: service, session: session, projectID: fixture.projectID, accountID: fixture.accountID,
+                agent: "fake", project: "Example", account: "External", isSubscription: false,
+                projectURL: fixture.projectURL)
             let store = fixture.draftStore
             let window = LiveWindow(access: access, feed: access.feed(), store: store, saved: .init())
             defer {

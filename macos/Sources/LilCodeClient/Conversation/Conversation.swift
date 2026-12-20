@@ -5,16 +5,17 @@ enum Location: String, CaseIterable {
     case worktree = "New Worktree"
 }
 
-enum Access: String, CaseIterable {
-    case ask = "Ask before edits"
+package enum Access: String, CaseIterable, Sendable {
+    case none = "No project access"
     case readOnly = "Read only"
+    case ask = "Ask before edits and commands"
 }
 
 struct Draft {
     var text = ""
     var location = Location.local
     var branch = "main"
-    var access = Access.ask
+    var access = Access.none
     var identity = Identity(accountID: "work", provider: "Codex", host: .mac, model: "Standard")
 }
 
@@ -103,6 +104,9 @@ enum Event {
 }
 
 enum Command {
+    case addProject
+    case chooseProject(String?)
+    case addAccount
     case new(String)
     case select(UUID)
     case organize(ThreadOrganization)
@@ -158,6 +162,7 @@ enum Command {
     func apply(_ state: ConnectedState) {
         guard let connection else { return }
         connection.state = state
+        project = state.project
         let projection = connection.projectWindow()
         accounts = [projection.account]
         drafts[project] = projection.fresh
@@ -184,6 +189,7 @@ enum Command {
             return
         }
         switch command {
+        case .addProject, .chooseProject, .addAccount: return
         case .new(let name):
             guard projects.contains(name) else { return }
             project = name
@@ -225,6 +231,7 @@ enum Command {
             draft.location = value
         case .access(let value):
             draft.access = value
+            if value == .none { draft.location = .local }
         case .send:
             let input = draft
             let text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)

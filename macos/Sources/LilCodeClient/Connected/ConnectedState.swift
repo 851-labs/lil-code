@@ -7,9 +7,41 @@ package struct ConnectedState {
     package let provider: String
     package let accountID: String
     package let accountName: String
-    package let coding: Bool
+    package let projectID: String?
+    package let projectPath: String?
+    package var projects: [Project] = []
+    package var accounts: [Account] = []
     package let subscription: Bool
-    var canChooseAccess: Bool { coding && !subscription }
+    package var projectBinding: String?
+    package var projectAvailable = true
+    var canChooseAccess: Bool { projectID != nil && projectAvailable && !locked }
+
+    package struct Project: Equatable, Identifiable {
+        package let id: String
+        package let name: String
+        package let path: String
+
+        package init(id: String, name: String, path: String) {
+            self.id = id
+            self.name = name
+            self.path = path
+        }
+    }
+
+    package struct Account: Equatable, Identifiable {
+        package let id: String
+        package let name: String
+        package let provider: String
+        package let subscription: Bool
+
+        package init(id: String, name: String, provider: String, subscription: Bool) {
+            self.id = id
+            self.name = name
+            self.provider = provider
+            self.subscription = subscription
+        }
+    }
+
     var subscriptionName: String {
         provider == accountName ? provider : "\(provider) · \(accountName)"
     }
@@ -21,19 +53,23 @@ package struct ConnectedState {
     package var canStop = false
     package var canDecide = false
     package var hasOlder = false
+    /// During verification only the local text editor is interactive. A
+    /// pending account has no grant, history or actionable controls.
+    package var connecting = false
     package var locked = false
     package var notice: String?
     package var recovery: Recovery?
 
     package init(
-        project: String, provider: String, accountID: String, accountName: String, coding: Bool,
-        subscription: Bool = false
+        project: String, provider: String, accountID: String, accountName: String, subscription: Bool = true,
+        projectID: String? = nil, projectPath: String? = nil
     ) {
         self.project = project
         self.provider = provider
         self.accountID = accountID
         self.accountName = accountName
-        self.coding = coding
+        self.projectID = projectID
+        self.projectPath = projectPath
         self.subscription = subscription
     }
 
@@ -41,13 +77,13 @@ package struct ConnectedState {
         package var text: String
         package var worktree: Bool
         package var base: String
-        package var edit: Bool
+        package var access: Access
 
-        package init(text: String = "", worktree: Bool = false, base: String = "HEAD", edit: Bool = false) {
+        package init(text: String = "", worktree: Bool = false, base: String = "HEAD", access: Access = .none) {
             self.text = text
             self.worktree = worktree
             self.base = base
-            self.edit = edit
+            self.access = access
         }
     }
 
@@ -101,6 +137,10 @@ package struct ConnectedState {
 }
 
 package enum WindowIntent {
+    case chooseProject(String?)
+    case addProject
+    case chooseAccount(String)
+    case addAccount
     case select(String?)
     case edit(String?, ConnectedState.Input)
     case send(String?)

@@ -141,6 +141,7 @@ import Testing
         var rows = [
             Row(), Row(id: "other"), Row(id: "active", status: "running"), Row(id: "decision", status: "waiting"),
             Row(id: "stop", status: "stopping"), Row(id: "excluded", account: "b", status: "waiting"),
+            Row(id: "remote", owner: "other", status: "running"), Row(id: "unbound", account: nil),
         ]
         let fixture = FeedFixture(rows)
         let feed = try await fixture.feed()
@@ -163,6 +164,101 @@ import Testing
         #expect(window.state?.transcripts["decision"]?.pending.isEmpty == true)
         #expect(window.state?.changes["decision"]?.turnID == "u2")
         #expect(await fixture.reads.contains("excluded") == false)
+        await feed.close()
+    }
+
+    @Test func noProjectNeverReadsOtherConversationsOrCheckoutData() async throws {
+        var rows = [
+            Row(project: nil, access: "none"),
+            Row(id: "another", project: nil, access: "none", status: "running"),
+            Row(id: "inProject", access: "edit", status: "waiting"),
+            Row(id: "folder", project: "outside", access: "none"),
+            Row(id: "unbound", account: nil, project: nil, access: "none"),
+            Row(id: "other", account: "b", project: nil, access: "none", status: "running"),
+            Row(id: "remote", owner: "other", project: nil, access: "none", status: "running"),
+            Row(id: "invalid", project: nil, access: "edit", status: "waiting"),
+            Row(id: "leaked", project: nil, access: "none", path: "/project"),
+            Row(id: "worktree", project: nil, access: "none", worktree: true),
+        ]
+        let fixture = FeedFixture(rows, omitted: ["project.list"], manualReady: true, project: nil)
+        let feed = try await fixture.feed(projectID: nil)
+        let main = await FeedWindow(feed)
+        let stale = await FeedWindow(feed, selected: "inProject")
+        try await until { await fixture.subscriptions == 1 }
+        await fixture.ready()
+        try await until { main.state?.phase == .ready && stale.state?.phase == .ready }
+        let view = try #require(main.state)
+        #expect(view.threads.map(\.threadID) == ["visible", "another"])
+        #expect(view.projects.isEmpty && view.branches.isEmpty && view.changes.isEmpty)
+        #expect(stale.state?.transcripts["inProject"] == nil)
+        #expect(view.transcripts["visible"]?.turns.first?.access == "none")
+        #expect(await fixture.reads == ["visible", "another"])
+
+        rows[0].title = "Updated"
+        rows[0].sequence += 1
+        await fixture.replace(rows)
+        await fixture.change("p")
+        try await until { await fixture.frames == 2 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await fixture.listCount == 1)
+        await fixture.change(nil)
+        try await until { main.state?.threads.first?.title == "Updated" }
+        #expect(await fixture.projectCount == 0)
+        #expect(await fixture.branchCount == 0)
+        #expect(await fixture.reviews.isEmpty)
+        await feed.close()
+    }
+
+    @Test(arguments: [
+        Row(owner: "other"), Row(account: "other"), Row(project: nil, access: "none"),
+        Row(project: "outside"), Row(path: "/other"), Row(access: "none", path: "/project"),
+    ])
+    func rejectChangedScopeBetweenListingAndReading(_ replacement: Row) async throws {
+        let fixture = FeedFixture()
+        await fixture.overrideRead(with: replacement)
+        let feed = try await fixture.feed()
+        let window = await FeedWindow(feed)
+        try await until { window.state?.readFailed == true }
+        #expect(window.state?.threads.isEmpty == true && window.state?.transcripts.isEmpty == true)
+        #expect(await fixture.reviews.isEmpty)
+        await fixture.overrideRead(with: nil)
+        try await until { window.state?.phase == .ready }
+        #expect(window.state?.transcripts["visible"]?.thread.accountID == "a")
+        await feed.close()
+    }
+
+    @Test func aWorktreeCanUseADistinctCheckoutButALocalThreadCannot() async throws {
+        let rows = [
+            Row(path: "/project"), Row(id: "local", path: "/other", status: "waiting"),
+            Row(id: "tree", access: "edit", path: "/other", worktree: true, status: "waiting"),
+            Row(id: "downgraded", access: "none", worktree: true),
+        ]
+        let fixture = FeedFixture(rows)
+        let feed = try await fixture.feed()
+        let window = await FeedWindow(feed)
+        try await until { window.state?.phase == .ready }
+        #expect(window.state?.threads.map(\.threadID) == ["visible", "tree", "downgraded"])
+        #expect(window.state?.transcripts["tree"]?.thread.path == "/other")
+        #expect(await fixture.reads == ["visible", "tree"])
+        await feed.close()
+    }
+
+    @Test func droppingAccessClearsTheSavedPatchAndLosingTrustClearsTheProject() async throws {
+        let fixture = FeedFixture()
+        let feed = try await fixture.feed()
+        let window = await FeedWindow(feed)
+        try await until { window.state?.changes["visible"] != nil }
+        await fixture.replace([Row(access: "none", sequence: 2)])
+        await fixture.change()
+        try await until { window.state?.transcripts["visible"]?.sequence == 2 }
+        #expect(window.state?.changes.isEmpty == true)
+        #expect(await fixture.reviews == ["visible"])
+        await fixture.revokeTrust()
+        await fixture.change()
+        try await until { window.state?.projects.first?.trusted == false }
+        let view = try #require(window.state)
+        #expect(view.threads.isEmpty && view.transcripts.isEmpty && view.branches.isEmpty)
+        #expect(await fixture.reads == ["visible", "visible"])
         await feed.close()
     }
 
@@ -215,7 +311,7 @@ import Testing
         let first = FeedFixture([Row(title: "A", sequence: .max)])
         let second = FeedFixture([Row(title: "B", account: "b")], account: "b")
         let a = try await first.feed()
-        let b = try await second.feed()
+        let b = try await second.feed(accountID: "b")
         let keeperA = await FeedWindow(a)
         let keeperB = await FeedWindow(b)
         try await until { keeperA.state?.phase == .ready && keeperB.state?.phase == .ready }
@@ -272,9 +368,14 @@ import Testing
 
         let noRead = FeedFixture(scopes: ["run", "future"])
         let older = FeedFixture(omitted: ["thread.read"])
+        let unbound = FeedFixture(account: nil)
+        let noProject = FeedFixture(project: nil)
+        let differentBytes = FeedFixture(account: "e\u{301}")
         let blocked: [(WorkspaceFeed, WorkspaceView.Phase)] = [
             (try await noRead.feed(), .denied), (try await older.feed(), .unsupported),
             (try await limited.feed(accountID: "b"), .denied), (try await limited.feed(projectID: "q"), .denied),
+            (try await limited.feed(projectID: nil), .denied), (try await noProject.feed(), .denied),
+            (try await unbound.feed(), .denied), (try await differentBytes.feed(accountID: "é"), .denied),
         ]
         for (feed, reason) in blocked {
             let observer = await FeedWindow(feed)

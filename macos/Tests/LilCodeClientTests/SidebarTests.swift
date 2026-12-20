@@ -12,6 +12,198 @@ struct SidebarTests {
         menu.performActionForItem(at: menu.index(of: item))
     }
 
+    private func connected(projectID: String? = nil) -> ConnectedState {
+        let projects: [ConnectedState.Project] = [
+            .init(id: "one", name: "Notes", path: "/Personal/Clients/Notes"),
+            .init(id: "two", name: "Notes", path: "/Work/Clients/Notes"),
+            .init(id: "three", name: "Chats", path: "/Work/Chats"),
+        ]
+        let active = projects.first { $0.id == projectID }
+        var state = ConnectedState(
+            project: active?.name ?? "No project", provider: "Codex", accountID: "one", accountName: "Home",
+            projectID: active?.id, projectPath: active?.path)
+        state.projects = projects
+        return state
+    }
+
+    @Test func emptyWorkspaceShowsAddProjectAndDoesNotRequireAFolder() throws {
+        _ = NSApplication.shared
+        var state = connected()
+        state.projects = []
+        let connection = WindowConnection(state)
+        let root = Content(model: ConversationModel(connection: connection))
+        let window = makeWindow(content: root, size: CGSize(width: 1080, height: 640))
+        defer { window.close() }
+        let projects = try #require(root.sidebar.projects)
+        let add = projects.addProject
+        #expect(add.title == "Add Project…" && add.isEnabled)
+        #expect(add.accessibilityLabel() == add.title)
+        #expect(projects.chats.items.map(\.title) == ["Chats"])
+        #expect(projects.chats.selectedID == .chats)
+        #expect(projects.chats.items.first?.symbol == "bubble.left.and.bubble.right.fill")
+        #expect(projects.chats.row(for: .chats)?.icon.image != nil)
+        #expect(projects.list.isHidden && projects.list.items.isEmpty)
+        #expect(root.sidebar.rows.isEmpty)
+        let frame = try #require(root.superview)
+        for width in [220, 390] as [CGFloat] {
+            root.divider.resize(width)
+            root.layoutSubtreeIfNeeded()
+            let center = NSPoint(x: add.bounds.midX, y: add.bounds.midY)
+            let hit = frame.hitTest(add.convert(center, to: frame.superview))
+            #expect(hit === add || hit?.isDescendant(of: add) == true)
+            #expect(projects.chats.frame.maxY <= add.frame.minY)
+            #expect(add.frame.maxY <= projects.list.frame.minY)
+            #expect(projects.frame.maxY <= root.sidebar.list.frame.minY)
+        }
+        var requests = 0
+        connection.send = { intent in
+            if case .addProject = intent { requests += 1 } else { Issue.record("Unexpected sidebar action") }
+        }
+        add.performClick(nil)
+        #expect(requests == 1)
+        #expect(connection.state.projectID == nil && root.model.selected == nil)
+        root.model.apply(connected())
+        root.layoutSubtreeIfNeeded()
+        #expect(projects.list.items.count == 3 && !projects.list.isHidden)
+        #expect(projects.chats.selectedID == .chats && projects.list.selectedID == nil)
+        #expect(projects.frame.maxY == root.sidebar.list.frame.minY)
+    }
+
+    @Test func projectSelectionUsesOpaqueIDsAndPreservesThreadSelection() throws {
+        _ = NSApplication.shared
+        let connection = WindowConnection(connected())
+        let model = ConversationModel(connection: connection)
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: CGSize(width: 1080, height: 810))
+        defer { window.close() }
+        let projects = try #require(root.sidebar.projects)
+        let list = projects.list
+        let one = SidebarProjects.Choice(id: "one")
+        let two = SidebarProjects.Choice(id: "two")
+        let folderNamedChats = SidebarProjects.Choice(id: "three")
+        #expect(list.items.map(\.id) == [one, two, folderNamedChats])
+        #expect(list.items.map(\.subtitle) == ["Personal/Clients", "Work/Clients", "Work"])
+        let row = try #require(list.row(for: two))
+        #expect(row.accessibilityLabel()?.contains("/Work/Clients/Notes") == true)
+        var choices: [String?] = []
+        connection.send = { [weak model] intent in
+            switch intent {
+            case .chooseProject(let id):
+                choices.append(id)
+                var state = connected(projectID: id)
+                state.threads = [.init(id: "active", title: "Inspect notes", model: "Default")]
+                model?.apply(state)
+            case .select(let id):
+                guard var state = model?.connection?.state else { return }
+                state.selected = id
+                model?.apply(state)
+            default: Issue.record("Project selection should only change the selected project")
+            }
+        }
+        #expect(row.accessibilityPerformPress())
+        #expect(choices == ["two"] && list.selectedID == two)
+        #expect(list.items.filter { $0.symbol == "folder.fill" }.map(\.id) == [two])
+        #expect(model.draft.access == .none)
+        #expect(window.firstResponder === root.composer.editor)
+        let thread = try #require(root.sidebar.visibleThreads.first)
+        root.sidebar.list.activate(.thread(thread))
+        #expect(root.sidebar.list.selectedID == .thread(thread))
+        #expect(list.selectedID == two && model.selected == thread)
+        #expect(root.sidebar.list.items.allSatisfy { $0.actions.isEmpty })
+        list.activate(one, via: .keyboard)
+        #expect(list.selectedID == one && model.selected == nil)
+        #expect(window.firstResponder === list)
+        list.activate(folderNamedChats)
+        #expect(list.selectedID == folderNamedChats && projects.chats.selectedID == nil)
+        let chats = try #require(projects.chats.row(for: .chats))
+        #expect(chats.accessibilityPerformPress())
+        #expect(choices == ["two", "one", "three", nil])
+        #expect(connection.state.projectID == nil && list.selectedID == nil)
+        #expect(projects.chats.selectedID == .chats)
+        #expect(window.firstResponder === root.composer.editor)
+    }
+
+    @Test func overflowLeavesSpaceForThreadsAndFollowsConfirmedSelection() throws {
+        _ = NSApplication.shared
+        var state = connected(projectID: "one")
+        state.projects =
+            (0..<30).map { index in
+                .init(id: "p\(index)", name: "Folder \(index)", path: "/Work/Folder \(index)")
+            } + state.projects
+        let connection = WindowConnection(state)
+        let model = ConversationModel(connection: connection)
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: CGSize(width: 760, height: 540))
+        defer { window.close() }
+        let projects = try #require(root.sidebar.projects)
+        let list = projects.list
+        let active = SidebarProjects.Choice(id: "one")
+        root.layoutSubtreeIfNeeded()
+        let height = projects.frame.height
+        state.threads = [.init(id: "t", title: "First thread", model: "Default")]
+        model.apply(state)
+        root.layoutSubtreeIfNeeded()
+        #expect(projects.frame.height < height)
+        let row = try #require(list.rect(for: active))
+        #expect(list.documentVisibleRect.contains(row))
+        let thread = try #require(root.sidebar.visibleThreads.first)
+        #expect(root.sidebar.list.row(for: .thread(thread)) != nil)
+        var requested: String?
+        connection.send = { intent in
+            if case .chooseProject(let id) = intent { requested = id }
+        }
+        list.activate(.init(id: "two"))
+        #expect(requested == "two" && list.selectedID == active)
+        var next = connected(projectID: "two")
+        next.projects = state.projects
+        next.threads = state.threads
+        model.apply(next)
+        #expect(list.selectedID == .init(id: "two"))
+        list.contentView.scroll(to: .zero)
+        next.threads[0].status = .working
+        model.apply(next)
+        #expect(list.documentVisibleRect.minY == 0)
+    }
+
+    @Test func lockedSnapshotKeepsActiveProjectAndDisablesAdding() throws {
+        _ = NSApplication.shared
+        var state = connected(projectID: "two")
+        state.locked = true
+        let connection = WindowConnection(state)
+        let model = ConversationModel(connection: connection)
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: CGSize(width: 1080, height: 640))
+        defer { window.close() }
+        let projects = try #require(root.sidebar.projects)
+        connection.send = { _ in Issue.record("A locked window must ignore project changes") }
+        #expect(!projects.addProject.isEnabled)
+        #expect(root.sidebar.contextMenu(for: nil).item(withTitle: "Add Project…")?.isEnabled == false)
+        projects.list.activate(.init(id: "one"))
+        projects.chats.activate(.chats)
+        #expect(projects.chats.selectedID == nil && projects.list.selectedID == .init(id: "two"))
+        state.locked = false
+        state.projects.reverse()
+        model.apply(state)
+        #expect(projects.list.selectedID == .init(id: "two"))
+        #expect(projects.addProject.isEnabled)
+    }
+
+    @Test func connectedSidebarKeepsSearchInTheToolbar() throws {
+        _ = NSApplication.shared
+        let root = Content(model: ConversationModel(connection: WindowConnection(connected())))
+        let window = makeWindow(content: root, size: CGSize(width: 1080, height: 640))
+        defer { window.close() }
+        func containsSearch(_ view: NSView) -> Bool {
+            view is NSSearchField || view.subviews.contains { containsSearch($0) }
+        }
+        #expect(!containsSearch(root.sidebar))
+        #expect(!root.actions.isDescendant(of: root.sidebar))
+        #expect(root.actions.toolTip(forSegment: 0) == Shortcut.palette.help("Open command palette"))
+        root.actions.onPress(0)
+        #expect(!root.palette.isHidden)
+        root.palette.dismiss()
+    }
+
     @Test func sectionEditsAreReversibleAndScopedToOneModel() throws {
         let model = ConversationModel(client: MockClient())
         let thread = model.threads[3]

@@ -23,6 +23,21 @@ class ClientTests(unittest.TestCase):
                       check_client.UPDATES)
 
     def test_each_subscription_project_case_must_run(self):
+        for case in (
+            "RustConversationTests.projectChoiceAloneNeverGrantsAccess()",
+            "RustConversationTests.accessDowngradeSurvivesRetriesAndStaleWindows()",
+            "NativeIntegrationTests.subscriptionChangesAccessOnlyForTheSelectedProject()",
+            "NativeIntegrationTests.managedServerEditsOnlyWithAnExplicitAPIAccount()",
+            "ProviderSignInTests.cancellationReapsOnlyTheOwnedChildAndRemovesItsScratchDirectory()",
+            "ProviderSignInTests.writableAndScriptExecutablesCannotLaunch()",
+            "ProjectAccessTests.trustPromptRejectsAReplacementBeforeRegistration()",
+            "InstallationTests.previewBundlesArePrivateToTheirOwnInstallation()",
+            "SubscriptionAppTests.firstRunRequiresSignInAndPreservesSubscriptionScope()",
+            "SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",
+            "ApplicationFlowTests.explicitAPIAccountReopensTrustedProjectThreadAndDraft()",
+        ):
+            self.assertIn("LilCodeLiveTests." + case, check_client.LIVE)
+
         cases = {}
         for test in check_client.LIVE:
             suite, name = test.rsplit(".", 1)
@@ -30,15 +45,15 @@ class ClientTests(unittest.TestCase):
         report = StringIO("<testsuite>" + "".join(cases.values()) + "</testsuite>")
         self.assertEqual(check_client.check_results(report, check_client.LIVE), len(cases))
 
-        for name in ("codexChatGPTProjectCodingWithBundledHelper()",
+        for name in ("codexChatGPTTrustedProjectWithBundledHelper()",
                      "codexChatGPTNewWorktreeWithBundledHelper()",
-                     "claudeCodeProjectCodingWithBundledHelper()",
-                     "claudeCodeProjectCodingWithScriptedServer()"):
-            required = "LilCodeLiveTests.SubscriptionProjectTests." + name
-            self.assertIn(required, cases)
+                     "claudeCodeTrustedProjectWithBundledHelper()",
+                     "claudeCodeTrustedProjectWithScriptedServer()"):
+            self.assertIn("LilCodeLiveTests.SubscriptionProjectTests." + name, cases)
+        for required in sorted(check_client.LIVE):
             others = "".join(row for test, row in cases.items() if test != required)
             for outcome in ("missing", "skipped", "failure"):
-                with self.subTest(case=name, outcome=outcome):
+                with self.subTest(case=required, outcome=outcome):
                     row = ""
                     if outcome != "missing":
                         row = cases[required].replace("/>", f"><{outcome}/></testcase>")

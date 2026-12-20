@@ -4,7 +4,7 @@ import Testing
 
 @testable import LilCodeLive
 
-private struct DraftFixture {
+struct DraftFixture {
     let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     var directory: URL { root.appending(path: "Support/Drafts", directoryHint: .isDirectory) }
     var store: DraftStore { DraftStore(directory: directory) }
@@ -90,12 +90,18 @@ struct DraftStoreTests {
             DraftScope(deviceID: "other", clientID: "grant", projectID: "p", accountID: "account"),
             DraftScope(deviceID: "server", clientID: "other", projectID: "p", accountID: "account"),
             DraftScope(deviceID: "server", clientID: "grant", projectID: "other", accountID: "account"),
+            DraftScope(
+                deviceID: "server", clientID: "grant", projectID: "p", accountID: "account", projectBinding: "1:2"),
+            DraftScope(
+                deviceID: "server", clientID: "grant", projectID: "p", accountID: "account", projectBinding: "1:3"),
             DraftScope(deviceID: "server", clientID: "grant", projectID: "p", accountID: "other"),
-            DraftScope(deviceID: "server", clientID: "grant", projectID: "p"),
-            DraftScope(deviceID: "a:b", clientID: "c", projectID: "../d"),
-            DraftScope(deviceID: "a", clientID: "b:c", projectID: "../d"),
-            DraftScope(deviceID: "é", clientID: "c", projectID: "p"),
-            DraftScope(deviceID: "e\u{301}", clientID: "c", projectID: "p"),
+            DraftScope(deviceID: "server", clientID: "grant", accountID: "account"),
+            DraftScope(deviceID: "server", clientID: "grant", accountID: "other"),
+            DraftScope(deviceID: "server", clientID: "grant", projectID: "-", accountID: "account"),
+            DraftScope(deviceID: "a:b", clientID: "c", projectID: "../d", accountID: "account"),
+            DraftScope(deviceID: "a", clientID: "b:c", projectID: "../d", accountID: "account"),
+            DraftScope(deviceID: "é", clientID: "c", projectID: "p", accountID: "account"),
+            DraftScope(deviceID: "e\u{301}", clientID: "c", projectID: "p", accountID: "account"),
         ]
         #expect(Set(scopes).count == scopes.count)
         let windowID = UUID()
@@ -123,7 +129,7 @@ struct DraftStoreTests {
         let payload = SavedDraft(
             text: "café\n\n", location: .newWorktree, access: .edit, baseBranch: "feature/work",
             requestID: "pending-id")
-        let reply = SavedDraft(text: "next", requestID: "follow-up-id")
+        let reply = SavedDraft(text: "next", access: .read, requestID: "follow-up-id", expectedHeadTurnID: "head")
         let window = SavedWindow(selected: "thread", fresh: payload, threads: ["thread": reply])
         let store = fixture.store
         try await store.save(window, for: fixture.scope)
@@ -145,7 +151,7 @@ struct DraftStoreTests {
         #expect(!late)
         let freshReceipt = restored.acknowledge(payload, threadID: nil)
         #expect(freshReceipt)
-        #expect(restored.fresh == SavedDraft(location: .newWorktree, access: .edit, baseBranch: "feature/work"))
+        #expect(restored.fresh == SavedDraft())
         #expect(restored.threads["thread"]?.text == "new edit")
         restored.threads["thread"] = reply
         let threadReceipt = restored.acknowledge(reply, threadID: "thread")
@@ -232,7 +238,7 @@ struct DraftStoreTests {
         try await store.save(window, for: fixture.scope)
         let first = try fixture.archive()
         let bytes = try Data(contentsOf: first)
-        let otherScope = DraftScope(deviceID: "other", clientID: "grant", projectID: "project")
+        let otherScope = DraftScope(deviceID: "other", clientID: "grant", projectID: "project", accountID: "a")
         try await store.save(SavedWindow(), for: otherScope)
         try await store.flush()
         let other = try #require(try fixture.files().first { $0 != first })
@@ -304,8 +310,13 @@ struct DraftStoreTests {
         let store = fixture.store
         let window = SavedWindow()
         try await store.save(window, for: fixture.scope)
-        let invalid = DraftScope(deviceID: "server", clientID: "", projectID: "p")
-        await #expect(throws: Failure.invalidInput) { try await store.load(invalid) }
+        for invalid in [
+            DraftScope(deviceID: "server", clientID: "", projectID: "p", accountID: "a"),
+            DraftScope(deviceID: "server", clientID: "grant", projectID: " ", accountID: "a"),
+            DraftScope(deviceID: "server", clientID: "grant", accountID: "\n"),
+        ] {
+            await #expect(throws: Failure.invalidInput) { try await store.load(invalid) }
+        }
         await #expect(throws: Failure.invalidInput) { try await store.save([window, window], for: fixture.scope) }
         await #expect(throws: Failure.invalidInput) {
             try await store.save(SavedWindow(fresh: SavedDraft(requestID: "")), for: fixture.scope)
