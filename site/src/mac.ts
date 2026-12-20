@@ -140,7 +140,7 @@ export const macPreview: Guide = {
       title: 'Recover a connection',
       blocks: [
         '**Connect is unavailable.** Check the selected tool, folder and account. Changing folders clears your trust choice. Changing providers, tools or accounts requires you to confirm provider access again.',
-        '**Missing helper.** For a local build, [rebuild Dev with its helper](/mac-dev#build) using `--local-helper` and open the resulting app bundle. Running the Swift executable alone leaves out the server.',
+        '**Missing helper.** For a local build, [rebuild Dev with its helper](/mac-dev#build) and open the resulting app bundle. Running the Swift executable alone leaves out the server.',
         '**Missing tool or expired sign-in.** Check the provider’s CLI and renew the login there, then choose **Retry**. If needed, [check readiness](/accounts#checking-agent-readiness). Never copy a login file or paste a token into a thread.',
         '**Server update required.** Keep your draft and [check project support](/subscriptions#client-checks) for the selected provider. If an older server is still running, [restart it from setup](/mac-preview#stop-local-server). Lil Code won’t switch to a paid API account for you.',
         '**Sign-in method changed.** An existing thread needs its original sign-in method. [Reconnect a subscription](/subscriptions#reconnect) on the computer that runs the turn. To switch to an API key, use a separate account and start a new thread.',

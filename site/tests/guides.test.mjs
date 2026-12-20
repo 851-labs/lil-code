@@ -198,13 +198,17 @@ test('the Dev guide checks app identity and keeps the build separate from distri
   const blocks = id => guide.sections.find(s => s.id === id).blocks
   const command = id => blocks(id).find(b => b.language === 'Shell').code
   const joined = id => command(id).replace(/ \\\n +/g, ' ')
-  assert.equal(joined('build'), [
-    'cd macos &&',
-    'cargo build --locked -p lil-code --manifest-path ../server/Cargo.toml &&',
-    'Scripts/build-app lil-code-dev --local-helper "$PWD/../server/target/debug/lil-code"',
+  const build = ['cd server &&', 'cargo build --locked -p lil-code &&',
+    'helper="$PWD/target/debug/lil-code" &&', 'cd ../macos &&']
+  assert.equal(joined('build'), [...build,
+    'Scripts/build-preview "$helper" "$HOME/Downloads/Lil Code Test"',
   ].join('\n'))
-  assert.match(blocks('build').join(' '), /`Scripts\/build-app lil-code` also builds \*\*Lil Code Dev\.app/)
-  assert.match(blocks('side-by-side').join(' '), /\*\*DEV\*\* badge.*Set Up Lil Code Dev/)
+  assert.equal(joined('regular-dev'), [...build,
+    'Scripts/build-app lil-code-dev --local-helper "$helper"',
+  ].join('\n'))
+  assert.match(blocks('build').join(' '), /new folder.*Reopen this same copy.*old profile/)
+  assert.match(blocks('regular-dev').join(' '), /`Scripts\/build-app lil-code` also builds \*\*Lil Code Dev\.app/)
+  assert.match(blocks('side-by-side').join(' '), /\*\*DEV\*\* badge/)
   assert.match(blocks('older-builds').join(' '), /production identifier shares.*even if its name/)
   assert.equal(joined('older-builds'), [
     'app="/Applications/Lil Code.app"',
@@ -213,6 +217,7 @@ test('the Dev guide checks app identity and keeps the build separate from distri
   assert.deepEqual(blocks('older-builds').find(b => b.rows).rows, [
     ['Lil Code.app', 'com.dylanplayer.lil-code'],
     ['Lil Code Dev.app', 'com.dylanplayer.lil-code.dev'],
+    ['Isolated Dev copy', 'com.dylanplayer.lil-code.dev.preview.<UUID>'],
   ])
   const separate = blocks('side-by-side').find(b => b.rows).rows.flat().join(' ')
   for (const term of ['Application Support', 'Keychain', 'separate profile', 'Rebuild']) {
@@ -221,7 +226,7 @@ test('the Dev guide checks app identity and keeps the build separate from distri
   assert.match(blocks('shared-projects').join(' '), /same checkout.*same subscription/)
   for (const [query, hash] of [
     ['Lil Code Dev', undefined], ['side by side', 'side-by-side'],
-    ['lil-code-dev', 'build'], ['bundle identifier', 'older-builds'],
+    ['build-preview', 'build'], ['lil-code-dev', 'regular-dev'], ['bundle identifier', 'older-builds'],
   ]) {
     const [first] = searchGuides(query)
     assert.equal(first.path, '/mac-dev', query)
