@@ -193,9 +193,25 @@ struct GalleryTests {
         #expect(gallery.toggle.frame.midY == inset / 2)
         let split = try #require(gallery.subviews.compactMap { $0 as? PanelDivider }.first)
         #expect(!window.isMovableByWindowBackground && !gallery.mouseDownCanMoveWindow)
-        #expect(split.topInset == inset)
         let initial = split.frame.midX
-        split.resize(323)
+        let origin = window.frame.origin
+        let frame = try #require(gallery.superview)
+        func event(_ type: NSEvent.EventType, x: CGFloat) throws -> NSEvent {
+            try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: gallery.convert(.init(x: x, y: inset / 2), to: nil),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        let down = try event(.leftMouseDown, x: initial)
+        try #require(frame.hitTest(frame.convert(down.locationInWindow, from: nil)) === split)
+        try #require((window as? AppWindow)?.isTitleBarPress(down) == false)
+        #expect(split.acceptsFirstMouse(for: down))
+        split.mouseDown(with: down)
+        split.mouseDragged(with: try event(.leftMouseDragged, x: 323))
+        split.mouseUp(with: try event(.leftMouseUp, x: 323))
+        #expect(window.frame.origin == origin)
         window.layoutIfNeeded()
         #expect(split.frame.midX == 323 && gallery.topRule.frame.minX == 323)
         split.reset()

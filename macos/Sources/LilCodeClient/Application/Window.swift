@@ -267,8 +267,6 @@ final class Content: Surface {
         inspectorDivider.place(w - right - 4, 0, 8, h)
         divider.place(left - 4, 0, 8, h)
         let bar = ToolbarLayout(in: window)
-        divider.topInset = bar.height
-        inspectorDivider.topInset = bar.height
         if actionView.superview === self {
             bar.position(sidebar.toggle, x: 96)
             bar.position(actionView, x: actionsX, width: SidebarActions.width)

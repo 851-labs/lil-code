@@ -151,39 +151,47 @@ struct WindowInteractionTests {
         #expect(try !preferences.isTitleBarPress(mouse(in: settings, x: 230, y: 26)))
     }
 
-    @Test func dividerPressBelongsToTheAreaWhereItStarted() throws {
+    @Test func bothDividersResizeThroughTheToolbarWithoutMovingTheWindow() throws {
         _ = NSApplication.shared
-        let root = Content(model: ConversationModel(client: MockClient()))
+        let model = ConversationModel(client: MockClient())
+        let root = Content(model: model)
         let window = try #require(makeWindow(content: root, size: .init(width: 1220, height: 830)) as? AppWindow)
         defer { window.close() }
+        model.perform(.select(model.threads[0].id))
         root.toggleChanges()
         window.layoutIfNeeded()
         let top = ToolbarLayout(in: window).height
+        let frame = try #require(root.superview)
+        let original = window.frame
         for divider in [root.divider, root.inspectorDivider] {
-            var widths: [CGFloat] = []
-            var resets = 0
-            divider.resize = { widths.append($0) }
-            divider.reset = { resets += 1 }
-            #expect(divider.topInset == top)
-            let tip = try #require(divider.subviews.first { $0.toolTip != nil })
-            #expect(tip.frame.minY == top && tip.frame.maxY == divider.bounds.height)
-            for y in [1, top / 2, top - 1] {
-                let press = try mouse(in: divider, x: 4, y: y, count: 1)
-                #expect(!window.isTitleBarPress(press))
+            let initial = divider.frame.midX
+            let delta: CGFloat = divider === root.divider ? 30 : -30
+            #expect(!divider.mouseDownCanMoveWindow)
+            #expect(divider.toolTip != nil)
+            for y in [top / 2, top - 1, top, top + 120] {
+                let press = try mouse(in: divider, x: 2, y: y, count: 1)
+                let drag = try mouse(
+                    in: divider, x: 2 + delta, y: y < top ? 150 : 12, count: 1, type: .leftMouseDragged)
+                let release = try mouse(
+                    in: divider, x: 2 + delta, y: y < top ? 150 : 12, count: 1, type: .leftMouseUp)
+                try #require(frame.hitTest(frame.convert(press.locationInWindow, from: nil)) === divider)
+                try #require(!window.isTitleBarPress(press))
+                #expect(divider.acceptsFirstMouse(for: press))
                 divider.mouseDown(with: press)
+                divider.mouseDragged(with: drag)
+                divider.mouseUp(with: release)
+                window.layoutIfNeeded()
+                #expect(divider.frame.midX == initial + delta)
                 divider.mouseDragged(
-                    with: try mouse(in: divider, x: 84, y: 150, count: 1, type: .leftMouseDragged))
-                divider.mouseDown(with: try mouse(in: divider, x: 4, y: y))
+                    with: try mouse(in: divider, x: 2 + delta, y: y, count: 1, type: .leftMouseDragged))
+                #expect(divider.frame.midX == initial + delta)
+                let reset = try mouse(in: divider, x: 4, y: y)
+                try #require(!window.isTitleBarPress(reset))
+                divider.mouseDown(with: reset)
+                window.layoutIfNeeded()
+                #expect(divider.frame.midX == initial)
+                #expect(window.frame == original)
             }
-            #expect(widths.isEmpty && resets == 0)
-            divider.mouseDown(with: try mouse(in: divider, x: 4, y: top, count: 1))
-            let drag = try mouse(in: divider, x: 24, y: 12, count: 1, type: .leftMouseDragged)
-            divider.mouseDragged(with: drag)
-            divider.mouseUp(with: try mouse(in: divider, x: 24, y: 12, count: 1, type: .leftMouseUp))
-            divider.mouseDragged(with: drag)
-            #expect(widths.count == 1)
-            divider.mouseDown(with: try mouse(in: divider, x: 4, y: 200))
-            #expect(resets == 1)
         }
     }
 
