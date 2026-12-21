@@ -5,6 +5,18 @@ import Testing
 
 @MainActor
 struct ToolbarBackdropTests {
+    @Test func hoverRuleAdaptsToLiveAppearanceChanges() {
+        _ = NSApplication.shared
+        let bar = ToolbarBackdrop()
+        bar.appearance = NSAppearance(named: .aqua)
+        let light = bar.separator.alphaValue
+        bar.appearance = NSAppearance(named: .darkAqua)
+        let dark = bar.separator.alphaValue
+        #expect(light == 1 && dark > 0 && dark < light)
+        bar.appearance = NSAppearance(named: .aqua)
+        #expect(bar.separator.alphaValue == light)
+    }
+
     @Test func hoverAndScrollingHaveIndependentLifetimes() throws {
         _ = NSApplication.shared
         let root = Surface()
@@ -34,7 +46,10 @@ struct ToolbarBackdropTests {
             if inside { bar.mouseEntered(with: event) } else { bar.mouseExited(with: event) }
         }
         #expect(material.isHidden && tint.alphaValue == 0 && bar.backgroundFilters.isEmpty)
-        #expect(bar.trackingAreas.contains { $0.options.contains([.inVisibleRect, .mouseEnteredAndExited]) })
+        #expect(
+            bar.trackingAreas.contains {
+                $0.options.contains([.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow])
+            })
         try pointer(true)
         #expect(material.isHidden && tint.alphaValue == 1)
         scroll.contentView.scroll(to: CGPoint(x: 0, y: 1))

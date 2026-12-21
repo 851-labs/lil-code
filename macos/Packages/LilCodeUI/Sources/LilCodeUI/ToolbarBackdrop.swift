@@ -7,7 +7,7 @@ public final class ToolbarBackdrop: Surface {
     private weak var scroll: NSScrollView?
     let frost = NSVisualEffectView()
     private let blur = CIFilter.gaussianBlur()
-    private let hover = Surface(.white.withAlphaComponent(0.028))
+    private let hover = Surface(.white.withAlphaComponent(0.032))
     public let separator = WindowSeparator(.horizontal)
     private var hovered = false
 
@@ -19,7 +19,7 @@ public final class ToolbarBackdrop: Surface {
         frost.blendingMode = .withinWindow
         frost.isHidden = true
         hover.alphaValue = 0
-        separator.alphaValue = 0.5
+        updateSeparator()
         hover.addSubview(separator)
         add(frost, hover)
         addTrackingArea(
@@ -32,6 +32,17 @@ public final class ToolbarBackdrop: Surface {
         updateMaterial()
     }
     public required init?(coder: NSCoder) { nil }
+
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateSeparator()
+    }
+
+    private func updateSeparator() {
+        // On white the hairline carries the hover state. On dark surfaces
+        // the tint is visible too, and AppKit uses a softer separator.
+        separator.alphaValue = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0.5 : 1
+    }
 
     public func track(_ document: NSScrollView?) {
         guard scroll !== document else { return }
