@@ -17,6 +17,14 @@ final class Transcript: Surface {
     private var heights = RowHeights()
     private var measured: [ID: CGFloat] = [:]
     private var lastSize: CGSize = .zero
+    var toolbarHeight: CGFloat = 0 {
+        didSet {
+            guard toolbarHeight != oldValue else { return }
+            scroll.scrollerInsets.top = toolbarHeight
+            lastSize = .zero
+            needsLayout = true
+        }
+    }
     private var positioning = false
     private var anchors: [UUID: Anchor] = [:]
     private var preferences: [UUID: TranscriptChoices] = [:]
@@ -217,7 +225,10 @@ final class Transcript: Surface {
     /// Measure outwards from the reading anchor. Correct estimates on demand
     /// without accumulating drift above it or mounting the entire history.
     func position(at offset: CGFloat? = nil) {
-        let size = scroll.contentSize
+        // Keep anchors and follow distances in the unobscured viewport.
+        // Only document placement includes the space behind the toolbar.
+        var size = scroll.contentSize
+        size.height -= toolbarHeight
         guard !positioning, size.width > 68, size.height > 1 else { return }
         positioning = true
         defer { positioning = false }
@@ -254,15 +265,15 @@ final class Transcript: Surface {
             let id = rows[i].id
             let rowTop = top + heights.top(of: i)
             let rowHeight = top + heights.top(of: i + 1) - rowTop - gap(at: i)
-            views[id]?.place(left, rowTop, width, rowHeight)
+            views[id]?.place(left, toolbarHeight + rowTop, width, rowHeight)
             keep.insert(id)
         }
         for (id, row) in views where !keep.contains(id) {
             row.removeFromSuperview()
             views[id] = nil
         }
-        footer.place(left, bottom, width, footer.height)
-        canvas.place(0, 0, size.width, height)
+        footer.place(left, toolbarHeight + bottom, width, footer.height)
+        canvas.place(0, 0, size.width, toolbarHeight + height)
         if abs(scroll.documentVisibleRect.minY - y) >= 0.5 {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(scroll.contentView)

@@ -1,8 +1,8 @@
 import AppKit
-import LilCodeUI
 import Testing
 
 @testable import LilCodeClient
+@testable import LilCodeUI
 @testable import Pixelbook
 
 @MainActor
@@ -257,7 +257,8 @@ struct GalleryTests {
         window.layoutIfNeeded()
         let inset = window.frame.height - window.contentLayoutRect.maxY
         #expect(window.toolbar?.displayMode == .iconOnly)
-        #expect(gallery.stage.frame.minY == inset && gallery.topRule.frame.minY == inset)
+        #expect(gallery.stage.frame.minY == 0 && gallery.backdrop.frame.maxY == inset)
+        #expect(gallery.stage.toolbarHeight == inset && gallery.stage.scroll.scrollerInsets.top == inset)
         #expect(gallery.toggle.frame.midY == inset / 2)
         let split = try #require(gallery.subviews.compactMap { $0 as? PanelDivider }.first)
         #expect(!window.isMovableByWindowBackground && !gallery.mouseDownCanMoveWindow)
@@ -281,10 +282,29 @@ struct GalleryTests {
         split.mouseUp(with: try event(.leftMouseUp, x: 323))
         #expect(window.frame.origin == origin)
         window.layoutIfNeeded()
-        #expect(split.frame.midX == 323 && gallery.topRule.frame.minX == 323)
+        #expect(split.frame.midX == 323 && gallery.backdrop.frame.minX == 323)
         split.reset()
         window.layoutIfNeeded()
-        #expect(split.frame.midX == initial && gallery.topRule.frame.minX == initial)
+        #expect(split.frame.midX == initial && gallery.backdrop.frame.minX == initial)
+    }
+
+    @Test func scrollingBehindTheBreadcrumbKeepsTheJumpMenuAndLandingPosition() throws {
+        let (window, gallery) = fixture()
+        defer { window.close() }
+        let stage = gallery.stage
+        let bar = gallery.backdrop
+        window.layoutIfNeeded()
+        #expect(bar.frost.isHidden && !gallery.jump.isHidden)
+        stage.reveal(1)
+        let section = stage.sections[1].view
+        #expect(section.convert(section.bounds, to: gallery).minY == bar.frame.maxY + 20)
+        #expect(!bar.frost.isHidden)
+        let point = gallery.jump.convert(CGPoint(x: 14, y: gallery.jump.bounds.midY), to: nil)
+        #expect(gallery.jump.receivesHover(at: point))
+        let title = bar.convert(CGPoint(x: bar.bounds.midX, y: bar.bounds.midY), to: nil)
+        #expect(!stage.scroll.receivesHover(at: title))
+        gallery.choose(.menu)
+        #expect(stage.scroll.documentVisibleRect.minY == 0 && bar.frost.isHidden)
     }
 
     @Test func completeCatalog() throws {

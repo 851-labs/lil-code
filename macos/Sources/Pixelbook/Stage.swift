@@ -13,6 +13,13 @@ final class Stage: Surface {
     let streams = NSSegmentedControl()
     private(set) var sections = [GuideSection]()
     private(set) lazy var scroll = scrollView(page)
+    var toolbarHeight: CGFloat = 0 {
+        didSet {
+            guard toolbarHeight != oldValue else { return }
+            scroll.scrollerInsets.top = toolbarHeight
+            needsLayout = true
+        }
+    }
     private var isStress = false
     private var hasStateMenu = false
     private var waitingForDisplay = false
@@ -95,7 +102,7 @@ final class Stage: Surface {
         for section in sections {
             // Choose a section before checking whether it can reset. A static
             // example must never pass the shortcut to one of its neighbors.
-            let visible = section.view.visibleRect.intersection(section.view.bounds).height
+            let visible = visibleHeight(of: section.view)
             guard visible > 0 else { continue }
             if focus?.isDescendant(of: section.view) == true { return section.resetButton }
             if visible > height {
@@ -132,7 +139,7 @@ final class Stage: Surface {
 
     func reveal(_ index: Int) {
         guard sections.indices.contains(index) else { return }
-        move(to: index == 0 ? 0 : column.frame.minY + sections[index].view.frame.minY - 20)
+        move(to: index == 0 ? 0 : sections[index].view.frame.minY - 20)
     }
 
     private func move(to y: CGFloat) {
@@ -141,13 +148,18 @@ final class Stage: Surface {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
+    private func visibleHeight(of view: NSView) -> CGFloat {
+        let viewport = bounds.divided(atDistance: toolbarHeight, from: .minYEdge).remainder
+        return view.convert(view.visibleRect.intersection(view.bounds), to: self).intersection(viewport).height
+    }
+
     @objc private func startVisibleExamples() {
         guard waitingForDisplay else { return }
         for section in sections where section.example.onFirstDisplay != nil {
             let view = section.example.view
             // A sliver of the next example often peeks above the bottom edge.
             guard view.bounds.height > 0,
-                view.visibleRect.intersection(view.bounds).height >= min(140, view.bounds.height / 3)
+                visibleHeight(of: view) >= min(140, view.bounds.height / 3)
             else {
                 continue
             }
@@ -161,7 +173,8 @@ final class Stage: Surface {
     override func layout() {
         super.layout()
         scroll.frame = bounds
-        let viewport = scroll.contentSize
+        var viewport = scroll.contentSize
+        viewport.height -= toolbarHeight
         guard viewport.width > 0, viewport.height > 0, !sections.isEmpty else { return }
         let margin = min(44, max(22, floor(viewport.width * 0.045)))
         let width = min(ComponentExample.columnWidth, max(1, floor(viewport.width - 2 * margin)))
@@ -188,8 +201,8 @@ final class Stage: Surface {
         // Give the last state the same landing position as the others.
         let end = hasStateMenu ? (sections.last?.view.frame.minY ?? 0) + viewport.height - 20 : 0
         let height = max(viewport.height, end, y + (isStress ? 0 : 19))
-        page.place(0, 0, viewport.width, height)
-        column.place(left, 0, width, height)
+        page.place(0, 0, viewport.width, height + toolbarHeight)
+        column.place(left, toolbarHeight, width, height)
         startVisibleExamples()
     }
 }

@@ -74,7 +74,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
 
     // Rows scroll behind the title bar. Keep layout positions relative to the
     // first row so keyboard paging and accessibility exclude covered rows.
-    var topPadding: CGFloat = 0 {
+    public var topPadding: CGFloat = 0 {
         didSet {
             if topPadding != oldValue {
                 scrollerInsets.top = topPadding

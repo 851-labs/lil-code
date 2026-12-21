@@ -47,7 +47,7 @@ struct ReadingRequest: Codable, Sendable {
         clock = try ReadingClock(window: host, scroll: playback.scroll, hz: hz)
         result.values["hz"] = Double(hz)
         result.values["scale"] = host.backingScaleFactor
-        result.values["viewport"] = playback.scroll.contentSize.height
+        result.values["viewport"] = playback.readingBounds.height
         if host.screen != screen || host.frame.width != 1180 || host.frame.height != 800 {
             result.invalid.append("Unexpected screen or window size")
         }
@@ -193,7 +193,7 @@ struct ReadingRequest: Codable, Sendable {
 
     private func visibleCodeLine() -> Int? {
         guard scenario == .code, let view = playback.code else { return nil }
-        let hit = view.characterIndexForInsertion(at: CGPoint(x: 20, y: view.visibleRect.midY))
+        let hit = view.characterIndexForInsertion(at: CGPoint(x: 20, y: playback.visibleRect(of: view).midY))
         guard hit != NSNotFound, hit < (view.string as NSString).length else { return nil }
         return (view.string as NSString).substring(to: hit).utf8.filter { $0 == 10 }.count + 1
     }

@@ -6,7 +6,7 @@ final class ChangesView: MaterialPane {
         case heading(preexisting: Bool)
         case file(String)
     }
-    let separator = WindowSeparator(.horizontal)
+    let backdrop = ToolbarBackdrop()
     private let title = label("Changes", 14, .labelColor, .semibold)
     let close = GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector"))
     private let empty = label("No changes to review", 14, .secondaryLabelColor)
@@ -35,7 +35,7 @@ final class ChangesView: MaterialPane {
             guard let self, case .file(let id) = row, id != currentFile?.id else { return }
             choose(id)
         }
-        content.add(separator, title, close, empty, list, filename, rule, patch)
+        content.add(empty, list, backdrop, title, close, filename, rule, patch)
         rebuild()
     }
     required init?(coder: NSCoder) { nil }
@@ -65,6 +65,7 @@ final class ChangesView: MaterialPane {
 
     private func rebuild() {
         empty.isHidden = !files.isEmpty
+        backdrop.track(files.isEmpty ? nil : list)
         for component in [list, filename, rule, patch] { component.isHidden = files.isEmpty }
         rows.removeAll(keepingCapacity: true)
         for before in [false, true] {
@@ -132,11 +133,12 @@ final class ChangesView: MaterialPane {
         positionHeader(visibleWidth: min(w, (superview?.bounds.maxX ?? frame.maxX) - frame.minX))
         let bar = ToolbarLayout(in: window)
         if close.superview === content { bar.position(close, x: w - 48) }
-        separator.place(0, bar.height, w, 1)
+        backdrop.place(0, 0, w, bar.height)
         empty.place(12, h / 2 - 12, w - 24, 24)
         guard !rows.isEmpty else { return }
         let listHeight = min(rows.reduce(0) { $0 + $1.height } + 8, max(50, h * 0.35))
-        list.place(1, bar.height + 4, w - 1, listHeight)
+        list.topPadding = bar.height + 4
+        list.place(1, 0, w - 1, list.topPadding + listHeight)
         let top = list.frame.maxY
         rule.place(0, top, w, 1)
         filename.place(16, top + 15, w - 32, 21)

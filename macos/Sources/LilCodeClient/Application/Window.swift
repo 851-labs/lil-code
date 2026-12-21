@@ -28,7 +28,7 @@ final class Content: Surface {
     private var openInspectorWidth: CGFloat = 300
     private var sidebarWidth = Sidebar.defaultWidth
     private var openSidebarWidth = Sidebar.defaultWidth
-    let rule = WindowSeparator(.horizontal)
+    let backdrop = ToolbarBackdrop()
     private var previous: Composer.DraftKey?
     private var pendingOutput: Task<Void, Never>?
 
@@ -44,7 +44,7 @@ final class Content: Surface {
         super.init()
         heading.alignment = .center
         add(
-            center, sidebar, header, transcript, rule, heading, context, composer,
+            center, sidebar, transcript, backdrop, header, heading, context, composer,
             changes, divider, inspectorDivider, sidebar.toggle, actionView, changes.close, palette)
         actions.search = { [weak self] in self?.toggleCommands() }
         actions.compose = { [weak self] in self?.startDraft() }
@@ -134,8 +134,8 @@ final class Content: Surface {
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
         if window?.contentView === self { window?.title = "\(header.stringValue) — \(AppEdition.current.name)" }
         heading.isHidden = thread != nil
-        rule.isHidden = thread == nil
         transcript.isHidden = thread == nil
+        backdrop.track(thread == nil ? nil : transcript.scroll)
         if switched && thread == nil && reviewing {
             reviewing = false
             adjustPanels(animated: true)
@@ -284,8 +284,8 @@ final class Content: Surface {
         let offset = max(left + 14, actionsX + SidebarActions.width + 12)
         let end = min(w - right - 14, changes.close.frame.minX - 12)
         header.place(offset, bar.midY - 10, end - offset, 22)
-        rule.endsAtSplitter = right > 0
-        rule.place(left, bar.height, main, 1)
+        backdrop.separator.endsAtSplitter = right > 0
+        backdrop.place(left, 0, main, bar.height)
         let width = min(main - 68, fresh ? 636 : Transcript.columnWidth)
         let x = left + (main - width) / 2
         let y = fresh ? (h - composer.height) / 2 + (context.isHidden ? 25 : 42) : h - composer.height - 20
@@ -294,7 +294,8 @@ final class Content: Surface {
             context.place(x, y - 36, width, 29)
             heading.place(x, y - (context.isHidden ? 70 : 108), width, 44)
         } else {
-            transcript.place(left, bar.height, main, y - bar.height - 6)
+            transcript.toolbarHeight = bar.height
+            transcript.place(left, 0, main, y - 6)
         }
         palette.frame = bounds
     }

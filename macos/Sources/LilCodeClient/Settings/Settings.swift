@@ -66,6 +66,7 @@ final class SettingsContent: Surface {
     private let material = MaterialPane()
     private let background = Surface(.windowBackgroundColor)
     private let edge = WindowSeparator(.vertical)
+    let backdrop = ToolbarBackdrop()
     private let heading = label("", 15, .labelColor, .semibold)
     private let navigationContainer = HistoryButtons("Settings history")
     fileprivate let historyView: NSView
@@ -91,7 +92,8 @@ final class SettingsContent: Surface {
         sidebar.hasVerticalScroller = false
         sidebar.onSelect = { [weak self] section, _ in self?.select(section) }
         material.content.addSubview(sidebar)
-        add(material, background, edge, heading, historyView, scroll)
+        add(material, background, edge, scroll, backdrop, heading, historyView)
+        backdrop.track(scroll)
         document.add(general, accounts, shortcuts)
         general.manage = { [weak self] in self?.select(.accounts) }
         displaySection()
@@ -190,7 +192,9 @@ final class SettingsContent: Surface {
         let titleHeight = heading.fittingSize.height
         heading.frame = NSRect(
             x: titleX, y: bar.midY - titleHeight / 2, width: max(0, w - titleX - 20), height: titleHeight)
-        scroll.place(left, bar.height, w - left, h - bar.height)
+        backdrop.place(left, 0, w - left, bar.height)
+        scroll.place(left, 0, w - left, h)
+        if scroll.scrollerInsets.top != bar.height { scroll.scrollerInsets.top = bar.height }
         let size = scroll.contentSize
         let pageHeight: CGFloat
         switch section {
@@ -198,8 +202,10 @@ final class SettingsContent: Surface {
         case .accounts: pageHeight = 420
         case .shortcuts: pageHeight = shortcuts.requiredHeight(width: size.width)
         }
-        document.place(0, 0, size.width, max(size.height, pageHeight))
-        for page in [general, accounts, shortcuts] { page.frame = document.bounds }
+        document.place(0, 0, size.width, max(size.height, bar.height + pageHeight))
+        for page in [general, accounts, shortcuts] {
+            page.place(0, bar.height, size.width, document.bounds.height - bar.height)
+        }
     }
 }
 

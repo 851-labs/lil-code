@@ -87,19 +87,49 @@ struct PanelTests {
         for width: CGFloat in [315, 425, 440, 281] {
             root.inspectorDivider.resize(width)
             window.layoutIfNeeded()
-            let bar = root.rule.convert(root.rule.bounds, to: root)
-            let other = root.changes.separator
+            let bar = root.backdrop.frame
+            let other = root.changes.backdrop
             let inspector = other.convert(other.bounds, to: root)
             #expect(bar.maxX == inspector.minX && bar.minY == inspector.minY)
-            #expect(bar.minY == inset && root.transcript.frame.minY == inset)
-            #expect(root.rule.endsAtSplitter && root.inspectorDivider.frame.midX == bar.maxX)
+            #expect(bar.maxY == inset && root.transcript.frame.minY == 0)
+            #expect(root.transcript.toolbarHeight == inset && root.transcript.scroll.scrollerInsets.top == inset)
+            #expect(root.backdrop.separator.endsAtSplitter && root.inspectorDivider.frame.midX == bar.maxX)
             #expect(
                 root.changes.close.frame.midY
                     == root.actions.convert(root.actions.bounds, to: root).midY)
             #expect(root.changes.close.frame.midY == inset / 2)
         }
         root.toggleChanges()
-        #expect(!root.rule.endsAtSplitter && root.rule.frame.maxX == root.bounds.maxX)
+        #expect(!root.backdrop.separator.endsAtSplitter && root.backdrop.frame.maxX == root.bounds.maxX)
+    }
+
+    @Test func threadAndInspectorFrostIndependentlyAndResetOnNewChat() throws {
+        _ = NSApplication.shared
+        let client = ControlledClient()
+        var item = Conversation(project: "lil-code", title: "History")
+        item.entries = (0..<60).map { Entry(.reply("Result \($0)")) }
+        item.changes = (0..<30).map { FileChange(path: "File\($0).swift", patch: "+let x = 1") }
+        client.history = [item]
+        let root = Content(model: ConversationModel(client: client))
+        let window = makeWindow(content: root, size: CGSize(width: 1240, height: 680))
+        defer { window.close() }
+        root.model.perform(.select(item.id))
+        root.toggleChanges()
+        window.layoutIfNeeded()
+        let transcript = root.transcript
+        let files = root.changes.list
+        #expect(transcript.follow && !root.backdrop.frost.isHidden)
+        #expect(root.changes.backdrop.frost.isHidden)
+        transcript.scroll.contentView.scroll(to: .zero)
+        #expect(root.backdrop.frost.isHidden)
+        let first = try #require(transcript.views[transcript.rows[0].id])
+        #expect(first.convert(first.bounds, to: root).minY == root.backdrop.frame.maxY + 23)
+        files.contentView.scroll(to: CGPoint(x: 0, y: 56))
+        #expect(root.backdrop.frost.isHidden && !root.changes.backdrop.frost.isHidden)
+        transcript.toLatest()
+        #expect(!root.backdrop.frost.isHidden && transcript.follow)
+        root.startDraft()
+        #expect(root.backdrop.frost.isHidden && transcript.isHidden)
     }
 
     @Test func materialAndSmallRowsWithBothPanesOpenOrClosed() throws {

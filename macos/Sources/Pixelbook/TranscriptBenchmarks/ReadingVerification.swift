@@ -79,10 +79,11 @@ extension ReadingVisit {
             }
             result.values["checkedReplies", default: 0] += Double(replies.count)
         }
-        guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+        let bounds = playback.readingBounds
+        guard let image = view.bitmapImageRepForCachingDisplay(in: bounds) else {
             throw ReadingError.message("Could not capture viewport")
         }
-        view.cacheDisplay(in: view.bounds, to: image)
+        view.cacheDisplay(in: bounds, to: image)
         // The native transcript inherits the window's backdrop. Composite it here
         // so exported samples are readable in both dark and light image viewers.
         if let context = NSGraphicsContext(bitmapImageRep: image)?.cgContext {
@@ -102,7 +103,7 @@ extension ReadingVisit {
     /// Inspect AppKit's exposed navigation order without toggling VoiceOver or
     /// changing system settings. VoiceOver may also apply its own grouping.
     private func checkNavigation() {
-        let visible = playback.textViews.filter { !$0.visibleRect.isEmpty }
+        let visible = playback.textViews.filter { !playback.visibleRect(of: $0).isEmpty }
         var ordered = [NSTextView]()
         var seen = Set<ObjectIdentifier>()
         func inspect(_ view: NSView) {
@@ -133,7 +134,7 @@ extension ReadingVisit {
         }
         let expected = String(source.dropFirst("```swift\n".count).dropLast("```\n".count))
         check(text.string == expected || text.string + "\n" == expected, "Code source mismatch")
-        let box = text.visibleRect
+        let box = playback.visibleRect(of: text)
         let glyphs = manager.glyphRange(forBoundingRect: box, in: container)
         let chars = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         let hit = text.characterIndexForInsertion(at: CGPoint(x: 20, y: box.midY))

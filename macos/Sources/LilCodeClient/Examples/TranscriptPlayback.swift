@@ -41,6 +41,14 @@ package struct PlaybackTurn: Codable, Sendable {
     package let window: NSWindow
     package var editor: NSTextView { content.composer.editor }
     package var viewport: NSView { transcript }
+    // AppKit includes the rows behind the transparent title bar in visibleRect.
+    // Keep benchmark checks and captures in the same area a reader can use.
+    package var readingBounds: CGRect {
+        viewport.bounds.divided(atDistance: transcript.toolbarHeight, from: .minYEdge).remainder
+    }
+    package func visibleRect(of view: NSView) -> CGRect {
+        view.visibleRect.intersection(view.convert(readingBounds, from: viewport))
+    }
     package var scroll: NSScrollView { transcript.scroll }
     package var following: Bool { transcript.follow }
     package var mounted: Int { transcript.mountedCount }
@@ -104,7 +112,7 @@ package struct PlaybackTurn: Codable, Sendable {
             transcript.start(transcript.choices, at: row.id)
         } else if let reply = replies.first, reply.pieces.count > 1 {
             let piece = reply.pieces[reply.pieces.count / 2]
-            move(to: reply.frame.minY + piece.frame.minY)
+            move(to: reply.frame.minY + piece.frame.minY - transcript.toolbarHeight)
         } else {
             move(to: range / 2)
         }
@@ -141,7 +149,7 @@ package struct PlaybackTurn: Codable, Sendable {
         var result = [Int: String]()
         for (id, view) in transcript.views {
             guard let index = indices[id.entry], let reply = view as? MarkdownReply,
-                !reply.visibleRect.isEmpty, let text = reply.pieces.first as? NSTextView
+                !visibleRect(of: reply).isEmpty, let text = reply.pieces.first as? NSTextView
             else { continue }
             result[index] = String(text.string.prefix(64))
         }
@@ -150,7 +158,7 @@ package struct PlaybackTurn: Codable, Sendable {
 
     package func showsPiece(_ index: Int) -> Bool {
         guard let reply = replies.first, reply.pieces.indices.contains(index) else { return false }
-        return !reply.pieces[index].visibleRect.isEmpty
+        return !visibleRect(of: reply.pieces[index]).isEmpty
     }
 
     package var readingPoint: (index: Int, offset: Double)? {
@@ -170,7 +178,7 @@ package struct PlaybackTurn: Codable, Sendable {
     /// the conversation model alone says nothing about what has reached TextKit.
     package var visibleTail: String? {
         guard following, let reply = replies.max(by: { $0.frame.maxY < $1.frame.maxY }),
-            let piece = reply.pieces.last, !piece.visibleRect.isEmpty,
+            let piece = reply.pieces.last, !visibleRect(of: piece).isEmpty,
             let text = (piece as? NSTextView) ?? (piece as? BlockRow)?.body,
             let storage = text.textStorage
         else { return nil }
@@ -180,7 +188,8 @@ package struct PlaybackTurn: Codable, Sendable {
 
     /// Avoid walking the 10,000-row plan or forcing offscreen glyph layout on each tick.
     package func inspect() -> (first: Int?, blank: Bool, wrong: Bool) {
-        let rect = scroll.documentVisibleRect
+        let rect = scroll.documentVisibleRect.divided(atDistance: transcript.toolbarHeight, from: .minYEdge)
+            .remainder
         var first: Int?
         var content = false
         var wrong = false

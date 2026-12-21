@@ -30,7 +30,7 @@ extension ReadingVisit {
             let now = await clock.refresh()
             let elapsed = now - start
             if elapsed >= 10 && reading == nil {
-                playback.move(to: playback.offset - 2 * playback.scroll.contentSize.height)
+                playback.move(to: playback.offset - 2 * playback.readingBounds.height)
                 reading = playback.offset
                 check(!playback.following, "Unable to leave the live tail")
             }

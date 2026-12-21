@@ -9,7 +9,7 @@ final class Gallery: Surface {
         placeholder: "Search Pixelbook", label: "Pages", emptyMessage: "No matching pages")
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
-    let topRule = WindowSeparator(.horizontal)
+    let backdrop = ToolbarBackdrop()
     let toggle = GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     private let group = Chrome.label("", 13, color: .secondaryLabelColor, weight: .medium)
     private let arrow = NSImageView()
@@ -27,7 +27,8 @@ final class Gallery: Surface {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        add(main, navigator, toggle, group, arrow, name, jump, stage, topRule, splitter, palette)
+        add(main, navigator, stage, backdrop, toggle, group, arrow, name, jump, splitter, palette)
+        backdrop.track(stage.scroll)
         palette.prioritizesTitles = true
         palette.fill = .black.withAlphaComponent(0.20)
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
@@ -167,9 +168,10 @@ final class Gallery: Surface {
         }
         let titleX = arrow.frame.maxX + gap
         name.place(titleX, bar.midY - 10, max(0, end - titleX - 13), 21)
-        stage.place(left, top, widthAvailable, h - top)
+        stage.toolbarHeight = top
+        stage.place(left, 0, widthAvailable, h)
+        backdrop.place(left, 0, widthAvailable, top)
         palette.place(0, top, w, h - top)
-        topRule.place(left, top, widthAvailable, 1)
     }
 }
 

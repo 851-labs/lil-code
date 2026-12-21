@@ -1,8 +1,8 @@
 import AppKit
-import LilCodeUI
 import Testing
 
 @testable import LilCodeClient
+@testable import LilCodeUI
 
 @MainActor
 struct SettingsTests {
@@ -117,8 +117,13 @@ struct SettingsTests {
         #expect(content.section == .shortcuts)
         let shortcuts = try #require(views(SettingsShortcuts.self, in: content).first)
         #expect(shortcuts.frame.height >= shortcuts.requiredHeight(width: shortcuts.bounds.width))
-        #expect(shortcuts.enclosingScrollView?.hasVerticalScroller == true)
+        let scroll = try #require(shortcuts.enclosingScrollView)
+        #expect(scroll.hasVerticalScroller && scroll.frame.minY == 0)
+        #expect(shortcuts.frame.minY == content.backdrop.frame.maxY)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 75))
+        #expect(!content.backdrop.frost.isHidden)
         try press("[", code: 33)
+        #expect(content.backdrop.frost.isHidden && scroll.documentVisibleRect.minY == 0)
         #expect(content.section == .accounts && sidebar.selectedID == .accounts)
         #expect(history.isEnabled(forSegment: 0) && history.isEnabled(forSegment: 1))
         for x in [1, history.bounds.width / 4, 3 * history.bounds.width / 4, history.bounds.maxX - 1] {
