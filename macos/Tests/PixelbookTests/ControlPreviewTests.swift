@@ -155,6 +155,20 @@ struct ControlPreviewTests {
         let column = text.convert(text.bounds, to: preview)
         #expect(excerpt.minX == 0 && excerpt.maxX == width)
         #expect(column.minX > 0 && column.minX == width - column.maxX)
+        // The sharp frame installed before the async blur must start in the
+        // same column as the live text, even before the preview has a window.
+        preview.excerpt.updateLayer()
+        let contents = try #require(preview.excerpt.layer?.contents)
+        try #require(CFGetTypeID(contents as CFTypeRef) == CGImage.typeID)
+        let image = NSBitmapImageRep(cgImage: contents as! CGImage)
+        let scale = CGFloat(image.pixelsWide) / width
+        let firstInk = try #require(
+            (0..<image.pixelsWide).first { x in
+                (0..<image.pixelsHigh).contains { y in
+                    (image.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.2
+                }
+            })
+        #expect((column.minX..<(column.minX + 8)).contains(CGFloat(firstInk) / scale))
         let layer = try #require(preview.excerpt.superview?.layer)
         let fade = try #require(layer.mask as? CAGradientLayer)
         #expect(layer.bounds.width == width && fade.frame == layer.bounds)

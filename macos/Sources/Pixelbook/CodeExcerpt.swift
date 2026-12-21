@@ -45,8 +45,10 @@ final class CodeExcerpt: NSView {
         pending?.cancel()
         guard let layer, !bounds.isEmpty, let layout = text.layoutManager, let container = text.textContainer
         else { return }
-        let scale = window?.backingScaleFactor ?? 1
-        let bitmapSize = convertToBacking(bounds).integral.size
+        // AppKit can give a detached preview a Retina backing, too.
+        let backing = convertToBacking(bounds)
+        let scale = backing.width / bounds.width
+        let bitmapSize = backing.integral.size
         guard
             let bitmap = CGContext(
                 data: nil, width: Int(bitmapSize.width), height: Int(bitmapSize.height),
