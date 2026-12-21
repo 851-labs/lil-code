@@ -1,13 +1,15 @@
 import AppKit
 import CoreImage.CIFilterBuiltins
 
-/// The transparent title bar keeps splitters and controls in the content view.
-/// Composite just the scrolling document below them, never the controls themselves.
+/// Keep clicks off the document behind the title. AppKit renders the scroll
+/// edge in a real unified toolbar. Embedded previews and older systems draw it here.
 public final class ToolbarBackdrop: Surface {
     private weak var scroll: NSScrollView?
+    public private(set) var usesSystemScrollEdge = false
+    private let blurRegion = Surface()
     let frost = NSVisualEffectView()
     private let blur = CIFilter.gaussianBlur()
-    private let hover = Surface(.white.withAlphaComponent(0.032))
+    private let tint = Surface(.white.withAlphaComponent(0.036))
     public let separator = WindowSeparator(.horizontal)
     private var hovered = false
 
@@ -18,10 +20,15 @@ public final class ToolbarBackdrop: Surface {
         frost.material = .windowBackground
         frost.blendingMode = .withinWindow
         frost.isHidden = true
-        hover.alphaValue = 0
+        blurRegion.clipsToBounds = true
+        blurRegion.autoresizingMask = [.width, .maxYMargin]
+        blurRegion.isHidden = true
+        blurRegion.setAccessibilityElement(false)
+        blurRegion.addSubview(frost)
+        tint.alphaValue = 0
         updateSeparator()
-        hover.addSubview(separator)
-        add(frost, hover)
+        tint.addSubview(separator)
+        addSubview(tint)
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
@@ -39,75 +46,93 @@ public final class ToolbarBackdrop: Surface {
     }
 
     private func updateSeparator() {
-        // On white the hairline carries the hover state. On dark surfaces
-        // the tint is visible too, and AppKit uses a softer separator.
-        separator.alphaValue = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0.5 : 1
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        separator.fill = dark ? .white.withAlphaComponent(0.07) : .separatorColor
+    }
+
+    /// Once a title is in the window's toolbar, its scroll view owns all
+    /// compositing. An empty pane can still respond to the pointer.
+    public func useSystemScrollEdge() {
+        guard !usesSystemScrollEdge else { return }
+        usesSystemScrollEdge = true
+        observeScroll()
     }
 
     public func track(_ document: NSScrollView?) {
         guard scroll !== document else { return }
-        let center = NotificationCenter.default
-        if let scroll {
-            center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: scroll.contentView)
-        }
         scroll = document
-        if let document {
-            document.contentView.postsBoundsChangedNotifications = true
+        observeScroll()
+    }
+
+    private func observeScroll() {
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        blurRegion.removeFromSuperview()
+        if let scroll, !usesSystemScrollEdge {
+            // A background filter samples its siblings. Keep it beside the
+            // document clip view, with the hairline outside its clipped bounds.
+            scroll.addSubview(blurRegion)
+            needsLayout = true
+            scroll.contentView.postsBoundsChangedNotifications = true
             center.addObserver(
                 self, selector: #selector(scrolled),
-                name: NSView.boundsDidChangeNotification, object: document.contentView)
+                name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         }
         scrolled()
     }
 
     @objc private func updateMaterial() {
         let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        // Apply the filter to the scroll view's sibling. Clipping that layer
-        // confines the live blur to the title bar and leaves the page sharp.
-        clipsToBounds = !frost.isHidden
-        backgroundFilters = opaque || frost.isHidden ? [] : [blur]
+        blurRegion.backgroundFilters = opaque || frost.isHidden ? [] : [blur]
         frost.alphaValue = opaque ? 1 : 0.8
     }
 
     @objc private func scrolled() {
-        let atTop = (scroll?.contentView.bounds.minY ?? 0) <= 0
-        guard frost.isHidden != atTop else { return }
-        // Cover incoming text on the very first frame, even mid-hover.
-        frost.isHidden = atTop
-        updateMaterial()
-        updateHover(animated: false)
+        let needsBlur = !usesSystemScrollEdge && (scroll?.contentView.bounds.minY ?? 0) > 0
+        if frost.isHidden == needsBlur {
+            blurRegion.isHidden = !needsBlur
+            frost.isHidden = !needsBlur
+            updateMaterial()
+        }
+        updateTint(animated: false)
     }
 
     public override func mouseEntered(with event: NSEvent) {
         hovered = true
-        updateHover(animated: true)
+        updateTint(animated: true)
     }
 
     public override func mouseExited(with event: NSEvent) {
         hovered = false
-        updateHover(animated: true)
+        updateTint(animated: true)
     }
 
-    private func updateHover(animated: Bool) {
-        let target: CGFloat = hovered && frost.isHidden ? 1 : 0
-        let from = hover.layer?.presentation()?.opacity ?? Float(hover.alphaValue)
-        hover.alphaValue = target
-        hover.layer?.removeAnimation(forKey: "hover")
+    private func updateTint(animated: Bool) {
+        let localHover = hovered && !(usesSystemScrollEdge && scroll != nil)
+        let target: CGFloat = localHover || !frost.isHidden ? 1 : 0
+        guard tint.alphaValue != target else { return }
+        let from = tint.layer?.presentation()?.opacity ?? Float(tint.alphaValue)
+        tint.alphaValue = target
+        tint.layer?.removeAnimation(forKey: "hover")
         guard animated, from != Float(target), window?.isVisible == true,
             !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         else { return }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = from
         fade.toValue = target
-        fade.duration = hovered ? 0.22 : 0.35
+        fade.duration = target == 1 ? 0.22 : 0.35
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        hover.layer?.add(fade, forKey: "hover")
+        tint.layer?.add(fade, forKey: "hover")
     }
 
     public override func layout() {
         super.layout()
-        frost.frame = bounds
-        hover.frame = bounds
+        if let scroll, !usesSystemScrollEdge {
+            let y = scroll.isFlipped ? 0 : scroll.bounds.height - bounds.height
+            blurRegion.frame = CGRect(x: 0, y: y, width: scroll.bounds.width, height: bounds.height)
+            frost.frame = blurRegion.bounds
+        }
+        tint.frame = bounds
         separator.place(0, bounds.height, bounds.width, 1)
     }
 

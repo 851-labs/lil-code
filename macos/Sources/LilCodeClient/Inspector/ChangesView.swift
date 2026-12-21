@@ -7,7 +7,7 @@ final class ChangesView: MaterialPane {
         case file(String)
     }
     let backdrop = ToolbarBackdrop()
-    private let title = label("Changes", 14, .labelColor, .semibold)
+    let title = label("Changes", 14, .labelColor, .semibold)
     let close = GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector"))
     private let empty = label("No changes to review", 14, .secondaryLabelColor)
     let list = NavigationList<Row>("Changed files")
@@ -123,6 +123,7 @@ final class ChangesView: MaterialPane {
     // Keep the title clear of the fixed toggle without relaying out the
     // selected patch on every frame of a slide.
     func positionHeader(visibleWidth: CGFloat) {
+        guard title.superview === content else { return }
         title.place(16, ToolbarLayout(in: window).midY - 10, visibleWidth - 76, 22)
     }
 

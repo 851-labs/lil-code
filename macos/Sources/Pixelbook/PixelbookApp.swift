@@ -9,11 +9,10 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
         backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 820, height: 550)
-    window.configureToolbar("Pixelbook")
     let gallery = Gallery()
+    window.configureToolbar("Pixelbook", title: gallery.toolbarTitle, backdrops: [gallery.backdrop])
     window.contentView = gallery
     window.toolbarControls = gallery.toolbarControls
-    window.toolbar?.delegate = gallery
     window.initialFirstResponder = gallery.navigator.list
     gallery.needsLayout = true
     gallery.layoutSubtreeIfNeeded()

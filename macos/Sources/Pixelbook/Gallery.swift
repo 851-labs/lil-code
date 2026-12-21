@@ -10,6 +10,7 @@ final class Gallery: Surface {
     private let main = Chrome.windowBackground()
     private let motion = PanelMotion()
     let backdrop = ToolbarBackdrop()
+    let toolbarTitle = ToolbarTitle()
     let toggle = GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     private let group = Chrome.label("", 13, color: .secondaryLabelColor, weight: .medium)
     private let arrow = NSImageView()
@@ -27,7 +28,9 @@ final class Gallery: Surface {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        add(main, navigator, stage, backdrop, toggle, group, arrow, name, jump, splitter, palette)
+        toolbarTitle.add(group, arrow, name)
+        toolbarTitle.arrange = { [weak self] frame in self?.layoutBreadcrumb(in: frame) }
+        add(main, navigator, stage, backdrop, toggle, toolbarTitle, jump, splitter, palette)
         backdrop.track(stage.scroll)
         palette.prioritizesTitles = true
         palette.fill = .black.withAlphaComponent(0.20)
@@ -83,7 +86,9 @@ final class Gallery: Surface {
             stage.reveal(index)
         } else {
             stage.mount(story, section: index)
-            showPicker(stage.sections.first?.example.toolbarPicker)
+            picker = stage.sections.first?.example.toolbarPicker
+            (window as? AppWindow)?.showToolbarPicker(picker)
+            needsLayout = true
         }
     }
 
@@ -150,71 +155,31 @@ final class Gallery: Surface {
         splitter.isHidden = left == 0
         splitter.place(left - 4, 0, 8, h)
         bar.position(toggle, x: 90)
-        // The labels share a baseline. Center the symbol in their capitals
-        // and preserve half-point spacing on Retina displays.
-        let gap: CGFloat = 10
-        group.frame = CGRect(x: origin, y: bar.midY - 9, width: group.fittingSize.width, height: 20)
-        let baseline = group.frame.minY + group.firstBaselineOffsetFromTop
-        let symbol = arrow.fittingSize
-        let y = baseline - (group.font!.capHeight + symbol.height) / 2
-        arrow.frame = backingAlignedRect(
-            CGRect(origin: CGPoint(x: group.frame.maxX + gap, y: y), size: symbol),
-            options: [.alignMinXNearest, .alignMinYOutward, .alignWidthNearest, .alignHeightNearest])
         var end = w - 14 - (picker?.fittingSize.width ?? 0)
         if !jump.isHidden {
             let size = jump.fittingSize
             jump.place(w - size.width - 16, bar.midY - size.height / 2, size.width, size.height)
             end = jump.frame.minX
         }
-        let titleX = arrow.frame.maxX + gap
-        name.place(titleX, bar.midY - 10, max(0, end - titleX - 13), 21)
+        toolbarTitle.position(CGRect(x: origin, y: 0, width: max(0, end - origin), height: top), in: self)
         stage.toolbarHeight = top
         stage.place(left, 0, widthAvailable, h)
         backdrop.place(left, 0, widthAvailable, top)
         palette.place(0, top, w, h - top)
     }
-}
 
-/// A real toolbar item lets AppKit supply the glass, menu placement and
-/// control metrics that a pop-up in the content view would lack.
-extension Gallery: NSToolbarDelegate {
-    private static let midpoint = NSToolbarItem.Identifier("PageMidpoint")
-    private static let pickerID = NSToolbarItem.Identifier("PagePicker")
-    private static let pickerItems: [NSToolbarItem.Identifier] = [midpoint, .flexibleSpace, pickerID]
-
-    private func showPicker(_ next: ToolbarPicker?) {
-        guard let toolbar = window?.toolbar, picker !== next || (next == nil && !toolbar.items.isEmpty) else {
-            return
-        }
-        for index in toolbar.items.indices.reversed() { toolbar.removeItem(at: index) }
-        picker = next
-        if next != nil {
-            // AppKit hit-tests flexible space as a draggable toolbar item. Start
-            // it beyond the sidebar's entire resize range, even at minimum width.
-            toolbar.centeredItemIdentifiers = [Self.midpoint]
-            for (index, id) in Self.pickerItems.enumerated() {
-                toolbar.insertItem(withItemIdentifier: id, at: index)
-            }
-        }
-        needsLayout = true
-    }
-
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [] }
-
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        Self.pickerItems
-    }
-
-    func toolbar(
-        _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-        willBeInsertedIntoToolbar flag: Bool
-    ) -> NSToolbarItem? {
-        if id == Self.pickerID { return picker?.toolbarItem(identifier: id) }
-        guard id == Self.midpoint else { return nil }
-        let anchor = NSToolbarItem(itemIdentifier: id)
-        anchor.isBordered = false
-        anchor.view = NSView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
-        anchor.view?.setAccessibilityElement(false)
-        return anchor
+    private func layoutBreadcrumb(in area: CGRect) {
+        // The labels share a baseline. Center the symbol in their capitals
+        // and preserve half-point spacing on Retina displays.
+        let gap: CGFloat = 10
+        group.frame = CGRect(x: area.minX, y: area.midY - 9, width: group.fittingSize.width, height: 20)
+        let baseline = group.frame.minY + group.firstBaselineOffsetFromTop
+        let symbol = arrow.fittingSize
+        let y = baseline - (group.font!.capHeight + symbol.height) / 2
+        arrow.frame = toolbarTitle.backingAlignedRect(
+            CGRect(origin: CGPoint(x: group.frame.maxX + gap, y: y), size: symbol),
+            options: [.alignMinXNearest, .alignMinYOutward, .alignWidthNearest, .alignHeightNearest])
+        let titleX = arrow.frame.maxX + gap
+        name.place(titleX, area.midY - 10, max(0, area.maxX - titleX - 13), 21)
     }
 }

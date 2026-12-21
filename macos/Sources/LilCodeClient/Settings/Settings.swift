@@ -47,7 +47,8 @@ private final class SettingsWindow: AppWindow {
         styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = "Settings"
     window.configureToolbar(
-        "LilCode.Settings", navigation: (content.historyView, .fixed(SettingsContent.sidebarWidth)))
+        "LilCode.Settings", title: content.toolbarTitle, backdrops: [content.backdrop],
+        navigation: (content.historyView, .fixed(SettingsContent.sidebarWidth)))
     window.isReleasedWhenClosed = false
     window.tabbingMode = .disallowed
     window.minSize = NSSize(width: 700, height: 484)
@@ -68,6 +69,7 @@ final class SettingsContent: Surface {
     private let edge = WindowSeparator(.vertical)
     let backdrop = ToolbarBackdrop()
     private let heading = label("", 15, .labelColor, .semibold)
+    let toolbarTitle = ToolbarTitle()
     private let navigationContainer = HistoryButtons("Settings history")
     fileprivate let historyView: NSView
     let sidebar = NavigationList<SettingsSection>("Settings sections")
@@ -92,7 +94,9 @@ final class SettingsContent: Surface {
         sidebar.hasVerticalScroller = false
         sidebar.onSelect = { [weak self] section, _ in self?.select(section) }
         material.content.addSubview(sidebar)
-        add(material, background, edge, scroll, backdrop, heading, historyView)
+        toolbarTitle.addSubview(heading)
+        toolbarTitle.arrange = { [heading] frame in heading.frame = frame }
+        add(material, background, edge, scroll, backdrop, toolbarTitle, historyView)
         backdrop.track(scroll)
         document.add(general, accounts, shortcuts)
         general.manage = { [weak self] in self?.select(.accounts) }
@@ -190,8 +194,9 @@ final class SettingsContent: Surface {
         }
         let titleX = historyView.convert(historyView.bounds, to: self).maxX + 10
         let titleHeight = heading.fittingSize.height
-        heading.frame = NSRect(
-            x: titleX, y: bar.midY - titleHeight / 2, width: max(0, w - titleX - 20), height: titleHeight)
+        toolbarTitle.position(
+            NSRect(x: titleX, y: bar.midY - titleHeight / 2, width: max(0, w - titleX - 20), height: titleHeight),
+            in: self)
         backdrop.place(left, 0, w - left, bar.height)
         scroll.place(left, 0, w - left, h)
         if scroll.scrollerInsets.top != bar.height { scroll.scrollerInsets.top = bar.height }

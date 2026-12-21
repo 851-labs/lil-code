@@ -222,7 +222,12 @@ struct GalleryTests {
             #expect(split.receivesHover(at: split.convert(point, to: nil)))
             gallery.choose(.transcript)
             window.layoutIfNeeded()
-            #expect(window.toolbar?.items.isEmpty == true)
+            if #available(macOS 26, *) {
+                #expect(window.toolbar?.items.count == 1)
+                #expect(window.toolbar?.items.first?.view === gallery.toolbarTitle)
+            } else {
+                #expect(window.toolbar?.items.isEmpty == true)
+            }
             checkHit(gallery.jump)
             checkHit(gallery.toggle)
             #expect(split.receivesHover(at: split.convert(point, to: nil)))
@@ -232,14 +237,18 @@ struct GalleryTests {
     @Test func breadcrumbCentersTheChevronBetweenTheLabelsAtCapHeight() throws {
         let (window, gallery) = fixture()
         defer { window.close() }
-        let chevron = try #require(gallery.subviews.compactMap { $0 as? NSImageView }.first)
-        let labels = gallery.subviews.compactMap { $0 as? NSTextField }
+        let views = gallery.toolbarTitle.subviews
+        let chevron = try #require(views.compactMap { $0 as? NSImageView }.first)
+        let labels = views.compactMap { $0 as? NSTextField }
         let group = try #require(labels.first)
         let title = try #require(labels.last)
         let pixel = 1 / window.backingScaleFactor
         for page in [ComponentStory.menu, .symbols, .transcript] {
             gallery.choose(page)
             window.layoutIfNeeded()
+            let position = group.convert(group.bounds, to: gallery)
+            #expect(position.minX == gallery.stage.frame.minX + 14)
+            #expect(position.minY == gallery.backdrop.frame.midY - 9)
             let left = chevron.frame.minX - (group.frame.minX + group.fittingSize.width)
             let right = title.frame.minX - chevron.frame.maxX
             #expect(abs(left - right) <= pixel)
@@ -298,7 +307,16 @@ struct GalleryTests {
         stage.reveal(1)
         let section = stage.sections[1].view
         #expect(section.convert(section.bounds, to: gallery).minY == bar.frame.maxY + 20)
-        #expect(!bar.frost.isHidden)
+        #expect(stage.scroll.documentVisibleRect.minY > 0)
+        if #available(macOS 26, *) {
+            let item = try #require(window.toolbar?.visibleItems?.first)
+            #expect(!window.titlebarAppearsTransparent && !item.isBordered)
+            #expect(item.view === gallery.toolbarTitle)
+            #expect(bar.usesSystemScrollEdge && bar.frost.isHidden)
+            #expect(bar.separator.superview?.alphaValue == 0)
+        } else {
+            #expect(!bar.frost.isHidden && bar.separator.superview?.alphaValue == 1)
+        }
         let point = gallery.jump.convert(CGPoint(x: 14, y: gallery.jump.bounds.midY), to: nil)
         #expect(gallery.jump.receivesHover(at: point))
         let title = bar.convert(CGPoint(x: bar.bounds.midX, y: bar.bounds.midY), to: nil)

@@ -9,15 +9,15 @@ struct ToolbarBackdropTests {
         _ = NSApplication.shared
         let bar = ToolbarBackdrop()
         bar.appearance = NSAppearance(named: .aqua)
-        let light = bar.separator.alphaValue
+        let light = bar.separator.fill
         bar.appearance = NSAppearance(named: .darkAqua)
-        let dark = bar.separator.alphaValue
-        #expect(light == 1 && dark > 0 && dark < light)
+        #expect(light == .separatorColor)
+        #expect(bar.separator.fill == .white.withAlphaComponent(0.07))
         bar.appearance = NSAppearance(named: .aqua)
-        #expect(bar.separator.alphaValue == light)
+        #expect(bar.separator.fill == light)
     }
 
-    @Test func hoverAndScrollingHaveIndependentLifetimes() throws {
+    @Test func scrollingKeepsTheHoverTintAndHairlineUntilBothHaveEnded() throws {
         _ = NSApplication.shared
         let root = Surface()
         let window = NSWindow(
@@ -37,6 +37,7 @@ struct ToolbarBackdropTests {
         window.layoutIfNeeded()
         let tint = try #require(bar.separator.superview)
         let material = bar.frost
+        let region = try #require(material.superview)
         func pointer(_ inside: Bool) throws {
             let event = try #require(
                 NSEvent.enterExitEvent(
@@ -45,7 +46,7 @@ struct ToolbarBackdropTests {
                     trackingNumber: 0, userData: nil))
             if inside { bar.mouseEntered(with: event) } else { bar.mouseExited(with: event) }
         }
-        #expect(material.isHidden && tint.alphaValue == 0 && bar.backgroundFilters.isEmpty)
+        #expect(material.isHidden && tint.alphaValue == 0 && region.backgroundFilters.isEmpty)
         #expect(
             bar.trackingAreas.contains {
                 $0.options.contains([.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow])
@@ -53,30 +54,47 @@ struct ToolbarBackdropTests {
         try pointer(true)
         #expect(material.isHidden && tint.alphaValue == 1)
         scroll.contentView.scroll(to: CGPoint(x: 0, y: 1))
-        #expect(!material.isHidden && tint.alphaValue == 0 && bar.clipsToBounds)
+        #expect(!material.isHidden && tint.alphaValue == 1)
+        #expect(region.superview === scroll && region.convert(region.bounds, to: bar) == bar.bounds)
+        #expect(!bar.clipsToBounds && !tint.clipsToBounds && region.clipsToBounds)
+        #expect(bar.separator.convert(bar.separator.bounds, to: bar).minY == bar.bounds.maxY)
         if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-            #expect(bar.backgroundFilters.isEmpty && material.alphaValue == 1)
+            #expect(region.backgroundFilters.isEmpty && material.alphaValue == 1)
         } else {
-            #expect(!bar.backgroundFilters.isEmpty && material.alphaValue < 1)
+            #expect(!region.backgroundFilters.isEmpty && material.alphaValue < 1)
         }
         try pointer(false)
-        #expect(!material.isHidden && tint.alphaValue == 0)
+        #expect(!material.isHidden && tint.alphaValue == 1)
         #expect(root.hitTest(root.convert(CGPoint(x: 100, y: 28), to: root.superview)) === bar)
         #expect(
             root.hitTest(root.convert(CGPoint(x: 100, y: 53), to: root.superview))?.isDescendant(of: scroll)
                 == true)
         try pointer(true)
         scroll.contentView.scroll(to: .zero)
-        #expect(material.isHidden && tint.alphaValue == 1 && bar.backgroundFilters.isEmpty)
+        #expect(material.isHidden && tint.alphaValue == 1 && region.backgroundFilters.isEmpty)
         try pointer(false)
         scroll.contentView.scroll(to: CGPoint(x: 0, y: -3))
         #expect(material.isHidden && tint.alphaValue == 0)
         scroll.contentView.scroll(to: CGPoint(x: 0, y: 130))
+        #expect(!material.isHidden && tint.alphaValue == 1)
+        scroll.contentView.scroll(to: .zero)
+        #expect(material.isHidden && tint.alphaValue == 0)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 130))
         bar.track(nil)
-        #expect(material.isHidden && bar.backgroundFilters.isEmpty)
+        #expect(material.isHidden && region.backgroundFilters.isEmpty)
+        #expect(region.superview == nil)
         scroll.contentView.scroll(to: CGPoint(x: 0, y: 190))
         #expect(material.isHidden)
         bar.track(scroll)
-        #expect(!material.isHidden)
+        #expect(!material.isHidden && tint.alphaValue == 1)
+
+        bar.useSystemScrollEdge()
+        try pointer(true)
+        #expect(region.superview == nil)
+        #expect(material.isHidden && region.backgroundFilters.isEmpty && tint.alphaValue == 0)
+        bar.track(nil)
+        #expect(material.isHidden && tint.alphaValue == 1)
+        bar.track(scroll)
+        #expect(material.isHidden && tint.alphaValue == 0)
     }
 }

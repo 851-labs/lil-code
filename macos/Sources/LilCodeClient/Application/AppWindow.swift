@@ -1,8 +1,7 @@
 import AppKit
 import LilCodeUI
 
-/// A transparent, full-size content view receives the clicks that would
-/// normally go to the title bar. Keep AppKit's window actions and drag handling.
+/// The toolbar owns its titles and the content view owns the movable panes.
 package class AppWindow: NSWindow {
     package var toolbarControls: [NSView] = []
 
@@ -12,23 +11,34 @@ package class AppWindow: NSWindow {
     }
 
     package func configureToolbar(
-        _ identifier: NSToolbar.Identifier, navigation: (NSView, ToolbarLeadingItem)? = nil
+        _ identifier: NSToolbar.Identifier, title: ToolbarTitle, backdrops: [ToolbarBackdrop],
+        navigation: (NSView, ToolbarLeadingItem)? = nil
     ) {
         titleVisibility = .hidden
         toolbarStyle = .unified
-        let bar: NSToolbar
-        if let (actions, sidebar) = navigation {
-            bar = NavigationToolbar(identifier, actions: actions, sidebar: sidebar)
+        let windowTitle: ToolbarTitle?
+        if #available(macOS 26, *) {
+            windowTitle = title
+            for backdrop in backdrops { backdrop.useSystemScrollEdge() }
         } else {
-            bar = NSToolbar(identifier: identifier)
+            windowTitle = nil
         }
+        let bar = NavigationToolbar(identifier, navigation: navigation, title: windowTitle)
         bar.displayMode = .iconOnly
         toolbar = bar
-        titlebarAppearsTransparent = true
+        titlebarAppearsTransparent = windowTitle == nil
         titlebarSeparatorStyle = .none
-        // Full-size content still receives the transparent title bar's presses.
-        // Only hand a press on empty chrome to the window server.
+        if windowTitle != nil {
+            let routing = NSTitlebarAccessoryViewController()
+            routing.layoutAttribute = .top
+            routing.view = ToolbarHitArea(frame: .zero)
+            addTitlebarAccessoryViewController(routing)
+        }
         isMovableByWindowBackground = false
+    }
+
+    package func showToolbarPicker(_ picker: ToolbarPicker?) {
+        (toolbar as? NavigationToolbar)?.showPicker(picker)
     }
 
     func positionActions(at x: CGFloat) {
@@ -102,6 +112,53 @@ package class AppWindow: NSWindow {
     }
 }
 
+/// A full-width, unbordered title tells AppKit where text needs the native
+/// scroll edge. Its labels follow the moving panes in content coordinates.
+package final class ToolbarTitle: Surface {
+    package var arrange: (CGRect) -> Void = { _ in }
+    private var area = CGRect.zero
+    private weak var owner: NSView?
+
+    package init() {
+        super.init()
+        setAccessibilityElement(false)
+    }
+    public required init?(coder: NSCoder) { nil }
+
+    package func position(_ rect: CGRect, in owner: NSView) {
+        self.owner = owner
+        area = rect
+        if superview === owner, frame != rect { frame = rect }
+        needsLayout = true
+    }
+
+    package override func layout() {
+        super.layout()
+        guard let owner else { return }
+        arrange(superview === owner ? bounds : convert(area, from: owner))
+    }
+
+    package override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// A nontransparent title bar normally consumes the whole strip. Ask the
+/// real toolbar controls first, then let the pane handle its own buttons,
+/// splitter, scroll wheel and draggable background, including between items.
+private final class ToolbarHitArea: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, bounds.contains(convert(point, from: superview)),
+            let content = window?.contentView, let frame = content.superview, !isDescendant(of: content)
+        else { return nil }
+        for item in window?.toolbar?.visibleItems ?? [] {
+            guard let view = item.view, !view.isHiddenOrHasHiddenAncestor, let parent = view.superview else {
+                continue
+            }
+            if let hit = view.hitTest(parent.convert(point, from: superview)) { return hit }
+        }
+        return content.hitTest(frame.convert(point, from: superview))
+    }
+}
+
 /// Empty space between the toggle and actions remains available for dragging.
 private final class SidebarSlot: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -110,14 +167,32 @@ private final class SidebarSlot: NSView {
     }
 }
 
-/// Place the navigation controls in AppKit's toolbar context. The rest of
-/// the title bar stays transparent for the moving pane headers underneath.
+/// Keep the actions and title in one toolbar as the panes resize.
 private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
-    private let leading: [NSToolbarItem]
+    private var leading: [NSToolbarItem] = []
+    private var slotWidth: NSLayoutConstraint?
+    private static let midpoint = NSToolbarItem.Identifier("PageMidpoint")
+    private static let pickerID = NSToolbarItem.Identifier("PagePicker")
+    private var picker: ToolbarPicker?
 
-    private let slotWidth: NSLayoutConstraint
+    init(_ id: Identifier, navigation: (NSView, AppWindow.ToolbarLeadingItem)?, title: ToolbarTitle?) {
+        super.init(identifier: id)
+        if let (actions, sidebar) = navigation { addNavigation(actions, sidebar: sidebar) }
+        if let title {
+            title.removeFromSuperview()
+            title.widthAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
+            title.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            let item = NSToolbarItem(itemIdentifier: .init("PaneTitle"))
+            item.isNavigational = true
+            item.autovalidates = false
+            item.view = title
+            item.isBordered = false
+            leading.append(item)
+        }
+        delegate = self
+    }
 
-    init(_ id: Identifier, actions: NSView, sidebar: AppWindow.ToolbarLeadingItem) {
+    private func addNavigation(_ actions: NSView, sidebar: AppWindow.ToolbarLeadingItem) {
         // AppKit applies four points on either side of a custom toolbar view.
         // Size the first item to place the trailing group without replacing either control.
         let slot = SidebarSlot(frame: NSRect(x: 0, y: 0, width: 44, height: 36))
@@ -130,14 +205,13 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
             slot.setFrameSize(NSSize(width: width + 12 - Self.leadingInset, height: 36))
         }
         slot.setAccessibilityElement(false)
-        slotWidth = slot.widthAnchor.constraint(equalToConstant: slot.frame.width)
-        let first = Self.item("SidebarSpace", slot, width: slotWidth)
+        let width = slot.widthAnchor.constraint(equalToConstant: slot.frame.width)
+        slotWidth = width
+        let first = Self.item("SidebarSpace", slot, width: width)
         first.isBordered = false
         let trailing = Self.item("Navigation", actions)
         trailing.isBordered = false
         leading = [first, trailing]
-        super.init(identifier: id)
-        delegate = self
     }
 
     private static let leadingInset: CGFloat = 96
@@ -145,7 +219,22 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
     func positionActions(at x: CGFloat) {
         // Account for AppKit's inset on the unbordered trailing item.
         let width = x - Self.leadingInset + 4
-        if slotWidth.constant != width { slotWidth.constant = width }
+        if let slotWidth, slotWidth.constant != width { slotWidth.constant = width }
+    }
+
+    func showPicker(_ next: ToolbarPicker?) {
+        guard picker !== next else { return }
+        while items.count > leading.count { removeItem(at: items.count - 1) }
+        picker = next
+        guard next != nil else { return }
+        if leading.isEmpty {
+            // On older systems the title lives in the content view. Keep the
+            // draggable spacer clear of the sidebar's full resize range.
+            centeredItemIdentifiers = [Self.midpoint]
+            insertItem(withItemIdentifier: Self.midpoint, at: 0)
+            insertItem(withItemIdentifier: .flexibleSpace, at: 1)
+        }
+        insertItem(withItemIdentifier: Self.pickerID, at: items.count)
     }
 
     private static func item(_ id: String, _ view: NSView, width: NSLayoutConstraint? = nil) -> NSToolbarItem {
@@ -165,13 +254,21 @@ private final class NavigationToolbar: NSToolbar, NSToolbarDelegate {
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+        toolbarDefaultItemIdentifiers(toolbar) + [Self.midpoint, .flexibleSpace, Self.pickerID]
     }
 
     func toolbar(
         _ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
-        leading.first { $0.itemIdentifier == id }
+        if id == Self.pickerID { return picker?.toolbarItem(identifier: id) }
+        if id == Self.midpoint {
+            let anchor = NSToolbarItem(itemIdentifier: id)
+            anchor.view = NSView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+            anchor.view?.setAccessibilityElement(false)
+            anchor.isBordered = false
+            return anchor
+        }
+        return leading.first { $0.itemIdentifier == id }
     }
 }

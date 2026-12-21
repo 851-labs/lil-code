@@ -17,7 +17,11 @@ struct PanelTests {
         let group = actions.convert(actions.bounds, to: root)
         let slot = try #require(root.window?.toolbar?.items.first?.view)
         #expect(toggle.isDescendant(of: slot))
-        #expect(root.window?.toolbar?.items.last?.view === root.actionView)
+        #expect(root.window?.toolbar?.items.dropFirst().first?.view === root.actionView)
+        if #available(macOS 26, *) {
+            #expect(window.toolbar?.visibleItems?.last?.view === root.toolbarTitle)
+            #expect(!window.titlebarAppearsTransparent)
+        }
         #expect(actions.trackingMode == .momentary && actions.segmentDistribution == .fillEqually)
         if #available(macOS 26, *) {
             #expect(root.actionView is NSGlassEffectView)
@@ -94,12 +98,23 @@ struct PanelTests {
             #expect(bar.maxY == inset && root.transcript.frame.minY == 0)
             #expect(root.transcript.toolbarHeight == inset && root.transcript.scroll.scrollerInsets.top == inset)
             #expect(root.backdrop.separator.endsAtSplitter && root.inspectorDivider.frame.midX == bar.maxX)
+            let label = root.changes.title
+            let title = label.convert(label.bounds, to: root)
+            #expect(!label.isHidden && title.minX == inspector.minX + 16)
+            #expect(title.maxX == root.changes.close.frame.minX - 12)
+            #expect(title.midY == bar.midY + 1)
+            if #available(macOS 26, *) {
+                #expect(label.isDescendant(of: root.toolbarTitle))
+                #expect(root.toolbarTitle.convert(root.toolbarTitle.bounds, to: root).contains(title))
+            }
             #expect(
                 root.changes.close.frame.midY
                     == root.actions.convert(root.actions.bounds, to: root).midY)
             #expect(root.changes.close.frame.midY == inset / 2)
         }
         root.toggleChanges()
+        window.layoutIfNeeded()
+        #expect(root.changes.title.isHidden)
         #expect(!root.backdrop.separator.endsAtSplitter && root.backdrop.frame.maxX == root.bounds.maxX)
     }
 
@@ -118,16 +133,27 @@ struct PanelTests {
         window.layoutIfNeeded()
         let transcript = root.transcript
         let files = root.changes.list
-        #expect(transcript.follow && !root.backdrop.frost.isHidden)
+        let system = root.backdrop.usesSystemScrollEdge
+        if #available(macOS 26, *) {
+            #expect(system && root.changes.backdrop.usesSystemScrollEdge)
+            let title = root.toolbarTitle.convert(root.toolbarTitle.bounds, to: root)
+            #expect(title.minX <= root.backdrop.frame.minX && title.maxX > root.changes.frame.minX)
+        } else {
+            #expect(!system && !root.changes.backdrop.usesSystemScrollEdge)
+        }
+        #expect(transcript.follow && transcript.scroll.documentVisibleRect.minY > 0)
+        #expect(root.backdrop.frost.isHidden == system)
         #expect(root.changes.backdrop.frost.isHidden)
         transcript.scroll.contentView.scroll(to: .zero)
         #expect(root.backdrop.frost.isHidden)
         let first = try #require(transcript.views[transcript.rows[0].id])
         #expect(first.convert(first.bounds, to: root).minY == root.backdrop.frame.maxY + 23)
         files.contentView.scroll(to: CGPoint(x: 0, y: 56))
-        #expect(root.backdrop.frost.isHidden && !root.changes.backdrop.frost.isHidden)
+        #expect(files.documentVisibleRect.minY == 56 && transcript.scroll.documentVisibleRect.minY == 0)
+        #expect(root.backdrop.frost.isHidden && root.changes.backdrop.frost.isHidden == system)
         transcript.toLatest()
-        #expect(!root.backdrop.frost.isHidden && transcript.follow)
+        #expect(root.backdrop.frost.isHidden == system && transcript.follow)
+        #expect(transcript.scroll.documentVisibleRect.minY > 0 && files.documentVisibleRect.minY == 56)
         root.startDraft()
         #expect(root.backdrop.frost.isHidden && transcript.isHidden)
     }

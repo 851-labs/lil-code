@@ -106,8 +106,9 @@ struct SettingsTests {
             #expect(history.frame == history.superview?.bounds)
         }
         #expect(position.midY == ToolbarLayout(in: window).midY)
-        let heading = try #require(content.subviews.compactMap { $0 as? NSTextField }.first)
-        #expect(heading.frame.minX == position.maxX + 10 && heading.frame.midY == position.midY)
+        let heading = try #require(content.toolbarTitle.subviews.compactMap { $0 as? NSTextField }.first)
+        let headingRect = heading.convert(heading.bounds, to: content)
+        #expect(headingRect.minX == position.maxX + 10 && headingRect.midY == position.midY)
         #expect(history.toolTip(forSegment: 0) == "Back  ⌘[")
         #expect(history.toolTip(forSegment: 1) == "Forward  ⌘]")
         #expect(!history.isEnabled(forSegment: 0) && !history.isEnabled(forSegment: 1))
@@ -121,7 +122,14 @@ struct SettingsTests {
         #expect(scroll.hasVerticalScroller && scroll.frame.minY == 0)
         #expect(shortcuts.frame.minY == content.backdrop.frame.maxY)
         scroll.contentView.scroll(to: CGPoint(x: 0, y: 75))
-        #expect(!content.backdrop.frost.isHidden)
+        #expect(scroll.documentVisibleRect.minY > 0)
+        if #available(macOS 26, *) {
+            #expect(!window.titlebarAppearsTransparent && content.backdrop.usesSystemScrollEdge)
+            #expect(window.toolbar?.visibleItems?.last?.view === content.toolbarTitle)
+            #expect(content.backdrop.frost.isHidden)
+        } else {
+            #expect(!content.backdrop.frost.isHidden)
+        }
         try press("[", code: 33)
         #expect(content.backdrop.frost.isHidden && scroll.documentVisibleRect.minY == 0)
         #expect(content.section == .accounts && sidebar.selectedID == .accounts)

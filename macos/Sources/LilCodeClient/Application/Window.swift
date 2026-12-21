@@ -21,6 +21,7 @@ final class Content: Surface {
     private var prefersSidebar = true
     private(set) var reviewing = false
     private let header = label("", 14, .labelColor, .semibold)
+    let toolbarTitle = ToolbarTitle()
     private let heading = label("What should we work on?", 29, .labelColor, .semibold)
     let divider = PanelDivider(.leading)
     let inspectorDivider = PanelDivider(.trailing)
@@ -43,9 +44,13 @@ final class Content: Surface {
         context = ContextBar(model: model)
         super.init()
         heading.alignment = .center
+        // Each scrolling pane needs its own visible title in the toolbar.
+        changes.title.removeFromSuperview()
+        toolbarTitle.add(header, changes.title)
+        toolbarTitle.arrange = { [weak self] frame in self?.layoutTitles(in: frame) }
         add(
-            center, sidebar, transcript, backdrop, header, heading, context, composer,
-            changes, divider, inspectorDivider, sidebar.toggle, actionView, changes.close, palette)
+            center, sidebar, transcript, backdrop, heading, context, composer,
+            changes, toolbarTitle, divider, inspectorDivider, sidebar.toggle, actionView, changes.close, palette)
         actions.search = { [weak self] in self?.toggleCommands() }
         actions.compose = { [weak self] in self?.startDraft() }
         motion.changed = { [weak self] in
@@ -248,6 +253,15 @@ final class Content: Surface {
         super.viewWillMove(toWindow: newWindow)
     }
 
+    private func layoutTitles(in area: CGRect) {
+        let width = motion.value.y.rounded()
+        let split = area.maxX - width
+        let end = min(split - 14, area.maxX - 60)
+        header.place(area.minX, area.minY, end - area.minX, area.height)
+        changes.title.isHidden = width <= 76
+        changes.title.place(split + 16, area.minY, width - 76, area.height)
+    }
+
     override func layout() {
         super.layout()
         let w = bounds.width
@@ -269,7 +283,6 @@ final class Content: Surface {
         sidebar.place(left - fullLeft, 0, fullLeft, h)
         changes.isHidden = right == 0
         changes.place(w - right, 0, fullRight, h)
-        changes.positionHeader(visibleWidth: right)
         divider.isHidden = left == 0
         inspectorDivider.isHidden = right == 0
         inspectorDivider.place(w - right - 4, 0, 8, h)
@@ -282,8 +295,8 @@ final class Content: Surface {
         bar.position(changes.close, x: w - 48)
         let fresh = model.selected == nil
         let offset = max(left + 14, actionsX + SidebarActions.width + 12)
-        let end = min(w - right - 14, changes.close.frame.minX - 12)
-        header.place(offset, bar.midY - 10, end - offset, 22)
+        toolbarTitle.position(
+            CGRect(x: offset, y: bar.midY - 10, width: max(0, w - offset), height: 22), in: self)
         backdrop.separator.endsAtSplitter = right > 0
         backdrop.place(left, 0, main, bar.height)
         let width = min(main - 68, fresh ? 636 : Transcript.columnWidth)
@@ -307,7 +320,9 @@ final class Content: Surface {
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
         backing: .buffered, defer: false)
     window.title = AppEdition.current.name
-    window.configureToolbar("LilCode", navigation: (content.actionView, .toggle(content.sidebar.toggle)))
+    window.configureToolbar(
+        "LilCode", title: content.toolbarTitle, backdrops: [content.backdrop, content.changes.backdrop],
+        navigation: (content.actionView, .toggle(content.sidebar.toggle)))
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 760, height: 540)
     window.contentView = content
