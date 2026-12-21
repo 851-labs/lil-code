@@ -183,6 +183,60 @@ struct NavigationListTests {
         #expect(row.subviews.allSatisfy { $0.toolTip == nil })
     }
 
+    @Test func verticalArrowsVisitFoldersWithoutOpeningThemOrChangingTheSelectedChild() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        var folder = Item(1, "Projects", role: .group)
+        folder.expanded = true
+        var notes = Item(2, "Notes")
+        notes.parent = folder.id
+        var calendar = Item(3, "Calendar")
+        calendar.parent = folder.id
+        var selected = calendar.id
+        var selections = [Int]()
+        func show(_ list: List) {
+            var rows = [Item(0, "Folders", role: .heading), folder]
+            if folder.expanded == true { rows += [notes, calendar] }
+            list.apply(rows + [Item(4, "Archive")], selected: selected, animated: false)
+        }
+        list.onSelect = { id, _ in
+            selected = id
+            selections.append(id)
+        }
+        list.onDisclosure = { [weak list] id in
+            #expect(id == folder.id)
+            folder.expanded?.toggle()
+            if let list { show(list) }
+        }
+        show(list)
+        window.makeFirstResponder(list)
+        func press(_ code: UInt16, _ title: String) throws {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: "",
+                    charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+            list.keyDown(with: event)
+            let row = try #require(list.accessibilitySelectedChildren()?.first as? NavigationRow<Int>)
+            #expect(row.accessibilityLabel() == title)
+            #expect(row.isAccessibilitySelected())
+        }
+        try press(126, "Notes")
+        try press(126, "Projects")
+        try press(126, "Projects")
+        #expect(folder.expanded == true && selections == [2] && list.selectedID == 2)
+        try press(123, "Projects")
+        #expect(folder.expanded == false)
+        try press(124, "Projects")
+        #expect(folder.expanded == true)
+        try press(125, "Notes")
+        try press(123, "Projects")
+        try press(36, "Projects")
+        try press(125, "Archive")
+        try press(126, "Projects")
+        #expect(folder.expanded == false && selections == [2, 2, 4])
+    }
+
     @Test func disclosureSelectionAndCustomActionsAreIndependent() throws {
         let (window, list) = scene()
         defer { window.close() }

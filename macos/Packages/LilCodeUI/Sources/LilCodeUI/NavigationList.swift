@@ -39,7 +39,10 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         didSet { if !animationsEnabled { finish() } }
     }
     public private(set) var items: [Item] = []
-    public private(set) var selectedID: ID?
+    // Folding a folder hides the selection without changing which child
+    // the owner selected. Keep keyboard focus on the folder as it reopens.
+    private var selection: ID?
+    public var selectedID: ID? { selection.flatMap { positions.index[$0] == nil ? nil : $0 } }
     public override var acceptsFirstResponder: Bool { allowsKeyboardFocus }
 
     // NSScrollView normally redirects focus to the document. This scroll
@@ -127,7 +130,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     func update(_ entries: [Item], selected: ID?, reveal: ID?, at time: CFTimeInterval?) {
         let changed = items != entries
         let animated = time != nil
-        if selectedID != selected { focusGroup = nil }
+        if selection != selected { focusGroup = nil }
         if changed {
             let anchor = positions.slots[positions.visible(viewport)].first { !$0.retiring }
             items = entries
@@ -147,7 +150,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
                 }
             }
         }
-        selectedID = selected.flatMap { positions.index[$0] == nil ? nil : $0 }
+        selection = selected
         if let focusGroup, positions.index[focusGroup] == nil { self.focusGroup = nil }
         if !animated && start != nil { finish() }
         if let reveal { requestReveal(reveal) }
@@ -287,7 +290,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         if style == .menu {
             row.pointed = { [weak self] in
                 guard let self, selectedID != id, positions.index[id] != nil else { return }
-                selectedID = id
+                selection = id
                 displayRows(progress: nil, animated: false)
                 onHighlight(id)
             }
@@ -307,7 +310,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         }
         if allowsKeyboardFocus && window?.firstResponder !== self { window?.makeFirstResponder(self) }
         focusGroup = nil
-        selectedID = id
+        selection = id
         if input == .keyboard { requestReveal(id) }
         displayRows(progress: start == nil ? 1 : nil, animated: animationsEnabled && FrameClock.canAnimate(self))
         onSelect(id, input)
@@ -331,7 +334,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
             entry.setAccessibilityRole(item.role == .heading && item.expanded == nil ? .staticText : .row)
             entry.setAccessibilityIndex(index)
             entry.setAccessibilityLabel(item.accessibilityLabel ?? item.title)
-            entry.setAccessibilitySelected(id == selectedID)
+            entry.setAccessibilitySelected(id == (focusGroup ?? selectedID))
             if let expanded = item.expanded { entry.setAccessibilityExpanded(expanded) }
             if let frame = rect(for: id) {
                 entry.setAccessibilityFrameInParentSpace(document.convert(frame, to: self))
@@ -362,6 +365,20 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         return [rows[index]]
     }
 
+    private func focusContainer(_ id: ID) {
+        focusGroup = id
+        reveal(id)
+        NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
+    }
+
+    private func moveFocus(to item: Item) {
+        if item.role == .item {
+            activate(item.id, via: .keyboard)
+        } else {
+            focusContainer(item.id)
+        }
+    }
+
     public override func keyDown(with event: NSEvent) {
         guard allowsKeyboardFocus, event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         else {
@@ -378,17 +395,17 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
             if event.keyCode == 119 { index = items.count - 1 }
             let page = event.keyCode == 116 || event.keyCode == 121
             var distance: CGFloat = 0
-            var candidate: ID?
+            var candidate: Item?
             while items.indices.contains(index) {
                 let item = items[index]
                 distance += item.height
-                if item.role == .item {
-                    candidate = item.id
+                if item.role != .heading {
+                    candidate = item
                     if !page || distance >= contentSize.height - topPadding { break }
                 }
                 index += step
             }
-            if let candidate { activate(candidate, via: .keyboard) }
+            if let candidate { moveFocus(to: candidate) }
         case 123, 124:
             guard let current else { return }
             let item = items[current]
@@ -396,15 +413,9 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
             if item.expanded == !right {
                 disclose(item.id)
             } else if !right, let parent = item.parent, positions.index[parent] != nil {
-                focusGroup = parent
-                reveal(parent)
+                focusContainer(parent)
             } else if right, let child = items.first(where: { $0.parent == item.id }) {
-                if child.role == .item {
-                    activate(child.id, via: .keyboard)
-                } else {
-                    focusGroup = child.id
-                    reveal(child.id)
-                }
+                moveFocus(to: child)
             }
         case 36, 49, 76:
             if let current { activate(items[current].id, via: .keyboard) }
