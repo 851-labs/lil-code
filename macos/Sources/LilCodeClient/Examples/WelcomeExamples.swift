@@ -20,19 +20,17 @@ extension ComponentStory {
         let root = ExampleGroup(.windowBackgroundColor)
         let example = ComponentExample(
             root, widths: WelcomeView.size.width...ComponentExample.columnWidth, resettable: sample != .busy
-        ) { _, _ in max(540, WelcomeView.size.height) }
+        ) { _, _ in 540 }
         if sample == .thread {
             firstThread(.codex, in: root, example: example, focus: false)
             return example
         }
 
+        example.fixedSize = WelcomeView.size
         let welcome = WelcomeView()
+        welcome.addSubview(ExampleWindowLights(toolbar: false))
         root.addSubview(welcome)
-        root.arrange = { size in
-            let width = WelcomeView.size.width
-            let height = WelcomeView.size.height
-            welcome.place((size.width - width) / 2, (size.height - height) / 2, width, height)
-        }
+        root.arrange = { size in welcome.frame = CGRect(origin: .zero, size: size) }
         var available = sample == .setup ? [] : Set(WelcomeView.Provider.allCases)
         welcome.render(
             available: available, busy: sample == .busy ? "Connecting to Codex…" : nil,
@@ -67,12 +65,19 @@ extension ComponentStory {
         let workspace = ExampleWorkspace(account: account, firstRun: true)
         workspace.attach(to: example)
         let content = Content(model: workspace.model)
+        content.addSubview(ExampleWindowLights(), positioned: .below, relativeTo: content.palette)
         root.subviews = [content]
         root.arrange = { size in content.frame = CGRect(origin: .zero, size: size) }
         root.needsLayout = true
+        example.fixedSize = nil
         guard focus else { return }
-        root.layoutSubtreeIfNeeded()
+        root.window?.layoutIfNeeded()
         content.window?.makeFirstResponder(content.composer.editor)
+        // The new editor can sit just below the fold on a short page.
+        if let preview = root.enclosingScrollView {
+            let editor = content.composer.convert(content.composer.bounds, to: preview)
+            preview.scrollToVisible(editor.insetBy(dx: 0, dy: -16))
+        }
         WelcomeTransition.reveal(content)
     }
 }

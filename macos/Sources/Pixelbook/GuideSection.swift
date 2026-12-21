@@ -11,12 +11,12 @@ import LilCodeUI
     let heading: NSTextField
     let feedback = Chrome.label("", 12, color: .secondaryLabelColor)
     private let note: NSTextField
-    let preview = ExampleFrame()
+    let preview: ExampleFrame
     let code: SourcePreview?
     private let wide: HorizontalScrollView?
     private var timeout: Task<Void, Never>?
 
-    init(title: String, example: ComponentExample, framed: Bool, source: String?) {
+    init(title: String, example: ComponentExample, style: ExampleFrame.Style, source: String?) {
         let reset: Tool? =
             example.hasResettableState ? .circular("arrow.counterclockwise", tip: "Reset example") : nil
         if !title.isEmpty { reset?.setAccessibilityLabel("Reset \(title)") }
@@ -26,7 +26,7 @@ import LilCodeUI
         heading = Chrome.label(title, 17, weight: .semibold)
         note = Chrome.paragraph(example.note)
         wide = example.widths.lowerBound > 480 ? HorizontalScrollView() : nil
-        preview.framed = framed
+        preview = ExampleFrame(style)
         heading.isHidden = title.isEmpty
         if !title.isEmpty {
             view.setAccessibilityElement(true)
@@ -108,17 +108,18 @@ import LilCodeUI
         }
         if y > 0 { y += 14 }
 
-        let padding: CGFloat = preview.framed ? (width < 580 ? 16 : 24) : 0
+        let padding: CGFloat = preview.style == .card ? (width < 580 ? 16 : 24) : 0
         let inner = width - 2 * padding
         let w = min(example.widths.upperBound, max(example.widths.lowerBound, inner))
         let h = example.height(width: w, available: max(0, available - 2 * padding))
-        let height = preview.framed ? max(100, h + 2 * padding) : h
+        let height = preview.style == .card ? max(100, h + 2 * padding) : h
         let extra = code?.arrange(width: width - 2) ?? 0
-        preview.place(0, y, width, height + extra)
+        let visibleWidth = min(w, inner)
+        let frameWidth = preview.style == .window ? visibleWidth : width
+        preview.place(floor((width - frameWidth) / 2), y, frameWidth, height + extra)
         code?.place(1, height, width - 2, extra - 1)
 
-        let visibleWidth = min(w, inner)
-        let x = floor((width - visibleWidth) / 2)
+        let x = floor((frameWidth - visibleWidth) / 2)
         let top = floor((height - h) / 2)
         if let wide {
             example.view.place(0, 0, w, h)
@@ -130,13 +131,32 @@ import LilCodeUI
     }
 }
 
-/// Keep the live example on its own background. The outline follows the
-/// window appearance and leaves room for focus rings and glass shadows.
+/// Controls need space for focus rings and glass shadows. A window fills
+/// its outline, and a reference page shares the guide's own margins.
 final class ExampleFrame: Surface {
-    var framed = true
+    enum Style { case card, window, page }
+    let style: Style
+
+    init(_ style: Style) {
+        self.style = style
+        super.init()
+        if style == .window {
+            layer?.cornerRadius = 12
+            layer?.masksToBounds = true
+            layer?.borderWidth = 1
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { style == .window }
+
+    override func updateLayer() {
+        layer?.borderColor = NSColor.separatorColor.cgColor
+    }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard framed else { return }
+        guard style == .card else { return }
         let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
         NSColor.separatorColor.setStroke()
         border.lineWidth = 1

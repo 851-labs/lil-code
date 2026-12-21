@@ -12,7 +12,7 @@ import Testing
             root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         #expect(page.table.rows == ReadingCase.quick)
         let controls = page.subviews.compactMap { $0 as? NSControl }
-        for width: CGFloat in [400, 772] {
+        for width: CGFloat in [400, 772, ComponentExample.columnWidth] {
             page.frame = CGRect(x: 0, y: 0, width: width, height: page.height(width))
             page.layoutSubtreeIfNeeded()
             let rect = page.table.frame

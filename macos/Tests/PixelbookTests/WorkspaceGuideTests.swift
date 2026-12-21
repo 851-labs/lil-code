@@ -64,6 +64,8 @@ import Testing
         let sibling = try control(Content.self, in: gallery.stage.sections[1])
         for provider in WelcomeView.Provider.allCases {
             let view = try control(WelcomeView.self, in: ready)
+            #expect(ready.preview.bounds.size == WelcomeView.size)
+            #expect(view.frame == ready.preview.bounds)
             let button = provider == .codex ? view.codex : view.claude
             #expect(button.accessibilityLabel()?.contains("subscription") == true)
             #expect(window.makeFirstResponder(button))
@@ -78,6 +80,8 @@ import Testing
                 button.keyDown(with: enter)
             }
             let content = try control(Content.self, in: ready)
+            #expect(ready.preview.frame.width == ComponentExample.columnWidth)
+            #expect(content.frame == ready.preview.bounds)
             let editor = content.composer.editor
             #expect(window.firstResponder === editor)
             editor.insertText("A", replacementRange: editor.selectedRange())
@@ -96,6 +100,30 @@ import Testing
             #expect(view.window == nil && editor.window == nil)
             #expect(try control(Content.self, in: gallery.stage.sections[1]) === sibling)
         }
+    }
+
+    @Test func compactWelcomeRevealsTheEditorAndResetsToThePanelSize() throws {
+        let (window, gallery) = fixture(.welcome)
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        window.setContentSize(CGSize(width: 820, height: 550))
+        window.layoutIfNeeded()
+        let ready = gallery.stage.sections[0]
+        let panel = try control(WelcomeView.self, in: ready)
+        let viewport = try #require(panel.enclosingScrollView)
+        panel.codex.performClick(nil)
+        let content = try control(Content.self, in: ready)
+        #expect(window.firstResponder === content.composer.editor)
+        #expect(viewport.documentVisibleRect.contains(content.composer.frame))
+        #expect(content.composer.visibleRect.contains(content.composer.bounds))
+        #expect(content.frame == ready.preview.bounds)
+        #expect(content.sidebar.toggle.visibleRect.contains(content.sidebar.toggle.bounds))
+        try #require(ready.resetButton).invoke()
+        window.layoutIfNeeded()
+        #expect(viewport.documentVisibleRect == CGRect(origin: .zero, size: WelcomeView.size))
+        #expect(try control(WelcomeView.self, in: ready).frame == ready.preview.bounds)
     }
 
     @Test func missingAndBusyProvidersKeepRecoverySeparateFromTheHappyPath() throws {

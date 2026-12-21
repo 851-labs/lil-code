@@ -178,6 +178,13 @@ an interactive section. Examples that use internal client views, such as
 from public controls can live entirely in Pixelbook, like
 [Segmented controls](Sources/Pixelbook/SegmentedExamples.swift).
 
+Choose the layout with [`ComponentStory.previewStyle`](Sources/Pixelbook/Catalog.swift).
+Controls default to a padded card. Use `.window` for an app window that
+fills its frame and `.page` for a tool or reference table that uses the
+guide’s margins.
+[Window Panels](Sources/LilCodeClient/Examples/WindowExamples.swift) uses
+inactive AppKit window buttons to show where the real window controls sit.
+
 ```sh
 swift run pixelbook --list
 swift run pixelbook --review symbols segmented-controls

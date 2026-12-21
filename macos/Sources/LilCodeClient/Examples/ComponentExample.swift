@@ -9,7 +9,13 @@ package final class ComponentExample {
     /// can cap its own width inside the column, or fill it like a reference table.
     package static let columnWidth: CGFloat = 820
     package let view: NSView
-    package let widths: ClosedRange<CGFloat>
+    private let flexibleWidths: ClosedRange<CGFloat>
+    /// A fixed-size panel can give way to a resizable window in the same example.
+    var fixedSize: CGSize? { didSet { needsMeasurement() } }
+    package var widths: ClosedRange<CGFloat> {
+        guard let fixedSize else { return flexibleWidths }
+        return fixedSize.width...fixedSize.width
+    }
     package var didChange: (String) -> Void = { _ in }
     package var needsMeasurement: () -> Void = {}
     package var note = ""
@@ -27,13 +33,13 @@ package final class ComponentExample {
         resettable: Bool = false, measure: @escaping (CGFloat, CGFloat) -> CGFloat
     ) {
         self.view = view
-        self.widths = widths
+        flexibleWidths = widths
         hasResettableState = resettable
         self.measure = measure
     }
 
     package func height(width: CGFloat, available: CGFloat) -> CGFloat {
-        ceil(measure(width, available))
+        fixedSize?.height ?? ceil(measure(width, available))
     }
 }
 

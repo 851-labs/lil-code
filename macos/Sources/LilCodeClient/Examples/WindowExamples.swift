@@ -65,6 +65,7 @@ extension ComponentStory {
         let model = ConversationModel(client: MockClient())
         let prefs = WindowPreferences()
         let view = SettingsContent(model: model, preferences: prefs)
+        view.addSubview(ExampleWindowLights())
         view.select(SettingsSection.allCases[variant])
         let example = ComponentExample(view, widths: 700...980, resettable: true) { _, height in
             max(484, min(612, height))
@@ -84,6 +85,7 @@ extension ComponentStory {
         let model = ConversationModel(client: MockClient())
         model.perform(.select(model.threads[0].id))
         let view = Content(model: model, preferences: prefs)
+        view.addSubview(ExampleWindowLights(), positioned: .below, relativeTo: view.palette)
         let settings = SettingsPresenter(model: model, preferences: prefs)
         view.openSettings = { [weak view] page in settings.open(page, from: view?.window) }
         view.onModelChange = { [weak settings] in settings?.content.refresh() }
@@ -96,5 +98,38 @@ extension ComponentStory {
             model?.perform(.stop)
         }
         return sample
+    }
+}
+
+/// Show the space the title bar reserves without giving Pixelbook a second
+/// set of window actions, keyboard stops or VoiceOver controls.
+final class ExampleWindowLights: Surface {
+    private let toolbar: Bool
+
+    init(toolbar: Bool = true) {
+        self.toolbar = toolbar
+        super.init()
+        setAccessibilityElement(false)
+        let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        for (i, type) in types.enumerated() {
+            guard let button = NSWindow.standardWindowButton(type, for: [.titled, .fullSizeContentView]) else {
+                continue
+            }
+            button.action = nil
+            button.isEnabled = false
+            button.refusesFirstResponder = true
+            button.setAccessibilityElement(false)
+            button.setFrameOrigin(CGPoint(x: CGFloat(i) * 23, y: 0))
+            addSubview(button)
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = toolbar ? ToolbarLayout(in: window).midY : 16
+        place(center - 7, center - 7, 60, 14)
     }
 }

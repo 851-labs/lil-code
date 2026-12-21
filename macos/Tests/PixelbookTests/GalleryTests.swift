@@ -21,7 +21,7 @@ struct GalleryTests {
         gallery.choose(.colors)
         window.layoutIfNeeded()
         let section = try #require(gallery.stage.sections.first)
-        #expect(!section.preview.framed)
+        #expect(section.preview.style == .page)
         let palette = try #require(section.example.view as? SystemColorTable)
         #expect(palette.table.numberOfRows == palette.entries.count)
         #expect(palette.table.tableColumns.count == 3)
@@ -366,15 +366,27 @@ struct GalleryTests {
                     #expect(view.frame.width <= sample.widths.upperBound, "Excess width for \(key)")
                     #expect(view.frame.height.isFinite && view.frame.height > 0, "Invalid height for \(key)")
                     let frame = section.preview
-                    let foundation = Catalog.path(story.id).first?.id == "Foundations"
-                    #expect(frame.framed == (!stress && !foundation))
-                    #expect(frame.frame.width == section.view.bounds.width)
+                    let reference = Catalog.path(story.id).first?.id == "Foundations" || story.id == "benchmarks"
+                    let windowExample = ["panels", "settings", "welcome"].contains(story.id)
+                    let style: ExampleFrame.Style = windowExample ? .window : (stress || reference ? .page : .card)
+                    #expect(frame.style == style, "\(key)")
                     #expect(section.view.frame.minX == 0 && section.view.frame.width == column.frame.width)
-                    if foundation {
-                        #expect(view.frame.minX == 0 && view.frame.width == column.frame.width)
-                    }
                     #expect(view.isDescendant(of: frame))
-                    if frame.framed {
+                    if windowExample {
+                        let viewport = try #require(view.enclosingScrollView)
+                        #expect(viewport.frame == frame.bounds, "\(key)")
+                        #expect(frame.bounds.width == min(column.frame.width, sample.widths.upperBound))
+                        #expect(abs(frame.frame.midX - column.bounds.midX) <= 0.5)
+                        #expect(view.frame.height == frame.bounds.height)
+                        #expect(frame.layer?.masksToBounds == true)
+                    } else {
+                        #expect(frame.frame.width == section.view.bounds.width)
+                    }
+                    if reference {
+                        #expect(view.frame == frame.bounds, "\(key)")
+                        #expect(frame.layer?.borderWidth == 0)
+                    }
+                    if style == .card {
                         let content = view.convert(view.visibleRect, to: frame)
                         let padding: CGFloat = frame.frame.width < 580 ? 16 : 24
                         let inner = frame.bounds.insetBy(dx: padding, dy: padding)
@@ -839,6 +851,40 @@ extension NSView {
 }
 
 extension GalleryTests {
+    @Test func previewWindowButtonsAreDecorativeAndStayBesideTheLiveToggle() throws {
+        let (window, gallery) = fixture()
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        for story in [ComponentStory.panels, .settings, .welcome] {
+            gallery.choose(story)
+            window.layoutIfNeeded()
+            for section in gallery.stage.sections {
+                let root = section.example.view
+                let lights = try #require(root.find(ExampleWindowLights.self))
+                let buttons = lights.subviews.compactMap { $0 as? NSButton }
+                #expect(buttons.count == 3)
+                #expect(!lights.isAccessibilityElement())
+                for button in buttons {
+                    #expect(!button.isEnabled && button.action == nil && button.refusesFirstResponder)
+                    #expect(!button.isAccessibilityElement())
+                    let center = CGPoint(x: button.bounds.midX, y: button.bounds.midY)
+                    #expect(lights.hitTest(button.convert(center, to: lights.superview)) == nil)
+                }
+                if let content = root.find(Content.self) {
+                    let toggle = content.sidebar.toggle
+                    #expect(lights.frame.midY == toggle.frame.midY)
+                    #expect(lights.frame.maxX < toggle.frame.minX)
+                    let center = CGPoint(x: toggle.bounds.midX, y: toggle.bounds.midY)
+                    #expect(content.hitTest(toggle.convert(center, to: content.superview)) === toggle)
+                }
+            }
+        }
+        gallery.choose(.toolbar)
+        #expect(gallery.stage.sections.allSatisfy { $0.example.view.find(ExampleWindowLights.self) == nil })
+    }
+
     @Test func embeddedToolbarGroupsKeepGlassAndIndependentSegmentTargets() throws {
         let (window, gallery) = fixture()
         defer {

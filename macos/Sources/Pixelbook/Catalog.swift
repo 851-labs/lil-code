@@ -103,6 +103,14 @@ import LilCodeClient
 }
 
 extension ComponentStory {
+    var previewStyle: ExampleFrame.Style {
+        switch id {
+        case Self.panels.id, Self.settings.id, Self.welcome.id: .window
+        case Self.benchmarks.id, Self.stress.id: .page
+        default: Catalog.path(id).first?.id == "Foundations" ? .page : .card
+        }
+    }
+
     func matchingSection(for query: String) -> Int {
         let path = Catalog.path(id).map(\.title)
         let common = (path + [id] + keywords).joined(separator: " ")
