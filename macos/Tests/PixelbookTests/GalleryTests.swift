@@ -426,13 +426,18 @@ struct GalleryTests {
                     #expect(view.frame.width <= sample.widths.upperBound, "Excess width for \(key)")
                     #expect(view.frame.height.isFinite && view.frame.height > 0, "Invalid height for \(key)")
                     let frame = section.preview
-                    let reference = Catalog.path(story.id).first?.id == "Foundations" || story.id == "benchmarks"
-                    let windowExample = ["panels", "settings", "welcome"].contains(story.id)
+                    let reference = ["symbols", "colors", "typography", "benchmarks"].contains(story.id)
+                    let windowExample = ["panels", "settings", "welcome", "divider"].contains(story.id)
                     let style: ExampleFrame.Style = windowExample ? .window : (stress || reference ? .page : .card)
                     #expect(frame.style == style, "\(key)")
                     #expect(section.view.frame.minX == 0 && section.view.frame.width == column.frame.width)
                     #expect(view.isDescendant(of: frame))
-                    if windowExample {
+                    if story.id == "divider" {
+                        let code = try #require(section.code)
+                        let live = CGRect(x: 0, y: 0, width: frame.bounds.width, height: code.frame.minY)
+                        #expect(view.frame == live)
+                        #expect(frame.layer?.masksToBounds == true)
+                    } else if windowExample {
                         let viewport = try #require(view.enclosingScrollView)
                         #expect(viewport.frame == frame.bounds, "\(key)")
                         #expect(frame.bounds.width == min(column.frame.width, sample.widths.upperBound))

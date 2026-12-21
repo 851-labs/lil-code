@@ -27,7 +27,7 @@ struct ControlPreviewTests {
                         && code.excerpt.convert(code.excerpt.bounds, to: code).maxY == code.bounds.maxY)
                 #expect(code.example.text.convert(code.example.text.bounds, to: code).maxY > code.bounds.maxY)
                 // A tall text view can still have empty space below its final line.
-                let fullWidth = SwiftExample(code.example.text.string).height(for: 724)
+                let fullWidth = ExampleSource(code.example.text.string).height(for: 724)
                 #expect(fullWidth > code.excerpt.bounds.height, "Short source for \(story.id)")
                 #expect(code.excerpt.hitTest(code.excerpt.frame.origin) == nil)
                 for button in [code.copyButton, section.resetButton].compactMap({ $0 }) {
@@ -44,7 +44,12 @@ struct ControlPreviewTests {
                 #expect(code.example.text.string.contains("\n"))
                 #expect(code.frame.maxY < section.preview.bounds.maxY)
                 let control = section.example.view
-                #expect(control.convert(control.bounds, to: section.preview).maxY < code.frame.minY)
+                let edge = control.convert(control.bounds, to: section.preview).maxY
+                if story.id == ComponentStory.splitter.id {
+                    #expect(edge == code.frame.minY)
+                } else {
+                    #expect(edge < code.frame.minY)
+                }
                 let location = control.frame
                 code.toggle.invoke()
                 stage.layoutSubtreeIfNeeded()
@@ -65,6 +70,37 @@ struct ControlPreviewTests {
         }
         stage.mount(.colors, section: 0)
         #expect(stage.sections.allSatisfy { $0.code == nil })
+    }
+
+    @Test func materialCardsUseIndependentSwiftExamplesMatchingTheirBlendingModes() throws {
+        _ = NSApplication.shared
+        let stage = Stage()
+        stage.place(0, 0, 940, 720)
+        stage.mount(.surfaces, section: 0)
+        defer { stage.clear() }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try #require(stage.sections.count == 2)
+        for (index, section) in stage.sections.enumerated() {
+            let code = try #require(section.code)
+            #expect(code.example.language == .swift && !code.expanded)
+            #expect(section.preview.style == .card && section.preview.sampleHeight == code.frame.minY)
+            let materials = section.example.view.subviews.compactMap { $0 as? NSVisualEffectView }
+            #expect(materials.map(\.material) == [.sidebar, .windowBackground, .popover])
+            let mode: NSVisualEffectView.BlendingMode = index == 0 ? .behindWindow : .withinWindow
+            #expect(materials.allSatisfy { $0.blendingMode == mode })
+            let name = index == 0 ? "behindWindow" : "withinWindow"
+            code.copy(to: board)
+            let snippet = try #require(board.string(forType: .string))
+            #expect(snippet.contains("BlendingMode = .\(name)") && snippet.contains("surface.blendingMode = mode"))
+            #expect(
+                snippet.contains(".sidebar") && snippet.contains(".windowBackground")
+                    && snippet.contains(".popover"))
+            let frame = section.example.view.frame
+            code.toggle.invoke()
+            stage.layoutSubtreeIfNeeded()
+            #expect(section.example.view.frame == frame && code.example.text.isSelectable)
+        }
     }
 
     @Test func resetIsOnlyAvailableForExamplesWithState() throws {
@@ -147,7 +183,8 @@ struct ControlPreviewTests {
     @Test(arguments: [CGFloat(450), 818])
     func collapsedSourceBlursAcrossBothGuttersAndFadesBeforeTheBottomEdge(width: CGFloat) throws {
         _ = NSApplication.shared
-        let preview = SourcePreview(String(repeating: "let branch = 42\n", count: 12), name: "", reset: nil)
+        let source = ExampleSource(String(repeating: "let branch = 42\n", count: 12))
+        let preview = SourcePreview(source, name: "", reset: nil)
         let height = preview.arrange(width: width)
         preview.place(0, 0, width, height - 1)
         let excerpt = preview.excerpt.convert(preview.excerpt.bounds, to: preview)

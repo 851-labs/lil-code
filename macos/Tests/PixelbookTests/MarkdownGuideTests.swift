@@ -12,24 +12,43 @@ struct MarkdownGuideTests {
         #expect(Catalog.path(story.id).map(\.title) == ["Foundations", "Markdown"])
         let match = story.matchingSection(for: "markdown nested list")
         #expect(story.variants[match] == "Nested lists")
-        for i in story.variants.indices {
-            let example = story.make(i)
-            let view = try #require(example.view as? MarkdownComparison)
-            #expect(view.markup.string == MarkdownSample.all[i].source)
-            #expect(view.markup.isSelectable && !view.markup.isEditable)
-            #expect(!view.reply.pieces.isEmpty)
-            for width: CGFloat in [760, 320, 640] {
-                let height = example.height(width: width, available: 680)
-                let box = CGRect(x: 0, y: 0, width: width, height: height)
-                #expect(box.contains(view.markup.frame) && box.contains(view.reply.frame))
-                #expect(!view.markup.frame.intersects(view.reply.frame))
-                if width < 640 {
-                    #expect(view.markup.frame.maxY < view.reply.frame.minY)
-                } else {
-                    #expect(view.markup.frame.maxX < view.reply.frame.minX)
-                }
-                for piece in view.reply.pieces { #expect(view.reply.bounds.contains(piece.frame)) }
+        let stage = Stage()
+        let board = NSPasteboard.withUniqueName()
+        defer {
+            stage.clear()
+            board.releaseGlobally()
+        }
+        stage.place(0, 0, 940, 720)
+        stage.mount(story, section: 0)
+        try #require(stage.sections.count == MarkdownSample.all.count)
+        for (i, section) in stage.sections.enumerated() {
+            let reply = try #require(section.example.view as? MarkdownReply)
+            let code = try #require(section.code)
+            let raw = MarkdownSample.all[i].source
+            #expect(section.preview.style == .card && !reply.pieces.isEmpty)
+            #expect(code.example.language == .markdown && code.example.text.string == raw)
+            #expect(code.copyButton.accessibilityLabel() == "Copy Markdown")
+            #expect(!code.expanded && !code.example.text.isSelectable)
+            code.copy(to: board)
+            #expect(board.string(forType: .string) == raw)
+            let collapsed = code.frame.height
+            code.toggle.invoke()
+            stage.layoutSubtreeIfNeeded()
+            #expect(code.frame.height > collapsed)
+            #expect(code.example.text.isSelectable && !code.example.text.isEditable)
+            #expect(stage.sections.filter { $0.code?.expanded == true }.count == 1)
+            for width: CGFloat in [320, 640, 820] {
+                _ = section.arrange(width: width, available: 680)
+                #expect(section.preview.bounds.contains(reply.frame))
+                #expect(reply.frame.maxY < code.frame.minY)
+                #expect(reply.frame.width == width - (width < 580 ? 32 : 48))
+                for piece in reply.pieces { #expect(reply.bounds.contains(piece.frame)) }
+                let content = code.example.text.convert(code.example.text.bounds, to: code)
+                #expect(code.bounds.contains(content) && content.maxY < code.toggle.frame.minY)
             }
+            code.toggle.invoke()
+            stage.layoutSubtreeIfNeeded()
+            #expect(!code.expanded && code.frame.height == collapsed)
         }
     }
 
@@ -38,8 +57,8 @@ struct MarkdownGuideTests {
         let story = ComponentStory.markdown
         func rendered(_ title: String) throws -> NSAttributedString {
             let index = try #require(story.variants.firstIndex(of: title))
-            let pair = try #require(story.make(index).view as? MarkdownComparison)
-            let reading = try #require(pair.reply.pieces.first as? Reading)
+            let reply = try #require(story.make(index).view as? MarkdownReply)
+            let reading = try #require(reply.pieces.first as? Reading)
             return reading.attributedString()
         }
         let headings = try rendered("Headings")
@@ -107,15 +126,15 @@ struct MarkdownGuideTests {
             try #require(gallery.stage.sections.first { $0.heading.stringValue == title })
         }
         func panel(_ section: GuideSection) throws -> BlockRow {
-            let pair = try #require(section.example.view as? MarkdownComparison)
-            return try #require(pair.reply.pieces.first as? BlockRow)
+            let reply = try #require(section.example.view as? MarkdownReply)
+            return try #require(reply.pieces.first as? BlockRow)
         }
         let links = try section("Links and attachments")
-        let pair = try #require(links.example.view as? MarkdownComparison)
-        let prose = try #require(pair.reply.pieces.first as? Reading)
+        let reply = try #require(links.example.view as? MarkdownReply)
+        let prose = try #require(reply.pieces.first as? Reading)
         #expect(links.resetButton == nil)
         var activated = [String]()
-        pair.reply.open = { value, sender in
+        reply.open = { value, sender in
             #expect(sender === prose)
             activated.append(value)
         }

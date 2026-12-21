@@ -19,6 +19,7 @@ package final class ComponentExample {
     package var didChange: (String) -> Void = { _ in }
     package var needsMeasurement: () -> Void = {}
     package var note = ""
+    package var source: ExampleSource?
     package var toolbarPicker: ToolbarPicker?
     /// Only opt in if rebuilding this example restores meaningful state.
     /// Selection, copy feedback and code disclosure have their own controls.
@@ -43,15 +44,22 @@ package final class ComponentExample {
     }
 }
 
-/// Pixelbook code samples use the transcript’s Swift highlighter and the same
+/// Pixelbook code samples use the transcript’s source highlighter and the same
 /// TextKit container for wrapping, selection, copying and accessibility.
 @MainActor
-package final class SwiftExample {
+package final class ExampleSource {
+    package enum Language: String {
+        case swift = "Swift"
+        case markdown = "Markdown"
+    }
+
+    package let language: Language
     private let reading = Reading()
     package var text: NSTextView { reading }
 
-    package init(_ source: String) {
-        let colored = Typeset.code(source, language: "swift")
+    package init(_ source: String, language: Language = .swift) {
+        self.language = language
+        let colored = Typeset.code(source, language: language.rawValue.lowercased())
         let display = NSMutableAttributedString(attributedString: colored)
         // System accents are vivid on the code well. Blend toward the current
         // label color to keep the small glyphs readable in either appearance.

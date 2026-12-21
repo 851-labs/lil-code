@@ -125,9 +125,14 @@ Markdown headings and the shared body and list font. Select a row to copy
 its Swift expression. For selectable prose, inline code and Swift blocks,
 open **Markdown**.
 
-**Foundations → Markdown** compares selectable source with the transcript’s
-actual reply view. Resize the window to stack each pair, or press **⌘K** and
-search for a block such as **Nested lists** or **Fenced code**. Hover over
+**Foundations → Surfaces** compares Sidebar, Window and Popover materials.
+Choose **Show code** under either example to see how to blend with the
+desktop behind the window or with content inside it.
+
+**Foundations → Markdown** renders each sample with the transcript’s reply
+view. Choose **Show code** to inspect the raw Markdown below it. Copy keeps
+the original indentation and line breaks even when the source is collapsed.
+Press **⌘K** and search for **Nested lists** or **Fenced code**. Hover over
 a link in a rendered reply, or use Tab to select it and Return to open it.
 Web links open in the default browser. The sample note and map open in
 Pixelbook using the included content.
@@ -179,9 +184,10 @@ from public controls can live entirely in Pixelbook, like
 [Segmented controls](Sources/Pixelbook/SegmentedExamples.swift).
 
 Choose the layout with [`ComponentStory.previewStyle`](Sources/Pixelbook/Catalog.swift).
-Controls default to a padded card. Use `.window` for an app window that
-fills its frame and `.page` for a tool or reference table that uses the
-guide’s margins.
+Controls default to a padded card with a dotted grid behind the live example.
+Use `.window` for previews that fill the frame up to any source footer,
+such as Split Divider. Use `.page` for a tool or reference table that uses
+the guide’s margins.
 [Window Panels](Sources/LilCodeClient/Examples/WindowExamples.swift) uses
 inactive AppKit window buttons to show where the real window controls sit.
 

@@ -21,7 +21,8 @@ import LilCodeUI
             example.hasResettableState ? .circular("arrow.counterclockwise", tip: "Reset example") : nil
         if !title.isEmpty { reset?.setAccessibilityLabel("Reset \(title)") }
         resetButton = reset
-        code = source.map { SourcePreview($0, name: title, reset: reset) }
+        let snippet = example.source ?? source.map { ExampleSource($0) }
+        code = snippet.map { SourcePreview($0, name: title, reset: reset) }
         self.example = example
         heading = Chrome.label(title, 17, weight: .semibold)
         note = Chrome.paragraph(example.note)
@@ -117,6 +118,7 @@ import LilCodeUI
         let visibleWidth = min(w, inner)
         let frameWidth = preview.style == .window ? visibleWidth : width
         preview.place(floor((width - frameWidth) / 2), y, frameWidth, height + extra)
+        preview.sampleHeight = height
         code?.place(1, height, width - 2, extra - 1)
 
         let x = floor((frameWidth - visibleWidth) / 2)
@@ -136,6 +138,9 @@ import LilCodeUI
 final class ExampleFrame: Surface {
     enum Style { case card, window, page }
     let style: Style
+    var sampleHeight: CGFloat = 0 {
+        didSet { if oldValue != sampleHeight && style == .card { needsDisplay = true } }
+    }
 
     init(_ style: Style) {
         self.style = style
@@ -161,6 +166,21 @@ final class ExampleFrame: Surface {
         NSColor.separatorColor.setStroke()
         border.lineWidth = 1
         border.stroke()
+
+        // Keep the grid anchored to the running example as its source opens.
+        let region = dirtyRect.intersection(CGRect(x: 0, y: 0, width: bounds.width, height: sampleHeight))
+        guard !region.isEmpty else { return }
+        let dots = NSBezierPath()
+        let step: CGFloat = 18
+        let right = min(region.maxX + 1, bounds.maxX - 5)
+        let bottom = min(region.maxY + 1, sampleHeight - 5)
+        for x in stride(from: floor(region.minX / step) * step + 9, through: right, by: step) {
+            for y in stride(from: floor(region.minY / step) * step + 9, through: bottom, by: step) {
+                dots.appendOval(in: CGRect(x: x - 0.8, y: y - 0.8, width: 1.6, height: 1.6))
+            }
+        }
+        NSColor.separatorColor.setFill()
+        dots.fill()
     }
 }
 

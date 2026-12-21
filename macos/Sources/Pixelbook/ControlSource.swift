@@ -19,8 +19,38 @@ enum ControlSource {
         case "navigation-list": navigation
         case "menus": menu(story.variants[i], live)
         case "divider": divider
+        case "surfaces": surfaces(behind: i == 0)
         default: nil
         }
+    }
+
+    private static func surfaces(behind: Bool) -> String {
+        let mode = behind ? "behindWindow" : "withinWindow"
+        return """
+            let mode: NSVisualEffectView.BlendingMode = .\(mode)
+            let materials: [(String, NSVisualEffectView.Material)] = [
+                ("Sidebar", .sidebar), ("Window", .windowBackground), ("Popover", .popover),
+            ]
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 14
+            for (name, material) in materials {
+                let surface = NSVisualEffectView()
+                surface.material = material
+                surface.blendingMode = mode
+                let label = NSTextField(labelWithString: name)
+                label.font = .systemFont(ofSize: 13, weight: .medium)
+                label.translatesAutoresizingMaskIntoConstraints = false
+                surface.addSubview(label)
+                row.addArrangedSubview(surface)
+                NSLayoutConstraint.activate([
+                    surface.heightAnchor.constraint(equalToConstant: 132),
+                    label.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
+                    label.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
+                ])
+            }
+            """
     }
 
     private static func palette(_ i: Int) -> String {

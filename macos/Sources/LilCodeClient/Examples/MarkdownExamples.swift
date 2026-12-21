@@ -4,12 +4,11 @@ import LilCodeUI
 extension ComponentStory {
     package static let markdown = ComponentStory(
         "markdown", "Markdown", "text.alignleft",
-        "Compare the Markdown source with a rendered reply. Click a link to open it or select text on either side to copy it.",
+        "Choose Show code to see the Markdown behind each reply. Select text to copy it or click a link to open it.",
         variants: MarkdownSample.all.map(\.title),
         keywords: ["md", "formatting", "subheading", "checklist", "horizontal rule", "fences"]
     ) { index in
-        let sample = MarkdownSample.all[index]
-        return MarkdownComparison.example(sample.source)
+        MarkdownSample.all[index].example()
     }
 }
 
@@ -155,11 +154,8 @@ struct MarkdownSample {
                   Notes.md
             """),
     ]
-}
 
-/// Render the same reply as the transcript, with a selectable source alongside it.
-final class MarkdownComparison: Surface {
-    static func example(_ source: String) -> ComponentExample {
+    @MainActor func example() -> ComponentExample {
         let reply = MarkdownReply()
         let assets = TranscriptAssets(
             images: ["map": { NSImage(systemSymbolName: "map", accessibilityDescription: "Trail map") }],
@@ -167,8 +163,8 @@ final class MarkdownComparison: Surface {
         var wraps = Set<Int>()
         reply.show(source, assets: assets, wraps: wraps)
         reply.setAccessibilityLabel("Rendered reply")
-        let pair = MarkdownComparison(source: source, reply: reply)
-        let example = ComponentExample(pair) { width, _ in pair.arrange(width: width) }
+        let example = ComponentExample(reply) { width, _ in reply.arrange(width: width) }
+        example.source = ExampleSource(source, language: .markdown)
         reply.wrap = { [weak reply, weak example] index in
             if !wraps.insert(index).inserted { wraps.remove(index) }
             reply?.show(source, assets: assets, wraps: wraps)
@@ -177,37 +173,5 @@ final class MarkdownComparison: Surface {
         reply.resized = { [weak example] in example?.needsMeasurement() }
         reply.open = assets.open
         return example
-    }
-
-    let markup = Reading()
-    let reply: MarkdownReply
-    private let divider = NSBox()
-
-    init(source: String, reply: MarkdownReply) {
-        self.reply = reply
-        super.init()
-        markup.setAccessibilityLabel("Markdown source")
-        markup.display(Typeset.text(source, mono: true, color: .secondaryLabelColor))
-        divider.boxType = .separator
-        add(markup, divider, reply)
-    }
-    required init?(coder: NSCoder) { nil }
-
-    func arrange(width: CGFloat) -> CGFloat {
-        let stacked = width < 640
-        let leading = stacked ? width : floor((width - 40) / 2)
-        let trailing = stacked ? width : width - leading - 40
-        let h = markup.measure(width: leading)
-        let rendered = reply.arrange(width: trailing)
-        markup.place(0, 0, leading, h)
-        if stacked {
-            divider.place(0, h + 12, width, 1)
-            reply.place(0, h + 25, trailing, rendered)
-            return h + 25 + rendered
-        }
-        let height = max(h, rendered)
-        divider.place(leading + 19, 0, 1, height)
-        reply.place(leading + 40, 0, trailing, rendered)
-        return height
     }
 }

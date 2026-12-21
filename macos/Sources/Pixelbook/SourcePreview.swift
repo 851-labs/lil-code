@@ -4,12 +4,14 @@ import LilCodeUI
 
 /// Expand in the page, keeping the running control and its state in place.
 final class SourcePreview: Surface {
-    let example: SwiftExample
+    let example: ExampleSource
     let toggle = Tool("", "Show code")
-    let copyButton = Tool.circular("doc.on.doc", tip: "Copy Swift code")
+    let copyButton: Tool
     let excerpt: CodeExcerpt
     private let reset: Tool?
-    private let language = Chrome.label("Swift", 12, color: .secondaryLabelColor, weight: .medium)
+    private let language: NSTextField
+    private let copyName: String
+    private let compact: Bool
     private let barHeight: CGFloat = 46
     private let excerptHeight: CGFloat = 113
     private let footerHeight: CGFloat = 55
@@ -23,8 +25,15 @@ final class SourcePreview: Surface {
     private let fade = CAGradientLayer()
     private var confirmation: Task<Void, Never>?
 
-    init(_ source: String, name: String, reset: Tool?) {
-        example = SwiftExample(source)
+    init(_ example: ExampleSource, name: String, reset: Tool?) {
+        self.example = example
+        // Keep short examples compact even when a narrower pane wraps
+        // their source. The disclosure should never shrink a card.
+        compact =
+            example.language == .markdown && example.height(for: ComponentExample.columnWidth) <= excerptHeight
+        language = Chrome.label(example.language.rawValue, 12, color: .secondaryLabelColor, weight: .medium)
+        copyName = example.language == .swift ? "Swift code" : "Markdown"
+        copyButton = Tool.circular("doc.on.doc", tip: "Copy " + copyName)
         excerpt = CodeExcerpt(example.text)
         self.reset = reset
         super.init()
@@ -42,8 +51,9 @@ final class SourcePreview: Surface {
         // pixels, even bright syntax colors should disappear into the card.
         fade.colors = [1, 1, 0.97, 0.73, 0.36, 0.07, 0].map { NSColor.black.withAlphaComponent($0).cgColor }
         fade.locations = [0, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98]
-        example.text.setAccessibilityLabel(name.isEmpty ? "Swift example" : "Swift example for \(name)")
-        example.text.toolTip = "Swift · AppKit and LilCodeUI"
+        let description = example.language == .swift ? "Swift example" : "Markdown source"
+        example.text.setAccessibilityLabel(name.isEmpty ? description : "\(description) for \(name)")
+        example.text.toolTip = example.language == .swift ? "Swift · AppKit and LilCodeUI" : description
         if #available(macOS 26, *) {
             toggle.bezelStyle = .glass
             toggle.borderShape = .capsule
@@ -98,7 +108,11 @@ final class SourcePreview: Surface {
         example.text.isHidden = progress == 0
         example.text.isSelectable = complete
         example.text.setAccessibilityElement(complete)
-        if complete { clip.layer?.mask = nil } else if clip.layer?.mask == nil { clip.layer?.mask = fade }
+        if complete || compact {
+            clip.layer?.mask = nil
+        } else if clip.layer?.mask == nil {
+            clip.layer?.mask = fade
+        }
         let sharpness = min(1, progress * 2)
         example.text.alphaValue = sharpness
         excerpt.alphaValue = 1 - sharpness
@@ -114,13 +128,13 @@ final class SourcePreview: Surface {
         NSAccessibility.post(
             element: copyButton, notification: .announcementRequested,
             userInfo: [
-                .announcement: "Swift code copied", .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+                .announcement: copyName + " copied", .priority: NSAccessibilityPriorityLevel.medium.rawValue,
             ])
         confirmation = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(1300))
             guard !Task.isCancelled else { return }
             self?.copyButton.icon = "doc.on.doc"
-            self?.copyButton.toolTip = "Copy Swift code"
+            if let self { copyButton.toolTip = "Copy " + copyName }
         }
     }
 
@@ -140,16 +154,17 @@ final class SourcePreview: Surface {
         reset?.place(width - 82, 6, 34, 34)
         copyButton.place(width - 42, 6, 34, 34)
         let textWidth = max(1, width - 2 * inset)
-        let textTop = barHeight + 14
         let full = progress == 0 ? excerptHeight + 25 : example.height(for: textWidth)
-        let height = excerptHeight + ((full - excerptHeight) * progress).rounded()
+        let folded = compact ? 0 : excerptHeight
+        let textTop = barHeight + (compact ? (14 * progress).rounded() : 14)
+        let height = folded + ((full - folded) * progress).rounded()
         let total = textTop + height + (footerHeight * progress).rounded()
         // Only the text is inset. The fixed-height bitmap and its mask span
         // the whole well so blurred glyphs can taper into either margin.
         clip.place(0, textTop, width, height)
         example.text.place(inset, 0, textWidth, full)
-        excerpt.place(0, 0, width, excerptHeight)
-        if progress < 1 {
+        excerpt.place(0, 0, width, folded)
+        if !compact && progress < 1 {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             // Keep the fade near the bottom as the button moves into its footer.
@@ -159,7 +174,8 @@ final class SourcePreview: Surface {
             CATransaction.commit()
         }
         let buttonWidth = max(100, toggle.fitted)
-        toggle.place(floor((width - buttonWidth) / 2), total - 42, buttonWidth, 28)
+        let top = total - 42 + (compact ? (5 * (1 - progress)).rounded() : 0)
+        toggle.place(floor((width - buttonWidth) / 2), top, buttonWidth, 28)
         return total + 1
     }
 }
