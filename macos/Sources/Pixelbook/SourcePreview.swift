@@ -70,7 +70,7 @@ final class SourcePreview: Surface {
         if expanded && progress == 0 {
             // Use the same display clock as the sidebar. Preserve the travel
             // across reversals so a resize can reflow the text independently.
-            travel = example.height(for: max(1, clip.bounds.width)) + footerHeight
+            travel = example.height(for: max(1, example.text.bounds.width)) + footerHeight
         }
         updateDisclosure()
         reveal.move(to: CGPoint(x: 0, y: expanded ? travel : 0), in: self, animated: true)
@@ -144,17 +144,17 @@ final class SourcePreview: Surface {
         let full = progress == 0 ? excerptHeight + 25 : example.height(for: textWidth)
         let height = excerptHeight + ((full - excerptHeight) * progress).rounded()
         let total = textTop + height + (footerHeight * progress).rounded()
-        // Clip the full-size TextKit view. The blurred excerpt never changes
-        // size during a disclosure, so its cached image can be reused.
-        clip.place(inset, textTop, textWidth, height)
-        example.text.place(0, 0, textWidth, full)
-        excerpt.place(0, 0, textWidth, excerptHeight)
+        // Only the text is inset. The fixed-height bitmap and its mask span
+        // the whole well so blurred glyphs can taper into either margin.
+        clip.place(0, textTop, width, height)
+        example.text.place(inset, 0, textWidth, full)
+        excerpt.place(0, 0, width, excerptHeight)
         if progress < 1 {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             // Keep the fade near the bottom as the button moves into its footer.
             let end = height + excerptHeight * 0.6 * progress * progress * progress
-            fade.frame = CGRect(x: 0, y: 0, width: textWidth, height: end)
+            fade.frame = CGRect(x: 0, y: 0, width: width, height: end)
             fade.startPoint = CGPoint(x: 0.5, y: 1 - excerptHeight / end)
             CATransaction.commit()
         }

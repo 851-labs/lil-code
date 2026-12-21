@@ -144,12 +144,20 @@ struct ControlPreviewTests {
         #expect(next.view.frame.minY == baseline && source.frame.height == start)
     }
 
-    @Test func collapsedSourceFadesCompletelyBeforeTheCardEdge() throws {
+    @Test(arguments: [CGFloat(450), 818])
+    func collapsedSourceBlursAcrossBothGuttersAndFadesBeforeTheBottomEdge(width: CGFloat) throws {
         _ = NSApplication.shared
         let preview = SourcePreview(String(repeating: "let branch = 42\n", count: 12), name: "", reset: nil)
-        _ = preview.arrange(width: 600)
+        let height = preview.arrange(width: width)
+        preview.place(0, 0, width, height - 1)
+        let excerpt = preview.excerpt.convert(preview.excerpt.bounds, to: preview)
+        let text = preview.example.text
+        let column = text.convert(text.bounds, to: preview)
+        #expect(excerpt.minX == 0 && excerpt.maxX == width)
+        #expect(column.minX > 0 && column.minX == width - column.maxX)
         let layer = try #require(preview.excerpt.superview?.layer)
         let fade = try #require(layer.mask as? CAGradientLayer)
+        #expect(layer.bounds.width == width && fade.frame == layer.bounds)
         let stops = try #require(fade.locations)
         let colors = try #require(fade.colors as? [CGColor])
         #expect(colors.count == stops.count)
@@ -159,6 +167,8 @@ struct ControlPreviewTests {
         #expect(zip(colors, colors.dropFirst()).allSatisfy { $0.alpha >= $1.alpha })
         preview.toggle.invoke()
         #expect(layer.mask == nil)
+        let expanded = text.convert(text.bounds, to: preview)
+        #expect(expanded.width == column.width && expanded.minX == column.minX)
     }
 
     @Test func togglingAndCopyingKeepLiveButtonsAndResetRebuildsThem() throws {

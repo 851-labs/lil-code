@@ -56,7 +56,8 @@ final class CodeExcerpt: NSView {
         else { return }
         bitmap.translateBy(x: 0, y: bitmapSize.height)
         bitmap.scaleBy(x: scale, y: -scale)
-        let range = layout.glyphRange(forBoundingRect: bounds, in: container)
+        bitmap.translateBy(x: text.frame.minX, y: 0)
+        let range = layout.glyphRange(forBoundingRect: bounds.intersection(text.bounds), in: container)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
         layout.drawGlyphs(forGlyphRange: range, at: text.textContainerOrigin)
