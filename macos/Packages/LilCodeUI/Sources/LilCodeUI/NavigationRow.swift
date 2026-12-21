@@ -249,13 +249,12 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         guard value != hovered else { return }
         hovered = value
         updateControls()
-        // Pointer feedback must follow the hit row, even during a selection fade.
-        updateHighlight(allowAnimation: false)
+        updateHighlight()
     }
 
     public override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        updateHighlight(allowAnimation: false)
+        updateHighlight()
     }
 
     private func updateColors() {
@@ -268,9 +267,8 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         indicator.contentTintColor = text ?? item.indicatorColor
     }
 
-    // A contents transition takes a rectangular snapshot of the departing
-    // fill. Keep a single rounded layer and animate only its color instead.
-    private func updateHighlight(allowAnimation: Bool = true) {
+    // Hover and selection follow the input immediately, even while rows move.
+    private func updateHighlight() {
         guard let layer = highlight.layer else { return }
         let fill: NSColor
         if style == .menu {
@@ -279,22 +277,9 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
             fill = selected ? .systemFill : hovered && !heading ? .tertiarySystemFill : .clear
         }
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let color = fill.cgColor
-            let current = layer.presentation()?.backgroundColor ?? layer.backgroundColor ?? NSColor.clear.cgColor
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            layer.backgroundColor = color
-            layer.removeAnimation(forKey: "backgroundColor")
-            if allowAnimation && animate && current != color
-                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            {
-                let fade = CABasicAnimation(keyPath: "backgroundColor")
-                fade.fromValue = current
-                fade.toValue = color
-                fade.duration = 0.12
-                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                layer.add(fade, forKey: "backgroundColor")
-            }
+            layer.backgroundColor = fill.cgColor
             CATransaction.commit()
         }
     }

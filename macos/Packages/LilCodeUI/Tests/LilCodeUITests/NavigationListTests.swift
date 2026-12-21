@@ -152,16 +152,20 @@ struct NavigationListTests {
         #expect(list.documentView!.subviews.count < 24)
     }
 
-    @Test func rapidHoverChangesTheRoundedFillImmediatelyAndPreservesSelection() throws {
+    @Test func selectionAndHoverChangeBothRowFillsImmediatelyDuringAnimatedUpdates() throws {
         let (window, list) = scene()
         defer { window.close() }
         let items = [Item(0, "General", height: 32), Item(1, "Accounts", height: 32)]
         list.apply(items, selected: 0)
+        let first = try #require(list.row(for: 0)?.highlight.layer)
         let row = try #require(list.row(for: 1))
         let layer = try #require(row.highlight.layer)
         row.layoutSubtreeIfNeeded()
         for tick in 0..<24 {
             list.update(items, selected: tick % 3 == 1 ? 1 : 0, reveal: nil, at: Double(tick) / 120)
+            // Keyboard selection changes both rows without moving the pointer.
+            #expect(first.animationKeys()?.isEmpty != false)
+            #expect(layer.animationKeys()?.isEmpty != false)
             row.setHovered(tick.isMultiple(of: 2))
             #expect(row.highlight.layer === layer)
             #expect(layer.masksToBounds && layer.cornerRadius == 8 && layer.cornerCurve == .continuous)
