@@ -149,17 +149,24 @@ final class Gallery: Surface {
         splitter.isHidden = left == 0
         splitter.place(left - 4, 0, 8, h)
         bar.position(toggle, x: 90)
-        let parentWidth =
-            ceil((group.stringValue as NSString).size(withAttributes: [.font: group.font!]).width) + 9
-        group.place(origin, bar.midY - 9, parentWidth, 20)
-        arrow.place(group.frame.maxX + 4, bar.midY - 8, 12, 17)
+        // The labels share a baseline. Center the symbol in their capitals
+        // and preserve half-point spacing on Retina displays.
+        let gap: CGFloat = 10
+        group.frame = CGRect(x: origin, y: bar.midY - 9, width: group.fittingSize.width, height: 20)
+        let baseline = group.frame.minY + group.firstBaselineOffsetFromTop
+        let symbol = arrow.fittingSize
+        let y = baseline - (group.font!.capHeight + symbol.height) / 2
+        arrow.frame = backingAlignedRect(
+            CGRect(origin: CGPoint(x: group.frame.maxX + gap, y: y), size: symbol),
+            options: [.alignMinXNearest, .alignMinYOutward, .alignWidthNearest, .alignHeightNearest])
         var end = w - 14 - (picker?.fittingSize.width ?? 0)
         if !jump.isHidden {
             let size = jump.fittingSize
             jump.place(w - size.width - 16, bar.midY - size.height / 2, size.width, size.height)
             end = jump.frame.minX
         }
-        name.place(arrow.frame.maxX + 7, bar.midY - 10, max(0, end - arrow.frame.maxX - 20), 21)
+        let titleX = arrow.frame.maxX + gap
+        name.place(titleX, bar.midY - 10, max(0, end - titleX - 13), 21)
         stage.place(left, top, widthAvailable, h - top)
         palette.place(0, top, w, h - top)
         topRule.place(left, top, widthAvailable, 1)

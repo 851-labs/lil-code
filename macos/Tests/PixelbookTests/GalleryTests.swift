@@ -229,6 +229,28 @@ struct GalleryTests {
         }
     }
 
+    @Test func breadcrumbCentersTheChevronBetweenTheLabelsAtCapHeight() throws {
+        let (window, gallery) = fixture()
+        defer { window.close() }
+        let chevron = try #require(gallery.subviews.compactMap { $0 as? NSImageView }.first)
+        let labels = gallery.subviews.compactMap { $0 as? NSTextField }
+        let group = try #require(labels.first)
+        let title = try #require(labels.last)
+        let pixel = 1 / window.backingScaleFactor
+        for page in [ComponentStory.menu, .symbols, .transcript] {
+            gallery.choose(page)
+            window.layoutIfNeeded()
+            let left = chevron.frame.minX - (group.frame.minX + group.fittingSize.width)
+            let right = title.frame.minX - chevron.frame.maxX
+            #expect(abs(left - right) <= pixel)
+            for field in [group, title] {
+                let font = try #require(field.font)
+                let baseline = field.frame.minY + field.firstBaselineOffsetFromTop
+                #expect(abs(chevron.frame.midY - (baseline - font.capHeight / 2)) <= pixel)
+            }
+        }
+    }
+
     @Test func galleryUsesTheSameToolbarAndDraggableSplitAsTheClient() throws {
         let (window, gallery) = fixture()
         defer { window.close() }
