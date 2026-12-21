@@ -4,6 +4,8 @@ import CoreImage.CIFilterBuiltins
 /// Keep clicks off the document behind the title. AppKit renders the scroll
 /// edge in a real unified toolbar. Embedded previews and older systems draw it here.
 public final class ToolbarBackdrop: Surface {
+    private enum Trigger { case initial, hover, scroll }
+
     private weak var scroll: NSScrollView?
     public private(set) var usesSystemScrollEdge = false
     private let blurRegion = Surface()
@@ -12,6 +14,9 @@ public final class ToolbarBackdrop: Surface {
     private let tint = Surface(.white.withAlphaComponent(0.036))
     public let separator = WindowSeparator(.horizontal)
     private var hovered = false
+    private var scrolled = false
+    private let progress = CALayer()
+    private weak var reveal: CALayer?
 
     public init() {
         super.init()
@@ -29,6 +34,10 @@ public final class ToolbarBackdrop: Surface {
         updateSeparator()
         tint.addSubview(separator)
         addSubview(tint)
+        // Follow the native hover fade too, so a scroll interrupting it
+        // can pick up its current opacity without inspecting AppKit's layers.
+        progress.opacity = 0
+        layer?.addSublayer(progress)
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
@@ -50,8 +59,7 @@ public final class ToolbarBackdrop: Surface {
         separator.fill = dark ? .white.withAlphaComponent(0.07) : .separatorColor
     }
 
-    /// Once a title is in the window's toolbar, its scroll view owns all
-    /// compositing. An empty pane can still respond to the pointer.
+    /// AppKit supplies the material and hairline for real window titles.
     public func useSystemScrollEdge() {
         guard !usesSystemScrollEdge else { return }
         usesSystemScrollEdge = true
@@ -60,6 +68,7 @@ public final class ToolbarBackdrop: Surface {
 
     public func track(_ document: NSScrollView?) {
         guard scroll !== document else { return }
+        removeReveal()
         scroll = document
         observeScroll()
     }
@@ -68,17 +77,21 @@ public final class ToolbarBackdrop: Surface {
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
         blurRegion.removeFromSuperview()
+        if let scroll {
+            scroll.contentView.postsBoundsChangedNotifications = true
+            center.addObserver(
+                self, selector: #selector(scrollChanged),
+                name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        }
         if let scroll, !usesSystemScrollEdge {
             // A background filter samples its siblings. Keep it beside the
             // document clip view, with the hairline outside its clipped bounds.
             scroll.addSubview(blurRegion)
             needsLayout = true
-            scroll.contentView.postsBoundsChangedNotifications = true
-            center.addObserver(
-                self, selector: #selector(scrolled),
-                name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         }
-        scrolled()
+        scrolled = isPastTop
+        updateBlur()
+        updateFrost(.initial)
     }
 
     @objc private func updateMaterial() {
@@ -87,42 +100,110 @@ public final class ToolbarBackdrop: Surface {
         frost.alphaValue = opaque ? 1 : 0.8
     }
 
-    @objc private func scrolled() {
-        let needsBlur = !usesSystemScrollEdge && (scroll?.contentView.bounds.minY ?? 0) > 0
+    private var isPastTop: Bool { (scroll?.contentView.bounds.minY ?? 0) > 0 }
+
+    @objc private func scrollChanged() {
+        let next = isPastTop
+        guard next != scrolled else { return }
+        scrolled = next
+        updateBlur()
+        if !hovered { updateFrost(.scroll) }
+    }
+
+    private func updateBlur() {
+        let needsBlur = !usesSystemScrollEdge && scrolled
         if frost.isHidden == needsBlur {
             blurRegion.isHidden = !needsBlur
             frost.isHidden = !needsBlur
             updateMaterial()
         }
-        updateTint(animated: false)
     }
 
     public override func mouseEntered(with event: NSEvent) {
+        guard !hovered else { return }
         hovered = true
-        updateTint(animated: true)
+        if !scrolled { updateFrost(.hover) }
     }
 
     public override func mouseExited(with event: NSEvent) {
+        guard hovered else { return }
         hovered = false
-        updateTint(animated: true)
+        if !scrolled { updateFrost(.hover) }
     }
 
-    private func updateTint(animated: Bool) {
-        let localHover = hovered && !(usesSystemScrollEdge && scroll != nil)
-        let target: CGFloat = localHover || !frost.isHidden ? 1 : 0
-        guard tint.alphaValue != target else { return }
-        let from = tint.layer?.presentation()?.opacity ?? Float(tint.alphaValue)
-        tint.alphaValue = target
-        tint.layer?.removeAnimation(forKey: "hover")
-        guard animated, from != Float(target), window?.isVisible == true,
-            !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        else { return }
+    private func updateFrost(_ trigger: Trigger) {
+        let active = hovered || scrolled
+        let target: Float = active ? 1 : 0
+        let native = usesSystemScrollEdge && scroll != nil
+        let from = progress.presentation()?.opacity ?? progress.opacity
+        let residual = tint.layer?.presentation()?.opacity ?? 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        removeReveal()
+        progress.removeAnimation(forKey: "frost")
+        progress.opacity = target
+        tint.layer?.removeAnimation(forKey: "frost")
+        tint.alphaValue = native ? 0 : CGFloat(target)
+        guard trigger != .initial, from != target, FrameClock.canAnimate(self) else { return }
+
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = from
         fade.toValue = target
-        fade.duration = target == 1 ? 0.22 : 0.35
+        if trigger == .scroll {
+            fade.duration = active ? 0.15 : 0.20
+            // A frame can be composited before the animation starts. Hold
+            // the starting opacity there instead of flashing the final edge.
+            fade.fillMode = .backwards
+        } else if native {
+            // Only estimate progress for a possible handoff. AppKit owns
+            // the visible rollover, including its timing and accessibility.
+            fade.duration = active ? 0.25 : 0.4
+        } else {
+            fade.duration = active ? 0.22 : 0.35
+        }
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        tint.layer?.add(fade, forKey: "hover")
+        progress.add(fade, forKey: "frost")
+        if native && scrolled {
+            revealScrollEdge(fade)
+        } else if !native || trigger == .scroll {
+            // At the top the document has already cleared the title. Fade
+            // out its tint and separator after AppKit removes the material.
+            tint.layer?.add(fade, forKey: "frost")
+        } else if residual > 0 {
+            // A hover can take over halfway through the scroll's fade-out.
+            fade.fromValue = residual
+            fade.toValue = 0
+            tint.layer?.add(fade, forKey: "frost")
+        }
+    }
+
+    // AppKit switches its scroll edge on immediately. Reveal the live edge
+    // without fading any document pixels below its one-backing-pixel rule.
+    private func revealScrollEdge(_ fade: CABasicAnimation) {
+        guard let host = scroll?.layer, host.mask == nil, bounds.height > 0 else { return }
+        let mask = ScrollRevealMask()
+        let strip = CALayer()
+        strip.backgroundColor = NSColor.black.cgColor
+        strip.frame.size.height = bounds.height + 1 / host.contentsScale
+        let body = CALayer()
+        body.backgroundColor = NSColor.black.cgColor
+        mask.sublayers = [strip, body]
+        mask.frame = host.bounds
+        mask.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        reveal = mask
+        host.mask = mask
+        CATransaction.setCompletionBlock { [weak host, weak mask] in
+            Task { @MainActor in
+                if let mask, host?.mask === mask { host?.mask = nil }
+            }
+        }
+        strip.add(fade, forKey: "frost")
+    }
+
+    private func removeReveal() {
+        if let reveal, let host = scroll?.layer, host.mask === reveal { host.mask = nil }
+        reveal = nil
     }
 
     public override func layout() {
@@ -143,5 +224,17 @@ public final class ToolbarBackdrop: Surface {
 
     public override func scrollWheel(with event: NSEvent) {
         if let scroll { scroll.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
+    }
+}
+
+// Default layer autoresizing rounds both edges to whole points, exposing
+// the Retina separator when a sidebar moves during the reveal.
+private final class ScrollRevealMask: CALayer {
+    override func resizeSublayers(withOldSize size: CGSize) {
+        guard let layers = sublayers, layers.count == 2 else { return }
+        let strip = layers[0]
+        let body = layers[1]
+        strip.frame.size.width = bounds.width
+        body.frame = bounds.divided(atDistance: strip.bounds.height, from: .minYEdge).remainder
     }
 }
