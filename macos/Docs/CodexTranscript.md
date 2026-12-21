@@ -127,7 +127,7 @@ Keep the composer outside the document flow. Allow content to pass beneath the s
 
 ## How this fits the Mac client
 
-Run `swift run pixelbook transcript` from `macos/`. The **Jump to state** menu follows the reference sequence 3, 2, 1, 4, 5, 6, 7. Each section is a real transcript with independent controls. Jumping between sections preserves changes. Reset restores the original disclosures, wrapping and scroll positions.
+Run `swift run pixelbook transcript` from `macos/`. Press **⇧⌘D** to show the **Table of Contents**. The examples follow the reference sequence 3, 2, 1, 4, 5, 6, 7. Each section is a real transcript with independent controls. Jumping between sections preserves changes. Reset restores the original disclosures, wrapping and scroll positions.
 
 | Guide state | Try it |
 | --- | --- |
@@ -144,7 +144,7 @@ The [sample conversations](../Sources/LilCodeClient/Examples/CodexExamples.swift
 - [CodexWork](../Sources/LilCodeClient/Conversation/CodexWork.swift) defines displayable operations and turn timing. [TranscriptPlan](../Sources/LilCodeClient/Transcript/TranscriptPlan.swift) projects them into stable rows and applies per-window disclosure choices.
 - [Transcript](../Sources/LilCodeClient/Transcript/Transcript.swift) anchors the viewport and mounts visible rows. [TranscriptRendering](../Sources/LilCodeClient/Transcript/TranscriptRendering.swift) uses the same AppKit views in both apps. The separate [stress test](../Sources/Pixelbook/Performance/MixedTranscript.swift) uses an experimental drawing engine.
 - [MarkdownReply](../Sources/LilCodeClient/Transcript/MarkdownReply.swift) uses [MarkdownBlocks](../Packages/MarkdownBlocks/) and [SourceHighlights](../Packages/SourceHighlights/). [TranscriptAssets](../Sources/LilCodeClient/Transcript/TranscriptAssets.swift) resolves supplied image and document identifiers. Other links must be HTTP or HTTPS and require activation.
-- Run `swift run pixelbook --review transcript` to capture each state in `.build/pixelbook-review/`. [Guide tests](../Tests/PixelbookTests/CodexGuideTests.swift) exercise the menu and live controls. [View tests](../Tests/LilCodeClientTests/TranscriptViewTests.swift) check geometry and focus.
+- Run `swift run pixelbook --review transcript` to capture each state in `.build/pixelbook-review/`. [Guide tests](../Tests/PixelbookTests/CodexGuideTests.swift) exercise the table of contents and live controls. [View tests](../Tests/LilCodeClientTests/TranscriptViewTests.swift) check geometry and focus.
 
 ## Acceptance checks
 

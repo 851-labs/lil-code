@@ -5,6 +5,7 @@ import LilCodeUI
 final class Gallery: Surface {
     let navigator = Navigator()
     let stage = Stage()
+    let inspector = ContentsInspector()
     let palette = CommandPalette(
         placeholder: "Search Pixelbook", label: "Pages", emptyMessage: "No matching pages")
     private let main = Chrome.windowBackground()
@@ -16,29 +17,47 @@ final class Gallery: Surface {
     private let arrow = NSImageView()
     private let name = Chrome.label("", 14, weight: .semibold)
     private(set) var story = ComponentStory.transcript
-    private(set) var sidebarHidden = false
+    private var prefersSidebar = true
+    private var prefersInspector = false
+    private var availableForPanes: CGFloat { max(210, bounds.width - 542) }
     private var sidebarWidth: CGFloat = 255
+    private var inspectorWidth: CGFloat = 260
     private let splitter = PanelDivider(.leading)
-    let jump = NSPopUpButton(frame: .zero, pullsDown: true)
+    let inspectorDivider = PanelDivider(.trailing)
+    let inspectorToggle = GlassButton("sidebar.right", "Table of Contents")
+    private let inspectorTitle = Chrome.label("Table of Contents", 14, weight: .semibold)
     private(set) var picker: ToolbarPicker?
-    var toolbarControls: [NSView] { [toggle, jump, splitter] }
-    private var availableSidebar: CGFloat { min(344, max(210, bounds.width - 542)) }
+    var toolbarControls: [NSView] { [toggle, inspectorToggle, splitter, inspectorDivider] }
+    var sidebarHidden: Bool { panelSizes.x == 0 }
+    var showsInspector: Bool { prefersInspector && story.hasContents }
+    var inspectorAction: String { showsInspector ? "Hide Table of Contents" : "Show Table of Contents" }
 
     init() {
         super.init()
         motion.changed = { [weak self] in self?.needsLayout = true }
         arrow.image = Chrome.symbol("chevron.right", 10, weight: .semibold)
-        toolbarTitle.add(group, arrow, name)
+        toolbarTitle.add(group, arrow, name, inspectorTitle)
         toolbarTitle.arrange = { [weak self] frame in self?.layoutBreadcrumb(in: frame) }
-        add(main, navigator, stage, backdrop, toggle, toolbarTitle, jump, splitter, palette)
+        add(
+            main, navigator, stage, backdrop, inspector, toggle, toolbarTitle, inspectorToggle,
+            splitter, inspectorDivider, palette)
         backdrop.track(stage.scroll)
+        inspector.list.onSelect = { [weak stage] index, _ in stage?.reveal(index) }
+        stage.onSectionChange = { [weak inspector] index in inspector?.select(index) }
         palette.prioritizesTitles = true
         palette.fill = .black.withAlphaComponent(0.20)
         toggle.invoke = { [weak self] in self?.toggleSidebar() }
+        inspectorToggle.invoke = { [weak self] in self?.toggleInspector() }
         splitter.reset = { [weak self] in self?.splitter.resize(255) }
         splitter.resize = { [weak self] requested in
             guard let self else { return }
-            sidebarWidth = min(availableSidebar, max(210, requested))
+            sidebarWidth = min(344, availableForPanes - panelSizes.y, max(210, requested))
+            needsLayout = true
+        }
+        inspectorDivider.reset = { [weak self] in self?.inspectorDivider.resize(260) }
+        inspectorDivider.resize = { [weak self] requested in
+            guard let self else { return }
+            inspectorWidth = min(360, availableForPanes - panelSizes.x, max(210, requested))
             needsLayout = true
         }
         navigator.onChoose = { [weak self] story in
@@ -49,24 +68,14 @@ final class Gallery: Surface {
     required init?(coder: NSCoder) { nil }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    private func updateJumpMenu() {
-        jump.removeAllItems()
-        jump.isHidden = !story.hasStateMenu
-        guard !jump.isHidden else { return }
-        jump.addItem(withTitle: "Jump to state")
-        jump.setAccessibilityLabel("Jump to \(story.title.lowercased()) state")
-        jump.toolTip = "Jump to an example in \(story.title)"
-        for (index, title) in story.variants.enumerated() {
-            let item = NSMenuItem(title: title, action: #selector(revealState(_:)), keyEquivalent: "")
-            item.tag = index
-            item.target = self
-            jump.menu?.addItem(item)
+    private func updateInspector() {
+        inspectorToggle.isHidden = !story.hasContents
+        inspectorToggle.toolTip = Shortcut.inspector.help(inspectorAction)
+        inspectorToggle.setAccessibilityLabel(inspectorAction)
+        inspectorToggle.setAccessibilityExpanded(showsInspector)
+        if !showsInspector, window?.firstResponder === inspector.list {
+            window?.makeFirstResponder(sidebarHidden ? nil : navigator.list)
         }
-    }
-
-    @objc private func revealState(_ item: NSMenuItem) {
-        guard story.hasStateMenu, story.variants.indices.contains(item.tag) else { return }
-        stage.reveal(item.tag)
     }
 
     func choose(_ next: ComponentStory, section index: Int = 0) {
@@ -74,7 +83,10 @@ final class Gallery: Surface {
         palette.dismiss()
         let samePage = next.id == story.id && !stage.sections.isEmpty
         story = next
-        if !samePage { updateJumpMenu() }
+        if !samePage {
+            inspector.display(next.hasContents ? next.variants : [])
+            updateInspector()
+        }
         let path = Catalog.path(story.id)
         group.stringValue = path.dropLast().last?.title ?? ""
         name.stringValue = story.title
@@ -93,9 +105,21 @@ final class Gallery: Surface {
     }
 
     func toggleSidebar() {
-        sidebarHidden.toggle()
-        motion.move(to: sidebarTarget, in: self, animated: true)
+        prefersSidebar = sidebarHidden
+        if prefersSidebar && sidebarHidden { prefersInspector = false }
+        adjustPanels()
+    }
+    func toggleInspector() {
+        guard story.hasContents else { return }
+        prefersInspector.toggle()
+        adjustPanels()
+        if showsInspector { window?.makeFirstResponder(inspector.list) }
+    }
+    private func adjustPanels() {
+        updateInspector()
+        motion.move(to: panelSizes, in: self, animated: true)
         needsLayout = true
+        layoutSubtreeIfNeeded()
     }
     func focusSearch() {
         palette.dismiss()
@@ -129,8 +153,13 @@ final class Gallery: Surface {
         palette.present(pages)
     }
 
-    private var sidebarTarget: CGPoint {
-        CGPoint(x: sidebarHidden ? 0 : min(sidebarWidth, availableSidebar), y: 0)
+    // In compact windows the inspector temporarily takes the sidebar's
+    // place. Keep both manual widths for when space becomes available.
+    private var panelSizes: CGPoint {
+        let available = availableForPanes
+        let right = showsInspector ? min(inspectorWidth, available) : 0
+        let left = prefersSidebar && available - right >= 210 ? min(sidebarWidth, available - right) : 0
+        return CGPoint(x: left, y: right)
     }
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { motion.finish() }
@@ -140,30 +169,33 @@ final class Gallery: Surface {
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        let fullWidth = min(sidebarWidth, availableSidebar)
-        if motion.target != sidebarTarget || inLiveResize {
-            motion.move(to: sidebarTarget, in: self, animated: false)
+        if motion.target != panelSizes || inLiveResize {
+            motion.move(to: panelSizes, in: self, animated: false)
         }
         let left = motion.value.x.rounded()
-        let widthAvailable = w - left
+        let right = motion.value.y.rounded()
+        let fullWidth = motion.target.x > 0 ? max(left, motion.target.x) : sidebarWidth
+        let fullRight = motion.target.y > 0 ? max(right, motion.target.y) : inspectorWidth
+        let widthAvailable = w - left - right
         let origin = max(138, left + 14)
         let bar = ToolbarLayout(in: window)
         let top = bar.height
         main.place(left, 0, widthAvailable, h)
         navigator.isHidden = left == 0 && sidebarHidden
         navigator.place(left - fullWidth, 0, fullWidth, h)
+        inspector.isHidden = right == 0 && !showsInspector
+        inspector.place(w - right, 0, fullRight, h)
         splitter.isHidden = left == 0
         splitter.place(left - 4, 0, 8, h)
+        inspectorDivider.isHidden = right == 0
+        inspectorDivider.place(w - right - 4, 0, 8, h)
         bar.position(toggle, x: 90)
-        var end = w - 14 - (picker?.fittingSize.width ?? 0)
-        if !jump.isHidden {
-            let size = jump.fittingSize
-            jump.place(w - size.width - 16, bar.midY - size.height / 2, size.width, size.height)
-            end = jump.frame.minX
-        }
+        bar.position(inspectorToggle, x: w - 48)
+        let end = w - (picker?.fittingSize.width ?? 0)
         toolbarTitle.position(CGRect(x: origin, y: 0, width: max(0, end - origin), height: top), in: self)
         stage.toolbarHeight = top
         stage.place(left, 0, widthAvailable, h)
+        backdrop.separator.endsAtSplitter = right > 0
         backdrop.place(left, 0, widthAvailable, top)
         palette.place(0, top, w, h - top)
     }
@@ -180,6 +212,11 @@ final class Gallery: Surface {
             CGRect(origin: CGPoint(x: group.frame.maxX + gap, y: y), size: symbol),
             options: [.alignMinXNearest, .alignMinYOutward, .alignWidthNearest, .alignHeightNearest])
         let titleX = arrow.frame.maxX + gap
-        name.place(titleX, area.midY - 10, max(0, area.maxX - titleX - 13), 21)
+        let right = motion.value.y.rounded()
+        let split = area.maxX - right
+        let end = min(split - 14, area.maxX - (story.hasContents ? 60 : 27))
+        name.place(titleX, area.midY - 10, end - titleX, 21)
+        inspectorTitle.isHidden = right <= 76
+        inspectorTitle.place(split + 16, area.midY - 10, right - 76, 21)
     }
 }

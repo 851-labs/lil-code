@@ -23,7 +23,8 @@ if args.first == "--transcript" || args.first == "--transcript-visit" {
 
         Open an example by ID, or run without an argument to start with Transcript.
         Use \(Shortcut.palette.hint) to search all pages and \(Shortcut.resetExample.hint) to reset one example.
-        Transcript has seven interactive Codex examples. Use Jump to state to go straight to one.
+        Use \(Shortcut.inspector.hint) to show the table of contents on pages with multiple examples.
+        Transcript has seven interactive Codex examples.
         Open playback for a streaming reply and a long conversation.
         \(ReadingOptions.usage)
         --list shows the available IDs and sections.

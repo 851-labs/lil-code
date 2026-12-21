@@ -15,11 +15,13 @@ import Testing
         let samples = AccessSample.allCases
         let views = gallery.stage.sections.compactMap { $0.example.view as? ServerAccessView }
         try #require(views.count == samples.count)
-        #expect(gallery.jump.itemArray.dropFirst().map(\.title) == samples.map(\.rawValue))
+        gallery.inspectorToggle.performClick(nil)
+        let contents = gallery.inspector.list
+        #expect(contents.items.map(\.title) == samples.map(\.rawValue))
         for i in samples.indices {
-            let item = try #require(gallery.jump.item(at: i + 1))
-            #expect(NSApp.sendAction(try #require(item.action), to: item.target, from: item))
+            contents.activate(i)
             gallery.layoutSubtreeIfNeeded()
+            #expect(contents.selectedID == i)
             let view = views[i]
             #expect(view.visibleRect.height >= view.frame.height - 1)
             #expect(!view.detail.stringValue.isEmpty)
@@ -44,7 +46,14 @@ import Testing
         #expect(approval.deny.sendAction(approval.deny.action, to: approval.deny.target))
         #expect(!approval.allow.isEnabled && !approval.deny.isEnabled)
         #expect(revoked.allow.sendAction(revoked.allow.action, to: revoked.allow.target))
-        try await Task.sleep(for: .milliseconds(350))
+        // The sample requests start on the main actor. Allow it to drain
+        // pending AppKit work before testing the completed responses.
+        let pending = [update, busy, approval, denied, revoked]
+        let deadline = ContinuousClock.now + .seconds(3)
+        while pending.contains(where: { !$0.check.isEnabled }) && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(pending.allSatisfy { $0.check.isEnabled })
         #expect(update.title.stringValue == "Connected · Updated")
         #expect(update.check.isEnabled && update.check.title == "Check again")
         #expect(busy.title.stringValue == "Update waiting")
@@ -65,8 +74,8 @@ import Testing
         let fresh = refreshed[approvalIndex]
         #expect(fresh !== approval && fresh.allow.isEnabled)
         gallery.choose(.transcript)
-        #expect(gallery.jump.itemArray.dropFirst().map(\.title) == ComponentStory.transcript.variants)
+        #expect(contents.items.map(\.title) == ComponentStory.transcript.variants)
         gallery.choose(.accounts)
-        #expect(gallery.jump.isHidden)
+        #expect(contents.items.map(\.title) == ComponentStory.accounts.variants)
     }
 }

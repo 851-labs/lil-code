@@ -10,7 +10,8 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 820, height: 550)
     let gallery = Gallery()
-    window.configureToolbar("Pixelbook", title: gallery.toolbarTitle, backdrops: [gallery.backdrop])
+    window.configureToolbar(
+        "Pixelbook", title: gallery.toolbarTitle, backdrops: [gallery.backdrop, gallery.inspector.backdrop])
     window.contentView = gallery
     window.toolbarControls = gallery.toolbarControls
     window.initialFirstResponder = gallery.navigator.list
@@ -67,6 +68,7 @@ final class PixelbookApp: NSObject, NSApplicationDelegate, NSMenuItemValidation 
         view.addItem(.separator())
         view.bind(.resetExample, #selector(reset), target: self)
         view.bind(.sidebar, #selector(sidebar), target: self)
+        view.bind(.inspector, #selector(inspector), target: self, title: gallery.inspectorAction)
         let windows = menu("Window")
         windows.bind(.close, #selector(NSWindow.performClose(_:)))
         windows.bind(.minimize, #selector(NSWindow.performMiniaturize(_:)))
@@ -80,6 +82,10 @@ final class PixelbookApp: NSObject, NSApplicationDelegate, NSMenuItemValidation 
     @objc private func previous() { gallery.navigate(-1) }
     @objc private func next() { gallery.navigate(1) }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(inspector) {
+            item.title = gallery.inspectorAction
+            return gallery.palette.isHidden && gallery.story.hasContents
+        }
         guard item.action == #selector(reset) else { return true }
         return gallery.palette.isHidden && gallery.stage.resetTarget != nil
     }
@@ -89,4 +95,5 @@ final class PixelbookApp: NSObject, NSApplicationDelegate, NSMenuItemValidation 
         gallery.stage.resetTarget?.performClick(nil)
     }
     @objc private func sidebar() { gallery.toggleSidebar() }
+    @objc private func inspector() { gallery.toggleInspector() }
 }

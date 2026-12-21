@@ -122,7 +122,6 @@ extension ComponentStory {
         } ?? 0
     }
 
-    var hasStateMenu: Bool {
-        [Self.transcript, .welcome, .composer, .sidebar, .serverAccess].contains { $0.id == id }
-    }
+    // Stress-test variants change the stream count in a single scene.
+    var hasContents: Bool { variants.count > 1 && id != Self.stress.id }
 }

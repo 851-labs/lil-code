@@ -248,6 +248,7 @@ struct ControlPreviewTests {
         let wideHeight = source.frame.height
         window.setContentSize(CGSize(width: 740, height: 640))
         window.layoutIfNeeded()
+        #expect(!gallery.sidebarHidden && gallery.navigator.frame.width == 210)
         #expect(source.frame.height >= wideHeight)
         #expect(run.title == "Stop" && source.expanded)
         let sibling = gallery.stage.sections[1].example

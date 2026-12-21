@@ -59,7 +59,7 @@ import Testing
         }
         #expect(!window.isVisible)
         #expect(Catalog.matching("onboarding").flatMap(\.leaves).map(\.id) == ["welcome"])
-        #expect(gallery.jump.itemArray.dropFirst().map(\.title) == ComponentStory.welcome.variants)
+        #expect(gallery.inspector.list.items.map(\.title) == ComponentStory.welcome.variants)
         let ready = gallery.stage.sections[0]
         let sibling = try control(Content.self, in: gallery.stage.sections[1])
         for provider in WelcomeView.Provider.allCases {

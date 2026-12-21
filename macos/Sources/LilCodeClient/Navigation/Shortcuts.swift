@@ -153,7 +153,7 @@ package enum Shortcut: CaseIterable {
             case .navigation: context == .main || (context == .settings && [.back, .forward].contains(command))
             case .threads: context == .main
             case .window:
-                context == .main || (context == .pixelbook && [.sidebar, .palette].contains(command))
+                context == .main || (context == .pixelbook && [.sidebar, .inspector, .palette].contains(command))
                     || (context == .settings && command == .settings)
             case .settings: context == .settings
             case .pixelbook: context == .pixelbook

@@ -3,7 +3,7 @@ import AppKit
 extension ComponentStory {
     package static let transcript = ComponentStory(
         "transcript", "Transcript", "text.bubble",
-        "Explore a Codex conversation with local sample data. Use Jump to state to compare the seven examples, or scroll through them in order.",
+        "Explore seven examples from a Codex conversation. Use the table of contents to move between them.",
         variants: CodexExample.allCases.map(\.title),
         keywords: ["Codex", "Worked for", "web searches", "context compaction", "image strip", "tool calls"],
         build: { CodexExample.allCases[$0].make() })

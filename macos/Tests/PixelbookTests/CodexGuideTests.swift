@@ -7,7 +7,7 @@ import Testing
 
 @MainActor
 struct CodexGuideTests {
-    @Test func jumpMenuAndResetUseSevenIndependentClientViews() throws {
+    @Test func contentsAndResetUseSevenIndependentClientViews() throws {
         _ = NSApplication.shared
         let (window, gallery) = galleryWindow(size: NSSize(width: 1220, height: 870), story: .transcript)
         defer {
@@ -18,15 +18,16 @@ struct CodexGuideTests {
         let names = [
             "Completed", "Work open", "Searches open", "Rich answer", "Stopped", "Working", "Mixed calls",
         ]
-        try #require(all.count == 7 && !gallery.jump.isHidden)
+        try #require(all.count == 7 && !gallery.inspectorToggle.isHidden)
+        gallery.inspectorToggle.performClick(nil)
+        let contents = gallery.inspector.list
         #expect(ComponentStory.transcript.variants == names)
-        #expect(gallery.jump.itemArray.dropFirst().map(\.title) == names)
-        #expect(gallery.toolbarControls.contains(gallery.jump))
+        #expect(contents.items.map(\.title) == names)
+        #expect(gallery.toolbarControls.contains(gallery.inspectorToggle))
         for i in names.indices {
-            let button = try #require(gallery.jump.item(at: i + 1))
-            let action = try #require(button.action)
-            #expect(NSApp.sendAction(action, to: button.target, from: button))
+            contents.activate(i)
             gallery.layoutSubtreeIfNeeded()
+            #expect(contents.selectedID == i)
             #expect(all[i].visibleRect.height >= all[i].frame.height - 1)
             #expect(all[i].streaming == (i >= 5))
             for case let view as ToolRow in all[i].views.values {
@@ -72,7 +73,8 @@ struct CodexGuideTests {
         let restored = try #require(gallery.stage.sections.first?.example.view as? Transcript)
         #expect(restored !== first && restored.rows[1].expanded == false)
         gallery.choose(.playback)
-        #expect(gallery.jump.isHidden)
+        #expect(contents.items.map(\.title) == ComponentStory.playback.variants)
+        #expect(gallery.showsInspector && contents.selectedID == 0)
         #expect(!window.isVisible)
     }
 

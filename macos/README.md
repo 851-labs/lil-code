@@ -88,7 +88,12 @@ In Pixelbook, press **⌘K** to search every page, including pages inside
 collapsed groups. Return opens the selected page or matching example.
 Escape returns to your previous view. **⌘F** filters just the sidebar.
 
-Open **Transcript** and use **Jump to state** to explore all
+On pages with multiple examples, use the right toolbar button or **⇧⌘D**
+to show the **Table of Contents**. Select a heading or use the Up and Down
+keys to move between examples. The selection follows the page as you scroll.
+In a narrow window the inspector temporarily replaces the sidebar.
+
+Open **Transcript** to explore the
 seven [Codex transcript examples](Docs/CodexTranscript.md). Expand **Worked
 for 45s**, open the nine searches, inspect a query, or jump to **Mixed calls**
 to open sample files and command details. Select a thumbnail to preview it.
@@ -107,7 +112,7 @@ Select a row to see the worst pause and compare local results. Use the Release b
 
 Open **Settings → Accounts** in simulation to compare hosts. In Pixelbook,
 choose **Accounts → Server Access** or run `swift run pixelbook server-access`.
-Use **Jump to state** to check older and newer API responses, unknown grants,
+Use the table of contents to check older and newer API responses, unknown grants,
 offline access, pending updates and simulated approvals. **Access changed**
 withdraws permission during a decision. Reset restores just that sample.
 
@@ -193,10 +198,12 @@ inactive AppKit window buttons to show where the real window controls sit.
 
 ```sh
 swift run pixelbook --list
-swift run pixelbook --review symbols segmented-controls
+swift run pixelbook --review symbols segmented-controls markdown surfaces
 ```
 
 The second command saves offscreen previews in `.build/pixelbook-review/`.
+The Markdown and Surfaces previews include a second image with the table of
+contents open and the first code sample expanded.
 
 ## Positioning a menu
 

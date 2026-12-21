@@ -13,10 +13,18 @@ import LilCodeClient
         if stories.contains(where: { $0.id == ComponentStory.welcome.id }) { prepareWelcome() }
         for story in stories {
             // Capture the reference appearance even when the Mac is in dark mode.
-            if story.hasStateMenu { window.appearance = NSAppearance(named: .aqua) }
+            let captureStates = [ComponentStory.transcript, .welcome, .composer, .sidebar, .serverAccess]
+                .contains { $0.id == story.id }
+            if captureStates { window.appearance = NSAppearance(named: .aqua) }
             gallery.choose(story)
             try capture(window, gallery, url: folder.appendingPathComponent(story.id + ".png"))
-            if story.hasStateMenu {
+            if story.id == ComponentStory.markdown.id || story.id == ComponentStory.surfaces.id {
+                gallery.toggleInspector()
+                gallery.stage.sections.first?.code?.toggle.invoke()
+                try capture(window, gallery, url: folder.appendingPathComponent(story.id + "-source.png"))
+                gallery.toggleInspector()
+            }
+            if captureStates {
                 for index in story.variants.indices {
                     let slug = story.variants[index].lowercased().replacingOccurrences(of: " ", with: "-")
                     gallery.stage.reveal(index)

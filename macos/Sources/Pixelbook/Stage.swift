@@ -21,7 +21,7 @@ final class Stage: Surface {
         }
     }
     private var isStress = false
-    private var hasStateMenu = false
+    var onSectionChange: (Int) -> Void = { _ in }
     private var waitingForDisplay = false
 
     init() {
@@ -35,7 +35,7 @@ final class Stage: Surface {
         streams.action = #selector(changeStreams)
         column.add(title, introduction, streamsLabel, streams)
         NotificationCenter.default.addObserver(
-            self, selector: #selector(startVisibleExamples),
+            self, selector: #selector(viewportChanged),
             name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     }
     required init?(coder: NSCoder) { nil }
@@ -43,7 +43,6 @@ final class Stage: Surface {
     func mount(_ story: ComponentStory, section index: Int) {
         clear()
         isStress = story.id == ComponentStory.stress.id
-        hasStateMenu = story.hasStateMenu
         let style = story.previewStyle
         scroll.setAccessibilityLabel(story.title)
         title.stringValue = story.title
@@ -137,9 +136,16 @@ final class Stage: Surface {
         sections.removeAll()
     }
 
+    private let headingInset: CGFloat = 20
+
+    private var currentSection: Int? {
+        let top = scroll.documentVisibleRect.minY + headingInset
+        return sections.lastIndex { $0.view.frame.minY <= top }
+    }
+
     func reveal(_ index: Int) {
         guard sections.indices.contains(index) else { return }
-        move(to: index == 0 ? 0 : sections[index].view.frame.minY - 20)
+        move(to: index == 0 ? 0 : sections[index].view.frame.minY - headingInset)
     }
 
     private func move(to y: CGFloat) {
@@ -153,7 +159,12 @@ final class Stage: Surface {
         return view.convert(view.visibleRect.intersection(view.bounds), to: self).intersection(viewport).height
     }
 
-    @objc private func startVisibleExamples() {
+    @objc private func viewportChanged() {
+        if sections.count > 1 { onSectionChange(currentSection ?? 0) }
+        startVisibleExamples()
+    }
+
+    private func startVisibleExamples() {
         guard waitingForDisplay else { return }
         for section in sections where section.example.onFirstDisplay != nil {
             let view = section.example.view
@@ -172,6 +183,10 @@ final class Stage: Surface {
 
     override func layout() {
         super.layout()
+        // Keep the same heading at the same offset when the panes slide
+        // or the window resizes and the examples above it reflow.
+        let anchor = scroll.frame.size == bounds.size ? nil : currentSection.map { sections[$0] }
+        let offset = scroll.documentVisibleRect.minY - (anchor?.view.frame.minY ?? 0)
         scroll.frame = bounds
         var viewport = scroll.contentSize
         viewport.height -= toolbarHeight
@@ -198,11 +213,12 @@ final class Stage: Surface {
             section.view.place(0, y, width, height)
             y += height + (isStress ? 14 : 32)
         }
-        // Give the last state the same landing position as the others.
-        let end = hasStateMenu ? (sections.last?.view.frame.minY ?? 0) + viewport.height - 20 : 0
+        // Give the last section the same landing position as the others.
+        let end = sections.count > 1 ? (sections.last?.view.frame.minY ?? 0) + viewport.height - headingInset : 0
         let height = max(viewport.height, end, y + (isStress ? 0 : 19))
         page.place(0, 0, viewport.width, height + toolbarHeight)
         column.place(left, toolbarHeight, width, height)
-        startVisibleExamples()
+        if let anchor { move(to: anchor.view.frame.minY + offset) }
+        viewportChanged()
     }
 }

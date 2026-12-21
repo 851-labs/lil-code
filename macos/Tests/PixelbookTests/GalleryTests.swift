@@ -74,7 +74,7 @@ struct GalleryTests {
         let weight = try #require(gallery.picker)
         let toolbar = try #require(window.toolbar)
         let item = try #require(toolbar.items.last)
-        #expect(item.view === weight && item.label == "Weight" && gallery.jump.isHidden)
+        #expect(item.view === weight && item.label == "Weight" && gallery.inspectorToggle.isHidden)
         #expect(!weight.isDescendant(of: gallery))
         #expect(!weight.pullsDown && weight.accessibilityLabel() == "Weight")
         #expect(weight.titleOfSelectedItem == "Regular")
@@ -105,7 +105,7 @@ struct GalleryTests {
             #expect(label.fittingSize.width <= label.frame.width)
         }
         gallery.choose(.transcript)
-        #expect(gallery.picker == nil && !gallery.jump.isHidden)
+        #expect(gallery.picker == nil && !gallery.inspectorToggle.isHidden)
         #expect(!toolbar.items.contains(item))
     }
 
@@ -201,7 +201,7 @@ struct GalleryTests {
         }
     }
 
-    @Test func weightsLeaveSidebarControlsAndJumpMenuClickable() throws {
+    @Test func weightsLeaveSidebarControlsAndInspectorClickable() throws {
         let (window, gallery) = fixture()
         defer { window.close() }
         let split = try #require(gallery.subviews.compactMap { $0 as? PanelDivider }.first)
@@ -228,7 +228,7 @@ struct GalleryTests {
             } else {
                 #expect(window.toolbar?.items.isEmpty == true)
             }
-            checkHit(gallery.jump)
+            checkHit(gallery.inspectorToggle)
             checkHit(gallery.toggle)
             #expect(split.receivesHover(at: split.convert(point, to: nil)))
         }
@@ -241,7 +241,7 @@ struct GalleryTests {
         let chevron = try #require(views.compactMap { $0 as? NSImageView }.first)
         let labels = views.compactMap { $0 as? NSTextField }
         let group = try #require(labels.first)
-        let title = try #require(labels.last)
+        let title = try #require(labels.dropFirst().first)
         let pixel = 1 / window.backingScaleFactor
         for page in [ComponentStory.menu, .symbols, .transcript] {
             gallery.choose(page)
@@ -297,13 +297,13 @@ struct GalleryTests {
         #expect(split.frame.midX == initial && gallery.backdrop.frame.minX == initial)
     }
 
-    @Test func scrollingBehindTheBreadcrumbKeepsTheJumpMenuAndLandingPosition() throws {
+    @Test func scrollingBehindTheBreadcrumbKeepsTheInspectorToggleAndLandingPosition() throws {
         let (window, gallery) = fixture()
         defer { window.close() }
         let stage = gallery.stage
         let bar = gallery.backdrop
         window.layoutIfNeeded()
-        #expect(bar.frost.isHidden && !gallery.jump.isHidden)
+        #expect(bar.frost.isHidden && !gallery.inspectorToggle.isHidden)
         stage.reveal(1)
         let section = stage.sections[1].view
         #expect(section.convert(section.bounds, to: gallery).minY == bar.frame.maxY + 20)
@@ -317,8 +317,9 @@ struct GalleryTests {
         } else {
             #expect(!bar.frost.isHidden && bar.separator.superview?.alphaValue == 1)
         }
-        let point = gallery.jump.convert(CGPoint(x: 14, y: gallery.jump.bounds.midY), to: nil)
-        #expect(gallery.jump.receivesHover(at: point))
+        let toggle = gallery.inspectorToggle
+        let point = toggle.convert(CGPoint(x: 14, y: toggle.bounds.midY), to: nil)
+        #expect(toggle.receivesHover(at: point))
         let title = bar.convert(CGPoint(x: bar.bounds.midX, y: bar.bounds.midY), to: nil)
         #expect(!stage.scroll.receivesHover(at: title))
         gallery.choose(.menu)
@@ -400,6 +401,11 @@ struct GalleryTests {
                 let stress = story.id == ComponentStory.stress.id
                 #expect(gallery.navigator.current == story.id)
                 #expect(stage.sections.count == (stress ? 1 : story.variants.count))
+                let headings = stage.sections.map { $0.heading.stringValue }
+                let contents = gallery.inspector.list.items.map(\.title)
+                #expect(contents == (headings.count > 1 ? headings : []))
+                #expect(gallery.inspectorToggle.isHidden == contents.isEmpty)
+                #expect(gallery.inspector.isHidden && gallery.inspectorDivider.isHidden)
                 #expect(stage.streams.isHidden == !stress)
                 let page = try #require(stage.scroll.documentView)
                 #expect(page.frame.width <= stage.scroll.contentSize.width)
@@ -535,7 +541,9 @@ struct GalleryTests {
         }
         if #available(macOS 26, *) {
             #expect(gallery.toggle.bezelStyle == .glass && gallery.toggle.borderShape == .circle)
-            #expect(gallery.toolbarControls.compactMap { $0 as? GlassButton }.count == 1)
+            #expect(gallery.inspectorToggle.bezelStyle == .glass && gallery.inspectorToggle.borderShape == .circle)
+            let buttons = gallery.toolbarControls.compactMap { $0 as? GlassButton }
+            #expect(buttons == [gallery.toggle, gallery.inspectorToggle])
         }
     }
 
