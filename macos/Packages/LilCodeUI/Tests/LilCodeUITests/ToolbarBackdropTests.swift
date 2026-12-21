@@ -35,13 +35,18 @@ struct ToolbarBackdropTests {
         if inside { bar.mouseEntered(with: event) } else { bar.mouseExited(with: event) }
     }
 
-    @Test func onlyScrollingUsesTheFasterFade() throws {
-        _ = NSApplication.shared
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+    private func visibleWindow() -> NSWindow {
         let window = VisibleWindow(
             contentRect: CGRect(x: 0, y: 0, width: 420, height: 320),
             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        return window
+    }
+
+    @Test func onlyScrollingUsesTheFasterFade() throws {
+        _ = NSApplication.shared
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let window = visibleWindow()
         defer { window.close() }
         let (_, scroll, bar) = mount(in: window)
         let tint = try #require(bar.separator.superview?.layer)
@@ -116,6 +121,49 @@ struct ToolbarBackdropTests {
         move(10)
         bar.track(nil)
         #expect(scroll.layer?.mask === existing)
+    }
+
+    @Test func liveScrollReturnsToTheTopWithOnlyOneFrostedEdge() throws {
+        _ = NSApplication.shared
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let window = visibleWindow()
+        defer { window.close() }
+        let (_, scroll, bar) = mount(in: window)
+        let tint = try #require(bar.separator.superview?.layer)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 80))
+        bar.useSystemScrollEdge()
+        let wheel = try #require(
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 80, wheel2: 0, wheel3: 0))
+        wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(NSEvent.Phase.began.rawValue))
+        bar.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+        // Let AppKit start the gesture, then drive the clip view through
+        // the top and its elastic rebound without waiting for display ticks.
+        scroll.contentView.scroll(to: .zero)
+        #expect(tint.opacity == 0 && tint.animationKeys() == nil)
+        let mask = try #require(scroll.layer?.mask)
+        let strip = try #require(mask.sublayers?.first)
+        let exit = try #require(strip.animation(forKey: "frost") as? CAAnimationGroup)
+        let fade = try #require(exit.animations?.first as? CABasicAnimation)
+        #expect(fade.duration == 0.2 && (fade.toValue as? Float) == 0)
+        #expect(exit.duration > fade.duration && strip.opacity == 0)
+        #expect(mask.sublayers?.last?.opacity == 1)
+
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: -2))
+        scroll.contentView.scroll(to: .zero)
+        let center = NotificationCenter.default
+        center.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        #expect(scroll.layer?.mask === mask && tint.animationKeys() == nil)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 8))
+        #expect(scroll.layer?.mask !== mask)
+        scroll.contentView.scroll(to: .zero)
+        #expect(scroll.layer?.mask == nil && tint.animation(forKey: "frost") != nil)
+
+        center.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        bar.track(nil)
+        bar.track(scroll)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 5))
+        scroll.contentView.scroll(to: .zero)
+        #expect(scroll.layer?.mask == nil && tint.animation(forKey: "frost") != nil)
     }
 
     @Test func hoverRuleAdaptsToLiveAppearanceChanges() {

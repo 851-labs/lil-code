@@ -5,6 +5,7 @@ import CoreImage.CIFilterBuiltins
 /// edge in a real unified toolbar. Embedded previews and older systems draw it here.
 public final class ToolbarBackdrop: Surface {
     private enum Trigger { case initial, hover, scroll }
+    private static let systemFadeOut: CFTimeInterval = 0.4
 
     private weak var scroll: NSScrollView?
     public private(set) var usesSystemScrollEdge = false
@@ -15,8 +16,9 @@ public final class ToolbarBackdrop: Surface {
     public let separator = WindowSeparator(.horizontal)
     private var hovered = false
     private var scrolled = false
+    private var liveScrolling = false
     private let progress = CALayer()
-    private weak var reveal: CALayer?
+    private weak var edgeMask: CALayer?
 
     public init() {
         super.init()
@@ -68,7 +70,7 @@ public final class ToolbarBackdrop: Surface {
 
     public func track(_ document: NSScrollView?) {
         guard scroll !== document else { return }
-        removeReveal()
+        removeEdgeMask()
         scroll = document
         observeScroll()
     }
@@ -76,6 +78,13 @@ public final class ToolbarBackdrop: Surface {
     private func observeScroll() {
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        liveScrolling = false
+        for name in [NSScrollView.willStartLiveScrollNotification, NSScrollView.didEndLiveScrollNotification] {
+            center.removeObserver(self, name: name, object: nil)
+            if let scroll, usesSystemScrollEdge {
+                center.addObserver(self, selector: #selector(liveScrollChanged(_:)), name: name, object: scroll)
+            }
+        }
         blurRegion.removeFromSuperview()
         if let scroll {
             scroll.contentView.postsBoundsChangedNotifications = true
@@ -101,6 +110,10 @@ public final class ToolbarBackdrop: Surface {
     }
 
     private var isPastTop: Bool { (scroll?.contentView.bounds.minY ?? 0) > 0 }
+
+    @objc private func liveScrollChanged(_ notification: Notification) {
+        liveScrolling = notification.name == NSScrollView.willStartLiveScrollNotification
+    }
 
     @objc private func scrollChanged() {
         let next = isPastTop
@@ -135,12 +148,15 @@ public final class ToolbarBackdrop: Surface {
         let active = hovered || scrolled
         let target: Float = active ? 1 : 0
         let native = usesSystemScrollEdge && scroll != nil
+        // A gesture leaves a fading system edge at the top. A hover only
+        // needs our mask when it interrupts a scroll transition.
+        let maskSystemEdge = native && (trigger == .scroll ? scrolled || liveScrolling : edgeMask != nil)
         let from = progress.presentation()?.opacity ?? progress.opacity
         let residual = tint.layer?.presentation()?.opacity ?? 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        removeReveal()
+        removeEdgeMask()
         progress.removeAnimation(forKey: "frost")
         progress.opacity = target
         tint.layer?.removeAnimation(forKey: "frost")
@@ -158,17 +174,16 @@ public final class ToolbarBackdrop: Surface {
         } else if native {
             // Only estimate progress for a possible handoff. AppKit owns
             // the visible rollover, including its timing and accessibility.
-            fade.duration = active ? 0.25 : 0.4
+            fade.duration = active ? 0.25 : Self.systemFadeOut
         } else {
             fade.duration = active ? 0.22 : 0.35
         }
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         progress.add(fade, forKey: "frost")
-        if native && scrolled {
-            revealScrollEdge(fade)
+        if maskSystemEdge {
+            animateScrollEdge(fade, showing: active)
         } else if !native || trigger == .scroll {
-            // At the top the document has already cleared the title. Fade
-            // out its tint and separator after AppKit removes the material.
+            // A programmatic jump removes the system edge immediately.
             tint.layer?.add(fade, forKey: "frost")
         } else if residual > 0 {
             // A hover can take over halfway through the scroll's fade-out.
@@ -178,11 +193,10 @@ public final class ToolbarBackdrop: Surface {
         }
     }
 
-    // AppKit switches its scroll edge on immediately. Reveal the live edge
-    // without fading any document pixels below its one-backing-pixel rule.
-    private func revealScrollEdge(_ fade: CABasicAnimation) {
+    // Fade only the system edge, including its one-backing-pixel rule.
+    private func animateScrollEdge(_ fade: CABasicAnimation, showing: Bool) {
         guard let host = scroll?.layer, host.mask == nil, bounds.height > 0 else { return }
-        let mask = ScrollRevealMask()
+        let mask = ScrollEdgeMask()
         let strip = CALayer()
         strip.backgroundColor = NSColor.black.cgColor
         strip.frame.size.height = bounds.height + 1 / host.contentsScale
@@ -191,19 +205,30 @@ public final class ToolbarBackdrop: Surface {
         mask.sublayers = [strip, body]
         mask.frame = host.bounds
         mask.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-        reveal = mask
+        edgeMask = mask
         host.mask = mask
         CATransaction.setCompletionBlock { [weak host, weak mask] in
             Task { @MainActor in
                 if let mask, host?.mask === mask { host?.mask = nil }
             }
         }
-        strip.add(fade, forKey: "frost")
+        if showing {
+            strip.add(fade, forKey: "frost")
+        } else {
+            // During live scrolling AppKit is already fading out the material.
+            // Keep it hidden after our shorter fade until the system finishes.
+            strip.opacity = 0
+            let exit = CAAnimationGroup()
+            exit.animations = [fade]
+            exit.duration = Self.systemFadeOut
+            exit.fillMode = .backwards
+            strip.add(exit, forKey: "frost")
+        }
     }
 
-    private func removeReveal() {
-        if let reveal, let host = scroll?.layer, host.mask === reveal { host.mask = nil }
-        reveal = nil
+    private func removeEdgeMask() {
+        if let edgeMask, let host = scroll?.layer, host.mask === edgeMask { host.mask = nil }
+        edgeMask = nil
     }
 
     public override func layout() {
@@ -228,8 +253,8 @@ public final class ToolbarBackdrop: Surface {
 }
 
 // Default layer autoresizing rounds both edges to whole points, exposing
-// the Retina separator when a sidebar moves during the reveal.
-private final class ScrollRevealMask: CALayer {
+// the Retina separator when a sidebar moves during a fade.
+private final class ScrollEdgeMask: CALayer {
     override func resizeSublayers(withOldSize size: CGSize) {
         guard let layers = sublayers, layers.count == 2 else { return }
         let strip = layers[0]
