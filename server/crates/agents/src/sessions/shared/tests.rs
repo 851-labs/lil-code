@@ -1,7 +1,10 @@
 use super::*;
 use crate::{Provider, sessions::FileIdentity, uid};
 use lil_code_protocol::Access;
-use std::{mem::discriminant, path::Path};
+use std::{
+    mem::discriminant,
+    path::{Path, PathBuf},
+};
 use zeroize::Zeroizing;
 
 fn task(saved: Option<(&str, &str)>) -> Task {

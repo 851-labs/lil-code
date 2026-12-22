@@ -56,14 +56,14 @@ async fn clients(init: Route, a: Route, b: Route) {
     let first = Capture("a", Arc::default());
     let second = Capture("b", Arc::default());
     let initialized = init.binding();
-    let mut handshake = Pipes::Routed(init).attach(Box::new(first.clone()), &left);
+    let mut handshake = Pipes::Codex(init).attach(Box::new(first.clone()), &left);
     let worker = Worker::initialize(&mut handshake, &left).await.unwrap();
     initialized.finish();
     drop(handshake);
 
     let handles = [a.binding(), b.binding()];
-    let mut pa = Pipes::Routed(a).attach(Box::new(first.clone()), &left);
-    let mut pb = Pipes::Routed(b).attach(Box::new(second.clone()), &right);
+    let mut pa = Pipes::Codex(a).attach(Box::new(first.clone()), &left);
+    let mut pb = Pipes::Codex(b).attach(Box::new(second.clone()), &right);
 
     let run = async |i: usize, peer: &mut crate::Peer, task: &Task| {
         let mut chat = Conversation::default();

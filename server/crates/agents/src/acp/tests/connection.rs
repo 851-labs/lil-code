@@ -14,7 +14,7 @@ use tokio::process::{ChildStdin, ChildStdout};
 use zeroize::Zeroizing;
 
 pub(super) const ID: &str = "fixture";
-const MODEL: &str = "openai/selected";
+pub(super) const MODEL: &str = "openai/selected";
 
 pub(super) fn task() -> Task {
     Task {
@@ -79,7 +79,7 @@ pub(super) fn reply(id: u32, result: Value) -> Value {
     json!({"jsonrpc":"2.0","id":id,"result":result})
 }
 
-fn config(id: &str, current: &str) -> Value {
+pub(super) fn config(id: &str, current: &str) -> Value {
     json!({"configOptions":[{"type":"select","category":"model","id":id,
         "currentValue":current,"options":[{"value":MODEL}]}]})
 }

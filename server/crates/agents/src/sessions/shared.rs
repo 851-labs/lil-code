@@ -1,29 +1,21 @@
-//! A group is one restricted Codex process. The session cache owns its idle
+//! A group is one restricted provider process. The session cache owns its idle
 //! lifetime. The index only keeps weak references, so dropping the last chat
 //! also releases the login view, pipes and sandbox.
 #[cfg(test)]
 mod tests;
+mod worker;
 
 use super::{Identity, Scope};
-use crate::{
-    Event, Interrupted, Runtime, Task,
-    codex::{
-        router::Router,
-        session::{Conversation, Worker},
-    },
-    peer::Pipes,
-    process::{self, Adapter, Connection},
-};
-use anyhow::{Context, Result, bail, ensure};
+
+use crate::{Interrupted, Provider, Runtime, Task};
+use anyhow::{Context, Result, ensure};
+use lil_code_protocol::Access;
 use std::{
     collections::HashMap,
-    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, Weak},
 };
-use tokio::{
-    io::BufReader,
-    sync::{Mutex as AsyncMutex, OnceCell},
-};
+use tokio::sync::{Mutex as AsyncMutex, OnceCell};
+use worker::{Conversation, Running};
 
 const CHATS: usize = 4;
 const TURNS: usize = 32;
@@ -100,9 +92,10 @@ impl Groups {
             let mut m = lock(&group.members);
             // Only a no-access worker can own the saved conversation. Its
             // first member may now be working in a project under the same ID.
-            if saved.as_ref().is_some_and(|home| {
-                home != &group.home || group.identity.access != lil_code_protocol::Access::None
-            }) {
+            if saved
+                .as_ref()
+                .is_some_and(|home| home != &group.home || group.identity.access != Access::None)
+            {
                 continue;
             }
             if saved.is_none() && identity != group.identity {
@@ -114,10 +107,10 @@ impl Groups {
             let dead = m
                 .process
                 .as_ref()
-                .is_none_or(|cell| cell.get().is_some_and(|live| !live.router.alive()));
+                .is_none_or(|cell| cell.get().is_some_and(|live| !live.alive()));
             if dead || m.turns >= limit || identity != group.identity {
                 release.extend(m.process.take());
-                // A saved Codex conversation must use the same home.
+                // A saved conversation must use the same home.
                 // Let outstanding claims drain before reopening it.
                 ensure!(saved.is_none() || m.active == 0, "busy");
                 vacant &= group.home != thread || m.active == 0;
@@ -165,7 +158,11 @@ impl Groups {
             m.chats.len() < CHATS || m.chats.contains_key(thread),
             "resume_unavailable"
         );
-        let chat = m.chats.entry(thread.to_owned()).or_default().clone();
+        let chat = m
+            .chats
+            .entry(thread.to_owned())
+            .or_insert_with(|| Arc::new(AsyncMutex::new(Conversation::new(task))))
+            .clone();
         m.active += 1;
         m.turns += 1;
         drop(m);
@@ -187,10 +184,15 @@ fn saved_home(task: &mut Task) -> Result<Option<String>> {
     let saved = task.session.take().ok_or(Interrupted)?;
     let (home, id): (String, String) =
         serde_json::from_str(&saved).context("resume_unavailable")?;
+    let max_id = match task.provider {
+        Provider::OpenCode(_) => 512,
+        _ => 256,
+    };
     ensure!(
         uuid::Uuid::parse_str(&home).is_ok_and(|u| u.to_string() == home)
             && !id.is_empty()
-            && id.len() <= 256
+            && id.len() <= max_id
+            && !id.chars().any(char::is_control)
             && !task.provider.contains_credential(&id),
         "resume_unavailable"
     );
@@ -237,55 +239,15 @@ impl Claim {
             .await?;
         task.cwd.clone_from(&live.cwd);
         let mut chat = self.chat.try_lock().map_err(|_| Interrupted)?;
-        let endpoint = live.router.route()?;
-        let binding = endpoint.binding();
-        let mut peer = Pipes::Routed(endpoint).attach(output, &task);
-        let turn = live.protocol.begin(&mut peer, &task, &mut chat).await?;
-        binding.bind(turn.thread_id())?;
-        turn.run(Some(&self.group.home)).await?;
-        peer.finish()?;
-        binding.finish();
+        live.turn(
+            &scope.thread.thread_id,
+            &self.group.home,
+            &mut chat,
+            &task,
+            output,
+        )
+        .await?;
         self.complete = true;
         Ok(self.group.clone())
-    }
-}
-
-struct Running {
-    router: Router,
-    protocol: Worker,
-    cwd: PathBuf,
-    _connection: Connection,
-    _scratch: Option<tempfile::TempDir>,
-}
-
-struct Handshake;
-
-impl Runtime for Handshake {
-    fn emit(&mut self, _: Event) -> Result<()> {
-        bail!("Unexpected Codex output before a conversation was selected")
-    }
-}
-
-impl Running {
-    async fn start(scope: &Scope<'_>, home_id: &str, task: &mut Task) -> Result<Self> {
-        let (home, scratch) = process::directories(scope.profile, home_id, task)?;
-        let mut connection = process::open(Adapter::Codex, scope.providers, home, task).await?;
-        let child = &mut connection.child;
-        let router = Router::new(
-            child.stdin.take().context("Missing Codex stdin")?,
-            BufReader::new(child.stdout.take().context("Missing Codex stdout")?),
-        );
-        let route = router.route()?;
-        let binding = route.binding();
-        let mut io = Pipes::Routed(route).attach(Box::new(Handshake), task);
-        let protocol = Worker::initialize(&mut io, task).await?;
-        binding.finish();
-        Ok(Self {
-            router,
-            protocol,
-            cwd: task.cwd.clone(),
-            _connection: connection,
-            _scratch: scratch,
-        })
     }
 }

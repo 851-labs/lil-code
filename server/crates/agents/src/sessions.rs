@@ -1,7 +1,7 @@
 //! A registration belongs to one runtime. Look up by thread, then check
 //! every grant, binary and private home before lending the process again.
 
-mod codex;
+mod shared;
 
 use crate::{Outcome, Provider, Providers, Runtime, Task, process::Worker};
 use lil_code_protocol::{Access, ReasoningEffort, Thread};
@@ -33,7 +33,7 @@ pub struct Scope<'a> {
 /// profile-wide budget, including across accounts and provider types.
 pub struct Sessions {
     cache: Manager<String, Box<Idle>>,
-    groups: codex::Groups,
+    groups: shared::Groups,
 }
 
 impl Default for Sessions {
@@ -44,7 +44,7 @@ impl Default for Sessions {
                 idle: 4,
                 timeout: Duration::from_secs(60),
             }),
-            groups: codex::Groups::default(),
+            groups: shared::Groups::default(),
         }
     }
 }
@@ -110,7 +110,7 @@ impl Sessions {
 
 enum Idle {
     Dedicated(Arc<Identity>, Worker),
-    Shared(Arc<codex::Group>),
+    Shared(Arc<shared::Group>),
 }
 
 /// An exclusive slot. Cancellation drops its worker and all pending callbacks.
@@ -119,7 +119,7 @@ pub struct Reservation<'a> {
     scope: Scope<'a>,
     identity: Option<Arc<Identity>>,
     ready: Option<Idle>,
-    groups: &'a codex::Groups,
+    groups: &'a shared::Groups,
 }
 
 impl Reservation<'_> {
@@ -169,7 +169,10 @@ impl Reservation<'_> {
         if matches!(
             provider,
             Provider::CodexKey(_) | Provider::CodexLogin | Provider::CodexProject
-        ) {
+        ) || (matches!(provider, Provider::OpenCode(_))
+            && identity.project.is_none()
+            && identity.access == Access::None)
+        {
             // Keep this chat's idle reference until admission has pinned the
             // same process. A cancelled admission cannot retain a new worker.
             let claim = groups.admit(identity, &scope.thread.thread_id, &mut task);

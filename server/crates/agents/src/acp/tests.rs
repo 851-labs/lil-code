@@ -1,5 +1,6 @@
 mod connection;
 mod extra;
+mod shared;
 
 use super::{
     models::{has_choice, model_option},

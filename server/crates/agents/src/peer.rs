@@ -36,7 +36,8 @@ pub(crate) enum Pipes {
         reader: BufReader<ChildStdout>,
         buffer: Vec<u8>,
     },
-    Routed(crate::codex::router::Route),
+    Codex(crate::codex::router::Route),
+    Acp(crate::acp::router::Route),
 }
 
 impl Pipes {
@@ -49,7 +50,7 @@ impl Pipes {
                 buffer.is_empty() && reader.fill_buf().now_or_never().is_none()
             }
             // A routed endpoint lives for exactly one request.
-            Self::Routed(_) => false,
+            Self::Codex(_) | Self::Acp(_) => false,
         }
     }
 
@@ -98,7 +99,8 @@ impl Peer {
 
     pub(super) async fn send(&mut self, value: Value) -> Result<()> {
         match &mut self.pipes {
-            Pipes::Routed(route) => route.send(value).await,
+            Pipes::Codex(route) => route.send(value).await,
+            Pipes::Acp(route) => route.send(value).await,
             Pipes::Direct { input, .. } => {
                 let mut line = Zeroizing::new(serde_json::to_vec(&value)?);
                 line.push(b'\n');
@@ -130,7 +132,8 @@ impl Peer {
     pub(super) async fn recv(&mut self) -> Result<Value> {
         const LIMIT: usize = 2 * 1024 * 1024;
         match &mut self.pipes {
-            Pipes::Routed(route) => route.recv().await.map_err(|e| self.transport_error(e)),
+            Pipes::Codex(route) => route.recv().await.map_err(|e| self.transport_error(e)),
+            Pipes::Acp(route) => route.recv().await.map_err(|e| self.transport_error(e)),
             Pipes::Direct { reader, buffer, .. } => {
                 if let Err(err) = reader
                     .take((LIMIT - buffer.len()) as u64)

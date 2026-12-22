@@ -1,4 +1,4 @@
-//! Exercise Codex multiplexing through the public HTTP API. The peer needs
+//! Exercise Codex and OpenCode multiplexing through the public HTTP API. The peer needs
 //! neither a login nor network access. Only synthetic test data enters HOME.
 #[path = "support/agents.rs"]
 mod agents;
@@ -27,22 +27,35 @@ fn available() -> bool {
     false
 }
 
+fn setup(agent: &str, account: &Value) -> Value {
+    match agent {
+        "codex" => json!({"accountId":account, "model":"sample", "effort":"high"}),
+        "opencode" => json!({"accountId":account, "model":"openai/test"}),
+        _ => unreachable!(),
+    }
+}
+
 impl Server {
     async fn boot(root: &Path) -> Self {
         let mut cmd = Self::command(&root.join("state"));
         cmd.env("HOME", root)
             .args(["--port", "0", "--codex"])
-            .arg(agents::fixture("codex-sharing.mjs"));
+            .arg(agents::fixture("codex-sharing.mjs"))
+            .arg("--opencode")
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/opencode-sharing.mjs"
+            ));
         Self::spawn(cmd, "offline test passphrase", LIMIT).await
     }
 
-    async fn account(&self, name: &str) -> Value {
+    async fn account(&self, agent: &str, name: &str) -> Value {
         // Both accounts intentionally use the same fake key. Comparison of
         // key bytes alone must never make two accounts compatible.
         self.ok(
             "account.save",
             json!({
-                "requestId": name, "name":name, "agent":"codex", "auth":"apiKey",
+                "requestId": name, "name":name, "agent":agent, "auth":"apiKey",
                 "credential":"offline-sharing-fixture"
             }),
         )
@@ -92,11 +105,14 @@ impl Server {
                     )
                     .await;
                 assert_eq!(view["thread"]["turnId"], receipt["turnId"]);
+                assert_eq!(view["pending"], json!([]));
                 let raw = view.to_string();
                 for private in [
                     "WRONG",
                     "offline-sharing-fixture",
                     "native-",
+                    "ses_sharing_",
+                    "offline-rotated-fixture",
                     "private-project-content",
                     "still-authorized",
                 ] {
@@ -133,7 +149,7 @@ impl Server {
     async fn batch(
         &self,
         token: &str,
-        account: &Value,
+        settings: &Value,
         phase: &str,
         previous: &[Value],
     ) -> (Vec<Value>, Uuid) {
@@ -141,15 +157,10 @@ impl Server {
             let prompt = format!("{phase} {label}");
             let request = format!("{phase}-{label}");
             let receipt = if previous.is_empty() {
-                self.ok_as(
-                    token,
-                    "thread.start",
-                    json!({
-                        "accountId":account, "model":"sample", "effort":"high",
-                        "requestId":request, "prompt":prompt
-                    }),
-                )
-                .await
+                let mut params = settings.clone();
+                params["requestId"] = json!(request);
+                params["prompt"] = json!(prompt);
+                self.ok_as(token, "thread.start", params).await
             } else {
                 self.ok_as(
                     token,
@@ -177,20 +188,62 @@ impl Server {
         assert_eq!(ids.len(), 4);
         (responses.into_iter().map(|(r, _)| r).collect(), worker)
     }
+
+    async fn check_history(&self, token: &str, receipts: &[Value], stages: &[(&str, Uuid)]) {
+        for (label, receipt) in LABELS.iter().zip(receipts) {
+            let view = self
+                .ok_as(
+                    token,
+                    "thread.read",
+                    json!({"threadId":receipt["threadId"]}),
+                )
+                .await;
+            let turns = view["turns"].as_array().unwrap();
+            let items = view["items"].as_array().unwrap();
+            assert_eq!(turns.len(), stages.len());
+            assert_eq!(items.len(), 2 * stages.len());
+            for (i, (phase, worker)) in stages.iter().enumerate() {
+                let expected = if *phase == "crash" {
+                    "interrupted"
+                } else {
+                    "completed"
+                };
+                assert_eq!(turns[i]["status"], expected);
+                let prompt = format!("{phase} {label}");
+                let (user, assistant) = (&items[2 * i], &items[2 * i + 1]);
+                assert_eq!(user["turnId"], turns[i]["turnId"]);
+                assert_eq!(assistant["turnId"], turns[i]["turnId"]);
+                assert_eq!(user["role"], "user");
+                assert_eq!(user["text"], prompt);
+                assert_eq!(assistant["role"], "assistant");
+                assert_eq!(assistant["text"], format!("{prompt} {worker}"));
+            }
+        }
+    }
 }
 
 #[tokio::test]
 async fn four_simultaneous_chats_keep_their_replies_and_native_history_after_restart() {
+    restart("codex").await;
+}
+
+#[tokio::test]
+async fn four_scoped_opencode_chats_resume_exactly_after_restart() {
+    restart("opencode").await;
+}
+
+async fn restart(agent: &str) {
     if !available() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
     let mut server = Server::boot(tmp.path()).await;
-    let account = server.account("Primary").await;
+    let account = server.account(agent, "Primary").await;
     let token = server.grant("client", &account).await;
+    let settings = setup(agent, &account);
     // The peer waits for all four prompts in one process before finishing
     // any, mixes early and late deltas, and completes in reverse order.
-    let (first, worker) = server.batch(&token, &account, "seed", &[]).await;
+    let (first, worker) = server.batch(&token, &settings, "seed", &[]).await;
     // An unrelated UI update must not invalidate the worker's authority.
     server
         .ok(
@@ -198,33 +251,59 @@ async fn four_simultaneous_chats_keep_their_replies_and_native_history_after_res
             json!({"requestId":"appearance", "key":"theme","value":"dark"}),
         )
         .await;
-    let (next, warm) = server.batch(&token, &account, "hot", &first).await;
+    let (next, warm) = server.batch(&token, &settings, "hot", &first).await;
     assert_eq!(worker, warm);
     server.child.kill().await.unwrap();
 
     let mut server = Server::boot(tmp.path()).await;
     // The peer loads each label from a different native session file in
     // the first worker's private HOME. Starting fresh or switching IDs fails.
-    let (_, cold) = server.batch(&token, &account, "cold", &next).await;
+    let (last, cold) = server.batch(&token, &settings, "cold", &next).await;
+    server
+        .check_history(
+            &token,
+            &last,
+            &[("seed", worker), ("hot", warm), ("cold", cold)],
+        )
+        .await;
     assert_ne!(worker, cold);
     server.child.kill().await.unwrap();
 }
 
 #[tokio::test]
 async fn losing_a_shared_worker_interrupts_every_live_chat_without_replaying_prompts() {
+    crash("codex").await;
+}
+
+#[tokio::test]
+async fn opencode_loads_each_chat_once_after_losing_the_shared_process() {
+    crash("opencode").await;
+}
+
+async fn crash(agent: &str) {
     if !available() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
     let mut server = Server::boot(tmp.path()).await;
-    let account = server.account("Primary").await;
-    let (first, worker) = server.batch(&server.owner, &account, "seed", &[]).await;
-    let (interrupted, lost) = server.batch(&server.owner, &account, "crash", &first).await;
+    let account = server.account(agent, "Primary").await;
+    let settings = setup(agent, &account);
+    let (first, worker) = server.batch(&server.owner, &settings, "seed", &[]).await;
+    let (interrupted, lost) = server
+        .batch(&server.owner, &settings, "crash", &first)
+        .await;
     assert_eq!(worker, lost);
     // All four partial answers survived the worker exit. Only an explicit
     // new request may open a fresh process and resume these native threads.
-    let (_, cold) = server
-        .batch(&server.owner, &account, "cold", &interrupted)
+    let (last, cold) = server
+        .batch(&server.owner, &settings, "cold", &interrupted)
+        .await;
+    server
+        .check_history(
+            &server.owner,
+            &last,
+            &[("seed", worker), ("crash", lost), ("cold", cold)],
+        )
         .await;
     assert_ne!(worker, cold);
     server.child.kill().await.unwrap();
@@ -232,19 +311,28 @@ async fn losing_a_shared_worker_interrupts_every_live_chat_without_replaying_pro
 
 #[tokio::test]
 async fn cancelling_one_acknowledged_turn_leaves_its_neighbour_running() {
+    cancel("codex").await;
+}
+
+#[tokio::test]
+async fn cancelling_one_opencode_chat_only_cancels_its_own_session() {
+    cancel("opencode").await;
+}
+
+async fn cancel(agent: &str) {
     if !available() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
     let mut server = Server::boot(tmp.path()).await;
-    let account = server.account("Primary").await;
+    let account = server.account(agent, "Primary").await;
     let start = |label: &str| {
-        server.ok(
-            "thread.start",
-            json!({
-                "requestId":label,"accountId":account,"prompt":format!("pause {label}")
-            }),
-        )
+        let mut request =
+            json!({"requestId":label,"accountId":account,"prompt":format!("pause {label}")});
+        if agent == "opencode" {
+            request["model"] = json!("openai/test");
+        }
+        server.ok("thread.start", request)
     };
     let (first, second) = tokio::join!(start("alpha"), start("beta"));
     let (a, b) = tokio::join!(
@@ -297,7 +385,7 @@ async fn lowering_access_exits_the_shared_project_without_interrupting_its_live_
     let tmp = tempfile::tempdir().unwrap();
     let mut server = Server::boot(tmp.path()).await;
     let owner = server.owner.as_str();
-    let account = server.account("Primary").await;
+    let account = server.account("codex", "Primary").await;
     let project = server.project(tmp.path(), "project").await;
     let file = tmp.path().join("project/sample.txt");
     fs::write(&file, "private-project-content").unwrap();
@@ -371,43 +459,71 @@ async fn lowering_access_exits_the_shared_project_without_interrupting_its_live_
 
 #[tokio::test]
 async fn different_callers_accounts_models_efforts_and_projects_never_share() {
+    isolation("codex").await;
+}
+
+#[tokio::test]
+async fn opencode_separates_grants_accounts_models_and_all_project_threads() {
+    isolation("opencode").await;
+}
+
+async fn isolation(agent: &str) {
     if !available() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
     let mut server = Server::boot(tmp.path()).await;
-    let primary = server.account("Primary").await;
-    let second = server.account("Second").await;
+    let primary = server.account(agent, "Primary").await;
+    let second = server.account(agent, "Second").await;
     let left = server.grant("left", &primary).await;
     let right = server.grant("right", &primary).await;
     let east = server.project(tmp.path(), "east").await;
     let west = server.project(tmp.path(), "west").await;
     let owner = server.owner.as_str();
-    let cases = [
+    let mut cases = vec![
         (owner, "probe base", json!({})),
         (owner, "probe account", json!({"accountId":second})),
-        (owner, "probe model", json!({"model":"other"})),
-        (owner, "probe effort", json!({"effort":"low"})),
         (&left, "probe first", json!({})),
         (&right, "probe second", json!({})),
         (owner, "probe folder", json!({"projectId":east})),
         (owner, "probe elsewhere", json!({"projectId":west})),
-        (
-            owner,
-            "read east",
-            json!({"projectId":east,"access":"read"}),
-        ),
-        (
-            owner,
-            "read west",
-            json!({"projectId":west,"access":"read"}),
-        ),
     ];
+    if agent == "codex" {
+        cases.extend([
+            (owner, "probe model", json!({"model":"other"})),
+            (owner, "probe effort", json!({"effort":"low"})),
+            (
+                owner,
+                "read east",
+                json!({"projectId":east,"access":"read"}),
+            ),
+            (
+                owner,
+                "read west",
+                json!({"projectId":west,"access":"read"}),
+            ),
+        ]);
+    } else {
+        let third = server
+            .ok(
+                "account.save",
+                json!({
+                    "requestId":"third","name":"Third","agent":agent,
+                    "auth":"apiKey","credential":"offline-rotated-fixture"
+                }),
+            )
+            .await;
+        cases.extend([
+            (owner, "probe model", json!({"model":"openai/other"})),
+            (owner, "probe key", json!({"accountId":third["accountId"]})),
+            // No-access project threads use their own workers even in the same project.
+            (owner, "probe same", json!({"projectId":east})),
+        ]);
+    }
     let runs = cases.into_iter().map(|(token, prompt, extra)| {
-        let mut params = json!({
-            "requestId":prompt.replace(' ',"-"), "accountId":primary,"prompt":prompt,
-            "model":"sample","effort":"high"
-        });
+        let mut params = setup(agent, &primary);
+        params["requestId"] = json!(prompt.replace(' ', "-"));
+        params["prompt"] = json!(prompt);
         params
             .as_object_mut()
             .unwrap()
@@ -438,6 +554,23 @@ async fn different_callers_accounts_models_efforts_and_projects_never_share() {
             }),
             "request_conflict",
         )
+        .await;
+    server.child.kill().await.unwrap();
+}
+
+#[tokio::test]
+async fn opencode_rejects_permission_terminal_and_file_requests_on_every_live_session() {
+    if !available() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut server = Server::boot(tmp.path()).await;
+    let account = server.account("opencode", "Primary").await;
+    let token = server.grant("reader", &account).await;
+    let settings = setup("opencode", &account);
+    let (receipts, worker) = server.batch(&token, &settings, "tools", &[]).await;
+    server
+        .check_history(&token, &receipts, &[("tools", worker)])
         .await;
     server.child.kill().await.unwrap();
 }
