@@ -26,7 +26,7 @@ LIVE = {
     "LilCodeLiveTests.NativeIntegrationTests.subscriptionChangesAccessOnlyForTheSelectedProject()",
     "LilCodeLiveTests.ProviderSignInTests.cancellationReapsOnlyTheOwnedChildAndRemovesItsScratchDirectory()",
     "LilCodeLiveTests.ProviderSignInTests.writableAndScriptExecutablesCannotLaunch()",
-    "LilCodeLiveTests.ProjectAccessTests.trustPromptRejectsAReplacementBeforeRegistration()",
+    "LilCodeLiveTests.ProjectAccessTests.selectedFolderCannotBeReplacedBeforeRegistration()",
     "LilCodeLiveTests.InstallationTests.previewBundlesArePrivateToTheirOwnInstallation()",
     "LilCodeLiveTests.FirstLaunchTests.getStartedNeedsNoToolsOrAccountsAndOnlyExplicitNewWindowAddsAnEditor()",
     "LilCodeLiveTests.SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",

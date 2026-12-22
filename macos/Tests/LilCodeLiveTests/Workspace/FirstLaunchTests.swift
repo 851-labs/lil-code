@@ -75,12 +75,25 @@ struct FirstLaunchTests {
             #expect(app.panel == nil && app.draftWindows.count == 1 && draft.surface.input == "First character")
             let folder = root.appending(path: "Project")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-            app.chooseProject = { _ in folder }
-            app.confirmProject = { _, requested in requested == folder }
+            var pickerCount = 0
+            app.chooseProject = { parent in
+                #expect(parent === draft.surface.window)
+                pickerCount += 1
+                return pickerCount == 1 ? nil : folder
+            }
             rootView.sidebar.projects?.addProject.performClick(nil)
-            try await eventually("Trust and choose a folder before selecting any account") {
+            try await eventually("Cancel the picker without adding a project") {
+                pickerCount == 1 && !draft.choosingProject
+            }
+            #expect(try setup.savedProjects().isEmpty)
+            #expect(draft.project == nil && draft.input.text == "First character")
+            #expect(draft.surface.window.firstResponder === composer.editor)
+            rootView.sidebar.projects?.addProject.performClick(nil)
+            try await eventually("Choose a folder before selecting any account") {
                 draft.project != nil && !draft.choosingProject
             }
+            #expect(pickerCount == 2 && draft.surface.window.attachedSheet == nil)
+            #expect(draft.surface.window.firstResponder === composer.editor)
             #expect(draft.input.access == .none && draft.input.text == "First character")
             #expect(try setup.savedAccounts().isEmpty && !rootView.model.available)
             #expect(rootView.changes == nil)

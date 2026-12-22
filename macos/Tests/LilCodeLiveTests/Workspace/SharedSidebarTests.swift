@@ -35,7 +35,6 @@ struct SharedSidebarTests {
             app.panel?.welcome.start.performClick(nil)
             let draft = try #require(app.draftWindows.values.first)
             app.chooseProject = { _ in fixture.project }
-            app.confirmProject = { _, url in url == fixture.project }
             // Click before the discovery task has had a chance to start the helper.
             draft.surface.onIntent(.addProject)
             #expect(draft.choosingProject)

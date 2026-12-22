@@ -30,7 +30,7 @@ class ClientTests(unittest.TestCase):
             "NativeIntegrationTests.managedServerEditsOnlyWithAnExplicitAPIAccount()",
             "ProviderSignInTests.cancellationReapsOnlyTheOwnedChildAndRemovesItsScratchDirectory()",
             "ProviderSignInTests.writableAndScriptExecutablesCannotLaunch()",
-            "ProjectAccessTests.trustPromptRejectsAReplacementBeforeRegistration()",
+            "ProjectAccessTests.selectedFolderCannotBeReplacedBeforeRegistration()",
             "InstallationTests.previewBundlesArePrivateToTheirOwnInstallation()",
             "FirstLaunchTests.getStartedNeedsNoToolsOrAccountsAndOnlyExplicitNewWindowAddsAnEditor()",
             "SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",

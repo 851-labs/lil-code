@@ -98,13 +98,14 @@ exercise service reuse, reconnect, cancellation, approvals and permission
 changes without a real account or provider request. Get Started must open
 one focused editor with no accounts, tools or projects. Reopening the app
 must skip welcome, even before the first connection. The harness picker
-must require a verified account before sending. Chats combines titles, and
-opening one must recheck its original account and project. Adding a trusted
-folder from the sidebar must leave project access off. The suite checks
+must require a verified account before sending. The sidebar combines titles,
+and opening one must recheck its original account and project. Choosing
+**Add Project** in the folder picker must open the project immediately with
+file access off. Cancelling must leave the draft intact. The suite checks
 explicit access changes, stale sends, retries, draft isolation and separate
 API billing. The sign-in checks reject untrusted executables and cancel an
-inert child process. Replacing a folder while the trust prompt is open
-must prevent registration.
+inert child process. Replacing a selected folder before registration must
+prevent the replacement from being registered.
 
 `SubscriptionProjectTests` requires four separate trusted project results.
 The packaged helper runs the ChatGPT flow with an inert Codex executable

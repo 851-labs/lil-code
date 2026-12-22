@@ -51,19 +51,20 @@ package struct LocalSetup: Sendable {
         return try await owner.keyAccounts(for: provider)
     }
 
-    /// Call only after the user has confirmed trust for the indicated folder.
-    /// Registration neither selects an account nor issues a client grant.
+    /// Recheck the folder selected in the picker before contacting the service
+    /// and again before registering it. Registration grants no file access.
     func register(
         _ url: URL, using service: any LocalSetupService,
-        confirmed: (path: String, identity: FileIdentity)? = nil
+        selected: (path: String, identity: FileIdentity)? = nil
     ) async throws -> LocalProject {
         let folder = try FileIdentity.project(url)
-        if let confirmed {
-            guard folder.identity == confirmed.identity, folder.path.utf8.elementsEqual(confirmed.path.utf8)
+        if let selected {
+            guard folder.identity == selected.identity, folder.path.utf8.elementsEqual(selected.path.utf8)
             else { throw LocalSetupError.trustRequired }
         }
         let (endpoint, owner) = try await owner(using: service, deviceID: readSettings()?.deviceID)
         let existing = try await owner.project(at: folder.path, restoring: nil)
+        try Task.checkCancellation()
         let current = try FileIdentity.project(url)
         guard current.identity == folder.identity, current.path.utf8.elementsEqual(folder.path.utf8) else {
             throw LocalSetupError.trustRequired

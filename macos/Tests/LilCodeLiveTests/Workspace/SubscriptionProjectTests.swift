@@ -130,27 +130,28 @@ struct SubscriptionProjectTests {
         root.model.perform(.access(.ask))
         #expect(root.model.draft.access == .none)
         root.composer.editor.insertText("No folder draft", replacementRange: .init(location: 0, length: 0))
-        var declined: URL?
-        app.chooseProject = { _ in fixture.project }
-        app.confirmProject = { _, url in
-            declined = url
-            return false
+        var pickerCount = 0
+        app.chooseProject = { parent in
+            #expect(parent === window.surface.window)
+            pickerCount += 1
+            return pickerCount == 1 ? nil : fixture.project
         }
         let projects = try #require(root.sidebar.projects)
         try #require(projects.addProject.isEnabled)
         projects.addProject.performClick(nil)
-        try await eventually("Dismiss trust without registering the folder") {
-            declined == fixture.project && app.switching.isEmpty
+        try await eventually("Cancelling the picker leaves the draft unchanged") {
+            pickerCount == 1 && app.switching.isEmpty
         }
         #expect(window.access.scope.projectID == nil && window.surface.input == "No folder draft")
         #expect(try fixture.setup.savedProjects().isEmpty)
-        app.confirmProject = { _, url in url == fixture.project }
         try #require(projects.addProject.isEnabled)
         projects.addProject.performClick(nil)
-        try await eventually("Open the trusted folder with the same account") {
+        try await eventually("Open the chosen folder with the same account") {
             app.switching.isEmpty && window.access.scope.projectID != nil && window.display.canSend
         }
+        #expect(pickerCount == 2 && window.surface.window.attachedSheet == nil)
         let project = try #require(window.access.scope.projectID)
+        #expect(try fixture.setup.savedProjects().map(\.id) == [project])
         #expect(window.display.projects.map(\.id) == [project] && window.display.projectID == project)
         #expect(window.display.fresh.access == .none && window.surface.input.isEmpty)
         #expect(root.model.draft.access == .none && window.display.subscription)

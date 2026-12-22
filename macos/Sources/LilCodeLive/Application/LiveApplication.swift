@@ -15,7 +15,6 @@ import LilCodeSDK
     var sidebarUpdates: Task<Void, Never>?
     var switching: [UUID: Task<Void, Never>] = [:]
     var chooseProject: @MainActor (NSWindow) async -> URL? = ProjectPicker.choose
-    var confirmProject: @MainActor (NSWindow, URL) async -> Bool = ProjectPicker.confirm
     var updates: (any UpdateCommands)?
     var windows: [UUID: LiveWindow] = [:]
     var savedEditors: [DraftScope: Set<UUID>] = [:]

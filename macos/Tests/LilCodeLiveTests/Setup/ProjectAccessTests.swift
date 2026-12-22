@@ -23,7 +23,7 @@ struct ProjectAccessTests {
         #expect(try fixture.setup.savedProjects().isEmpty)
     }
 
-    @Test func trustPromptRejectsAReplacementBeforeRegistration() async throws {
+    @Test func selectedFolderCannotBeReplacedBeforeRegistration() async throws {
         let fixture = try SetupFixture()
         defer { fixture.remove() }
         let peer = try SetupPeer(fixture.selection(), folder: fixture.project)
@@ -31,7 +31,7 @@ struct ProjectAccessTests {
         try FileManager.default.moveItem(at: fixture.project, to: fixture.root.appending(path: "before"))
         try FileManager.default.createDirectory(at: fixture.project, withIntermediateDirectories: false)
         await #expect(throws: LocalSetupError.trustRequired) {
-            try await fixture.setup.register(fixture.project, using: peer, confirmed: original)
+            try await fixture.setup.register(fixture.project, using: peer, selected: original)
         }
         #expect(await peer.calls.isEmpty)
         #expect(try fixture.setup.savedProjects().isEmpty)

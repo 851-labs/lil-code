@@ -30,6 +30,15 @@ extension LocalSetup {
 }
 
 extension LiveApplication {
+    /// Accepting the folder picker authorizes registration. File access is chosen in the composer.
+    func addProject(in window: NSWindow, using service: LocalService) async throws -> LocalProject? {
+        guard let folder = await chooseProject(window) else { return nil }
+        try Task.checkCancellation()
+        guard !quitting, !safety.frozen else { throw ServiceFailure.busy }
+        let selected = try FileIdentity.project(folder)
+        return try await setup.register(folder, using: service, selected: selected)
+    }
+
     func updateCatalog(_ choices: WorkspaceCatalog) {
         catalog = choices
         for window in windows.values { window.catalog = choices }
@@ -104,12 +113,10 @@ extension LiveApplication {
                 case .project(let selected):
                     projectID = selected
                 case .addProject:
-                    guard let folder = await chooseProject(window.surface.window) else { return }
-                    let selected = try FileIdentity.project(folder)
-                    guard await confirmProject(window.surface.window, folder) else { return }
-                    try Task.checkCancellation()
+                    guard let project = try await addProject(in: window.surface.window, using: original.service)
+                    else { return }
                     registered = true
-                    projectID = try await setup.register(folder, using: original.service, confirmed: selected).id
+                    projectID = project.id
                 }
                 if !registered && connecting == nil && accountID == original.scope.accountID
                     && projectID == original.scope.projectID
@@ -214,24 +221,19 @@ extension LiveApplication {
 }
 
 @MainActor enum ProjectPicker {
-    static func choose(in window: NSWindow) async -> URL? {
+    static func makePanel() -> NSOpenPanel {
         let picker = NSOpenPanel()
         picker.canChooseDirectories = true
         picker.canChooseFiles = false
         picker.allowsMultipleSelection = false
-        picker.message = "Choose a folder to add to the sidebar."
-        picker.prompt = "Choose"
-        guard await picker.beginSheetModal(for: window) == .OK else { return nil }
-        return picker.url?.standardizedFileURL.resolvingSymlinksInPath()
+        picker.message = "Choose a folder you trust. New threads start with no project access."
+        picker.prompt = "Add Project"
+        return picker
     }
 
-    static func confirm(in window: NSWindow, folder: URL) async -> Bool {
-        let alert = NSAlert()
-        alert.messageText = "Trust “\(folder.lastPathComponent)” as a project?"
-        alert.informativeText =
-            "\(folder.path)\n\nAdd only folders you trust. Your agent starts with no project access. Choose access in the composer before sending a message."
-        alert.addButton(withTitle: "Trust and Add")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+    static func choose(in window: NSWindow) async -> URL? {
+        let picker = makePanel()
+        guard await picker.beginSheetModal(for: window) == .OK else { return nil }
+        return picker.url?.standardizedFileURL.resolvingSymlinksInPath()
     }
 }

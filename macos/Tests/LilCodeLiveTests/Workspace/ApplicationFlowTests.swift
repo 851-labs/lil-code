@@ -31,6 +31,14 @@ import Testing
     #expect(starts == 1)
 }
 
+@MainActor @Test func projectPickerAddsOneFolder() {
+    _ = NSApplication.shared
+    let picker = ProjectPicker.makePanel()
+    #expect(picker.canChooseDirectories && !picker.canChooseFiles && !picker.allowsMultipleSelection)
+    #expect(picker.prompt == "Add Project")
+    #expect(picker.message.contains("no project access"))
+}
+
 extension LiveApplication {
     @MainActor static func hidden(
         root: URL, service: LocalService, setup: LocalSetup? = nil
@@ -185,9 +193,8 @@ struct ApplicationFlowTests {
             let root = try #require(window.surface.window.contentView as? Content)
             #expect(!window.display.subscription && window.display.projectID == nil)
             app.chooseProject = { _ in fixture.project }
-            app.confirmProject = { _, folder in folder == fixture.project }
             root.model.perform(.addProject)
-            try await eventually("An explicit trust decision registers the chosen project") {
+            try await eventually("Choosing the folder registers the project") {
                 app.switching.isEmpty && window.display.projectID != nil && window.display.canSend
             }
             let projectID = try #require(window.display.projectID)

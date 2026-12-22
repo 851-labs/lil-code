@@ -96,7 +96,6 @@ struct SubscriptionAppTests {
             #expect(root.reviewing)
             editor.insertText("Reply only here", replacementRange: editor.selectedRange())
             app.chooseProject = { _ in fixture.project }
-            app.confirmProject = { _, url in url == fixture.project }
             let projects = try #require(root.sidebar.projects)
             projects.addProject.performClick(nil)
             try await eventually("Switch to a fresh project") {
@@ -160,14 +159,14 @@ struct SubscriptionAppTests {
             let second = try #require(app.windows.values.first { $0 !== first })
             try await eventually("Second chat is independent") { second.display.canSend }
             #expect(second.surface.input.isEmpty && second.display.fresh.access == .none)
-            app.chooseProject = { _ in fixture.project }
-            app.confirmProject = { _, _ in false }
+            app.chooseProject = { _ in nil }
             content.model.perform(.addProject)
-            try await eventually("Cancel folder trust") { app.switching.isEmpty }
+            try await eventually("Cancel the folder picker") { app.switching.isEmpty }
             #expect(first.display.projects.isEmpty && editor.string == "First keystrokes")
-            app.confirmProject = { _, url in url == fixture.project }
+            #expect(try fixture.setup.savedProjects().isEmpty)
+            app.chooseProject = { _ in fixture.project }
             content.model.perform(.addProject)
-            try await eventually("Trusted project is visible with a fresh composer") {
+            try await eventually("The chosen project is visible with a fresh composer") {
                 first.display.projectID != nil && first.display.canSend
             }
             let projectID = try #require(first.display.projectID)

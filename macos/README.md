@@ -38,12 +38,13 @@ Click the pencil in the sidebar toolbar or press **⌘N** to start a thread
 without a folder. The Changes inspector becomes available when you send
 a message or open a thread.
 
-To work with files, choose **Add Project…** in the sidebar and confirm
-**Trust and Add** for the folder shown. To start another thread in that
-project, click its name again or choose **Thread → New Thread in Current
-Project**. Selecting a folder does not share its files. Every new conversation
-starts with **No project access**. Use the composer to choose access for the
-next message.
+Choose **Add Project…** in the sidebar, select a folder you trust, then
+click **Add Project**. The folder opens immediately. New conversations
+start with **No project access**. Choose access in the composer before
+sending a message if the agent needs to work with files.
+
+To start another thread in the same project, click its name again or
+choose **Thread → New Thread in Current Project**.
 
 | Access | What the agent can do |
 | --- | --- |

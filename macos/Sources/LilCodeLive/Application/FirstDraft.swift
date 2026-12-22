@@ -168,10 +168,10 @@ extension LiveApplication {
                 }
                 var projectID = requestedID
                 if adding {
-                    guard let folder = await chooseProject(draft.surface.window) else { return }
-                    let selected = try FileIdentity.project(folder)
-                    guard await confirmProject(draft.surface.window, folder) else { return }
-                    projectID = try await setup.register(folder, using: service, confirmed: selected).id
+                    guard let project = try await addProject(in: draft.surface.window, using: service) else {
+                        return
+                    }
+                    projectID = project.id
                 }
                 let reader = try await SidebarReader.open(service)
                 let choices = try await reader.read(setup)

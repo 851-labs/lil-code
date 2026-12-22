@@ -133,7 +133,7 @@ package enum LocalSetupError: Error, Equatable, LocalizedError {
         case .invalidProject:
             "Choose an accessible project folder outside protected directories."
         case .trustRequired:
-            "The saved project changed. Choose and trust the folder again."
+            "The project folder changed. Use Add Project to choose it again."
         case .accountChanged:
             "The saved account changed. Check your sign-in and reconnect the account."
         case .keyAccountUnavailable:
