@@ -23,7 +23,7 @@ public struct ComboOption: Equatable {
 
 /// A compact button for a searchable list of values. The owner supplies the
 /// checked value, so an action such as “Manage Accounts…” can share the list.
-public final class ComboBox: NSButton {
+public final class ComboBox: Tool {
     public var placement: Popper.Placement {
         didSet { popper?.placement = placement }
     }
@@ -50,10 +50,8 @@ public final class ComboBox: NSButton {
         self.placement = placement
         self.label = label
         self.placeholder = placeholder
-        super.init(frame: .zero)
-        title = label
-        bezelStyle = .accessoryBar
-        showsBorderOnlyWhileMouseInside = true
+        super.init("", label, style: .ghost)
+        toolTip = nil
         imageHugsTitle = true
         imageScaling = .scaleProportionallyDown
         lineBreakMode = .byTruncatingTail

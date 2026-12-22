@@ -519,6 +519,14 @@ struct GalleryTests {
             sections.first { $0.heading.stringValue == "Disabled buttons" }?.feedback.stringValue.isEmpty == true)
 
         let primary = try tools(.primary)
+        let ghost = try tools(.ghost)
+        #expect(ghost.count == 3 && ghost.allSatisfy(\.showsBorderOnlyWhileMouseInside))
+        let pin = try #require(ghost.first { $0.icon == "pin" })
+        let original = pin.frame
+        pin.performClick(nil)
+        #expect(pin.title == "Unpin" && pin.frame == original)
+        ghost.last?.performClick(nil)
+        #expect(pin.title == "Pin" && pin.accessibilityLabel() == "Pin")
         let save = try #require(primary.last)
         #expect(save.bezelColor == .controlAccentColor && !save.hasDestructiveAction)
         save.performClick(nil)
@@ -821,7 +829,7 @@ struct GalleryTests {
                     switch ButtonSection.supported[i] {
                     case .primary, .destructive: #expect(icons.isEmpty)
                     case .icons: #expect(icons.count == 3)
-                    case .actions, .glass, .disabled: #expect(icons.count == 1)
+                    case .actions, .glass, .ghost, .disabled: #expect(icons.count == 1)
                     }
                 }
                 for icon in icons {

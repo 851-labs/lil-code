@@ -5,13 +5,15 @@ extension ComponentStory {
     package static let buttons = ComponentStory(
         "buttons", "Buttons", "button.horizontal",
         "Try a primary action, undo a deletion, or compare text and symbol buttons. Each example keeps its own state.",
-        variants: ButtonSection.supported.map(\.rawValue), keywords: ["icons", "accent", "red", "blue", "delete"]
+        variants: ButtonSection.supported.map(\.rawValue),
+        keywords: ["icons", "accent", "red", "blue", "delete", "ghost", "hover"]
     ) { ButtonSection.supported[$0].make() }
 }
 
 package enum ButtonSection: String, CaseIterable {
     case primary = "Primary"
     case destructive = "Destructive"
+    case ghost = "Ghost"
     case glass = "Liquid Glass"
     case actions = "Actions"
     case icons = "Icon buttons"
@@ -25,11 +27,41 @@ package enum ButtonSection: String, CaseIterable {
     @MainActor func make() -> ComponentExample {
         switch self {
         case .primary, .destructive: return confirmation()
+        case .ghost: return ghostButtons()
         case .glass:
             if #available(macOS 26, *) { return glassButtons() }
             preconditionFailure("Liquid Glass requires macOS 26.")
         case .actions, .icons, .disabled: return actionButtons()
         }
+    }
+
+    @MainActor private func ghostButtons() -> ComponentExample {
+        let root = ExampleGroup()
+        let result = ComponentExample(root, widths: 202...760, resettable: true) { _, _ in 36 }
+        result.note = "Hover over each button to reveal its background. Click to add, pin or clear a note."
+        let add = Tool.circular("plus", tip: "Add note", style: .ghost)
+        let pin = Tool("pin", "Pin", style: .ghost, size: .large)
+        let clear = Tool("", "Clear", style: .ghost, size: .large)
+        root.add(add, pin, clear)
+        root.arrange = { size in
+            let x = floor((size.width - 202) / 2)
+            add.place(x, 1, 34, 34)
+            pin.place(x + 38, 1, 90, 34)
+            clear.place(x + 132, 1, 70, 34)
+        }
+        add.invoke = { [weak result] in result?.didChange("Note added") }
+        pin.invoke = { [weak pin, weak result] in
+            let pinned = pin?.icon == "pin"
+            pin?.icon = pinned ? "pin.fill" : "pin"
+            pin?.caption(pinned ? "Unpin" : "Pin")
+            result?.didChange(pinned ? "Note pinned" : "Note unpinned")
+        }
+        clear.invoke = { [weak pin, weak result] in
+            pin?.icon = "pin"
+            pin?.caption("Pin")
+            result?.didChange("Note cleared")
+        }
+        return result
     }
 
     @MainActor private func confirmation() -> ComponentExample {

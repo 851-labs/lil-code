@@ -5,6 +5,35 @@ import Testing
 
 @MainActor
 struct ControlTests {
+    @Test func ghostButtonsUseNativeRolloverWithoutMovingOrChangingActions() throws {
+        _ = NSApplication.shared
+        let circle = Tool.circular("plus", tip: "Add note", style: .ghost)
+        let title = Tool("", "Clear", style: .ghost)
+        let combo = ComboBox("Harness", placeholder: "Search")
+        for button in [circle, title, combo] {
+            #expect(button.showsBorderOnlyWhileMouseInside && button.bezelStyle == .accessoryBar)
+            let cell = try #require(button.cell as? NSButtonCell)
+            button.sizeToFit()
+            let frame = button.frame
+            for type in [NSEvent.EventType.mouseEntered, .mouseExited] {
+                let event = try #require(
+                    NSEvent.enterExitEvent(
+                        with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                        windowNumber: 0, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil))
+                if type == .mouseEntered { cell.mouseEntered(with: event) } else { cell.mouseExited(with: event) }
+                #expect(button.frame == frame && button.fittingSize.width <= frame.width + 1)
+            }
+        }
+        #expect(circle.accessibilityLabel() == "Add note" && combo.accessibilityRole() == .popUpButton)
+        #expect(!Tool("", "Clear").showsBorderOnlyWhileMouseInside)
+        var calls = 0
+        circle.invoke = { calls += 1 }
+        circle.performClick(nil)
+        circle.isEnabled = false
+        circle.performClick(nil)
+        #expect(calls == 1)
+    }
+
     private func wheel(_ y: Int32) throws -> NSEvent {
         let delta = try #require(
             CGEvent(

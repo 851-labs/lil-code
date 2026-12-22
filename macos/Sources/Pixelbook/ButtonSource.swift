@@ -35,6 +35,22 @@ extension ControlSource {
                     }
                 }
                 """
+        case .ghost:
+            return """
+                let add = Tool.circular("plus", tip: "Add note", style: .ghost)
+                let pin = Tool("pin", "Pin", style: .ghost, size: .large)
+                let clear = Tool("", "Clear", style: .ghost, size: .large)
+                add.invoke = { print("Note added") }
+                pin.invoke = { [weak pin] in
+                    let pinned = pin?.icon == "pin"
+                    pin?.icon = pinned ? "pin.fill" : "pin"
+                    pin?.caption(pinned ? "Unpin" : "Pin")
+                }
+                clear.invoke = { [weak pin] in
+                    pin?.icon = "pin"
+                    pin?.caption("Pin")
+                }
+                """
         case .glass:
             return """
                 if #available(macOS 26, *) {

@@ -134,6 +134,8 @@ private final class DocumentScrollView: NSScrollView {
 open class Tool: NSButton {
     /// Emphasis never assigns a default key. Approval must be deliberate.
     public enum Role { case standard, primary, destructive }
+    /// Ghost buttons keep their hit area and reveal a bezel on hover or press.
+    public enum Style { case standard, ghost }
 
     public var role: Role {
         didSet { if role != oldValue { updateRole() } }
@@ -147,13 +149,17 @@ open class Tool: NSButton {
 
     public init(
         _ icon: String = "", _ text: String = "", tip: String? = nil, role: Role = .standard,
-        size: NSControl.ControlSize = .regular
+        style: Style = .standard, size: NSControl.ControlSize = .regular
     ) {
         self.icon = icon
         self.role = role
         super.init(frame: .zero)
         title = text
         controlSize = size
+        if style == .ghost {
+            bezelStyle = .accessoryBar
+            showsBorderOnlyWhileMouseInside = true
+        }
         if #available(macOS 26, *) { borderShape = .capsule }
         toolTip = tip ?? (text.isEmpty ? nil : text)
         target = self
@@ -165,11 +171,11 @@ open class Tool: NSButton {
     public required init?(coder: NSCoder) { nil }
 
     /// A symbol-only action with a circular bezel and a spoken name.
-    public static func circular(_ icon: String, tip: String) -> Tool {
-        let button = Tool(icon, tip: tip, size: .large)
+    public static func circular(_ icon: String, tip: String, style: Style = .standard) -> Tool {
+        let button = Tool(icon, tip: tip, style: style, size: .large)
         if #available(macOS 26, *) {
             button.borderShape = .circle
-        } else {
+        } else if style == .standard {
             button.bezelStyle = .circular
         }
         return button
