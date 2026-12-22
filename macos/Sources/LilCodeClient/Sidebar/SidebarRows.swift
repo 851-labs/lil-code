@@ -159,7 +159,8 @@ struct SidebarLayout {
         case .streaming:
             row.status = .streaming
             row.symbol = "waveform"
-        case .waiting:
+        case .waiting,
+            .idle where thread.needsReview:
             row.status = .approval
             row.symbol = "exclamationmark.bubble"
         case .failed:

@@ -138,11 +138,12 @@ extension LiveApplication {
                     service: access.service, session: session, projectID: scope.projectID,
                     accountID: scope.accountID, agent: access.agent, project: access.project,
                     account: access.account, isSubscription: access.isSubscription, projectURL: access.projectURL,
-                    verifiedProject: access.verifiedProject)
+                    verifiedProject: access.verifiedProject, initialModel: access.initialModel)
                 try Task.checkCancellation()
                 guard let self, !quitting else { return }
                 guard next.scope == scope else { throw ServiceFailure.changed }
                 try replace(next)
+                observeSidebar(using: next.service)
             } catch {
                 if let self, !Task.isCancelled, !quitting { report(Self.reason(for: error)) }
             }

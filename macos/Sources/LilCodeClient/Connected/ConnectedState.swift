@@ -11,6 +11,8 @@ package struct ConnectedState {
     package let projectPath: String?
     package var projects: [Project] = []
     package var accounts: [Account] = []
+    package var harnesses: [Harness] = []
+    package var hasAccount: Bool { !accountID.isEmpty && !connecting }
     package let subscription: Bool
     package var initialModel: String?
     package var projectBinding: String?
@@ -29,11 +31,28 @@ package struct ConnectedState {
         }
     }
 
+    /// A supported tool can be chosen before it has an account on this Mac.
+    package struct Harness: Equatable, Identifiable, Sendable {
+        package enum Setup: Equatable, Sendable {
+            case subscription, key, install
+        }
+        package let id: String
+        package let name: String
+        package let setup: Setup
+
+        package init(id: String, name: String, setup: Setup) {
+            self.id = id
+            self.name = name
+            self.setup = setup
+        }
+    }
+
     package struct Account: Equatable, Identifiable {
         package let id: String
         package let name: String
         package let provider: String
         package let subscription: Bool
+        package var needsConnection = false
 
         package init(id: String, name: String, provider: String, subscription: Bool) {
             self.id = id
@@ -94,6 +113,9 @@ package struct ConnectedState {
         package let model: String
         package var pinned = false
         package var age = ""
+        package var updatedAt: UInt64 = 0
+        package var owner: Account?
+        package var needsReview = false
         package var input = Input()
         package var messages: [Message] = []
         package var status: Status = .idle

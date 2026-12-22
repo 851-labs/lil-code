@@ -67,6 +67,7 @@ extension WorkspaceAccess {
             let id = row.threadID
             var item = ConnectedState.Row(id: id, title: row.title, model: row.model ?? "Default")
             item.pinned = row.pinned
+            item.updatedAt = row.updatedAt
             item.age = Self.age(row.updatedAt)
             item.input = .init(
                 text: saved.threads[id]?.text ?? "", worktree: row.location.kind == "newWorktree",
@@ -213,7 +214,7 @@ extension WorkspaceAccess {
         }
     }
 
-    private static func age(_ timestamp: UInt64) -> String {
+    static func age(_ timestamp: UInt64) -> String {
         let elapsed = now > timestamp ? (now - timestamp) / 1000 : 0
         if elapsed < 60 { return "now" }
         if elapsed < 3600 { return "\(elapsed / 60)m" }

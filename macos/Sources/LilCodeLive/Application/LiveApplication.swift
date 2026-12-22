@@ -12,6 +12,7 @@ import LilCodeSDK
     let makeService: (ServiceLaunch) -> LocalService
     var service: LocalService?
     var catalog = WorkspaceCatalog()
+    var sidebarUpdates: Task<Void, Never>?
     var switching: [UUID: Task<Void, Never>] = [:]
     var chooseProject: @MainActor (NSWindow) async -> URL? = ProjectPicker.choose
     var confirmProject: @MainActor (NSWindow, URL) async -> Bool = ProjectPicker.confirm
@@ -152,6 +153,7 @@ import LilCodeSDK
     }
 
     package func applicationWillTerminate(_ notification: Notification) {
+        sidebarUpdates?.cancel()
         opening?.cancel()
         for task in reconnecting.values { task.cancel() }
         for task in switching.values { task.cancel() }

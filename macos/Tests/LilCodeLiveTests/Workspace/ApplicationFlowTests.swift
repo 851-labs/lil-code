@@ -52,6 +52,7 @@ extension LiveApplication {
     @MainActor func closeHiddenWindows() {
         precondition(!presentWindows)
         opening?.cancel()
+        sidebarUpdates?.cancel()
         discardFirstDraft()
         panel?.close()
         for window in Array(windows.values) { window.surface.window.close() }

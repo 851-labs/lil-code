@@ -113,8 +113,9 @@ import LilCodeSDK
         let feedback = drafts.problem ? WindowNotice("Draft not saved · Try again", .refresh) : notice
         display = access.presentation(
             snapshot: snapshot, saved: drafts.value, mutation: busy, locked: locked, notice: feedback)
-        display.accounts = catalog.accounts
-        display.projects = catalog.projects
+        if catalog.deviceID == nil || catalog.deviceID == access.scope.deviceID {
+            catalog.apply(to: &display)
+        }
         surface.render(display)
     }
 
@@ -158,6 +159,10 @@ import LilCodeSDK
             }
         case .select(let id):
             guard id == nil || display.threads.contains(where: { $0.id == id }) else { return }
+            if let id, let owner = display.threads.first(where: { $0.id == id })?.owner {
+                navigate(.conversation(id, accountID: owner.id))
+                return
+            }
             selected(id)
         case .send(let id):
             guard id == current, display.canSend else { return }

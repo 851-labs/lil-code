@@ -1,10 +1,12 @@
 import AppKit
 import LilCodeClient
+import LilCodeSDK
 
 enum WorkspaceDestination {
     case addProject
     case project(String?)
     case account(String)
+    case conversation(String, accountID: String)
 }
 
 /// The catalog only describes destinations. A click always reconnects using
@@ -12,11 +14,15 @@ enum WorkspaceDestination {
 struct WorkspaceCatalog: Sendable {
     var accounts: [ConnectedState.Account] = []
     var projects: [ConnectedState.Project] = []
+    var harnesses: [ConnectedState.Harness] = []
+    var history: [LilCodeAPI.ThreadRecord] = []
+    var deviceID: String?
 }
 
 extension LocalSetup {
     func catalog(on deviceID: String) async throws -> WorkspaceCatalog {
-        guard let settings = try readSettings(), settings.deviceID == deviceID else {
+        guard let settings = try readSettings() else { return WorkspaceCatalog(deviceID: deviceID) }
+        guard settings.deviceID == deviceID else {
             throw LocalSetupError.settingsUnavailable
         }
         return WorkspaceCatalog(
@@ -28,7 +34,7 @@ extension LocalSetup {
             },
             projects: settings.projects.map {
                 .init(id: $0.value.id, name: $0.value.url.lastPathComponent, path: $0.value.url.path)
-            })
+            }, deviceID: deviceID)
     }
 
     func selection(for accountID: String) async throws -> LocalSelection {
@@ -66,7 +72,16 @@ extension LiveApplication {
                 var accountID = original.scope.accountID
                 var projectID = original.scope.projectID
                 var registered = false
+                var threadID: String?
                 switch destination {
+                case .conversation(let thread, let owner):
+                    guard
+                        catalog.history.contains(where: {
+                            $0.threadID == thread && $0.accountID == owner && $0.projectID == projectID
+                        })
+                    else { throw ServiceFailure.changed }
+                    accountID = owner
+                    threadID = thread
                 case .account(let selected):
                     accountID = selected
                 case .project(let selected):
@@ -93,7 +108,11 @@ extension LiveApplication {
                     access.scope.deviceID == original.scope.deviceID
                 else { throw ServiceFailure.changed }
                 let choices = try await setup.catalog(on: original.scope.deviceID)
-                let saved = try await store.load(access.scope).first { $0.id == id } ?? SavedWindow(id: id)
+                var saved = try await store.load(access.scope).first { $0.id == id } ?? SavedWindow(id: id)
+                if let threadID {
+                    try await access.verifyConversation(threadID)
+                    saved.selected = threadID
+                }
                 try Task.checkCancellation()
                 guard windows[id] === window, !quitting, !safety.frozen, reconnecting[access.scope] == nil
                 else { throw ServiceFailure.busy }
@@ -101,6 +120,7 @@ extension LiveApplication {
                 let feed = windows.values.first { $0.access.scope == access.scope }?.feed ?? access.feed()
                 try window.switchWorkspace(access, feed: feed, saved: saved, store: store)
                 updateCatalog(choices)
+                observeSidebar(using: service)
                 if !windows.values.contains(where: { $0.feed === previous }) { await previous.close() }
             } catch {
                 if !Task.isCancelled, !quitting { report(Self.reason(for: error)) }

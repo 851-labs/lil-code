@@ -56,6 +56,7 @@ extension LiveApplication {
     func controller(_ launch: ServiceLaunch) -> LocalService {
         if let service, service.launch == launch { return service }
         let current = makeService(launch)
+        sidebarUpdates?.cancel()
         service = current
         return current
     }
@@ -91,6 +92,7 @@ extension LiveApplication {
                 guard openingID == id, !Task.isCancelled, !quitting else { return }
                 updateCatalog(choices)
                 try open(access, restoring: saved, initial: firstDraft?.surface)
+                observeSidebar(using: service)
                 firstDraft = nil
                 opening = nil
                 panel?.close()

@@ -76,6 +76,7 @@ struct Conversation: Identifiable {
     var submitted: Draft?
     var changes: [FileChange] = []
     var reviewNotice: String?
+    var needsReview = false
 
 }
 

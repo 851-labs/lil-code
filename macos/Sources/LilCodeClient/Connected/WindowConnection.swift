@@ -27,7 +27,7 @@ import Foundation
         let models = Set(state.threads.map(\.model)).union(["Default"])
         let account = Account(
             id: state.accountID, name: state.accountName, provider: state.provider, models: models.sorted(),
-            connected: state.connecting ? [] : [.mac])
+            connected: state.hasAccount ? [.mac] : [])
         var ids: [String: UUID] = [:]
         var items: [ItemKey: UUID] = [:]
         let previousItems = itemIDs
@@ -61,9 +61,9 @@ import Foundation
             }
             return Conversation(
                 id: thread, project: state.project, title: row.title, age: row.age, pinned: row.pinned,
-                draft: draft(row.input, model: row.model), entries: entries, phase: phase,
+                draft: draft(row.input, model: row.model, owner: row.owner), entries: entries, phase: phase,
                 changes: row.files.map { FileChange(path: $0.path, patch: $0.patch, preexisting: $0.before) },
-                reviewNotice: row.reviewNotice)
+                reviewNotice: row.reviewNotice, needsReview: row.needsReview)
         }
         threadIDs = ids
         itemIDs = items
@@ -73,11 +73,14 @@ import Foundation
         )
     }
 
-    private func draft(_ input: ConnectedState.Input, model: String) -> Draft {
+    private func draft(_ input: ConnectedState.Input, model: String, owner: ConnectedState.Account? = nil) -> Draft
+    {
         Draft(
             text: input.text, location: input.worktree ? .worktree : .local, branch: input.base,
             access: state.projectID == nil ? .none : input.access,
-            identity: Identity(accountID: state.accountID, provider: state.provider, host: .mac, model: model))
+            identity: Identity(
+                accountID: owner?.id ?? state.accountID, provider: owner?.provider ?? state.provider, host: .mac,
+                model: model))
     }
 
     func edit(_ value: Draft) {
