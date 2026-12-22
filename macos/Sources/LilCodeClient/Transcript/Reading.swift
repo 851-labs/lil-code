@@ -349,7 +349,7 @@ final class BlockRow: Surface {
     let body = Reading()
     let codeScroll = HorizontalScrollView()
     private var measurement: (width: CGFloat, height: CGFloat)?
-    private let summary = NSButton(title: "", target: nil, action: nil)
+    private let summary = Tool()
     private let filename = NSTextField(labelWithString: "")
     let copy = TranscriptButton("doc.on.doc", "Copy code")
     let wrap = TranscriptButton("arrow.turn.down.left", "Wrap lines")

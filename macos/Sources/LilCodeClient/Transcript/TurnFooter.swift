@@ -9,8 +9,8 @@ final class TurnFooter: Surface {
     private let heading = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     private let folder = NSTextField(labelWithString: "")
-    let primary = NSButton(title: "Allow once", target: nil, action: nil)
-    let secondary = NSButton(title: "Decline", target: nil, action: nil)
+    let primary = Tool("", "Allow once", role: .primary, size: .large)
+    let secondary = Tool("", "Decline", role: .destructive, size: .large)
     private var phase = Phase.idle
     var onDecision: (Approval, Bool) -> Void = { _, _ in }
     var onRetry: () -> Void = {}
@@ -29,16 +29,13 @@ final class TurnFooter: Surface {
         folder.lineBreakMode = .byTruncatingMiddle
         folder.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         folder.textColor = .secondaryLabelColor
-        primary.target = self
-        primary.action = #selector(accept)
-        secondary.target = self
-        secondary.action = #selector(decline)
-        secondary.toolTip = "Decline this edit"
+        primary.invoke = { [weak self] in self?.accept() }
+        secondary.invoke = { [weak self] in self?.decline() }
         add(group, spinner, symbol, heading, detail, folder, primary, secondary)
     }
     required init?(coder: NSCoder) { nil }
 
-    @objc private func accept() {
+    private func accept() {
         guard primary.isEnabled else { return }
         switch phase {
         case .waiting(let request): onDecision(request, true)
@@ -47,7 +44,7 @@ final class TurnFooter: Surface {
         }
     }
 
-    @objc private func decline() {
+    private func decline() {
         if secondary.isEnabled, case .waiting(let request) = phase { onDecision(request, false) }
     }
 
@@ -82,14 +79,16 @@ final class TurnFooter: Surface {
             folder.isHidden = false
             secondary.isHidden = false
             secondary.isEnabled = request.serverID == nil || available
-            primary.title = request.serverID == nil ? "Allow once" : "Review and Allow…"
-            secondary.title = request.serverID == nil ? "Decline" : "Review and Decline…"
-            primary.toolTip = available ? "Allow this edit once" : "Connect the account first"
+            let review = request.serverID != nil
+            primary.caption(review ? "Review and Allow…" : "Allow once")
+            secondary.caption(review ? "Review and Decline…" : "Decline")
+            primary.toolTip = available ? primary.title : "Connect the account first"
+            secondary.toolTip = secondary.isEnabled ? secondary.title : "Connect the account first"
         case .failed(let message):
             symbol.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
             heading.stringValue = "Turn failed"
             detail.stringValue = message
-            primary.title = "Retry"
+            primary.caption("Retry")
             primary.toolTip = available ? "Retry this turn" : "Connect the account first"
         }
         heading.toolTip = heading.stringValue
@@ -99,11 +98,19 @@ final class TurnFooter: Surface {
         if changed { fadeIn() }
     }
 
-    var height: CGFloat {
+    private var primaryWidth: CGFloat { max(80, primary.fitted) }
+    private var secondaryWidth: CGFloat { max(80, secondary.fitted) }
+    private var buttonHeight: CGFloat { max(primary.fittingSize.height, secondary.fittingSize.height) }
+
+    private func stacksButtons(at width: CGFloat) -> Bool {
+        !secondary.isHidden && primaryWidth + secondaryWidth + 38 > width
+    }
+
+    func height(for width: CGFloat) -> CGFloat {
         switch phase {
         case .idle: 0
         case .streaming: 28
-        case .waiting: 144
+        case .waiting: 144 + (stacksButtons(at: width) ? buttonHeight + 8 : 0)
         case .failed: 118
         }
     }
@@ -120,12 +127,15 @@ final class TurnFooter: Surface {
             heading.place(40, 14, w - 56, 20)
             detail.place(15, 43, w - 30, 20)
             folder.place(15, 68, w - 30, 18)
-            let h = max(primary.fittingSize.height, secondary.fittingSize.height)
-            let y = height - h - 15
-            let primaryWidth = max(80, primary.fittingSize.width)
-            let secondaryWidth = max(80, secondary.fittingSize.width)
-            primary.place(w - 15 - primaryWidth, y, primaryWidth, h)
-            secondary.place(primary.frame.minX - 8 - secondaryWidth, y, secondaryWidth, h)
+            let h = buttonHeight
+            let y = bounds.height - h - 15
+            if stacksButtons(at: w) {
+                primary.place(15, y, w - 30, h)
+                secondary.place(15, y - h - 8, w - 30, h)
+            } else {
+                primary.place(w - 15 - primaryWidth, y, primaryWidth, h)
+                secondary.place(primary.frame.minX - 8 - secondaryWidth, y, secondaryWidth, h)
+            }
         }
     }
 }

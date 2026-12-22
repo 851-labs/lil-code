@@ -1,7 +1,7 @@
 import AppKit
 import LilCodeUI
 
-class WelcomeButton: NSButton {
+class WelcomeButton: Tool {
     override var acceptsFirstResponder: Bool { isEnabled }
 
     override func keyDown(with event: NSEvent) {
@@ -35,7 +35,7 @@ final class SubscriptionButton: WelcomeButton {
 
     init(_ provider: WelcomeView.Provider) {
         self.provider = provider
-        super.init(frame: .zero)
+        super.init()
         isBordered = false
         focusRingType = .exterior
         let symbol: HarnessSymbol = provider == .codex ? .codex : .claudeCode

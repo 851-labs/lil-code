@@ -40,7 +40,8 @@ enum TranscriptPreview {
         panel.title = name
         let root = Surface(.windowBackgroundColor)
         let heading = label(name, 14, .labelColor, .semibold)
-        let close = NSButton(title: "Done", target: panel, action: #selector(NSPanel.cancelOperation(_:)))
+        let close = Tool("", "Done", role: .primary)
+        close.invoke = { [weak panel] in panel?.cancelOperation(nil) }
         close.keyEquivalent = "\u{1b}"
         close.place(width - 90, 12, 76, 28)
         heading.place(20, 17, width - 120, 20)

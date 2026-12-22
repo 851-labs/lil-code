@@ -16,8 +16,8 @@ final class Composer: Surface, NSTextViewDelegate {
     private let progress = NSProgressIndicator()
     let engine = ComboBox(
         "Model", placeholder: "Search models…", placement: .init(side: .above, alignment: .trailing))
-    private let unavailable = NSButton(title: "", target: nil, action: nil)
-    private let submit = NSButton(title: "", target: nil, action: nil)
+    private let unavailable = Tool("exclamationmark.circle")
+    private let submit = Tool.circular("arrow.up", tip: "Send")
     private let sendIcon = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: "Send")
     private let stopIcon = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "Stop")
     private let model: ConversationModel
@@ -101,17 +101,8 @@ final class Composer: Surface, NSTextViewDelegate {
         progress.isDisplayedWhenStopped = false
         progress.setAccessibilityElement(false)
         engine.onSelect = { [weak model] in model?.perform(.model($0)) }
-        unavailable.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)
-        unavailable.imagePosition = .imageLeading
         unavailable.target = self
         unavailable.action = #selector(connect)
-        submit.imagePosition = .imageOnly
-        submit.controlSize = .large
-        if #available(macOS 26, *) {
-            submit.borderShape = .circle
-        } else {
-            submit.bezelStyle = .circular
-        }
         submit.target = self
         submit.action = #selector(submitMessage)
         lock.setAccessibilityElement(false)
@@ -281,14 +272,12 @@ final class Composer: Surface, NSTextViewDelegate {
             editor.isEditable = !live.locked || live.connecting
             unavailable.isHidden = live.notice == nil
             unavailable.isEnabled = live.recovery != nil && !live.locked
-            unavailable.title = live.notice ?? ""
+            unavailable.caption(live.notice ?? "")
             unavailable.lineBreakMode = .byTruncatingMiddle
         } else {
             unavailable.isHidden = model.available
-            unavailable.title = "Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts"
+            unavailable.caption("Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts")
         }
-        unavailable.toolTip = unavailable.title
-        unavailable.setAccessibilityLabel(unavailable.title)
         updateHeight()
         updateSubmit()
         needsLayout = true

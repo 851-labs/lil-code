@@ -3,7 +3,7 @@ import LilCodeUI
 
 /// One native control for the entire disclosure. Keep the arrow next to its
 /// caption and reserve its width even when it disappears on mouse exit.
-final class DisclosureButton: NSButton, HoverTracking {
+final class DisclosureButton: Tool, HoverTracking {
     let caption = label("", 14, .secondaryLabelColor)
     var linkWidth: CGFloat = 0 { didSet { if oldValue != linkWidth { needsLayout = true } } }
     private let glyph = NSImageView()
@@ -12,14 +12,10 @@ final class DisclosureButton: NSButton, HoverTracking {
     private var hovered = false
     private var expanded: Bool?
     private var hasIcon = false
-    var invoke: () -> Void = {}
 
     init() {
-        super.init(frame: .zero)
-        title = ""
+        super.init()
         isBordered = false
-        target = self
-        action = #selector(activate)
         setAccessibilityElement(true)
         for view in [glyph, chevron] {
             view.contentTintColor = .secondaryLabelColor
@@ -55,8 +51,6 @@ final class DisclosureButton: NSButton, HoverTracking {
         reveal()
         needsLayout = true
     }
-
-    @objc private func activate() { if expanded != nil { invoke() } }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49 {
@@ -114,7 +108,7 @@ final class DisclosureButton: NSButton, HoverTracking {
 
 final class ToolRow: Surface {
     let header = DisclosureButton()
-    let file = NSButton()
+    let file = Tool()
     private(set) var line: TranscriptNode.Line?
     private var expanded: Bool?
     private var linked: String?
@@ -123,7 +117,6 @@ final class ToolRow: Surface {
     init() {
         super.init()
         file.isBordered = false
-        file.title = ""
         file.alignment = .left
         file.lineBreakMode = .byTruncatingMiddle
         file.target = self

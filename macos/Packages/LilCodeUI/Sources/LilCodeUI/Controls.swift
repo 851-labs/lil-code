@@ -131,7 +131,13 @@ private final class DocumentScrollView: NSScrollView {
 
 /// Closure-based target/action convenience. AppKit owns drawing, interaction,
 /// keyboard focus, accessibility and control metrics.
-public final class Tool: NSButton {
+open class Tool: NSButton {
+    /// Emphasis never assigns a default key. Approval must be deliberate.
+    public enum Role { case standard, primary, destructive }
+
+    public var role: Role {
+        didSet { if role != oldValue { updateRole() } }
+    }
     public var invoke: () -> Void = {}
     public var icon: String { didSet { if oldValue != icon { updateImage() } } }
     public var iconSize: CGFloat = 13 {
@@ -139,13 +145,20 @@ public final class Tool: NSButton {
     }
     public var fitted: CGFloat { ceil(fittingSize.width) }
 
-    public init(_ icon: String = "", _ text: String = "", tip: String? = nil) {
+    public init(
+        _ icon: String = "", _ text: String = "", tip: String? = nil, role: Role = .standard,
+        size: NSControl.ControlSize = .regular
+    ) {
         self.icon = icon
+        self.role = role
         super.init(frame: .zero)
         title = text
+        controlSize = size
+        if #available(macOS 26, *) { borderShape = .capsule }
         toolTip = tip ?? (text.isEmpty ? nil : text)
         target = self
         action = #selector(pressed)
+        updateRole()
         updateImage()
         setAccessibilityLabel(tip ?? text)
     }
@@ -153,8 +166,7 @@ public final class Tool: NSButton {
 
     /// A symbol-only action with a circular bezel and a spoken name.
     public static func circular(_ icon: String, tip: String) -> Tool {
-        let button = Tool(icon, tip: tip)
-        button.controlSize = .large
+        let button = Tool(icon, tip: tip, size: .large)
         if #available(macOS 26, *) {
             button.borderShape = .circle
         } else {
@@ -163,7 +175,20 @@ public final class Tool: NSButton {
         return button
     }
 
-    @objc private func pressed() { invoke() }
+    public static func checkbox(_ title: String) -> NSButton {
+        NSButton(checkboxWithTitle: title, target: nil, action: nil)
+    }
+
+    @objc private func pressed() { if isEnabled { invoke() } }
+
+    private func updateRole() {
+        hasDestructiveAction = role == .destructive
+        switch role {
+        case .standard: bezelColor = nil
+        case .primary: bezelColor = .controlAccentColor
+        case .destructive: bezelColor = .systemRed
+        }
+    }
 
     private func updateImage() {
         image = icon.isEmpty ? nil : NSImage(systemSymbolName: icon, accessibilityDescription: nil)

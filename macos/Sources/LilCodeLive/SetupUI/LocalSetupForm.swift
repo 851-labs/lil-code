@@ -13,15 +13,14 @@ final class LocalSetupForm: Surface {
     let accounts = NSPopUpButton(frame: .zero, pullsDown: false)
     let load = Tool("", "Load Accounts")
     let addAccount = Tool("", "Add Account…", tip: "Add Codex API Account…")
-    let allow = NSButton(
-        checkboxWithTitle: "Use this separately billed API account.", target: nil, action: nil)
+    let allow = Tool.checkbox("Use this separately billed API account.")
     let back = Tool("chevron.backward", "Back")
-    let connect = Tool("", "Connect")
-    let stop = Tool("", "Stop Local Server…")
+    let connect = Tool("", "Connect", role: .primary)
+    let stop = Tool("", "Stop Local Server…", role: .destructive)
     let status = NSTextField(wrappingLabelWithString: "")
     let command = label("")
     let installGuide = Tool("arrow.up.right.square", "Installation Guide")
-    let signIn = Tool("safari", "Sign In")
+    let signIn = Tool("safari", "Sign In", role: .primary)
     let cancelSignIn = Tool("", "Cancel Sign-In")
     let copyLogin = Tool("doc.on.doc", "Copy Command")
     var copyCommand: (String) -> Bool = { command in
@@ -69,7 +68,6 @@ final class LocalSetupForm: Surface {
         command.isSelectable = true
         mark.symbolConfiguration = .init(pointSize: 48, weight: .medium)
         mark.setAccessibilityElement(false)
-        signIn.bezelColor = .controlAccentColor
         signIn.invoke = { [weak self] in self?.send(.signIn) }
         cancelSignIn.invoke = { [weak self] in self?.send(.cancelSignIn) }
         installGuide.invoke = { [weak self] in self?.send(.installGuide) }

@@ -26,8 +26,8 @@ final class StressScene: Surface {
     private(set) var agents: Int
     let canvas = TranscriptCanvas()
     let composer = ComponentStory.composerExample()
-    let startButton = NSButton(title: "Start", target: nil, action: nil)
-    let resetButton = NSButton(title: "Reset", target: nil, action: nil)
+    let startButton = Tool("", "Start", role: .primary)
+    let resetButton = Tool("", "Reset")
     let destinations = NSSegmentedControl(
         labels: ["History", "10k lines", "Latest"], trackingMode: .selectOne, target: nil, action: nil)
     let cacheSwitch = NSSwitch()
@@ -136,7 +136,7 @@ final class StressScene: Surface {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, generation == key else { return }
                     running = false
-                    startButton.title = "Start"
+                    startButton.caption("Start")
                     if !measured { startButton.isEnabled = false }
                 }
             }
@@ -183,7 +183,7 @@ final class StressScene: Surface {
     @objc func toggleRun() {
         if running {
             running = false
-            startButton.title = "Resume"
+            startButton.caption("Resume")
             let key = generation
             source?.stop { [weak self] in
                 DispatchQueue.main.async { [weak self] in
@@ -193,7 +193,7 @@ final class StressScene: Surface {
             }
         } else {
             running = true
-            startButton.title = "Stop"
+            startButton.caption("Stop")
             source?.start()
         }
     }
@@ -222,7 +222,7 @@ final class StressScene: Surface {
         precondition(measured)
         beginScrolling(at: time)
         running = true
-        startButton.title = "Running"
+        startButton.caption("Running")
         source?.start(at: time, until: ticks)
     }
 
@@ -238,7 +238,7 @@ final class StressScene: Surface {
         canvas.setAutomatic(false)
         disposeSession()
         startButton.isEnabled = true
-        startButton.title = "Start"
+        startButton.caption("Start")
         status.stringValue = "Preparing transcript…"
         configure()
     }

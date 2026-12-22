@@ -9,13 +9,11 @@ private final class StripFade: NSView {
     }
 }
 
-final class Thumbnail: NSButton {
+final class Thumbnail: Tool {
     var move: (UInt16) -> Void = { _ in }
-    var open: () -> Void = {}
 
     init(_ asset: ViewedImage, image: NSImage?, index: Int, total: Int) {
-        super.init(frame: .zero)
-        title = ""
+        super.init()
         self.image = image
         imagePosition = .imageOnly
         isBordered = false
@@ -23,12 +21,9 @@ final class Thumbnail: NSButton {
         let suffix = image == nil ? ", preview unavailable" : ""
         toolTip = asset.name + suffix
         setAccessibilityLabel("\(asset.name), \(index + 1) of \(total)\(suffix)")
-        target = self
-        action = #selector(activate)
     }
     required init?(coder: NSCoder) { nil }
 
-    @objc private func activate() { open() }
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
         case 123, 124, 115, 119: move(event.keyCode)
@@ -135,7 +130,7 @@ final class ImageStrip: Surface {
             let item = items[i]
             let tile = Thumbnail(item, image: assets.images[item.id]?(), index: i, total: items.count)
             tile.frame = frames[i]
-            tile.open = { [weak self, weak tile] in
+            tile.invoke = { [weak self, weak tile] in
                 guard let tile, let image = tile.image else { return }
                 self?.preview(item, image, tile)
             }

@@ -40,11 +40,9 @@ package enum ButtonSection: String, CaseIterable {
             destructive
             ? "Delete a sample draft, then restore it. The red button affects only this example."
             : "Save uses the system accent color. Choose Cancel to reset the sample draft."
-        let cancel = Tool("", "Cancel")
-        let action = Tool("", destructive ? "Delete" : "Save")
-        for button in [cancel, action] { button.controlSize = .large }
-        action.hasDestructiveAction = destructive
-        action.bezelColor = destructive ? .systemRed : .controlAccentColor
+        let cancel = Tool("", "Cancel", size: .large)
+        let role: Tool.Role = destructive ? .destructive : .primary
+        let action = Tool("", destructive ? "Delete" : "Save", role: role, size: .large)
         root.add(cancel, action)
         root.arrange = { size in
             let x = floor((size.width - 204) / 2)
@@ -54,8 +52,7 @@ package enum ButtonSection: String, CaseIterable {
         let restore = { [weak action] in
             action?.caption(destructive ? "Delete" : "Save")
             action?.icon = ""
-            action?.hasDestructiveAction = destructive
-            action?.bezelColor = destructive ? .systemRed : .controlAccentColor
+            action?.role = role
         }
         cancel.invoke = { [weak sample] in
             restore()
@@ -64,10 +61,9 @@ package enum ButtonSection: String, CaseIterable {
         action.invoke = { [weak action, weak sample] in
             guard let action else { return }
             if destructive {
-                if action.hasDestructiveAction {
+                if action.role == .destructive {
                     action.caption("Restore")
-                    action.hasDestructiveAction = false
-                    action.bezelColor = nil
+                    action.role = .standard
                     sample?.didChange("Draft deleted")
                 } else {
                     restore()

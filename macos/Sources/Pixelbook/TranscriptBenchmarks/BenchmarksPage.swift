@@ -22,13 +22,13 @@ extension ComponentStory {
 @MainActor final class BenchmarksPage: Surface {
     let table = ReadingTable()
     private let modes = NSPopUpButton()
-    private let action = NSButton()
-    private let replay = NSButton()
-    private let compare = NSButton()
+    private let action = Tool(role: .primary)
+    private let replay = Tool()
+    private let compare = Tool()
     private let saved = NSPopUpButton()
-    private let pin = NSButton()
-    private let folder = NSButton()
-    private let expand = NSButton()
+    private let pin = Tool()
+    private let folder = Tool()
+    private let expand = Tool()
     private var expanded = false
     private let metric = NSPopUpButton()
     private let progress = Chrome.label("", 12, color: .secondaryLabelColor)
@@ -68,13 +68,10 @@ extension ComponentStory {
             (folder, "Show files", #selector(showFiles)),
             (expand, "More details", #selector(expandDetails)),
         ] {
-            button.title = title
-            button.bezelStyle = .rounded
-            button.setButtonType(.momentaryPushIn)
+            button.caption(title)
             button.target = self
             button.action = selector
         }
-        action.bezelColor = .controlAccentColor
         expand.bezelStyle = .inline
         expand.controlSize = .small
         replay.toolTip = "Run the selected case in a new process."
@@ -218,7 +215,7 @@ extension ComponentStory {
         if let run {
             let info = ReadingDetails(scenario: key, kind: table.kind, run: run, history: history, pinned: pinned)
             expand.isHidden = !key.motion || table.kind != .primary || info.rows.isEmpty
-            expand.title = expanded ? "Less detail" : "More details"
+            expand.caption(expanded ? "Less detail" : "More details")
             detail.stringValue = expanded ? info.summary : info.overview
             if let item = metric.selectedItem?.representedObject as? String {
                 trend.stringValue = info.timeline(item)
@@ -237,8 +234,8 @@ extension ComponentStory {
         replay.isEnabled = idle
         folder.isEnabled = run != nil
         pin.isEnabled = idle && run?.complete == true
-        pin.title = pinned != nil && run?.id == pinned ? "Unpin" : "Pin"
-        action.title = idle ? "Run" : "Stop"
+        pin.caption(pinned != nil && run?.id == pinned ? "Unpin" : "Pin")
+        action.caption(idle ? "Run" : "Stop")
     }
 
     @objc private func pinRun() {

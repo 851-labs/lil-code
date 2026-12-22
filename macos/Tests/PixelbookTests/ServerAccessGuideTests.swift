@@ -36,6 +36,8 @@ import Testing
         let update = try panel(.update)
         let busy = try panel(.busy)
         let approval = try panel(.approval)
+        #expect(approval.allow.role == .primary && approval.deny.role == .destructive)
+        #expect(approval.allow.keyEquivalent.isEmpty && approval.deny.keyEquivalent.isEmpty)
         #expect(update.check.title == "Try update")
         #expect(busy.check.title == "Check again" && approval.check.title == "Check again")
         #expect(update.check.sendAction(update.check.action, to: update.check.target))
@@ -49,8 +51,10 @@ import Testing
         // The sample requests start on the main actor. Allow it to drain
         // pending AppKit work before testing the completed responses.
         let pending = [update, busy, approval, denied, revoked]
-        let deadline = ContinuousClock.now + .seconds(3)
-        while pending.contains(where: { !$0.check.isEnabled }) && ContinuousClock.now < deadline {
+        // Other gallery tests can occupy the main actor for a whole render
+        // pass. Count opportunities to process replies, excluding that time.
+        for _ in 0..<300 {
+            if pending.allSatisfy({ $0.check.isEnabled }) { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         try #require(pending.allSatisfy { $0.check.isEnabled })

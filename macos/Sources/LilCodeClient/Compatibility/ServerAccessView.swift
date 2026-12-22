@@ -70,9 +70,9 @@ final class ServerAccessView: Surface {
     let detail = NSTextField(wrappingLabelWithString: "")
     private let rule = NSBox()
     private let proposal = label("", 13, .labelColor, .medium)
-    let check = NSButton(title: "Check again", target: nil, action: nil)
-    let deny = NSButton(title: "Deny", target: nil, action: nil)
-    let allow = NSButton(title: "Allow once", target: nil, action: nil)
+    let check = Tool("", "Check again")
+    let deny = Tool("", "Deny", role: .destructive)
+    let allow = Tool("", "Allow once", role: .primary)
     var send: (AccessState.Action) -> Void = { _ in }
     private var requestID: UUID?
     private var primaryAction: AccessState.Request = .check
@@ -110,9 +110,9 @@ final class ServerAccessView: Surface {
         detail.stringValue = report.detail
         primaryAction = report.availableUpdate.map(AccessState.Request.update) ?? .check
         switch state.pending {
-        case .update: check.title = "Updating…"
-        case .check: check.title = "Checking…"
-        default: check.title = report.availableUpdate == nil ? "Check again" : "Try update"
+        case .update: check.caption("Updating…")
+        case .check: check.caption("Checking…")
+        default: check.caption(report.availableUpdate == nil ? "Check again" : "Try update")
         }
         check.isEnabled = state.pending == nil
         for view in [proposal, deny, allow, rule] { view.isHidden = requestID == nil }
@@ -126,7 +126,8 @@ final class ServerAccessView: Surface {
         needsLayout = true
     }
 
-    @objc private func press(_ button: NSButton) {
+    @objc private func press(_ button: Tool) {
+        guard button.isEnabled else { return }
         if button === check {
             send(.request(primaryAction))
         } else if let requestID {

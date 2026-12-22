@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 
 /// A provider grants access to individual previews. Markdown alone cannot
 /// cause a network request or a read from the local file system.
@@ -47,21 +48,17 @@ struct TranscriptAssets {
     }
 }
 
-final class TranscriptButton: NSButton {
-    var invoke: () -> Void = {}
+final class TranscriptButton: Tool {
 
     private let circular: Bool
 
     init(_ symbol: String, _ name: String, circular: Bool = false) {
         self.circular = circular
-        super.init(frame: .zero)
-        title = ""
+        super.init()
         isBordered = false
         imagePosition = .imageOnly
         contentTintColor = circular ? .labelColor : .secondaryLabelColor
         if circular { symbolConfiguration = .init(pointSize: 17, weight: .regular) }
-        target = self
-        action = #selector(activate)
         setIcon(symbol, name)
     }
     required init?(coder: NSCoder) { nil }
@@ -78,12 +75,10 @@ final class TranscriptButton: NSButton {
     }
 
     func setIcon(_ symbol: String, _ name: String) {
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        icon = symbol
         toolTip = name
         setAccessibilityLabel(name)
     }
-
-    @objc private func activate() { invoke() }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 36 || event.keyCode == 76 { performClick(nil) } else { super.keyDown(with: event) }

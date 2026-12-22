@@ -5,10 +5,8 @@ extension ControlSource {
         switch section {
         case .primary:
             return """
-                let cancel = Tool("", "Cancel")
-                let save = Tool("", "Save")
-                for button in [cancel, save] { button.controlSize = .large }
-                save.bezelColor = .controlAccentColor
+                let cancel = Tool("", "Cancel", size: .large)
+                let save = Tool("", "Save", role: .primary, size: .large)
                 save.invoke = { [weak save] in
                     save?.icon = "checkmark"
                     save?.caption("Saved")
@@ -20,23 +18,18 @@ extension ControlSource {
                 """
         case .destructive:
             return """
-                let cancel = Tool("", "Cancel")
-                let delete = Tool("", "Delete")
-                for button in [cancel, delete] { button.controlSize = .large }
-                delete.hasDestructiveAction = true
-                delete.bezelColor = .systemRed
+                let cancel = Tool("", "Cancel", size: .large)
+                let delete = Tool("", "Delete", role: .destructive, size: .large)
                 let restore = { [weak delete] in
                     delete?.caption("Delete")
-                    delete?.hasDestructiveAction = true
-                    delete?.bezelColor = .systemRed
+                    delete?.role = .destructive
                 }
                 cancel.invoke = restore
                 delete.invoke = { [weak delete] in
                     guard let delete else { return }
-                    if delete.hasDestructiveAction {
+                    if delete.role == .destructive {
                         delete.caption("Restore")
-                        delete.hasDestructiveAction = false
-                        delete.bezelColor = nil
+                        delete.role = .standard
                     } else {
                         restore()
                     }

@@ -7,13 +7,11 @@ import LilCodeUI
 @MainActor final class CodexAccountSheet: NSObject, NSTextFieldDelegate {
     let window: NSPanel
     let key = NSSecureTextField()
-    let billing = NSButton(
-        checkboxWithTitle: "I understand that API use is billed separately from ChatGPT.",
-        target: nil, action: nil)
-    let sharing = NSButton(
-        checkboxWithTitle: "Share this key with all current and future fully paired devices.",
-        target: nil, action: nil)
-    let save = Tool("", "Save Account")
+    let billing = Tool.checkbox(
+        "I understand that API use is billed separately from ChatGPT.")
+    let sharing = Tool.checkbox(
+        "Share this key with all current and future fully paired devices.")
+    let save = Tool("", "Save Account", role: .primary)
     let dismiss = Tool("", "Cancel")
     private let validation = label("", 12, .secondaryLabelColor)
     private var reply: (@MainActor (Data?) -> Void)?

@@ -1,4 +1,5 @@
 import AppKit
+import LilCodeUI
 import Testing
 
 @testable import LilCodeClient
@@ -32,6 +33,46 @@ func eventually(_ check: () -> Bool) async throws {
 
 @MainActor
 struct TurnTests {
+    @Test func approvalAndRetryUseTheSameButtonRolesAtEveryWidth() throws {
+        _ = NSApplication.shared
+        let footer = TurnFooter()
+        let request = Approval(action: "Run swift test", folder: "Fieldbook", serverID: "pending")
+        var responses = [Bool]()
+        var retries = 0
+        footer.onDecision = { _, allow in responses.append(allow) }
+        footer.onRetry = { retries += 1 }
+        footer.show(.waiting(request), agent: "Codex")
+        let allow = footer.primary
+        let decline = footer.secondary
+        #expect(allow.role == .primary && allow.bezelColor == .controlAccentColor)
+        #expect(decline.role == .destructive && decline.bezelColor == .systemRed)
+        #expect(!allow.hasDestructiveAction && decline.hasDestructiveAction)
+        #expect(allow.title == "Review and Allow…" && decline.title == "Review and Decline…")
+        for width: CGFloat in [736, 410, 300, 392, 736] {
+            footer.place(0, 0, width, footer.height(for: width))
+            footer.layoutSubtreeIfNeeded()
+            for button in [allow, decline] {
+                #expect(button.controlSize == .large)
+                if #available(macOS 26, *) { #expect(button.borderShape == .capsule) }
+                #expect(button.accessibilityLabel() == button.title && button.keyEquivalent.isEmpty)
+                #expect(footer.bounds.contains(button.frame) && button.frame.minY >= 86)
+                #expect(button.frame.width >= button.fitted)
+            }
+            #expect(!allow.frame.intersects(decline.frame))
+        }
+        footer.show(.waiting(request), agent: "Codex", available: false)
+        for button in [allow, decline] {
+            #expect(!button.isEnabled)
+            button.invoke()
+        }
+        #expect(responses.isEmpty)
+        footer.show(.failed("Connection closed"), agent: "Codex")
+        #expect(allow.title == "Retry" && allow.accessibilityLabel() == "Retry" && decline.isHidden)
+        #expect(allow.role == .primary && allow.isEnabled)
+        allow.invoke()
+        #expect(retries == 1 && responses.isEmpty)
+    }
+
     @Test func stopIgnoresLateOutputWhileOtherThreadFinishes() async throws {
         let client = ControlledClient()
         let model = ConversationModel(client: client)

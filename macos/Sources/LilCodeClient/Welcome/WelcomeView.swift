@@ -19,7 +19,7 @@ package final class WelcomeView: Surface {
     private let detail = label("Start a conversation. Add a project anytime.", 15, .secondaryLabelColor)
     private let codexButton = SubscriptionButton(.codex)
     private let claudeButton = SubscriptionButton(.claude)
-    package let more: NSButton = WelcomeButton(title: "More Options…", target: nil, action: nil)
+    package let more: NSButton = WelcomeButton("", "More Options…")
     private let spinner = NSProgressIndicator()
     private let warning = NSImageView()
     let status = NSTextField(wrappingLabelWithString: "")

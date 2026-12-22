@@ -81,7 +81,7 @@ extension ComponentStory {
             case .streaming, .idle: false
             }
         let example = ComponentExample(root, widths: 300...730, resettable: resettable) { width, _ in
-            footer.isHidden ? status.arrange(width: width) : footer.height
+            footer.isHidden ? status.arrange(width: width) : footer.height(for: width)
         }
         root.arrange = { size in
             footer.frame = CGRect(origin: .zero, size: size)
@@ -137,11 +137,12 @@ extension ComponentStory {
         composer.openAccounts = { [weak composer] in settings?.open(.accounts, from: composer?.window) }
         group.add(composer, footer)
         if let context { group.addSubview(context) }
-        let example = ComponentExample(group, widths: 440...760, resettable: true) { _, _ in
-            composer.height + (footer.isHidden ? 0 : footer.height + 16) + (context?.isHidden == false ? 36 : 0)
+        let example = ComponentExample(group, widths: 440...760, resettable: true) { width, _ in
+            composer.height + (footer.isHidden ? 0 : footer.height(for: width) + 16)
+                + (context?.isHidden == false ? 36 : 0)
         }
         group.arrange = { size in
-            footer.place(0, 0, size.width, footer.height)
+            footer.place(0, 0, size.width, footer.height(for: size.width))
             context?.place(0, 0, size.width, 29)
             composer.place(0, size.height - composer.height, size.width, composer.height)
         }

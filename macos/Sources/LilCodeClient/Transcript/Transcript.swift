@@ -256,7 +256,8 @@ final class Transcript: Surface {
             end += 1
         }
         let bottom = top + heights.total
-        let height = max(size.height, bottom + (footer.isHidden ? 10 : footer.height + 16))
+        let footerHeight = footer.height(for: width)
+        let height = max(size.height, bottom + (footer.isHidden ? 10 : footerHeight + 16))
         let y =
             follow
             ? height - size.height : min(height - size.height, max(0, top + heights.top(of: pivot) + within))
@@ -272,7 +273,7 @@ final class Transcript: Surface {
             row.removeFromSuperview()
             views[id] = nil
         }
-        footer.place(left, toolbarHeight + bottom, width, footer.height)
+        footer.place(left, toolbarHeight + bottom, width, footerHeight)
         canvas.place(0, 0, size.width, toolbarHeight + height)
         if abs(scroll.documentVisibleRect.minY - y) >= 0.5 {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: y))

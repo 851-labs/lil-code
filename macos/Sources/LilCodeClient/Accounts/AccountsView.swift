@@ -66,7 +66,7 @@ private final class AccountRow: Surface {
     private let provider = label("", 12, .secondaryLabelColor)
     private let status = NSTextField(labelWithString: "")
     private let indicator = NSImageView()
-    private let change = NSButton(title: "", target: nil, action: nil)
+    private let change = Tool()
     private let divider = NSBox()
     private let model: ConversationModel
     private let accountID: String
@@ -98,7 +98,8 @@ private final class AccountRow: Surface {
             systemSymbolName: connected ? "checkmark.circle.fill" : "minus.circle", accessibilityDescription: nil)
         indicator.contentTintColor = connected ? .systemGreen : .secondaryLabelColor
         status.stringValue = connected ? "Connected" : "Disconnected"
-        change.title = connected ? "Disconnect" : "Connect"
+        change.caption(connected ? "Disconnect" : "Connect")
+        change.role = connected ? .destructive : .primary
         let help = "\(change.title) \(account.name) on \(host.rawValue)"
         change.setAccessibilityLabel(help)
         change.toolTip = help

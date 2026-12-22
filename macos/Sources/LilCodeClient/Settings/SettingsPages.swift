@@ -10,7 +10,7 @@ final class SettingsGeneral: Surface {
     private let form: GroupedForm
     private let project = label("", 13, .secondaryLabelColor)
     private let host = label("", 13, .secondaryLabelColor)
-    private let account = NSButton(title: "", target: nil, action: nil)
+    private let account = Tool()
     var manage: () -> Void = {}
 
     init(model: ConversationModel, preferences: WindowPreferences) {
