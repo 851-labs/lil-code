@@ -38,10 +38,17 @@ pub(super) struct Group {
 }
 
 struct Members {
-    chats: HashMap<String, Chat>,
+    chats: HashMap<String, Member>,
     turns: usize,
     active: usize,
     process: Option<Process>,
+}
+
+struct Member {
+    chat: Chat,
+    // A thread may still be present in its earlier, differently scoped
+    // worker. Only the group that accepted this turn owns its outcome.
+    last_turn: String,
 }
 
 fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -49,11 +56,15 @@ fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Groups {
-    pub(super) fn retire(&self, only: Option<&str>) {
+    pub(super) fn retire(&self, only: Option<(&str, &str)>) {
         let mut release = Vec::new();
         for group in lock(&self.0).iter().filter_map(Weak::upgrade) {
             let mut m = lock(&group.members);
-            if only.is_none_or(|id| m.chats.contains_key(id)) {
+            if only.is_none_or(|(thread, turn)| {
+                m.chats
+                    .get(thread)
+                    .is_some_and(|member| member.last_turn == turn)
+            }) {
                 release.extend(m.process.take());
             }
         }
@@ -65,6 +76,7 @@ impl Groups {
         &self,
         identity: Arc<Identity>,
         thread: &str,
+        turn: &str,
         task: &mut Task,
     ) -> Result<Claim> {
         let saved = saved_home(task)?;
@@ -163,7 +175,12 @@ impl Groups {
         let chat = m
             .chats
             .entry(thread.to_owned())
-            .or_insert_with(|| Arc::new(AsyncMutex::new(Conversation::new(task))))
+            .and_modify(|member| turn.clone_into(&mut member.last_turn))
+            .or_insert_with(|| Member {
+                chat: Arc::new(AsyncMutex::new(Conversation::new(task))),
+                last_turn: turn.to_owned(),
+            })
+            .chat
             .clone();
         m.active += 1;
         m.turns += 1;

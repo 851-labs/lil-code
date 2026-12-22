@@ -49,10 +49,17 @@ fn reopened_home_keeps_capacity_for_dormant_members() {
     let scope = scope(profile.path());
     let groups = Groups::default();
     let home = uid();
-    let restored = |name: &str| groups.admit(scope.clone(), &uid(), &mut task(Some((&home, name))));
+    let restored = |name: &str| {
+        groups.admit(
+            scope.clone(),
+            &uid(),
+            &uid(),
+            &mut task(Some((&home, name))),
+        )
+    };
     let first = restored("one").unwrap();
     let new = groups
-        .admit(scope.clone(), &uid(), &mut task(None))
+        .admit(scope.clone(), &uid(), &uid(), &mut task(None))
         .unwrap();
     assert!(!Arc::ptr_eq(&first.group, &new.group));
     let others: Vec<_> = ["two", "three", "four"]
@@ -71,11 +78,11 @@ fn reset_cannot_claim_a_dormant_groups_home() {
     let first = uid();
     std::fs::create_dir_all(profile.path().join("workers").join(&first)).unwrap();
     let fresh = groups
-        .admit(scope.clone(), &first, &mut task(None))
+        .admit(scope.clone(), &first, &uid(), &mut task(None))
         .unwrap();
     assert_ne!(fresh.group.home, first);
     let prior = groups
-        .admit(scope, &uid(), &mut task(Some((&first, "original"))))
+        .admit(scope, &uid(), &uid(), &mut task(Some((&first, "original"))))
         .unwrap();
     assert_eq!(prior.group.home, first);
 }
@@ -96,9 +103,9 @@ fn elevated_first_member_does_not_block_restoring_its_sibling() {
     let first = uid();
     let mut read = task(None);
     read.access = Access::Read;
-    let active = groups.admit(elevated, &first, &mut read).unwrap();
+    let active = groups.admit(elevated, &first, &uid(), &mut read).unwrap();
     let sibling = groups
-        .admit(original, &uid(), &mut task(Some((&first, "saved"))))
+        .admit(original, &uid(), &uid(), &mut task(Some((&first, "saved"))))
         .unwrap();
     assert_eq!(sibling.group.home, first);
     assert!(!Arc::ptr_eq(&active.group, &sibling.group));
@@ -112,12 +119,17 @@ fn opening_a_project_does_not_rotate_an_unrelated_group_early() {
     let original = scope(profile.path());
     let home = uid();
     let active = groups
-        .admit(original.clone(), &home, &mut task(None))
+        .admit(original.clone(), &home, &uid(), &mut task(None))
         .unwrap();
     let second = uid();
     for _ in 1..PROJECT_TURNS {
         let mut sibling = groups
-            .admit(original.clone(), &second, &mut task(Some((&home, "saved"))))
+            .admit(
+                original.clone(),
+                &second,
+                &uid(),
+                &mut task(Some((&home, "saved"))),
+            )
             .unwrap();
         sibling.complete = true;
     }
@@ -125,9 +137,9 @@ fn opening_a_project_does_not_rotate_an_unrelated_group_early() {
     Arc::get_mut(&mut project).unwrap().access = Access::Read;
     let mut read = task(None);
     read.access = Access::Read;
-    let _new = groups.admit(project, &uid(), &mut read).unwrap();
+    let _new = groups.admit(project, &uid(), &uid(), &mut read).unwrap();
     let restored = groups
-        .admit(original, &second, &mut task(Some((&home, "saved"))))
+        .admit(original, &second, &uid(), &mut task(Some((&home, "saved"))))
         .unwrap();
     assert!(Arc::ptr_eq(&restored.group, &active.group));
 }
@@ -138,25 +150,62 @@ fn rotate_at_the_limit_even_when_a_sibling_is_active() {
     let scope = scope(profile.path());
     let groups = Groups::default();
     let home = uid();
-    let sibling = groups.admit(scope.clone(), &home, &mut task(None)).unwrap();
+    let sibling = groups
+        .admit(scope.clone(), &home, &uid(), &mut task(None))
+        .unwrap();
     let id = uid();
     for _ in 1..TURNS {
         let mut turn = groups
-            .admit(scope.clone(), &id, &mut task(Some((&home, "saved"))))
+            .admit(
+                scope.clone(),
+                &id,
+                &uid(),
+                &mut task(Some((&home, "saved"))),
+            )
             .unwrap();
         assert!(Arc::ptr_eq(&sibling.group, &turn.group));
         turn.complete = true;
     }
     let fresh = groups
-        .admit(scope.clone(), &uid(), &mut task(None))
+        .admit(scope.clone(), &uid(), &uid(), &mut task(None))
         .unwrap();
     assert!(!Arc::ptr_eq(&sibling.group, &fresh.group));
     assert!(lock(&sibling.group.members).process.is_none());
     drop(sibling);
     let resumed = groups
-        .admit(scope, &id, &mut task(Some((&home, "saved"))))
+        .admit(scope, &id, &uid(), &mut task(Some((&home, "saved"))))
         .unwrap();
     assert_eq!(resumed.group.home, home);
+}
+
+#[test]
+fn only_the_latest_claim_can_retire_a_worker_after_finalization() {
+    let profile = tempfile::tempdir().unwrap();
+    let scope = scope(profile.path());
+    let groups = Groups::default();
+    let thread = uid();
+    let mut first = groups
+        .admit(scope.clone(), &thread, "first", &mut task(None))
+        .unwrap();
+    first.complete = true;
+    let group = first.group.clone();
+    drop(first);
+    let mut second = groups
+        .admit(
+            scope,
+            &thread,
+            "second",
+            &mut task(Some((&thread, "session"))),
+        )
+        .unwrap();
+    assert!(Arc::ptr_eq(&group, &second.group));
+    second.complete = true;
+    drop(second);
+    groups.retire(Some((&thread, "first")));
+    groups.retire(Some(("other", "second")));
+    assert!(lock(&group.members).process.is_some());
+    groups.retire(Some((&thread, "second")));
+    assert!(lock(&group.members).process.is_none());
 }
 
 #[test]

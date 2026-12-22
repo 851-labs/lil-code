@@ -152,7 +152,7 @@ impl Sink {
         let advance = queue::settle(&db, &thread)?;
         tx.commit()?;
         if status != Status::Completed {
-            self.app.sessions.retire(&thread.thread_id);
+            self.app.sessions.retire(&thread.thread_id, &turn.turn_id);
         }
 
         if advance {

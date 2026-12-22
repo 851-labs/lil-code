@@ -26,9 +26,14 @@ impl Table {
             self.reply(&frame)?
         };
         let Some(token) = target else { return Ok(None) };
-        let Some(slot) = self.slots.get(&token) else {
+        let Some(slot) = self.slots.get_mut(&token) else {
             return Err(invalid());
         };
+        if frame.get("method").is_some()
+            && let Phase::Starting(start) = &mut slot.phase
+        {
+            start.observed = true;
+        }
         // Never wait for a slow runtime from the physical reader. Cancel
         // its own turn first, or retire the group if the target is unclear.
         let Ok(inbox) = slot.bytes.clone().try_acquire_many_owned(len as u32) else {
@@ -90,13 +95,26 @@ impl Table {
                             return Err(invalid());
                         }
                     }
-                    slot.phase = if early.contains(turn) {
+                    slot.phase = if early.completed.contains(turn) {
                         Phase::Ended
                     } else {
                         Phase::Running(turn.into())
                     };
                 }
                 Call::Account | Call::Other => {}
+            }
+        } else if matches!(call, Call::Start)
+            && frame["error"]["code"] == -32602
+            && frame["error"]["message"].is_string()
+        {
+            // Invalid params explicitly rejects this request. All other
+            // start errors leave delivery uncertain, so retirement must
+            // still stop the worker if no turn ID can be interrupted.
+            let slot = self.slots.get_mut(&token).ok_or_else(invalid)?;
+            if let Phase::Starting(start) = &slot.phase
+                && !start.observed
+            {
+                slot.phase = Phase::Ended;
             }
         }
         Ok(Some(token))
@@ -233,10 +251,10 @@ impl Table {
                 let turn = identifier(&params["turn"]["id"])?;
                 match &mut slot.phase {
                     Phase::Starting(early) => {
-                        if early.len() >= 512 {
+                        if early.completed.len() >= 512 {
                             return Err(invalid());
                         }
-                        early.insert(turn.into());
+                        early.completed.insert(turn.into());
                     }
                     Phase::Running(active) if active == turn => slot.phase = Phase::Ended,
                     _ => {}

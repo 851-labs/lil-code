@@ -30,6 +30,38 @@ async fn rejected_resume_only_drops_the_preparing_route() {
 }
 
 #[tokio::test]
+async fn invalid_start_parameters_fail_only_the_rejected_chat() {
+    let mut io = Fixture::new();
+    let mut a = io.active("a", 5).await;
+    let mut b = io.bound("b");
+    io.submit(&mut b, start("b", 6)).await;
+    let rejected = json!({"id":6,"error":{"code":-32602,"message":"invalid parameters"}});
+    io.write(rejected.clone()).await;
+    assert_eq!(next(&mut b).await, rejected);
+    drop(b);
+    finish_sibling(&mut io, &mut a).await;
+}
+
+#[tokio::test]
+async fn ambiguous_start_failure_still_stops_the_worker() {
+    for (code, early) in [(-32603, false), (-32602, true)] {
+        let mut io = Fixture::new();
+        let _a = io.active("a", 5).await;
+        let mut b = io.bound("b");
+        io.submit(&mut b, start("b", 6)).await;
+        if early {
+            io.write(delta("b")).await;
+            assert_eq!(next(&mut b).await, delta("b"));
+        }
+        let rejected = json!({"id":6,"error":{"code":code,"message":"failed"}});
+        io.write(rejected.clone()).await;
+        assert_eq!(next(&mut b).await, rejected);
+        drop(b);
+        assert!(!io.router.alive());
+    }
+}
+
+#[tokio::test]
 async fn canceled_preparation_discards_late_replies_without_rebinding() {
     for method in ["model/list", "thread/resume", "thread/start", "thread/read"] {
         let mut io = Fixture::new();

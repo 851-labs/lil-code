@@ -110,8 +110,8 @@ impl Sessions {
     }
 
     /// Discard state if the committed outcome differed from a worker's reply.
-    pub fn retire(&self, thread: &str) {
-        self.groups.retire(Some(thread));
+    pub fn retire(&self, thread: &str, turn: &str) {
+        self.groups.retire(Some((thread, turn)));
         self.cache.retire(&thread.to_owned());
     }
 
@@ -189,7 +189,12 @@ impl Reservation<'_> {
         {
             // Keep this chat's idle reference until admission has pinned the
             // same process. A cancelled admission cannot retain a new worker.
-            let claim = groups.admit(identity, &scope.thread.thread_id, &mut task);
+            let claim = groups.admit(
+                identity,
+                &scope.thread.thread_id,
+                &scope.thread.turn_id,
+                &mut task,
+            );
             drop(ready);
             let claim = match claim {
                 Ok(claim) => claim,

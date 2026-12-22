@@ -458,6 +458,87 @@ async fn lowering_access_exits_the_shared_project_without_interrupting_its_live_
 }
 
 #[tokio::test]
+async fn failed_elevation_keeps_no_access_siblings_on_their_worker() {
+    if !available() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mut server = Server::boot(tmp.path()).await;
+    let owner = server.owner.as_str();
+    let account = server.account("codex", "Primary").await;
+    let project = server.project(tmp.path(), "project").await;
+    let start = |label: &str, phase: &str| {
+        server.ok(
+            "thread.start",
+            json!({
+                "requestId":label,"prompt":format!("{phase} {label}"),
+                "accountId":account,"projectId":project,"access":"none"
+            }),
+        )
+    };
+    let idle = start("gamma", "probe").await;
+    let worker = server
+        .answer(owner, &idle, "completed", "probe gamma")
+        .await;
+    let changing = start("delta", "probe").await;
+    assert_eq!(
+        server
+            .answer(owner, &changing, "completed", "probe delta")
+            .await,
+        worker
+    );
+    // The fixture holds both turns until cancellation. Their home cannot
+    // be reopened by another worker while they are using it.
+    let (a, b) = tokio::join!(start("alpha", "pause"), start("beta", "pause"));
+    for (receipt, prompt) in [(&a, "pause alpha"), (&b, "pause beta")] {
+        assert_eq!(
+            server.answer(owner, receipt, "running", prompt).await,
+            worker
+        );
+    }
+
+    // Delta now needs its own home. Fail only that launch before any prompt.
+    let id = changing["threadId"].as_str().unwrap();
+    fs::write(tmp.path().join("state/workers").join(id), b"occupied").unwrap();
+    let attempt = server
+        .ok(
+            "turn.start",
+            json!({"requestId":"elevate","threadId":id,"access":"read","prompt":"read project"}),
+        )
+        .await;
+    timeout(LIMIT, async {
+        loop {
+            let view = server
+                .ok("thread.read", json!({"threadId":id,"limit":1}))
+                .await;
+            assert_eq!(view["thread"]["turnId"], attempt["turnId"]);
+            if view["thread"]["status"] != "running" {
+                assert_eq!(view["thread"]["status"], "failed");
+                assert_eq!(view["turns"][0]["error"], "sandbox_unavailable");
+                break;
+            }
+            sleep(Duration::from_millis(15)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let next = server
+        .ok(
+            "turn.start",
+            json!({"requestId":"resume","threadId":idle["threadId"],"prompt":"again gamma"}),
+        )
+        .await;
+    assert_eq!(
+        server
+            .answer(owner, &next, "completed", "again gamma")
+            .await,
+        worker
+    );
+    server.child.kill().await.unwrap();
+}
+
+#[tokio::test]
 async fn different_callers_accounts_models_efforts_and_projects_never_share() {
     isolation("codex").await;
 }

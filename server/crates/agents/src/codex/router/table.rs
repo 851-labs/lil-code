@@ -29,9 +29,17 @@ fn request_id(value: &Value) -> io::Result<&Value> {
 enum Phase {
     #[default]
     Preparing,
-    Starting(HashSet<String>),
+    Starting(PendingStart),
     Running(String),
     Ended,
+}
+
+#[derive(Default)]
+struct PendingStart {
+    // Any early activity makes it unsafe to treat even a validation error
+    // as proof that the provider never began the turn.
+    observed: bool,
+    completed: HashSet<String>,
 }
 
 struct Slot {
@@ -272,7 +280,7 @@ impl Table {
                 }
                 match (&slot.phase, method) {
                     (Phase::Preparing, "turn/start") => {
-                        slot.phase = Phase::Starting(HashSet::new());
+                        slot.phase = Phase::Starting(PendingStart::default());
                         Call::Start
                     }
                     (Phase::Running(turn), "turn/steer")
