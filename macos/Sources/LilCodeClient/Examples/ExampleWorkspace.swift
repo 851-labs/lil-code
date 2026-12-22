@@ -196,6 +196,8 @@ import Foundation
         if let threadID {
             guard target.threads.contains(where: { $0.id == threadID }) else { return }
             target.selected = threadID
+        } else if state.projectID != nil && projectID == nil {
+            target.selected = nil
         } else if accountID != state.accountID {
             target.selected = nil
             if state.selected == nil {

@@ -12,7 +12,7 @@ extension ComponentStory {
         let labels = ["New thread", "Toggle sidebar", "Command palette", "Toggle inspector"]
         let shortcuts: [Shortcut] = [.newThread, .sidebar, .palette, .inspector]
         let descriptions = [
-            "Start a new conversation in the current project",
+            "Start a new conversation without a project",
             "Show or hide projects and pinned conversations",
             "Find a command or start a thread in another project",
             "Review proposed file changes alongside the current conversation",

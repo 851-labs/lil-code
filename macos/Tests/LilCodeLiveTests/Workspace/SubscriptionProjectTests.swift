@@ -223,7 +223,7 @@ struct SubscriptionProjectTests {
             #expect(try String(contentsOf: marker, encoding: .utf8) == "after\n")
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == (worktree ? "before\n" : "after\n"))
             root.toggleChanges()
-            #expect(root.changes.displayedPatch.contains("+after"))
+            #expect(root.changes?.displayedPatch.contains("+after") == true)
             root.toggleChanges()
             #expect(root.model.draft.access == .none)
             root.composer.editor.insertText("follow up", replacementRange: .init(location: 0, length: 0))
@@ -250,14 +250,14 @@ struct SubscriptionProjectTests {
             #expect(window.display.projects.map(\.id) == [saved.project] && window.display.threads.isEmpty)
             let root = try #require(window.surface.window.contentView as? Content)
             let projects = try #require(root.sidebar.projects)
-            projects.list.activate(.init(id: saved.project))
+            projects.list.activate(saved.project)
             try await eventually("Restore the original project thread and unsent draft") {
                 app.switching.isEmpty && window.access.scope.projectID == saved.project
                     && window.display.selected == id && window.surface.input == "follow up"
                     && window.display.canSend
             }
             #expect(window.access.scope.accountID == saved.account && window.access.isSubscription)
-            #expect(projects.list.selectedID == .init(id: saved.project))
+            #expect(projects.list.selectedID == saved.project)
             try chooseAccess(.readOnly, in: root)
             root.composer.send()
             try await eventually("Use the same checkout for the follow-up") {

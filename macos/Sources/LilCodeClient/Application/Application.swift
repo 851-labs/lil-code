@@ -103,8 +103,9 @@ import AppKit
         app.bind(.quit, #selector(NSApplication.terminate(_:)), title: "Quit \(AppEdition.current.name)")
         let thread = menu("Thread")
         if model.connection != nil {
+            // AppKit matches the shifted character. A lowercase "n" here also consumes ⌘N.
             let newWindow = thread.addItem(
-                withTitle: "New Window", action: #selector(openWindow), keyEquivalent: "n")
+                withTitle: "New Window", action: #selector(openWindow), keyEquivalent: "N")
             newWindow.keyEquivalentModifierMask = [.command, .shift]
             newWindow.target = self
             thread.addItem(withTitle: "Reopen Saved Draft", action: #selector(reopenDraft), keyEquivalent: "")
@@ -115,13 +116,19 @@ import AppKit
             thread.addItem(.separator())
         }
         thread.bind(.newThread, #selector(newThread), target: self)
-        let projects = NSMenuItem()
-        let choose = NSMenu(title: Shortcut.newInProject.definition.title)
-        projects.submenu = choose
-        for (i, project) in model.projects.enumerated() {
-            choose.bind(.newInProject, #selector(newInProject(_:)), target: self, title: project, index: i)
+        if model.connection != nil {
+            thread.bind(
+                .newInProject, #selector(newInCurrentProject), target: self,
+                title: "New Thread in Current Project", index: 0)
+        } else {
+            let projects = NSMenuItem()
+            let choose = NSMenu(title: Shortcut.newInProject.definition.title)
+            projects.submenu = choose
+            for (i, project) in model.projects.enumerated() {
+                choose.bind(.newInProject, #selector(newInProject(_:)), target: self, title: project, index: i)
+            }
+            thread.addItem(projects)
         }
-        thread.addItem(projects)
         thread.addItem(.separator())
         thread.bind(.send, #selector(send), target: self)
         thread.bind(.review, #selector(reviewRequest), target: self)
@@ -160,6 +167,8 @@ import AppKit
         if menuItem.action == #selector(commandPalette) { return true }
         guard root.palette.isHidden else { return false }
         switch menuItem.action {
+        case #selector(toggleChanges): return model.current != nil
+        case #selector(newInCurrentProject): return model.connection?.state.projectID != nil
         case #selector(reopenDraft): return canReopenDraft()
         case #selector(loadOlder): return model.connection?.state.hasOlder == true
         case #selector(goBack): return root.history.canGoBack
@@ -216,6 +225,10 @@ import AppKit
     @objc private func previousThread() { root.sidebar.advance(-1) }
     @objc private func nextThread() { root.sidebar.advance(1) }
     @objc private func newInProject(_ sender: NSMenuItem) { root.startDraft(in: sender.title) }
+    @objc private func newInCurrentProject() {
+        guard model.connection?.state.projectID != nil else { return }
+        root.startDraft(in: model.project)
+    }
     @objc private func newThread() { root.startDraft() }
     @objc private func send() { if root.palette.isHidden { root.composer.send() } }
     @objc private func reviewRequest() {

@@ -2,11 +2,17 @@ import AppKit
 import LilCodeUI
 
 final class ChangesView: MaterialPane {
+    /// A window can remember which file was selected without keeping the patch or its views.
+    final class Selection {
+        var fileByThread: [UUID: String] = [:]
+    }
+
     enum Row: Hashable {
         case heading(preexisting: Bool)
         case file(String)
     }
     let backdrop = ToolbarBackdrop()
+    let divider = PanelDivider(.trailing)
     let title = label("Changes", 14, .labelColor, .semibold)
     let close = GlassButton("sidebar.right", Shortcut.inspector.help("Toggle inspector"))
     private let empty = label("No changes to review", 14, .secondaryLabelColor)
@@ -17,15 +23,16 @@ final class ChangesView: MaterialPane {
     private lazy var patch = scrollView(diff)
     private var files: [FileChange] = []
     private var thread: UUID?
-    private var selection: [UUID: String] = [:]
+    private let selection: Selection
     private var rows: [NavigationItem<Row>] = []
     private var currentFile: FileChange? {
         guard let thread else { return nil }
-        return files.first { $0.id == selection[thread] } ?? files.first
+        return files.first { $0.id == selection.fileByThread[thread] } ?? files.first
     }
     var displayedPatch: String { diff.string }
 
-    init() {
+    init(selection: Selection = Selection()) {
+        self.selection = selection
         super.init(.inspector)
         rule.boxType = .separator
         empty.alignment = .center
@@ -40,26 +47,26 @@ final class ChangesView: MaterialPane {
     }
     required init?(coder: NSCoder) { nil }
 
-    func show(_ item: Conversation?) {
-        empty.stringValue = item?.reviewNotice ?? "No changes to review"
-        empty.toolTip = item?.reviewNotice
-        let changes = item?.changes ?? []
-        title.stringValue = changes.isEmpty ? "Changes" : item?.reviewNotice ?? "Changes"
-        title.toolTip = item?.reviewNotice
-        guard item?.id != thread || changes != files else { return }
-        if let id = item?.id, let added = changes.first(where: { !$0.preexisting && !files.contains($0) }),
-            thread == id, currentFile?.preexisting == true
+    func show(_ item: Conversation) {
+        empty.stringValue = item.reviewNotice ?? "No changes to review"
+        empty.toolTip = item.reviewNotice
+        let changes = item.changes
+        title.stringValue = changes.isEmpty ? "Changes" : item.reviewNotice ?? "Changes"
+        title.toolTip = item.reviewNotice
+        guard item.id != thread || changes != files else { return }
+        if thread == item.id, currentFile?.preexisting == true,
+            let added = changes.first(where: { !$0.preexisting && !files.contains($0) })
         {
-            selection[id] = added.id
+            selection.fileByThread[item.id] = added.id
         }
-        thread = item?.id
+        thread = item.id
         files = changes
         rebuild()
     }
 
     func choose(_ id: String) {
         guard let thread, files.contains(where: { $0.id == id }) else { return }
-        selection[thread] = id
+        selection.fileByThread[thread] = id
         displaySelection()
     }
 

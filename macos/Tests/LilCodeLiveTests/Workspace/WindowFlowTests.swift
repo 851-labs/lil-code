@@ -86,7 +86,7 @@ struct WindowFlowTests {
             #expect(confirmed)
             #expect(root.model.current?.entries.count == 3)
             root.toggleChanges()
-            #expect(root.changes.displayedPatch.contains("+changed in the fixture"))
+            #expect(root.changes?.displayedPatch.contains("+changed in the fixture") == true)
             root.toggleChanges()
             #expect(root.model.draft.access == .none)
             root.model.perform(.access(.ask))

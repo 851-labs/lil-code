@@ -83,6 +83,14 @@ struct FirstLaunchTests {
             }
             #expect(draft.input.access == .none && draft.input.text == "First character")
             #expect(try setup.savedAccounts().isEmpty && !rootView.model.available)
+            #expect(rootView.changes == nil)
+            rootView.model.perform(.access(.ask))
+            rootView.actions.onPress(1)
+            try await eventually("New Thread clears the folder before connecting an account") {
+                draft.project == nil && !draft.choosingProject
+            }
+            #expect(draft.input.access == .none && draft.input.text == "First character")
+            #expect(rootView.changes == nil && draft.surface.window.firstResponder === composer.editor)
             draft.surface.onIntent(.newWindow)
             let second = try #require(app.draftWindows.values.first { $0 !== draft })
             #expect(second.input.text.isEmpty && second.project == nil && second.input.access == .none)

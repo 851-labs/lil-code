@@ -28,7 +28,7 @@ extension ComponentStory {
         let sample = ComponentExample(root, widths: 190...470) { _, _ in ToolbarLayout.standardHeight }
         sample.note =
             variant == 0
-            ? "Search opens the command palette. The pencil starts a thread in the current project."
+            ? "Search opens the command palette. The pencil starts a thread without a project."
             : "Disabled actions keep their position and shortcut hints."
         let buttons = [
             GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar")),

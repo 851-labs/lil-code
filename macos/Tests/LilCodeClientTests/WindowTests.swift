@@ -10,26 +10,34 @@ struct WindowTests {
         let model = ConversationModel(client: MockClient())
         let root = Content(model: model)
         let window = makeWindow(content: root, size: CGSize(width: 1160, height: 780))
+        defer { window.close() }
         let editor = root.composer.editor
         #expect(!window.isVisible)
         #expect(root.transcript.canvas.isHidden)
         #expect(!root.transcript.scroll.isAccessibilityElement())
         let home = root.composer.frame
         let frame = try #require(root.superview)
-        for control in [root.sidebar.toggle, root.changes.close] {
+        func checkHit(_ control: NSButton) {
             let middle = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
             let point = control.convert(middle, to: frame.superview)
             let hit = frame.hitTest(point)
             #expect(hit === control)
         }
+        checkHit(root.sidebar.toggle)
+        #expect(root.changes == nil)
         model.perform(.select(model.threads[0].id))
         root.layoutSubtreeIfNeeded()
+        let inspector = try #require(root.changes)
+        checkHit(inspector.close)
         #expect(!root.transcript.canvas.isHidden)
         #expect(root.transcript.scroll.isAccessibilityElement())
         #expect(root.composer.frame.minY > home.maxY)
         #expect(root.composer.editor === editor)
         model.perform(.new(model.project))
         root.layoutSubtreeIfNeeded()
+        #expect(root.changes == nil && inspector.superview == nil)
+        #expect(inspector.close.superview == nil && inspector.divider.superview == nil)
+        #expect(inspector.title.superview == nil)
         #expect(root.composer.frame == home)
         #expect(root.composer.editor === editor)
     }

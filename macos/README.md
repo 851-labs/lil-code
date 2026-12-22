@@ -24,7 +24,8 @@ account is ready. Lil Code never submits the draft for you. Messages count
 toward the selected plan. Choose **Manage Accounts…** or open **Settings**
 to add accounts and review billing.
 
-**Chats** and each project list conversations from your accounts together.
+The sidebar shows conversations from all your accounts. Select a project
+to see its threads, or use **New Thread** to return to chats without a folder.
 Open a conversation to return to its original account. On an unsent new
 message, switching harnesses keeps the text, folder and access choice in
 the same editor. From a conversation, choose **New Chat with Claude Code**
@@ -33,11 +34,16 @@ stays with the original conversation.
 
 ### Projects and access
 
-Start a conversation without a folder in **Chats**. To work with files,
-choose **Add Project…** in the sidebar and confirm **Trust and Add** for
-the folder shown. Selecting a folder does not share its files. Every new
-conversation starts with **No project access**. Use the composer to choose
-access for the next message.
+Click the pencil in the sidebar toolbar or press **⌘N** to start a thread
+without a folder. The Changes inspector becomes available when you send
+a message or open a thread.
+
+To work with files, choose **Add Project…** in the sidebar and confirm
+**Trust and Add** for the folder shown. To start another thread in that
+project, click its name again or choose **Thread → New Thread in Current
+Project**. Selecting a folder does not share its files. Every new conversation
+starts with **No project access**. Use the composer to choose access for the
+next message.
 
 | Access | What the agent can do |
 | --- | --- |
@@ -90,9 +96,9 @@ and have owner-only permissions. They are not encrypted by the app.
 If you start typing before a saved draft loads, the new text stays in
 the editor. Choose **Reopen Saved Draft** in the composer or
 **Thread → Reopen Saved Draft** to open the other draft in a separate
-window. Only drafts for the current verified account and the same trusted
-folder or **Chats** are available. To restore a project conversation,
-select the project in the sidebar and open the conversation.
+window. Only drafts for the current verified account and folder are
+available. Press **⌘N** for drafts without a folder. To restore a project
+conversation, select the project in the sidebar and open the conversation.
 
 Configured builds require explicit approval before installing updates.
 Lil Code saves drafts and checks for busy turns, approvals and terminals

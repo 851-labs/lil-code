@@ -32,7 +32,6 @@ final class Sidebar: MaterialPane {
             arrangement.properties = [.timestamp, .status, .worktree]
             projects.focusEditor = { [weak self] in self?.focusEditor() }
             projects.list.menuForItem = { [weak self] _ in self?.contextMenu(for: nil) }
-            projects.chats.menuForItem = projects.list.menuForItem
             content.addSubview(projects)
         } else {
             list.setAccessibilityLabel("Projects and threads")

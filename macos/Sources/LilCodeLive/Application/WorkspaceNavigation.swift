@@ -142,6 +142,9 @@ extension LiveApplication {
                 indexDrafts(editors, in: access.scope)
                 var displaced = false
                 var saved = editors.first { $0.id == id } ?? SavedWindow(id: id)
+                // New Thread returns to the project-free draft. Keep any
+                // unfinished reply on its thread instead of reopening it.
+                if case .project(nil) = destination { saved.selected = nil }
                 if let threadID {
                     try await access.verifyConversation(threadID)
                     saved.selected = threadID

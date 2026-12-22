@@ -122,6 +122,7 @@ struct WindowInteractionTests {
         defer { window.close() }
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
+        let inspector = try #require(root.changes)
         window.layoutIfNeeded()
         #expect(try window.isTitleBarPress(mouse(in: root, x: 570, y: 26)))
         #expect(try window.isTitleBarPress(mouse(in: root, x: 1100, y: 30)))
@@ -132,8 +133,8 @@ struct WindowInteractionTests {
         #expect(try !window.isTitleBarPress(mouse(in: root, x: 570, y: 54)))
         let close = try #require(window.standardWindowButton(.closeButton))
         for view in [
-            root.sidebar.toggle, root.actions, root.changes.close, close,
-            root.divider, root.inspectorDivider,
+            root.sidebar.toggle, root.actions, inspector.close, close,
+            root.divider, inspector.divider,
         ] as [NSView] {
             let event = try mouse(in: view, x: view.bounds.midX, y: min(26, view.bounds.midY))
             #expect(!window.isTitleBarPress(event))
@@ -159,11 +160,12 @@ struct WindowInteractionTests {
         defer { window.close() }
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
+        let inspector = try #require(root.changes)
         window.layoutIfNeeded()
         let top = ToolbarLayout(in: window).height
         let frame = try #require(root.superview)
         let original = window.frame
-        for divider in [root.divider, root.inspectorDivider] {
+        for divider in [root.divider, inspector.divider] {
             let initial = divider.frame.midX
             let delta: CGFloat = divider === root.divider ? 30 : -30
             #expect(!divider.mouseDownCanMoveWindow)
@@ -223,15 +225,16 @@ struct WindowInteractionTests {
         defer { window.close() }
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
-        root.changes.choose(MockClient.existing.id)
+        let inspector = try #require(root.changes)
+        inspector.choose(MockClient.existing.id)
         let editor = root.composer.editor
         window.makeFirstResponder(editor)
         editor.insertText("Resize during a draft", replacementRange: editor.selectedRange())
         let selection = NSRange(location: 3, length: 5)
         editor.setSelectedRange(selection)
-        let divider = root.inspectorDivider
+        let divider = inspector.divider
         let sidebar = root.sidebar.frame.width
-        let preferred = root.changes.frame.width
+        let preferred = inspector.frame.width
         let frame = try #require(root.superview)
         let atEdge = divider.convert(NSPoint(x: 2, y: 300), to: frame.superview)
         #expect(frame.hitTest(atEdge) === divider)
@@ -245,30 +248,30 @@ struct WindowInteractionTests {
             divider.mouseDragged(with: move)
         }
         try drag(-100)
-        #expect(root.changes.frame.width == preferred + 100)
+        #expect(inspector.frame.width == preferred + 100)
         #expect(root.sidebar.frame.width == sidebar)
-        #expect(divider.frame.midX == root.changes.frame.minX)
+        #expect(divider.frame.midX == inspector.frame.minX)
         root.toggleChanges()
         #expect(divider.isHidden)
         root.toggleChanges()
-        #expect(root.changes.frame.width == preferred + 100)
+        #expect(inspector.frame.width == preferred + 100)
         window.setContentSize(window.minSize)
         root.layoutSubtreeIfNeeded()
-        #expect(root.changes.frame.width == 300 && root.sidebar.isHidden)
+        #expect(inspector.frame.width == 300 && root.sidebar.isHidden)
         #expect(root.composer.frame.width >= 392)
         window.setContentSize(size)
         root.layoutSubtreeIfNeeded()
-        #expect(root.changes.frame.width == preferred + 100)
-        #expect(root.changes.displayedPatch == MockClient.existing.patch)
+        #expect(inspector.frame.width == preferred + 100)
+        #expect(inspector.displayedPatch == MockClient.existing.patch)
         try drag(1200)
-        #expect(root.changes.frame.width == 280)
+        #expect(inspector.frame.width == 280)
         try drag(-1200)
         #expect(root.composer.frame.width >= 410)
         #expect(root.sidebar.frame.width == sidebar)
         divider.mouseDown(with: try mouse(in: divider, x: 4, y: 300))
-        #expect(root.changes.frame.width == preferred)
+        #expect(inspector.frame.width == preferred)
         #expect(root.sidebar.frame.width == sidebar)
-        #expect(root.changes.displayedPatch == MockClient.existing.patch)
+        #expect(inspector.displayedPatch == MockClient.existing.patch)
         #expect(window.firstResponder === editor)
         #expect(editor.string == "Resize during a draft" && editor.selectedRange() == selection)
         #expect(!window.isVisible)

@@ -48,7 +48,7 @@ struct NativeListTests {
         defer { window.close() }
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
-        let inspector = root.changes
+        let inspector = try #require(root.changes)
         let list = inspector.list
         #expect(list.items.count == 4 && list.selectedID == list.items[1].id)
         #expect(list.items[0].role == .heading && list.items[2].role == .heading)

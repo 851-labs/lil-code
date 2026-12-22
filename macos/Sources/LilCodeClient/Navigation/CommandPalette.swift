@@ -38,15 +38,15 @@ extension Content {
                 self?.toggleSidebar()
             },
         ]
-        items.insert(
-            PaletteAction(
-                reviewing ? "Hide inspector" : "Show inspector", icon: "sidebar.right",
-                hint: Shortcut.inspector.hint,
-                keywords: "review changes diff files patch"
-            ) { [weak self] in
-                self?.toggleChanges()
-            }, at: 1)
         if let thread = model.current {
+            items.insert(
+                PaletteAction(
+                    reviewing ? "Hide inspector" : "Show inspector", icon: "sidebar.right",
+                    hint: Shortcut.inspector.hint,
+                    keywords: "review changes diff files patch"
+                ) { [weak self] in
+                    self?.toggleChanges()
+                }, at: 1)
             let id = thread.id
             items.append(
                 PaletteAction("Jump to latest message", icon: "arrow.down.to.line") { [weak self] in

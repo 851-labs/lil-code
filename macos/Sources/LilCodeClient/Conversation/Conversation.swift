@@ -136,7 +136,7 @@ enum Command {
     private(set) var accounts: [Account]
     private(set) var selected: UUID?
     private(set) var project: String
-    var projects: [String] { client?.projects ?? [project] }
+    var projects: [String] { client?.projects ?? (connection?.state.projectID == nil ? [] : [project]) }
     var branches: [String] { client?.branches(in: project) ?? connection?.state.branches ?? [] }
     var current: Conversation? { threads.first { $0.id == selected } }
     var changed: () -> Void = {}

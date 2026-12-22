@@ -24,6 +24,7 @@ struct SubscriptionAppTests {
             let pending = try #require(app.draftWindows.values.first?.surface)
             let content = try #require(pending.window.contentView as? Content)
             let editor = content.composer.editor
+            #expect(content.changes == nil)
             #expect(editor.isEditable && pending.window.firstResponder === editor)
             #expect(!content.model.available && content.composer.identity.title == "Choose Harness")
             try await eventually("Discover the supported Codex harness") {
@@ -87,6 +88,35 @@ struct SubscriptionAppTests {
             #expect(transcript.items.map(\.text) == ["Hello", "Native started"])
             #expect(transcript.thread.location.kind == "local" && transcript.thread.access == "none")
             #expect(try String(contentsOf: fixture.marker, encoding: .utf8) == "before\n")
+
+            // Returning from a folder must open the draft even when the last
+            // selection without a folder was a thread with an unfinished reply.
+            let inspector = try #require(root.changes)
+            inspector.close.invoke()
+            #expect(root.reviewing)
+            editor.insertText("Reply only here", replacementRange: editor.selectedRange())
+            app.chooseProject = { _ in fixture.project }
+            app.confirmProject = { _, url in url == fixture.project }
+            let projects = try #require(root.sidebar.projects)
+            projects.addProject.performClick(nil)
+            try await eventually("Switch to a fresh project") {
+                app.switching.isEmpty && window.display.projectID != nil && window.display.canSend
+            }
+            #expect(root.changes == nil && !root.reviewing && inspector.superview == nil)
+            root.model.perform(.access(.ask))
+            editor.insertText("Project only", replacementRange: editor.selectedRange())
+            root.actions.onPress(1)
+            try await eventually("New Thread returns to the project-free editor") {
+                app.switching.isEmpty && window.display.projectID == nil && window.display.canSend
+                    && !window.display.threads.isEmpty
+            }
+            #expect(window.display.selected == nil && root.changes == nil && editor.string.isEmpty)
+            #expect(window.display.fresh.access == .none && projects.list.selectedID == nil)
+            #expect(root.window?.firstResponder === editor && app.windows.count == 1)
+            let thread = try #require(root.sidebar.visibleThreads.first)
+            root.sidebar.list.activate(.thread(thread))
+            #expect(window.display.selected == selected && editor.string == "Reply only here")
+            #expect(root.changes != nil && !root.reviewing)
         }
     }
 
@@ -153,7 +183,7 @@ struct SubscriptionAppTests {
                 second.display.projectID == projectID && second.display.canSend
             }
             #expect(second.surface.input.isEmpty && second.display.fresh.access == .none)
-            content.model.perform(.chooseProject(nil))
+            content.actions.onPress(1)
             try await eventually("Chats preserve their own draft") {
                 first.display.projectID == nil && first.display.canSend
             }

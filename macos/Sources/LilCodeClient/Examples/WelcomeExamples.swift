@@ -16,7 +16,7 @@ extension ComponentStory {
     ) { index in
         let sample = WelcomeSample.allCases[index]
         let root = ExampleGroup(.windowBackgroundColor)
-        // The history example needs the app's minimum width to keep Chats
+        // The history example needs the app's minimum width to keep the sidebar
         // visible even when both of Pixelbook's own panels are open.
         let minimum = sample == .history ? 760 : WelcomeView.size.width
         let example = ComponentExample(
@@ -25,7 +25,7 @@ extension ComponentStory {
         if sample != .ready {
             if sample == .history {
                 example.note =
-                    "Switch between Codex and Claude Code in Chats. Each conversation keeps its own draft."
+                    "Switch between Codex and Claude Code in the sidebar. Each conversation keeps its own draft."
             }
             firstThread(in: root, example: example, focus: false, history: sample == .history)
             return example

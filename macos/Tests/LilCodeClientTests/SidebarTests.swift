@@ -38,10 +38,8 @@ struct SidebarTests {
         let add = projects.addProject
         #expect(add.title == "Add Project…" && add.isEnabled)
         #expect(add.accessibilityLabel() == add.title)
-        #expect(projects.chats.items.map(\.title) == ["Chats"])
-        #expect(projects.chats.selectedID == .chats)
-        #expect(projects.chats.items.first?.symbol == "bubble.left.and.bubble.right.fill")
-        #expect(projects.chats.row(for: .chats)?.icon.image != nil)
+        #expect(projects.subviews.compactMap { $0 as? NSScrollView } == [projects.list])
+        #expect(projects.list.selectedID == nil)
         #expect(projects.list.isHidden && projects.list.items.isEmpty)
         #expect(root.sidebar.rows.isEmpty)
         let frame = try #require(root.superview)
@@ -51,7 +49,7 @@ struct SidebarTests {
             let center = NSPoint(x: add.bounds.midX, y: add.bounds.midY)
             let hit = frame.hitTest(add.convert(center, to: frame.superview))
             #expect(hit === add || hit?.isDescendant(of: add) == true)
-            #expect(projects.chats.frame.maxY <= add.frame.minY)
+            #expect(add.frame.midY == projects.bounds.midY && projects.bounds.height == 36)
             #expect(add.frame.maxY <= projects.list.frame.minY)
             #expect(projects.frame.maxY <= root.sidebar.list.frame.minY)
         }
@@ -65,7 +63,7 @@ struct SidebarTests {
         root.model.apply(connected())
         root.layoutSubtreeIfNeeded()
         #expect(projects.list.items.count == 3 && !projects.list.isHidden)
-        #expect(projects.chats.selectedID == .chats && projects.list.selectedID == nil)
+        #expect(projects.list.selectedID == nil)
         #expect(projects.frame.maxY == root.sidebar.list.frame.minY)
     }
 
@@ -78,11 +76,11 @@ struct SidebarTests {
         defer { window.close() }
         let projects = try #require(root.sidebar.projects)
         let list = projects.list
-        let one = SidebarProjects.Choice(id: "one")
-        let two = SidebarProjects.Choice(id: "two")
-        let folderNamedChats = SidebarProjects.Choice(id: "three")
+        let one = "one"
+        let two = "two"
+        let folderNamedChats = "three"
         #expect(list.items.map(\.id) == [one, two, folderNamedChats])
-        #expect(list.items.map(\.subtitle) == ["Personal/Clients", "Work/Clients", "Work"])
+        #expect(list.items.map(\.subtitle) == ["Personal/Clients", "Work/Clients", ""])
         let row = try #require(list.row(for: two))
         #expect(row.accessibilityLabel()?.contains("/Work/Clients/Notes") == true)
         var choices: [String?] = []
@@ -114,12 +112,10 @@ struct SidebarTests {
         #expect(list.selectedID == one && model.selected == nil)
         #expect(window.firstResponder === list)
         list.activate(folderNamedChats)
-        #expect(list.selectedID == folderNamedChats && projects.chats.selectedID == nil)
-        let chats = try #require(projects.chats.row(for: .chats))
-        #expect(chats.accessibilityPerformPress())
+        #expect(list.selectedID == folderNamedChats)
+        root.actions.onPress(1)
         #expect(choices == ["two", "one", "three", nil])
         #expect(connection.state.projectID == nil && list.selectedID == nil)
-        #expect(projects.chats.selectedID == .chats)
         #expect(window.firstResponder === root.composer.editor)
     }
 
@@ -137,7 +133,7 @@ struct SidebarTests {
         defer { window.close() }
         let projects = try #require(root.sidebar.projects)
         let list = projects.list
-        let active = SidebarProjects.Choice(id: "one")
+        let active = "one"
         root.layoutSubtreeIfNeeded()
         let height = projects.frame.height
         state.threads = [.init(id: "t", title: "First thread", model: "Default")]
@@ -152,13 +148,13 @@ struct SidebarTests {
         connection.send = { intent in
             if case .chooseProject(let id) = intent { requested = id }
         }
-        list.activate(.init(id: "two"))
+        list.activate("two")
         #expect(requested == "two" && list.selectedID == active)
         var next = connected(projectID: "two")
         next.projects = state.projects
         next.threads = state.threads
         model.apply(next)
-        #expect(list.selectedID == .init(id: "two"))
+        #expect(list.selectedID == "two")
         list.contentView.scroll(to: .zero)
         next.threads[0].status = .working
         model.apply(next)
@@ -178,13 +174,13 @@ struct SidebarTests {
         connection.send = { _ in Issue.record("A locked window must ignore project changes") }
         #expect(!projects.addProject.isEnabled)
         #expect(root.sidebar.contextMenu(for: nil).item(withTitle: "Add Project…")?.isEnabled == false)
-        projects.list.activate(.init(id: "one"))
-        projects.chats.activate(.chats)
-        #expect(projects.chats.selectedID == nil && projects.list.selectedID == .init(id: "two"))
+        projects.list.activate("one")
+        root.actions.onPress(1)
+        #expect(projects.list.selectedID == "two")
         state.locked = false
         state.projects.reverse()
         model.apply(state)
-        #expect(projects.list.selectedID == .init(id: "two"))
+        #expect(projects.list.selectedID == "two")
         #expect(projects.addProject.isEnabled)
     }
 

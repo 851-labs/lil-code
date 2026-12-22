@@ -43,9 +43,16 @@ struct PanelTests {
             let hit = try #require(frame.hitTest(point))
             #expect(hit === actions || hit.isDescendant(of: actions))
         }
-        #expect(root.changes.close.frame.maxX == root.bounds.maxX - 12)
+        var buttons = [root.sidebar.toggle]
+        if root.model.current != nil {
+            let inspector = try #require(root.changes)
+            #expect(inspector.close.frame.maxX == root.bounds.maxX - 12)
+            buttons.append(inspector.close)
+        } else {
+            #expect(root.changes == nil)
+        }
         #expect(group.midY == position.midY)
-        for button in [root.sidebar.toggle, root.changes.close] {
+        for button in buttons {
             #expect(button.frame.size == CGSize(width: 36, height: 36))
             #expect(button.image != nil && !button.isHiddenOrHasHiddenAncestor)
             #expect(button.toolTip?.isEmpty == false)
@@ -106,6 +113,42 @@ struct PanelTests {
         }
     }
 
+    @Test(arguments: [760, 1240])
+    func newThreadRemovesTheInspectorEvenDuringASlide(width: CGFloat) throws {
+        _ = NSApplication.shared
+        let workspace = ExampleWorkspace(sampleHistory: true)
+        let root = Content(model: workspace.model)
+        let window = try #require(makeWindow(content: root, size: CGSize(width: width, height: 720)) as? AppWindow)
+        defer { window.close() }
+        let first = try #require(root.model.current)
+        let inspector = try #require(root.changes)
+        #expect(window.toolbarControls.contains(inspector.close))
+        #expect(window.toolbarControls.contains(inspector.divider))
+        #expect(inspector.backdrop.usesSystemScrollEdge == root.backdrop.usesSystemScrollEdge)
+        inspector.close.invoke()
+        #expect(root.reviewing && !inspector.isHidden)
+        #expect(root.sidebar.isHidden == (width == 760))
+        root.motion.beginSlide(to: CGPoint(x: Sidebar.defaultWidth, y: 0), at: 1)
+        root.motion.advance(to: 1.03, reduceMotion: false)
+        #expect(root.motion.value.y > 0)
+        let staleCommand = try #require(root.paletteActions().first { $0.hint == Shortcut.inspector.hint })
+        root.actions.onPress(1)
+        staleCommand.run()
+        window.layoutIfNeeded()
+        #expect(root.changes == nil && !root.reviewing)
+        #expect(!window.toolbarControls.contains(inspector.close))
+        #expect(!window.toolbarControls.contains(inspector.divider))
+        #expect(root.motion.value.y == 0 && root.motion.target == root.motion.value)
+        #expect(!root.sidebar.isHidden && root.backdrop.frame.maxX == root.bounds.maxX)
+        #expect(root.composer.frame.midX == root.backdrop.frame.midX)
+        #expect(window.firstResponder === root.composer.editor)
+        root.model.perform(.select(first.id))
+        let restored = try #require(root.changes)
+        #expect(restored !== inspector && !root.reviewing && restored.isHidden)
+        restored.close.invoke()
+        #expect(root.reviewing && !restored.isHidden)
+    }
+
     @Test func bothHeadersMeetOnTheSameBackingPixelThroughoutAResize() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())
@@ -114,37 +157,38 @@ struct PanelTests {
         defer { window.close() }
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
+        let changes = try #require(root.changes)
         window.layoutIfNeeded()
         let inset = window.frame.height - window.contentLayoutRect.maxY
         #expect(window.toolbar?.displayMode == .iconOnly)
         #expect(ToolbarLayout(in: window).height == inset)
         for width: CGFloat in [315, 425, 440, 281] {
-            root.inspectorDivider.resize(width)
+            changes.divider.resize(width)
             window.layoutIfNeeded()
             let bar = root.backdrop.frame
-            let other = root.changes.backdrop
+            let other = changes.backdrop
             let inspector = other.convert(other.bounds, to: root)
             #expect(bar.maxX == inspector.minX && bar.minY == inspector.minY)
             #expect(bar.maxY == inset && root.transcript.frame.minY == 0)
             #expect(root.transcript.toolbarHeight == inset && root.transcript.scroll.scrollerInsets.top == inset)
-            #expect(root.backdrop.separator.endsAtSplitter && root.inspectorDivider.frame.midX == bar.maxX)
-            let label = root.changes.title
+            #expect(root.backdrop.separator.endsAtSplitter && changes.divider.frame.midX == bar.maxX)
+            let label = changes.title
             let title = label.convert(label.bounds, to: root)
             #expect(!label.isHidden && title.minX == inspector.minX + 16)
-            #expect(title.maxX == root.changes.close.frame.minX - 12)
+            #expect(title.maxX == changes.close.frame.minX - 12)
             #expect(title.midY == bar.midY + 1)
             if #available(macOS 26, *) {
                 #expect(label.isDescendant(of: root.toolbarTitle))
                 #expect(root.toolbarTitle.convert(root.toolbarTitle.bounds, to: root).contains(title))
             }
             #expect(
-                root.changes.close.frame.midY
+                changes.close.frame.midY
                     == root.actions.convert(root.actions.bounds, to: root).midY)
-            #expect(root.changes.close.frame.midY == inset / 2)
+            #expect(changes.close.frame.midY == inset / 2)
         }
         root.toggleChanges()
         window.layoutIfNeeded()
-        #expect(root.changes.title.isHidden)
+        #expect(changes.title.isHidden)
         #expect(!root.backdrop.separator.endsAtSplitter && root.backdrop.frame.maxX == root.bounds.maxX)
     }
 
@@ -162,25 +206,26 @@ struct PanelTests {
         root.toggleChanges()
         window.layoutIfNeeded()
         let transcript = root.transcript
-        let files = root.changes.list
+        let changes = try #require(root.changes)
+        let files = changes.list
         let system = root.backdrop.usesSystemScrollEdge
         if #available(macOS 26, *) {
-            #expect(system && root.changes.backdrop.usesSystemScrollEdge)
+            #expect(system && changes.backdrop.usesSystemScrollEdge)
             let title = root.toolbarTitle.convert(root.toolbarTitle.bounds, to: root)
-            #expect(title.minX <= root.backdrop.frame.minX && title.maxX > root.changes.frame.minX)
+            #expect(title.minX <= root.backdrop.frame.minX && title.maxX > changes.frame.minX)
         } else {
-            #expect(!system && !root.changes.backdrop.usesSystemScrollEdge)
+            #expect(!system && !changes.backdrop.usesSystemScrollEdge)
         }
         #expect(transcript.follow && transcript.scroll.documentVisibleRect.minY > 0)
         #expect(root.backdrop.frost.isHidden == system)
-        #expect(root.changes.backdrop.frost.isHidden)
+        #expect(changes.backdrop.frost.isHidden)
         transcript.scroll.contentView.scroll(to: .zero)
         #expect(root.backdrop.frost.isHidden)
         let first = try #require(transcript.views[transcript.rows[0].id])
         #expect(first.convert(first.bounds, to: root).minY == root.backdrop.frame.maxY + 23)
         files.contentView.scroll(to: CGPoint(x: 0, y: 56))
         #expect(files.documentVisibleRect.minY == 56 && transcript.scroll.documentVisibleRect.minY == 0)
-        #expect(root.backdrop.frost.isHidden && root.changes.backdrop.frost.isHidden == system)
+        #expect(root.backdrop.frost.isHidden && changes.backdrop.frost.isHidden == system)
         transcript.toLatest()
         #expect(root.backdrop.frost.isHidden == system && transcript.follow)
         #expect(transcript.scroll.documentVisibleRect.minY > 0 && files.documentVisibleRect.minY == 56)
@@ -198,13 +243,12 @@ struct PanelTests {
         defer { window.close() }
         #expect(!window.isVisible && window.isOpaque && window.backgroundColor == .windowBackgroundColor)
         try verifyButtons(root)
-        root.changes.close.invoke()
-        #expect(root.reviewing && root.changes.displayedPatch.isEmpty)
-        #expect(!root.changes.isHidden && root.transcript.canvas.isHidden)
-        root.changes.close.invoke()
+        root.toggleChanges()
+        #expect(!root.reviewing && root.changes == nil && root.transcript.canvas.isHidden)
         model.perform(.select(model.threads[0].id))
         root.layoutSubtreeIfNeeded()
-        for pane in [root.sidebar as MaterialPane, root.changes] {
+        let changes = try #require(root.changes)
+        for pane in [root.sidebar as MaterialPane, changes] {
             #expect(pane.content.isDescendant(of: pane))
             #expect(pane.content.bounds == pane.bounds)
             #expect(pane.fill == .clear)
@@ -224,17 +268,17 @@ struct PanelTests {
         }
         #expect(root.sidebar.frame.width == Sidebar.defaultWidth)
         try verifyButtons(root)
-        root.changes.close.invoke()
-        #expect(!root.changes.isHidden && !root.sidebar.isHidden)
+        changes.close.invoke()
+        #expect(!changes.isHidden && !root.sidebar.isHidden)
         try verifyButtons(root)
         root.sidebar.toggle.invoke()
-        #expect(!root.changes.isHidden && root.sidebar.isHidden)
+        #expect(!changes.isHidden && root.sidebar.isHidden)
         try verifyButtons(root)
-        root.changes.close.invoke()
-        #expect(root.changes.isHidden && root.sidebar.isHidden)
+        changes.close.invoke()
+        #expect(changes.isHidden && root.sidebar.isHidden)
         try verifyButtons(root)
         root.sidebar.toggle.invoke()
-        #expect(root.changes.isHidden && !root.sidebar.isHidden)
+        #expect(changes.isHidden && !root.sidebar.isHidden)
         try verifyButtons(root)
     }
 
@@ -257,6 +301,7 @@ struct PanelTests {
         root.transcript.scroll.contentView.scroll(to: CGPoint(x: 0, y: 4800))
         let anchor = try #require(root.transcript.anchor)
         let original = root.motion.value
+        let changes = try #require(root.changes)
         let inspector = CGPoint(x: 0, y: 300)
         root.motion.beginSlide(to: inspector, at: 2)
         for frame in 0...32 {
@@ -281,20 +326,20 @@ struct PanelTests {
         root.motion.advance(to: 3.01, reduceMotion: true)
         #expect(root.motion.value == inspector)
         root.toggleChanges()
-        #expect(root.sidebar.isHidden && !root.changes.isHidden)
+        #expect(root.sidebar.isHidden && !changes.isHidden)
         root.motion.beginSlide(to: original, at: 4)
         root.motion.advance(to: 4.04, reduceMotion: false)
         #expect(root.motion.value != original && root.motion.value != inspector)
         window.setContentSize(CGSize(width: 1220, height: 710))
         root.layoutSubtreeIfNeeded()
-        #expect(!root.sidebar.isHidden && !root.changes.isHidden)
+        #expect(!root.sidebar.isHidden && !changes.isHidden)
         window.setContentSize(window.minSize)
         root.layoutSubtreeIfNeeded()
-        #expect(root.sidebar.isHidden && !root.changes.isHidden)
+        #expect(root.sidebar.isHidden && !changes.isHidden)
         root.preferences.panelAnimations = false
         root.toggleSidebar()
         #expect(root.motion.value == root.motion.target)
-        #expect(!root.sidebar.isHidden && root.changes.isHidden)
+        #expect(!root.sidebar.isHidden && changes.isHidden)
         #expect(root.transcript.anchor?.id == anchor.id && root.transcript.anchor?.offset == anchor.offset)
         #expect(window.firstResponder === editor)
         #expect(root.composer.editor === editor)
@@ -315,7 +360,7 @@ struct PanelTests {
         #expect(commands.first { $0.title == "Show inspector" }?.hint == "⇧⌘D")
         #expect(!commands.contains { $0.hint == "⌘F" })
         #expect(root.sidebar.toggle.toolTip?.contains("⌃⌘S") == true)
-        #expect(root.changes.close.toolTip?.contains("⇧⌘D") == true)
+        #expect(root.changes?.close.toolTip?.contains("⇧⌘D") == true)
         commands.first { $0.title == "Stop current turn" }?.run()
         #expect(root.model.current?.phase == .idle)
     }

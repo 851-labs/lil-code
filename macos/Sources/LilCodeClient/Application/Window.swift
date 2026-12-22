@@ -17,14 +17,14 @@ final class Content: Surface {
     let composer: Composer
     let context: ContextBar
     let transcript = Transcript()
-    let changes = ChangesView()
+    private(set) var changes: ChangesView?
+    private let changeSelection = ChangesView.Selection()
     private var prefersSidebar = true
     private(set) var reviewing = false
     private let header = label("", 14, .labelColor, .semibold)
     let toolbarTitle = ToolbarTitle()
     private let heading = label("What should we work on?", 29, .labelColor, .semibold)
     let divider = PanelDivider(.leading)
-    let inspectorDivider = PanelDivider(.trailing)
     private var inspectorWidth: CGFloat?
     private var openInspectorWidth: CGFloat = 300
     private var sidebarWidth = Sidebar.defaultWidth
@@ -44,13 +44,11 @@ final class Content: Surface {
         context = ContextBar(model: model)
         super.init()
         heading.alignment = .center
-        // Each scrolling pane needs its own visible title in the toolbar.
-        changes.title.removeFromSuperview()
-        toolbarTitle.add(header, changes.title)
+        toolbarTitle.add(header)
         toolbarTitle.arrange = { [weak self] frame in self?.layoutTitles(in: frame) }
         add(
             center, sidebar, transcript, backdrop, heading, context, composer,
-            changes, toolbarTitle, divider, inspectorDivider, sidebar.toggle, actionView, changes.close, palette)
+            toolbarTitle, divider, sidebar.toggle, actionView, palette)
         backdrop.track(transcript.scroll)
         actions.search = { [weak self] in self?.toggleCommands() }
         actions.compose = { [weak self] in self?.startDraft() }
@@ -59,7 +57,6 @@ final class Content: Surface {
             if window?.contentView === self { (window as? AppWindow)?.positionActions(at: actionsX) }
             needsLayout = true
         }
-        changes.close.invoke = { [weak self] in self?.toggleChanges() }
         composer.openAccounts = { [weak self] in self?.openSettings(.accounts) }
         preferences.onChange = { [weak self] in
             self?.applyPreferences()
@@ -76,16 +73,6 @@ final class Content: Surface {
         }
         divider.reset = { [weak self] in
             self?.sidebarWidth = Sidebar.defaultWidth
-            self?.adjustPanels(animated: true)
-        }
-        inspectorDivider.resize = { [weak self] width in
-            guard let self, reviewing else { return }
-            let left = panelSizes.x
-            inspectorWidth = max(280, min(width, bounds.width - left - (left == 0 ? 460 : 478)))
-            adjustPanels(animated: false)
-        }
-        inspectorDivider.reset = { [weak self] in
-            self?.inspectorWidth = nil
             self?.adjustPanels(animated: true)
         }
         sidebar.toggle.invoke = { [weak self] in self?.toggleSidebar() }
@@ -120,9 +107,10 @@ final class Content: Surface {
         let switched = key != previous
         let wasFresh = previous?.thread == nil
         if previous?.scope != key.scope || previous?.accountID != key.accountID
-            || previous?.projectID != key.projectID
+            || previous?.projectID != key.projectID || previous?.projectBinding != key.projectBinding
         {
             history = NavigationHistory(key)
+            changeSelection.fileByThread.removeAll()
         } else if switched {
             history.visit(key)
         }
@@ -144,11 +132,7 @@ final class Content: Surface {
         // edges. Removing it on a new draft frosts the entire window toolbar.
         transcript.canvas.isHidden = thread == nil
         transcript.scroll.setAccessibilityElement(thread != nil)
-        if switched && thread == nil && reviewing {
-            reviewing = false
-            adjustPanels(animated: true)
-        }
-        if reviewing { changes.show(thread) }
+        updateInspector(for: thread)
         sidebar.update()
         composer.refresh()
         context.refresh()
@@ -184,7 +168,11 @@ final class Content: Surface {
 
     func startDraft(in project: String? = nil) {
         palette.dismiss()
-        model.perform(.new(project ?? model.project))
+        if model.connection != nil, project == nil {
+            model.perform(.chooseProject(nil))
+        } else {
+            model.perform(.new(project ?? model.project))
+        }
         focusComposer()
     }
 
@@ -216,7 +204,7 @@ final class Content: Surface {
 
     private func applyPreferences() {
         sidebar.list.animationsEnabled = preferences.panelAnimations
-        changes.list.animationsEnabled = preferences.panelAnimations
+        changes?.list.animationsEnabled = preferences.panelAnimations
         sidebar.showTimestamps = preferences.showTimestamps
         if !preferences.panelAnimations { motion.finish() }
     }
@@ -233,9 +221,61 @@ final class Content: Surface {
         return CGPoint(x: left, y: right)
     }
 
+    // Neither the split item nor any of its toolbar controls belong to a draft.
+    // Keep one inspector while switching conversations so file selections survive.
+    private func updateInspector(for thread: Conversation?) {
+        guard let thread else {
+            guard let changes else { return }
+            changes.title.removeFromSuperview()
+            changes.close.removeFromSuperview()
+            changes.divider.removeFromSuperview()
+            changes.removeFromSuperview()
+            self.changes = nil
+            reviewing = false
+            updateToolbarControls()
+            // Also cancel an in-progress close or compact sidebar swap.
+            motion.move(to: panelSizes, in: self, animated: false)
+            return
+        }
+        if let changes {
+            if reviewing { changes.show(thread) }
+            return
+        }
+        let inspector = ChangesView(selection: changeSelection)
+        changes = inspector
+        inspector.list.animationsEnabled = preferences.panelAnimations
+        inspector.close.invoke = { [weak self] in self?.toggleChanges() }
+        inspector.divider.resize = { [weak self] width in
+            guard let self, reviewing else { return }
+            let left = panelSizes.x
+            inspectorWidth = max(280, min(width, bounds.width - left - (left == 0 ? 460 : 478)))
+            adjustPanels(animated: false)
+        }
+        inspector.divider.reset = { [weak self] in
+            self?.inspectorWidth = nil
+            self?.adjustPanels(animated: true)
+        }
+        inspector.title.removeFromSuperview()
+        toolbarTitle.add(inspector.title)
+        addSubview(inspector, positioned: .above, relativeTo: composer)
+        addSubview(inspector.divider, positioned: .below, relativeTo: palette)
+        addSubview(inspector.close, positioned: .below, relativeTo: palette)
+        updateToolbarControls()
+    }
+
+    fileprivate func updateToolbarControls() {
+        guard let window = window as? AppWindow, window.contentView === self else { return }
+        window.toolbarControls = [sidebar.toggle, actionView, divider, palette]
+        if let changes {
+            if backdrop.usesSystemScrollEdge { changes.backdrop.useSystemScrollEdge() }
+            window.toolbarControls += [changes.close, changes.divider]
+        }
+    }
+
     func toggleChanges() {
+        guard let changes, let thread = model.current else { return }
         reviewing.toggle()
-        if reviewing { changes.show(model.current) }
+        if reviewing { changes.show(thread) }
         adjustPanels(animated: true)
     }
     func toggleSidebar() {
@@ -259,8 +299,9 @@ final class Content: Surface {
     private func layoutTitles(in area: CGRect) {
         let width = motion.value.y.rounded()
         let split = area.maxX - width
-        let end = min(split - 14, area.maxX - 60)
+        let end = changes == nil ? area.maxX - 14 : min(split - 14, area.maxX - 60)
         header.place(area.minX, area.minY, end - area.minX, area.height)
+        guard let changes else { return }
         changes.title.isHidden = width <= 76
         changes.title.place(split + 16, area.minY, width - 76, area.height)
     }
@@ -284,18 +325,20 @@ final class Content: Surface {
         center.place(left, 0, main, h)
         sidebar.isHidden = left == 0
         sidebar.place(left - fullLeft, 0, fullLeft, h)
-        changes.isHidden = right == 0
-        changes.place(w - right, 0, fullRight, h)
         divider.isHidden = left == 0
-        inspectorDivider.isHidden = right == 0
-        inspectorDivider.place(w - right - 4, 0, 8, h)
         divider.place(left - 4, 0, 8, h)
         let bar = ToolbarLayout(in: window)
         if actionView.superview === self {
             bar.position(sidebar.toggle, x: 96)
             bar.position(actionView, x: actionsX, width: SidebarActions.width)
         }
-        bar.position(changes.close, x: w - 48)
+        if let changes {
+            changes.isHidden = right == 0
+            changes.place(w - right, 0, fullRight, h)
+            changes.divider.isHidden = right == 0
+            changes.divider.place(w - right - 4, 0, 8, h)
+            bar.position(changes.close, x: w - 48)
+        }
         let fresh = model.selected == nil
         let offset = max(left + 14, actionsX + SidebarActions.width + 12)
         toolbarTitle.position(
@@ -323,15 +366,12 @@ final class Content: Surface {
         backing: .buffered, defer: false)
     window.title = AppEdition.current.name
     window.configureToolbar(
-        "LilCode", title: content.toolbarTitle, backdrops: [content.backdrop, content.changes.backdrop],
+        "LilCode", title: content.toolbarTitle, backdrops: [content.backdrop],
         navigation: (content.actionView, .toggle(content.sidebar.toggle)))
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 760, height: 540)
     window.contentView = content
-    window.toolbarControls = [
-        content.sidebar.toggle, content.actionView, content.changes.close,
-        content.divider, content.inspectorDivider, content.palette,
-    ]
+    content.updateToolbarControls()
     window.initialFirstResponder = content.composer.editor
     window.layoutIfNeeded()
     content.needsLayout = true
