@@ -33,7 +33,7 @@ struct ComposerTests {
         live.window.layoutIfNeeded()
         let frame = composer.frame
         var connecting = state
-        connecting.connecting = true
+        connecting.connectingTo = "Claude Code"
         connecting.locked = true
         connecting.canSend = false
         connecting.notice = "Connecting to the local server…"

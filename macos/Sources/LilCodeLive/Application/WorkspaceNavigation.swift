@@ -71,12 +71,33 @@ extension LiveApplication {
         }
         guard signingIn[id] == nil else { return }
         repairs[id] = nil
+        switch destination {
+        case .connect(let choice):
+            window.pendingHarness = choice.provider.title
+        case .account(let selected):
+            if selected == original.scope.accountID {
+                window.showAccountNotice(nil)
+                window.surface.focus()
+                return
+            }
+            window.pendingHarness = catalog.accounts.first(where: { $0.id == selected })?.provider
+        default: break
+        }
+        let changeHarness = window.pendingHarness != nil
+        let moving = changeHarness && window.drafts.value.selected == nil
+        if moving, window.drafts.value.fresh.requestID != nil {
+            window.pendingHarness = nil
+            report("Resolve the unconfirmed message before changing harnesses.")
+            return
+        }
         window.locked = true
+        if moving { window.surface.focus() }
         switching[id] = Task { [self, window] in
             defer {
                 switching.removeValue(forKey: id)
+                window.pendingHarness = nil
                 window.locked = false
-                if presentWindows && windows[id] === window { window.surface.focus() }
+                if (changeHarness || presentWindows) && windows[id] === window { window.surface.focus() }
             }
             do {
                 var accountID = original.scope.accountID
@@ -84,7 +105,6 @@ extension LiveApplication {
                 var registered = false
                 var threadID: String?
                 var connecting: LocalSelection?
-                var changeHarness = false
                 switch destination {
                 case .conversation(let thread, let owner):
                     guard
@@ -95,10 +115,8 @@ extension LiveApplication {
                     accountID = owner
                     threadID = thread
                 case .account(let selected):
-                    changeHarness = true
                     accountID = selected
                 case .connect(let choice):
-                    changeHarness = true
                     connecting = choice
                 case .project(let selected):
                     projectID = selected
@@ -116,11 +134,7 @@ extension LiveApplication {
                 {
                     return
                 }
-                if changeHarness, window.drafts.value.selected == nil, window.drafts.value.fresh.requestID != nil {
-                    report("Resolve the unconfirmed message before changing harnesses.")
-                    return
-                }
-                try await window.drafts.flush()
+                if !moving { try await window.drafts.flush() }
                 let selection: LocalSelection
                 if let connecting {
                     selection = connecting
@@ -144,13 +158,27 @@ extension LiveApplication {
                 try Task.checkCancellation()
                 guard windows[id] === window, !quitting, !safety.frozen, reconnecting[access.scope] == nil
                 else { throw ServiceFailure.busy }
-                let moving = changeHarness && window.drafts.value.selected == nil
-                if changeHarness {
+                // Stop accepting edits only for the final local persistence
+                // and swap. Never commit a partially composed IME candidate.
+                if moving {
+                    guard !window.surface.composing else {
+                        report("Finish composing text before changing harnesses.")
+                        return
+                    }
+                    window.pendingHarness = nil
+                    window.locked = true
+                    try await window.drafts.flush()
+                }
+                if changeHarness && access.scope == original.scope {
+                    // Repairing the original binding is a reconnect, not a
+                    // request for a new conversation.
+                    saved = window.drafts.value
+                } else if changeHarness {
                     guard access.scope.projectBinding == original.scope.projectBinding else {
                         throw LocalSetupError.trustRequired
                     }
                     saved.selected = nil
-                    if moving, access.scope != original.scope {
+                    if moving {
                         let fresh = window.drafts.value.fresh
                         guard saved.fresh == SavedDraft() || fresh == SavedDraft() else {
                             report(

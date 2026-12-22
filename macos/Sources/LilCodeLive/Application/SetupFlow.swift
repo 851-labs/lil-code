@@ -78,7 +78,7 @@ extension LiveApplication {
         }
     }
 
-    func showAccounts(in windowID: UUID?, provider: LocalProvider? = nil) {
+    func showAccounts(in windowID: UUID?, provider: LocalProvider? = nil, apiBilling: Bool = false) {
         guard !quitting, !safety.frozen else { return }
         if let panel {
             if presentWindows { panel.show(in: surface(setupWindowID)?.window) }
@@ -104,7 +104,9 @@ extension LiveApplication {
             panel.onSignIn = { [weak self] choice in self?.beginSignIn(choice) }
             panel.onCancelSignIn = { [weak self] in self?.opening?.cancel() }
             self.panel = panel
-            if let provider { panel.form.send(.provider(provider)) }
+            if let provider {
+                panel.form.send(apiBilling && provider == .codex ? .apiBilling : .provider(provider))
+            }
             if saved.failed { panel.showError("Review the account before reconnecting.") }
             if presentWindows { panel.show(in: surface(windowID)?.window) }
         }

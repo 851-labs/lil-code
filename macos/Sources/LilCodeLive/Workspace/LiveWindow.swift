@@ -25,6 +25,7 @@ import LilCodeSDK
     var recoverAccount: (ConnectedState.Recovery) -> Void = { _ in }
     var chooseHarness: (String) -> Void = { _ in }
     private var closed = false
+    var pendingHarness: String?
     var locked = false { didSet { render() } }
     var busy: Bool { action != nil || reviewOpen }
     var newWindow: () -> Void = {}
@@ -129,6 +130,15 @@ import LilCodeSDK
             display.recovery = connectionNotice.action
             display.canSend = false
         }
+        if locked, let pendingHarness {
+            if drafts.value.selected == nil {
+                display.connectingTo = pendingHarness
+                display.notice = nil
+            } else {
+                display.notice = "Starting a new chat with \(pendingHarness)…"
+            }
+            display.recovery = nil
+        }
         if catalog.deviceID == nil || catalog.deviceID == access.scope.deviceID {
             catalog.apply(to: &display)
         }
@@ -148,7 +158,17 @@ import LilCodeSDK
     }
 
     func handle(_ intent: WindowIntent) {
-        guard !locked, !closed else { return }
+        guard !closed else { return }
+        if locked {
+            // Keep accepting native text edits during provider readiness checks.
+            // No other action, including a permission change, can cross the switch.
+            guard display.connecting, case .edit(nil, let input) = intent else { return }
+            var draft = drafts.value.fresh
+            guard draft.requestID == nil else { return }
+            draft.text = input.text
+            drafts.edit(draft, in: nil)
+            return
+        }
         let current = drafts.value.selected
         switch intent {
         case .addAccount: setup()

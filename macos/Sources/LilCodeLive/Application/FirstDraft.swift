@@ -30,7 +30,7 @@ import LilCodeClient
         state.freshIdentity = freshIdentity
         state.projectBinding = projectBinding
         state.projectAvailable = project != nil && catalog.projects.contains(where: { $0 == project })
-        state.connecting = pending != nil
+        state.connectingTo = pending?.provider.title
         state.locked = state.connecting || choosingProject
         state.notice = notice?.text
         state.recovery = notice?.action
@@ -84,6 +84,7 @@ extension LiveApplication {
             guard let self else { return }
             draftWindows[id] = nil
             repairs[id] = nil
+            signingIn.removeValue(forKey: id)?.cancel()
             switching.removeValue(forKey: id)?.cancel()
             if setupWindowID == id { dismissSetup() }
         }

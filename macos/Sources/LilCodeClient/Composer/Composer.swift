@@ -127,6 +127,10 @@ final class Composer: Surface, NSTextViewDelegate {
                 model.connection?.send(.chooseHarness(harness.id))
             } else if id != state.accountID {
                 model.perform(.account(id))
+            } else if state.recovery != nil
+                || state.accounts.contains(where: { $0.id == id && $0.needsConnection })
+            {
+                model.connection?.send(.chooseAccount(id))
             }
         } else if model.selected == nil {
             if id == Self.manageID { openAccounts() } else { model.perform(.account(id)) }
@@ -185,10 +189,10 @@ final class Composer: Surface, NSTextViewDelegate {
         func symbol(_ provider: String) -> String {
             HarnessSymbol(provider: provider)?.rawValue ?? "person.crop.circle"
         }
-        if live.connecting {
+        if let provider = live.connectingTo {
             identity.isEnabled = false
             identity.dismiss()
-            connecting.stringValue = "Connecting to \(live.provider)…"
+            connecting.stringValue = "Connecting to \(provider)…"
             return
         }
         let pinned = live.selected != nil

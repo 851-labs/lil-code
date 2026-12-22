@@ -75,9 +75,10 @@ package struct ConnectedState {
     package var canStop = false
     package var canDecide = false
     package var hasOlder = false
-    /// During verification only the local text editor is interactive. A
-    /// pending account has no grant, history or actionable controls.
-    package var connecting = false
+    /// Authorizes only editing the current unsent draft during verification.
+    /// The pending provider never supplies a grant or a conversation.
+    package var connectingTo: String?
+    package var connecting: Bool { connectingTo != nil }
     package var locked = false
     package var notice: String?
     package var recovery: Recovery?

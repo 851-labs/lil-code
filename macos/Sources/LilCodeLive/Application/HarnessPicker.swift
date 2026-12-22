@@ -21,7 +21,7 @@ extension LiveApplication {
         if account.subscription {
             chooseHarness(tool.id, in: id)
         } else {
-            showAccounts(in: id, provider: LocalProvider(rawValue: tool.id))
+            showAccounts(in: id, provider: LocalProvider(rawValue: tool.id), apiBilling: true)
         }
     }
 
