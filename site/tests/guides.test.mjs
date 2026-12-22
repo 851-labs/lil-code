@@ -185,6 +185,36 @@ test('account discovery is read-only and checking a subscription requires the ow
   }
 })
 
+test('workspace discovery reads the client grant and lists without running a turn', () => {
+  const methods = ['client.current', 'agent.list', 'account.list', 'project.list', 'thread.list']
+  const code = examples.workspace.code
+  assert.deepEqual(Array.from(code.matchAll(/api call ([\w.]+)/g), m => m[1]), methods)
+  for (const name of methods) {
+    const input = payload(examples.workspace, name)
+    assert.deepEqual(input, {})
+    const method = assertInput(name, input)
+    assert.equal(method.grant, name === 'client.current' ? 'discover' : 'read')
+    assert.equal(method.mutation, false)
+  }
+})
+
+test('read-only examples restrict one account to chats or a single project without adding run', () => {
+  const sidebar = guides.find(g => g.path === '/access').sections.find(s => s.id === 'sidebar')
+  const grants = sidebar.blocks.filter(b => b.code).map(b => payload(b, 'client.issue'))
+  assert.deepEqual(grants.map(({ requestId, ...grant }) => grant), [
+    { scopes: ['read'], accountId: 'acct1' },
+    { scopes: ['read'], accountId: 'acct1', projectId: 'p1' },
+  ])
+  for (const grant of grants) assert.equal(assertInput('client.issue', grant).grant, 'admin')
+  for (const [query, path, hash] of [
+    ['Read the workspace', '/cli', 'workspace'],
+    ['shared sidebar', '/protocol', 'workspace'],
+    ['read-only sidebar', '/access', 'sidebar'],
+  ]) {
+    assert.ok(searchGuides(query).some(hit => hit.path === path && hit.hash === hash), query)
+  }
+})
+
 test('the CLI demo reuses the test account and explicitly reduces access on a follow-up', () => {
   const account = payload(examples.testAccount, 'account.save')
   const chat = payload(examples.chat, 'thread.start')

@@ -60,6 +60,7 @@ export const access: Guide = {
   path: '/access',
   title: 'Client access',
   group: 'Developers',
+  badge: 'Development build',
   icon: KeyRound,
   lead: 'Give each client its own token with just the permissions it needs. A reader for one project can follow threads without permission to start work or see other projects.',
   sections: [
@@ -71,6 +72,29 @@ export const access: Guide = {
         shell(call('client.issue', { requestId: 'issue-project', projectId: 'p1', scopes: ['read'] })),
         'Pass only the new token through a private prompt or pipe. Keep it out of command arguments, configuration in Git and logs. If [advertised by the server](/compatibility#discovery), run `lil-code api call client.current` with that token to verify the scopes, project and account restrictions. The response omits the token.',
         'The token works only on the issuing device, including after restart. It never adds a paired computer. Use [pairing](/pairing) only when the other computer can be trusted with all shared data.',
+      ],
+    },
+    {
+      id: 'sidebar',
+      title: 'Limit a read-only sidebar',
+      blocks: [
+        'A `read` token can reveal full messages and tool results. Decide whose conversations the client should see before you call `client.issue`.',
+        {
+          caption: 'Which conversations a read token can open',
+          columns: ['Filters on the token', 'Visible history'],
+          rows: [
+            ['accountId', 'Only this account’s chats without a project.'],
+            ['accountId and projectId', 'Only this account’s threads in this project.'],
+            ['projectId', 'Every account’s threads in this project.'],
+            ['No filters', 'The whole profile, including chats without a project.'],
+          ],
+        },
+        'For example, replace `acct1` with an ID from `account.list` in the owner terminal. This client can follow that account’s chats without a project.',
+        shell(call('client.issue', { requestId: 'read-chats', scopes: ['read'], accountId: 'acct1' })),
+        'To give a different client access to just one project for that account, include both IDs. Replace `p1` with the project ID.',
+        shell(call('client.issue', { requestId: 'read-project-chats', scopes: ['read'], accountId: 'acct1', projectId: 'p1' })),
+        'Only unfiltered readers can list accounts or read preferences. An account filter also limits attachments to uploads by that client or files referenced in a visible conversation. Knowing a file ID is insufficient.',
+        'Check `client.current` with the new token before you [load the sidebar](/protocol#workspace). If an older server rejects the grant, keep the filters and update the server. Never add `run` to make a reader work.',
       ],
     },
     {
@@ -96,7 +120,7 @@ export const access: Guide = {
         },
         'The [method reference](/api) shows the base grant for each method. Discovery never grants permission to execute one. `discover` is automatic. Choose explicit scopes such as `read` when issuing a token.',
         '**Development builds.** A client’s grants and a turn’s [project access](/projects-and-threads#access) are separate. A token with `read` can read permitted history. It doesn’t let the agent open files.',
-        'For a named account, include `run` and the matching `accountId`. Without a `projectId` that grant covers only conversations without a project. Include both IDs to limit it to that account in one project.',
+        'With an `accountId`, request `read` alone or include `run`. To run turns with a named account, the client needs that account’s ID on its grant. The same [project restrictions](/access#sidebar) apply.',
         'For API-key turns with file access, add `fileRead` for a read turn or both `fileRead` and `fileWrite` for an edit turn. Issued tokens can’t change an existing thread’s access, spend a subscription or send remote commands.',
       ],
     },
@@ -231,7 +255,8 @@ export const accounts: Guide = {
       id: 'preferences',
       title: 'Set shared defaults',
       blocks: [
-        'Inspect `preferences.read` for `theme`, `defaultAgent`, `defaultModel`, `defaultAccountId` and `shortcuts`. If the owner omits both `agent` and `accountId`, a [new thread](/protocol#start-a-thread) can use these defaults. To choose who pays, send the intended `accountId` explicitly.',
+        'Inspect `preferences.read` for `theme`, `defaultAgent`, `defaultModel`, `defaultAccountId` and `shortcuts`. If the owner or a fully paired device omits both `agent` and `accountId`, a [new thread](/protocol#start-a-thread) can use a default subscription.',
+        '**API billing requires an explicit choice.** If the default uses an API key, `thread.start` and `remote.thread.start` return `invalid_params` instead of spending against it. Show the billing method and send the chosen `accountId`. Changing a default leaves existing threads on their original account.',
         shell(call('preferences.read'), call('preferences.set', { requestId: 'theme-dark', key: 'theme', value: 'dark' })),
         'Themes are `system`, `light` and `dark`. Use individual keys such as `shortcut.stop` to change a shortcut. Send `null` as the value with a new request ID to reset a preference.',
       ],

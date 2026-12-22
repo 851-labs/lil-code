@@ -32,11 +32,22 @@ export const protocol: Guide = {
       ],
     },
     {
+      id: 'workspace',
+      title: 'Build a shared sidebar',
+      blocks: [
+        'Check `client.current` first. The [token’s filters](/access#sidebar) determine which conversations the server returns. A client can read projects and threads before anyone connects a harness.',
+        'Call `project.list` and `thread.list` with `{}`. Group threads by `projectId` and put those with a null `projectId` under Chats. Pinned threads come first. Within each group the most recently updated threads come first. Set `includeArchived` to `true` to include archived threads.',
+        'Keep selection by `threadId`. Open it with `thread.read` and display the thread’s own agent and account. Choosing a different harness for a new draft should leave existing history and replies with their original account.',
+        'With unrestricted read access, use `account.list` for names and billing methods. `agent.list` shows which tools are configured. Neither list proves a [sign-in is ready](/accounts#checking-agent-readiness). See the [CLI example](/cli#workspace) and [refresh on reconnect](/protocol#events).',
+      ],
+    },
+    {
       id: 'start-a-thread',
       title: 'Start a thread',
       blocks: [
         'Check for `conversationAccess` in `server.hello`. Inspect `thread.start` and `turn.start` on the running server. If the required choices are missing, keep the draft and check your build.',
-        'Use `thread.start` with a new `requestId`, the chosen `accountId` and a `prompt`. The account selects the agent and billing. Omit `projectId` to chat without a folder. To work with files, choose a trusted project when creating the thread. See the [CLI walkthrough](/cli#account) for working examples.',
+        'Use `thread.start` with a new `requestId`, the chosen `accountId` and a `prompt`. The account selects the agent and billing. If you also send `agent`, it must match the account. [API-key billing](/accounts#preferences) requires an explicit account ID.',
+        'Omit `projectId` to chat without a folder. To work with files, choose a trusted project when creating the thread. See the [CLI walkthrough](/cli#account) for working examples.',
         {
           caption: 'How access applies to each message',
           columns: ['Request', 'If you omit access'],
