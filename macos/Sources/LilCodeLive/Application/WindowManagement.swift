@@ -43,7 +43,7 @@ extension LiveApplication {
         let window = LiveWindow(
             access: access, feed: feed, store: store, saved: saved,
             defaults: presentWindows ? .standard : nil, updates: updates, initial: initial?.surface,
-            freshIdentity: initial?.freshIdentity ?? UUID())
+            freshIdentity: initial?.freshIdentity ?? UUID(), isPrimary: initial?.isPrimary ?? (previous == nil))
         windows[window.id] = window
         window.navigate = { [weak self, weak window] destination in
             guard let self, let window else { return }
@@ -161,6 +161,7 @@ extension LiveApplication {
 
     private func didClose(_ window: LiveWindow) {
         guard windows.removeValue(forKey: window.id) === window else { return }
+        if setupWindowID == window.id { dismissSetup() }
         switching.removeValue(forKey: window.id)?.cancel()
         repairs[window.id] = nil
         signingIn.removeValue(forKey: window.id)?.cancel()

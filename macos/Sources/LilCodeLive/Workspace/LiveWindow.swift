@@ -5,6 +5,7 @@ import LilCodeSDK
 @MainActor final class LiveWindow {
     private(set) var drafts: WindowDrafts
     let surface: ConnectedWindow
+    let isPrimary: Bool
     var id: UUID { drafts.value.id }
     private(set) var access: WorkspaceAccess
     private(set) var feed: WorkspaceFeed
@@ -51,9 +52,10 @@ import LilCodeSDK
     init(
         access: WorkspaceAccess, feed: WorkspaceFeed, store: DraftStore, saved: SavedWindow,
         defaults: UserDefaults? = nil, updates: (any UpdateCommands)? = nil, initial: ConnectedWindow? = nil,
-        freshIdentity: UUID = UUID()
+        freshIdentity: UUID = UUID(), isPrimary: Bool = true
     ) {
         self.access = access
+        self.isPrimary = isPrimary
         self.freshIdentity = freshIdentity
         self.feed = feed
         drafts = WindowDrafts(saved, store: store, scope: access.scope)

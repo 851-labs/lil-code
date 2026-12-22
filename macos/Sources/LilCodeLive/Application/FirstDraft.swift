@@ -148,7 +148,7 @@ extension LiveApplication {
     }
 
     private func selectProject(_ requestedID: String?, adding: Bool, in draft: FirstDraft) {
-        guard let service, !draft.surface.composing, switching[draft.id] == nil else { return }
+        guard !draft.surface.composing, switching[draft.id] == nil else { return }
         draft.choosingProject = true
         draft.render(catalog)
         switching[draft.id] = Task { [self] in
@@ -159,6 +159,13 @@ extension LiveApplication {
                 draft.surface.focus()
             }
             do {
+                // The first click can precede tool discovery. Keep that
+                // intent until the app has a service for project registration.
+                if service == nil { await discovery?.value }
+                try Task.checkCancellation()
+                guard let service, draftWindows[draft.id] === draft, !quitting, !safety.frozen else {
+                    throw ServiceFailure.busy
+                }
                 var projectID = requestedID
                 if adding {
                     guard let folder = await chooseProject(draft.surface.window) else { return }

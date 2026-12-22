@@ -143,7 +143,8 @@ extension LiveApplication {
                 }
                 let service = controller(selection.launch)
                 let target = try await setup.connect(
-                    selection, using: service, restoring: connecting == nil, projectID: projectID)
+                    selection, using: service, restoring: connecting == nil, projectID: projectID,
+                    makeCurrent: window.isPrimary)
                 let access = try await WorkspaceAccess.connect(target, service: service)
                 guard connecting != nil || access.scope.accountID == accountID,
                     access.scope.projectID == projectID,

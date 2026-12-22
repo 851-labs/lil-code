@@ -34,10 +34,12 @@ struct SharedSidebarTests {
             try await eventually("Welcome before any accounts") { app.panel?.showsWelcome == true }
             app.panel?.welcome.start.performClick(nil)
             let draft = try #require(app.draftWindows.values.first)
-            try await eventually("Tool discovery") { app.catalog.harnesses.count == 3 }
             app.chooseProject = { _ in fixture.project }
             app.confirmProject = { _, url in url == fixture.project }
+            // Click before the discovery task has had a chance to start the helper.
             draft.surface.onIntent(.addProject)
+            #expect(draft.choosingProject)
+            try await eventually("Tool discovery") { app.catalog.harnesses.count == 3 }
             try await eventually("Add the project first") { draft.project != nil && app.switching.isEmpty }
             let project = try #require(draft.project?.id)
             #expect(try setup.saved() == nil)
@@ -101,6 +103,14 @@ struct SharedSidebarTests {
             let other = try #require(app.windows.values.first { $0 !== reopened })
             #expect(other.surface.input.isEmpty && other.display.fresh.access == .none)
             #expect(other.id != saved.windowID && other.display.selected == nil)
+            let alternate = try #require(app.catalog.accounts.first { $0.id != saved.account })
+            try await eventually("The second window is ready") { other.display.canSend }
+            other.handle(.chooseAccount(alternate.id))
+            try await eventually("Only the new editor switches harness") {
+                app.switching.isEmpty && other.display.accountID == alternate.id && other.display.canSend
+            }
+            #expect(try setup.saved()?.keyAccountID == saved.account)
+            #expect(reopened.display.accountID == saved.account && reopened.surface.input == "Reply only here")
             #expect(await app.safety.saveForQuit(Array(app.windows.values)) == nil)
             let archive = try await app.store.load(reopened.access.scope)
             #expect(archive.first { $0.id == reopened.id }?.threads[saved.thread]?.text == "Reply only here")
