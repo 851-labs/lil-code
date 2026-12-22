@@ -37,10 +37,10 @@ pub(crate) struct Options {
 #[group(skip)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Launch {
-    /// Trusted Claude Code for chat with macOS Keychain or a separate Linux sign-in
+    /// Trusted Claude Code for chat and project work with a local subscription
     #[arg(long)]
     claude: Option<PathBuf>,
-    /// Trusted Codex executable. Use a local sign-in for chat or an API key for project access
+    /// Trusted Codex for chat and project work with a subscription or a separate API key
     #[arg(long)]
     codex: Option<PathBuf>,
     /// Trusted OpenCode v2 executable for an account with an OpenAI API key

@@ -1,6 +1,6 @@
 [package]
 name = "lil-code-agents"
-description = "Sandboxed Codex, Claude Code and OpenCode adapters for Lil Code"
+description = "Sandboxed Codex, Claude Code and ACP adapters for Lil Code"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

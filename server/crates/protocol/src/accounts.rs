@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 pub enum AccountAuth {
     // A Codex or Claude Code subscription through the device's native CLI.
     Subscription,
-    // A separately billed OpenAI API key for Codex or OpenCode.
+    // A separately billed key for the selected provider.
     ApiKey,
     // The offline test agent.
     None,
