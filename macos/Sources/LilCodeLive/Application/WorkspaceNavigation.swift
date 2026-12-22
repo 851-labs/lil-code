@@ -21,23 +21,6 @@ struct WorkspaceCatalog: Sendable {
 }
 
 extension LocalSetup {
-    func catalog(on deviceID: String) async throws -> WorkspaceCatalog {
-        guard let settings = try readSettings() else { return WorkspaceCatalog(deviceID: deviceID) }
-        guard settings.deviceID == deviceID else {
-            throw LocalSetupError.settingsUnavailable
-        }
-        return WorkspaceCatalog(
-            accounts: settings.accounts.map {
-                let account = $0.value
-                return .init(
-                    id: account.id, name: account.name, provider: account.selection.provider.title,
-                    subscription: account.selection.isSubscription)
-            },
-            projects: settings.projects.map {
-                .init(id: $0.value.id, name: $0.value.url.lastPathComponent, path: $0.value.url.path)
-            }, deviceID: deviceID)
-    }
-
     func selection(for accountID: String) async throws -> LocalSelection {
         guard let saved = try savedAccounts().first(where: { $0.id == accountID }) else {
             throw LocalSetupError.accountChanged
@@ -127,7 +110,6 @@ extension LiveApplication {
                     try Task.checkCancellation()
                     registered = true
                     projectID = try await setup.register(folder, using: original.service, confirmed: selected).id
-                    updateCatalog(try await setup.catalog(on: original.scope.deviceID))
                 }
                 if !registered && connecting == nil && accountID == original.scope.accountID
                     && projectID == original.scope.projectID
@@ -150,7 +132,12 @@ extension LiveApplication {
                     access.scope.projectID == projectID,
                     access.scope.deviceID == original.scope.deviceID
                 else { throw ServiceFailure.changed }
-                let choices = try await setup.catalog(on: original.scope.deviceID)
+                // Carry the verified sidebar into the new editor. A local
+                // settings snapshot alone would briefly drop every other
+                // conversation and include folders that lost trust.
+                let reader = try await SidebarReader.open(service)
+                let choices = try await reader.read(setup)
+                guard choices.deviceID == access.scope.deviceID else { throw ServiceFailure.changed }
                 let editors = try await store.load(access.scope)
                 indexDrafts(editors, in: access.scope)
                 var displaced = false
@@ -205,7 +192,7 @@ extension LiveApplication {
                     access, feed: feed, saved: saved, store: store, movingFreshDraft: moving)
                 if displaced { window.showSavedDraft() }
                 updateCatalog(choices)
-                observeSidebar(using: service)
+                observeSidebar(using: service, reader: reader)
                 if !windows.values.contains(where: { $0.feed === previous }) { await previous.close() }
             } catch {
                 guard !Task.isCancelled, !quitting else { return }

@@ -148,11 +148,12 @@ extension WorkspaceAccess {
 }
 
 extension LiveApplication {
-    func observeSidebar(using service: LocalService) {
+    func observeSidebar(using service: LocalService, reader current: SidebarReader? = nil) {
         sidebarUpdates?.cancel()
         sidebarUpdates = Task { [weak self, setup] in
             do {
-                let reader = try await SidebarReader.open(service)
+                let reader: SidebarReader
+                if let current { reader = current } else { reader = try await SidebarReader.open(service) }
                 var delay = Duration.milliseconds(250)
                 while !Task.isCancelled {
                     do {

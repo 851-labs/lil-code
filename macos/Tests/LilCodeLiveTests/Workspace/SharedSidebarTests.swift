@@ -223,11 +223,20 @@ struct SharedSidebarTests {
             #expect(
                 try await app.store.load(scopes[0].scope).first?.fresh.text == "Keep this in the first account")
             let content = try #require(surface.window.contentView as? Content)
+            let refresh = content.onModelChange
+            var observed: [[String]] = []
+            content.onModelChange = { [weak content] in
+                refresh()
+                observed.append(content?.model.connection?.state.harnesses.map(\.id) ?? [])
+            }
+            defer { content.onModelChange = refresh }
             content.composer.identity.choose(scopes[0].scope.accountID)
             try await eventually("Choosing another account on a conversation starts a blank chat") {
                 app.switching.isEmpty && window.access.scope == scopes[0].scope && window.display.canSend
             }
             #expect(window.display.selected == nil && window.surface.input.isEmpty && app.windows.count == 1)
+            #expect(!observed.isEmpty && observed.allSatisfy { $0 == initial.harnesses.map(\.id) })
+            #expect(window.display.threads.contains { $0.id == receipt.threadID && $0.owner != nil })
             #expect(window.surface.canReopenDraft())
             window.handle(.reopenDraft)
             try await eventually("Explicit recovery restores an independent editor with the displaced draft") {

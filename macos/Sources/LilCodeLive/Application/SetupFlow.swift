@@ -67,7 +67,7 @@ extension LiveApplication {
                     draft.notice = nil
                     draft.render(choices)
                 }
-                observeSidebar(using: owner)
+                observeSidebar(using: owner, reader: reader)
             } catch {
                 guard !Task.isCancelled, !quitting, service === owner else { return }
                 for draft in draftWindows.values where draft.pending == nil {
@@ -175,8 +175,10 @@ extension LiveApplication {
                 if let thread { try await access.verifyConversation(thread) }
                 guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                 var saved = try await store.load(access.scope)
-                let choices = try await setup.catalog(on: access.scope.deviceID)
+                let reader = try await SidebarReader.open(service)
+                let choices = try await reader.read(setup)
                 guard openingID == id, !Task.isCancelled, !quitting else { return }
+                guard choices.deviceID == access.scope.deviceID else { throw ServiceFailure.changed }
                 updateCatalog(choices)
                 if let target, let existing = windows[target] {
                     // Adding an account in Settings never changes an open conversation.
@@ -202,7 +204,7 @@ extension LiveApplication {
                         access, restoring: saved, initial: initial, thread: thread,
                         primaryEditorID: workspace.primaryEditorID)
                 }
-                observeSidebar(using: service)
+                observeSidebar(using: service, reader: reader)
                 opening = nil
                 panel?.close()
                 panel = nil
