@@ -6,7 +6,7 @@ The workspace builds one executable, `lil-code`. The CLI, Mac app and third-part
 
 | Crate | Responsibility |
 | --- | --- |
-| [agents](crates/agents/) | Codex, Claude Code, OpenCode and scripted agent adapters |
+| [agents](crates/agents/) | Codex, Claude Code, ACP and scripted agent adapters |
 | [cli](crates/cli/) | Commands, foreground server, terminal attachment and the [Linux service](crates/cli/src/service/) |
 | [client](crates/client/) | Typed requests and server-sent events over loopback HTTP |
 | [projects](crates/projects/) | File access, protected paths, Git, patches and worktrees |
@@ -49,7 +49,7 @@ Run `target/debug/lil-code api openapi` to write OpenAPI 3.1 JSON to stdout. Bot
 
 Check `server.hello.capabilities` for `conversationAccess`. The [thread contract](crates/protocol/src/threads.rs) and [grant checks](crates/protocol/src/grants.rs) define the client inputs.
 
-1. Reuse a subscription from `account.list` or create one with `account.save`, `agent` and `auth: "subscription"`. Bind the existing local sign-in once with `account.bind`. Verify it with `agent.inspect` using the agent and account ID. Only `ready: true` confirms readiness. Recover `reauthenticationRequired` through the official provider. Neither a folder nor a model turn is needed. Request optional quota data separately with `includeUsage: true`.
+1. Reuse a subscription from `account.list` or create one with `account.save`, `agent` and `auth: "subscription"`. Bind the existing local sign-in once with `account.bind`. Check `agent.inspect` with the agent and account ID. Wait for `ready: true`. This local check needs neither a folder nor a model turn. The provider can still reject an expired session. Recover `reauthenticationRequired` or a turn's `reauth_required` through the official provider. Request optional quota data separately with `includeUsage: true`.
 2. Keep a separately billed Codex API key on its own `auth: "apiKey"` account. Never switch billing when a login fails. `keyConfigured` means a key is present. Use `auth: "none"` for the built-in test agent.
 3. Send `requestId`, `accountId` and `prompt` to `thread.start`. The account selects the agent. Omit `projectId` for a folderless chat. Add and list projects independently with `project.register` and `project.list`. Each conversation can belong to one project. The same account works in several projects.
 4. Every new conversation defaults to `access: "none"`, including those in a project. In a trusted project, `read` permits listing, search and reading. `edit` adds edits and offline commands with separate approval for each operation. A new worktree requires project access.
@@ -57,7 +57,19 @@ Check `server.hello.capabilities` for `conversationAccess`. The [thread contract
 
 A client grant with `accountId` requires `run` and matches that account and the exact project, including the absence of a project. Add `read` for lists, snapshots and events. Only an owner or a fully paired machine can use a native subscription or change an existing conversation’s access. Keep request IDs and complete input identical on retries.
 
+Check `available` in `agent.list`. OpenCode v2 uses an OpenAI API key. Gemini CLI and Antigravity appear only when a trusted executable is configured with `--gemini` or `--antigravity`. Both need `--provider-network`, a separate `apiKey` account with a Gemini key and an explicit supported model. These accounts are separately billed. Antigravity can make an additional title request. Both adapters support local, folderless text chats with no tools.
+
+### Worker lifetime
+
+The server starts providers on demand. Up to four compatible chats can share a Codex process. OpenCode shares only folderless chats. Claude Code, Gemini CLI and Antigravity keep separate processes per chat. A changed login, caller, account, permission, checkout, model or executable prevents reuse across that boundary. Claude Code checks the sign-in again before each reuse. If a Mac sign-in supplies no stable identity, the server starts a fresh process and replays the conversation. Direct checkout access ends with the turn.
+
+The [session manager](crates/sessions/) admits up to 16 active conversations and keeps up to four idle conversations for 60 seconds. When the idle process estimate exceeds 1 GiB, it waits two seconds for a burst to finish, then evicts the least recently used entries until they fit. Shared processes count once. Actual memory can be higher, especially during active work.
+
+After a lost connection, read the conversation and reuse the exact request ID and payload to recover a receipt. The server never automatically resubmits a prompt after uncertain delivery. If a shared process dies, several active turns can fail together. A new message can resume a verified session. If the provider cannot reopen it, expect `resume_unavailable`. Use fresh development profiles to compare builds. Older Codex and OpenCode chats can lack the new local worker references.
+
 ## Tests
+
+The [provider benchmarks](crates/cli/tests/system/bench/) compare first visible text, completed turns, concurrent chats, memory and recovery through the real HTTP and event APIs.
 
 Each crate owns its tests. Keep checks of private details in a `#[cfg(test)]` module under `src/`. Exercise public behavior in named integration tests under `tests/`, such as [peer connections](crates/transport/tests/peers.rs) and [turns without HTTP](crates/runtime/tests/turns.rs).
 
