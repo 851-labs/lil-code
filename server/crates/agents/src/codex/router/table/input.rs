@@ -62,13 +62,19 @@ impl Table {
             }
             return Ok(None);
         }
-        if self.abandoned.remove(id) {
+        let (token, call) = self.pending.remove(id).ok_or_else(invalid)?;
+        // An abandoned call can never bind or deliver to a replacement
+        // route. Account changes and failed identity checks still invalidate
+        // the whole worker, even when their original caller has gone.
+        if matches!(call, Call::Account) {
+            // A failed RPC gives no evidence that the user signed out.
+            self.account_read(frame.get("result").ok_or(ErrorKind::Other)?)?;
+        }
+        if !self.active(token) {
             return Ok(None);
         }
-        let (token, call) = self.pending.remove(id).ok_or_else(invalid)?;
         if let Some(result) = frame.get("result") {
             match call {
-                Call::Account => self.account_read(result)?,
                 Call::Open => self.bind(token, identifier(&result["thread"]["id"])?, false)?,
                 Call::Start => {
                     let slot = self.slots.get_mut(&token).ok_or_else(invalid)?;
@@ -90,7 +96,7 @@ impl Table {
                         Phase::Running(turn.into())
                     };
                 }
-                Call::Other => {}
+                Call::Account | Call::Other => {}
             }
         }
         Ok(Some(token))

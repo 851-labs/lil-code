@@ -76,7 +76,7 @@ impl Groups {
     ) -> Result<Claim> {
         let saved = saved_home(task)?;
         // This conversation may once have hosted other durable chats.
-        // Never assign its abandoned directory to a new authorization.
+        // Project workers always use a separate directory or a scratch home.
         let mut vacant = saved.is_some()
             || task.project()
             || !identity
@@ -98,14 +98,24 @@ impl Groups {
         let limit = if task.project() { PROJECT_TURNS } else { TURNS };
         for group in groups.iter().filter_map(Weak::upgrade) {
             let mut m = lock(&group.members);
-            if saved.as_ref().is_some_and(|home| home != &group.home) {
+            // Only a no-access worker can own the saved conversation. Its
+            // first member may now be working in a project under the same ID.
+            if saved.as_ref().is_some_and(|home| {
+                home != &group.home || group.identity.access != lil_code_protocol::Access::None
+            }) {
+                continue;
+            }
+            if saved.is_none() && identity != group.identity {
+                // A different account or permission has its own turn budget.
+                // Only an explicit restore can require its old home to drain.
+                vacant &= group.home != thread;
                 continue;
             }
             let dead = m
                 .process
                 .as_ref()
                 .is_none_or(|cell| cell.get().is_some_and(|live| !live.router.alive()));
-            if dead || m.turns >= limit || (saved.is_some() && identity != group.identity) {
+            if dead || m.turns >= limit || identity != group.identity {
                 release.extend(m.process.take());
                 // A saved Codex conversation must use the same home.
                 // Let outstanding claims drain before reopening it.
@@ -116,9 +126,6 @@ impl Groups {
             // Project turns open fresh native threads. A change in access
             // discards the saved chat and must not disturb another caller.
             vacant &= group.home != thread;
-            if identity != group.identity {
-                continue;
-            }
             let member = m.chats.contains_key(thread);
             if member && task.session.is_none() {
                 continue;

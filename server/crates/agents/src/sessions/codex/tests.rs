@@ -20,9 +20,9 @@ fn task(saved: Option<(&str, &str)>) -> Task {
 fn scope(profile: &Path) -> Arc<Identity> {
     Arc::new(Identity {
         profile: profile.to_owned(),
-        owner: uid(),
-        account: uid(),
-        caller: uid(),
+        owner: "owner".into(),
+        account: "account".into(),
+        caller: "caller".into(),
         project: None,
         folder: PathBuf::new(),
         model: None,
@@ -75,6 +75,58 @@ fn reset_cannot_claim_a_dormant_groups_home() {
         .admit(scope, &uid(), &mut task(Some((&first, "original"))))
         .unwrap();
     assert_eq!(prior.group.home, first);
+}
+
+#[test]
+fn elevated_first_member_does_not_block_restoring_its_sibling() {
+    let profile = tempfile::tempdir().unwrap();
+    let groups = Groups::default();
+    // The first thread previously supplied the shared no-access home. After
+    // a restart it switches to read while a sibling resumes the old session.
+    let project = uid();
+    let mut elevated = scope(profile.path());
+    let auth = Arc::get_mut(&mut elevated).unwrap();
+    auth.access = Access::Read;
+    auth.project = Some(project.clone());
+    let mut original = scope(profile.path());
+    Arc::get_mut(&mut original).unwrap().project = Some(project);
+    let first = uid();
+    let mut read = task(None);
+    read.access = Access::Read;
+    let active = groups.admit(elevated, &first, &mut read).unwrap();
+    let sibling = groups
+        .admit(original, &uid(), &mut task(Some((&first, "saved"))))
+        .unwrap();
+    assert_eq!(sibling.group.home, first);
+    assert!(!Arc::ptr_eq(&active.group, &sibling.group));
+    assert!(lock(&active.group.members).process.is_some());
+}
+
+#[test]
+fn opening_a_project_does_not_rotate_an_unrelated_group_early() {
+    let profile = tempfile::tempdir().unwrap();
+    let groups = Groups::default();
+    let original = scope(profile.path());
+    let home = uid();
+    let active = groups
+        .admit(original.clone(), &home, &mut task(None))
+        .unwrap();
+    let second = uid();
+    for _ in 1..PROJECT_TURNS {
+        let mut sibling = groups
+            .admit(original.clone(), &second, &mut task(Some((&home, "saved"))))
+            .unwrap();
+        sibling.complete = true;
+    }
+    let mut project = scope(profile.path());
+    Arc::get_mut(&mut project).unwrap().access = Access::Read;
+    let mut read = task(None);
+    read.access = Access::Read;
+    let _new = groups.admit(project, &uid(), &mut read).unwrap();
+    let restored = groups
+        .admit(original, &second, &mut task(Some((&home, "saved"))))
+        .unwrap();
+    assert!(Arc::ptr_eq(&restored.group, &active.group));
 }
 
 #[test]

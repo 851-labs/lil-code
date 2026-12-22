@@ -72,8 +72,10 @@ pub(super) struct Table {
     counter: Token,
     slots: HashMap<Token, Slot>,
     used: HashSet<Value>,
+    // Tokens are never reused. Keep a canceled request's ID and kind until
+    // its reply arrives, including the worker-wide account check. The same
+    // ID_LIMIT that bounds used also bounds unanswered requests.
     pending: HashMap<Value, (Token, Call)>,
-    abandoned: HashSet<Value>,
     callbacks: HashMap<Value, (Token, Value)>,
     interrupts: HashMap<Token, Interrupt>,
     closed_threads: HashSet<String>,
@@ -99,7 +101,6 @@ impl Table {
             slots: HashMap::new(),
             used: HashSet::new(),
             pending: HashMap::new(),
-            abandoned: HashSet::new(),
             callbacks: HashMap::new(),
             interrupts: HashMap::new(),
             closed_threads: HashSet::new(),
@@ -296,13 +297,21 @@ impl Table {
         let Some(slot) = self.slots.remove(&token) else {
             return Ok(false);
         };
+        // The one handshake route owns process-wide login state. Ordinary
+        // preparation cannot have submitted a prompt: send switches to
+        // Starting before it queues turn/start for the physical writer.
+        if self.initializer == Some(token)
+            && (!finished
+                || self.account.is_none()
+                || self.login.is_some()
+                || self.pending.values().any(|(owner, _)| *owner == token))
+        {
+            return Err(ErrorKind::ConnectionAborted.into());
+        }
         let mut interrupt = false;
         match slot.phase {
-            Phase::Preparing if finished && self.login != Some(token) => {}
-            Phase::Preparing | Phase::Starting(_) => {
-                return Err(ErrorKind::ConnectionAborted.into());
-            }
-            Phase::Ended => {}
+            Phase::Preparing | Phase::Ended => {}
+            Phase::Starting(_) => return Err(ErrorKind::ConnectionAborted.into()),
             Phase::Running(turn) => {
                 let thread = slot.thread.ok_or_else(invalid)?;
                 self.control(json!({"id":-(token as i64),"method":"turn/interrupt",
@@ -319,13 +328,6 @@ impl Table {
                 interrupt = true;
             }
         }
-        self.pending.retain(|id, (owner, _)| {
-            if *owner != token {
-                return true;
-            }
-            self.abandoned.insert(id.clone());
-            false
-        });
         let mut declined = Vec::new();
         self.callbacks.retain(|_, (owner, decline)| {
             if *owner != token {

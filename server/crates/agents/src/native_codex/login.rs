@@ -6,7 +6,7 @@ use rustix::{
         AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, flock, fstat, openat, statat,
         unlinkat,
     },
-    io::{Errno, Result},
+    io::{Errno, Result, retry_on_intr},
 };
 use std::{fs::Permissions, os::unix::fs::PermissionsExt, path::Path};
 
@@ -67,10 +67,19 @@ fn unlink_login(dir: &OwnedFd) -> Result<()> {
 }
 
 // A cancelled spawn_blocking task can outlive its caller. Lock the pinned
-// directory before setup and hold it through unlink, until the fd closes.
+// directory before setup and hold the lock through unlink.
 // A replacement worker must never install a view that an older guard owns.
 fn lock_settings(dir: &OwnedFd) -> Result<()> {
     flock(dir, FlockOperation::NonBlockingLockExclusive)
+}
+
+fn release_settings(dir: &OwnedFd) -> Result<()> {
+    // A concurrent fork can briefly retain the same open file description
+    // before CLOEXEC takes effect. Explicitly unlock after the unlink attempt
+    // so a replacement can start even while that descriptor is still open.
+    let removed = unlink_login(dir);
+    let unlocked = retry_on_intr(|| flock(dir, FlockOperation::Unlock));
+    removed.and(unlocked)
 }
 
 pub(crate) struct LoginView(OwnedFd);
@@ -87,7 +96,7 @@ impl LoginView {
 
 impl Drop for LoginView {
     fn drop(&mut self) {
-        let _ = unlink_login(&self.0);
+        let _ = release_settings(&self.0);
     }
 }
 
@@ -113,11 +122,27 @@ pub fn recover_logins(profile: &Path) -> Result<()> {
         };
         if let Some(settings) = private_dir(&home, Path::new(".codex"))? {
             match lock_settings(&settings) {
-                Ok(()) => unlink_login(&settings)?,
+                Ok(()) => release_settings(&settings)?,
                 Err(Errno::WOULDBLOCK) => continue,
                 Err(e) => return Err(e),
             }
         }
     }
     Ok(())
+}
+
+#[test]
+fn a_duplicated_directory_fd_cannot_delay_reopening_the_worker_home() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    // Model the reference held by another child between fork and exec.
+    // No actual provider, credential or subprocess is needed.
+    let first = LoginView::for_home(&home).unwrap();
+    let inherited = first.0.try_clone().unwrap();
+    drop(first);
+    let replacement = LoginView::for_home(&home).unwrap();
+    drop(inherited);
+    assert!(LoginView::for_home(&home).is_err());
+    drop(replacement);
+    assert!(LoginView::for_home(&home).is_ok());
 }

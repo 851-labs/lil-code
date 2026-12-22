@@ -1,5 +1,6 @@
 //! Real read/write tasks over in-memory pipes. No account, executable or
 //! provider is involved. The tests control frame ordering explicitly.
+mod preparing;
 mod worker;
 
 use super::*;
