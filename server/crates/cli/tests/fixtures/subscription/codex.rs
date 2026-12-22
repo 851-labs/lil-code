@@ -16,7 +16,7 @@ pub(super) fn run() {
         let thread = format!("fixture-thread-{turn}");
         let ids = format!(r#""threadId":"{thread}","turnId":"t{turn}""#);
         let prompt = start(turn, &thread, &ids);
-        let text = scenario(&prompt, false, |n, tool, args, ok| {
+        let text = scenario(&prompt, |n, tool, args, ok| {
             call(&ids, turn * 10 + u32::from(n), tool, args, ok)
         });
         println!(

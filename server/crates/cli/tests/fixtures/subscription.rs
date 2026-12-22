@@ -32,9 +32,7 @@ fn main() {
         return claude::run(&args);
     }
     assert_eq!(args[0], "app-server");
-    let prompt = codex::start();
-    let answer = scenario(&prompt, codex::call);
-    codex::finish(answer);
+    codex::run();
 }
 
 fn scenario(prompt: &str, mut call: impl FnMut(u8, &str, &str, bool) -> String) -> &'static str {
