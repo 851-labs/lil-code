@@ -29,13 +29,48 @@ fn a_probe_is_temporary_and_its_login_link_is_recoverable_after_a_crash() {
         symlink("stand-in", &link).unwrap();
         link
     };
+    let active = LoginView::for_home(&first.path().join("home")).unwrap();
     let normal = link(&first);
+    assert!(LoginView::for_home(&first.path().join("home")).is_err());
+    assert!(normal.is_symlink());
     let interrupted = link(&second);
-    drop(first);
-    assert!(!normal.is_symlink() && interrupted.is_symlink());
     let abandoned = second.keep();
     recover_logins(&profile).unwrap();
-    assert!(!interrupted.is_symlink() && abandoned.is_dir());
+    assert!(normal.is_symlink() && !interrupted.is_symlink() && abandoned.is_dir());
+    drop(active);
+    assert!(!normal.is_symlink());
+    drop(first);
+    assert!(!normal.parent().unwrap().exists());
+}
+
+#[tokio::test]
+async fn cancelled_blocking_setup_keeps_its_home_exclusive_until_cleanup() {
+    use rustix::io::Errno;
+    use std::{sync::mpsc, time::Duration};
+    use tokio::sync::oneshot;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let first = home(&root);
+    let pending = first.clone();
+    let (ready, started) = oneshot::channel();
+    let (release, wait) = mpsc::channel();
+    let setup = tokio::task::spawn_blocking(move || {
+        let guard = LoginView::for_home(&pending).unwrap();
+        ready.send(()).unwrap();
+        // Bound the test even if a regression makes the competing lock block.
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(guard);
+    });
+    started.await.unwrap();
+    setup.abort();
+    let busy = LoginView::for_home(&first).err().unwrap();
+    assert_eq!(busy.downcast::<Errno>().unwrap(), Errno::WOULDBLOCK);
+    let _other = LoginView::for_home(&home(&root)).unwrap();
+    release.send(()).unwrap();
+    setup.await.unwrap();
+    let _next = LoginView::for_home(&first).unwrap();
+    assert_eq!(fs::read_dir(first.join(".codex")).unwrap().count(), 0);
 }
 
 #[test]

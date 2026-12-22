@@ -3,6 +3,7 @@
 //! isolated ephemeral thread for every turn.
 
 mod requests;
+pub(crate) mod router;
 mod rpc;
 pub(crate) mod session;
 mod turn;

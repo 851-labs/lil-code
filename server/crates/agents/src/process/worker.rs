@@ -2,20 +2,13 @@
 //! request, approval, partial output or database handle is kept here.
 
 use super::{Adapter, directories, open};
-use crate::{
-    Peer, Provider, Providers, Runtime, Task, acp, claude, codex, native_codex, peer::Pipes,
-};
+use crate::{Peer, Provider, Providers, Runtime, Task, acp, claude, native_codex, peer::Pipes};
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use tokio::process::Child;
 
-enum Protocol {
-    Codex(codex::Session),
-    Acp(acp::Session),
-}
-
 pub(crate) struct Connection {
-    pub(super) child: Child,
+    pub(crate) child: Child,
     #[cfg(target_os = "macos")]
     pub(super) _group: crate::Group,
     pub(super) _login: Option<native_codex::LoginView>,
@@ -23,13 +16,13 @@ pub(crate) struct Connection {
 
 enum Driver {
     Claude(Box<claude::Session>),
-    Lines(Box<Lines>),
+    Acp(Box<Acp>),
 }
 
-struct Lines {
+struct Acp {
     connection: Connection,
     pipes: Option<Pipes>,
-    protocol: Protocol,
+    protocol: acp::Session,
 }
 
 pub(crate) struct Worker {
@@ -53,35 +46,20 @@ impl Worker {
             Provider::ClaudeLogin | Provider::ClaudeProject => Driver::Claude(Box::new(
                 claude::Session::start(providers, task, &home).await?,
             )),
-            Provider::Fake => bail!("A test turn cannot open a worker"),
-            _ => {
+            Provider::OpenCode(_) | Provider::Gemini(_) | Provider::Antigravity(_) => {
                 let adapter = Adapter::for_provider(&task.provider)?;
-                let protocol = match adapter {
-                    Adapter::Codex => Protocol::Codex(codex::Session::default()),
-                    _ => Protocol::Acp(acp::Session::default()),
-                };
-                Driver::Lines(Box::new(Lines {
+                Driver::Acp(Box::new(Acp {
                     connection: open(adapter, providers, home, task).await?,
                     pipes: None,
-                    protocol,
+                    protocol: acp::Session::default(),
                 }))
             }
-        };
-        // An isolated Codex project thread is opened for every turn.
-        // Rotate these processes earlier to bound retained native state.
-        let remaining = if task.project()
-            && matches!(
-                task.provider,
-                Provider::CodexKey(_) | Provider::CodexProject
-            ) {
-            8
-        } else {
-            32
+            _ => bail!("Not a dedicated agent"),
         };
         Ok(Self {
             driver,
             cwd: task.cwd.clone(),
-            remaining,
+            remaining: 32,
             _scratch: scratch,
         })
     }
@@ -94,8 +72,8 @@ impl Worker {
         self.remaining > 0
             && match &mut self.driver {
                 Driver::Claude(session) => session.alive(),
-                Driver::Lines(lines) => {
-                    let Lines {
+                Driver::Acp(lines) => {
+                    let Acp {
                         connection, pipes, ..
                     } = lines.as_mut();
                     matches!(connection.child.try_wait(), Ok(None))
@@ -109,8 +87,8 @@ impl Worker {
         self.remaining = self.remaining.checked_sub(1).context("Worker exhausted")?;
         match &mut self.driver {
             Driver::Claude(session) => session.turn(&task, output).await,
-            Driver::Lines(lines) => {
-                let Lines {
+            Driver::Acp(lines) => {
+                let Acp {
                     connection,
                     pipes,
                     protocol,
@@ -119,10 +97,7 @@ impl Worker {
                     Some(stream) => stream.attach(output, &task),
                     None => Peer::connect(&mut connection.child, output, &task)?,
                 };
-                match protocol {
-                    Protocol::Codex(session) => session.turn(&mut io, &task).await?,
-                    Protocol::Acp(session) => session.turn(&mut io, &task).await?,
-                }
+                protocol.turn(&mut io, &task).await?;
                 io.finish()?;
                 *pipes = Some(io.detach());
                 Ok(())

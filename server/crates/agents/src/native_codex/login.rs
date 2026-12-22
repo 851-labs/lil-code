@@ -2,7 +2,10 @@
 //! mount. Clean up the private worker entry without opening the login.
 use rustix::{
     fd::{AsFd, OwnedFd},
-    fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, fstat, openat, statat, unlinkat},
+    fs::{
+        AtFlags, CWD, Dir, FileType, FlockOperation, Mode, OFlags, flock, fstat, openat, statat,
+        unlinkat,
+    },
     io::{Errno, Result},
 };
 use std::{fs::Permissions, os::unix::fs::PermissionsExt, path::Path};
@@ -63,15 +66,22 @@ fn unlink_login(dir: &OwnedFd) -> Result<()> {
     Ok(())
 }
 
-/// Pin the directory before the worker starts. Cancellation can also drop
-/// the guard on the blocking pool before the command reaches its caller.
+// A cancelled spawn_blocking task can outlive its caller. Lock the pinned
+// directory before setup and hold it through unlink, until the fd closes.
+// A replacement worker must never install a view that an older guard owns.
+fn lock_settings(dir: &OwnedFd) -> Result<()> {
+    flock(dir, FlockOperation::NonBlockingLockExclusive)
+}
+
 pub(crate) struct LoginView(OwnedFd);
 
 impl LoginView {
     pub(crate) fn for_home(home: &Path) -> anyhow::Result<Self> {
         let settings = home.join(".codex");
         super::directory(&settings)?;
-        Ok(Self(private_dir(CWD, &settings)?.ok_or(Errno::ACCESS)?))
+        let dir = private_dir(CWD, &settings)?.ok_or(Errno::ACCESS)?;
+        lock_settings(&dir)?;
+        Ok(Self(dir))
     }
 }
 
@@ -102,7 +112,11 @@ pub fn recover_logins(profile: &Path) -> Result<()> {
             continue;
         };
         if let Some(settings) = private_dir(&home, Path::new(".codex"))? {
-            unlink_login(&settings)?;
+            match lock_settings(&settings) {
+                Ok(()) => unlink_login(&settings)?,
+                Err(Errno::WOULDBLOCK) => continue,
+                Err(e) => return Err(e),
+            }
         }
     }
     Ok(())

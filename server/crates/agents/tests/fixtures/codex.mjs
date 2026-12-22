@@ -17,6 +17,9 @@ let model, names = [], dynamic, verified = false, updated = false
 let configured = false, accountChecked = false
 let turnId, turns = 0
 const calls = new Set()
+// Multiple sequential chats can use this peer. The sharing fixture adds
+// simultaneous turns and deliberately out-of-order notifications.
+const chats = new Map()
 const home = process.env.HOME
 async function waitFor(file) {
   const deadline = Date.now() + 6000
@@ -276,9 +279,9 @@ for await (const line of createInterface({input:process.stdin})) {
   } else if (method === "thread/start" || method === "thread/resume") {
     assert.ok(authenticated && accountChecked)
     if (turns) {
-      assert.ok(params.dynamicTools, "only isolated project turns start a new thread")
+      assert.equal(!!params.dynamicTools, names.length > 0, "a worker cannot change tool access")
     }
-    resumed = method === "thread/resume" && params.threadId === "sample-codex-thread"
+    resumed = method === "thread/resume" && /^sample-codex-thread(-[0-9]+)?$/.test(params.threadId)
     assert.equal(params.approvalPolicy,"never")
     assert.equal(params.approvalsReviewer,"user")
     assert.equal(params.modelProvider,"openai")
@@ -296,7 +299,9 @@ for await (const line of createInterface({input:process.stdin})) {
       assert.equal(method, "thread/start")
       assert.equal(params.ephemeral, true)
       assert.equal(params.isolatedDynamicTools, true)
-      names = params.dynamicTools.map(tool => tool.name).sort()
+      const offered = params.dynamicTools.map(tool => tool.name).sort()
+      if (turns) assert.deepEqual(offered, names)
+      names = offered
       const read = ["list_files", "read_file", "search_files"]
       assert.deepEqual(names, names.length === 3 ? read : [...read,"create_file","run_command","write_file"].sort())
     }
@@ -304,14 +309,19 @@ for await (const line of createInterface({input:process.stdin})) {
       write({id,error:{code:-32602,message:"private provider error: unknown thread"}})
       continue
     }
-    const fresh = turns === 0 ? "sample-codex-thread" : "sample-codex-thread-" + turns
+    let fresh = "sample-codex-thread"
+    for (let i = 1; chats.has(fresh); i++) fresh = "sample-codex-thread-" + i
     threadId = params.threadId === "wrong-resume" ? "wrong" : params.threadId ?? fresh
     model = params.model ?? "default"
+    assert.ok(!chats.has(threadId), "a live chat must not be reopened")
+    chats.set(threadId, model)
     ok({thread:{id:threadId},modelProvider:"openai",model, isolatedDynamicTools:names.length > 0,
         sandbox,cwd,approvalPolicy:params.approvalPolicy,approvalsReviewer:"user"})
   } else if (method === "thread/settings/update") {
     if (turns) {
-      assert.ok(accountChecked && !names.length)
+      assert.ok(accountChecked && !names.length && chats.has(params.threadId))
+      threadId = params.threadId
+      model = chats.get(threadId)
       resumed = true
     }
     assert.equal(params.threadId,threadId)

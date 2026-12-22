@@ -114,6 +114,7 @@ fn set_binding(
 ) -> Result<Pending<ProjectId>> {
     let identity = checkout::identity(Path::new(&path))?;
     let previous = db.local::<Binding>("binding", &project_id)?;
+    let existing = previous.is_some();
     let rebind = previous.is_some_and(|b| b.trusted != trusted || b.path != path)
         || db.local::<(u64, u64)>("bindingIdentity", &project_id)? != Some(identity);
     if rebind {
@@ -124,7 +125,12 @@ fn set_binding(
     // An unchanged binding still refreshes the project. Only an authority
     // change invalidates the project's running terminals after commit.
     if rebind {
-        Ok(changed(project_id.clone()).defer(terminal::Effect::Rebind(project_id)))
+        let pending = changed(project_id.clone()).defer(terminal::Effect::Rebind(project_id));
+        Ok(if existing {
+            pending.authority_changed()
+        } else {
+            pending
+        })
     } else {
         Ok(changed(project_id))
     }

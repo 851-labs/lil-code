@@ -1,6 +1,8 @@
 //! A registration belongs to one runtime. Look up by thread, then check
 //! every grant, binary and private home before lending the process again.
 
+mod codex;
+
 use crate::{Outcome, Provider, Providers, Runtime, Task, process::Worker};
 use lil_code_protocol::{Access, ReasoningEffort, Thread};
 use lil_code_sessions::{Lease, Limits, Manager, Refusal};
@@ -9,6 +11,7 @@ use std::{
     mem::{Discriminant, discriminant},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -28,15 +31,21 @@ pub struct Scope<'a> {
 
 /// Active turns have their own runtime limit. Idle workers share one
 /// profile-wide budget, including across accounts and provider types.
-pub struct Sessions(Manager<String, Box<Idle>>);
+pub struct Sessions {
+    cache: Manager<String, Box<Idle>>,
+    groups: codex::Groups,
+}
 
 impl Default for Sessions {
     fn default() -> Self {
-        Self(Manager::new(Limits {
-            total: 16,
-            idle: 4,
-            timeout: Duration::from_secs(60),
-        }))
+        Self {
+            cache: Manager::new(Limits {
+                total: 16,
+                idle: 4,
+                timeout: Duration::from_secs(60),
+            }),
+            groups: codex::Groups::default(),
+        }
     }
 }
 
@@ -50,61 +59,74 @@ impl Sessions {
         resume: bool,
     ) -> Result<Reservation<'a>, Outcome> {
         let mut lease =
-            self.0
+            self.cache
                 .reserve(scope.thread.thread_id.clone())
                 .map_err(|err| match err {
                     Refusal::Closed => Outcome::Interrupted,
                     Refusal::Full | Refusal::Busy => Outcome::Failed("busy"),
                 })?;
-        let identity = Identity::new(&scope, provider);
-        let idle = lease
-            .take()
-            .filter(|cached| resume && identity.as_ref() == Some(&cached.identity));
-        let worker = idle
-            .map(|cached| cached.worker)
-            .and_then(|mut w| w.eligible().then_some(w));
+        let identity = Identity::new(&scope, provider).map(Arc::new);
+        let idle = lease.take().filter(|cached| {
+            resume
+                && match cached.as_ref() {
+                    Idle::Dedicated(auth, _) => Some(auth) == identity.as_ref(),
+                    // The group checks all members against the authority at admission.
+                    Idle::Shared(_) => true,
+                }
+        });
+        let ready = idle.and_then(|cached| match *cached {
+            Idle::Dedicated(auth, mut worker) => {
+                worker.eligible().then_some(Idle::Dedicated(auth, worker))
+            }
+            Idle::Shared(group) => Some(Idle::Shared(group)),
+        });
         Ok(Reservation {
             lease,
             scope,
             identity,
-            worker,
+            ready,
+            groups: &self.groups,
         })
     }
 
     /// Drop all idle capabilities on account, grant or device changes.
     pub fn invalidate(&self) {
-        self.0.invalidate();
+        self.groups.retire(None);
+        self.cache.invalidate();
     }
 
     /// Discard state if the committed outcome differed from a worker's reply.
     pub fn retire(&self, thread: &str) {
-        self.0.retire(&thread.to_owned());
+        self.groups.retire(Some(thread));
+        self.cache.retire(&thread.to_owned());
     }
 
     /// Stop admission before shutting down the embedding service.
     pub fn close(&self) {
-        self.0.close();
+        self.groups.retire(None);
+        self.cache.close();
     }
 }
 
-struct Idle {
-    identity: Identity,
-    worker: Worker,
+enum Idle {
+    Dedicated(Arc<Identity>, Worker),
+    Shared(Arc<codex::Group>),
 }
 
 /// An exclusive slot. Cancellation drops its worker and all pending callbacks.
 pub struct Reservation<'a> {
     lease: Lease<'a, String, Box<Idle>>,
     scope: Scope<'a>,
-    identity: Option<Identity>,
-    worker: Option<Worker>,
+    identity: Option<Arc<Identity>>,
+    ready: Option<Idle>,
+    groups: &'a codex::Groups,
 }
 
 impl Reservation<'_> {
     /// A warm Claude stream accepts just the new user message. Codex project
     /// turns continue to receive fresh ephemeral threads with approved history.
     pub fn continues_claude(&self) -> bool {
-        self.worker.as_ref().is_some_and(Worker::is_claude)
+        matches!(&self.ready, Some(Idle::Dedicated(_, worker)) if worker.is_claude())
     }
 
     /// Run the authorized turn once. Cache only a healthy worker whose
@@ -114,10 +136,14 @@ impl Reservation<'_> {
             lease,
             scope,
             identity,
-            worker,
+            ready,
+            groups,
         } = self;
         let provider = &task.provider;
-        if matches!(provider, Provider::Fake) || identity.is_none() {
+        let Some(identity) = identity else {
+            if matches!(provider, Provider::CodexLogin | Provider::CodexProject) {
+                return Outcome::Failed("reauth_required");
+            }
             return crate::run(
                 scope.providers,
                 scope.profile,
@@ -126,25 +152,43 @@ impl Reservation<'_> {
                 output,
             )
             .await;
-        }
+        };
         if !provider.native()
             && (provider.redaction_key().is_empty() || !provider.redaction_key().is_ascii())
         {
             return Outcome::Failed("reauth_required");
         }
-        let Some(identity) = identity else {
-            return Outcome::Interrupted;
-        };
         if task.access != identity.access
             || task.model != identity.model
             || task.effort != identity.effort
             || discriminant(provider) != identity.kind
-            || (worker.is_some() && task.session.is_none())
+            || (ready.is_some() && task.session.is_none())
         {
             return Outcome::Interrupted;
         }
-        let mut worker = match worker {
-            Some(worker) => worker,
+        if matches!(
+            provider,
+            Provider::CodexKey(_) | Provider::CodexLogin | Provider::CodexProject
+        ) {
+            // Keep this chat's idle reference until admission has pinned the
+            // same process. A cancelled admission cannot retain a new worker.
+            let claim = groups.admit(identity, &scope.thread.thread_id, &mut task);
+            drop(ready);
+            let claim = match claim {
+                Ok(claim) => claim,
+                Err(err) => return Outcome::provider_error(err),
+            };
+            return match claim.turn(&scope, task, Box::new(output)).await {
+                Ok(group) => {
+                    lease.park(Box::new(Idle::Shared(group)));
+                    Outcome::Completed
+                }
+                Err(err) => Outcome::provider_error(err),
+            };
+        }
+        let mut worker = match ready {
+            Some(Idle::Dedicated(_, worker)) => worker,
+            Some(Idle::Shared(_)) => return Outcome::Interrupted,
             None => match Worker::start(
                 scope.providers,
                 scope.profile,
@@ -160,7 +204,7 @@ impl Reservation<'_> {
         match worker.turn(task, Box::new(output)).await {
             Ok(()) => {
                 if worker.eligible() {
-                    lease.park(Box::new(Idle { identity, worker }));
+                    lease.park(Box::new(Idle::Dedicated(identity, worker)));
                 }
                 Outcome::Completed
             }

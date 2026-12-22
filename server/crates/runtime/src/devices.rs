@@ -56,6 +56,7 @@ impl App {
         let update = operation(&db)?;
         tx.commit()?;
         if update.changed {
+            self.sessions.invalidate();
             self.notify(Change::Refresh);
         }
         Ok(update.value)

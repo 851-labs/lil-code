@@ -108,6 +108,7 @@ impl Outcome {
             "sandbox_unavailable" => "sandbox_unavailable",
             "usage_limit" => "usage_limit",
             "rate_limited" => "rate_limited",
+            "busy" => "busy",
             "timeout" => "timeout",
             _ => "worker_failed",
         })

@@ -23,6 +23,7 @@ use std::sync::Arc;
 pub(crate) struct Pending<T> {
     response: T,
     change: Option<Change>,
+    authority_changed: bool,
     effect: Option<Effect>,
 }
 
@@ -31,12 +32,20 @@ impl<T> Pending<T> {
         Self {
             response,
             change: None,
+            authority_changed: false,
             effect: None,
         }
     }
 
     pub(crate) fn notify(mut self, change: Change) -> Self {
         self.change = Some(change);
+        self
+    }
+
+    /// Forget idle capabilities only after an authority change commits.
+    /// Pure UI refreshes and file updates should not retire agent sessions.
+    pub(crate) fn authority_changed(mut self) -> Self {
+        self.authority_changed = true;
         self
     }
 
@@ -56,6 +65,7 @@ impl<T: Serialize> Pending<T> {
         Ok(Pending {
             response: serde_json::to_value(self.response)?,
             change: self.change,
+            authority_changed: self.authority_changed,
             effect: self.effect,
         })
     }
@@ -79,10 +89,14 @@ pub(crate) fn apply(
     let Pending {
         response,
         change,
+        authority_changed,
         effect,
     } = write()?;
     key.insert(db, &response)?;
     tx.commit()?;
+    if authority_changed {
+        app.sessions.invalidate();
+    }
     if let Some(effect) = effect {
         effect.run(app);
     }

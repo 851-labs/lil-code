@@ -21,19 +21,20 @@ pub(super) struct Peer {
     pub(super) access: lil_code_protocol::Access,
     pub(super) filter: Filter,
     pub(super) metadata: MetadataGuard,
-    pub(super) input: ChildStdin,
-    pub(super) reader: BufReader<ChildStdout>,
-    pub(super) buffer: Vec<u8>,
+    pub(super) pipes: Pipes,
     pub(super) output: Box<dyn Runtime>,
     pub(super) visible: bool,
 }
 
 /// Only retain the I/O between turns. Outputs and credential filters belong
 /// to one turn and must never reach a later caller.
-pub(crate) struct Pipes {
-    input: ChildStdin,
-    reader: BufReader<ChildStdout>,
-    buffer: Vec<u8>,
+pub(crate) enum Pipes {
+    Direct {
+        input: ChildStdin,
+        reader: BufReader<ChildStdout>,
+        buffer: Vec<u8>,
+    },
+    Routed(crate::codex::router::Route),
 }
 
 impl Pipes {
@@ -41,7 +42,13 @@ impl Pipes {
     // Retire an idle stream on read-ahead, a closed pipe or a pending error.
     pub(crate) fn quiet(&mut self) -> bool {
         use futures_util::FutureExt;
-        self.buffer.is_empty() && self.reader.fill_buf().now_or_never().is_none()
+        match self {
+            Self::Direct { buffer, reader, .. } => {
+                buffer.is_empty() && reader.fill_buf().now_or_never().is_none()
+            }
+            // A routed endpoint lives for exactly one request.
+            Self::Routed(_) => false,
+        }
     }
 
     pub(crate) fn attach(self, output: Box<dyn Runtime>, task: &Task) -> Peer {
@@ -50,9 +57,7 @@ impl Pipes {
             access: task.access,
             filter: Filter::default(),
             metadata: MetadataGuard::default(),
-            input: self.input,
-            reader: self.reader,
-            buffer: self.buffer,
+            pipes: self,
             output,
             visible: false,
         }
@@ -65,7 +70,7 @@ impl Peer {
         output: Box<dyn Runtime>,
         task: &Task,
     ) -> Result<Self> {
-        Ok(Pipes {
+        Ok(Pipes::Direct {
             input: child.stdin.take().context("Missing worker stdin")?,
             reader: BufReader::new(child.stdout.take().context("Missing worker stdout")?),
             buffer: vec![],
@@ -74,11 +79,7 @@ impl Peer {
     }
 
     pub(crate) fn detach(self) -> Pipes {
-        Pipes {
-            input: self.input,
-            reader: self.reader,
-            buffer: self.buffer,
-        }
+        self.pipes
     }
 
     pub(super) fn plan(&mut self, explanation: Option<String>, steps: Vec<PlanStep>) -> Result<()> {
@@ -94,12 +95,15 @@ impl Peer {
     }
 
     pub(super) async fn send(&mut self, value: Value) -> Result<()> {
-        let mut line = Zeroizing::new(serde_json::to_vec(&value)?);
-        line.push(b'\n');
-        self.input
-            .write_all(&line)
-            .await
-            .map_err(|err| self.transport_error(err))
+        match &mut self.pipes {
+            Pipes::Routed(route) => route.send(value).await,
+            Pipes::Direct { input, .. } => {
+                let mut line = Zeroizing::new(serde_json::to_vec(&value)?);
+                line.push(b'\n');
+                input.write_all(&line).await
+            }
+        }
+        .map_err(|err| self.transport_error(err))
     }
 
     // A closed pipe after visible progress interrupts a turn. Keep startup
@@ -123,18 +127,25 @@ impl Peer {
     // read_until is cancellation safe. Keep partial bytes across select! polls.
     pub(super) async fn recv(&mut self) -> Result<Value> {
         const LIMIT: usize = 2 * 1024 * 1024;
-        (&mut self.reader)
-            .take((LIMIT - self.buffer.len()) as u64)
-            .read_until(b'\n', &mut self.buffer)
-            .await
-            .map_err(|err| self.transport_error(err))?;
-        if self.buffer.last() != Some(&b'\n') {
-            ensure!(self.buffer.len() < LIMIT, "Oversized provider response");
-            return Err(self.transport_error(ErrorKind::UnexpectedEof.into()));
+        match &mut self.pipes {
+            Pipes::Routed(route) => route.recv().await.map_err(|e| self.transport_error(e)),
+            Pipes::Direct { reader, buffer, .. } => {
+                if let Err(err) = reader
+                    .take((LIMIT - buffer.len()) as u64)
+                    .read_until(b'\n', buffer)
+                    .await
+                {
+                    return Err(self.transport_error(err));
+                }
+                if buffer.last() != Some(&b'\n') {
+                    ensure!(buffer.len() < LIMIT, "Oversized provider response");
+                    return Err(self.transport_error(ErrorKind::UnexpectedEof.into()));
+                }
+                let value = serde_json::from_slice(buffer)?;
+                buffer.clear();
+                Ok(value)
+            }
         }
-        let value = serde_json::from_slice(&self.buffer)?;
-        self.buffer.clear();
-        Ok(value)
     }
 
     pub(super) async fn event(&mut self, event: Event) -> Result<()> {

@@ -55,9 +55,13 @@ pub(super) fn peer(task: &Task, frames: Vec<Value>) -> (Peer, PipeReader, mpsc::
         access: task.access,
         filter: Default::default(),
         metadata: Default::default(),
-        input: ChildStdin::from_std(OwnedFd::from(tx).into()).unwrap(),
-        reader: tokio::io::BufReader::new(ChildStdout::from_std(OwnedFd::from(rx).into()).unwrap()),
-        buffer: vec![],
+        pipes: crate::peer::Pipes::Direct {
+            input: ChildStdin::from_std(OwnedFd::from(tx).into()).unwrap(),
+            reader: tokio::io::BufReader::new(
+                ChildStdout::from_std(OwnedFd::from(rx).into()).unwrap(),
+            ),
+            buffer: vec![],
+        },
         output: Box::new(Observer(events)),
         visible: false,
     };
@@ -227,7 +231,10 @@ async fn dropping_a_turn_leaves_no_route_for_another_prompt() {
     task.session = Some(ID.into());
     // Keep the other end open, with no reply to the new prompt.
     let (rx, _hold) = pipe().unwrap();
-    io.reader = tokio::io::BufReader::new(ChildStdout::from_std(OwnedFd::from(rx).into()).unwrap());
+    let crate::peer::Pipes::Direct { reader, .. } = &mut io.pipes else {
+        unreachable!()
+    };
+    *reader = tokio::io::BufReader::new(ChildStdout::from_std(OwnedFd::from(rx).into()).unwrap());
     assert!(session.turn(&mut io, &task).now_or_never().is_none());
     assert_eq!(
         session

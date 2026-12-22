@@ -83,5 +83,7 @@ pub(crate) fn revoke_device(db: &Db, input: RemoveDevice) -> Result<Pending<Ack>
     replica::freeze(db, &input.device_id)?;
     install(db, &group)?;
     db.clear_invites()?;
-    Ok(Pending::new(Ack { ok: true }).notify(Change::Refresh))
+    Ok(Pending::new(Ack { ok: true })
+        .authority_changed()
+        .notify(Change::Refresh))
 }

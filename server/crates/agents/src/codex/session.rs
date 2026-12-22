@@ -215,8 +215,16 @@ impl BoundTurn<'_> {
     }
 
     pub(crate) async fn turn(self) -> Result<()> {
+        self.run(None).await
+    }
+
+    /// Persist the process home alongside the native conversation. Neither
+    /// identifier is ever returned in the public conversation or synced.
+    pub(crate) async fn run(self, home: Option<&str>) -> Result<()> {
         let saved = if self.task.project() {
             PROJECT_REPLAY.into()
+        } else if let Some(home) = home {
+            serde_json::to_string(&(home, self.thread_id()))?
         } else {
             self.thread_id().to_owned()
         };

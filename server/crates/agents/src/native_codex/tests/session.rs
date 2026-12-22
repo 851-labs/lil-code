@@ -130,7 +130,15 @@ pub(super) async fn exercise() {
                 .await
                 .unwrap()
         };
-        drop(peer.input);
+        let crate::peer::Pipes::Direct {
+            input,
+            reader: _reader,
+            ..
+        } = peer.pipes
+        else {
+            unreachable!()
+        };
+        drop(input);
         assert!(
             timeout(Duration::from_secs(3), child.wait())
                 .await
@@ -269,9 +277,11 @@ async fn start_peer(mut command: Command, case: &str, capture: Capture) -> (Chil
         access: lil_code_protocol::Access::None,
         filter: Default::default(),
         metadata: Default::default(),
-        buffer: Vec::new(),
-        input: child.stdin.take().unwrap(),
-        reader,
+        pipes: crate::peer::Pipes::Direct {
+            buffer: Vec::new(),
+            input: child.stdin.take().unwrap(),
+            reader,
+        },
         output: Box::new(capture),
         visible: false,
     };

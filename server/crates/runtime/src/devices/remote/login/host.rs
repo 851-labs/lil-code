@@ -208,6 +208,7 @@ impl Pin {
         let installed = login.install().map_err(failure)?;
         tx.commit()?;
         installed.commit();
+        app.sessions.invalidate();
         app.notify(Change::Refresh);
         Ok(Outcome::Connected)
     }

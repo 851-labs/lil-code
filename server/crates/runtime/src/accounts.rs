@@ -297,17 +297,23 @@ fn group_read(grant: &Grant) -> Result<()> {
 
 pub(crate) fn bind_account(db: &Db, input: BindAccount) -> Result<Pending<Account>> {
     let account = native::bind_login(db, input)?;
-    Ok(Pending::new(account).notify(Change::Refresh))
+    Ok(Pending::new(account)
+        .authority_changed()
+        .notify(Change::Refresh))
 }
 
 pub(crate) fn save_account(db: &Db, input: SaveAccount) -> Result<Pending<Account>> {
     let account = save(db, input)?;
-    Ok(Pending::new(account).notify(Change::Refresh))
+    Ok(Pending::new(account)
+        .authority_changed()
+        .notify(Change::Refresh))
 }
 
 pub(crate) fn remove_account(db: &Db, input: RemoveAccount) -> Result<Pending<Ack>> {
     remove(db, &input.account_id)?;
-    Ok(Pending::new(Ack { ok: true }).notify(Change::Refresh))
+    Ok(Pending::new(Ack { ok: true })
+        .authority_changed()
+        .notify(Change::Refresh))
 }
 
 pub(crate) fn list(db: &Db, grant: &Grant) -> Result<Accounts> {

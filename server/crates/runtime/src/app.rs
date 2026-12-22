@@ -100,12 +100,6 @@ impl App {
     /// A missed notification is harmless. Clients read a fresh snapshot on
     /// reconnect or after the event channel falls behind.
     pub(crate) fn notify(&self, event: Change) {
-        if matches!(
-            &event,
-            Change::Access | Change::Refresh | Change::Project(_)
-        ) {
-            self.sessions.invalidate();
-        }
         let _ = self.bus.send(event);
     }
 }

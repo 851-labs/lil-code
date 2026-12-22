@@ -2,7 +2,7 @@
 //! A connection owns the login view, child and process group as one unit.
 
 mod worker;
-pub(crate) use worker::Worker;
+pub(crate) use worker::{Connection, Worker};
 
 use super::{Peer, Provider, Providers, Runtime, Task, claude, codex, native_codex, opencode};
 use crate::sandbox::{self, Checkout, Launch, Network};
@@ -38,7 +38,7 @@ pub(super) async fn run(
     io.finish()
 }
 
-async fn open(
+pub(crate) async fn open(
     adapter: Adapter,
     providers: &Providers,
     home: PathBuf,
@@ -97,7 +97,7 @@ fn configure_google(cmd: &mut Command, home: &Path, task: &Task, key: &str) -> R
     Ok(())
 }
 
-fn directories(
+pub(crate) fn directories(
     profile: &Path,
     thread_id: &str,
     task: &mut Task,
@@ -156,7 +156,7 @@ fn directories(
 }
 
 #[derive(Clone, Copy)]
-enum Adapter {
+pub(crate) enum Adapter {
     Codex,
     OpenCode,
     Gemini,

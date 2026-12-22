@@ -93,5 +93,6 @@ pub(super) fn revoke(db: &Db, p: Revoke) -> Result<Pending<Ack>> {
     db.forget("client", &hash)?;
     Ok(Pending::new(Ack { ok: true })
         .defer(crate::terminal::Effect::Revoke(p.client_id))
+        .authority_changed()
         .notify(Change::Access))
 }

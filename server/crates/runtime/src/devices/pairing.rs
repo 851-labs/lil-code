@@ -69,6 +69,7 @@ pub(crate) fn join(
     let ack = Ack { ok: true };
     key.insert(&db, &ack)?;
     tx.commit()?;
+    app.sessions.invalidate();
     app.notify(Change::Refresh);
     Ok(ack)
 }
