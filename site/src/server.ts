@@ -148,6 +148,7 @@ export const accounts: Guide = {
           ],
         },
         'For example, a paired Mac mini can list your ChatGPT account while showing `reauthenticationRequired`. To run a turn there, [sign in and bind that account](/accounts#using-a-local-sign-in) on the mini. A [remote turn](/pairing#run-on-a-paired-machine) uses the destination’s login.',
+        '[Find the account files on your Mac](/mac-dev#account-files) for the signed preview, a regular Dev build or an isolated copy.',
       ],
     },
     {

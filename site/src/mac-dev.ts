@@ -58,6 +58,26 @@ export const macDev: Guide = {
       ],
     },
     {
+      id: 'account-files',
+      title: 'Where does Lil Code save my account?',
+      blocks: [
+        'In Finder, press **⇧⌘G** and enter `~/Library/Application Support/`. Look for the folder that belongs to your copy of Lil Code.',
+        {
+          caption: 'Local data folders inside Application Support',
+          columns: ['Mac app', 'Folder and local index'],
+          rows: [
+            ['Regular Lil Code Dev', 'Lil Code Dev/Accounts.json'],
+            ['Isolated Dev copy', 'Lil Code Preview <UUID>/Accounts.json'],
+            ['Signed 0.1.0 (8) preview', 'Lil Code/Workspace.json'],
+          ],
+        },
+        'A regular Dev build uses `~/Library/Application Support/Lil Code Dev/`. For an [isolated build](/mac-dev#build), look for `~/Library/Application Support/Lil Code Preview <UUID>/`. The UUID is unique to that copy.',
+        '**Local index.** The JSON file holds private setup details such as account IDs, tool paths and project folders. It’s readable by your Mac user. Keep it private even though it contains no provider keys or subscription tokens.',
+        '**Server database.** In the same app folder, `Local Service/state.sqlite` is encrypted. It holds [account records and their links to this device](/accounts#storage), conversation history and any portable API keys you save. Leave this file with the build that created it.',
+        '**Subscription login.** The sign-in stays with the official tool, outside both files. [Codex](/subscriptions#chatgpt) uses `~/.codex/auth.json` and [Claude Code](/subscriptions#claude) uses the login Keychain on Mac. To use a second computer, [pair it](/what-syncs#second-computer) and sign in there.',
+      ],
+    },
+    {
       id: 'side-by-side',
       title: 'Run both apps side by side',
       blocks: [

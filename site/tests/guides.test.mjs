@@ -285,6 +285,23 @@ test('Mac welcome, project permissions and recovery are findable separately from
   assert.ok(retry.some(r => r.path === dev.path && r.hash === 'next-message'))
 })
 
+test('Mac data paths separate the signed preview from regular and isolated Dev builds', () => {
+  const dev = guides.find(g => g.path === '/mac-dev')
+  const { blocks } = dev.sections.find(s => s.id === 'account-files')
+  assert.deepEqual(blocks.find(b => b.rows).rows.map(([, file]) => file), [
+    'Lil Code Dev/Accounts.json', 'Lil Code Preview <UUID>/Accounts.json', 'Lil Code/Workspace.json',
+  ])
+  const prose = blocks.join(' ')
+  assert.ok(prose.includes('~/Library/Application Support/Lil Code Dev/'))
+  assert.ok(prose.includes('Local Service/state.sqlite'))
+  assert.ok(prose.includes('~/.codex/auth.json'))
+  for (const term of ['Accounts.json', 'Workspace.json', 'state.sqlite']) {
+    const [first] = searchGuides(term)
+    assert.equal(first.path, dev.path, term)
+    assert.equal(first.hash, 'account-files', term)
+  }
+})
+
 test('the Dev guide checks app identity and keeps the build separate from distribution', () => {
   const guide = guides.find(g => g.path === '/mac-dev')
   assert.equal(guide.badge, 'Development build')
