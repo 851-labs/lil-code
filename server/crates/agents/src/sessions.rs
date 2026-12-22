@@ -5,7 +5,7 @@ mod shared;
 
 use crate::{Outcome, Provider, Providers, Runtime, Task, process::Worker};
 use lil_code_protocol::{Access, ReasoningEffort, Thread};
-use lil_code_sessions::{Lease, Limits, Manager, Refusal};
+use lil_code_sessions::{Footprint, Lease, Limits, Manager, Refusal};
 use std::{
     fs,
     mem::{Discriminant, discriminant},
@@ -42,11 +42,25 @@ impl Default for Sessions {
             cache: Manager::new(Limits {
                 total: 16,
                 idle: 4,
+                idle_mib: 1024,
+                reclaim_after: Duration::from_secs(2),
                 timeout: Duration::from_secs(60),
             }),
             groups: shared::Groups::default(),
         }
     }
+}
+
+// Approximate per-process cost from the installed CLI replays. This is a
+// cache policy. Actual RSS depends on the CLI and conversation.
+fn footprint(provider: &Provider) -> Footprint {
+    Footprint::new(match provider {
+        Provider::CodexKey(_) | Provider::CodexLogin | Provider::CodexProject => 256,
+        Provider::ClaudeLogin | Provider::ClaudeProject => 160,
+        Provider::OpenCode(_) => 512,
+        Provider::Gemini(_) | Provider::Antigravity(_) => 320,
+        Provider::Fake => 1,
+    })
 }
 
 impl Sessions {
@@ -183,7 +197,8 @@ impl Reservation<'_> {
             };
             return match claim.turn(&scope, task, Box::new(output)).await {
                 Ok(group) => {
-                    lease.park(Box::new(Idle::Shared(group)));
+                    let memory = group.footprint.clone();
+                    lease.park(Box::new(Idle::Shared(group)), memory);
                     Outcome::Completed
                 }
                 Err(err) => Outcome::provider_error(err),
@@ -204,10 +219,11 @@ impl Reservation<'_> {
                 Err(error) => return Outcome::provider_error(error),
             },
         };
+        let memory = footprint(&task.provider);
         match worker.turn(task, Box::new(output)).await {
             Ok(()) => {
                 if worker.eligible() {
-                    lease.park(Box::new(Idle::Dedicated(identity, worker)));
+                    lease.park(Box::new(Idle::Dedicated(identity, worker)), memory);
                 }
                 Outcome::Completed
             }

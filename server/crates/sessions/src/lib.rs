@@ -9,7 +9,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     hash::Hash,
     sync::{Arc, Mutex, MutexGuard, Weak},
     time::Duration,
@@ -21,10 +21,26 @@ use tokio::time::{Instant, sleep_until};
 pub struct Limits {
     /// Bounds active reservations plus idle workers. Zero disables admission.
     pub total: usize,
-    /// Maximum idle workers. Zero releases each worker on completion.
+    /// Maximum idle conversations. Zero releases each worker on completion.
     pub idle: usize,
+    /// Idle process estimates in MiB. Active turns have a separate limit.
+    pub idle_mib: usize,
+    /// Allow a brief burst above the memory estimate. Counts stay bounded.
+    pub reclaim_after: Duration,
     /// A worker at this age is never returned, even if its timer is delayed.
     pub timeout: Duration,
+}
+
+/// Estimated memory of one worker tree. Give all conversations on the same
+/// process clones of one footprint so that the cache charges it only once.
+#[derive(Clone)]
+pub struct Footprint(Arc<usize>);
+
+impl Footprint {
+    /// Reserve at least one MiB for each distinct process.
+    pub fn new(mib: usize) -> Self {
+        Self(Arc::new(mib.max(1)))
+    }
 }
 
 /// Admission failed before any provider input was sent.
@@ -41,6 +57,7 @@ pub enum Refusal {
 struct Entry<K, W> {
     key: K,
     worker: W,
+    footprint: Footprint,
     deadline: Instant,
 }
 
@@ -50,12 +67,33 @@ struct State<K, W> {
     idle: VecDeque<Entry<K, W>>,
     closed: bool,
     reaper: bool,
+    reclaiming: bool,
 }
 
 impl<K: Eq, W> State<K, W> {
     fn take_idle(&mut self, key: &K) -> Option<Entry<K, W>> {
         let index = self.idle.iter().position(|entry| &entry.key == key)?;
         self.idle.remove(index)
+    }
+
+    // Keep the most recent suffix that fits both budgets. No provider
+    // callbacks, process inspections or worker drops under the cache lock.
+    fn excess(&self, limits: Limits) -> usize {
+        let mut seen = HashSet::new();
+        let mut remaining = limits.idle_mib;
+        for (kept, entry) in self.idle.iter().rev().enumerate() {
+            if kept == limits.idle {
+                return self.idle.len() - kept;
+            }
+            let size = &entry.footprint.0;
+            if seen.insert(Arc::as_ptr(size)) {
+                let Some(left) = remaining.checked_sub(**size) else {
+                    return self.idle.len() - kept;
+                };
+                remaining = left;
+            }
+        }
+        0
     }
 }
 
@@ -81,6 +119,7 @@ impl<K: Clone + Eq + Hash, W> Manager<K, W> {
                 idle: VecDeque::new(),
                 closed: false,
                 reaper: false,
+                reclaiming: false,
             })),
             limits,
         }
@@ -179,10 +218,10 @@ impl<K: Eq + Hash + Send + 'static, W: Send + 'static> Lease<'_, K, W> {
 
     /// Accept a worker for reuse after a successful turn. Retire the oldest
     /// idle worker on overflow. Revocation wins over late returns.
-    pub fn park(mut self, worker: W) {
+    pub fn park(mut self, worker: W, footprint: Footprint) {
         drop(self.worker.take());
         let limits = self.manager.limits;
-        if limits.idle == 0 || limits.timeout.is_zero() {
+        if limits.idle == 0 || *footprint.0 > limits.idle_mib || limits.timeout.is_zero() {
             return;
         }
         let mut state = lock(&self.manager.state);
@@ -196,13 +235,25 @@ impl<K: Eq + Hash + Send + 'static, W: Send + 'static> Lease<'_, K, W> {
         state.idle.push_back(Entry {
             key,
             worker,
+            footprint,
             deadline,
         });
-        let old = if state.idle.len() > limits.idle {
-            state.idle.pop_front()
-        } else {
-            None
-        };
+        let count = state.idle.len().saturating_sub(limits.idle);
+        let mut old: Vec<_> = state.idle.drain(..count).collect();
+        if !state.reclaiming {
+            let excess = state.excess(limits);
+            if excess > 0 {
+                // Do not restart half a wave of concurrent chats on every
+                // round. One fixed deadline per burst bounds the overshoot.
+                let cutoff = Instant::now().checked_add(limits.reclaim_after);
+                if let Some(at) = cutoff.filter(|_| !limits.reclaim_after.is_zero()) {
+                    state.reclaiming = true;
+                    tokio::spawn(reclaim(Arc::downgrade(&self.manager.state), limits, at));
+                } else {
+                    old.extend(state.idle.drain(..excess));
+                }
+            }
+        }
         if !state.reaper {
             state.reaper = true;
             tokio::spawn(expire(Arc::downgrade(&self.manager.state)));
@@ -210,6 +261,18 @@ impl<K: Eq + Hash + Send + 'static, W: Send + 'static> Lease<'_, K, W> {
         drop(state);
         drop(old);
     }
+}
+
+async fn reclaim<K: Eq, W>(weak: Weak<Mutex<State<K, W>>>, limits: Limits, at: Instant) {
+    sleep_until(at).await;
+    let Some(shared) = weak.upgrade() else { return };
+    let mut state = lock(&shared);
+    state.reclaiming = false;
+    // Turns may have returned, ended, been revoked or become active again.
+    let excess = state.excess(limits);
+    let old: Vec<_> = state.idle.drain(..excess).collect();
+    drop(state);
+    drop(old);
 }
 
 // All deadlines use the same timeout. New arrivals cannot precede the oldest

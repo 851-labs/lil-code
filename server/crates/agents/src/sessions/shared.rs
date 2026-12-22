@@ -5,7 +5,7 @@
 mod tests;
 mod worker;
 
-use super::{Identity, Scope};
+use super::{Footprint, Identity, Scope, footprint};
 
 use crate::{Interrupted, Provider, Runtime, Task};
 use anyhow::{Context, Result, ensure};
@@ -29,6 +29,7 @@ pub(super) struct Groups(Mutex<Vec<Weak<Group>>>);
 
 pub(super) struct Group {
     identity: Arc<Identity>,
+    pub(super) footprint: Footprint,
     home: String,
     // A reopened home may have other dormant members. Only admit
     // conversations that were saved there, including after another restart.
@@ -134,6 +135,7 @@ impl Groups {
         let group = choice.unwrap_or_else(|| {
             let group = Arc::new(Group {
                 identity,
+                footprint: footprint(&task.provider),
                 restored: saved.is_some(),
                 home: saved.unwrap_or_else(|| {
                     if vacant {
