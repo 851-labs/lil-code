@@ -4,12 +4,13 @@ import LilCodeUI
 extension ComponentStory {
     package static let sidebar = ComponentStory(
         "sidebar", "Sidebar", "sidebar.left",
-        "Add a sample folder or switch projects. Choose Chats to return to conversations without a project.",
+        "Open conversations from different harnesses in one list. Choose Chats to see conversations without a project.",
         variants: ["Chats", "Saved projects", "New thread", "Selected", "Needs input"],
         keywords: ["add project", "folders", "no project"]
     ) { variant in
         if variant < 2 {
-            let workspace = ExampleWorkspace(project: variant == 0 ? nil : ExampleWorkspace.fieldbook)
+            let workspace = ExampleWorkspace(
+                project: variant == 0 ? nil : ExampleWorkspace.fieldbook, sampleHistory: true)
             let example = sidebarExample(Sidebar(model: workspace.model))
             workspace.attach(to: example)
             return example

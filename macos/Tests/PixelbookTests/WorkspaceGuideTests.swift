@@ -154,7 +154,7 @@ import Testing
             window.close()
         }
         let sections = gallery.stage.sections
-        #expect(sections.count == 2)
+        #expect(sections.count == 3)
         let content = try control(Content.self, in: sections[1])
         let picker = content.composer.identity
         #expect(picker.options.map(\.title) == ["Codex", "Claude Code", "OpenCode", "Manage Accounts…"])
@@ -165,6 +165,38 @@ import Testing
         picker.choose("harness:opencode")
         #expect(sections[1].feedback.stringValue.contains("API key"))
         #expect(!content.model.available && picker.selectedID == nil)
+    }
+
+    @Test func sharedHistoryKeepsRepliesWithTheOriginalHarness() throws {
+        let (window, gallery) = fixture(.welcome)
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        gallery.stage.reveal(2)
+        let content = try control(Content.self, in: gallery.stage.sections[2])
+        window.layoutIfNeeded()
+        #expect(content.sidebar.frame.width > 0)
+        #expect(!content.sidebar.isHiddenOrHasHiddenAncestor)
+        let editor = content.composer.editor
+        let picker = content.composer.identity
+        let model = content.model
+        let order = model.threads.map(\.title)
+        #expect(order == ["Plan a trail map", "Map shortcuts"])
+        #expect(model.current?.title == order.first)
+        #expect(picker.options.contains { $0.title == "New Chat with Claude Code" })
+        editor.insertText("Mark the crossing.", replacementRange: editor.selectedRange())
+        model.perform(.select(try #require(model.threads.last).id))
+        #expect(model.current?.title == order.last && picker.selectedID == "claude")
+        #expect(editor.string.isEmpty && model.threads.map(\.title) == order)
+        #expect(model.threads.first?.entries.isEmpty == true)
+        editor.insertText("What about shortcuts?", replacementRange: editor.selectedRange())
+        picker.choose("codex")
+        #expect(model.current == nil && editor.string.isEmpty)
+        model.perform(.select(try #require(model.threads.first).id))
+        #expect(editor.string == "Mark the crossing." && picker.selectedID == "codex")
+        model.perform(.select(try #require(model.threads.last).id))
+        #expect(editor.string == "What about shortcuts?" && picker.selectedID == "claude")
     }
 
     @Test func sampleFoldersUseStableIDsAndNeverCarryPermissionsAcrossDrafts() throws {

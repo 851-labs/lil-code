@@ -9,6 +9,7 @@ private enum ComposerSample: String, CaseIterable {
     case read = "Read only"
     case ask = "Ask before edits and commands"
     case api = "API billing"
+    case picker = "Choose Harness"
 
     @MainActor var workspace: ExampleWorkspace? {
         let folder = ExampleWorkspace.fieldbook
@@ -33,6 +34,7 @@ private enum ComposerSample: String, CaseIterable {
         case .ask:
             return ExampleWorkspace(project: folder, input: .init(text: "Run the tests.", access: .ask))
         case .api: return ExampleWorkspace(account: ExampleWorkspace.api)
+        case .picker: return ExampleWorkspace(firstRun: true)
         }
     }
 }
@@ -103,13 +105,15 @@ extension ComponentStory {
         "composer", "Composer", "square.and.pencil",
         "Switch sample accounts or change access for a project. Return sends a sample turn. Shift-Return adds a line.",
         variants: ComposerSample.allCases.map(\.rawValue),
-        keywords: ["permissions", "access", "account", "subscription"]
+        keywords: ["permissions", "access", "account", "subscription", "harness", "picker"]
     ) { index in
         let sample = ComposerSample.allCases[index]
         if let workspace = sample.workspace {
             let example = composerExample(model: workspace.model, workspace: workspace).sample
             if sample == .ask {
                 example.note = "Send to preview a request to run swift test in the sample folder."
+            } else if sample == .picker {
+                example.note = "Type before choosing a harness. These sample accounts never contact a provider."
             }
             return example
         }

@@ -4,6 +4,7 @@ import LilCodeUI
 private enum WelcomeSample: String, CaseIterable {
     case ready = "Get Started"
     case thread = "First thread"
+    case history = "Shared history"
 }
 
 extension ComponentStory {
@@ -15,11 +16,18 @@ extension ComponentStory {
     ) { index in
         let sample = WelcomeSample.allCases[index]
         let root = ExampleGroup(.windowBackgroundColor)
+        // The history example needs the app's minimum width to keep Chats
+        // visible even when both of Pixelbook's own panels are open.
+        let minimum = sample == .history ? 760 : WelcomeView.size.width
         let example = ComponentExample(
-            root, widths: WelcomeView.size.width...ComponentExample.columnWidth, resettable: true
+            root, widths: minimum...ComponentExample.columnWidth, resettable: true
         ) { _, _ in 540 }
-        if sample == .thread {
-            firstThread(in: root, example: example, focus: false)
+        if sample != .ready {
+            if sample == .history {
+                example.note =
+                    "Switch between Codex and Claude Code in Chats. Each conversation keeps its own draft."
+            }
+            firstThread(in: root, example: example, focus: false, history: sample == .history)
             return example
         }
 
@@ -44,9 +52,9 @@ extension ComponentStory {
     }
 
     private static func firstThread(
-        in root: ExampleGroup, example: ComponentExample, focus: Bool
+        in root: ExampleGroup, example: ComponentExample, focus: Bool, history: Bool = false
     ) {
-        let workspace = ExampleWorkspace(firstRun: true)
+        let workspace = ExampleWorkspace(firstRun: !history, sampleHistory: history)
         workspace.attach(to: example)
         let content = Content(model: workspace.model)
         content.addSubview(ExampleWindowLights(), positioned: .below, relativeTo: content.palette)

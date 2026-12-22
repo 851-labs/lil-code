@@ -30,7 +30,7 @@ import Foundation
 
     init(
         account: ConnectedState.Account = codex, project: ConnectedState.Project? = nil,
-        input: ConnectedState.Input = .init(), firstRun: Bool = false
+        input: ConnectedState.Input = .init(), firstRun: Bool = false, sampleHistory: Bool = false
     ) {
         var state = Self.start(firstRun ? Self.none : account, project)
         state.accounts = firstRun ? [] : [Self.codex, Self.claude, Self.api]
@@ -39,6 +39,29 @@ import Foundation
         let connection = WindowConnection(state)
         model = ConversationModel(connection: connection)
         connection.send = { [weak self] in self?.receive($0) }
+        if sampleHistory {
+            var map = ConnectedState.Row(id: "map", title: "Plan a trail map", model: "Default")
+            map.age = "8m"
+            map.updatedAt = 2
+            map.messages = [
+                .prompt(id: "question", text: "What should we include on the trail map?"),
+                .reply(id: "answer", text: "Show the river path, the footbridge and a way back to the trailhead."),
+            ]
+            var keys = ConnectedState.Row(id: "keys", title: "Map shortcuts", model: "Default")
+            keys.age = "1h"
+            keys.updatedAt = 1
+            keys.messages = [
+                .prompt(id: "question", text: "How can I move through the list without a mouse?"),
+                .reply(
+                    id: "answer", text: "Use the up and down arrows to move, then press Return to open a trail."),
+            ]
+            var other = Self.start(Self.claude, project)
+            other.threads = [keys]
+            saved[Scope(account: other.accountID, project: other.projectID)] = other
+            state.threads = [map]
+            state.selected = map.id
+            show(state)
+        }
     }
 
     func attach(to example: ComponentExample) {
@@ -114,6 +137,10 @@ import Foundation
             state.accounts.append(next)
             example?.didChange("Added \(next.name)")
         case .select(let id):
+            if let id, let account = state.threads.first(where: { $0.id == id })?.owner {
+                switchTo(state, accountID: account.id, projectID: state.projectID, threadID: id)
+                return
+            }
             if state.selected != id { Self.clearEmptyChoices(in: &state) }
             state.selected = id
         case .send(let id):
@@ -125,6 +152,25 @@ import Foundation
                 .notice(id: UUID().uuidString, text: allow ? "Approved once" : "Declined"))
         default: return
         }
+        show(state)
+    }
+
+    /// Other harnesses contribute titles to the sidebar. Load a conversation
+    /// and its reply draft only after switching to its original account.
+    private func show(_ active: ConnectedState) {
+        var state = active
+        state.threads.removeAll { $0.owner != nil }
+        for account in state.accounts where account.id != state.accountID {
+            let scope = Scope(account: account.id, project: state.projectID)
+            for thread in saved[scope]?.threads ?? [] {
+                var title = ConnectedState.Row(id: thread.id, title: thread.title, model: thread.model)
+                title.owner = account
+                title.age = thread.age
+                title.updatedAt = thread.updatedAt
+                state.threads.append(title)
+            }
+        }
+        state.threads.sort { $0.updatedAt > $1.updatedAt }
         if let row = state.threads.first(where: { $0.id == state.selected }), case .approval = row.status {
             state.canDecide = true
             state.canSend = false
@@ -135,17 +181,22 @@ import Foundation
         model.apply(state)
     }
 
-    private func switchTo(_ state: ConnectedState, accountID: String, projectID: String?) {
+    private func switchTo(_ state: ConnectedState, accountID: String, projectID: String?, threadID: String? = nil)
+    {
         guard let account = (state.accounts + [Self.none]).first(where: { $0.id == accountID }) else { return }
         let folder = state.projects.first { $0.id == projectID }
         guard projectID == nil || folder != nil else { return }
         let origin = Scope(account: state.accountID, project: state.projectID)
         saved[origin] = state
+        saved[origin]?.threads.removeAll { $0.owner != nil }
         var target = saved[Scope(account: accountID, project: projectID)] ?? Self.start(account, folder)
         target.accounts = state.accounts
         target.projects = state.projects
         Self.clearEmptyChoices(in: &target)
-        if accountID != state.accountID {
+        if let threadID {
+            guard target.threads.contains(where: { $0.id == threadID }) else { return }
+            target.selected = threadID
+        } else if accountID != state.accountID {
             target.selected = nil
             if state.selected == nil {
                 target.fresh = state.fresh
@@ -154,7 +205,7 @@ import Foundation
             }
         }
         if !state.hasAccount && state.projectID != projectID { target.fresh = .init(text: state.fresh.text) }
-        model.apply(target)
+        show(target)
     }
 
     /// Only an unsent message restores its access choice on a later visit.
@@ -180,6 +231,8 @@ import Foundation
         }
         guard let index = state.threads.firstIndex(where: { $0.id == state.selected }) else { return }
         var row = state.threads[index]
+        row.updatedAt = (state.threads.map(\.updatedAt).max() ?? 0) + 1
+        row.age = "Now"
         row.messages.append(.prompt(id: UUID().uuidString, text: row.input.text))
         row.input.text = ""
         if row.input.access == .ask, let path = state.projectPath {

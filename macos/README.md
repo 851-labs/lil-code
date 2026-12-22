@@ -7,19 +7,29 @@ simulation and review modes use sample data and never start the server.
 
 ## Set up one Mac
 
-Open a helper-bundled **Lil Code Dev.app** from this checkout.
-Choose **Continue with Codex** to use your ChatGPT subscription or
-**Continue with Claude Code** to use your Claude subscription. You can type
-immediately. Send becomes available when the account is ready. Lil Code
-never submits the draft for you. Messages count toward the selected plan.
+Open a helper-bundled **Lil Code Dev.app** from this checkout. Choose
+**Get Started** once and start typing. You can use the first window and
+add a project before connecting an account or installing any tools. Future
+launches go straight to the editor, even if you never connected an account.
 
-If sign-in is needed, choose **Sign In with ChatGPT** or **Sign In with
-Claude**. The signed provider tool opens its normal browser flow. After it exits successfully, Lil Code checks the
-account again. You can also copy the command, run it in Terminal and choose
-**Retry**. Missing tools have an **Installation Guide** and **Check Again**.
-Returning accounts open directly in **Chats**. Use the account picker in
-the composer to switch accounts or choose **Add Account…**. Each account
-keeps its own conversations and drafts.
+In the composer, open **Choose Harness**. Lil Code checks which supported
+tools are installed on this Mac. Choose **Codex** to use your ChatGPT
+subscription or **Claude Code** to use your Claude subscription. If the
+tool needs a login, choose **Sign In** to start its normal browser flow.
+Lil Code checks again when the tool finishes. For missing tools, use
+**Installation Guide** and **Check Again** in Accounts.
+
+Keep typing while the account connects. Send becomes available when the
+account is ready. Lil Code never submits the draft for you. Messages count
+toward the selected plan. Choose **Manage Accounts…** or open **Settings**
+to add accounts and review billing.
+
+**Chats** and each project list conversations from your accounts together.
+Open a conversation to return to its original account. On an unsent new
+message, switching harnesses keeps the text, folder and access choice in
+the same editor. From a conversation, choose **New Chat with Claude Code**
+or another named option to start a separate chat. An unfinished reply
+stays with the original conversation.
 
 ### Projects and access
 
@@ -45,7 +55,9 @@ folder. Review it before sending.
 
 ### Optional API billing
 
-Open **More Options… → Codex API key**. Choose **Load Accounts** or
+In **Settings → Accounts**, choose **Codex API** or **OpenCode**.
+OpenCode needs the native v2 executable, an OpenAI API key and an explicit
+model in the form `openai/model-id`. Choose **Load Accounts** or
 **Add Account…**. Saving a key requires explicit consent to separate API
 billing and sharing the key with all current and future fully paired devices.
 The key goes to the app-managed server through private standard input.
@@ -68,10 +80,20 @@ Lil Code offers this only for the exact instance it started. It saves open
 drafts and refuses to interrupt active work. Choose **Connect** to start
 the bundled server. For API billing, reload and select the account first.
 
-Quitting leaves the service and running agents alone. Drafts and selection
-are stored per window and grant in private files in Application Support.
-These files are checksummed and have owner-only permissions. They are not
-encrypted by the app. On launch, Lil Code reopens the last verified account without selecting a folder.
+Quitting leaves the service and running agents alone. Before connecting
+an account, a draft lives only in its editor. Lil Code asks before
+discarding it. Once connected, the private `Accounts.json` index remembers
+the primary editor ID. Drafts and selection are stored per window and
+grant under `Drafts/` in Application Support. These files are checksummed
+and have owner-only permissions. They are not encrypted by the app.
+
+If you start typing before a saved draft loads, the new text stays in
+the editor. Choose **Reopen Saved Draft** in the composer or
+**Thread → Reopen Saved Draft** to open the other draft in a separate
+window. Only drafts for the current verified account and the same trusted
+folder or **Chats** are available. To restore a project conversation,
+select the project in the sidebar and open the conversation.
+
 Configured builds require explicit approval before installing updates.
 Lil Code saves drafts and checks for busy turns, approvals and terminals
 before requesting an idle stop of its own instance. Dev never starts the
@@ -324,12 +346,13 @@ swift test --package-path Packages/LilCodeUpdates --force-resolved-versions --no
 ```
 
 In Pixelbook, open **Conversation → Welcome** or run
-`swift run pixelbook welcome`. On **Ready to connect**, choose a sample
-subscription and start typing. Press **⌘R** (**View → Reset Example**)
+`swift run pixelbook welcome`. Choose **Get Started** and start typing.
+Press **⌘R** (**View → Reset Example**)
 with that example focused to replay the Metal reveal. You can also use
-the circular reset button beside the example title. Try the recovery
-states without contacting a provider. Choose **Composer** and **Sidebar**
-for account, access and folder examples. Run `swift run pixelbook --review welcome composer sidebar`
+the circular reset button beside the example title. In **Shared history**,
+switch between Codex and Claude Code conversations. Try **Composer →
+Choose Harness** and **Sidebar** for account, access and folder examples.
+These examples use local samples. Run `swift run pixelbook --review welcome composer sidebar`
 for offscreen review. On a machine without Metal, the AppKit prism stays
 visible. With Reduce Motion enabled, the scene is still.
 

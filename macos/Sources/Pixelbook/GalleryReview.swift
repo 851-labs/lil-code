@@ -7,7 +7,12 @@ import LilCodeClient
     static func render(ids: [String]) throws {
         let folder = URL(fileURLWithPath: ".build/pixelbook-review", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let (window, gallery) = galleryWindow(size: CGSize(width: 1220, height: 870), story: .transcript)
+        // AppKit also consults the application's appearance for the title
+        // bar of an unordered window. Keep it in sync with the capture.
+        let original = NSApp.appearance
+        defer { NSApp.appearance = original }
+        NSApp.appearance = NSAppearance(named: .aqua)
+        let (window, gallery) = galleryWindow(size: CGSize(width: 1420, height: 870), story: .transcript)
         let stories = Catalog.all.filter { ids.isEmpty || ids.contains($0.id) }
         guard !stories.isEmpty else { throw CocoaError(.fileNoSuchFile) }
         if stories.contains(where: { $0.id == ComponentStory.welcome.id }) { prepareWelcome() }
@@ -15,7 +20,6 @@ import LilCodeClient
             // Capture the reference appearance even when the Mac is in dark mode.
             let captureStates = [ComponentStory.transcript, .welcome, .composer, .sidebar, .serverAccess]
                 .contains { $0.id == story.id }
-            if captureStates { window.appearance = NSAppearance(named: .aqua) }
             gallery.choose(story)
             try capture(window, gallery, url: folder.appendingPathComponent(story.id + ".png"))
             if story.id == ComponentStory.markdown.id || story.id == ComponentStory.surfaces.id {
@@ -33,7 +37,7 @@ import LilCodeClient
                     try capture(
                         window, gallery, url: folder.appendingPathComponent(story.id + "-" + slug + ".png"))
                 }
-                window.appearance = NSAppearance(named: .darkAqua)
+                NSApp.appearance = NSAppearance(named: .darkAqua)
                 let darkState =
                     switch story.id {
                     case ComponentStory.transcript.id: 5
@@ -47,10 +51,9 @@ import LilCodeClient
                     try capture(
                         window, gallery, url: folder.appendingPathComponent("welcome-first-thread-dark.png"))
                 }
-                window.appearance = nil
+                NSApp.appearance = NSAppearance(named: .aqua)
             }
         }
-        window.appearance = NSAppearance(named: .aqua)
         window.setContentSize(CGSize(width: 830, height: 570))
         gallery.choose(.transcript)
         try capture(window, gallery, url: folder.appendingPathComponent("compact.png"))
