@@ -12,7 +12,8 @@ struct WindowTests {
         let window = makeWindow(content: root, size: CGSize(width: 1160, height: 780))
         let editor = root.composer.editor
         #expect(!window.isVisible)
-        #expect(root.transcript.isHidden)
+        #expect(root.transcript.canvas.isHidden)
+        #expect(!root.transcript.scroll.isAccessibilityElement())
         let home = root.composer.frame
         let frame = try #require(root.superview)
         for control in [root.sidebar.toggle, root.changes.close] {
@@ -23,7 +24,8 @@ struct WindowTests {
         }
         model.perform(.select(model.threads[0].id))
         root.layoutSubtreeIfNeeded()
-        #expect(!root.transcript.isHidden)
+        #expect(!root.transcript.canvas.isHidden)
+        #expect(root.transcript.scroll.isAccessibilityElement())
         #expect(root.composer.frame.minY > home.maxY)
         #expect(root.composer.editor === editor)
         model.perform(.new(model.project))

@@ -76,6 +76,36 @@ struct PanelTests {
         }
     }
 
+    @Test func connectedDraftKeepsTheWindowScrollEdgeInsideTheConversation() throws {
+        _ = NSApplication.shared
+        let workspace = ExampleWorkspace(firstRun: true)
+        let root = Content(model: workspace.model)
+        let window = makeWindow(content: root, size: CGSize(width: 760, height: 950))
+        defer { window.close() }
+        let projects = try #require(root.sidebar.projects)
+        for width: CGFloat in [760, 1180] {
+            window.setContentSize(CGSize(width: width, height: 950))
+            for collapsed in [false, true] {
+                try verifyButtons(root)
+                let scroll = root.transcript.scroll
+                let viewport = scroll.convert(scroll.bounds, to: root)
+                let bar = root.backdrop.frame
+                #expect(!scroll.isHiddenOrHasHiddenAncestor && !scroll.isAccessibilityElement())
+                #expect(viewport.contains(bar) && viewport.width == bar.width)
+                #expect(viewport.minY == 0 && viewport.minX == (collapsed ? 0 : root.divider.frame.midX))
+                #expect(scroll.documentVisibleRect.minY == 0 && root.transcript.views.isEmpty)
+                #expect(root.sidebar.isHidden == collapsed)
+                if !collapsed {
+                    #expect(root.sidebar.frame.minY == 0 && root.divider.frame.minY == 0)
+                    #expect(root.sidebar.frame.maxX == bar.minX)
+                    #expect(projects.frame.minY >= bar.maxY)
+                }
+                root.toggleSidebar()
+            }
+            workspace.model.perform(.addProject)
+        }
+    }
+
     @Test func bothHeadersMeetOnTheSameBackingPixelThroughoutAResize() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())
@@ -155,7 +185,9 @@ struct PanelTests {
         #expect(root.backdrop.frost.isHidden == system && transcript.follow)
         #expect(transcript.scroll.documentVisibleRect.minY > 0 && files.documentVisibleRect.minY == 56)
         root.startDraft()
-        #expect(root.backdrop.frost.isHidden && transcript.isHidden)
+        #expect(root.backdrop.frost.isHidden && transcript.canvas.isHidden)
+        #expect(transcript.scroll.documentVisibleRect.minY == 0)
+        #expect(transcript.views.isEmpty && transcript.latest.isHidden)
     }
 
     @Test func materialAndSmallRowsWithBothPanesOpenOrClosed() throws {
@@ -168,7 +200,7 @@ struct PanelTests {
         try verifyButtons(root)
         root.changes.close.invoke()
         #expect(root.reviewing && root.changes.displayedPatch.isEmpty)
-        #expect(!root.changes.isHidden && root.transcript.isHidden)
+        #expect(!root.changes.isHidden && root.transcript.canvas.isHidden)
         root.changes.close.invoke()
         model.perform(.select(model.threads[0].id))
         root.layoutSubtreeIfNeeded()

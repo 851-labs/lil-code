@@ -51,6 +51,7 @@ final class Content: Surface {
         add(
             center, sidebar, transcript, backdrop, heading, context, composer,
             changes, toolbarTitle, divider, inspectorDivider, sidebar.toggle, actionView, changes.close, palette)
+        backdrop.track(transcript.scroll)
         actions.search = { [weak self] in self?.toggleCommands() }
         actions.compose = { [weak self] in self?.startDraft() }
         motion.changed = { [weak self] in
@@ -139,8 +140,10 @@ final class Content: Surface {
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
         if window?.contentView === self { window?.title = "\(header.stringValue) — \(AppEdition.current.name)" }
         heading.isHidden = thread != nil
-        transcript.isHidden = thread == nil
-        backdrop.track(thread == nil ? nil : transcript.scroll)
+        // AppKit uses the scroll view beneath the title to locate the pane's
+        // edges. Removing it on a new draft frosts the entire window toolbar.
+        transcript.canvas.isHidden = thread == nil
+        transcript.scroll.setAccessibilityElement(thread != nil)
         if switched && thread == nil && reviewing {
             reviewing = false
             adjustPanels(animated: true)
@@ -303,12 +306,11 @@ final class Content: Surface {
         let x = left + (main - width) / 2
         let y = fresh ? (h - composer.height) / 2 + (context.isHidden ? 25 : 42) : h - composer.height - 20
         composer.place(x, y, width, composer.height)
+        transcript.toolbarHeight = bar.height
+        transcript.place(left, 0, main, fresh ? h : y - 6)
         if fresh {
             context.place(x, y - 36, width, 29)
             heading.place(x, y - (context.isHidden ? 70 : 108), width, 44)
-        } else {
-            transcript.toolbarHeight = bar.height
-            transcript.place(left, 0, main, y - 6)
         }
         palette.frame = bounds
     }
