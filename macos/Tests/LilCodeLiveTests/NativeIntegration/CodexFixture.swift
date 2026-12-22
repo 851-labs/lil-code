@@ -9,7 +9,11 @@
     private struct CodexFixture {
         typealias Object = [String: Any]
         static let model = "gpt-fixture"
-        static let thread = "fixture-session"
+        struct Session {
+            let resumed: Bool
+            let project: ProjectScenario?
+            var turns = 0
+        }
 
         static func main() throws {
             let args = CommandLine.arguments
@@ -25,8 +29,7 @@
 
             let cwd = FileManager.default.currentDirectoryPath
             var signedIn = false
-            var resumed = false
-            var project: ProjectScenario?
+            var sessions = [String: Session]()
             while let line = readLine() {
                 guard let message = try JSONSerialization.jsonObject(with: Data(line.utf8)) as? Object,
                     let method = message["method"] as? String
@@ -57,8 +60,18 @@
                     ]
                     result = ["data": [metadata]]
                 case "thread/start", "thread/resume":
-                    resumed = method == "thread/resume"
-                    guard signedIn, !resumed || params["threadId"] as? String == thread,
+                    let resumed = method == "thread/resume"
+                    let project: ProjectScenario?
+                    let thread: String
+                    if resumed {
+                        guard let saved = params["threadId"] as? String, UUID(uuidString: saved) != nil,
+                            sessions[saved] == nil
+                        else { exit(1) }
+                        thread = saved
+                    } else {
+                        thread = UUID().uuidString
+                    }
+                    guard signedIn,
                         params["approvalPolicy"] as? String == "never",
                         params["sandbox"] as? String == "read-only",
                         params["cwd"] as? String == cwd
@@ -75,33 +88,40 @@
                         else { exit(1) }
                         project = ProjectScenario(tools: tools)
                         result["isolatedDynamicTools"] = true
-                        result["thread"] = projectThread(cwd)
+                        result["thread"] = record(thread, cwd, ephemeral: true)
                     } else {
                         guard params["dynamicTools"] == nil else { exit(1) }
                         project = nil
                     }
+                    sessions[thread] = Session(resumed: resumed, project: project)
                 case "thread/settings/update":
-                    guard resumed, (params["environments"] as? [Any])?.isEmpty == true else { exit(1) }
+                    guard let thread = params["threadId"] as? String, let session = sessions[thread],
+                        session.project == nil, session.resumed || session.turns > 0,
+                        (params["environments"] as? [Any])?.isEmpty == true,
+                        params["approvalPolicy"] as? String == "never",
+                        let policy = params["sandboxPolicy"] as? Object,
+                        policy["type"] as? String == "readOnly", policy["networkAccess"] as? Bool == false
+                    else { exit(1) }
                     result = [:]
                 case "thread/read":
-                    let record: Object = [
-                        "id": thread, "cwd": cwd, "model": model,
-                        "modelProvider": "openai", "environments": [],
-                    ]
-                    result = ["thread": project != nil ? projectThread(cwd) : record]
+                    guard let thread = params["threadId"] as? String, let session = sessions[thread] else {
+                        exit(1)
+                    }
+                    result = ["thread": record(thread, cwd, ephemeral: session.project != nil)]
                 case "turn/start":
-                    guard signedIn, params["threadId"] as? String == thread,
+                    guard signedIn, let thread = params["threadId"] as? String, let session = sessions[thread],
                         params["approvalPolicy"] as? String == "never", params["cwd"] as? String == cwd,
                         let access = params["sandboxPolicy"] as? Object,
                         access["type"] as? String == "readOnly", access["networkAccess"] as? Bool == false,
                         try FileManager.default.contentsOfDirectory(atPath: cwd).isEmpty,
                         (params["environments"] as? [Any])?.isEmpty == true
                     else { exit(1) }
-                    if let project {
-                        try projectTurn(id: id, params: params, scenario: project)
+                    sessions[thread]?.turns += 1
+                    if let project = session.project {
+                        try projectTurn(id: id, thread: thread, params: params, scenario: project)
                     } else {
-                        let text = (native ? "Native" : "API") + (resumed ? " resumed" : " started")
-                        try complete(id: id, text: text)
+                        let action = session.turns > 0 ? " continued" : (session.resumed ? " resumed" : " started")
+                        try complete(id: id, thread: thread, text: (native ? "Native" : "API") + action)
                     }
                     continue
                 default:
@@ -118,20 +138,21 @@
             }
         }
 
-        private static func projectThread(_ cwd: String) -> Object {
+        private static func record(_ thread: String, _ cwd: String, ephemeral: Bool) -> Object {
             [
                 "id": thread, "cwd": cwd, "model": model, "modelProvider": "openai",
-                "ephemeral": true, "environments": [],
+                "ephemeral": ephemeral, "environments": [],
             ]
         }
 
         // This process stays in an empty sandbox. Only the host may perform
         // an edit or run a command after the user's decision in the app.
-        private static func projectTurn(id: Int, params: Object, scenario: ProjectScenario) throws {
+        private static func projectTurn(id: Int, thread: String, params: Object, scenario: ProjectScenario) throws
+        {
             guard let input = params["input"] as? [Object], let prompt = input.first?["text"] as? String,
                 let current = prompt.components(separatedBy: "Current request:").last
             else { exit(1) }
-            let turn = "fixture-turn"
+            let turn = UUID().uuidString
             try send(["id": id, "result": ["turn": ["id": turn, "status": "inProgress"]]])
             let delta: Object = ["threadId": thread, "turnId": turn, "itemId": "m", "delta": "Working "]
             try send(["method": "item/agentMessage/delta", "params": delta])
@@ -182,8 +203,8 @@
             ]
         }
 
-        private static func complete(id: Int, text: String) throws {
-            let turn = "fixture-turn"
+        private static func complete(id: Int, thread: String, text: String) throws {
+            let turn = UUID().uuidString
             try send(["id": id, "result": ["turn": ["id": turn]]])
             let item = ["type": "agentMessage", "text": text, "id": "reply"]
             let params: Object = ["threadId": thread, "turnId": turn, "item": item]
