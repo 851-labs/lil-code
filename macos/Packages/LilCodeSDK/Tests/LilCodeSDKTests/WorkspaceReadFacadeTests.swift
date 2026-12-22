@@ -13,6 +13,31 @@ struct WorkspaceReadFacadeTests {
         #expect(sent == expected)
     }
 
+    @Test func availableToolsAndSavedAccountsAreIndependentAndUnambiguous() async throws {
+        let codex = #"{"agent":"codex","available":true,"requiresAccount":true}"#
+        let claude = #"{"agent":"claude","available":false,"requiresAccount":true}"#
+        let agentList = RecordingTransport(#"{"agents":[\#(codex),\#(claude)]}"#)
+        let tools = try await fixtureAPI(agentList).listAgents()
+        #expect(tools.map(\.agent) == ["codex", "claude"] && tools.map(\.available) == [true, false])
+        #expect(tools.allSatisfy { $0.requiresAccount })
+        try await check(agentList, "agent.list")
+        let duplicate = RecordingTransport(#"{"agents":[\#(codex),\#(codex)]}"#)
+        await #expect(throws: LilCodeAPI.Failure.invalidResponse) { try await fixtureAPI(duplicate).listAgents() }
+
+        let entry = """
+            {"accountId":"a","name":"Work","agent":"claude","provider":"anthropic",
+            "auth":"subscription","credentialStatus":"reauthenticationRequired"}
+            """
+        let accountList = RecordingTransport(#"{"accounts":[\#(entry)]}"#)
+        let accounts = try await fixtureAPI(accountList).listAccounts()
+        let first = try #require(accounts.first)
+        #expect(first.accountID == "a" && first.agent == "claude" && first.name == "Work")
+        #expect(first.auth == "subscription" && first.credentialStatus == "reauthenticationRequired")
+        try await check(accountList, "account.list")
+        let conflict = RecordingTransport(#"{"accounts":[\#(entry),\#(entry)]}"#)
+        await #expect(throws: LilCodeAPI.Failure.invalidResponse) { try await fixtureAPI(conflict).listAccounts() }
+    }
+
     // Mirrors the conflicting catalog and unknown grant scenarios in the Rust client tests.
     @Test func discoverySeparatesMethodRequirementsFromActualClientPermissions() async throws {
         let access = RecordingTransport(

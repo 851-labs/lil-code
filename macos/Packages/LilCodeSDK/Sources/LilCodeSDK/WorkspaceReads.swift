@@ -1,6 +1,49 @@
 import Foundation
 
 extension LilCodeAPI {
+    /// Availability describes a configured executable, never proof of a login.
+    public struct AgentInfo: Equatable, Sendable {
+        public let agent: String
+        public let available: Bool
+        public let requiresAccount: Bool
+    }
+
+    /// Public account metadata only. No key, token or provider identity.
+    public struct AccountInfo: Equatable, Sendable {
+        public let accountID: String
+        public let name: String
+        public let agent: String
+        public let provider: String
+        public let auth: String
+        public let credentialStatus: String
+    }
+
+    public func listAgents() async throws -> [AgentInfo] {
+        let response = try await Self.perform {
+            try await client.agentList(body: .json(.init())).ok.body.json
+        }
+        var names = Set<String>()
+        return try response.agents.map {
+            guard Self.hasReadIDs($0.agent), names.insert($0.agent).inserted else { throw Failure.invalidResponse }
+            return AgentInfo(agent: $0.agent, available: $0.available, requiresAccount: $0.requiresAccount)
+        }
+    }
+
+    public func listAccounts() async throws -> [AccountInfo] {
+        let response = try await Self.perform {
+            try await client.accountList(body: .json(.init())).ok.body.json
+        }
+        var ids = Set<String>()
+        return try response.accounts.map {
+            guard Self.hasReadIDs($0.accountId, $0.agent), ids.insert($0.accountId).inserted else {
+                throw Failure.invalidResponse
+            }
+            return AccountInfo(
+                accountID: $0.accountId, name: $0.name, agent: $0.agent, provider: $0.provider,
+                auth: $0.auth, credentialStatus: $0.credentialStatus)
+        }
+    }
+
     public struct ClientAccess: Equatable, Sendable {
         public let clientID: String
         public let projectID: String?
