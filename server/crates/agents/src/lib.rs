@@ -25,6 +25,7 @@ mod process;
 mod project;
 mod redaction;
 mod runtime;
+mod sessions;
 mod tools;
 
 pub use acp::gemini_model;
@@ -34,6 +35,7 @@ pub use group::Group;
 pub use native_codex::recover_logins as recover_codex_logins;
 pub use project::{ProjectResult, ProjectTool};
 pub use runtime::{Delivery, Event, Interrupted, Outcome, Runtime};
+pub use sessions::{Reservation, Scope, Sessions};
 
 use lil_code_protocol::{Access, Patch, ReasoningEffort};
 use lil_code_sandbox as sandbox;

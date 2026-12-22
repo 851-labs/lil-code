@@ -1,6 +1,9 @@
 //! Resolve private worker paths and run a provider under its sandbox.
 //! A connection owns the login view, child and process group as one unit.
 
+mod worker;
+pub(crate) use worker::Worker;
+
 use super::{Peer, Provider, Providers, Runtime, Task, claude, codex, native_codex, opencode};
 use crate::sandbox::{self, Checkout, Launch, Network};
 use anyhow::{Context, Result, bail, ensure};
@@ -35,19 +38,12 @@ pub(super) async fn run(
     io.finish()
 }
 
-struct Connection {
-    child: Child,
-    #[cfg(target_os = "macos")]
-    _group: crate::Group,
-    _login: Option<native_codex::LoginView>,
-}
-
 async fn open(
     adapter: Adapter,
     providers: &Providers,
     home: PathBuf,
     task: &Task,
-) -> Result<Connection> {
+) -> Result<worker::Connection> {
     let (mut cmd, _login) = adapter.command(providers, home.clone(), task).await?;
     match &task.provider {
         Provider::OpenCode(key) => opencode::configure(&mut cmd, task.access, key),
@@ -61,7 +57,7 @@ async fn open(
     #[cfg(target_os = "macos")]
     let _group = super::Group::watch(child.id().context("Missing worker process")?)
         .context("sandbox_unavailable")?;
-    Ok(Connection {
+    Ok(worker::Connection {
         child,
         _login,
         #[cfg(target_os = "macos")]

@@ -116,11 +116,6 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
     let Ok(profile) = sink.app.lock().map(|db| db.profile().to_owned()) else {
         return Outcome::Interrupted;
     };
-    let task = match provider_task(job, sink) {
-        Ok(task) => task,
-        Err(outcome) => return outcome,
-    };
-    let output = Transcript::new(sink.clone());
     let providers = &sink.app.providers;
     // Unit tests exercise account admission with network enabled. Their
     // scripted workers must stay offline and never gain Keychain access.
@@ -129,21 +124,42 @@ async fn run(job: Job, sink: &Sink) -> Outcome {
         network: false,
         ..providers.clone()
     };
+    let scope = lil_code_agents::Scope {
+        providers,
+        profile: &profile,
+        caller: &sink.client_id,
+        folder: &sink.folder,
+        thread: &sink.thread,
+    };
+    let slot = match sink
+        .app
+        .sessions
+        .reserve(scope, &job.provider, job.session.is_some())
+    {
+        Ok(slot) => slot,
+        Err(outcome) => return outcome,
+    };
+    let task = match provider_task(job, sink, slot.continues_claude()) {
+        Ok(task) => task,
+        Err(outcome) => return outcome,
+    };
+    let output = Transcript::new(sink.clone());
     let authenticated = !matches!(task.provider, Provider::Fake);
     tokio::select! {
         biased;
         _ = sink.access_lost(), if authenticated => Outcome::Interrupted,
-        result = lil_code_agents::run(providers, &profile, &sink.thread.thread_id, task, output) => result,
+        result = slot.run(task, output) => result,
     }
 }
 
-fn provider_task(job: Job, sink: &Sink) -> Result<Task, Outcome> {
+fn provider_task(job: Job, sink: &Sink, continues_claude: bool) -> Result<Task, Outcome> {
     let access = job.thread.access;
-    // Project tools use a fresh provider context. A permission change also
-    // discards a resumable session, so rebuild only the conversation text.
-    let prompt = if job.provider.project(access)
-        || matches!(job.provider, Provider::ClaudeLogin)
-        || (job.session.is_none() && !matches!(job.provider, Provider::Fake))
+    // Codex project turns are ephemeral. A cold Claude process and a change
+    // in permissions also need bounded replay. Never double-send warm history.
+    let prompt = if !continues_claude
+        && (job.provider.project(access)
+            || matches!(job.provider, Provider::ClaudeLogin)
+            || (job.session.is_none() && !matches!(job.provider, Provider::Fake)))
     {
         replay_prompt(sink, &job.prompt)?
     } else {

@@ -314,6 +314,10 @@ async fn a_missing_codex_session_never_falls_back_or_replays_a_prompt() {
     let first = server.until(&receipt, "completed").await;
 
     let home = worker_home(&root.path().join("state"), &receipt).await;
+    // Force a cold resume. The in-memory thread can still be usable after
+    // its saved session disappears.
+    server.child.kill().await.unwrap();
+    let mut server = Server::boot(&root.path().join("state")).await;
     let missing = home.join("missing-session");
     fs::write(&missing, "").unwrap();
     let followup = server.next(&receipt, "do not replay").await;

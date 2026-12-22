@@ -151,6 +151,9 @@ impl Sink {
         set_status(&db, &mut thread, &mut turn, status)?;
         let advance = queue::settle(&db, &thread)?;
         tx.commit()?;
+        if status != Status::Completed {
+            self.app.sessions.retire(&thread.thread_id);
+        }
 
         if advance {
             queue::advance(&self.app, &db, &thread);

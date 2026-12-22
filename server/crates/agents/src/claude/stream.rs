@@ -15,18 +15,35 @@ const MAX_FRAME_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
 
+pub(super) fn request(prompt: &str, session: &str) -> Value {
+    json!({
+        "type": "user",
+        "session_id": session,
+        "parent_tool_use_id": null,
+        "message": {"role": "user", "content": prompt}
+    })
+}
+
+pub(super) async fn turn(io: &mut crate::Peer, prompt: &str, session: &str) -> Result<()> {
+    io.send(request(prompt, session)).await?;
+    let mut reply = Reply::new(Some(session));
+    loop {
+        let frame = io.recv().await?;
+        if reply.handle(&frame, &mut |text| {
+            io.visible = true;
+            io.output.emit(crate::Event::Text(text))
+        })? {
+            return Ok(());
+        }
+    }
+}
+
 pub(super) async fn exchange(
     child: &mut Child,
     prompt: &str,
     mut emit: impl FnMut(String) -> Result<()>,
 ) -> Result<()> {
-    let input = json!({
-        "type": "user",
-        "session_id": "",
-        "parent_tool_use_id": null,
-        "message": {"role": "user", "content": prompt}
-    });
-    let mut line = serde_json::to_vec(&input)?;
+    let mut line = serde_json::to_vec(&request(prompt, ""))?;
     line.push(b'\n');
     child
         .stdin
@@ -73,6 +90,7 @@ pub(super) async fn wait(child: &mut Child) -> Result<()> {
 #[derive(Default)]
 pub(super) struct Reply {
     session: Option<String>,
+    initialized: bool,
     text: String,
     bytes: usize,
     rejected_window: bool,
@@ -80,6 +98,15 @@ pub(super) struct Reply {
 }
 
 impl Reply {
+    // The CLI sends a fresh system.init after each stream-json input. A
+    // known process ID alone never authorizes text or tools for a new turn.
+    pub(super) fn new(session: Option<&str>) -> Self {
+        Self {
+            session: session.map(str::to_owned),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn handle(
         &mut self,
         frame: &Value,
@@ -96,7 +123,12 @@ impl Reply {
     ) -> Result<bool> {
         let kind = frame["type"].as_str().context("Missing Claude event")?;
         ensure!(
-            frame["parent_tool_use_id"].is_null() && frame["agent_id"].is_null(),
+            frame["parent_tool_use_id"].is_null()
+                && frame["agent_id"].is_null()
+                && self
+                    .session
+                    .as_deref()
+                    .is_none_or(|id| frame["session_id"] == id),
             "Unexpected Claude session"
         );
         if kind == "system" && frame["subtype"] == "init" {
@@ -106,10 +138,7 @@ impl Reply {
         if kind == "system" && frame["subtype"] != "permission_denied" {
             return Ok(false);
         }
-        ensure!(
-            self.session.is_some() && frame["session_id"].as_str() == self.session.as_deref(),
-            "Unexpected Claude session"
-        );
+        ensure!(self.initialized, "Unexpected Claude session");
         ensure!(
             !self.awaiting_error_status || matches!(kind, "result" | "rate_limit_event"),
             "Claude request failed"
@@ -197,7 +226,7 @@ impl Reply {
 
     fn initialize(&mut self, frame: &Value, project: Option<&mut Tools>) -> Result<()> {
         ensure!(
-            self.session.is_none() && frame["permissionMode"] == "dontAsk",
+            !self.initialized && frame["permissionMode"] == "dontAsk",
             "sandbox_unavailable"
         );
         if let Some(tools) = project {
@@ -213,6 +242,7 @@ impl Reply {
             .filter(|id| !id.is_empty() && id.len() <= 128)
             .context("Missing session")?;
         self.session = Some(id.to_owned());
+        self.initialized = true;
         Ok(())
     }
 

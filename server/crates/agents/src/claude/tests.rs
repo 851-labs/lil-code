@@ -1,4 +1,5 @@
 mod failures;
+mod session;
 
 use std::{
     fs,
@@ -30,6 +31,7 @@ async fn execute(
         model,
         effort,
         lil_code_protocol::Access::None,
+        None,
     )
     .await?;
     super::stream::exchange(&mut worker.child, prompt, emit).await

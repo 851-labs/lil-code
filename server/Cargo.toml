@@ -46,6 +46,7 @@ lil-code-protocol = { path = "crates/protocol" }
 lil-code-runtime = { path = "crates/runtime" }
 lil-code-sandbox = { path = "crates/sandbox" }
 lil-code-server = { path = "crates/server" }
+lil-code-sessions = { path = "crates/sessions" }
 lil-code-store = { path = "crates/store" }
 lil-code-sync = { path = "crates/sync" }
 lil-code-terminal = { path = "crates/terminal" }

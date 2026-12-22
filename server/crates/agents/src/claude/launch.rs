@@ -1,5 +1,4 @@
-//! Build restricted commands for the native sign-in check and one prompt.
-//! The same private scratch directories live through both processes.
+//! Build restricted commands for the native sign-in check and prompt stream.
 use std::{
     fs::{self, DirBuilder},
     os::unix::fs::DirBuilderExt,
@@ -80,6 +79,13 @@ impl Scratch {
         &self.0
     }
 
+    pub(super) async fn check(&self, executable: &Path, network: bool) -> Result<SignIn> {
+        let cmd = self
+            .prepare(executable, network, Purpose::CheckSignIn)
+            .await?;
+        verify_sign_in(cmd).await
+    }
+
     async fn prepare(&self, executable: &Path, network: bool, purpose: Purpose) -> Result<Command> {
         let executable = executable.to_owned();
         let home = self.path().join("home");
@@ -105,6 +111,7 @@ impl Drop for Scratch {
 
 pub(super) struct Worker {
     pub(super) child: tokio::process::Child,
+    pub(super) login: SignIn,
     #[cfg(target_os = "macos")]
     _group: crate::Group,
 }
@@ -116,16 +123,17 @@ pub(super) async fn start(
     model: Option<&str>,
     effort: Option<ReasoningEffort>,
     access: Access,
+    session: Option<&str>,
 ) -> Result<Worker> {
     validate_model(model)?;
-    let check = scratch
-        .prepare(executable, network, Purpose::CheckSignIn)
-        .await?;
-    verify_sign_in(check).await?;
+    let login = scratch.check(executable, network).await?;
     let mut cmd = scratch
         .prepare(executable, network, Purpose::Prompt)
         .await?;
     configure_prompt(&mut cmd, model, effort, access);
+    if let Some(id) = session {
+        cmd.args(["--session-id", id]);
+    }
     #[cfg(target_os = "macos")]
     cmd.process_group(0);
     let child = cmd
@@ -138,6 +146,7 @@ pub(super) async fn start(
         .context("sandbox_unavailable")?;
     Ok(Worker {
         child,
+        login,
         #[cfg(target_os = "macos")]
         _group,
     })
@@ -160,15 +169,51 @@ fn validate_model(model: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-async fn verify_sign_in(mut check: Command) -> Result<()> {
-    // CLI authentication metadata may include email and organization.
-    // Parse only the sign-in type and discard the rest without logging it.
-    #[derive(serde::Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct SignIn {
-        logged_in: bool,
-        auth_method: String,
+// Keep only the comparable parts of native status in memory for this
+// process. Neither these values nor raw parsing errors may reach logs.
+#[derive(PartialEq, serde::Deserialize)]
+#[serde(from = "String")]
+struct Identifier(Zeroizing<String>);
+
+impl From<String> for Identifier {
+    fn from(value: String) -> Self {
+        Self(Zeroizing::new(value))
     }
+}
+
+#[derive(PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct SignIn {
+    logged_in: bool,
+    auth_method: Identifier,
+    user_id: Option<Identifier>,
+    account_id: Option<Identifier>,
+    account_uuid: Option<Identifier>,
+    email: Option<Identifier>,
+    org_id: Option<Identifier>,
+}
+
+impl SignIn {
+    fn identifies_user(&self) -> bool {
+        [
+            &self.user_id,
+            &self.account_id,
+            &self.account_uuid,
+            &self.email,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|field| !field.0.trim().is_empty())
+    }
+
+    pub(super) fn reusable(&self, network: bool) -> bool {
+        // Linux also fences the dedicated login file. On macOS an opaque
+        // Keychain login without a user identifier needs a fresh worker.
+        !network || !cfg!(target_os = "macos") || self.identifies_user()
+    }
+}
+
+async fn verify_sign_in(mut check: Command) -> Result<SignIn> {
     let mut check = check
         .stdout(Stdio::piped())
         .spawn()
@@ -188,12 +233,13 @@ async fn verify_sign_in(mut check: Command) -> Result<()> {
             Some(1) => bail!("reauth_required"),
             _ => bail!("sandbox_unavailable"),
         }
-        let state: SignIn = serde_json::from_slice(&bytes)?;
+        let state: SignIn =
+            serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("Invalid status"))?;
         ensure!(
-            state.logged_in && state.auth_method == "claude.ai",
+            state.logged_in && state.auth_method.0.as_str() == "claude.ai",
             "reauth_required"
         );
-        Ok(())
+        Ok(state)
     })
     .await
     .context("timeout")?

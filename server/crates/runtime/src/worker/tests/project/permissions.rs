@@ -124,7 +124,7 @@ async fn lowering_access_replays_messages_without_the_previous_session_or_tools(
         };
         let sink = Sink::new(test.app().clone(), &job);
         assert!(sink.folder.as_os_str().is_empty());
-        let Ok(task) = provider_task(*job, &sink) else {
+        let Ok(task) = provider_task(*job, &sink, false) else {
             panic!("unable to replay history")
         };
         assert_eq!(task.access, Access::None);

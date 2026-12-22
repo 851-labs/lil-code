@@ -4,7 +4,7 @@ mod bridge;
 #[cfg(test)]
 mod tests;
 
-use super::stream::Reply;
+use super::stream::{Reply, request};
 use crate::{
     Event, Interrupted, Peer,
     project::{Active, Calls, definitions},
@@ -170,10 +170,29 @@ impl Tools {
     }
 }
 
-async fn initialize(io: &mut Peer, bridge: &mut Bridge, tools: &mut Tools) -> Result<()> {
+fn control(
+    bridge: &mut Bridge,
+    tools: &mut Tools,
+    frame: &Value,
+    session: Option<&str>,
+) -> Result<Next> {
+    // SDK MCP callbacks usually have no session field. They still require
+    // the matching assistant announcement from this turn on the same pipe.
+    if let (Some(expected), Some(id)) = (session, frame.get("session_id")) {
+        ensure!(id == expected, "Unexpected Claude session");
+    }
+    bridge.receive(tools, frame)
+}
+
+async fn initialize(
+    io: &mut Peer,
+    bridge: &mut Bridge,
+    tools: &mut Tools,
+    session: Option<&str>,
+) -> Result<()> {
     io.send(bridge::initialize()).await?;
     while !bridge.ready() {
-        match bridge.receive(tools, &io.recv().await?)? {
+        match control(bridge, tools, &io.recv().await?, session)? {
             Next::Reply(frame) => io.send(frame).await?,
             Next::Confirmed => {}
             Next::Invoke(_) => bail!("Premature Claude tool"),
@@ -182,73 +201,88 @@ async fn initialize(io: &mut Peer, bridge: &mut Bridge, tools: &mut Tools) -> Re
     Ok(())
 }
 
-pub(super) async fn exchange(io: &mut Peer, prompt: &str, access: Access) -> Result<()> {
-    let mut bridge = Bridge::default();
-    let mut tools = Tools::new(access);
-    timeout(SETUP_TIMEOUT, initialize(io, &mut bridge, &mut tools))
-        .await
-        .context("timeout")??;
-    io.send(
-        json!({"type":"user","session_id":"","parent_tool_use_id":null,
-        "message":{"role":"user","content":prompt}}),
-    )
-    .await?;
+// Only the SDK handshake and replay guards span prompts. All permissions,
+// pending calls, results and approval futures belong to the current turn.
+#[derive(Default)]
+pub(super) struct Connection(Bridge);
 
-    let mut reply = Reply::default();
-    let mut queue: VecDeque<Request> = VecDeque::new();
-    let mut active: Option<(Address, String, Active)> = None;
-    loop {
-        if active.is_none()
-            && let Some(request) = queue.pop_front()
-        {
-            let tool = Active::new(io.output.as_mut(), request.operation)?;
-            active = Some((request.address, request.id, tool));
+impl Connection {
+    pub(super) fn reusable(&self) -> bool {
+        self.0.reusable()
+    }
+
+    pub(super) async fn turn(
+        &mut self,
+        io: &mut Peer,
+        prompt: &str,
+        session: Option<&str>,
+    ) -> Result<()> {
+        let bridge = &mut self.0;
+        let mut tools = Tools::new(io.access);
+        if !bridge.ready() {
+            timeout(SETUP_TIMEOUT, initialize(io, bridge, &mut tools, session))
+                .await
+                .context("timeout")??;
         }
-        // Keep consuming cancellations and EOF during human approvals.
-        // Multiple tool blocks in one message share a single approval slot.
-        let frame = if let Some((_, _, tool)) = &mut active {
-            tokio::select! {
-                biased;
-                incoming = io.recv() => incoming.map_err(|_| Interrupted)?,
-                result = &mut tool.work => {
-                    let result = result?;
-                    let (address, id, done) = active.take().context("Missing operation")?;
-                    done.finish(io, &result).await?;
-                    tools.echoes.insert(id);
-                    io.send(address.reply(json!({
-                        "content":[{"type":"text","text":result.text}],
-                        "isError":result.outcome != ToolOutcome::Completed
-                    }))).await?;
-                    continue;
-                }
+        io.send(request(prompt, session.unwrap_or_default()))
+            .await?;
+
+        let mut reply = Reply::new(session);
+        let mut queue: VecDeque<Request> = VecDeque::new();
+        let mut active: Option<(Address, String, Active)> = None;
+        loop {
+            if active.is_none()
+                && let Some(request) = queue.pop_front()
+            {
+                let tool = Active::new(io.output.as_mut(), request.operation)?;
+                active = Some((request.address, request.id, tool));
             }
-        } else {
-            io.recv().await?
-        };
-        if field(&frame["type"])?.starts_with("control_") {
-            match bridge.receive(&mut tools, &frame)? {
-                Next::Confirmed => bail!("Unexpected Claude confirmation"),
-                Next::Reply(value) => io.send(value).await?,
-                Next::Invoke(request) => {
-                    ensure!(queue.len() < 16, "Too many Claude callbacks");
-                    queue.push_back(request);
+            // Keep consuming cancellations and EOF during human approvals.
+            // Multiple tool blocks in one message share a single approval slot.
+            let frame = if let Some((_, _, tool)) = &mut active {
+                tokio::select! {
+                    biased;
+                    incoming = io.recv() => incoming.map_err(|_| Interrupted)?,
+                    result = &mut tool.work => {
+                        let result = result?;
+                        let (address, id, done) = active.take().context("Missing operation")?;
+                        done.finish(io, &result).await?;
+                        tools.echoes.insert(id);
+                        io.send(address.reply(json!({
+                            "content":[{"type":"text","text":result.text}],
+                            "isError":result.outcome != ToolOutcome::Completed
+                        }))).await?;
+                        continue;
+                    }
                 }
+            } else {
+                io.recv().await?
+            };
+            if field(&frame["type"])?.starts_with("control_") {
+                match control(bridge, &mut tools, &frame, session)? {
+                    Next::Confirmed => bail!("Unexpected Claude confirmation"),
+                    Next::Reply(value) => io.send(value).await?,
+                    Next::Invoke(request) => {
+                        ensure!(queue.len() < 16, "Too many Claude callbacks");
+                        queue.push_back(request);
+                    }
+                }
+                continue;
             }
-            continue;
-        }
-        ensure!(
-            frame["type"] != "result" || (active.is_none() && queue.is_empty()),
-            Interrupted
-        );
-        if reply.receive(
-            &frame,
-            &mut |text| {
-                io.visible = true;
-                io.output.emit(Event::Text(text))
-            },
-            Some(&mut tools),
-        )? {
-            return tools.finish();
+            ensure!(
+                frame["type"] != "result" || (active.is_none() && queue.is_empty()),
+                Interrupted
+            );
+            if reply.receive(
+                &frame,
+                &mut |text| {
+                    io.visible = true;
+                    io.output.emit(Event::Text(text))
+                },
+                Some(&mut tools),
+            )? {
+                return tools.finish();
+            }
         }
     }
 }

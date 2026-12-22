@@ -29,6 +29,7 @@ pub(super) struct Bridge {
     confirmed: bool,
     requests: HashSet<String>,
     messages: HashSet<Value>,
+    uses: HashSet<String>,
 }
 
 pub(super) struct Address {
@@ -63,6 +64,12 @@ pub(super) enum Next {
 }
 
 impl Bridge {
+    // Leave room for another full turn (up to 128 tool calls). Never clear
+    // replay protection while the same provider pipe is alive.
+    pub(super) fn reusable(&self) -> bool {
+        self.requests.len() < 128
+    }
+
     pub(super) fn ready(&self) -> bool {
         self.confirmed && self.phase == Phase::Listed
     }
@@ -147,10 +154,12 @@ impl Bridge {
                 // MCP's JSON-RPC ID and the CLI's control request ID are
                 // transport IDs. Only the tool use ID identifies the item.
                 let id = field(&params["_meta"]["claudecode/toolUseId"])?;
+                ensure!(!self.uses.contains(id), "Repeated Claude tool use");
                 let operation =
                     tools
                         .calls
                         .take(id, field(&params["name"])?, &params["arguments"])?;
+                self.uses.insert(id.into());
                 return Ok(Next::Invoke(Request {
                     address,
                     id: id.into(),

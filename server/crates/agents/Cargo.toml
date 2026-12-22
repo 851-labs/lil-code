@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 lil-code-protocol.workspace = true
 lil-code-sandbox.workspace = true
+lil-code-sessions.workspace = true
 
 anyhow.workspace = true
 futures-util.workspace = true

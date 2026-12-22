@@ -35,15 +35,22 @@ fn main() {
     codex::run();
 }
 
-fn scenario(prompt: &str, mut call: impl FnMut(u8, &str, &str, bool) -> String) -> &'static str {
+fn scenario(
+    prompt: &str,
+    in_context: bool,
+    mut call: impl FnMut(u8, &str, &str, bool) -> String,
+) -> &'static str {
     let current = prompt.rsplit("Current request:").next().unwrap();
+    if in_context {
+        assert!(!prompt.contains("Earlier conversation"));
+    }
     if current.contains("text only") {
         assert!(prompt.contains("FIXTURE_DONE") && prompt.contains("FOLLOW_OK"));
         assert!(!prompt.contains("Test command") && !prompt.contains("node --test"));
         return "TEXT_ONLY_OK";
     }
     if current.contains("follow up") {
-        assert!(prompt.contains("FIXTURE_DONE"));
+        assert_eq!(prompt.contains("FIXTURE_DONE"), !in_context);
         assert!(call(1, "read_file", r#"{"path":"demo.txt"}"#, true).contains("fixed"));
         return "FOLLOW_OK";
     }

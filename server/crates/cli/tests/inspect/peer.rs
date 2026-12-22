@@ -156,16 +156,19 @@ fn linux_claude(args: &[String]) {
     );
     let mut prompt = String::new();
     io::stdin().read_line(&mut prompt).unwrap();
+    let session = args
+        .windows(2)
+        .find(|pair| pair[0] == "--session-id")
+        .map(|pair| pair[1].as_str());
+    assert!(prompt.contains(&format!(r#""session_id":"{}""#, session.unwrap_or(""))));
+    let session = session.unwrap_or("test");
     println!(
-        "{}",
-        r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","session_id":"test"}"#
+        r#"{{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"permissionMode":"dontAsk","session_id":"{session}"}}"#
     );
     println!(
-        "{}",
-        r#"{"type":"assistant","message":{"content":[{"type":"text","text":"test-answer"}]},"session_id":"test"}"#
+        r#"{{"type":"assistant","message":{{"content":[{{"type":"text","text":"test-answer"}}]}},"session_id":"{session}"}}"#
     );
     println!(
-        "{}",
-        r#"{"type":"result","subtype":"success","is_error":false,"result":"test-answer","stop_reason":"end_turn","permission_denials":[],"session_id":"test"}"#
+        r#"{{"type":"result","subtype":"success","is_error":false,"result":"test-answer","stop_reason":"end_turn","permission_denials":[],"session_id":"{session}"}}"#
     );
 }

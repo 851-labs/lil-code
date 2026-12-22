@@ -168,7 +168,7 @@ async fn restart_only_replays_completed_turns_once() {
         .await;
     let prior = [first, second];
     let failed = s.next(&thread, "fail-me");
-    s.check(&failed, "failed", "fail-me", &prior).await;
+    s.check(&failed, "failed", "fail-me", &[]).await;
     let interrupted = s.next(&thread, "interrupt-me");
     s.check(&interrupted, "running", "interrupt-me", &prior)
         .await;
@@ -194,9 +194,9 @@ async fn fork_and_rewind_replay_only_branch_local_turns() {
     let root = tmp.path();
     let s = Server::open(root).await;
     let thread = s.start(root);
-    let first = s.check(&thread, "completed", FIRST, &[]).await;
+    s.check(&thread, "completed", FIRST, &[]).await;
     let head = s.next(&thread, "source suffix");
-    s.check(&head, "completed", "source suffix", &[first]).await;
+    s.check(&head, "completed", "source suffix", &[]).await;
     let point = json!({
         "threadId":thread["threadId"],
         "turnId":thread["turnId"],
@@ -242,8 +242,14 @@ async fn failed_and_interrupted_replies_survive_a_fresh_retry() {
         let original = s.observe(&failed, status).await;
         assert_eq!(original["turns"][0]["error"], json!(code));
         assert!(!original.to_string().contains("private diagnostic"));
-        s.check(&failed, status, prompt, std::slice::from_ref(&first))
-            .await;
+        // The first failure shares the initial process. After that each
+        // failed attempt must get a fresh worker with only completed turns.
+        let prior = if prompt == "usage" {
+            &[][..]
+        } else {
+            std::slice::from_ref(&first)
+        };
+        s.check(&failed, status, prompt, prior).await;
 
         // A retry gets the original prompt once in a fresh provider context.
         let request = json!({

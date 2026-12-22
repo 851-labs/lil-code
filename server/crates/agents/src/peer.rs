@@ -37,6 +37,13 @@ pub(crate) struct Pipes {
 }
 
 impl Pipes {
+    // No provider message belongs to the next turn until it is submitted.
+    // Retire an idle stream on read-ahead, a closed pipe or a pending error.
+    pub(crate) fn quiet(&mut self) -> bool {
+        use futures_util::FutureExt;
+        self.buffer.is_empty() && self.reader.fill_buf().now_or_never().is_none()
+    }
+
     pub(crate) fn attach(self, output: Box<dyn Runtime>, task: &Task) -> Peer {
         Peer {
             provider: task.provider.clone(),
@@ -66,7 +73,6 @@ impl Peer {
         .attach(output, task))
     }
 
-    #[cfg(test)]
     pub(crate) fn detach(self) -> Pipes {
         Pipes {
             input: self.input,

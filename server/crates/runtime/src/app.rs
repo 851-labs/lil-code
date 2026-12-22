@@ -55,6 +55,7 @@ pub(crate) struct App {
     pub(crate) terminals: terminal::Registry,
     pub(crate) mcp_slots: Semaphore,
     pub(crate) providers: Providers,
+    pub(crate) sessions: lil_code_agents::Sessions,
     pub(crate) running: Mutex<HashMap<String, CancellationToken>>,
     pub(crate) owner: [u8; 32],
     pub(crate) bus: broadcast::Sender<Change>,
@@ -70,6 +71,7 @@ impl App {
         Arc::new(Self {
             db: Mutex::new(db),
             providers,
+            sessions: Default::default(),
             net,
             owner,
             shutdown: CancellationToken::new(),
@@ -98,6 +100,12 @@ impl App {
     /// A missed notification is harmless. Clients read a fresh snapshot on
     /// reconnect or after the event channel falls behind.
     pub(crate) fn notify(&self, event: Change) {
+        if matches!(
+            &event,
+            Change::Access | Change::Refresh | Change::Project(_)
+        ) {
+            self.sessions.invalidate();
+        }
         let _ = self.bus.send(event);
     }
 }
@@ -122,6 +130,7 @@ impl Control {
             return;
         };
         app.shutdown.cancel();
+        app.sessions.close();
         let closing = Arc::clone(&app);
         let terminals = tokio::task::spawn_blocking(move || closing.terminals.shutdown());
         if let Ok(running) = app.running.lock() {
