@@ -1,5 +1,19 @@
 import AppKit
 
+/// The cell consumes drag events inside its own tracking loop. Observe its
+/// local positions without replacing AppKit's selection or release handling.
+private final class ToolbarSegmentCell: NSSegmentedCell {
+    override func continueTracking(last: NSPoint, current: NSPoint, in controlView: NSView) -> Bool {
+        (controlView as? ToolbarSegments)?.trackPointer(at: current)
+        return super.continueTracking(last: last, current: current, in: controlView)
+    }
+
+    override func stopTracking(last: NSPoint, current: NSPoint, in controlView: NSView, mouseIsUp: Bool) {
+        (controlView as? ToolbarSegments)?.trackPointer(at: current)
+        super.stopTracking(last: last, current: current, in: controlView, mouseIsUp: mouseIsUp)
+    }
+}
+
 /// AppKit owns hit testing, keyboard navigation, accessibility and dispatch.
 /// A borderless control loses the native bezel's feedback, so highlight just
 /// the enabled segment under the pointer inside the shared glass surface.
@@ -14,6 +28,7 @@ open class ToolbarSegments: NSSegmentedControl, HoverTracking {
     public init(_ label: String, items: [(symbol: String, help: String)], width: CGFloat) {
         precondition(!items.isEmpty)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 36))
+        if #available(macOS 26, *) { cell = ToolbarSegmentCell() }
         setAccessibilityLabel(label)
         segmentCount = items.count
         trackingMode = .momentary
@@ -98,6 +113,12 @@ open class ToolbarSegments: NSSegmentedControl, HoverTracking {
         updateFeedback()
     }
 
+    fileprivate func trackPointer(at point: CGPoint) {
+        guard pressing else { return }
+        pointer = point
+        updateFeedback()
+    }
+
     private func hoverPoint(_ location: CGPoint) -> CGPoint? {
         pressing || receivesHover(at: location) ? convert(location, from: nil) : nil
     }
@@ -107,12 +128,14 @@ open class ToolbarSegments: NSSegmentedControl, HoverTracking {
         updateFeedback()
     }
 
-    func feedbackFrame(column: Int, width: CGFloat) -> CGRect {
-        let diameter = min(bounds.height - 6, width - 2)
+    private func feedbackFrame(column: Int, width: CGFloat) -> CGRect {
+        // Inset the outer highlights by four points to match AppKit's glyph
+        // alignment in both the compact actions and the wider history control.
+        let inset: CGFloat = 4
+        let w = min(30, max(0, width - 2))
         let center = (CGFloat(column) + 0.5) * width
-        return NSRect(
-            x: center - diameter / 2, y: bounds.midY - diameter / 2,
-            width: diameter, height: diameter)
+        let x = min(max(inset, center - w / 2), bounds.width - inset - w)
+        return CGRect(x: x, y: inset, width: w, height: bounds.height - 2 * inset)
     }
 
     func updateFeedback() {
@@ -141,7 +164,7 @@ open class ToolbarSegments: NSSegmentedControl, HoverTracking {
         feedback.layer?.cornerRadius = feedback.frame.height / 2
         updateGlass(enabled: true, pressed: pressing)
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let opacity: CGFloat = pressing ? (dark ? 0.30 : 0.17) : (dark ? 0.13 : 0.08)
+        let opacity: CGFloat = pressing ? (dark ? 0.14 : 0.10) : (dark ? 0.10 : 0.07)
         guard feedback.alphaValue != opacity else { return }
         let previous = feedback.alphaValue
         feedback.alphaValue = opacity

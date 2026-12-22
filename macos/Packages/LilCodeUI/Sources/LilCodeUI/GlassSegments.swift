@@ -28,8 +28,7 @@ extension ToolbarSegments {
         #if compiler(>=6.4)
             if #available(macOS 27, *), let effect = glass as? NSGlassEffectView {
                 if effect.effectIsInteractive != enabled { effect.effectIsInteractive = enabled }
-                // AppKit moves the shared surface. Only lift the active highlight.
-                lift(feedback, by: 1.08, pressed: pressed)
+                // AppKit lifts the entire capsule, including its highlight.
                 return
             }
         #endif

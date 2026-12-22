@@ -43,16 +43,6 @@ public final class HistoryButtons: ToolbarSegments {
         }
     }
 
-    // The two 36-point buttons share a one-point separator at rest. On
-    // hover the highlight has four points of padding at the outside edge.
-    override func feedbackFrame(column: Int, width: CGFloat) -> CGRect {
-        let inset: CGFloat = 4
-        let w: CGFloat = 30
-        return CGRect(
-            x: column == 0 ? inset : bounds.maxX - inset - w, y: inset,
-            width: w, height: bounds.height - 2 * inset)
-    }
-
     public func update(back: Bool, forward: Bool) {
         setEnabled(back, forSegment: 0)
         setEnabled(forward, forSegment: 1)
