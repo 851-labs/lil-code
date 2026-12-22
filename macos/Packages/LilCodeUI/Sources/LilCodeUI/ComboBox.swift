@@ -32,13 +32,14 @@ public final class ComboBox: Tool {
     public private(set) var options = [ComboOption]()
     private let label: String
     private let placeholder: String
+    private let maximumMenuWidth: CGFloat
     private var popper: Popper?
     private var contents: ComboPanel?
 
     /// Build the native views only for pickers that have actually been opened.
     public var panel: ComboPanel {
         if let contents { return contents }
-        let panel = ComboPanel(placeholder: placeholder)
+        let panel = ComboPanel(placeholder: placeholder, maximumWidth: maximumMenuWidth)
         panel.update(options, selected: selectedID)
         panel.onSelect = { [weak self] id in self?.choose(id) }
         panel.onDismiss = { [weak self] in self?.dismiss() }
@@ -46,8 +47,12 @@ public final class ComboBox: Tool {
         return panel
     }
 
-    public init(_ label: String, placeholder: String, placement: Popper.Placement = .init()) {
+    public init(
+        _ label: String, placeholder: String, placement: Popper.Placement = .init(),
+        maximumMenuWidth: CGFloat = 300
+    ) {
         self.placement = placement
+        self.maximumMenuWidth = maximumMenuWidth
         self.label = label
         self.placeholder = placeholder
         super.init("", label, style: .ghost)

@@ -26,11 +26,13 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     private var matches = [ComboOption]()
     private var index = 0
     private var menuSize: NSSize?
+    private let maximumWidth: CGFloat
     private static let rowHeight: CGFloat = 28
     private static let visibleRows = 10
     private var header: CGFloat { ceil(field.fittingSize.height) + 2 * list.style.inset }
 
-    public init(placeholder: String) {
+    public init(placeholder: String, maximumWidth: CGFloat = 300) {
+        self.maximumWidth = maximumWidth
         super.init()
         addSubview(surface.panel)
         surface.setUpSearch(placeholder: placeholder, label: placeholder, results: list, delegate: self)
@@ -144,7 +146,6 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         func width(_ text: String, _ font: NSFont) -> CGFloat {
             ceil((text as NSString).size(withAttributes: [.font: font]).width)
         }
-        let limit: CGFloat = 300
         let margins = 2 * (list.style.inset + 10)
         var span = max(194, width(field.placeholderString ?? "", normal) + 58)
         var count = options.count
@@ -155,7 +156,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
                 span = max(span, margins + 8 + width(option.section, small))
             }
             section = option.section
-            if span >= limit {
+            if span >= maximumWidth {
                 if count >= Self.visibleRows { break }
                 continue
             }
@@ -165,7 +166,8 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
             span = max(span, margins + icon + width(option.title, normal) + 4 + detail + 23)
         }
         let rows = CGFloat(max(1, min(Self.visibleRows, count)))
-        let size = NSSize(width: min(limit, span), height: header + rows * Self.rowHeight + list.bottomPadding)
+        let size = NSSize(
+            width: min(maximumWidth, span), height: header + rows * Self.rowHeight + list.bottomPadding)
         menuSize = size
         return size
     }

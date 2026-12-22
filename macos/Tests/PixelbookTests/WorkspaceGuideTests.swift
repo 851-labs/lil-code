@@ -116,6 +116,21 @@ import Testing
             #expect(content.composer.identity.title.contains("Subscription"))
             content.composer.send()
             #expect(content.model.current?.entries.first?.block == .prompt("A"))
+            if provider == "codex" {
+                window.layoutIfNeeded()
+                picker.performClick(nil)
+                picker.panel.layoutSubtreeIfNeeded()
+                func labels(_ view: NSView) -> [NSTextField] {
+                    if let text = view as? NSTextField { return [text] }
+                    return view.subviews.flatMap { labels($0) }
+                }
+                for title in ["New Chat with Claude Code", "Connect subscription"] {
+                    let field = try #require(labels(picker.panel).first { $0.stringValue == title })
+                    #expect(!field.isHiddenOrHasHiddenAncestor)
+                    #expect(field.frame.width >= field.fittingSize.width)
+                }
+                picker.dismiss()
+            }
             try #require(ready.resetButton).invoke()
             window.layoutIfNeeded()
             #expect(view.window == nil && editor.window == nil)

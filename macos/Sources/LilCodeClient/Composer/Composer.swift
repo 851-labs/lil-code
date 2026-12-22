@@ -10,8 +10,11 @@ final class Composer: Surface, NSTextViewDelegate {
     let access = ComboBox("Access", placeholder: "Search access levels…", placement: .init(side: .above))
     let noProject = label(Access.none.rawValue, 12, .secondaryLabelColor, .medium)
     private let lock = NSImageView()
+    // Leave room for "New Chat with Claude Code" next to the billing
+    // description. The popover still fits inside the available window.
     let identity = ComboBox(
-        "Choose Harness", placeholder: "Search harnesses…", placement: .init(side: .above, alignment: .trailing))
+        "Choose Harness", placeholder: "Search harnesses…", placement: .init(side: .above, alignment: .trailing),
+        maximumMenuWidth: 440)
     let connecting = label("", 12, .secondaryLabelColor, .medium)
     private let progress = NSProgressIndicator()
     let engine = ComboBox(
