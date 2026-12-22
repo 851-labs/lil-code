@@ -55,11 +55,23 @@ Check `server.hello.capabilities` for `conversationAccess`. The [thread contract
 4. Every new conversation defaults to `access: "none"`, including those in a project. In a trusted project, `read` permits listing, search and reading. `edit` adds edits and offline commands with separate approval for each operation. A new worktree requires project access.
 5. Send the desired `access` and last seen `expectedHeadTurnId` with `turn.start`. Omission keeps current access. Reload on `stale_turn`. Changing access starts a fresh provider session within the same conversation. A queued request retains its original access. A retry uses the narrower of the selected and current permissions. Forks and rewinds start with no access.
 
-For a read-only sidebar, issue `scopes: ["read"]` with an `accountId` and optional `projectId`. This matches that account and the exact project. Omitting the project selects only that account’s folderless chats. Account-scoped readers can fetch attachments from visible conversations or their own uploads.
+### Browsing a workspace
 
-Include `run` for any other combination of scopes with an account. Only an owner or a fully paired machine can use a native subscription or change an existing conversation’s access. Keep request IDs and complete input identical on retries.
+Projects and conversations belong to the profile. A client can open an empty workspace and the owner can register projects before connecting any accounts.
 
-Check `available` in `agent.list`. OpenCode v2 uses an OpenAI API key. Gemini CLI and Antigravity appear only when a trusted executable is configured with `--gemini` or `--antigravity`. Both need `--provider-network`, a separate `apiKey` account with a Gemini key and an explicit supported model. These accounts are separately billed. Antigravity can make an additional title request. Both adapters support local, folderless text chats with no tools.
+- For clients trusted to read the whole profile, issue `scopes: ["read"]` without filters. This exposes preferences, account metadata, projects and history across providers. Use `agent.list`, `account.list`, `project.list` and `thread.list`. Group conversations by `projectId` and put those with a null project in Chats.
+- For a sidebar limited to selected accounts, issue `scopes: ["read"]` for each `accountId` and optional `projectId`. Merge the lists by thread ID. Omitting the project selects only that account’s folderless chats. Account-scoped readers can fetch attachments from visible conversations or their own uploads.
+- Check `client.current`, subscribe to events and reload lists and open conversations after reconnecting. Keep the owner credential out of the reader. If a grant fails, leave that view unavailable. Any other scope combination with `accountId` requires `run`. Never add it to make browsing work.
+
+Only the owner or a fully paired machine can start subscription work or change an existing conversation’s access. A new draft can select a different account. A follow-up keeps the original account, provider and billing method, even after a change of defaults. A disconnected account’s history remains readable.
+
+### Discovery and storage
+
+`agent.list` reports tools configured for the running server and supported platform. It performs no disk scan or login check. `localLogin` in `account.list` records a binding to this machine’s CLI. Only the owner can call `agent.inspect` to verify readiness. A Mac can have a CLI installed while an attached server has no executable configured for it.
+
+The encrypted profile stores named accounts and a private binding to one active local sign-in per provider. Fully paired machines replicate account metadata, saved portable API keys, preferences, project identities and conversation history. CLI credentials stay with the provider on each host. Bindings, checkout paths and trust stay local.
+
+OpenCode v2 needs `--opencode`, an OpenAI API key and an explicit supported `openai/…` model. Owner inspection rejects v1. Gemini CLI and Antigravity appear only when configured with `--gemini` or `--antigravity`. Both require a Gemini key and an explicit supported model. Their chats are local and folderless with no tools. Antigravity can make an additional title request. Use `--provider-network` and separate `apiKey` accounts for these billed services.
 
 ### Worker lifetime
 
@@ -98,7 +110,16 @@ To check the API key path on Linux without a real key, use `python3 -IB crates/c
 
 Use `python3 -IB crates/cli/tests/system/live.py --managed --agent codex --executable /absolute/path/to/codex --inspect-only` to check a local sign-in. Substitute `claude` and its executable for Claude Code. Replace `--inspect-only` with `--allow-inference` for two short turns across a restart and a cancellation check. Each test creates its own profile.
 
-For the [packaged subscription check](crates/cli/tests/system/live_projects.py), set `APP` to a verified Mac app. Use the official native executables with active subscription sign-ins. Each provider uses three live turns and a separate temporary project and service. Add `--composer` for seven turns per provider covering a folderless start, two projects, scoped readers and permission changes in both directions. Omit one provider flag to test only the other.
+The [shared workspace check](crates/cli/tests/system/live_workspace.py) uses six live subscription turns in one temporary profile. It checks both providers with a folderless chat, a read-only project and a follow-up after restart. It also verifies account and project filters, disconnect and revocation. Use trusted native executables with active subscription sign-ins.
+
+```sh
+python3 -IB crates/cli/tests/system/live_workspace.py \
+  --binary target/debug/lil-code \
+  --codex "$(command -v codex)" --claude "$(command -v claude)" \
+  --allow-inference
+```
+
+For the [packaged subscription check](crates/cli/tests/system/live_projects.py), set `APP` to a verified Mac app. Each provider uses three live turns and a separate temporary project and service. Add `--composer` for seven turns per provider covering a folderless start, two projects, scoped readers and permission changes in both directions. Omit one provider flag to test only the other.
 
 ```sh
 python3 -IB crates/cli/tests/system/live_projects.py \
