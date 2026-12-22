@@ -28,6 +28,15 @@ export const macDev: Guide = {
       ],
     },
     {
+      id: 'threads',
+      title: 'Return to a thread',
+      blocks: [
+        'The sidebar brings together the conversations you started on this Mac. Open **Chats** for conversations without a project. Select a trusted project to see its threads across accounts.',
+        'For example, in a project called **Notes**, ask Codex for a name for a new feature. Start a second thread with Claude Code to draft the release notes. Both appear under **Notes**. Reopen the first thread. Replies still go to Codex, using the original account and billing method.',
+        'To open a thread from another account, Lil Code checks that account and the project folder again. If it can’t reopen the thread, [reconnect the original account](/mac-dev#accounts) and check the folder. To use another harness, start a new thread and choose access again.',
+      ],
+    },
+    {
       id: 'add-project',
       title: 'Add a project in the sidebar',
       blocks: [
@@ -54,7 +63,17 @@ export const macDev: Guide = {
         '**Missing tool.** Choose **Set up Codex** or **Set up Claude Code**, then **Installation Guide**. After installing the native tool, choose **Check Again** and **Connect**.',
         '**Sign-in needed.** Choose **Sign In with ChatGPT** or **Sign In with Claude**. Complete the provider’s sign-in in your browser. Lil Code checks the account again. See the [Codex](/subscriptions#chatgpt) and [Claude Code](/subscriptions#claude) requirements.',
         '**Switch accounts.** Open the account menu in the composer. Select a saved account or choose **Add Account…** to connect another. Check **Subscription** or **API billing** before sending. Existing threads keep their original account and billing method.',
-        '**Codex API key.** From the welcome screen, open **More Options… → Codex API key**. Choose **Load Accounts** to reuse a key or **Add Account…** to save one. API usage is billed separately. Saving a key shares it with all current and future [fully paired devices](/what-syncs). You still need to select the account, confirm separate billing and choose **Connect**.',
+        'For Codex or OpenCode v2 with an OpenAI API key, see [Accounts and billing](/mac-dev#settings). API use is billed separately.',
+      ],
+    },
+    {
+      id: 'settings',
+      title: 'Accounts and billing',
+      blocks: [
+        'From the welcome screen, choose **More Options…** to add an API account. You can also open **Add Account…** in the composer.',
+        '**API usage is billed separately.** Choose **Codex API** or **OpenCode**, then **Load Accounts**. Each tool has its own list. For OpenCode v2, enter a supported model ID beginning with `openai/`.',
+        'For a new key, choose **Add Account…**. All current and future [fully paired devices](/what-syncs) receive the [saved key](/accounts#portable-key). If you agree to the billing and sharing terms, check both boxes and choose **Save Account**. Saving doesn’t test the key or select the account.',
+        'Select the account, check **Use this separately billed API account** and choose **Connect**. Connecting makes no billed request. Changing the account or OpenCode model clears your confirmation. Existing threads keep their original billing method.',
       ],
     },
     {
@@ -72,7 +91,7 @@ export const macDev: Guide = {
           ],
         },
         'A regular Dev build uses `~/Library/Application Support/Lil Code Dev/`. For an [isolated build](/mac-dev#build), look for `~/Library/Application Support/Lil Code Preview <UUID>/`. The UUID is unique to that copy.',
-        '**Local index.** The JSON file holds private setup details such as account IDs, tool paths and project folders. It’s readable by your Mac user. Keep it private even though it contains no provider keys or subscription tokens.',
+        '**Local index.** The JSON file holds account IDs, tool paths and project folders. In Dev, `Accounts.json` also records the model selected for OpenCode. Keep this file private. It contains no API keys or subscription tokens.',
         '**Server database.** In the same app folder, `Local Service/state.sqlite` is encrypted. It holds [account records and their links to this device](/accounts#storage), conversation history and any portable API keys you save. Leave this file with the build that created it.',
         '**Subscription login.** The sign-in stays with the official tool, outside both files. [Codex](/subscriptions#chatgpt) uses `~/.codex/auth.json` and [Claude Code](/subscriptions#claude) uses the login Keychain on Mac. To use a second computer, [pair it](/what-syncs#second-computer) and sign in there.',
       ],

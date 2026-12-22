@@ -63,6 +63,7 @@ test('the paired computer guide links to local bindings and shared accounts', ()
   const second = sync.sections.find(s => s.id === 'second-computer').blocks.join(' ')
   assert.ok(second.includes('](/accounts#storage)'))
   assert.ok(second.includes('](/accounts#using-a-local-sign-in)'))
+  assert.ok(second.includes('](/mac-dev#threads)'))
   const accounts = guides.find(g => g.path === '/accounts')
   const { blocks } = accounts.sections.find(s => s.id === 'storage')
   const rows = Object.fromEntries(blocks.find(b => b.rows).rows)
@@ -300,8 +301,9 @@ test('Mac welcome, project permissions and recovery are findable separately from
   assert.match(section('add-project'), /Trust and Add.*No project access.*Read only/)
   assert.match(section('next-message'), /blank reply.*No project access.*draft/)
   assert.match(section('next-message'), /Folder.*Allow Once/)
-  assert.match(section('accounts'), /billed separately.*fully paired devices/)
+  assert.match(section('settings'), /billed separately.*fully paired devices/)
   for (const [query, hash] of [
+    ['Use this separately billed API account', 'settings'],
     ['Continue with Codex', 'first-run'], ['Continue with Claude Code', 'first-run'],
     ['Trust and Add', 'add-project'], ['New messages arrived', 'next-message'],
     ['Welcome', 'first-run'], ['Switch accounts', 'accounts'],
@@ -313,6 +315,17 @@ test('Mac welcome, project permissions and recovery are findable separately from
   const retry = searchGuides('Message unconfirmed').slice(0, 2)
   assert.ok(retry.some(r => r.path === '/mac-preview' && r.hash === 'relaunch'))
   assert.ok(retry.some(r => r.path === dev.path && r.hash === 'next-message'))
+})
+
+test('Dev lists local conversations across accounts and reopens a thread with its original account', () => {
+  const guide = guides.find(g => g.path === '/mac-dev')
+  const threads = guide.sections.find(section => section.id === 'threads').blocks.join(' ')
+  assert.match(threads, /this Mac.*Chats.*project.*across accounts/)
+  assert.match(threads, /Codex.*Claude Code.*Replies still go to Codex/)
+  assert.ok(threads.includes('](/mac-dev#accounts)'))
+  const [hit] = searchGuides('Return to a thread')
+  assert.equal(hit.path, guide.path)
+  assert.equal(hit.hash, 'threads')
 })
 
 test('Mac data paths separate the signed preview from regular and isolated Dev builds', () => {

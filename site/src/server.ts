@@ -150,7 +150,8 @@ export const accounts: Guide = {
       blocks: [
         'A harness is the tool that runs your conversation, such as Codex or Claude Code. The API calls it an `agent`. [Choose an account in Lil Code Dev](/mac-dev#accounts) or run these checks in an [owner terminal](/server#connect).',
         shell(call('agent.list'), call('account.list')),
-        '`agent.list` reports the server’s configured tools. It doesn’t search your disk. `account.list` shows saved accounts and each one’s `credentialStatus` on this computer. Neither call tests a login. A fresh profile can have tools and no accounts.',
+        '`agent.list` reports the server’s configured tools. It doesn’t search your disk. Lil Code Dev can find a tool on your Mac that the running server hasn’t been configured to use.',
+        '`account.list` shows saved accounts and each one’s `credentialStatus` on this computer. Neither list tests a login. A fresh profile can have tools and no accounts.',
         'Match the `agent` and `auth` before reusing an `accountId`. A [local subscription](/accounts#using-a-local-sign-in) and a [separately billed API key](/accounts#portable-key) use different accounts. Existing threads keep their original agent and billing method.',
       ],
     },
@@ -185,7 +186,7 @@ export const accounts: Guide = {
           columns: ['Agent', 'Authentication and capabilities'],
           rows: [
             ['Codex', 'Portable OpenAI API key or a local ChatGPT login. The local login supports text and model-dependent inline images.'],
-            ['OpenCode v2', 'Portable OpenAI API key. Select an explicit openai/<id> model advertised at ACP startup.'],
+            ['OpenCode v2', 'Use --opencode with the native executable and a separate OpenAI API account. Choose an openai/<id> model the tool advertises at startup.'],
             ['Claude Code', 'Local Claude.ai login with the signed native CLI and an unlocked Keychain on macOS, or a separate sign-in on Linux.'],
             ['Gemini CLI and Antigravity', 'Each needs its own API account with a Gemini key and an explicit model. Local text chats only, without a project or tools.'],
           ],
