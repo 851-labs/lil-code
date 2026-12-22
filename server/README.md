@@ -2,7 +2,7 @@
 
 [Run the server](https://code.lil.tech/server) · [CLI](https://code.lil.tech/cli) · [HTTP protocol](https://code.lil.tech/protocol) · [API reference](https://code.lil.tech/api) · [Build a client](https://code.lil.tech/build-a-client)
 
-The workspace builds one executable, `lil-code`. The CLI, Mac app and third-party clients use the same HTTP API.
+The Cargo workspace builds one executable, `lil-code`. The CLI, Mac app and third-party clients use the same HTTP API.
 
 | Crate | Responsibility |
 | --- | --- |
@@ -55,11 +55,11 @@ Check `server.hello.capabilities` for `conversationAccess`. The [thread contract
 4. Every new conversation defaults to `access: "none"`, including those in a project. In a trusted project, `read` permits listing, search and reading. `edit` adds edits and offline commands with separate approval for each operation. A new worktree requires project access.
 5. Send the desired `access` and last seen `expectedHeadTurnId` with `turn.start`. Omission keeps current access. Reload on `stale_turn`. Changing access starts a fresh provider session within the same conversation. A queued request retains its original access. A retry uses the narrower of the selected and current permissions. Forks and rewinds start with no access.
 
-### Browsing a workspace
+### Browsing projects and conversations
 
-Projects and conversations belong to the profile. A client can open an empty workspace and the owner can register projects before connecting any accounts.
+Use `project.list` and `thread.list` to show projects and conversations across providers. Both lists can be empty. The owner can add a project with `project.register` before connecting any accounts.
 
-- For clients trusted to read the whole profile, issue `scopes: ["read"]` without filters. This exposes preferences, account metadata, projects and history across providers. Use `agent.list`, `account.list`, `project.list` and `thread.list`. Group conversations by `projectId` and put those with a null project in Chats.
+- For clients trusted to read the whole profile, issue `scopes: ["read"]` without filters. This includes full conversation history, preferences and account metadata. Group conversations by `projectId` and show those with a null project in Chats.
 - For a sidebar limited to selected accounts, issue `scopes: ["read"]` for each `accountId` and optional `projectId`. Merge the lists by thread ID. Omitting the project selects only that account’s folderless chats. Account-scoped readers can fetch attachments from visible conversations or their own uploads.
 - Check `client.current`, subscribe to events and reload lists and open conversations after reconnecting. Keep the owner credential out of the reader. If a grant fails, leave that view unavailable. Any other scope combination with `accountId` requires `run`. Never add it to make browsing work.
 
@@ -87,7 +87,7 @@ The [provider benchmarks](crates/cli/tests/system/bench/) compare first visible 
 
 Each crate owns its tests. Keep checks of private details in a `#[cfg(test)]` module under `src/`. Exercise public behavior in named integration tests under `tests/`, such as [peer connections](crates/transport/tests/peers.rs) and [turns without HTTP](crates/runtime/tests/turns.rs).
 
-Run one suite with `cargo test --locked -p lil-code-transport --test peers`. The [workspace tests](crates/cli/tests/workspace.rs) check Cargo metadata for an integration target in each crate and a single executable. The CLI can depend on the client, protocol and server crates. The runtime owns the rest of the application.
+Run one suite with `cargo test --locked -p lil-code-transport --test peers`. The [Cargo workspace tests](crates/cli/tests/workspace.rs) check for an integration target in each crate and a single executable. The CLI can depend on the client, protocol and server crates. The runtime owns the rest of the application.
 
 The [CLI integration tests](crates/cli/tests/) run the executable with temporary profiles and scripted providers. Install Python 3.9+ and Node.js. Provider tests use `sandbox-exec` on macOS or Bubblewrap with unprivileged user namespaces on Linux. The [MCP bridge test](crates/cli/tests/mcp.rs) exercises the [public download](https://code.lil.tech/examples/mcp_stdio.py) from a full repository checkout.
 
@@ -110,7 +110,7 @@ To check the API key path on Linux without a real key, use `python3 -IB crates/c
 
 Use `python3 -IB crates/cli/tests/system/live.py --managed --agent codex --executable /absolute/path/to/codex --inspect-only` to check a local sign-in. Substitute `claude` and its executable for Claude Code. Replace `--inspect-only` with `--allow-inference` for two short turns across a restart and a cancellation check. Each test creates its own profile.
 
-The [shared workspace check](crates/cli/tests/system/live_workspace.py) uses six live subscription turns in one temporary profile. It checks both providers with a folderless chat, a read-only project and a follow-up after restart. It also verifies account and project filters, disconnect and revocation. Use trusted native executables with active subscription sign-ins.
+The [Codex and Claude check](crates/cli/tests/system/live_workspace.py) uses six live subscription turns in one temporary profile. Each provider starts a folderless chat, reads a project file and continues its chat after a restart. The test also verifies account and project filters, disconnect and revocation. Use trusted native executables with active subscription sign-ins.
 
 ```sh
 python3 -IB crates/cli/tests/system/live_workspace.py \
