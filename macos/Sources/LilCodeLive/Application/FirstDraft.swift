@@ -6,6 +6,7 @@ import LilCodeClient
 @MainActor final class FirstDraft {
     let id = UUID()
     let freshIdentity = UUID()
+    let isPrimary: Bool
     let surface: ConnectedWindow
     var project: ConnectedState.Project?
     var projectBinding: String?
@@ -14,7 +15,8 @@ import LilCodeClient
     var notice: WindowNotice?
     var choosingProject = false
 
-    init(defaults: UserDefaults?, updates: (any UpdateCommands)?) {
+    init(defaults: UserDefaults?, updates: (any UpdateCommands)?, isPrimary: Bool) {
+        self.isPrimary = isPrimary
         surface = ConnectedWindow(
             state: ConnectedState(
                 project: "No project", provider: "", accountID: "", accountName: "", subscription: false),
@@ -65,7 +67,8 @@ extension LiveApplication {
 
     @discardableResult
     func startDraft(after previous: ConnectedWindow? = nil, welcome: LocalSetupPanel? = nil) -> FirstDraft {
-        let draft = FirstDraft(defaults: presentWindows ? .standard : nil, updates: updates)
+        let draft = FirstDraft(
+            defaults: presentWindows ? .standard : nil, updates: updates, isPrimary: previous == nil)
         draftWindows[draft.id] = draft
         draft.surface.onIntent = { [weak self, weak draft] intent in
             guard let self, let draft, draftWindows[draft.id] === draft else { return }

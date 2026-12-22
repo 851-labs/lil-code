@@ -34,6 +34,8 @@ class ClientTests(unittest.TestCase):
             "InstallationTests.previewBundlesArePrivateToTheirOwnInstallation()",
             "FirstLaunchTests.getStartedNeedsNoToolsOrAccountsAndOnlyExplicitNewWindowAddsAnEditor()",
             "SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
+            "SharedSidebarTests.typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting()",
+            "SharedSidebarTests.projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart()",
             "NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
             "SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
             "SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",

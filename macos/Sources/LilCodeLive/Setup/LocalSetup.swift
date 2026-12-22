@@ -84,7 +84,7 @@ package struct LocalSetup: Sendable {
     /// rebind a revoked login. Only a fresh user connection may create one.
     package func connect(
         _ selection: LocalSelection, using service: any LocalSetupService, restoring: Bool = false,
-        projectID: String? = nil
+        projectID: String? = nil, primaryEditorID: UUID? = nil, makeCurrent: Bool = true
     ) async throws -> LocalWorkspace {
         try Task.checkCancellation()
         guard selection.launch == service.launch else { throw ServiceFailure.configurationMismatch }
@@ -124,6 +124,7 @@ package struct LocalSetup: Sendable {
             projectID: projectID, accountID: account.id,
             scopes: projectID == nil ? ["read", "run"] : ["read", "run", "approve"])
         guard session.endpoint.sameInstance(as: endpoint) else { throw ServiceFailure.changed }
+        var editorID: UUID?
         try updateSettings(deviceID: endpoint.deviceID) { settings in
             if restoring, let previous, !settings.accounts.contains(previous) {
                 throw LocalSetupError.accountChanged
@@ -132,10 +133,12 @@ package struct LocalSetup: Sendable {
                 guard settings.projects.contains(project) else { throw LocalSetupError.trustRequired }
                 try project.verify()
             }
-            try settings.remember(account, tool: tool)
+            try settings.remember(account, tool: tool, makeCurrent: makeCurrent)
+            if settings.primaryEditorID == nil { settings.primaryEditorID = primaryEditorID }
+            editorID = settings.primaryEditorID
         }
         return LocalWorkspace(
-            selection: selection, project: project,
+            selection: selection, primaryEditorID: editorID, project: project,
             accountID: account.id, accountName: account.name, session: session)
     }
 }

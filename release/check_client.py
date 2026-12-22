@@ -30,6 +30,8 @@ LIVE = {
     "LilCodeLiveTests.InstallationTests.previewBundlesArePrivateToTheirOwnInstallation()",
     "LilCodeLiveTests.FirstLaunchTests.getStartedNeedsNoToolsOrAccountsAndOnlyExplicitNewWindowAddsAnEditor()",
     "LilCodeLiveTests.SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
+    "LilCodeLiveTests.SharedSidebarTests.typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting()",
+    "LilCodeLiveTests.SharedSidebarTests.projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart()",
     "LilCodeLiveTests.NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
     "LilCodeLiveTests.SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
     "LilCodeLiveTests.SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",

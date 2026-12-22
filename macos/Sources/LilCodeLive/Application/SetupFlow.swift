@@ -157,6 +157,7 @@ extension LiveApplication {
         let target = targetID ?? setupWindowID
         let initial = target.flatMap { draftWindows[$0] }
         guard target == nil || surface(target) != nil else { return }
+        let addingInSettings = target.flatMap { windows[$0] } != nil
         let id = UUID()
         openingID = id
         panel?.setBusy("Connecting to \(selection.provider.title)…")
@@ -166,7 +167,9 @@ extension LiveApplication {
         opening = Task { [weak self, setup, store, service = controller(selection.launch)] in
             do {
                 let workspace = try await setup.connect(
-                    selection, using: service, restoring: restoring, projectID: initial?.project?.id)
+                    selection, using: service, restoring: restoring, projectID: initial?.project?.id,
+                    primaryEditorID: initial?.isPrimary == true ? initial?.id : nil,
+                    makeCurrent: !addingInSettings && initial?.isPrimary != false)
                 let access = try await WorkspaceAccess.connect(workspace, service: service)
                 guard account == nil || access.scope.accountID == account else { throw ServiceFailure.changed }
                 if let thread { try await access.verifyConversation(thread) }
@@ -182,7 +185,9 @@ extension LiveApplication {
                         reconnect(existing.access)
                     }
                 } else {
-                    try open(access, restoring: saved, initial: initial, thread: thread)
+                    try open(
+                        access, restoring: saved, initial: initial, thread: thread,
+                        primaryEditorID: workspace.primaryEditorID)
                 }
                 observeSidebar(using: service)
                 opening = nil

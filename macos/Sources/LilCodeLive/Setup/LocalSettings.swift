@@ -21,6 +21,10 @@ struct LocalSettings: Codable, Equatable, Sendable {
     }
 
     let deviceID: String
+    // A project can be used before Chats has ever had a draft archive.
+    // Keep just the primary editor's identity here. Its text and permissions
+    // are still read only from the matching, verified grant's draft archive.
+    var primaryEditorID: UUID?
     // The most recently connected account opens first, without a project.
     var accounts = [Account]()
     var projects = [Project]()
@@ -44,7 +48,7 @@ struct LocalSettings: Codable, Equatable, Sendable {
         return true
     }
 
-    mutating func remember(_ account: LocalAccount, tool: FileIdentity) throws {
+    mutating func remember(_ account: LocalAccount, tool: FileIdentity, makeCurrent: Bool) throws {
         let choice = account.selection
         if let old = accounts.first(where: { $0.value.id == account.id })?.value.selection {
             guard old.provider == choice.provider, old.isSubscription == choice.isSubscription
@@ -52,6 +56,7 @@ struct LocalSettings: Codable, Equatable, Sendable {
         }
         // Each CLI has one active local login per provider. Key accounts
         // remain individually selectable regardless of the current login.
+        let staysCurrent = accounts.first?.value.id == account.id
         accounts = accounts.compactMap { saved in
             let old = saved.value
             if old.id == account.id
@@ -64,7 +69,12 @@ struct LocalSettings: Codable, Equatable, Sendable {
                 id: old.id, name: old.name, selection: old.selection.sharingTools(with: choice.launch))
             return Account(value: retained, tool: saved.tool)
         }
-        accounts.insert(Account(value: account, tool: tool), at: 0)
+        let record = Account(value: account, tool: tool)
+        if makeCurrent || staysCurrent {
+            accounts.insert(record, at: 0)
+        } else {
+            accounts.append(record)
+        }
     }
 }
 

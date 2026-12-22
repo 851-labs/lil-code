@@ -98,6 +98,7 @@ package struct LocalProject: Identifiable, Codable, Equatable, Sendable {
 
 package struct LocalWorkspace: Sendable {
     package let selection: LocalSelection
+    let primaryEditorID: UUID?
     let project: LocalSettings.Project?
     package var projectID: String? { project?.value.id }
     package var projectURL: URL? { project?.value.url }

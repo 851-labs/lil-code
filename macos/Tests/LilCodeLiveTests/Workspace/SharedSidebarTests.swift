@@ -22,6 +22,91 @@ struct SharedSidebarTests {
         return scopes
     }
 
+    @Test func projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let setup = fixture.setup
+        let saved = try await fixture.managed { service, _ in
+            let app = LiveApplication.hidden(root: fixture.root, service: service, setup: setup)
+            defer { app.closeHiddenWindows() }
+            app.detectProviders = { [.codex: fixture.selection.executable] }
+            app.presentSetup(restoring: true)
+            try await eventually("Welcome before any accounts") { app.panel?.showsWelcome == true }
+            app.panel?.welcome.start.performClick(nil)
+            let draft = try #require(app.draftWindows.values.first)
+            try await eventually("Tool discovery") { app.catalog.harnesses.count == 3 }
+            app.chooseProject = { _ in fixture.project }
+            app.confirmProject = { _, url in url == fixture.project }
+            draft.surface.onIntent(.addProject)
+            try await eventually("Add the project first") { draft.project != nil && app.switching.isEmpty }
+            let project = try #require(draft.project?.id)
+            #expect(try setup.saved() == nil)
+            let scopes = try await makeAccounts(fixture, using: service, projectID: project)
+            let first = scopes[0].scope.accountID
+            let second = scopes[1].scope.accountID
+            app.connectSaved(first, in: draft)
+            try await eventually("The first editor starts inside the project") {
+                app.windows.values.first?.display.canSend == true && app.catalog.accounts.count == 2
+            }
+            let window = try #require(app.windows.values.first)
+            let root = try #require(window.surface.window.contentView as? Content)
+            let editor = root.composer.editor
+            #expect(window.display.projectID == project && window.id == draft.id)
+            editor.insertText("From account two", replacementRange: editor.selectedRange())
+            root.composer.identity.choose(second)
+            try await eventually("Switch the same draft") {
+                app.switching.isEmpty && window.access.scope.accountID == second && window.display.canSend
+            }
+            root.composer.send()
+            try await eventually("Receive the first response") {
+                window.display.selected != nil && window.display.canSend
+                    && window.display.threads.first?.messages.count == 2
+            }
+            let thread = try #require(window.display.selected)
+            editor.insertText("Reply only here", replacementRange: editor.selectedRange())
+            root.composer.identity.choose(first)
+            try await eventually("Start a separate conversation") {
+                app.switching.isEmpty && window.display.canSend && window.display.accountID == first
+            }
+            #expect(editor.string.isEmpty && window.display.selected == nil)
+            editor.insertText("From account one", replacementRange: editor.selectedRange())
+            root.composer.send()
+            try await eventually("See both conversations in the same project") {
+                window.display.canSend && window.display.selected != nil && window.display.threads.count == 2
+            }
+            #expect(await app.safety.saveForQuit([window]) == nil)
+            app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+            return (windowID: window.id, project: project, account: second, thread: thread)
+        }
+        try await fixture.managed { service, _ in
+            let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
+            defer { app.closeHiddenWindows() }
+            app.presentSetup(restoring: true)
+            try await eventually("The project-only archive still identifies the primary editor") {
+                app.windows.values.first?.display.canSend == true
+            }
+            let reopened = try #require(app.windows[saved.windowID])
+            #expect(app.panel == nil && app.windows.count == 1 && reopened.display.projectID == nil)
+            #expect(reopened.surface.input.isEmpty && reopened.display.fresh.access == .none)
+            reopened.handle(.chooseProject(saved.project))
+            try await eventually("Both titles are listed after a server restart") {
+                app.switching.isEmpty && reopened.display.threads.count == 2
+            }
+            reopened.handle(.select(saved.thread))
+            try await eventually("The original account owns this reply") {
+                app.switching.isEmpty && reopened.display.accountID == saved.account && reopened.display.canSend
+            }
+            #expect(reopened.display.selected == saved.thread && reopened.surface.input == "Reply only here")
+            reopened.handle(.newWindow)
+            let other = try #require(app.windows.values.first { $0 !== reopened })
+            #expect(other.surface.input.isEmpty && other.display.fresh.access == .none)
+            #expect(other.id != saved.windowID && other.display.selected == nil)
+            #expect(await app.safety.saveForQuit(Array(app.windows.values)) == nil)
+            let archive = try await app.store.load(reopened.access.scope)
+            #expect(archive.first { $0.id == reopened.id }?.threads[saved.thread]?.text == "Reply only here")
+        }
+    }
+
     @Test func typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting() async throws {
         let fixture = try ProviderFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

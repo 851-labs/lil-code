@@ -2,28 +2,33 @@ import AppKit
 import LilCodeClient
 
 extension LiveApplication {
-    /// Relaunch adopts one editor. Additional saved windows stay on disk and
-    /// are recovered only when the user explicitly opens another window.
+    /// Relaunch adopts one editor. A fresh window never consumes another
+    /// window's archive, even when the current account has no Chats history.
     func open(
         _ access: WorkspaceAccess, restoring saved: [SavedWindow], initial: FirstDraft? = nil,
-        thread: String? = nil
+        thread: String? = nil, primaryEditorID: UUID? = nil
     ) throws {
         guard !quitting, !safety.frozen else { throw ServiceFailure.busy }
-        let available = saved.filter { windows[$0.id] == nil && draftWindows[$0.id] == nil }
-        var item = available.first ?? SavedWindow(id: initial?.id ?? UUID())
+        var item: SavedWindow
         if let initial {
             guard draftWindows[initial.id] === initial, initial.project?.id == access.scope.projectID,
                 initial.projectBinding == access.scope.projectBinding
             else { throw ServiceFailure.changed }
+            let preferred = initial.isPrimary ? primaryEditorID ?? initial.id : initial.id
+            guard windows[preferred] == nil, preferred == initial.id || draftWindows[preferred] == nil
+            else { throw ServiceFailure.busy }
+            item = saved.first { $0.id == preferred } ?? SavedWindow(id: preferred)
             let input = SavedDraft(initial.input)
             if input != SavedDraft() || initial.surface.composing {
-                item =
-                    available.first { $0.selected == nil && $0.fresh == SavedDraft() }
-                    ?? SavedWindow(id: initial.id)
+                if item.selected != nil || item.fresh != SavedDraft() {
+                    item = SavedWindow(id: initial.id)
+                }
                 item.fresh = input
             }
             draftWindows[initial.id] = nil
             repairs[initial.id] = nil
+        } else {
+            item = saved.first { windows[$0.id] == nil && draftWindows[$0.id] == nil } ?? SavedWindow()
         }
         if let thread { item.selected = thread }
         let feed = windows.values.first { $0.access.scope == access.scope }?.feed ?? access.feed()
