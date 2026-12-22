@@ -151,7 +151,7 @@ struct ApplicationFlowTests {
             #expect(!sheet.save.isEnabled)
             sheet.sharing.performClick(nil)
             try #require(sheet.save.isEnabled)
-            #expect(try await fixture.setup.keyAccounts(using: service).isEmpty)
+            #expect(try await fixture.setup.keyAccounts(for: .codex, using: service).isEmpty)
             sheet.save.performClick(nil)
             try await eventually("Confirm the private write and reload public account metadata") {
                 app.opening == nil && app.panel?.accountSheet == nil

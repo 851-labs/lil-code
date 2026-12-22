@@ -239,29 +239,31 @@ package actor LocalService {
 extension LocalService {
     /// Prepared before the secure sheet opens. This value only identifies the
     /// destination and a new public label. It never holds the key.
-    struct NewCodexAccount: Sendable {
+    struct NewKeyAccount: Sendable {
         fileprivate let instance: String
         fileprivate let requestID = UUID()
+        let provider: LocalProvider
         let name: String
     }
 
-    func prepareCodexAccount() async throws -> NewCodexAccount {
-        guard case .profile = target, launch.providerNetwork, let tool = launch.codex,
+    func prepareKeyAccount(for provider: LocalProvider) async throws -> NewKeyAccount {
+        guard provider.supportsKey else { throw LocalSetupError.keyAccountUnavailable }
+        guard case .profile = target, launch.providerNetwork, let tool = launch[provider],
             FileIdentity.executable(tool) != nil
-        else { throw LocalSetupError.missingTool(.codex) }
+        else { throw LocalSetupError.missingTool(provider) }
         let endpoint = try await ensure()
         guard let instance = endpoint.instanceID else { throw ServiceFailure.denied }
         let (profile, _) = try owner(instance)
         try profile.requireOwnership(endpoint)
         let setup = SetupOwner(service: self, instanceID: instance)
         try await setup.requireConversationAccess(on: endpoint)
-        let label = try await setup.nextCodexLabel()
-        return NewCodexAccount(instance: instance, name: label)
+        let label = try await setup.nextKeyLabel(for: provider)
+        return NewKeyAccount(instance: instance, provider: provider, name: label)
     }
 
     /// The only path that accepts a portable credential. Never accept an
     /// account ID, arbitrary method or caller-supplied JSON on this path.
-    func addCodexAccount(_ destination: NewCodexAccount, key: Data) async throws -> LocalKeyAccount {
+    func addKeyAccount(_ destination: NewKeyAccount, key: Data) async throws -> LocalKeyAccount {
         try begin()
         defer { finish() }
         guard (1...4096).contains(key.count), key.allSatisfy({ (33...126).contains($0) }) else {
@@ -274,12 +276,13 @@ extension LocalService {
         else { throw ServiceFailure.changed }
         try Task.checkCancellation()
         let body = try JSONEncoder().encode([
-            "agent": "codex", "name": destination.name, "requestId": destination.requestID.uuidString,
+            "agent": destination.provider.rawValue, "name": destination.name,
+            "requestId": destination.requestID.uuidString,
             "auth": "apiKey", "credential": String(decoding: key, as: UTF8.self),
         ])
         let data = try await api("account.save", body: body, instanceID: destination.instance)
         guard let result = try? JSONDecoder().decode(SetupOwner.Account.self, from: data),
-            result.matches(.codex), result.name == destination.name, !result.accountId.isEmpty,
+            result.matches(destination.provider), result.name == destination.name, !result.accountId.isEmpty,
             result.auth == "apiKey", result.credentialStatus == "apiKey"
         else { throw ServiceFailure.invalidResponse }
         return LocalKeyAccount(id: result.accountId, name: destination.name)

@@ -151,7 +151,7 @@ struct ServiceOwnerTests {
         let service = script.service(launch: .init(codex: URL(filePath: "/usr/bin/true"), providerNetwork: true))
         let launched = try ServiceReport.read(Data(Script.launched.utf8)).endpoint(external: false, ensuring: true)
         await #expect(throws: LocalSetupError.conversationAccessUnsupported(launched)) {
-            try await service.prepareCodexAccount()
+            try await service.prepareKeyAccount(for: .codex)
         }
         let operations = await script.calls.filter { $0.args.first == "api" }
         #expect(operations.map { $0.args[6] } == ["server.hello"])

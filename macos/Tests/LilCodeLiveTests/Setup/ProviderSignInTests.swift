@@ -5,7 +5,7 @@ import Testing
 @testable import LilCodeLive
 
 struct ProviderSignInTests {
-    @Test(arguments: LocalProvider.allCases)
+    @Test(arguments: LocalProvider.subscriptions)
     func subscriptionOnlyUsesTheSelectedProvider(_ provider: LocalProvider) async throws {
         let tool = URL(filePath: "/usr/bin/true")
         let selection = LocalSelection(provider: provider, executable: tool)

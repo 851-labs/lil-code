@@ -3,14 +3,16 @@ import LilCodeUI
 
 /// The companion to WelcomeView. Only shown for manual setup, API billing
 /// or a local server that needs an explicit idle stop.
-final class LocalSetupForm: Surface {
+final class LocalSetupForm: Surface, NSTextFieldDelegate {
     var send: (LocalSetupState.Action) -> Void = { _ in }
     var pick: (LocalProvider) -> Void = { _ in }
     let providers = NSSegmentedControl(
-        labels: ["Codex", "Claude Code", "Codex API key"], trackingMode: .selectOne, target: nil, action: nil)
+        labels: ["Codex", "Claude Code", "Codex API", "OpenCode"], trackingMode: .selectOne, target: nil,
+        action: nil)
     let source = NSTextField(wrappingLabelWithString: "")
     let executable = SetupPathRow()
     let accounts = NSPopUpButton(frame: .zero, pullsDown: false)
+    let model = NSTextField()
     let load = Tool("", "Load Accounts")
     let addAccount = Tool("", "Add Account…", tip: "Add Codex API Account…")
     let allow = Tool.checkbox("Use this separately billed API account.")
@@ -49,12 +51,13 @@ final class LocalSetupForm: Surface {
         providers.controlSize = .large
         providers.target = self
         providers.action = #selector(changeProvider)
-        for (index, provider) in LocalProvider.allCases.enumerated() {
+        for (index, provider) in LocalProvider.subscriptions.enumerated() {
             guard let symbol = HarnessSymbol(provider: provider.rawValue) else { continue }
             providers.setImage(symbolImage(named: symbol.rawValue), forSegment: index)
             providers.setImageScaling(.scaleProportionallyDown, forSegment: index)
         }
         providers.setImage(NSImage(systemSymbolName: "key", accessibilityDescription: nil), forSegment: 2)
+        providers.setImage(NSImage(systemSymbolName: "key", accessibilityDescription: nil), forSegment: 3)
         source.textColor = .secondaryLabelColor
         box.titlePosition = .noTitle
         box.contentViewMargins = .zero
@@ -72,6 +75,9 @@ final class LocalSetupForm: Surface {
         cancelSignIn.invoke = { [weak self] in self?.send(.cancelSignIn) }
         installGuide.invoke = { [weak self] in self?.send(.installGuide) }
         copyLogin.invoke = { [weak self] in self?.copySignInCommand() }
+        model.placeholderString = "openai/model-id"
+        model.setAccessibilityLabel("OpenCode model, starting with openai slash")
+        model.delegate = self
         accounts.setAccessibilityLabel("Codex API account")
         accounts.target = self
         accounts.action = #selector(changeAccount)
@@ -93,7 +99,7 @@ final class LocalSetupForm: Surface {
         add(
             material, heading, providers, source, box, section, instruction, command, accounts, load, addAccount,
             allow, indicator, spinner, status, back, stop, connect, mark, signIn, cancelSignIn, copyLogin,
-            installGuide)
+            installGuide, model)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -120,7 +126,8 @@ final class LocalSetupForm: Surface {
 
     private var selectedProvider: LocalProvider? {
         if providers.selectedSegment == 2 { return .codex }
-        let list = LocalProvider.allCases
+        if providers.selectedSegment == 3 { return .opencode }
+        let list = LocalProvider.subscriptions
         guard list.indices.contains(providers.selectedSegment) else { return nil }
         return list[providers.selectedSegment]
     }
@@ -138,6 +145,11 @@ final class LocalSetupForm: Surface {
     }
 
     @objc private func consent() { send(.allow(allow.state == .on)) }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard notification.object as? NSTextField === model else { return }
+        send(.model(model.stringValue))
+    }
 
     private func updateAccounts(_ state: LocalSetupState) {
         if state.accounts != listed {
@@ -159,7 +171,7 @@ final class LocalSetupForm: Surface {
         load.isEnabled = state.usesAPI && state.progress == nil && state.executable != nil
         addAccount.isEnabled = load.isEnabled
         load.caption(state.accounts.isEmpty && state.error == nil ? "Load Accounts" : "Reload Accounts")
-        allow.isEnabled = state.progress == nil && state.accountID != nil
+        allow.isEnabled = state.progress == nil && state.accountID != nil && state.modelReady
         allow.state = state.allowsAPI ? .on : .off
     }
 
@@ -170,6 +182,9 @@ final class LocalSetupForm: Surface {
         let codex = state.provider == .codex
         let account = codex ? "ChatGPT" : "Claude"
         let repair = state.needsSignIn
+        model.isHidden = state.provider != .opencode
+        model.isEnabled = editing
+        if model.stringValue != state.model { model.stringValue = state.model }
         let loginCommand = codex ? "codex login" : "claude auth login --claudeai"
         for control in [accounts, load, addAccount, allow] { control.isHidden = !api }
         instruction.isHidden = api || repair
@@ -197,7 +212,8 @@ final class LocalSetupForm: Surface {
         }
         login = repair ? loginCommand : nil
         updateAccounts(state)
-        providers.selectedSegment = api ? 2 : LocalProvider.allCases.firstIndex(of: state.provider) ?? -1
+        providers.selectedSegment =
+            api ? (codex ? 2 : 3) : LocalProvider.subscriptions.firstIndex(of: state.provider) ?? -1
         providers.isEnabled = editing
         executable.update(state)
         back.isEnabled = editing
@@ -215,10 +231,18 @@ final class LocalSetupForm: Surface {
             source.stringValue = "Sign in to use your subscription on this Mac."
             hint = ""
         } else if api {
-            section.stringValue = "Codex API account"
-            source.stringValue = "OpenAI bills API usage separately from your ChatGPT subscription."
+            section.stringValue = "\(provider) API account"
+            accounts.setAccessibilityLabel(section.stringValue)
+            addAccount.toolTip = "Add \(provider) API Account…"
+            addAccount.setAccessibilityLabel(addAccount.toolTip)
+            source.stringValue =
+                codex
+                ? "OpenAI bills API usage separately from your ChatGPT subscription."
+                : "OpenCode v2 uses a separately billed OpenAI API key."
             if state.accounts.isEmpty {
                 hint = "Load or add an account on this Mac’s local server. Either action can start the server."
+            } else if !state.modelReady {
+                hint = "Enter the model to use for new chats, starting with openai/."
             } else if state.accountID == nil {
                 hint = "Choose the account to bill when you send a message."
             } else {
@@ -297,7 +321,8 @@ final class LocalSetupForm: Surface {
         align(providers, x: left, midpoint: 103, width: width)
         source.place(left, 132, width, 36)
         box.place(left, 177, width, 64)
-        section.place(left, 260, width, 21)
+        section.place(left, 260, model.isHidden ? width : width / 2, 21)
+        model.place(left + width / 2, 257, width / 2, 25)
         instruction.place(left, 289, width, 20)
         command.place(left, 316, width, 22)
         align(accounts, x: left, midpoint: 301, width: width - 251)

@@ -212,6 +212,7 @@ import LilCodeSDK
         }
         if input.requestID == nil {
             input.requestID = UUID().uuidString
+            if id == nil { input.requestModel = access.initialModel }
             if let id { input.expectedHeadTurnID = snapshot.transcripts[id]?.thread.turnID }
         }
         let request: LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>

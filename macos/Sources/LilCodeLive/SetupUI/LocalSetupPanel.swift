@@ -40,13 +40,14 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         return form
     }()
     private var state: LocalSetupState
+    var provider: LocalProvider { state.provider }
     private let detectProviders: @Sendable () -> [LocalProvider: URL]
     private let onLoadAccounts: @MainActor (ServiceLaunch) -> Void
     private let onConnect: @MainActor (LocalSelection) -> Void
     private let onCancel: @MainActor () -> Void
     private var closed = false
     private var departure: UUID?
-    private(set) var accountSheet: CodexAccountSheet?
+    private(set) var accountSheet: KeyAccountSheet?
     var shouldDismiss: @MainActor () -> Bool = { true }
     var onAddAccount: @MainActor (ServiceLaunch) -> Void = { _ in }
     var onSignIn: @MainActor (LocalSelection) -> Void = { _ in }
@@ -235,7 +236,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
 
     func askForKey(name: String, reply: @escaping @MainActor (Data?) -> Void) {
         guard !closed, accountSheet == nil else { return }
-        let sheet = CodexAccountSheet(name: name) { [weak self] key in
+        let sheet = KeyAccountSheet(provider: state.provider, name: name) { [weak self] key in
             guard let self else { return }
             accountSheet = nil
             if !closed { reply(key) }
@@ -253,7 +254,8 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
             state.showsOptions
             ? (state.needsSignIn ? "Sign in to \(state.provider.title)" : "Account Options")
             : "Welcome to \(AppEdition.current.name)"
-        let available = Set<WelcomeView.Provider>(state.available.map { $0 == .codex ? .codex : .claude })
+        let available = Set<WelcomeView.Provider>(
+            state.available.filter(\.supportsSubscription).map { $0 == .codex ? .codex : .claude })
         if state.showsOptions {
             if previous === welcome { welcome.render(available: available) }
             form.render(state)
@@ -289,8 +291,11 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         case .cancelSignIn: onCancelSignIn()
         case .installGuide(let provider):
             let page =
-                provider == .codex
-                ? "https://learn.chatgpt.com/docs/codex/cli" : "https://code.claude.com/docs/en/quickstart"
+                switch provider {
+                case .codex: "https://learn.chatgpt.com/docs/codex/cli"
+                case .claude: "https://code.claude.com/docs/en/quickstart"
+                case .opencode: "https://opencode.ai/docs/"
+                }
             guard let url = URL(string: page), openInstallationGuide(url) else {
                 showError("Couldn’t open the installation guide. Check your default browser and try again.")
                 return

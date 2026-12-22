@@ -61,12 +61,12 @@ extension LiveApplication {
     }
 
     private func loadAccounts(_ launch: ServiceLaunch) {
-        guard opening == nil, panel != nil, !quitting, !safety.frozen else { return }
+        guard opening == nil, let provider = panel?.provider, !quitting, !safety.frozen else { return }
         let id = UUID()
         openingID = id
         opening = Task { [weak self, setup, service = controller(launch)] in
             do {
-                let accounts = try await setup.keyAccounts(using: service)
+                let accounts = try await setup.keyAccounts(for: provider, using: service)
                 guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                 opening = nil
                 panel?.showAccounts(accounts)
@@ -100,12 +100,12 @@ extension LiveApplication {
     }
 
     private func addAccount(_ launch: ServiceLaunch) {
-        guard opening == nil, panel != nil, !quitting, !safety.frozen else { return }
+        guard opening == nil, let provider = panel?.provider, !quitting, !safety.frozen else { return }
         let id = UUID()
         openingID = id
         opening = Task { [weak self, service = controller(launch)] in
             do {
-                let destination = try await service.prepareCodexAccount()
+                let destination = try await service.prepareKeyAccount(for: provider)
                 guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                 opening = nil
                 panel?.setBusy("Waiting for account confirmation…")
@@ -118,7 +118,7 @@ extension LiveApplication {
                     panel?.setBusy("Saving the account on the local server…")
                     opening = Task { [weak self] in
                         do {
-                            _ = try await service.addCodexAccount(destination, key: key)
+                            _ = try await service.addKeyAccount(destination, key: key)
                             guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                             opening = nil
                             loadAccounts(launch)

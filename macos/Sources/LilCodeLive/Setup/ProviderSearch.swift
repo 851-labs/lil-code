@@ -23,24 +23,25 @@ struct ProviderSearch {
             home.appending(path: ".local/bin"), root.appending(path: "opt/homebrew/bin"),
             root.appending(path: "usr/local/bin"), home.appending(path: ".cargo/bin"),
         ]
-        var codex = directories.map { $0.appending(path: "codex") }
-        var claude = directories.map { $0.appending(path: "claude") }
+        var candidates = Dictionary(
+            uniqueKeysWithValues: LocalProvider.allCases.map { provider in
+                (provider, directories.map { $0.appending(path: provider.rawValue) })
+            })
+        candidates[.opencode]?.append(home.appending(path: ".opencode/bin/opencode"))
         for folder in [root, home] {
-            codex.append(folder.appending(path: "Applications/Codex.app/Contents/Resources/codex"))
-            codex.append(
+            candidates[.codex]?.append(folder.appending(path: "Applications/Codex.app/Contents/Resources/codex"))
+            candidates[.codex]?.append(
                 folder.appending(
                     path: "Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
                 ))
         }
         for directory in path.split(separator: ":") where directory.hasPrefix("/") {
             let folder = URL(filePath: String(directory))
-            codex.append(folder.appending(path: "codex"))
-            claude.append(folder.appending(path: "claude"))
+            for provider in LocalProvider.allCases {
+                candidates[provider]?.append(folder.appending(path: provider.rawValue))
+            }
         }
-        var result: [LocalProvider: URL] = [:]
-        result[.codex] = codex.first { FileIdentity.executable($0) != nil }
-        result[.claude] = claude.first { FileIdentity.executable($0) != nil }
-        return result
+        return candidates.compactMapValues { $0.first { FileIdentity.executable($0) != nil } }
     }
 }
 

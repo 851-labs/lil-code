@@ -41,12 +41,14 @@ package struct LocalSetup: Sendable {
     }
 
     /// Called only after an explicit request to list separately billed accounts.
-    package func keyAccounts(using service: any LocalSetupService) async throws -> [LocalKeyAccount] {
-        guard let codex = service.launch.codex, FileIdentity.executable(codex) != nil,
+    package func keyAccounts(for provider: LocalProvider, using service: any LocalSetupService) async throws
+        -> [LocalKeyAccount]
+    {
+        guard provider.supportsKey, let tool = service.launch[provider], FileIdentity.executable(tool) != nil,
             service.launch.providerNetwork
-        else { throw LocalSetupError.missingTool(.codex) }
+        else { throw LocalSetupError.missingTool(provider) }
         let (_, owner) = try await owner(using: service, deviceID: readSettings()?.deviceID)
-        return try await owner.keyAccounts()
+        return try await owner.keyAccounts(for: provider)
     }
 
     /// Call only after the user has confirmed trust for the indicated folder.

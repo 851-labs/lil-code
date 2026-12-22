@@ -18,7 +18,7 @@ enum ServiceSetup {
             else { throw ServiceFailure.denied }
         case "agent.inspect":
             guard Set(input.keys) == ["agent", "accountId"],
-                let agent = input["agent"] as? String, ["codex", "claude"].contains(agent)
+                let agent = input["agent"] as? String, LocalProvider(rawValue: agent) != nil
             else { throw ServiceFailure.denied }
         case "account.save":
             // The secure key sheet has its own single-purpose command.
@@ -118,11 +118,13 @@ struct NativeScope {
             account.matches(provider)
         else { throw ServiceFailure.denied }
         if isSubscription {
-            guard account.auth == "subscription", account.credentialStatus == "localLogin" else {
+            guard provider.supportsSubscription, account.auth == "subscription",
+                account.credentialStatus == "localLogin"
+            else {
                 throw ServiceFailure.denied
             }
         } else {
-            guard provider == .codex, account.auth == "apiKey", account.credentialStatus == "apiKey" else {
+            guard provider.supportsKey, account.auth == "apiKey", account.credentialStatus == "apiKey" else {
                 throw ServiceFailure.denied
             }
         }

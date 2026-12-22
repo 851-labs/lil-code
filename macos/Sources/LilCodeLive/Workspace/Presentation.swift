@@ -40,12 +40,13 @@ extension WorkspaceAccess {
     func presentation(
         snapshot: WorkspaceView, saved: SavedWindow, mutation: Bool, locked: Bool, notice: WindowNotice?
     ) -> ConnectedState {
-        let title = agent == "claude" ? "Claude Code" : (agent == "codex" ? "Codex" : agent)
+        let title = LocalProvider(rawValue: agent)?.title ?? agent
         var state = ConnectedState(
             project: project, provider: title, accountID: scope.accountID,
             accountName: account, subscription: isSubscription, projectID: scope.projectID,
             projectPath: projectURL?.path)
         state.fresh = saved.fresh.input
+        state.initialModel = initialModel
         state.selected = saved.selected
         state.locked = locked
         state.projectBinding = scope.projectBinding

@@ -17,7 +17,7 @@ import Testing
         _ = window.performKeyEquivalent(with: event)
     }
 
-    @Test(arguments: LocalProvider.allCases)
+    @Test(arguments: LocalProvider.subscriptions)
     func onlyAnExplicitSignInStartsTheChosenLogin(_ provider: LocalProvider) throws {
         _ = NSApplication.shared
         var signIns = [LocalSelection]()
@@ -84,7 +84,7 @@ import Testing
         panel.form.send(.signIn)
     }
 
-    @Test(arguments: LocalProvider.allCases)
+    @Test(arguments: LocalProvider.subscriptions)
     func missingToolOpensOnlyAnExplicitOfficialGuide(_ provider: LocalProvider) throws {
         _ = NSApplication.shared
         var opened = [URL]()

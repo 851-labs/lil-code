@@ -8,7 +8,7 @@ struct SubscriptionChoiceTests {
         .codex: URL(filePath: "/Example/bin/codex"), .claude: URL(filePath: "/Example/bin/claude"),
     ]
 
-    @Test(arguments: LocalProvider.allCases)
+    @Test(arguments: LocalProvider.subscriptions)
     func choosingASubscriptionNeverUsesAnAPIAccount(_ provider: LocalProvider) throws {
         let saved = LocalSelection(
             provider: .codex, executable: try #require(tools[.codex]), detected: tools, keyAccountID: "paid")

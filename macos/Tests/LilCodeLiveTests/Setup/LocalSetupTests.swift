@@ -34,7 +34,7 @@ struct LocalSetupTests {
         #expect(LocalProvider(rawValue: "fake") == nil)
     }
 
-    @Test(arguments: LocalProvider.allCases)
+    @Test(arguments: LocalProvider.subscriptions)
     func firstRunAndReopenUseTheSameAccountWithoutAProject(_ provider: LocalProvider) async throws {
         let fixture = try SetupFixture()
         defer { fixture.remove() }
@@ -67,7 +67,7 @@ struct LocalSetupTests {
         #expect(await next.calls == ["server.hello", "account.list", "agent.inspect", "session"])
     }
 
-    @Test(arguments: LocalProvider.allCases)
+    @Test(arguments: LocalProvider.subscriptions)
     func failedLoginCannotIssueAndRetryReusesTheAccount(_ provider: LocalProvider) async throws {
         let fixture = try SetupFixture()
         defer { fixture.remove() }
@@ -153,13 +153,47 @@ struct LocalSetupTests {
 }
 
 extension LocalSetupTests {
+    @Test func openCodeRequiresItsOwnExplicitKeyEvenWithASignedInCodexAccount() async throws {
+        let fixture = try SetupFixture()
+        defer { fixture.remove() }
+        let file = try fixture.install("opt/homebrew/bin/opencode")
+        let search = ProviderSearch(home: fixture.home, root: fixture.root, path: "")
+        let detected = search.detect()
+        #expect(detected == [.opencode: file])
+        let local = LocalSelection(provider: .opencode, executable: file)
+        #expect(!local.isValid)
+        #expect(throws: LocalSetupError.keyAccountUnavailable) { try ProviderSignIn.command(for: local) }
+        let peer = SetupPeer(local)
+        await #expect(throws: LocalSetupError.keyAccountUnavailable) {
+            try await fixture.setup.connect(local, using: peer)
+        }
+        #expect(await peer.calls.isEmpty)
+        let api = LocalSelection(provider: .opencode, executable: file, keyAccountID: "a2", model: "openai/test")
+        let keyed = SetupPeer(api, status: "keyConfigured")
+        #expect(try api.launch.arguments() == ["--opencode", file.path, "--provider-network"])
+        #expect(
+            try await fixture.setup.keyAccounts(for: .opencode, using: keyed) == [
+                LocalKeyAccount(id: "a2", name: "OpenCode")
+            ])
+        let account = try await fixture.setup.connect(api, using: keyed)
+        #expect(account.accountID == "a2" && !account.selection.isSubscription)
+        #expect(try fixture.setup.saved() == api)
+        let wrong = LocalSelection(
+            provider: .opencode, executable: file, keyAccountID: "other", model: "openai/test")
+        let unverified = SetupPeer(wrong, status: "keyConfigured")
+        await #expect(throws: LocalSetupError.keyAccountUnavailable) {
+            try await fixture.setup.connect(wrong, using: unverified)
+        }
+        #expect(await unverified.calls == ["server.hello", "account.list"])
+    }
+
     @Test func explicitKeyBillingRequiresTheChosenExistingCodexAccount() async throws {
         let fixture = try SetupFixture()
         defer { fixture.remove() }
         let setup = fixture.setup
         let local = try fixture.selection()
         let discovery = SetupPeer(local, credential: "localLogin")
-        let choices = try await setup.keyAccounts(using: discovery)
+        let choices = try await setup.keyAccounts(for: .codex, using: discovery)
         #expect(choices == [LocalKeyAccount(id: "other", name: "Work")])
         #expect(await discovery.calls == ["server.hello", "account.list"])
         #expect(try setup.saved() == nil)

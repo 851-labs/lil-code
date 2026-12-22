@@ -20,6 +20,7 @@ struct LocalSetupState: Sendable {
         case addAccount
         case accounts([LocalKeyAccount])
         case account(String?)
+        case model(String)
         case allow(Bool)
         case connect
         case busy(String)
@@ -52,6 +53,7 @@ struct LocalSetupState: Sendable {
     private(set) var usesAPI: Bool
     private(set) var accounts = [LocalKeyAccount]()
     private(set) var accountID: String?
+    private(set) var model: String
     private(set) var allowsAPI = false
     private(set) var progress: String?
     private(set) var error: String? {
@@ -68,18 +70,18 @@ struct LocalSetupState: Sendable {
         choices = detected
         // Both tools are launch options. Keep a previous custom installation
         // when switching accounts, without carrying over API billing consent.
-        let previous = selection?.launch
-        if let codex = previous?.codex { choices[.codex] = codex }
-        if let claude = previous?.claude { choices[.claude] = claude }
+        if let previous = selection?.launch { choices.merge(previous.tools) { _, saved in saved } }
         provider = selection?.provider ?? LocalProvider.allCases.first { detected[$0] != nil } ?? .codex
-        usesAPI = selection?.keyAccountID != nil
+        usesAPI = selection?.keyAccountID != nil || !provider.supportsSubscription
+        model = selection?.model ?? ""
     }
 
     var available: Set<LocalProvider> { Set(choices.keys) }
     var executable: URL? { choices[provider] }
     var isDetected: Bool { executable != nil && executable == detected[provider] }
+    var modelReady: Bool { provider != .opencode || LocalSelection.isOpenCodeModel(model) }
     var canConnect: Bool {
-        progress == nil && executable != nil && (!usesAPI || (accountID != nil && allowsAPI))
+        progress == nil && executable != nil && modelReady && (!usesAPI || (accountID != nil && allowsAPI))
     }
 
     private mutating func clearAccounts() {
@@ -92,14 +94,16 @@ struct LocalSetupState: Sendable {
 
     private mutating func choose(_ next: LocalProvider, api: Bool = false) {
         provider = next
-        usesAPI = api
+        usesAPI = api || !next.supportsSubscription
+        model = ""
         clearAccounts()
     }
 
     private var selection: LocalSelection? {
         guard canConnect, let executable else { return nil }
         return LocalSelection(
-            provider: provider, executable: executable, detected: choices, keyAccountID: accountID)
+            provider: provider, executable: executable, detected: choices, keyAccountID: accountID,
+            model: provider == .opencode ? model : nil)
     }
 
     private mutating func connect() -> Effect? {
@@ -149,7 +153,9 @@ struct LocalSetupState: Sendable {
             loadingAccounts = false
             progress = nil
             accounts = result
-            if result.isEmpty { notice = "No Codex API accounts found. Choose Add Account to save a key." }
+            if result.isEmpty {
+                notice = "No \(provider.title) API accounts found. Choose Add Account to save a key."
+            }
         case .found(let selected, let url):
             guard checkingTool, provider == selected else { return nil }
             checkingTool = false
@@ -164,7 +170,7 @@ struct LocalSetupState: Sendable {
         case _ where progress != nil:
             break
         case .subscription(let next):
-            guard !showsOptions else { return nil }
+            guard !showsOptions, next.supportsSubscription else { return nil }
             choose(next)
             guard executable != nil else {
                 showsOptions = true
@@ -194,7 +200,7 @@ struct LocalSetupState: Sendable {
             guard usesAPI || provider != next else { return nil }
             choose(next)
         case .apiBilling:
-            guard !usesAPI else { return nil }
+            guard !usesAPI || provider != .codex else { return nil }
             choose(.codex, api: true)
         case .executable(let forProvider, let url):
             guard provider == forProvider else { return nil }
@@ -209,23 +215,27 @@ struct LocalSetupState: Sendable {
             progress = "Looking for \(provider.title)…"
             return .detect(provider)
         case .loadAccounts, .addAccount:
-            guard usesAPI, let executable else { return nil }
+            guard usesAPI, provider.supportsKey, executable != nil else { return nil }
             clearAccounts()
             loadingAccounts = true
-            let launch = ServiceLaunch(codex: executable, claude: choices[.claude], providerNetwork: true)
+            let launch = ServiceLaunch(tools: choices)
             if case .addAccount = action {
                 progress = "Checking the local server…"
                 return .addAccount(launch)
             }
-            progress = "Loading Codex API accounts…"
+            progress = "Loading \(provider.title) API accounts…"
             return .loadAccounts(launch)
         case .account(let id):
             guard usesAPI else { return nil }
             accountID = accounts.first { $0.id == id }?.id
             allowsAPI = false
             error = nil
+        case .model(let value):
+            guard provider == .opencode, value != model else { return nil }
+            model = value
+            allowsAPI = false
         case .allow(let consent):
-            allowsAPI = consent && usesAPI && accountID != nil
+            allowsAPI = consent && usesAPI && accountID != nil && modelReady
         }
         return nil
     }

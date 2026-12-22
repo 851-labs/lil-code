@@ -46,11 +46,15 @@ package struct SavedDraft: Codable, Equatable, Sendable, CustomStringConvertible
     /// An unconfirmed submission must be reconciled before any explicit retry.
     package var requestID: String? {
         didSet {
-            if requestID == nil { expectedHeadTurnID = nil }
+            if requestID == nil {
+                expectedHeadTurnID = nil
+                requestModel = nil
+            }
         }
     }
     /// A retry must target the same head even if another window has moved the thread forward.
     package var expectedHeadTurnID: String?
+    var requestModel: String?
 
     package init(
         text: String = "", location: Location = .local, access: Access = .none, baseBranch: String = "HEAD",
@@ -72,6 +76,7 @@ package struct SavedDraft: Codable, Equatable, Sendable, CustomStringConvertible
         }
         requestID = previous.requestID
         expectedHeadTurnID = previous.expectedHeadTurnID
+        requestModel = previous.requestModel
     }
 
     // A visually identical Unicode edit can change the submitted UTF-8 bytes.
@@ -83,6 +88,7 @@ package struct SavedDraft: Codable, Equatable, Sendable, CustomStringConvertible
 
     package static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.matchesInput(rhs)
+            && lhs.requestModel == rhs.requestModel
             && lhs.requestID.map { Data($0.utf8) } == rhs.requestID.map { Data($0.utf8) }
             && lhs.expectedHeadTurnID.map { Data($0.utf8) } == rhs.expectedHeadTurnID.map { Data($0.utf8) }
     }

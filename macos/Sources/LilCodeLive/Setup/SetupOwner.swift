@@ -86,7 +86,7 @@ struct SetupOwner {
         let credentialStatus: String
 
         func matches(_ choice: LocalProvider) -> Bool {
-            agent == choice.rawValue && provider == (choice == .codex ? "openai" : "anthropic")
+            agent == choice.rawValue && provider == (choice == .claude ? "anthropic" : "openai")
         }
     }
 
@@ -98,17 +98,20 @@ struct SetupOwner {
         return list.accounts
     }
 
-    func nextCodexLabel() async throws -> String {
+    func nextKeyLabel(for provider: LocalProvider) async throws -> String {
         // Keep free-form text out of the public account label on the key form.
-        let names = Set(try await accounts().filter { $0.agent == "codex" }.map { $0.name.lowercased() })
+        guard provider.supportsKey else { throw LocalSetupError.keyAccountUnavailable }
+        let names = Set(try await accounts().filter { $0.matches(provider) }.map { $0.name.lowercased() })
+        let prefix = provider.title + " API "
         var index = 1
-        while names.contains("codex api \(index)") { index += 1 }
-        return "Codex API \(index)"
+        while names.contains(prefix.lowercased() + String(index)) { index += 1 }
+        return prefix + String(index)
     }
 
-    func keyAccounts() async throws -> [LocalKeyAccount] {
-        try await accounts().compactMap {
-            guard $0.matches(.codex), $0.auth == "apiKey", $0.credentialStatus == "apiKey", !$0.name.isEmpty
+    func keyAccounts(for provider: LocalProvider) async throws -> [LocalKeyAccount] {
+        guard provider.supportsKey else { throw LocalSetupError.keyAccountUnavailable }
+        return try await accounts().compactMap {
+            guard $0.matches(provider), $0.auth == "apiKey", $0.credentialStatus == "apiKey", !$0.name.isEmpty
             else { return nil }
             return LocalKeyAccount(id: $0.accountId, name: $0.name)
         }
@@ -118,10 +121,11 @@ struct SetupOwner {
         let provider = selection.provider
         if let keyID = selection.keyAccountID {
             guard !restoring || savedID == keyID,
-                let key = try await keyAccounts().first(where: { $0.id == keyID })
+                let key = try await keyAccounts(for: provider).first(where: { $0.id == keyID })
             else { throw LocalSetupError.keyAccountUnavailable }
             return LocalAccount(id: key.id, name: key.name, selection: selection)
         }
+        guard provider.supportsSubscription else { throw LocalSetupError.keyAccountUnavailable }
         let account = try await subscription(for: provider, savedID: savedID, restoring: restoring)
         return LocalAccount(id: account.accountId, name: account.name, selection: selection)
     }

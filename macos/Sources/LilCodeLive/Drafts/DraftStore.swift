@@ -135,6 +135,11 @@ package actor DraftStore {
     private func validate(_ scope: DraftScope, _ windows: [SavedWindow] = []) throws {
         func present(_ id: String) -> Bool { !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         func valid(_ draft: SavedDraft, followUp: Bool) -> Bool {
+            if let model = draft.requestModel {
+                guard !followUp, draft.requestID != nil, LocalSelection.isOpenCodeModel(model) else {
+                    return false
+                }
+            }
             guard scope.projectID != nil || (draft.access == .none && draft.location == .local) else {
                 return false
             }

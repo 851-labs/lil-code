@@ -67,7 +67,10 @@ import Foundation
         }
         threadIDs = ids
         itemIDs = items
-        return (account, draft(state.fresh, model: "Default"), threads, state.selected.flatMap { ids[$0] })
+        return (
+            account, draft(state.fresh, model: state.initialModel ?? "Default"), threads,
+            state.selected.flatMap { ids[$0] }
+        )
     }
 
     private func draft(_ input: ConnectedState.Input, model: String) -> Draft {

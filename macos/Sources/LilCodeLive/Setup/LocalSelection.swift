@@ -1,14 +1,18 @@
 import Foundation
 
 package enum LocalProvider: String, CaseIterable, Codable, Sendable {
-    case codex, claude
+    case codex, claude, opencode
 
-    var loginTitle: String { self == .codex ? "ChatGPT" : "Claude Code" }
+    static let subscriptions = allCases.filter(\.supportsSubscription)
+    var supportsSubscription: Bool { self != .opencode }
+    var supportsKey: Bool { self != .claude }
+    var loginTitle: String { self == .codex ? "ChatGPT" : title }
 
     package var title: String {
         switch self {
         case .codex: "Codex"
         case .claude: "Claude Code"
+        case .opencode: "OpenCode"
         }
     }
 }
@@ -30,7 +34,8 @@ package struct LocalSelection: Codable, Equatable, Sendable {
     package let provider: LocalProvider
     package let executable: URL
     package let keyAccountID: String?
-    private var otherExecutable: URL?
+    let model: String?
+    package private(set) var launch: ServiceLaunch
     private enum Auth: String, Codable { case subscription, apiKey }
     private let auth: Auth
 
@@ -38,38 +43,45 @@ package struct LocalSelection: Codable, Equatable, Sendable {
 
     // Losing an API account ID must never restore a subscription instead.
     var isValid: Bool {
+        guard launch[provider] == executable, launch.providerNetwork else { return false }
+        guard provider == .opencode ? Self.isOpenCodeModel(model) : model == nil else { return false }
         switch auth {
-        case .subscription: keyAccountID == nil
-        case .apiKey: provider == .codex && keyAccountID?.isEmpty == false
+        case .subscription: return provider.supportsSubscription && keyAccountID == nil
+        case .apiKey: return provider.supportsKey && keyAccountID?.isEmpty == false
         }
+    }
+
+    static func isOpenCodeModel(_ value: String?) -> Bool {
+        guard let value, value.hasPrefix("openai/"), (8...128).contains(value.utf8.count) else { return false }
+        let name = value.dropFirst(7)
+        return name.first?.isLetter == true && !name.hasPrefix("sk-")
+            && name.utf8.allSatisfy {
+                (48...57).contains($0) || (65...90).contains($0)
+                    || (97...122).contains($0) || [45, 46, 95].contains($0)
+            }
     }
 
     package init(
         provider: LocalProvider, executable: URL, detected: [LocalProvider: URL] = [:],
-        keyAccountID: String? = nil
+        keyAccountID: String? = nil, model: String? = nil
     ) {
         self.provider = provider
         self.executable = executable
         self.keyAccountID = keyAccountID
+        self.model = model
         auth = keyAccountID == nil ? .subscription : .apiKey
-        otherExecutable = detected[provider == .codex ? .claude : .codex]
+        var tools = detected
+        tools[provider] = executable
+        launch = ServiceLaunch(tools: tools)
     }
 
     /// A second CLI may have been added after this account was saved.
     /// Share the confirmed launch options without changing this account's tool.
     func sharingTools(with launch: ServiceLaunch) -> Self {
-        guard (provider == .codex ? launch.codex : launch.claude) == executable else { return self }
+        guard launch[provider] == executable else { return self }
         var updated = self
-        updated.otherExecutable = provider == .codex ? launch.claude : launch.codex
+        updated.launch = launch
         return updated
-    }
-
-    package var launch: ServiceLaunch {
-        ServiceLaunch(
-            codex: provider == .codex ? executable : otherExecutable,
-            claude: provider == .claude ? executable : otherExecutable,
-            providerNetwork: true
-        )
     }
 }
 
@@ -107,6 +119,8 @@ package enum LocalSetupError: Error, Equatable, LocalizedError {
             "Choose a trusted native Codex executable installed on this Mac."
         case .missingTool(.claude):
             "Choose the signed native Claude Code executable installed on this Mac."
+        case .missingTool(.opencode), .signInRequired(.opencode):
+            "OpenCode requires the native v2 executable and a separately billed OpenAI API key."
         case .signInRequired(.codex):
             "Run codex login in Terminal, sign in with ChatGPT, then retry."
         case .signInRequired(.claude):
@@ -122,7 +136,7 @@ package enum LocalSetupError: Error, Equatable, LocalizedError {
         case .accountChanged:
             "The saved account changed. Check your sign-in and reconnect the account."
         case .keyAccountUnavailable:
-            "Choose a configured Codex API account or add a new key."
+            "Choose a matching API account or add a new key."
         case .settingsUnavailable:
             "Couldn’t open saved accounts and projects. Check access to Application Support."
         }

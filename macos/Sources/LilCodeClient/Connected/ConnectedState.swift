@@ -12,6 +12,7 @@ package struct ConnectedState {
     package var projects: [Project] = []
     package var accounts: [Account] = []
     package let subscription: Bool
+    package var initialModel: String?
     package var projectBinding: String?
     package var projectAvailable = true
     var canChooseAccess: Bool { projectID != nil && projectAvailable && !locked }

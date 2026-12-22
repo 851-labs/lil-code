@@ -4,7 +4,7 @@ import LilCodeUI
 
 /// The secure field is the only editor for a portable key. Nothing is bound
 /// to the setup model, window restoration, defaults or a draft.
-@MainActor final class CodexAccountSheet: NSObject, NSTextFieldDelegate {
+@MainActor final class KeyAccountSheet: NSObject, NSTextFieldDelegate {
     let window: NSPanel
     let key = NSSecureTextField()
     let billing = Tool.checkbox(
@@ -16,13 +16,13 @@ import LilCodeUI
     private let validation = label("", 12, .secondaryLabelColor)
     private var reply: (@MainActor (Data?) -> Void)?
 
-    init(name: String, reply: @escaping @MainActor (Data?) -> Void) {
+    init(provider: LocalProvider, name: String, reply: @escaping @MainActor (Data?) -> Void) {
         self.reply = reply
         window = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 482, height: 323),
             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         super.init()
-        window.title = "Add Codex API Account"
+        window.title = "Add \(provider.title) API Account"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false

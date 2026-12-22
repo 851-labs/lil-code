@@ -8,6 +8,27 @@ import Testing
 /// The provider is always the inert native executable built from CodexFixture.
 @Suite(.enabled(if: RustWorkspace.enabled), .serialized)
 struct NativeIntegrationTests {
+    @Test func twoLiveChatsKeepTheirOwnSessionAndContinuedTurn() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try fixture.signIn()
+        try await fixture.foreground { service in
+            let account = try await fixture.setup.connect(fixture.selection, using: service)
+            let access = try await checkedAccess(account, using: service)
+            let a = try await access.submit(prepare("One", in: access))
+            _ = try await waitFor(a, in: access)
+            let b = try await access.submit(prepare("Two", in: access))
+            _ = try await waitFor(b, in: access)
+            #expect(a.threadID != b.threadID)
+            for (first, original) in [(a, "One"), (b, "Two")] {
+                let next = try await access.submit(prepare("Continue", in: access, after: first))
+                let result = try await waitFor(next, in: access)
+                #expect(result.thread.threadID == first.threadID && next.turnID != first.turnID)
+                #expect(result.items.map(\.text) == [original, "Native started", "Continue", "Native continued"])
+            }
+        }
+    }
+
     @Test func subscriptionRequiresSignInAndResumesTheOriginalThread() async throws {
         let fixture = try ProviderFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -165,11 +186,11 @@ struct NativeIntegrationTests {
         let setup = fixture.setup
         let first = try await fixture.managed { service, _ in
             try fixture.trackMarker()
-            #expect(try await setup.keyAccounts(using: service).isEmpty)
-            let destination = try await service.prepareCodexAccount()
+            #expect(try await setup.keyAccounts(for: .codex, using: service).isEmpty)
+            let destination = try await service.prepareKeyAccount(for: .codex)
             let key = Data("inert-test-value".utf8)
-            let account = try await service.addCodexAccount(destination, key: key)
-            #expect(try await setup.keyAccounts(using: service) == [account])
+            let account = try await service.addKeyAccount(destination, key: key)
+            #expect(try await setup.keyAccounts(for: .codex, using: service) == [account])
             let selection = LocalSelection(
                 provider: .codex, executable: fixture.selection.executable, keyAccountID: account.id)
             let connected = try await setup.connect(selection, using: service)
@@ -181,8 +202,8 @@ struct NativeIntegrationTests {
             #expect(reply.items.map(\.text) == ["No project", "API started"])
             // Switching between two saved accounts on the same provider
             // must also switch the client grant, even without a folder.
-            let another = try await service.prepareCodexAccount()
-            let second = try await service.addCodexAccount(another, key: key)
+            let another = try await service.prepareKeyAccount(for: .codex)
+            let second = try await service.addKeyAccount(another, key: key)
             let alternate = LocalSelection(
                 provider: .codex, executable: fixture.selection.executable, keyAccountID: second.id)
             let switched = try await setup.connect(alternate, using: service)

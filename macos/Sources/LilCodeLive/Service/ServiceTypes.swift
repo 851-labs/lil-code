@@ -1,24 +1,45 @@
 import Foundation
 
-package struct ServiceLaunch: Equatable, Sendable {
+package struct ServiceLaunch: Codable, Equatable, Sendable {
     package let codex: URL?
     package let claude: URL?
+    package let opencode: URL?
     package let providerNetwork: Bool
 
-    package init(codex: URL? = nil, claude: URL? = nil, providerNetwork: Bool = false) {
+    package init(codex: URL? = nil, claude: URL? = nil, opencode: URL? = nil, providerNetwork: Bool = false) {
         self.codex = codex
         self.claude = claude
+        self.opencode = opencode
         self.providerNetwork = providerNetwork
+    }
+
+    init(tools: [LocalProvider: URL]) {
+        self.init(codex: tools[.codex], claude: tools[.claude], opencode: tools[.opencode], providerNetwork: true)
+    }
+
+    subscript(_ provider: LocalProvider) -> URL? {
+        switch provider {
+        case .codex: codex
+        case .claude: claude
+        case .opencode: opencode
+        }
+    }
+
+    var tools: [LocalProvider: URL] {
+        Dictionary(
+            uniqueKeysWithValues: LocalProvider.allCases.compactMap { item in
+                self[item].map { (item, $0) }
+            })
     }
 
     func arguments() throws -> [String] {
         var flags = [String]()
-        for (option, url) in [("--codex", codex), ("--claude", claude)] {
-            guard let url else { continue }
+        for provider in LocalProvider.allCases {
+            guard let url = self[provider] else { continue }
             guard url.isFileURL, url.path.hasPrefix("/"), !url.path.utf8.contains(0) else {
                 throw ServiceFailure.invalidRequest
             }
-            flags += [option, url.path]
+            flags += ["--" + provider.rawValue, url.path]
         }
         if providerNetwork { flags.append("--provider-network") }
         return flags

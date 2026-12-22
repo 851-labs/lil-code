@@ -12,7 +12,7 @@ import Testing
         let paste = try #require(edit.items.first { $0.action == #selector(NSText.paste(_:)) })
         #expect(paste.keyEquivalent == "v" && paste.keyEquivalentModifierMask == .command && paste.target == nil)
         var calls = 0
-        let sheet = CodexAccountSheet(name: "Codex API 1") { bytes in
+        let sheet = KeyAccountSheet(provider: .codex, name: "Codex API 1") { bytes in
             calls += 1
             #expect(bytes == nil)
         }
@@ -107,16 +107,16 @@ struct CodexAccountCommandTests {
             .success(Script.ready), .success(result),
         ])
         let service = script.service(launch: launch)
-        let destination = try await service.prepareCodexAccount()
+        let destination = try await service.prepareKeyAccount(for: .codex)
         #expect(destination.name == "Codex API 2")
         #expect(await script.calls.count == 4)
         for value in ["", "\n", "test value", String(repeating: "x", count: 4097)] {
             await #expect(throws: ServiceFailure.invalidRequest) {
-                try await service.addCodexAccount(destination, key: Data(value.utf8))
+                try await service.addKeyAccount(destination, key: Data(value.utf8))
             }
         }
         let key = "inert-test-value"
-        let account = try await service.addCodexAccount(destination, key: Data(key.utf8))
+        let account = try await service.addKeyAccount(destination, key: Data(key.utf8))
         #expect(account.id == "b" && account.name == destination.name)
         let calls = await script.calls
         try #require(calls.count == 6)
@@ -138,9 +138,9 @@ struct CodexAccountCommandTests {
             .success(changed),
         ])
         let service = script.service(launch: launch)
-        let destination = try await service.prepareCodexAccount()
+        let destination = try await service.prepareKeyAccount(for: .codex)
         await #expect(throws: ServiceFailure.changed) {
-            try await service.addCodexAccount(destination, key: Data("inert-test-value".utf8))
+            try await service.addKeyAccount(destination, key: Data("inert-test-value".utf8))
         }
         #expect(await script.calls.map { $0.args[0] } == ["discover", "ensure", "api", "api", "discover"])
     }

@@ -19,7 +19,7 @@ struct LocalSetupPanelTests {
                 charactersIgnoringModifiers: value, isARepeat: false, keyCode: code))
     }
 
-    @Test(arguments: LocalProvider.allCases)
+    @Test(arguments: LocalProvider.subscriptions)
     func firstClickUsesTheChosenSubscriptionAndNeverLoadsAPIAccounts(_ provider: LocalProvider) throws {
         _ = NSApplication.shared
         var submissions = [LocalSelection]()
@@ -49,7 +49,7 @@ struct LocalSetupPanelTests {
         #expect(!panel.window.isVisible)
     }
 
-    @Test(arguments: LocalProvider.allCases)
+    @Test(arguments: LocalProvider.subscriptions)
     func keyboardSubmissionAndSignInRepairRetryOnlyTheRequestedSubscription(_ provider: LocalProvider) throws {
         _ = NSApplication.shared
         let tool = provider == .codex ? codex : claude
@@ -158,7 +158,7 @@ struct LocalSetupPanelTests {
         defer { panel.close() }
         let form = panel.form
         panel.welcome.more.performClick(nil)
-        #expect(form.providers.segmentCount == 3 && form.providers.selectedSegment == 1)
+        #expect(form.providers.segmentCount == 4 && form.providers.selectedSegment == 1)
         #expect(form.accounts.isHidden && form.source.stringValue.contains("Claude subscription"))
         form.providers.selectedSegment = 2
         #expect(form.providers.sendAction(form.providers.action, to: form.providers.target))
@@ -190,6 +190,40 @@ struct LocalSetupPanelTests {
         #expect(selected.launch == launches.first && submissions.count == 1)
         panel.showError("Account temporarily unavailable.")
         #expect(form.allow.state == .off && !form.connect.isEnabled)
+    }
+
+    @Test func openCodeRequiresAnExplicitModelAndNewConsentAfterEditingIt() throws {
+        _ = NSApplication.shared
+        let executable = URL(filePath: "/Example/bin/opencode")
+        var launches = [ServiceLaunch]()
+        var submissions = [LocalSelection]()
+        let panel = LocalSetupPanel(
+            detected: [.opencode: executable], selection: nil,
+            onLoadAccounts: { launches.append($0) }, onConnect: { submissions.append($0) })
+        defer { panel.close() }
+        panel.welcome.more.performClick(nil)
+        let form = panel.form
+        #expect(form.providers.selectedSegment == 3 && !form.model.isHidden)
+        #expect(form.source.stringValue.contains("separately billed OpenAI"))
+        form.load.performClick(nil)
+        #expect(launches == [ServiceLaunch(opencode: executable, providerNetwork: true)])
+        panel.showAccounts([.init(id: "own", name: "OpenCode API 1")])
+        form.send(.account("own"))
+        for invalid in ["", "other/test", "openai/", "openai/test invalid", "openai/test\n"] {
+            form.send(.model(invalid))
+            form.send(.allow(true))
+            #expect(!form.connect.isEnabled && !form.allow.isEnabled)
+        }
+        form.send(.model("openai/test-1"))
+        form.allow.performClick(nil)
+        #expect(form.connect.isEnabled)
+        form.send(.model("openai/test-2"))
+        #expect(form.allow.state == .off && !form.connect.isEnabled)
+        form.allow.performClick(nil)
+        form.connect.performClick(nil)
+        let selected = try #require(submissions.first)
+        #expect(selected.provider == .opencode && selected.model == "openai/test-2")
+        #expect(!selected.isSubscription && selected.keyAccountID == "own")
     }
 
     @Test func reloadingAccountsAndChangingToolsNeverFallBackToSubscription() {

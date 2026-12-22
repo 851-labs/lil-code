@@ -19,6 +19,7 @@ enum ProviderSignIn {
         let arguments: [String]
         let signature: String
         switch selection.provider {
+        case .opencode: throw LocalSetupError.keyAccountUnavailable
         case .codex:
             arguments = ["login"]
             signature =

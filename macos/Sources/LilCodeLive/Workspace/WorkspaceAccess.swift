@@ -16,6 +16,7 @@ struct WorkspaceAccess: Sendable {
     let isSubscription: Bool
     let projectURL: URL?
     let verifiedProject: LocalSettings.Project?
+    private(set) var initialModel: String? = nil
 
     var hasApproval: Bool { scope.projectID != nil && supports("approval.respond", grant: "approve") }
     var canStart: Bool { supports("thread.start", grant: "run") }
@@ -35,14 +36,18 @@ struct WorkspaceAccess: Sendable {
             project: workspace.projectURL?.lastPathComponent ?? "No project",
             account: workspace.accountName,
             isSubscription: selection.isSubscription, projectURL: workspace.projectURL,
-            verifiedProject: workspace.project)
+            verifiedProject: workspace.project, initialModel: selection.model)
     }
 
     static func open(
         service: LocalService, session: ServiceSession, projectID: String?, accountID: String,
         agent: String, project: String, account: String, isSubscription: Bool, projectURL: URL? = nil,
-        verifiedProject: LocalSettings.Project? = nil
+        verifiedProject: LocalSettings.Project? = nil, initialModel: String? = nil
     ) async throws -> Self {
+        guard
+            agent == "opencode"
+                ? (!isSubscription && LocalSelection.isOpenCodeModel(initialModel)) : initialModel == nil
+        else { throw ServiceFailure.denied }
         let endpoint = session.endpoint
         let api = try LilCodeAPI(loopback: endpoint.url, token: session.token)
         let info = try await api.hello()
@@ -79,7 +84,8 @@ struct WorkspaceAccess: Sendable {
         return Self(
             service: service, session: session, scope: scope, api: api, grant: grant, methods: methods,
             agent: agent, project: project, account: account,
-            isSubscription: isSubscription, projectURL: projectURL, verifiedProject: verifiedProject)
+            isSubscription: isSubscription, projectURL: projectURL, verifiedProject: verifiedProject,
+            initialModel: initialModel)
     }
 
     func recheck(checkProject: Bool = false) async throws {
@@ -137,10 +143,11 @@ struct WorkspaceAccess: Sendable {
         guard canStart, input.expectedHeadTurnID == nil,
             permission != .none || input.location == .local
         else { throw ServiceFailure.denied }
+        guard input.requestModel == initialModel else { throw ServiceFailure.changed }
         return try api.prepareThreadStart(
             requestID: requestID, accountID: scope.accountID, prompt: input.text, projectID: scope.projectID,
             location: input.location == .local ? .local : .newWorktree(base: input.baseBranch),
-            access: permission)
+            model: initialModel, access: permission)
     }
 
     func submit(_ request: LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>) async throws -> LilCodeAPI.Receipt {
