@@ -19,7 +19,7 @@ struct CodexGuideTests {
             "Completed", "Work open", "Searches open", "Rich answer", "Stopped", "Working", "Mixed calls",
         ]
         try #require(all.count == 7 && !gallery.inspectorToggle.isHidden)
-        gallery.inspectorToggle.performClick(nil)
+        #expect(gallery.showsInspector && !gallery.inspector.isHidden)
         let contents = gallery.inspector.list
         #expect(ComponentStory.transcript.variants == names)
         #expect(contents.items.map(\.title) == names)

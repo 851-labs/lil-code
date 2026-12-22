@@ -18,7 +18,7 @@ final class Gallery: Surface {
     private let name = Chrome.label("", 14, weight: .semibold)
     private(set) var story = ComponentStory.transcript
     private var prefersSidebar = true
-    private var prefersInspector = false
+    private var prefersInspector = true
     private var availableForPanes: CGFloat { max(210, bounds.width - 542) }
     private var sidebarWidth: CGFloat = 255
     private var inspectorWidth: CGFloat = 260
@@ -106,7 +106,7 @@ final class Gallery: Surface {
 
     func toggleSidebar() {
         prefersSidebar = sidebarHidden
-        if prefersSidebar && sidebarHidden { prefersInspector = false }
+        if prefersSidebar && sidebarHidden && showsInspector { prefersInspector = false }
         adjustPanels()
     }
     func toggleInspector() {

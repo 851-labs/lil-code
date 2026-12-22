@@ -53,6 +53,8 @@ import Testing
 
     @Test func oneSubscriptionActionFocusesTheRealEditorAndAcceptsTheFirstKeystroke() throws {
         let (window, gallery) = fixture(.welcome)
+        window.setContentSize(CGSize(width: 1490, height: 870))
+        window.layoutIfNeeded()
         defer {
             gallery.stage.clear()
             window.close()

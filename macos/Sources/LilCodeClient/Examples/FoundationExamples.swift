@@ -21,10 +21,13 @@ extension ComponentStory {
             return (surface, text)
         }
         root.arrange = { size in
-            let w = floor((size.width - 28) / 3)
+            // Share each boundary, including at widths that don't divide evenly.
+            var x: CGFloat = 0
             for (i, pair) in layers.enumerated() {
-                pair.0.place(CGFloat(i) * (w + 14), 0, w, size.height)
-                pair.1.place(0, (size.height - 18) / 2, w, 18)
+                let edge = (size.width * CGFloat(i + 1) / CGFloat(layers.count)).rounded()
+                pair.0.place(x, 0, edge - x, size.height)
+                pair.1.place(0, (size.height - 18) / 2, edge - x, 18)
+                x = edge
             }
         }
         return ComponentExample(root, widths: 310...ComponentExample.columnWidth) { _, _ in 132 }

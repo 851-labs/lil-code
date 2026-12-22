@@ -34,7 +34,7 @@ enum ControlSource {
             let row = NSStackView()
             row.orientation = .horizontal
             row.distribution = .fillEqually
-            row.spacing = 14
+            row.spacing = 0
             for (name, material) in materials {
                 let surface = NSVisualEffectView()
                 surface.material = material

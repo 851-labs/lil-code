@@ -105,7 +105,7 @@ import LilCodeClient
 extension ComponentStory {
     var previewStyle: ExampleFrame.Style {
         switch id {
-        case Self.panels.id, Self.settings.id, Self.welcome.id, Self.splitter.id: .window
+        case Self.panels.id, Self.settings.id, Self.welcome.id, Self.splitter.id, Self.surfaces.id: .window
         case Self.benchmarks.id, Self.stress.id, Self.symbols.id, Self.colors.id, Self.typography.id: .page
         default: .card
         }

@@ -4,7 +4,7 @@ import LilCodeUI
 extension ComponentStory {
     package static let markdown = ComponentStory(
         "markdown", "Markdown", "text.alignleft",
-        "Choose Show code to see the Markdown behind each reply. Select text to copy it or click a link to open it.",
+        "Compare each reply with the Markdown below it. Select text to copy it or click a link to open it.",
         variants: MarkdownSample.all.map(\.title),
         keywords: ["md", "formatting", "subheading", "checklist", "horizontal rule", "fences"]
     ) { index in
@@ -164,7 +164,7 @@ struct MarkdownSample {
         reply.show(source, assets: assets, wraps: wraps)
         reply.setAccessibilityLabel("Rendered reply")
         let example = ComponentExample(reply) { width, _ in reply.arrange(width: width) }
-        example.source = ExampleSource(source, language: .markdown)
+        example.source = ExampleSource(source, language: .markdown, isCollapsible: false)
         reply.wrap = { [weak reply, weak example] index in
             if !wraps.insert(index).inserted { wraps.remove(index) }
             reply?.show(source, assets: assets, wraps: wraps)

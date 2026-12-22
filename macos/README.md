@@ -88,8 +88,9 @@ In Pixelbook, press **⌘K** to search every page, including pages inside
 collapsed groups. Return opens the selected page or matching example.
 Escape returns to your previous view. **⌘F** filters just the sidebar.
 
-On pages with multiple examples, use the right toolbar button or **⇧⌘D**
-to show the **Table of Contents**. Select a heading or use the Up and Down
+The **Table of Contents** opens by default on pages with multiple examples.
+Use the right toolbar button or **⇧⌘D** to hide or show it.
+Select a heading or use the Up and Down
 keys to move between examples. The selection follows the page as you scroll.
 In a narrow window the inspector temporarily replaces the sidebar.
 
@@ -135,8 +136,8 @@ Choose **Show code** under either example to see how to blend with the
 desktop behind the window or with content inside it.
 
 **Foundations → Markdown** renders each sample with the transcript’s reply
-view. Choose **Show code** to inspect the raw Markdown below it. Copy keeps
-the original indentation and line breaks even when the source is collapsed.
+view. The raw Markdown is always visible and selectable below each reply.
+Copy keeps the original indentation and line breaks.
 Press **⌘K** and search for **Nested lists** or **Fenced code**. Hover over
 a link in a rendered reply, or use Tab to select it and Return to open it.
 Web links open in the default browser. The sample note and map open in
@@ -191,8 +192,9 @@ from public controls can live entirely in Pixelbook, like
 Choose the layout with [`ComponentStory.previewStyle`](Sources/Pixelbook/Catalog.swift).
 Controls default to a padded card with a dotted grid behind the live example.
 Use `.window` for previews that fill the frame up to any source footer,
-such as Split Divider. Use `.page` for a tool or reference table that uses
-the guide’s margins.
+such as Split Divider and Surfaces. Use `.page` for a tool or reference table
+that uses the guide’s margins. Pass `isCollapsible: false` to `ExampleSource`
+when the entire source should stay visible.
 [Window Panels](Sources/LilCodeClient/Examples/WindowExamples.swift) uses
 inactive AppKit window buttons to show where the real window controls sit.
 

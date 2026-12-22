@@ -84,14 +84,29 @@ struct ControlPreviewTests {
         for (index, section) in stage.sections.enumerated() {
             let code = try #require(section.code)
             #expect(code.example.language == .swift && !code.expanded)
-            #expect(section.preview.style == .card && section.preview.sampleHeight == code.frame.minY)
+            #expect(section.preview.style == .window && section.preview.sampleHeight == code.frame.minY)
             let materials = section.example.view.subviews.compactMap { $0 as? NSVisualEffectView }
             #expect(materials.map(\.material) == [.sidebar, .windowBackground, .popover])
             let mode: NSVisualEffectView.BlendingMode = index == 0 ? .behindWindow : .withinWindow
             #expect(materials.allSatisfy { $0.blendingMode == mode })
+            for width: CGFloat in [320, 640, 819, 820] {
+                _ = section.arrange(width: width, available: 680)
+                let row = section.example.view
+                row.layoutSubtreeIfNeeded()
+                #expect(row.frame == CGRect(x: 0, y: 0, width: width, height: code.frame.minY))
+                var edge: CGFloat = 0
+                for material in materials {
+                    #expect(material.frame.minX == edge && material.frame.minY == 0)
+                    #expect(material.frame.height == row.bounds.height)
+                    #expect(abs(material.frame.width - width / 3) < 1)
+                    edge = material.frame.maxX
+                }
+                #expect(edge == row.bounds.maxX)
+            }
             let name = index == 0 ? "behindWindow" : "withinWindow"
             code.copy(to: board)
             let snippet = try #require(board.string(forType: .string))
+            #expect(snippet.contains("row.spacing = 0"))
             #expect(snippet.contains("BlendingMode = .\(name)") && snippet.contains("surface.blendingMode = mode"))
             #expect(
                 snippet.contains(".sidebar") && snippet.contains(".windowBackground")
@@ -232,6 +247,8 @@ struct ControlPreviewTests {
             window.close()
         }
         let index = try #require(ButtonSection.supported.firstIndex(of: .actions))
+        gallery.toggleInspector()
+        window.layoutIfNeeded()
         gallery.stage.reveal(index)
         let section = gallery.stage.sections[index]
         let run = try #require(section.example.view.subviews.compactMap { $0 as? Tool }.first)

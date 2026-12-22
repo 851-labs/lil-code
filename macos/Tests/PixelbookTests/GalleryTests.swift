@@ -230,7 +230,9 @@ struct GalleryTests {
             }
             checkHit(gallery.inspectorToggle)
             checkHit(gallery.toggle)
-            #expect(split.receivesHover(at: split.convert(point, to: nil)))
+            let visibleDivider = gallery.sidebarHidden ? gallery.inspectorDivider : split
+            let grip = CGPoint(x: visibleDivider.bounds.midX, y: gallery.toggle.frame.midY)
+            #expect(visibleDivider.receivesHover(at: visibleDivider.convert(grip, to: nil)))
         }
     }
 
@@ -394,7 +396,7 @@ struct GalleryTests {
         let stage = gallery.stage
         for size in [CGSize(width: 1220, height: 870), CGSize(width: 820, height: 550)] {
             window.setContentSize(size)
-            var commonColumn: CGRect?
+            var columns: [CGFloat: CGRect] = [:]
             for story in Catalog.all {
                 gallery.choose(story)
                 window.layoutIfNeeded()
@@ -405,19 +407,20 @@ struct GalleryTests {
                 let contents = gallery.inspector.list.items.map(\.title)
                 #expect(contents == (headings.count > 1 ? headings : []))
                 #expect(gallery.inspectorToggle.isHidden == contents.isEmpty)
-                #expect(gallery.inspector.isHidden && gallery.inspectorDivider.isHidden)
+                #expect(gallery.inspector.isHidden == contents.isEmpty)
+                #expect(gallery.inspectorDivider.isHidden == contents.isEmpty)
                 #expect(stage.streams.isHidden == !stress)
                 let page = try #require(stage.scroll.documentView)
                 #expect(page.frame.width <= stage.scroll.contentSize.width)
                 #expect(stage.scroll.documentVisibleRect.minY == 0)
                 let column = try #require(stage.sections.first?.view.superview)
-                if let commonColumn {
+                if let commonColumn = columns[page.bounds.width] {
                     #expect(column.frame.minX == commonColumn.minX, "Shifted \(story.id)")
                     #expect(column.frame.width == commonColumn.width, "Different width for \(story.id)")
                 } else {
-                    commonColumn = column.frame
+                    columns[page.bounds.width] = column.frame
                     #expect(abs(column.frame.midX - page.bounds.midX) <= 0.5)
-                    if size.width == 1220 { #expect(column.frame.width == ComponentExample.columnWidth) }
+                    if page.bounds.width >= 908 { #expect(column.frame.width == ComponentExample.columnWidth) }
                 }
                 var last: CGFloat = 0
                 for (index, section) in stage.sections.enumerated() {
@@ -433,12 +436,12 @@ struct GalleryTests {
                     #expect(view.frame.height.isFinite && view.frame.height > 0, "Invalid height for \(key)")
                     let frame = section.preview
                     let reference = ["symbols", "colors", "typography", "benchmarks"].contains(story.id)
-                    let windowExample = ["panels", "settings", "welcome", "divider"].contains(story.id)
+                    let windowExample = ["panels", "settings", "welcome", "divider", "surfaces"].contains(story.id)
                     let style: ExampleFrame.Style = windowExample ? .window : (stress || reference ? .page : .card)
                     #expect(frame.style == style, "\(key)")
                     #expect(section.view.frame.minX == 0 && section.view.frame.width == column.frame.width)
                     #expect(view.isDescendant(of: frame))
-                    if story.id == "divider" {
+                    if story.id == "divider" || story.id == "surfaces" {
                         let code = try #require(section.code)
                         let live = CGRect(x: 0, y: 0, width: frame.bounds.width, height: code.frame.minY)
                         #expect(view.frame == live)
@@ -559,7 +562,9 @@ struct GalleryTests {
         native.controlSize = .large
         for width: CGFloat in [920, 1240] {
             window.setContentSize(CGSize(width: width, height: 760))
+            gallery.focusSearch()
             window.layoutIfNeeded()
+            #expect(!gallery.sidebarHidden && !tree.isHidden)
             let rect = field.convert(field.bounds, to: gallery)
             #expect(rect.minX == 10 && rect.maxX == tree.bounds.width - 10)
             #expect(rect.minY == ToolbarLayout(in: window).height + 9)
@@ -589,6 +594,7 @@ struct GalleryTests {
         let list = tree.list
         list.animationsEnabled = false
         gallery.choose(.surfaces)
+        gallery.focusSearch()
         window.layoutIfNeeded()
         let field = tree.search.convert(tree.search.bounds, to: list)
         let last = try #require(list.rect(for: ComponentStory.surfaces.id))

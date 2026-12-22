@@ -7,6 +7,29 @@ import Testing
 
 @MainActor
 struct ContentsInspectorTests {
+    @Test func windowsKeepIndependentPickersAndContents() throws {
+        _ = NSApplication.shared
+        let size = CGSize(width: 1220, height: 870)
+        let (first, guide) = galleryWindow(size: size, story: .markdown)
+        let (second, reference) = galleryWindow(size: size, story: .symbols)
+        defer {
+            guide.stage.clear()
+            reference.stage.clear()
+            first.close()
+            second.close()
+        }
+        let picker = try #require(reference.picker)
+        guide.toggleInspector()
+        guide.choose(.symbols)
+        guide.choose(.surfaces)
+        reference.choose(.markdown)
+        #expect(!guide.showsInspector && reference.showsInspector)
+        #expect(guide.picker == nil && reference.picker == nil)
+        #expect(picker.window == nil)
+        #expect(guide.inspector.list.items.count == ComponentStory.surfaces.variants.count)
+        #expect(reference.inspector.list.items.count == MarkdownSample.all.count)
+    }
+
     private func press(_ code: UInt16, in window: NSWindow) throws {
         let event = try #require(
             NSEvent.keyEvent(
@@ -29,11 +52,14 @@ struct ContentsInspectorTests {
         let index = try #require(ComponentStory.markdown.variants.firstIndex(of: "Nested lists"))
         let section = stage.sections[index]
         let source = try #require(section.code)
+        #expect(gallery.showsInspector && toggle.accessibilityLabel() == "Hide Table of Contents")
+        #expect(!gallery.inspector.isHidden && !gallery.sidebarHidden)
+        toggle.performClick(nil)
+        window.layoutIfNeeded()
         #expect(!gallery.showsInspector && toggle.accessibilityLabel() == "Show Table of Contents")
         #expect(toggle.toolTip?.contains(Shortcut.inspector.hint) == true)
         #expect(Shortcut.commands(in: .pixelbook).contains(.inspector))
         gallery.choose(.markdown, section: index)
-        source.toggle.invoke()
         window.layoutIfNeeded()
         let selection = NSRange(location: 2, length: 4)
         window.makeFirstResponder(source.example.text)
@@ -81,7 +107,7 @@ struct ContentsInspectorTests {
             window.close()
         }
         let contents = gallery.inspector.list
-        gallery.toggleInspector()
+        #expect(gallery.showsInspector && window.initialFirstResponder === contents)
         let last = try #require(contents.items.last?.id)
         contents.activate(last)
         window.layoutIfNeeded()
@@ -124,7 +150,7 @@ struct ContentsInspectorTests {
             gallery.stage.clear()
             window.close()
         }
-        gallery.toggleInspector()
+        #expect(gallery.showsInspector)
         let contents = gallery.inspector.list
         contents.activate(1)
         #expect(contents.items.map(\.title) == ["Behind window", "Within window"])

@@ -20,7 +20,9 @@ import LilCodeClient
             try capture(window, gallery, url: folder.appendingPathComponent(story.id + ".png"))
             if story.id == ComponentStory.markdown.id || story.id == ComponentStory.surfaces.id {
                 gallery.toggleInspector()
-                gallery.stage.sections.first?.code?.toggle.invoke()
+                if let code = gallery.stage.sections.first?.code, code.example.isCollapsible {
+                    code.toggle.invoke()
+                }
                 try capture(window, gallery, url: folder.appendingPathComponent(story.id + "-source.png"))
                 gallery.toggleInspector()
             }

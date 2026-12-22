@@ -54,11 +54,13 @@ package final class ExampleSource {
     }
 
     package let language: Language
+    package let isCollapsible: Bool
     private let reading = Reading()
     package var text: NSTextView { reading }
 
-    package init(_ source: String, language: Language = .swift) {
+    package init(_ source: String, language: Language = .swift, isCollapsible: Bool = true) {
         self.language = language
+        self.isCollapsible = isCollapsible
         let colored = Typeset.code(source, language: language.rawValue.lowercased())
         let display = NSMutableAttributedString(attributedString: colored)
         // System accents are vivid on the code well. Blend toward the current

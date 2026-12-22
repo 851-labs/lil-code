@@ -15,7 +15,7 @@ import Testing
         let samples = AccessSample.allCases
         let views = gallery.stage.sections.compactMap { $0.example.view as? ServerAccessView }
         try #require(views.count == samples.count)
-        gallery.inspectorToggle.performClick(nil)
+        #expect(gallery.showsInspector && !gallery.inspector.isHidden)
         let contents = gallery.inspector.list
         #expect(contents.items.map(\.title) == samples.map(\.rawValue))
         for i in samples.indices {

@@ -10,15 +10,18 @@ func galleryWindow(size: CGSize, story: ComponentStory) -> (NSWindow, Gallery) {
     window.isReleasedWhenClosed = false
     window.minSize = CGSize(width: 820, height: 550)
     let gallery = Gallery()
+    // AppKit mirrors insertions and removals across toolbars with the same
+    // identifier. Each window owns its own page-specific picker.
     window.configureToolbar(
-        "Pixelbook", title: gallery.toolbarTitle, backdrops: [gallery.backdrop, gallery.inspector.backdrop])
+        NSToolbar.Identifier("Pixelbook.\(UUID().uuidString)"), title: gallery.toolbarTitle,
+        backdrops: [gallery.backdrop, gallery.inspector.backdrop])
     window.contentView = gallery
     window.toolbarControls = gallery.toolbarControls
-    window.initialFirstResponder = gallery.navigator.list
     gallery.needsLayout = true
     gallery.layoutSubtreeIfNeeded()
     gallery.choose(story)
     gallery.layoutSubtreeIfNeeded()
+    window.initialFirstResponder = gallery.sidebarHidden ? gallery.inspector.list : gallery.navigator.list
     return (window, gallery)
 }
 
@@ -33,7 +36,7 @@ final class PixelbookApp: NSObject, NSApplicationDelegate, NSMenuItemValidation 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
         let size = CGSize(
-            width: min(1230, max(820, screen.width - 64)), height: min(890, max(550, screen.height - 60)))
+            width: min(1490, max(820, screen.width - 64)), height: min(890, max(550, screen.height - 60)))
         (window, gallery) = galleryWindow(size: size, story: start)
         menus()
         window.center()

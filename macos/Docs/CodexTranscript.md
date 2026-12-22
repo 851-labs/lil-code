@@ -127,7 +127,7 @@ Keep the composer outside the document flow. Allow content to pass beneath the s
 
 ## How this fits the Mac client
 
-Run `swift run pixelbook transcript` from `macos/`. Press **⇧⌘D** to show the **Table of Contents**. The examples follow the reference sequence 3, 2, 1, 4, 5, 6, 7. Each section is a real transcript with independent controls. Jumping between sections preserves changes. Reset restores the original disclosures, wrapping and scroll positions.
+Run `swift run pixelbook transcript` from `macos/`. The **Table of Contents** opens by default. Press **⇧⌘D** to toggle it. The examples follow the reference sequence 3, 2, 1, 4, 5, 6, 7. Each section is a real transcript with independent controls. Jumping between sections preserves changes. Reset restores the original disclosures, wrapping and scroll positions.
 
 | Guide state | Try it |
 | --- | --- |
