@@ -37,7 +37,7 @@ export const protocol: Guide = {
       blocks: [
         'Check `client.current` first. The [token’s filters](/access#sidebar) determine which conversations the server returns. A client can read projects and threads before anyone connects a harness.',
         'Call `project.list` and `thread.list` with `{}`. Group threads by `projectId` and put those with a null `projectId` under Chats. Pinned threads come first. Within each group the most recently updated threads come first. Set `includeArchived` to `true` to include archived threads.',
-        'Keep selection by `threadId`. Open it with `thread.read` and display the thread’s own agent and account. Choosing a different harness for a new draft should leave existing history and replies with their original account.',
+        'A project can have a Codex conversation and a Claude Code conversation side by side. Open each with `thread.read` using its `threadId`. Display that thread’s agent and account. Choosing a different harness for a new draft leaves both conversations with their original providers.',
         'With unrestricted read access, use `account.list` for names and billing methods. `agent.list` shows which tools are configured. Neither list proves a [sign-in is ready](/accounts#checking-agent-readiness). See the [CLI example](/cli#workspace) and [refresh on reconnect](/protocol#events).',
       ],
     },

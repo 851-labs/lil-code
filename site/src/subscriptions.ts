@@ -7,7 +7,7 @@ export const subscriptions: Guide = {
   title: 'Subscription access',
   group: 'Server',
   icon: UserRoundCheck,
-  lead: 'Sign in through the provider’s own command-line tool on the computer that runs your thread. Your plan and workspace must allow that tool.',
+  lead: 'Sign in through the provider’s command-line tool on the computer that runs your thread. Check that your plan and any organization policies allow the tool.',
   sections: [
     {
       id: 'project-access',
@@ -51,7 +51,7 @@ export const subscriptions: Guide = {
       blocks: [
         'Install the native Codex CLI. Run `codex login` and choose **Sign in with ChatGPT**. Use `codex login status` to check the sign-in method.',
         'For project work, use a CLI that confirms support for [isolated dynamic tools](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental). This feature is experimental in Codex 0.179.0. A working chat alone can’t confirm project support. If the CLI can’t isolate the tools, update Codex before trying again.',
-        'Lil Code requires the default private `~/.codex/auth.json` file. Only its owner should have access. A symlink, a different Codex home or a login kept only in Keychain won’t work. Check [OpenAI’s credential storage options](https://learn.chatgpt.com/docs/auth) and follow your workspace policy.',
+        'Lil Code requires the default private `~/.codex/auth.json` file. Only its owner should have access. A symlink, a different Codex home or a login kept only in Keychain won’t work. Check [OpenAI’s credential storage options](https://learn.chatgpt.com/docs/auth) and follow your organization’s policy.',
         'Choose **Codex · ChatGPT** in [Mac preview build 8](/mac-preview#setup), or **Codex** in build 5. For a development server, [bind the sign-in](/accounts#using-a-local-sign-in) with `agent` set to `codex`.',
       ],
     },

@@ -170,7 +170,7 @@ export const examples = {
   },
   discover: shell('lil-code api list'),
   describeTurn: { language: 'Shell', code: 'lil-code api describe turn.start' },
-  workspace: shell(
+  sidebar: shell(
     call('client.current'),
     call('agent.list'),
     call('account.list'),

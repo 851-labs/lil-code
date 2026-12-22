@@ -185,12 +185,12 @@ test('account discovery is read-only and checking a subscription requires the ow
   }
 })
 
-test('workspace discovery reads the client grant and lists without running a turn', () => {
+test('the sidebar example reads the client grant and lists without running a turn', () => {
   const methods = ['client.current', 'agent.list', 'account.list', 'project.list', 'thread.list']
-  const code = examples.workspace.code
+  const code = examples.sidebar.code
   assert.deepEqual(Array.from(code.matchAll(/api call ([\w.]+)/g), m => m[1]), methods)
   for (const name of methods) {
-    const input = payload(examples.workspace, name)
+    const input = payload(examples.sidebar, name)
     assert.deepEqual(input, {})
     const method = assertInput(name, input)
     assert.equal(method.grant, name === 'client.current' ? 'discover' : 'read')
@@ -207,7 +207,7 @@ test('read-only examples restrict one account to chats or a single project witho
   ])
   for (const grant of grants) assert.equal(assertInput('client.issue', grant).grant, 'admin')
   for (const [query, path, hash] of [
-    ['Read the workspace', '/cli', 'workspace'],
+    ['List projects and conversations', '/cli', 'workspace'],
     ['shared sidebar', '/protocol', 'workspace'],
     ['read-only sidebar', '/access', 'sidebar'],
   ]) {

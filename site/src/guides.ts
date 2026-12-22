@@ -263,10 +263,10 @@ export const guides: Guide[] = [
       },
       {
         id: 'workspace',
-        title: 'Read the workspace',
+        title: 'List projects and conversations',
         blocks: [
           'Run these checks in your owner terminal. You can browse projects and threads before connecting a provider. These calls don’t send a prompt.',
-          examples.workspace,
+          examples.sidebar,
           'On a fresh profile you’ll see the supported tools, but no accounts, projects or threads. `available` tells you which tools the server has configured. To [check a local sign-in](/accounts#checking-agent-readiness), use `agent.inspect`.',
           'Try these calls again after the walkthrough. Both threads appear in the same list. If you’re building a client, [choose what it can read](/access#sidebar) before loading history.',
         ],
