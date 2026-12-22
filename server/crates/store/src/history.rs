@@ -135,6 +135,42 @@ impl Db {
         Ok(serde_json::from_str::<AttachmentRef>(&raw)? == *meta)
     }
 
+    /// Check visibility through a complete thread, turn and item. A replicated
+    /// item alone does not authorize access to the file it mentions.
+    pub fn account_references_attachment(
+        &self,
+        account: &str,
+        meta: &AttachmentRef,
+    ) -> Result<bool> {
+        // Start with this account's threads, then use item_page to look up
+        // each writer and thread ID instead of scanning every message.
+        let mut query = self
+            .conn
+            .prepare(
+                "SELECT file.value FROM records AS thread
+                 CROSS JOIN records AS item ON item.kind='item' AND item.writer=thread.writer
+                      AND json_extract(item.body,'$.threadId')=json_extract(thread.body,'$.threadId')
+                 JOIN records AS turn ON turn.kind='turn' AND turn.writer=thread.writer
+                      AND turn.id=json_extract(item.body,'$.turnId')
+                      AND json_extract(turn.body,'$.threadId')=thread.id
+                 JOIN json_each(item.body,'$.attachments') AS file
+                 WHERE thread.kind='thread' AND json_extract(thread.body,'$.accountId')=?1
+                   AND json_extract(thread.body,'$.projectId')=?2
+                   AND json_extract(file.value,'$.attachmentId')=?3",
+            )
+            .safe()?;
+        let mut rows = query
+            .query(params![account, meta.project_id, meta.attachment_id])
+            .safe()?;
+        while let Some(row) = rows.next().safe()? {
+            let raw: String = row.get(0).safe()?;
+            if serde_json::from_str::<AttachmentRef>(&raw)? == *meta {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Check whether the signed upload is already stored.
     pub fn has_attachment(&self, id: &str) -> Result<bool> {
         self.conn

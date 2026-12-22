@@ -1,6 +1,6 @@
 //! Query projections can be consumed without server implementation types.
 
-use lil_code_protocol::{Access, Status, Thread, Turn};
+use lil_code_protocol::{Access, AttachmentRef, Status, Thread, Turn};
 use lil_code_store::Db;
 use serde::Deserialize;
 use serde_json::json;
@@ -40,6 +40,37 @@ fn metadata_queries_exclude_credentials_and_deleted_profiles() {
         db.contains_credential("", Some(b"file: fixture-only-value"))
             .unwrap()
     );
+}
+
+#[test]
+fn an_attachment_must_belong_to_a_visible_turn_with_matching_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("fixture"), "attachment fixture").unwrap();
+    let mut meta: AttachmentRef = serde_json::from_value(json!({
+        "attachmentId":"a","projectId":"p","ownerId":"another-device",
+        "name":"input.txt","mediaType":"text/plain","byteLength":4
+    }))
+    .unwrap();
+    db.put(
+        "item",
+        "i",
+        &json!({"threadId":"t","turnId":"v","attachments":[meta]}),
+    )
+    .unwrap();
+    db.put(
+        "thread",
+        "t",
+        &json!({"threadId":"t","accountId":"first","projectId":"p"}),
+    )
+    .unwrap();
+    assert!(!db.account_references_attachment("first", &meta).unwrap());
+    db.put("turn", "v", &json!({"threadId":"other"})).unwrap();
+    assert!(!db.account_references_attachment("first", &meta).unwrap());
+    db.put("turn", "v", &json!({"threadId":"t"})).unwrap();
+    assert!(db.account_references_attachment("first", &meta).unwrap());
+    assert!(!db.account_references_attachment("second", &meta).unwrap());
+    meta.name = "different.txt".into();
+    assert!(!db.account_references_attachment("first", &meta).unwrap());
 }
 
 #[test]

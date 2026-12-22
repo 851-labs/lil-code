@@ -128,6 +128,72 @@ fn jpeg() -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn an_account_reader_only_sees_uploads_in_its_own_project_history() {
+    let root = tempdir().unwrap();
+    let host = Server::start(root.path(), "profile").await;
+    let project = host.project(root.path(), "demo").await;
+    let save = |name: &str| {
+        host.ok(
+            "account.save",
+            json!({"requestId":name,"agent":"fake","name":name,"auth":"none"}),
+        )
+    };
+    let first = &save("first").await["accountId"];
+    let second = &save("second").await["accountId"];
+    let issue = async |name: &str, account: &Value, scopes: &[&str]| {
+        host.ok(
+            "client.issue",
+            json!({
+                "requestId":name, "scopes":scopes, "accountId":account, "projectId":project
+            }),
+        )
+        .await["token"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let viewer = issue("viewer", first, &["read"]).await;
+    let uploader = issue("uploader", first, &["read", "run"]).await;
+    let other = issue("other", second, &["read"]).await;
+    let runner = issue("runner", second, &["read", "run"]).await;
+    let meta = host
+        .expect(
+            &uploader,
+            "attachment.upload",
+            upload(&project, "note.txt", "text/plain", b"private"),
+            200,
+        )
+        .await;
+    let query = json!({"attachmentId":meta["attachmentId"]});
+    host.expect(&uploader, "attachment.read", query.clone(), 200)
+        .await;
+    host.expect(&viewer, "attachment.read", query.clone(), 403)
+        .await;
+    let start = |account: &Value| {
+        json!({
+            "requestId":"send","accountId":account,"projectId":project,
+            "prompt":"test","attachmentIds":[meta["attachmentId"]]
+        })
+    };
+    let receipt = host
+        .expect(&uploader, "thread.start", start(first), 200)
+        .await;
+    host.completed(&receipt["threadId"], 1).await;
+    host.stop().await;
+
+    let host = Server::start(root.path(), "profile").await;
+    assert_eq!(
+        host.expect(&viewer, "attachment.read", query.clone(), 200)
+            .await["attachment"],
+        meta
+    );
+    host.expect(&other, "attachment.read", query, 403).await;
+    host.expect(&runner, "thread.start", start(second), 403)
+        .await;
+    host.stop().await;
+}
+
+#[tokio::test]
 async fn scopes_receipts_and_turn_references_survive_restart_and_direct_replication() {
     let root = tempdir().unwrap();
     let a = Server::start(root.path(), "a").await;

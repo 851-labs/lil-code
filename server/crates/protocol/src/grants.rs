@@ -93,7 +93,7 @@ pub struct Issue {
     pub allow_host_shell: bool,
     /// Required for all checkout permissions. Restricted clients cannot read group settings.
     pub project_id: Option<String>,
-    /// Requires run. Limit conversations to this account in the selected
+    /// Use read alone or include run. Limit conversations to this account in the selected
     /// project, or only those without a project when projectId is omitted.
     /// This does not grant access to a provider's local subscription login.
     pub account_id: Option<String>,

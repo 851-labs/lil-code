@@ -245,7 +245,8 @@ async fn account_only_grants_cannot_reveal_projects_settings_or_files() {
     let account = fake_account(&runtime, &owner, "a").await;
     let mut issue = json!({"requestId":"grant","accountId":account,"scopes":["read","run"]});
     for scopes in [
-        json!(["read"]),
+        json!(["approve"]),
+        json!(["read", "approve"]),
         json!(["read", "run", "fileRead"]),
         json!(["run", "git"]),
     ] {
@@ -376,6 +377,144 @@ async fn file_reads_by_thread_require_the_matching_account_even_in_a_shared_proj
                 assert_eq!(result.unwrap_err().kind, Kind::Forbidden);
             }
         }
+    }
+    control.shutdown().await;
+}
+
+async fn assert_sidebar_is_read_only(runtime: &Runtime, token: &str, chat: &Conversation) {
+    let account = &chat.start["accountId"];
+    let project = &chat.start["projectId"];
+    let id = &chat.receipt["threadId"];
+    for (method, params) in [
+        ("account.list", json!({})),
+        ("preferences.read", json!({})),
+        ("agent.inspect", json!({"agent":"fake","accountId":account})),
+        ("thread.start", chat.start.clone()),
+        (
+            "turn.start",
+            json!({"requestId":"follow","threadId":id,"prompt":"hello"}),
+        ),
+        (
+            "thread.update",
+            json!({"requestId":"pin","threadId":id,"pinned":true}),
+        ),
+        (
+            "turn.cancel",
+            json!({"requestId":"stop","threadId":id,"turnId":chat.receipt["turnId"]}),
+        ),
+        (
+            "approval.respond",
+            json!({"requestId":"deny","threadId":id,"turnId":chat.receipt["turnId"],"approvalId":"a","decision":"deny"}),
+        ),
+        (
+            "file.read",
+            json!({"projectId":project,"threadId":id,"path":"sample.txt"}),
+        ),
+    ] {
+        assert_eq!(
+            runtime.call(token, method, params).await.unwrap_err().kind,
+            Kind::Forbidden,
+            "{method}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn sidebar_readers_can_select_an_account_without_execution_authority() {
+    let root = tempfile::tempdir().unwrap();
+    let (runtime, owner, control) = offline(root.path()).await;
+    let project = register(&runtime, &owner, &root.path().join("project"), true).await;
+    let chats = scoped_conversations(&runtime, &owner, &project["projectId"]).await;
+    for (index, chat) in chats.iter().enumerate() {
+        let account = &chat.start["accountId"];
+        let project = &chat.start["projectId"];
+        let id = &chat.receipt["threadId"];
+        let mut issue = json!({
+            "requestId":format!("sidebar-{index}"),"accountId":account,"scopes":["read"]
+        });
+        if !project.is_null() {
+            issue["projectId"] = project.clone();
+        }
+        let grant = runtime.call(&owner, "client.issue", issue).await.unwrap();
+        let token = grant["token"].as_str().unwrap();
+        let current = runtime
+            .call(token, "client.current", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(current["scopes"], json!(["read"]));
+        assert_eq!(current["accountId"], *account);
+        assert_eq!(current["projectId"], *project);
+
+        let list = runtime.call(token, "thread.list", json!({})).await.unwrap();
+        assert_eq!(list["threads"].as_array().unwrap().len(), 1);
+        assert_eq!(list["threads"][0]["threadId"], *id);
+        for other in &chats {
+            let target = &other.receipt["threadId"];
+            let result = runtime
+                .call(token, "thread.read", json!({"threadId":target}))
+                .await;
+            if target == id {
+                assert_eq!(result.unwrap()["thread"], list["threads"][0]);
+            } else {
+                assert_eq!(result.unwrap_err().kind, Kind::Forbidden);
+            }
+        }
+        assert_sidebar_is_read_only(&runtime, token, chat).await;
+
+        let mut events = runtime.subscribe(token).await.unwrap();
+        let other = chats
+            .iter()
+            .find(|candidate| {
+                candidate.start["projectId"] == *project && candidate.start["accountId"] != *account
+            })
+            .unwrap();
+        for (target, archive) in [(other, false), (chat, true)] {
+            runtime
+                .call(
+                    &owner,
+                    "thread.update",
+                    json!({
+                        "requestId":format!("archive-{index}-{archive}"),
+                        "threadId":target.receipt["threadId"],"archived":archive
+                    }),
+                )
+                .await
+                .unwrap();
+        }
+        let hint = timeout(LIMIT, events.recv()).await.unwrap().unwrap();
+        assert_eq!(hint.project_id.as_deref(), project.as_str());
+        assert!(
+            timeout(Duration::from_millis(50), events.recv())
+                .await
+                .is_err()
+        );
+        let visible = runtime.call(token, "thread.list", json!({})).await.unwrap();
+        assert_eq!(visible["threads"], json!([]));
+        let all = runtime
+            .call(token, "thread.list", json!({"includeArchived":true}))
+            .await
+            .unwrap();
+        assert_eq!(all["threads"].as_array().unwrap().len(), 1);
+        assert_eq!(all["threads"][0]["threadId"], *id);
+        runtime
+            .call(
+                &owner,
+                "client.revoke",
+                json!({
+                    "requestId":format!("revoke-{index}"),"clientId":grant["clientId"]
+                }),
+            )
+            .await
+            .unwrap();
+        assert!(timeout(LIMIT, events.recv()).await.unwrap().is_none());
+        assert_eq!(
+            runtime
+                .call(token, "thread.list", json!({}))
+                .await
+                .unwrap_err()
+                .kind,
+            Kind::Unauthorized
+        );
     }
     control.shutdown().await;
 }

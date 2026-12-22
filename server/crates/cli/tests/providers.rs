@@ -754,8 +754,9 @@ async fn a_project_client_needs_the_matching_provider_account_and_cannot_change_
         .request("thread.start", unsafe_input, StatusCode::BAD_REQUEST)
         .await;
     for grant in [
-        json!({"scopes":["read"],"accountId":id}),
-        json!({"scopes":["read"],"accountId":id,"projectId":project["projectId"]}),
+        json!({"scopes":["approve"],"accountId":id}),
+        json!({"scopes":["read","approve"],"accountId":id,"projectId":project["projectId"]}),
+        json!({"scopes":["read","fileRead"],"accountId":id,"projectId":project["projectId"]}),
     ] {
         server
             .request("client.issue", grant, StatusCode::BAD_REQUEST)

@@ -375,6 +375,99 @@ async fn cli_and_http_agree_across_a_crash_and_retries() {
 }
 
 #[tokio::test]
+async fn one_read_only_workspace_can_precede_accounts_and_projects() {
+    let temp = tempdir().unwrap();
+    let mut server = Server::start(&temp.path().join("profile")).await;
+    let grant = server
+        .ok(
+            "client.issue",
+            json!({"requestId":"browse","scopes":["read"]}),
+        )
+        .await;
+    let token = grant["token"].as_str().unwrap();
+    let browse = |method| server.request(token, method, json!({}), StatusCode::OK);
+    let current = browse("client.current").await;
+    assert_eq!(
+        current,
+        json!({"clientId":grant["clientId"],"scopes":["read"],"accountId":null,"projectId":null})
+    );
+    for (method, collection) in [
+        ("account.list", "accounts"),
+        ("project.list", "projects"),
+        ("thread.list", "threads"),
+    ] {
+        assert_eq!(browse(method).await[collection], json!([]));
+    }
+    let tools = browse("agent.list").await;
+    for name in ["codex", "claude", "opencode"] {
+        let agent = tools["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["agent"] == name)
+            .unwrap();
+        assert_eq!(
+            agent,
+            &json!({"agent":name,"available":false,"requiresAccount":true})
+        );
+    }
+    let folder = temp.path().join("new");
+    fs::create_dir(&folder).unwrap();
+    let register = json!({"requestId":"register","path":folder,"trusted":false});
+    server
+        .request(
+            token,
+            "project.register",
+            register.clone(),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    let project = server.ok("project.register", register).await;
+    assert_eq!(
+        browse("project.list").await["projects"][0]["projectId"],
+        project["projectId"]
+    );
+    assert_eq!(browse("account.list").await["accounts"], json!([]));
+    let account = server
+        .ok(
+            "account.save",
+            json!({
+                "requestId":"create","agent":"codex","auth":"subscription","name":"Work"
+            }),
+        )
+        .await;
+    assert_eq!(browse("account.list").await["accounts"], json!([account]));
+    for (method, params) in [
+        (
+            "client.issue",
+            json!({"requestId":"elevate","scopes":["run"]}),
+        ),
+        (
+            "account.bind",
+            json!({"requestId":"bind","accountId":account["accountId"],"connected":true}),
+        ),
+        (
+            "agent.inspect",
+            json!({"agent":"codex","accountId":account["accountId"]}),
+        ),
+        (
+            "thread.start",
+            json!({"requestId":"send","accountId":account["accountId"],"prompt":"hello"}),
+        ),
+    ] {
+        server
+            .request(token, method, params, StatusCode::FORBIDDEN)
+            .await;
+    }
+    assert_eq!(browse("thread.list").await["threads"], json!([]));
+    assert_eq!(
+        browse("account.list").await["accounts"][0]["credentialStatus"],
+        "reauthenticationRequired"
+    );
+    server.process.kill().await.unwrap();
+}
+
+#[tokio::test]
 async fn reject_unauthorized_and_invalid_commands() {
     let temp = tempdir().unwrap();
     let profile = temp.path().join("profile");

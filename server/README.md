@@ -55,7 +55,9 @@ Check `server.hello.capabilities` for `conversationAccess`. The [thread contract
 4. Every new conversation defaults to `access: "none"`, including those in a project. In a trusted project, `read` permits listing, search and reading. `edit` adds edits and offline commands with separate approval for each operation. A new worktree requires project access.
 5. Send the desired `access` and last seen `expectedHeadTurnId` with `turn.start`. Omission keeps current access. Reload on `stale_turn`. Changing access starts a fresh provider session within the same conversation. A queued request retains its original access. A retry uses the narrower of the selected and current permissions. Forks and rewinds start with no access.
 
-A client grant with `accountId` requires `run` and matches that account and the exact project, including the absence of a project. Add `read` for lists, snapshots and events. Only an owner or a fully paired machine can use a native subscription or change an existing conversation’s access. Keep request IDs and complete input identical on retries.
+For a read-only sidebar, issue `scopes: ["read"]` with an `accountId` and optional `projectId`. This matches that account and the exact project. Omitting the project selects only that account’s folderless chats. Account-scoped readers can fetch attachments from visible conversations or their own uploads.
+
+Include `run` for any other combination of scopes with an account. Only an owner or a fully paired machine can use a native subscription or change an existing conversation’s access. Keep request IDs and complete input identical on retries.
 
 Check `available` in `agent.list`. OpenCode v2 uses an OpenAI API key. Gemini CLI and Antigravity appear only when a trusted executable is configured with `--gemini` or `--antigravity`. Both need `--provider-network`, a separate `apiKey` account with a Gemini key and an explicit supported model. These accounts are separately billed. Antigravity can make an additional title request. Both adapters support local, folderless text chats with no tools.
 

@@ -60,8 +60,12 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
         db.get::<Project>("project", id)?;
     }
     if let Some(id) = &p.account_id {
-        if !p.scopes.contains(&Scope::Run) {
-            return Err(Error::invalid("Account access requires run scope"));
+        // An account filter can only narrow a reader. Combining it with
+        // execution or approval permissions still requires an explicit run grant.
+        if p.scopes != [Scope::Read] && !p.scopes.contains(&Scope::Run) {
+            return Err(Error::invalid(
+                "Use read alone or include run for an account",
+            ));
         }
         crate::accounts::agent(db, id)?;
     }

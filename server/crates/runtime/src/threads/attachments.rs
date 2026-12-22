@@ -48,9 +48,9 @@ impl super::Scope<'_> {
         if created {
             self.db.put(KIND, id, &file)?;
         }
-        // Even a deduplicated upload lets a run-only client use this input.
-        // This capability is device-local and grants no direct read access.
-        if !self.grant.allows("read") {
+        // An upload can precede its first history reference. Remember the
+        // uploader even on deduplication, without granting a new read scope.
+        if !self.grant.allows("read") || self.grant.account_id.is_some() {
             self.db
                 .remember("upload", &format!("{}:{id}", self.grant.client_id), &true)?;
         }
@@ -97,25 +97,32 @@ impl super::Scope<'_> {
         if !validation::valid_hash(id) {
             return Err(invalid());
         }
+        let uploaded_here = || {
+            self.db
+                .local::<bool>("upload", &format!("{}:{id}", self.grant.client_id))
+        };
         // A full member can use replicated input on a paired turn. A run-only
         // client can only supply attachments it uploaded on this device.
-        if !self.grant.allows("read") {
-            if turn_project.is_none() {
-                return Err(Error::forbidden());
-            }
-            if !self.grant.allows("pairedRun")
-                && self
-                    .db
-                    .local::<bool>("upload", &format!("{}:{id}", self.grant.client_id))?
-                    != Some(true)
-            {
-                return Err(Error::forbidden());
-            }
+        let reader = self.grant.allows("read");
+        if !reader
+            && (turn_project.is_none()
+                || (!self.grant.allows("pairedRun") && uploaded_here()? != Some(true)))
+        {
+            return Err(Error::forbidden());
         }
         let file: Attachment = self.db.get(KIND, id)?;
         let meta = &file.attachment;
         if !self.grant.permits(&meta.project_id)
             || turn_project.is_some_and(|project| project != meta.project_id)
+        {
+            return Err(Error::forbidden());
+        }
+        // Project membership alone cannot expose another account's uploads,
+        // including by passing a known attachment ID to a different agent.
+        if reader
+            && let Some(account) = &self.grant.account_id
+            && uploaded_here()? != Some(true)
+            && !self.db.account_references_attachment(account, meta)?
         {
             return Err(Error::forbidden());
         }
