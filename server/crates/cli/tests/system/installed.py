@@ -1,21 +1,10 @@
-#!/usr/bin/python3 -I
+#!/usr/bin/python3 -IS
 """Test installed providers on Linux against local Responses events, without provider access."""
 
-import argparse
-import contextlib
-import http.client
-import http.server
 import json
 import os
-from pathlib import Path
-import secrets
 import socket
-import subprocess
 import sys
-import threading
-import time
-from urllib.parse import urlsplit
-import uuid
 
 
 SAMPLE = "local-only-synthetic-credential"
@@ -23,7 +12,6 @@ PRIVATE = "private synthetic diagnostic"
 MODEL = "gpt-5.2"
 TEXT = "local fixture response"
 COMMAND = "printf fixture_tool"
-PROFILE = Path("/tmp/profile")
 # Each test has its own network namespace. The bridge must work even when
 # the sandbox gives the CLI an empty directory and never mounts /work.
 ENDPOINT = ("127.0.0.1", 18183)
@@ -40,13 +28,19 @@ def bridge():
     # Preserve provider stdin/stdout and the server's policies. Supply only an
     # isolated endpoint. Production builds do not need any test configuration.
     isolated()
+    if sys.argv[0] == "/bench-driver":
+        # The comparison uses empty, unique directories in disposable homes.
+        # Never open a counter file left behind by another invocation.
+        home = os.path.realpath(os.environ["HOME"], strict=True)
+        assert home.startswith("/tmp/profile/workers/")
+        os.mkdir(os.path.join(home, ".bench-launch-" + os.urandom(16).hex()), 0o700)
     url = f"http://{ENDPOINT[0]}:{ENDPOINT[1]}/v1"
     if sys.argv[1] == "acp":
         assert os.environ["OPENAI_API_KEY"] == SAMPLE
         config = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
         rules = {rule["action"]: rule["effect"] for rule in config["permissions"]}
-        if Path.cwd() != Path("/work"):
-            assert not Path("/work").exists()
+        if os.getcwd() != "/work":
+            assert not os.path.exists("/work")
             assert all(rules[tool] == "deny" for tool in ("read", "glob", "grep", "shell", "edit"))
         else:
             assert rules["shell"] == rules["edit"] == "ask"
@@ -54,7 +48,9 @@ def bridge():
         os.environ["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
         os.execv(PROGRAM, [PROGRAM, "acp"])
 
-    assert not Path("/work").exists()
+    import subprocess
+
+    assert not os.path.exists("/work")
     child = subprocess.Popen([PROGRAM, *sys.argv[1:]], stdin=subprocess.PIPE)
     for line in sys.stdin:
         frame = json.loads(line)
@@ -72,11 +68,40 @@ def bridge():
     sys.exit(child.wait(10))
 
 
-def events(first_agent):
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run with assertions enabled")
+    if sys.argv[0] == "/driver" and sys.argv[1:2] == ["bench-imports"]:
+        isolated()
+        if sys.argv[2] == "codex":
+            import subprocess
+        os._exit(0)
+    if sys.argv[0] in ("/driver", "/bench-driver") and sys.argv[1:2] in (["app-server"], ["acp"]):
+        bridge()
+
+
+# The bridge runs on every CLI launch. Keep server and test imports off its
+# startup path so they don't dominate the installed-agent timing comparison.
+import argparse
+import contextlib
+import http.client
+import http.server
+from pathlib import Path
+import secrets
+import subprocess
+import threading
+import time
+from urllib.parse import urlsplit
+import uuid
+
+PROFILE = Path("/tmp/profile")
+
+
+def events(first_agent, text=TEXT):
     item_id = "msg_" + uuid.uuid4().hex
     msg = dict(id=item_id, type="message", role="assistant", status="in_progress", content=[])
     part = dict(type="output_text", text="", annotations=[], logprobs=[])
-    done = dict(part, text=TEXT)
+    done = dict(part, text=text)
     item = dict(msg, status="completed", content=[done])
     response = dict(
         id="resp_" + uuid.uuid4().hex,
@@ -129,9 +154,9 @@ def events(first_agent):
         return
     yield "response.output_item.added", dict(output_index=0, item=msg)
     yield "response.content_part.added", dict(**index, part=part)
-    for chunk in ("local fixture ", "response"):
+    for chunk in (text[:14], text[14:]):
         yield "response.output_text.delta", dict(**index, delta=chunk, logprobs=[])
-    yield "response.output_text.done", dict(**index, text=TEXT, logprobs=[])
+    yield "response.output_text.done", dict(**index, text=text, logprobs=[])
     yield "response.content_part.done", dict(**index, part=done)
     yield "response.output_item.done", dict(output_index=0, item=item)
     yield "response.completed", dict(response=final)
@@ -153,7 +178,9 @@ class Backend(http.server.BaseHTTPRequestHandler):
         if self.path != "/v1/responses" or not 0 < size < 4 * 1024 * 1024:
             self.send_error(400)
             return
-        request = json.loads(self.rfile.read(size))
+        self.replay(json.loads(self.rfile.read(size)))
+
+    def replay(self, request):
         first_agent = self.server.agent if not self.server.requests else None
         self.server.requests.append((request["model"], request["input"]))
         self.server.tools.append({tool.get("name", tool["type"]) for tool in request.get("tools", [])})
@@ -166,17 +193,20 @@ class Backend(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        self.stream(events(first_agent))
+
+    def stream(self, frames):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for n, (kind, fields) in enumerate(events(first_agent)):
+        for n, (kind, fields) in enumerate(frames):
             data = json.dumps(dict(type=kind, sequence_number=n, **fields))
             self.wfile.write(f"event: {kind}\ndata: {data}\n\n".encode())
             self.wfile.flush()
 
 
 @contextlib.contextmanager
-def server(agent, password):
+def instance(agent, password, *, driver="/driver", home=None, include_pid=False):
     args = [
         "/server",
         "serve",
@@ -185,17 +215,29 @@ def server(agent, password):
         "--passphrase-stdin",
         "--print-token",
         "--" + agent,
-        "/driver",
+        driver,
         "--provider-network",
     ]
-    process = subprocess.Popen(args, env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    env = {} if home is None else {"HOME": home}
+    process = subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
         process.stdin.write(password)
         process.stdin.close()
         ready = json.loads(process.stdout.readline())
         url = urlsplit(ready["url"])
         assert url.hostname == "127.0.0.1"
-        headers = {"Authorization": "Bearer " + ready["token"], "Content-Type": "application/json"}
+        ready = (url, ready["token"])
+        yield (*ready, process.pid) if include_pid else ready
+    finally:
+        process.terminate()
+        status = process.wait(15)
+        assert status == 0
+
+
+@contextlib.contextmanager
+def server(agent, password):
+    with instance(agent, password) as (url, token):
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
 
         def call(method, **params):
             if method != "thread.read":
@@ -211,10 +253,6 @@ def server(agent, password):
                 return json.loads(raw)
 
         yield call
-    finally:
-        process.terminate()
-        status = process.wait(15)
-        assert status == 0
 
 
 def wait_for_turn(call, receipt, command_agent=None):
@@ -365,13 +403,49 @@ def check(agent):
         ]:
             thread = check_recovery(backend, password, thread, failure, expected)
         backend.shutdown()
-    for path in PROFILE.rglob("*"):
-        if not path.is_symlink() and path.is_file():
-            assert SAMPLE.encode() not in path.read_bytes(), "Synthetic credential written to disk"
+    check_storage()
     print(
         f"{agent} passed approved edit command, no-access chat, streaming, restart, resume, "
         "sign-in, quota, retry and credential checks"
     )
+
+
+def check_storage():
+    for path in PROFILE.rglob("*"):
+        if not path.is_symlink() and path.is_file():
+            assert SAMPLE.encode() not in path.read_bytes(), "Synthetic credential written to disk"
+
+
+def namespace(binary, path):
+    binary, path = binary.resolve(strict=True), path.resolve(strict=True)
+    if not binary.is_file() or not path.is_file():
+        raise ValueError("Expected individual files for the server and agent")
+    # An outer namespace guards the entire test, including the local fixture.
+    # The actual Lil Code worker still gets its own nested sandbox.
+    cmd = [
+        "/usr/bin/bwrap",
+        "--die-with-parent",
+        "--unshare-all",
+        "--new-session",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+    ]
+    # Keep /usr/libexec private in this outer namespace. Only this fixture
+    # executable is visible there, even to a worker without a checkout.
+    for directory in ("/bin", "/lib", "/lib64", "/usr/bin", "/usr/lib", "/usr/lib64",
+                      "/usr/share", "/etc/ld.so.cache"):
+        cmd.extend(["--ro-bind-try", directory, directory])
+    return cmd + [
+        "--ro-bind", binary, "/server",
+        "--ro-bind", path, PROGRAM,
+        "--ro-bind", Path(__file__).resolve(), "/driver",
+        "--dir", "/work",
+        "--chdir", "/work",
+    ]
 
 
 def main():
@@ -386,54 +460,12 @@ def main():
         path = getattr(args, agent)
         if not path:
             continue
-        # An outer namespace guards the entire test, including the local fixture.
-        # The actual Lil Code worker still gets its own nested sandbox.
-        cmd = [
-            "/usr/bin/bwrap",
-            "--die-with-parent",
-            "--unshare-all",
-            "--new-session",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--tmpfs",
-            "/tmp",
-        ]
-        # Keep /usr/libexec private in this outer namespace. Only this fixture
-        # executable is visible there, even to a worker without a checkout.
-        for directory in ("/bin", "/lib", "/lib64", "/usr/bin", "/usr/lib", "/usr/lib64",
-                          "/usr/share", "/etc/ld.so.cache"):
-            cmd.extend(["--ro-bind-try", directory, directory])
-        cmd.extend(
-            [
-                "--ro-bind",
-                args.binary.resolve(strict=True),
-                "/server",
-                "--ro-bind",
-                path.resolve(strict=True),
-                PROGRAM,
-                "--ro-bind",
-                Path(__file__).resolve(),
-                "/driver",
-                "--dir",
-                "/work",
-                "--chdir",
-                "/work",
-                "/driver",
-                "check",
-                agent,
-            ]
-        )
+        cmd = namespace(args.binary, path) + ["/driver", "check", agent]
         subprocess.run(cmd, env={"PATH": "/usr/bin:/bin"}, timeout=340, check=True)
 
 
 if __name__ == "__main__":
-    if not __debug__:
-        raise SystemExit("Run with assertions enabled")
     if sys.argv[0] == "/driver" and sys.argv[1:2] == ["check"]:
         check(sys.argv[2])
-    elif sys.argv[0] == "/driver" and sys.argv[1:2] in (["app-server"], ["acp"]):
-        bridge()
     else:
         main()
