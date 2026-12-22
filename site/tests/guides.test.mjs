@@ -296,17 +296,26 @@ test('Mac welcome, project permissions and recovery are findable separately from
   const section = id => dev.sections.find(s => s.id === id).blocks.join(' ')
   assert.equal(dev.sections[0].id, 'first-run')
   assert.ok(section('first-run').includes('](/mac-preview#setup)'))
-  assert.match(section('first-run'), /Chats.*No project access/)
-  assert.doesNotMatch(section('first-run'), /Local Chat|Project Coding|API key/)
+  assert.match(section('first-run'), /Get Started.*draft.*Chats.*Choose Harness.*Send/)
+  assert.match(section('first-run'), /lock.*No project access.*Select a project.*permission menu/)
+  assert.doesNotMatch(section('first-run'), /Local Chat|Project Coding|API key|Continue with (Codex|Claude Code)/)
+  assert.match(section('accounts'), /Codex.*ChatGPT.*Claude Code.*Claude.ai/)
+  assert.match(section('settings'), /Manage Accounts….*Settings….*billed separately.*fully paired devices/)
+  assert.match(section('settings'), /Codex API.*OpenCode v2.*openai\/.*Save Account.*Connect/)
+  const connection = dev.sections.find(s => s.id === 'accounts').blocks.find(b => b.rows)
+  assert.match(connection.rows.flat().join(' '), /Install….*Sign In to ChatGPT.*Sign In to Claude Code.*Cancel Sign-In/)
+  const preview = guides.find(g => g.path === '/mac-preview').sections.find(s => s.id === 'setup')
+  assert.deepEqual(preview.blocks.find(b => b.rows).rows.map(([mode]) => mode), ['Local Chat', 'Project Coding'])
+  assert.doesNotMatch(JSON.stringify(preview.blocks), /Choose Harness|Get Started/)
   assert.match(section('add-project'), /Trust and Add.*No project access.*Read only/)
   assert.match(section('next-message'), /blank reply.*No project access.*draft/)
   assert.match(section('next-message'), /Folder.*Allow Once/)
-  assert.match(section('settings'), /billed separately.*fully paired devices/)
   for (const [query, hash] of [
+    ['Get Started', 'first-run'], ['Choose Harness', 'first-run'],
+    ['Settings', 'settings'], ['Manage Accounts', 'settings'], ['Cancel Sign-In', 'accounts'],
     ['Use this separately billed API account', 'settings'],
-    ['Continue with Codex', 'first-run'], ['Continue with Claude Code', 'first-run'],
     ['Trust and Add', 'add-project'], ['New messages arrived', 'next-message'],
-    ['Welcome', 'first-run'], ['Switch accounts', 'accounts'],
+    ['Welcome', 'first-run'], ['Switch accounts', 'settings'],
   ]) {
     const [result] = searchGuides(query)
     assert.equal(result.path, dev.path, query)
@@ -321,7 +330,7 @@ test('Dev lists local conversations across accounts and reopens a thread with it
   const guide = guides.find(g => g.path === '/mac-dev')
   const threads = guide.sections.find(section => section.id === 'threads').blocks.join(' ')
   assert.match(threads, /this Mac.*Chats.*project.*across accounts/)
-  assert.match(threads, /Codex.*Claude Code.*Replies still go to Codex/)
+  assert.match(threads, /Codex.*New Chat with Claude Code.*Replies still go to Codex/)
   assert.ok(threads.includes('](/mac-dev#accounts)'))
   const [hit] = searchGuides('Return to a thread')
   assert.equal(hit.path, guide.path)

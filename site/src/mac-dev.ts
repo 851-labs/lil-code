@@ -15,16 +15,35 @@ export const macDev: Guide = {
   group: 'Guides',
   icon: AppWindow,
   badge: 'Development build',
-  lead: 'Choose an account and start typing. Add a project when you want help with files.',
+  lead: 'Start typing in Chats. Choose Codex or Claude Code when you’re ready to send.',
   sections: [
     {
       id: 'first-run',
-      title: 'Start a chat',
+      title: 'Get Started',
       blocks: [
-        'Open [Lil Code Dev built from source](/mac-dev#build). If you downloaded the signed 0.1.0 (8) preview, follow [Set Up Lil Code](/mac-preview#setup) instead.',
-        'Already signed in on this Mac? On the welcome screen, choose **Continue with Codex** for ChatGPT or **Continue with Claude Code** for Claude.ai.',
-        'Start typing while Lil Code connects. Try “When would I use a Git worktree?” In **Chats**, the agent has **No project access**. When the account is ready, press **Send**. Your message goes to the provider and counts toward your subscription.',
-        'Next time, Lil Code tries to reopen **Chats** with your saved account. To install a tool, sign in or switch accounts, see [account options](/mac-dev#accounts).',
+        'Open [Lil Code Dev built from source](/mac-dev#build). For the signed 0.1.0 (8) download, follow [Set Up Lil Code](/mac-preview#setup).',
+        'Click **Get Started** on the welcome screen. The cursor lands in a new draft in **Chats**. Try typing “When would I use a Git worktree?” You can write before you install a tool, sign in or pick a folder.',
+        'Open **Choose Harness** in the composer and [connect Codex or Claude Code](/mac-dev#accounts). Check the account and billing label, then press **Send**.',
+        'In **Chats**, a lock shows **No project access**. [Select a project](/mac-dev#add-project) in the sidebar to turn that label into a permission menu.',
+        'Until you connect, your draft lives only in this window. Choose **Keep Draft** if asked. The next time you open this copy, you go straight to the main window.',
+      ],
+    },
+    {
+      id: 'accounts',
+      title: 'Choose a harness',
+      blocks: [
+        'A harness is the tool that runs a conversation. Choose **Codex** for [ChatGPT](/subscriptions#chatgpt) or **Claude Code** for [Claude.ai](/subscriptions#claude). If you’re already signed in, Lil Code [checks that login](/accounts#checking-agent-readiness) without sending your draft.',
+        {
+          caption: 'Connecting a tool from the composer',
+          columns: ['What you see', 'What to do'],
+          rows: [
+            ['Connect subscription', 'Select the tool to use its local sign-in. Look for Subscription beside its name before sending.'],
+            ['Install…', 'Open Installation Guide, install the native Apple silicon tool, then choose Check Again and Connect.'],
+            ['Sign In to ChatGPT or Sign In to Claude Code', 'Select the prompt and finish in the browser. Cancel Sign-In keeps your draft.'],
+            ['Reconnect', 'Select the saved account to check its connection again.'],
+          ],
+        },
+        'For **Set up API billing**, see [account settings](/mac-dev#settings). You can also [find where Lil Code saves the account](/mac-dev#account-files).',
       ],
     },
     {
@@ -32,15 +51,16 @@ export const macDev: Guide = {
       title: 'Return to a thread',
       blocks: [
         'The sidebar brings together the conversations you started on this Mac. Open **Chats** for conversations without a project. Select a trusted project to see its threads across accounts.',
-        'For example, in a project called **Notes**, ask Codex for a name for a new feature. Start a second thread with Claude Code to draft the release notes. Both appear under **Notes**. Reopen the first thread. Replies still go to Codex, using the original account and billing method.',
-        'To open a thread from another account, Lil Code checks that account and the project folder again. If it can’t reopen the thread, [reconnect the original account](/mac-dev#accounts) and check the folder. To use another harness, start a new thread and choose access again.',
+        'With both tools connected, ask Codex to name a feature in a project called **Notes**. Open the harness menu and choose **New Chat with Claude Code** to draft release notes. Both threads appear under **Notes**. Reopen the first thread. Replies still go to Codex, using the original account and billing method.',
+        'Switching harnesses in an unsent new draft keeps its text, folder and access. Review them before sending. In an existing thread, choosing another harness starts a separate chat and leaves the original reply draft in place.',
+        'Lil Code checks the original account and project folder when you reopen a thread from another account. If it can’t open, [reconnect that account](/mac-dev#accounts) and check the folder.',
       ],
     },
     {
       id: 'add-project',
       title: 'Add a project in the sidebar',
       blocks: [
-        'Click the **+** button (**Add Project…**) in the sidebar. Select a folder and click **Choose**. Check the full path before clicking **Trust and Add**. The folder appears in the sidebar. The agent still can’t read its files.',
+        'You can add a project before connecting an account. In the sidebar, click **+** (**Add Project…**). Select a folder and click **Choose**. Check the full path before clicking **Trust and Add**. The agent still can’t read its files.',
         'With the project selected, choose **Thread → New Thread**. Open **No project access** in the composer and choose **Read only**. File contents may go to your provider.',
         'For a new thread with file access, choose **Project folder** to use the current checkout or **New Worktree** for a [separate checkout](/projects-and-threads#choose). Try “Find the instructions for running tests in the README.”',
         'Select **Chats** in the sidebar to return to conversations without a project.',
@@ -57,23 +77,13 @@ export const macDev: Guide = {
       ],
     },
     {
-      id: 'accounts',
-      title: 'Sign in or switch accounts',
-      blocks: [
-        '**Missing tool.** Choose **Set up Codex** or **Set up Claude Code**, then **Installation Guide**. After installing the native tool, choose **Check Again** and **Connect**.',
-        '**Sign-in needed.** Choose **Sign In with ChatGPT** or **Sign In with Claude**. Complete the provider’s sign-in in your browser. Lil Code checks the account again. See the [Codex](/subscriptions#chatgpt) and [Claude Code](/subscriptions#claude) requirements.',
-        '**Switch accounts.** Open the account menu in the composer. Select a saved account or choose **Add Account…** to connect another. Check **Subscription** or **API billing** before sending. Existing threads keep their original account and billing method.',
-        'For Codex or OpenCode v2 with an OpenAI API key, see [Accounts and billing](/mac-dev#settings). API use is billed separately.',
-      ],
-    },
-    {
       id: 'settings',
-      title: 'Accounts and billing',
+      title: 'Settings for accounts and billing',
       blocks: [
-        'From the welcome screen, choose **More Options…** to add an API account. You can also open **Add Account…** in the composer.',
+        'Choose **Manage Accounts…** in the composer or **Lil Code Dev → Settings…**. Both open **Accounts**. To switch accounts for a new chat, choose one in the composer. Adding an account here leaves any open conversation on its original account.',
         '**API usage is billed separately.** Choose **Codex API** or **OpenCode**, then **Load Accounts**. Each tool has its own list. For OpenCode v2, enter a supported model ID beginning with `openai/`.',
         'For a new key, choose **Add Account…**. All current and future [fully paired devices](/what-syncs) receive the [saved key](/accounts#portable-key). If you agree to the billing and sharing terms, check both boxes and choose **Save Account**. Saving doesn’t test the key or select the account.',
-        'Select the account, check **Use this separately billed API account** and choose **Connect**. Connecting makes no billed request. Changing the account or OpenCode model clears your confirmation. Existing threads keep their original billing method.',
+        'Select the account, check **Use this separately billed API account** and choose **Connect**. Connecting makes no billed request. Changing the account or OpenCode model clears your confirmation. Check for **API billing** before sending.',
       ],
     },
     {

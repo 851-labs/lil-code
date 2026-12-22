@@ -99,7 +99,7 @@ export const guides: Guide[] = [
         blocks: [
           'A **thread** keeps a conversation together. Your prompt and the agent’s response make up one **turn**. To work with files, choose a folder as your **project** and decide [what the agent can do](/projects-and-threads#access).',
           'Ask a follow-up in the same thread to keep the investigation together. [Download the Mac preview](/mac-preview#install) to try it in your project, or explore an approval with sample data in the [Mac app tour](/mac-app).',
-          'Building from source? [Start a chat in Lil Code Dev](/mac-dev#first-run) without choosing a folder. You can add a project later in the sidebar.',
+          'Building from source? [Open Lil Code Dev](/mac-dev#first-run) and start typing. Choose a harness in the composer and add a project when you need one.',
         ],
       },
       {
