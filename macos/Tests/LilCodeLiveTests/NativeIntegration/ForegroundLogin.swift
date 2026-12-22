@@ -32,28 +32,43 @@ extension ProviderFixture {
         process.standardError = FileHandle.nullDevice
         let writer = input.fileHandleForWriting
         guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else { throw ServiceFailure.unavailable }
+        let (exits, exit) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        process.terminationHandler = { child in
+            exit.yield(child.terminationReason == .exit && child.terminationStatus == 0)
+            exit.finish()
+        }
         try process.run()
         let timeout = Task.detached {
             try await Task.sleep(for: .seconds(60))
             if process.isRunning { process.terminate() }
         }
-        defer {
-            timeout.cancel()
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
-            #expect(process.terminationReason == .exit && process.terminationStatus == 0)
+        let result: Swift.Result<Result, Error>
+        do {
+            try writer.write(contentsOf: Data((password + "\n").utf8))
+            try writer.close()
+            var line = Data()
+            while line.count < 4096, let byte = try output.fileHandleForReading.read(upToCount: 1),
+                byte.first != 10
+            {
+                line.append(byte)
+            }
+            guard let server = try? JSONDecoder().decode(ForegroundLogin.self, from: line) else {
+                throw ServiceFailure.unavailable
+            }
+            let service = try await server.controller(profile: profile, launch: selection.launch)
+            result = .success(try await operation(service))
+        } catch { result = .failure(error) }
+        timeout.cancel()
+        if process.isRunning { process.terminate() }
+        let deadline = Task.detached {
+            try await Task.sleep(for: .seconds(8))
+            exit.finish()
         }
-        try writer.write(contentsOf: Data((password + "\n").utf8))
-        try writer.close()
-        var line = Data()
-        while line.count < 4096, let byte = try output.fileHandleForReading.read(upToCount: 1), byte.first != 10 {
-            line.append(byte)
-        }
-        guard let server = try? JSONDecoder().decode(ForegroundLogin.self, from: line) else {
-            throw ServiceFailure.unavailable
-        }
-        let service = try await server.controller(profile: profile, launch: selection.launch)
-        return try await operation(service)
+        var iterator = exits.makeAsyncIterator()
+        let exitedNormally = await iterator.next()
+        deadline.cancel()
+        #expect(exitedNormally == true, "Isolated provider fixture did not exit cleanly")
+        return try result.get()
     }
 }
 

@@ -32,7 +32,7 @@ package struct ApprovalReview: Sendable, Equatable {
             Self.matches(thread.agent, item.agent), Self.matches(thread.path, item.cwd),
             Self.valid(item.approvalID)
         else {
-            self.init(refusing: "This action does not match the current workspace and waiting turn.")
+            self.init(refusing: "This action does not match the current conversation and waiting turn.")
             return
         }
         guard now > 0, item.expiresAt > now else {
