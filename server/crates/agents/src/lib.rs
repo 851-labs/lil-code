@@ -10,6 +10,7 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
+mod acp;
 mod claude;
 mod codex;
 mod fake;

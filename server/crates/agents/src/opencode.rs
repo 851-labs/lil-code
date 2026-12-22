@@ -1,17 +1,16 @@
-//! One ACP v1 connection per turn. OpenCode keeps the native conversation.
-//! Only messages between sending session/prompt and receiving its reply are live.
+//! OpenCode v2 launch restrictions and the provider-specific parts of ACP.
 
 mod permissions;
-mod rpc;
 #[cfg(test)]
 mod tests;
-mod updates;
 
-use anyhow::{Context, Result, bail, ensure};
+use std::path::Path;
+
+use anyhow::Result;
 use lil_code_protocol::Access;
 use serde_json::{Value, json};
 
-use super::{Event, Interrupted, Peer, Task};
+use crate::{Peer, Task, acp};
 
 /// OpenCode v2 applies ordered permissions. Turn off checkout-supplied
 /// configuration and limit tools to reading the project and once-only edits.
@@ -54,139 +53,45 @@ pub(super) fn configure(command: &mut tokio::process::Command, access: Access, k
 }
 
 pub(super) async fn run(io: &mut Peer, task: &Task) -> Result<()> {
-    let state = open_session(io, task).await?;
-    let session = session_id(task.session.as_deref(), &state)?;
-    io.event(Event::Session(session.to_owned())).await?;
-    select_model(io, session, &state, task.model.as_deref()).await?;
-
-    let result = rpc::call(
-        io,
-        4,
-        "session/prompt",
-        json!({
-            "sessionId":session,"prompt":[{"type":"text","text":task.prompt}]
-        }),
-        Some((session, task)),
-    )
-    .await?;
-    match result["stopReason"].as_str() {
-        Some("end_turn") => Ok(()),
-        Some("cancelled") => Err(Interrupted.into()),
-        _ => bail!("incomplete_prompt"),
-    }
+    acp::Session::default().turn(io, task).await
 }
 
-async fn open_session(io: &mut Peer, task: &Task) -> Result<Value> {
-    let init = rpc::call(
-        io,
-        1,
-        "initialize",
-        json!({
-            "protocolVersion": 1,
-            "clientInfo": {"name":"lil-code","version":env!("CARGO_PKG_VERSION")},
-            "clientCapabilities": {}
-        }),
-        None,
-    )
-    .await?;
-    ensure!(init["protocolVersion"] == 1, "unsupported_acp_version");
+pub(super) struct OpenCode;
 
-    let mut setup = json!({"cwd":task.cwd, "mcpServers":[]});
-    let method = match task.session.as_deref() {
-        Some(session) => {
-            setup["sessionId"] = json!(session);
-            resume_method(&init["agentCapabilities"])?
-        }
-        None => "session/new",
-    };
-    rpc::call(io, 2, method, setup, None).await
-}
-
-fn session_id<'a>(saved: Option<&'a str>, state: &'a Value) -> Result<&'a str> {
-    let session = match saved {
-        Some(saved) => {
-            ensure!(
-                state.get("sessionId").is_none_or(|id| id == saved),
-                "resume_mismatch"
-            );
-            saved
-        }
-        None => state["sessionId"].as_str().context("missing_session")?,
-    };
-    ensure!(
-        !session.is_empty() && session.len() <= 512,
-        "invalid_session"
-    );
-    Ok(session)
-}
-
-fn resume_method(capabilities: &Value) -> Result<&'static str> {
-    if capabilities["sessionCapabilities"]["resume"].is_object() {
-        Ok("session/resume")
-    } else if capabilities["loadSession"] == true {
-        Ok("session/load")
-    } else {
-        bail!("resume_unavailable")
-    }
-}
-
-// The supervisor supplies only an OpenAI key. Reject implicit selections
-// from any unrelated provider before accepting the user's prompt.
-async fn select_model(
-    io: &mut Peer,
-    session: &str,
-    state: &Value,
-    requested: Option<&str>,
-) -> Result<()> {
-    let selection = model_option(state)?;
-    let model = requested
-        .or_else(|| selection["currentValue"].as_str())
-        .context("model_unavailable")?;
-    ensure!(
+impl acp::Policy for OpenCode {
+    // The launcher supplies only an OpenAI key. Never accept a default
+    // from another provider, even when the model picker advertises one.
+    fn allows_model(&self, model: &str) -> bool {
         model
             .strip_prefix("openai/")
-            .is_some_and(|id| !id.trim().is_empty()),
-        "model_unavailable"
-    );
-    if selection["currentValue"] != model {
-        ensure!(
-            has_choice(&selection["options"], model),
-            "model_unavailable"
-        );
-        let config_id = selection["id"].as_str().context("missing_model_setting")?;
-        let changed = rpc::call(
-            io,
-            3,
-            "session/set_config_option",
-            json!({
-                "sessionId":session,"configId":config_id,"value":model
-            }),
-            None,
-        )
-        .await?;
-        ensure!(
-            model_option(&changed)?["currentValue"] == model,
-            "model_unavailable"
-        );
+            .is_some_and(|id| !id.trim().is_empty())
     }
-    Ok(())
-}
 
-fn model_option(state: &Value) -> Result<&Value> {
-    state["configOptions"]
-        .as_array()
-        .and_then(|options| {
-            options
-                .iter()
-                .find(|o| o["type"] == "select" && (o["category"] == "model" || o["id"] == "model"))
+    fn permission(&self, request: &Value, cwd: &Path) -> Option<acp::Permission> {
+        Some(acp::Permission {
+            preview: permissions::action(request, cwd)?,
+            allow_once: "once",
+            reject_once: "reject",
         })
-        .context("model_unavailable")
-}
+    }
 
-fn has_choice(options: &Value, model: &str) -> bool {
-    options.as_array().is_some_and(|choices| {
-        choices
-            .iter()
-            .any(|choice| choice["value"] == model || has_choice(&choice["options"], model))
-    })
+    fn prompt_error(&self, data: &Value) -> Option<&'static str> {
+        // HTTP 429 alone can mean throttling or an exhausted budget. Use
+        // only the typed session error and never forward provider messages.
+        if data["service"] != "session" {
+            return None;
+        }
+        match data["errorName"].as_str()? {
+            "provider.rate-limit" => Some("rate_limited"),
+            "provider.timeout" => Some("timeout"),
+            "provider.quota"
+            | "provider.chatgpt-limit"
+            | "provider.chatgpt-workspace-limit"
+            | "provider.free-limit"
+            | "provider.budget-limit"
+            | "provider.model-budget-limit"
+            | "provider.go-limit" => Some("usage_limit"),
+            _ => None,
+        }
+    }
 }

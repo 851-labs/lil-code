@@ -2,8 +2,6 @@
 //! change must match its advertised location and preview exactly.
 use std::path::{Component, Path};
 
-use anyhow::Result;
-use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
 const MAX_ACTION: usize = 64 * 1024;
@@ -148,28 +146,4 @@ fn within_project(path: &Path, cwd: &Path) -> bool {
         }
     }
     true
-}
-
-pub(super) fn decision(id: &Value, answer: Option<bool>) -> Value {
-    let outcome = match answer {
-        Some(allow) => json!({"outcome":"selected","optionId":if allow {"once"} else {"reject"}}),
-        None => json!({"outcome":"cancelled"}),
-    };
-    json!({"jsonrpc":"2.0","id":id,"result":{"outcome":outcome}})
-}
-
-pub(super) struct Pending {
-    pub(super) id: Value,
-    pub(super) tool_id: String,
-    pub(super) answer: BoxFuture<'static, Result<bool>>,
-}
-
-// ACP tool updates are partial. Any update to this call can supersede the
-// reviewed action. Drop the approval future before replying to the peer.
-pub(super) fn invalidate_tool(pending: &mut Option<Pending>, update: &Value) -> Option<Value> {
-    if update["toolCallId"] == pending.as_ref()?.tool_id {
-        let id = pending.take()?.id;
-        return Some(decision(&id, None));
-    }
-    None
 }
