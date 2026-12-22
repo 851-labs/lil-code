@@ -1,6 +1,5 @@
 //! Drain stdout independently of stdin. A slow peer may not consume
 //! unbounded memory or strand the other half of the connection.
-use super::{Shared, Token, closed, invalid};
 use serde_json::Value;
 use std::{
     io::{self, ErrorKind},
@@ -13,11 +12,29 @@ use tokio::{
 };
 use zeroize::Zeroizing;
 
+/// Route ownership stays with the protocol. The transport handles framing,
+/// backpressure, timeouts and rejection of writes after a route is retired.
+pub(crate) trait Dispatch: Send + Sync + 'static {
+    fn claim_write(&self, token: Token, callback: Option<&Value>) -> bool;
+    fn receive(self: &Arc<Self>, value: Value, size: usize) -> io::Result<()>;
+    fn stop(&self, error: ErrorKind);
+}
+
+pub(crate) type Token = u64;
+
+pub(crate) fn invalid() -> io::Error {
+    ErrorKind::InvalidData.into()
+}
+
+pub(crate) fn closed() -> io::Error {
+    ErrorKind::BrokenPipe.into()
+}
+
 const IN_LIMIT: usize = 2 * 1024 * 1024;
 const OUT_LIMIT: usize = 4 * 1024 * 1024;
 type Receipt = (Token, oneshot::Sender<io::Result<()>>);
 
-pub(super) struct Packet {
+pub(crate) struct Packet {
     line: Zeroizing<Vec<u8>>,
     receipt: Option<Receipt>,
     callback: Option<Value>,
@@ -25,7 +42,7 @@ pub(super) struct Packet {
 }
 
 impl Packet {
-    pub(super) fn new(
+    pub(crate) fn new(
         value: &Value,
         budget: &Arc<Semaphore>,
         receipt: Option<Receipt>,
@@ -50,12 +67,12 @@ impl Packet {
     }
 }
 
-pub(super) fn start(
+pub(crate) fn start(
     input: impl AsyncWrite + Unpin + Send + 'static,
     reader: impl AsyncBufRead + Unpin + Send + 'static,
     queue: mpsc::Receiver<Packet>,
     mut stop: watch::Receiver<bool>,
-    shared: &Arc<Shared>,
+    shared: &Arc<impl Dispatch>,
 ) {
     let mut stop_writer = stop.clone();
     let writer = shared.clone();
@@ -63,7 +80,7 @@ pub(super) fn start(
         tokio::select! {
             biased;
             _ = stop_writer.changed() => {}
-            Err(error) = write(input, queue, &writer) => writer.lock().stop(error.kind()),
+            Err(error) = write(input, queue, &*writer) => writer.stop(error.kind()),
         }
     });
     let shared = shared.clone();
@@ -71,7 +88,7 @@ pub(super) fn start(
         tokio::select! {
             biased;
             _ = stop.changed() => {}
-            Err(error) = read(reader, &shared) => shared.lock().stop(error.kind()),
+            Err(error) = read(reader, &shared) => shared.stop(error.kind()),
         }
     });
 }
@@ -79,11 +96,11 @@ pub(super) fn start(
 async fn write(
     mut input: impl AsyncWrite + Unpin,
     mut queue: mpsc::Receiver<Packet>,
-    shared: &Shared,
+    shared: &impl Dispatch,
 ) -> io::Result<()> {
     while let Some(packet) = queue.recv().await {
         if let Some((token, _)) = packet.receipt.as_ref()
-            && !shared.lock().claim_write(*token, packet.callback.as_ref())
+            && !shared.claim_write(*token, packet.callback.as_ref())
         {
             continue;
         }
@@ -100,7 +117,10 @@ async fn write(
     Err(closed())
 }
 
-async fn read(mut reader: impl AsyncBufRead + Unpin, shared: &Arc<Shared>) -> io::Result<()> {
+async fn read(
+    mut reader: impl AsyncBufRead + Unpin,
+    shared: &Arc<impl Dispatch>,
+) -> io::Result<()> {
     let mut bytes = Zeroizing::new(Vec::new());
     loop {
         bytes.clear();
@@ -116,9 +136,6 @@ async fn read(mut reader: impl AsyncBufRead + Unpin, shared: &Arc<Shared>) -> io
             });
         }
         let value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-        let overflow = shared.lock().receive(value, bytes.len())?;
-        if let Some(token) = overflow {
-            shared.retire(token, false);
-        }
+        shared.receive(value, bytes.len())?;
     }
 }

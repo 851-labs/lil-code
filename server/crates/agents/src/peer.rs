@@ -1,6 +1,8 @@
 //! Bounded newline-delimited JSON transport for bidirectional CLI adapters.
 //! Keep partial frames and redaction state alive across adapter select loops.
 
+pub(crate) mod wire;
+
 use super::{
     Event, Interrupted, Provider, Runtime, Task,
     redaction::{Filter, MetadataGuard},

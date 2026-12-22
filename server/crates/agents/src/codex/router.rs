@@ -3,11 +3,11 @@
 //! is shared by the routing layer.
 
 mod table;
-mod wire;
 
 #[cfg(test)]
 mod tests;
 
+use crate::peer::wire::{self, Token, closed, invalid};
 use anyhow::Result;
 use serde_json::Value;
 use std::{
@@ -31,16 +31,6 @@ const FRAMES: usize = 2048;
 const BUDGET: usize = 16 * 1024 * 1024;
 const INBOX_BUDGET: usize = 4 * 1024 * 1024;
 const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(2);
-
-type Token = u64;
-
-fn invalid() -> io::Error {
-    ErrorKind::InvalidData.into()
-}
-
-fn closed() -> io::Error {
-    ErrorKind::BrokenPipe.into()
-}
 
 struct Frame {
     value: Value,
@@ -116,6 +106,24 @@ impl Router {
 impl Drop for Router {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+impl wire::Dispatch for Shared {
+    fn claim_write(&self, token: Token, callback: Option<&Value>) -> bool {
+        self.lock().claim_write(token, callback)
+    }
+
+    fn receive(self: &Arc<Self>, value: Value, size: usize) -> io::Result<()> {
+        let overflow = self.lock().receive(value, size)?;
+        if let Some(token) = overflow {
+            self.retire(token, false);
+        }
+        Ok(())
+    }
+
+    fn stop(&self, error: ErrorKind) {
+        self.lock().stop(error);
     }
 }
 
