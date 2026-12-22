@@ -1875,6 +1875,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lil-code-sessions"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "lil-code-store"
 version = "0.1.0"
 dependencies = [

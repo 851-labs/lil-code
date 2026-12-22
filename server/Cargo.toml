@@ -8,6 +8,7 @@ members = [
     "crates/runtime",
     "crates/sandbox",
     "crates/server",
+    "crates/sessions",
     "crates/store",
     "crates/sync",
     "crates/terminal",
