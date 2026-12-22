@@ -1,11 +1,8 @@
 import Foundation
 
-/// Finding an executable doesn't imply a login. Only a subscription button or
-/// an explicit Connect in account options can submit a choice to the service.
+/// Settings never submit a choice until the user explicitly connects.
 struct LocalSetupState: Sendable {
     enum Action {
-        case subscription(LocalProvider)
-        case options(LocalProvider? = nil)
         case back
         case provider(LocalProvider)
         case apiBilling
@@ -43,7 +40,6 @@ struct LocalSetupState: Sendable {
     private var choices: [LocalProvider: URL]
     private var loadingAccounts = false
     private var checkingTool = false
-    private(set) var showsOptions = false
     private enum SignIn { case ready, waiting, cancelling }
     private var signIn: SignIn?
     var needsSignIn: Bool { signIn != nil }
@@ -68,7 +64,7 @@ struct LocalSetupState: Sendable {
     init(detected: [LocalProvider: URL], selection: LocalSelection?) {
         self.detected = detected
         choices = detected
-        // Both tools are launch options. Keep a previous custom installation
+        // All tools are launch options. Keep a previous custom installation
         // when switching accounts, without carrying over API billing consent.
         if let previous = selection?.launch { choices.merge(previous.tools) { _, saved in saved } }
         provider = selection?.provider ?? LocalProvider.allCases.first { detected[$0] != nil } ?? .codex
@@ -134,13 +130,11 @@ struct LocalSetupState: Sendable {
             if let missingTool, missingTool == provider {
                 choices[provider] = nil
                 clearAccounts()
-                showsOptions = true
             }
             allowsAPI = false
             error = message
             canStop = available
             signIn = loginProvider == provider && !usesAPI && executable != nil ? .ready : nil
-            if available || usesAPI || needsSignIn { showsOptions = true }
         case .stopped:
             progress = nil
             clearAccounts()
@@ -169,22 +163,7 @@ struct LocalSetupState: Sendable {
             }
         case _ where progress != nil:
             break
-        case .subscription(let next):
-            guard !showsOptions, next.supportsSubscription else { return nil }
-            choose(next)
-            guard executable != nil else {
-                showsOptions = true
-                return nil
-            }
-            return connect()
-        case .options(let next):
-            guard !showsOptions else { return nil }
-            showsOptions = true
-            if let next { choose(next) }
-        case _ where !showsOptions:
-            break
         case .back:
-            showsOptions = false
             choose(provider)
         case .connect:
             return connect()

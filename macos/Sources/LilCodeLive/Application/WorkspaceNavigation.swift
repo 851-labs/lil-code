@@ -6,6 +6,7 @@ enum WorkspaceDestination {
     case addProject
     case project(String?)
     case account(String)
+    case connect(LocalSelection)
     case conversation(String, accountID: String)
 }
 
@@ -49,6 +50,7 @@ extension LiveApplication {
     func updateCatalog(_ choices: WorkspaceCatalog) {
         catalog = choices
         for window in windows.values { window.catalog = choices }
+        for draft in draftWindows.values { draft.render(choices) }
     }
 
     func navigate(_ destination: WorkspaceDestination, in window: LiveWindow) {
@@ -61,6 +63,14 @@ extension LiveApplication {
             report(reason)
             return
         }
+        if case .account(let id) = destination, let saved = catalog.accounts.first(where: { $0.id == id }),
+            saved.needsConnection
+        {
+            repairAccount(saved, in: window.id)
+            return
+        }
+        guard signingIn[id] == nil else { return }
+        repairs[id] = nil
         window.locked = true
         switching[id] = Task { [self, window] in
             defer {
@@ -73,6 +83,8 @@ extension LiveApplication {
                 var projectID = original.scope.projectID
                 var registered = false
                 var threadID: String?
+                var connecting: LocalSelection?
+                var changeHarness = false
                 switch destination {
                 case .conversation(let thread, let owner):
                     guard
@@ -83,7 +95,11 @@ extension LiveApplication {
                     accountID = owner
                     threadID = thread
                 case .account(let selected):
+                    changeHarness = true
                     accountID = selected
+                case .connect(let choice):
+                    changeHarness = true
+                    connecting = choice
                 case .project(let selected):
                     projectID = selected
                 case .addProject:
@@ -95,16 +111,28 @@ extension LiveApplication {
                     projectID = try await setup.register(folder, using: original.service, confirmed: selected).id
                     updateCatalog(try await setup.catalog(on: original.scope.deviceID))
                 }
-                if !registered && accountID == original.scope.accountID && projectID == original.scope.projectID {
+                if !registered && connecting == nil && accountID == original.scope.accountID
+                    && projectID == original.scope.projectID
+                {
+                    return
+                }
+                if changeHarness, window.drafts.value.selected == nil, window.drafts.value.fresh.requestID != nil {
+                    report("Resolve the unconfirmed message before changing harnesses.")
                     return
                 }
                 try await window.drafts.flush()
-                let selection = try await setup.selection(for: accountID)
+                let selection: LocalSelection
+                if let connecting {
+                    selection = connecting
+                } else {
+                    selection = try await setup.selection(for: accountID)
+                }
                 let service = controller(selection.launch)
                 let target = try await setup.connect(
-                    selection, using: service, restoring: true, projectID: projectID)
+                    selection, using: service, restoring: connecting == nil, projectID: projectID)
                 let access = try await WorkspaceAccess.connect(target, service: service)
-                guard access.scope.accountID == accountID, access.scope.projectID == projectID,
+                guard connecting != nil || access.scope.accountID == accountID,
+                    access.scope.projectID == projectID,
                     access.scope.deviceID == original.scope.deviceID
                 else { throw ServiceFailure.changed }
                 let choices = try await setup.catalog(on: original.scope.deviceID)
@@ -116,14 +144,51 @@ extension LiveApplication {
                 try Task.checkCancellation()
                 guard windows[id] === window, !quitting, !safety.frozen, reconnecting[access.scope] == nil
                 else { throw ServiceFailure.busy }
+                let moving = changeHarness && window.drafts.value.selected == nil
+                if changeHarness {
+                    guard access.scope.projectBinding == original.scope.projectBinding else {
+                        throw LocalSetupError.trustRequired
+                    }
+                    saved.selected = nil
+                    if moving, access.scope != original.scope {
+                        let fresh = window.drafts.value.fresh
+                        guard saved.fresh == SavedDraft() || fresh == SavedDraft() else {
+                            report(
+                                "This account already has a draft here. Open it in a new window to keep both messages."
+                            )
+                            return
+                        }
+                        if fresh != SavedDraft() {
+                            saved.fresh = fresh
+                            // Persist the destination before retiring the previous
+                            // copy. A failed write cannot consume unsent input.
+                            try await store.save(saved, for: access.scope)
+                            try await store.flush()
+                            var source = window.drafts.value
+                            source.fresh = SavedDraft()
+                            try await store.save(source, for: original.scope)
+                            try await store.flush()
+                        }
+                    }
+                }
                 let previous = window.feed
                 let feed = windows.values.first { $0.access.scope == access.scope }?.feed ?? access.feed()
-                try window.switchWorkspace(access, feed: feed, saved: saved, store: store)
+                try window.switchWorkspace(
+                    access, feed: feed, saved: saved, store: store, movingFreshDraft: moving)
                 updateCatalog(choices)
                 observeSidebar(using: service)
                 if !windows.values.contains(where: { $0.feed === previous }) { await previous.close() }
             } catch {
-                if !Task.isCancelled, !quitting { report(Self.reason(for: error)) }
+                guard !Task.isCancelled, !quitting else { return }
+                if case .connect(let choice) = destination {
+                    accountFailed(error, selection: choice, in: id)
+                } else if case .account(let selected) = destination,
+                    let choice = try? await setup.selection(for: selected)
+                {
+                    accountFailed(error, selection: choice, in: id)
+                } else {
+                    report(Self.reason(for: error))
+                }
             }
         }
     }

@@ -28,24 +28,21 @@ struct LocalSetupPanelTests {
             detected: tools, onLoadAccounts: { _ in Issue.record("Unexpected account load") },
             onConnect: { submissions.append($0) })
         defer { panel.close() }
-        let welcome = panel.welcome
-        let button = provider == .codex ? welcome.codex : welcome.claude
-        #expect(panel.window.contentView === welcome)
+        let form = panel.form
+        form.send(.provider(provider))
+        #expect(panel.window.contentView === form)
         #expect(!panel.window.isRestorable && panel.window.styleMask.contains(.fullSizeContentView))
-        #expect(button.accessibilityLabel()?.contains("subscription") == true)
-        button.performClick(nil)
+        #expect(form.source.stringValue.contains("subscription"))
+        form.connect.performClick(nil)
         try #require(submissions.count == 1)
         let tool = try #require(tools[provider])
         #expect(submissions[0] == LocalSelection(provider: provider, executable: tool, detected: tools))
         #expect(submissions[0].isSubscription && submissions[0].keyAccountID == nil)
-        #expect(!welcome.codex.isEnabled && !welcome.claude.isEnabled && !welcome.more.isEnabled)
-        panel.form.send(.subscription(provider))
-        panel.form.send(.options())
-        panel.form.send(.connect)
-        #expect(submissions.count == 1 && panel.window.contentView === welcome)
+        #expect(!form.connect.isEnabled && !form.providers.isEnabled)
+        form.send(.connect)
+        #expect(submissions.count == 1 && panel.window.contentView === form)
         panel.showError("Try again")
-        #expect(panel.window.firstResponder === button)
-        #expect(welcome.codex.isEnabled && welcome.claude.isEnabled && welcome.more.isEnabled)
+        #expect(form.connect.isEnabled && form.providers.isEnabled)
         #expect(!panel.window.isVisible)
     }
 
@@ -66,10 +63,9 @@ struct LocalSetupPanelTests {
             copies.append($0)
             return true
         }
-        let first = provider == .codex ? panel.welcome.codex : panel.welcome.claude
-        #expect(window.initialFirstResponder === first && window.firstResponder === first)
+        #expect(window.initialFirstResponder === form.initialFirstResponder)
         let event = try key("\r", 36, in: window)
-        window.firstResponder?.keyDown(with: event)
+        _ = window.performKeyEquivalent(with: event)
         let saved = LocalSelection(provider: provider, executable: tool)
         #expect(submissions == [saved])
         panel.showError(LocalSetupError.signInRequired(provider).localizedDescription, signIn: provider)
@@ -105,7 +101,7 @@ struct LocalSetupPanelTests {
         let form = panel.form
         let custom = URL(filePath: "/Example/native/codex")
         form.pick = { [weak form] provider in form?.send(.executable(provider, custom)) }
-        panel.welcome.codex.performClick(nil)
+        form.send(.provider(.codex))
         #expect(panel.window.contentView === form)
         #expect(form.providers.selectedSegment == 0 && form.status.stringValue.contains("Check Again"))
         #expect(!form.connect.isEnabled && form.accounts.isHidden && form.allow.isHidden)
@@ -121,9 +117,7 @@ struct LocalSetupPanelTests {
         panel.showError("Choose an installed Codex tool.", missingTool: .codex)
         #expect(!form.connect.isEnabled && form.executable.check.isEnabled)
         form.back.performClick(nil)
-        #expect(panel.window.contentView === panel.welcome)
-        panel.welcome.codex.performClick(nil)
-        #expect(panel.window.contentView === form && submissions.count == 1)
+        #expect(!panel.window.isVisible && submissions.count == 1)
     }
 
     @Test func checkingAgainFindsANewInstallationButNeverStartsIt() async throws {
@@ -136,7 +130,7 @@ struct LocalSetupPanelTests {
             onConnect: { submissions.append($0) })
         defer { panel.close() }
         let form = panel.form
-        panel.welcome.claude.performClick(nil)
+        form.send(.provider(.claude))
         form.executable.check.performClick(nil)
         #expect(!form.connect.isEnabled && !form.providers.isEnabled)
         try await eventually("Detect the newly installed tool") { form.connect.isEnabled }
@@ -157,7 +151,6 @@ struct LocalSetupPanelTests {
             onLoadAccounts: { launches.append($0) }, onConnect: { submissions.append($0) })
         defer { panel.close() }
         let form = panel.form
-        panel.welcome.more.performClick(nil)
         #expect(form.providers.segmentCount == 4 && form.providers.selectedSegment == 1)
         #expect(form.accounts.isHidden && form.source.stringValue.contains("Claude subscription"))
         form.providers.selectedSegment = 2
@@ -201,7 +194,6 @@ struct LocalSetupPanelTests {
             detected: [.opencode: executable], selection: nil,
             onLoadAccounts: { launches.append($0) }, onConnect: { submissions.append($0) })
         defer { panel.close() }
-        panel.welcome.more.performClick(nil)
         let form = panel.form
         #expect(form.providers.selectedSegment == 3 && !form.model.isHidden)
         #expect(form.source.stringValue.contains("separately billed OpenAI"))
@@ -260,7 +252,7 @@ struct LocalSetupPanelTests {
         form.send(.connect)
         form.back.performClick(nil)
         form.send(.connect)
-        #expect(launches.count == 3 && panel.window.contentView === panel.welcome)
+        #expect(launches.count == 3 && !panel.window.isVisible)
     }
 
     @Test func newSelectionOrClosingSetupInvalidatesAnEarlierStopSheet() throws {
@@ -301,7 +293,7 @@ struct LocalSetupPanelTests {
         panel.stopped()
         #expect(panel.form.connect.isEnabled && panel.form.status.stringValue.contains("Server stopped"))
         _ = window.performKeyEquivalent(with: escape)
-        #expect(cancellations == 0 && window.contentView === panel.welcome)
+        #expect(cancellations == 1 && !window.isVisible)
         panel.setBusy("Starting…")
         _ = window.performKeyEquivalent(with: escape)
         panel.close()
@@ -316,7 +308,6 @@ struct LocalSetupPanelTests {
         let panel = LocalSetupPanel(
             detected: [:], onLoadAccounts: { _ in }, onConnect: { _ in },
             onCancel: { cancellations += 1 })
-        panel.welcome.more.performClick(nil)
         let close = try key("w", 13, in: panel.window, modifiers: .command)
         #expect(panel.window.performKeyEquivalent(with: close))
         panel.close()

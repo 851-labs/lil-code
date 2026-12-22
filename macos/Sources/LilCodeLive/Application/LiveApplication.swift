@@ -19,7 +19,15 @@ import LilCodeSDK
     var updates: (any UpdateCommands)?
     var windows: [UUID: LiveWindow] = [:]
     var panel: LocalSetupPanel?
-    var firstDraft: FirstDraft?
+    var draftWindows: [UUID: FirstDraft] = [:]
+    var repairs: [UUID: LocalSelection] = [:]
+    var signingIn: [UUID: Task<Void, Never>] = [:]
+    var setupWindowID: UUID?
+    var discovery: Task<Void, Never>?
+    let preferences: UserDefaults?
+    var didGetStarted: Bool {
+        didSet { preferences?.set(didGetStarted, forKey: "didGetStarted") }
+    }
     var signIn: @Sendable (LocalSelection) async throws -> Void = { try await ProviderSignIn.run($0) }
     var opening: Task<Void, Never>?
     var openingID = UUID()
@@ -35,10 +43,16 @@ import LilCodeSDK
     }
 
     package override convenience init() {
-        self.init(setup: .init(), store: .init(), makeService: { LocalService(launch: $0) })
+        self.init(
+            setup: .init(), store: .init(), preferences: .standard, makeService: { LocalService(launch: $0) })
     }
 
-    init(setup: LocalSetup, store: DraftStore, makeService: @escaping (ServiceLaunch) -> LocalService) {
+    init(
+        setup: LocalSetup, store: DraftStore, preferences: UserDefaults? = nil,
+        makeService: @escaping (ServiceLaunch) -> LocalService
+    ) {
+        self.preferences = preferences
+        didGetStarted = preferences?.bool(forKey: "didGetStarted") ?? false
         self.setup = setup
         detectProviders = { setup.detect() }
         self.store = store
@@ -63,12 +77,11 @@ import LilCodeSDK
 
     package func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag, !quitting && !safety.frozen {
-            if let window = windows.values.first {
-                window.surface.show()
-            } else if let firstDraft, opening != nil, !firstDraft.suspended {
-                firstDraft.surface.show()
+            if let editor = surface(frontID) {
+                if presentWindows { editor.window.makeKeyAndOrderFront(nil) }
+                editor.focus()
             } else {
-                presentSetup(restoring: false)
+                presentSetup(restoring: true)
             }
         }
         return true
@@ -100,7 +113,8 @@ import LilCodeSDK
     }
 
     var readyForReplacement: Bool {
-        !quitting && opening == nil && panel == nil && firstDraft == nil && closing.isEmpty && reconnecting.isEmpty
+        !quitting && opening == nil && panel == nil && draftWindows.isEmpty && signingIn.isEmpty && closing.isEmpty
+            && reconnecting.isEmpty
             && switching.isEmpty
     }
 
@@ -131,7 +145,9 @@ import LilCodeSDK
             quitting = true
             return .terminateNow
         }
-        guard mayDiscardFirstDraft() else { return .terminateCancel }
+        guard draftWindows.values.allSatisfy({ $0.mayDiscard(visible: presentWindows) }) else {
+            return .terminateCancel
+        }
         guard !windows.isEmpty else { return .terminateNow }
         let all = Array(windows.values)
         if let reason = safety.canPause(all) {
@@ -153,7 +169,9 @@ import LilCodeSDK
     }
 
     package func applicationWillTerminate(_ notification: Notification) {
+        discovery?.cancel()
         sidebarUpdates?.cancel()
+        for task in signingIn.values { task.cancel() }
         opening?.cancel()
         for task in reconnecting.values { task.cancel() }
         for task in switching.values { task.cancel() }

@@ -57,7 +57,6 @@ import Testing
                 panel?.showAccounts([.init(id: "fixture", name: "Codex API 1")])
             }
         }
-        panel.welcome.more.performClick(nil)
         let form = panel.form
         form.send(.apiBilling)
         form.addAccount.performClick(nil)

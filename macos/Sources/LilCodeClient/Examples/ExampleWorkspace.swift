@@ -7,6 +7,12 @@ import Foundation
     static let claude = ConnectedState.Account(
         id: "claude", name: "Claude Code", provider: "Claude Code", subscription: true)
     static let api = ConnectedState.Account(id: "api", name: "Studio", provider: "Codex", subscription: false)
+    static let none = ConnectedState.Account(id: "", name: "", provider: "", subscription: false)
+    static let harnesses: [ConnectedState.Harness] = [
+        .init(id: "codex", name: "Codex", setup: .subscription),
+        .init(id: "claude", name: "Claude Code", setup: .subscription),
+        .init(id: "opencode", name: "OpenCode", setup: .key),
+    ]
     static let fieldbook = ConnectedState.Project(id: "work", name: "Fieldbook", path: "/Samples/Work/Fieldbook")
     static let folders = [
         fieldbook,
@@ -26,8 +32,8 @@ import Foundation
         account: ConnectedState.Account = codex, project: ConnectedState.Project? = nil,
         input: ConnectedState.Input = .init(), firstRun: Bool = false
     ) {
-        var state = Self.start(account, project)
-        state.accounts = firstRun ? [account] : [Self.codex, Self.claude, Self.api]
+        var state = Self.start(firstRun ? Self.none : account, project)
+        state.accounts = firstRun ? [] : [Self.codex, Self.claude, Self.api]
         state.projects = project == nil ? [] : Array(Self.folders.prefix(2))
         state.fresh = input
         let connection = WindowConnection(state)
@@ -51,7 +57,9 @@ import Foundation
             accountName: account.name, subscription: account.subscription, projectID: project?.id,
             projectPath: project?.path)
         if project != nil { state.branches = ["HEAD", "main", "release"] }
-        state.canSend = true
+        state.canSend = !account.id.isEmpty
+        state.harnesses = Self.harnesses
+        state.freshIdentity = UUID()
         return state
     }
 
@@ -82,6 +90,14 @@ import Foundation
             return
         case .chooseProject(let id):
             switchTo(state, accountID: state.accountID, projectID: id)
+            return
+        case .chooseHarness(let id):
+            guard let next = [Self.codex, Self.claude].first(where: { $0.id == id }) else {
+                example?.didChange("Set up OpenCode with an API key and model in Accounts")
+                return
+            }
+            state.accounts.append(next)
+            switchTo(state, accountID: id, projectID: state.projectID)
             return
         case .chooseAccount(let id):
             switchTo(state, accountID: id, projectID: state.projectID)
@@ -114,20 +130,30 @@ import Foundation
             state.canSend = false
         } else {
             state.canDecide = false
-            state.canSend = true
+            state.canSend = state.hasAccount
         }
         model.apply(state)
     }
 
     private func switchTo(_ state: ConnectedState, accountID: String, projectID: String?) {
-        guard let account = state.accounts.first(where: { $0.id == accountID }) else { return }
+        guard let account = (state.accounts + [Self.none]).first(where: { $0.id == accountID }) else { return }
         let folder = state.projects.first { $0.id == projectID }
         guard projectID == nil || folder != nil else { return }
-        saved[Scope(account: state.accountID, project: state.projectID)] = state
+        let origin = Scope(account: state.accountID, project: state.projectID)
+        saved[origin] = state
         var target = saved[Scope(account: accountID, project: projectID)] ?? Self.start(account, folder)
         target.accounts = state.accounts
         target.projects = state.projects
         Self.clearEmptyChoices(in: &target)
+        if accountID != state.accountID {
+            target.selected = nil
+            if state.selected == nil {
+                target.fresh = state.fresh
+                target.freshIdentity = state.freshIdentity
+                saved[origin]?.fresh = .init()
+            }
+        }
+        if !state.hasAccount && state.projectID != projectID { target.fresh = .init(text: state.fresh.text) }
         model.apply(target)
     }
 

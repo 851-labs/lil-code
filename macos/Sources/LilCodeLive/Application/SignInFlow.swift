@@ -23,7 +23,7 @@ extension LiveApplication {
                 let message: String
                 if Task.isCancelled || error is CancellationError {
                     message =
-                        firstDraft?.surface.input.isEmpty == false
+                        surface(setupWindowID)?.input.isEmpty == false
                         ? "Sign-in canceled. Your draft is still here." : "Sign-in canceled."
                 } else if case LocalSetupError.missingTool = error {
                     panel.showError(Self.reason(for: error), missingTool: selection.provider)

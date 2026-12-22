@@ -1,56 +1,128 @@
 import AppKit
-import Foundation
+import LilCodeClient
 import LilCodeSDK
 
 extension LiveApplication {
     func presentSetup(restoring: Bool) {
         guard !quitting, !safety.frozen else { return }
+        if !restoring {
+            showAccounts(in: frontID)
+            return
+        }
         if let panel {
-            if let firstDraft, !firstDraft.suspended {
-                if presentWindows { firstDraft.surface.window.makeKeyAndOrderFront(nil) }
-                firstDraft.surface.focus()
-                return
+            if presentWindows { panel.show(in: surface(setupWindowID)?.window) }
+            return
+        }
+        guard opening == nil, windows.isEmpty, draftWindows.isEmpty else { return }
+        let id = UUID()
+        openingID = id
+        opening = Task { [weak self, setup] in
+            let saved = await Task.detached { Result { try setup.saved() } }.value
+            guard let self, id == openingID, !Task.isCancelled, !quitting else { return }
+            opening = nil
+            if let selection = try? saved.get() {
+                didGetStarted = true
+                let draft = startDraft()
+                connect(selection, restoring: true, in: draft.id)
+            } else if didGetStarted || saved.failed {
+                let draft = startDraft()
+                if saved.failed {
+                    draft.notice = WindowNotice("Check saved accounts in Settings", .setup)
+                    draft.render(catalog)
+                }
+                discoverTools()
+            } else {
+                let welcome = LocalSetupPanel(
+                    detected: [:], onGetStarted: { [weak self] in self?.getStarted() },
+                    onLoadAccounts: { _ in }, onConnect: { _ in },
+                    onCancel: { [weak self] in self?.dismissSetup() })
+                self.panel = welcome
+                if presentWindows { welcome.show() }
             }
-            if presentWindows { panel.show() }
+        }
+    }
+
+    private func getStarted() {
+        guard let welcome = panel, welcome.showsWelcome, !quitting, !safety.frozen,
+            draftWindows.isEmpty, windows.isEmpty
+        else { return }
+        didGetStarted = true
+        panel = nil
+        startDraft(welcome: welcome)
+        discoverTools()
+    }
+
+    func discoverTools() {
+        discovery?.cancel()
+        discovery = Task { [weak self, detectProviders, setup] in
+            let tools = await Task.detached { detectProviders() }.value
+            guard let self, !quitting, !Task.isCancelled, !safety.frozen else { return }
+            let owner = controller(ServiceLaunch(tools: tools))
+            do {
+                let reader = try await SidebarReader.open(owner)
+                let choices = try await reader.read(setup)
+                guard !Task.isCancelled, !quitting, service === owner else { return }
+                updateCatalog(choices)
+                for draft in draftWindows.values where draft.notice?.action == .reconnect {
+                    draft.notice = nil
+                    draft.render(choices)
+                }
+                observeSidebar(using: owner)
+            } catch {
+                guard !Task.isCancelled, !quitting, service === owner else { return }
+                for draft in draftWindows.values where draft.pending == nil {
+                    draft.notice = WindowNotice("Couldn’t load harnesses · Retry", .reconnect)
+                    draft.render(catalog)
+                }
+            }
+        }
+    }
+
+    func showAccounts(in windowID: UUID?, provider: LocalProvider? = nil) {
+        guard !quitting, !safety.frozen else { return }
+        if let panel {
+            if presentWindows { panel.show(in: surface(setupWindowID)?.window) }
             return
         }
         guard opening == nil else { return }
         let id = UUID()
         openingID = id
+        setupWindowID = windowID
         opening = Task { [weak self, setup, detectProviders] in
             let (detected, saved) = await Task.detached {
                 (detectProviders(), Result { try setup.saved() })
             }.value
             guard let self, id == openingID, !Task.isCancelled, !quitting else { return }
             opening = nil
-            let selection = try? saved.get()
+            guard windowID == nil || surface(windowID) != nil else { return }
             let panel = LocalSetupPanel(
-                detected: detected, selection: selection, detectProviders: detectProviders,
+                detected: detected, selection: try? saved.get(), detectProviders: detectProviders,
                 onLoadAccounts: { [weak self] in self?.loadAccounts($0) },
                 onConnect: { [weak self] choice in self?.connect(choice) },
                 onCancel: { [weak self] in self?.dismissSetup() })
             panel.onAddAccount = { [weak self] in self?.addAccount($0) }
             panel.onSignIn = { [weak self] choice in self?.beginSignIn(choice) }
             panel.onCancelSignIn = { [weak self] in self?.opening?.cancel() }
-            panel.shouldDismiss = { [weak self] in self?.mayDiscardFirstDraft() ?? true }
             self.panel = panel
-            if restoring, let selection {
-                connect(selection, restoring: true)
-            } else {
-                if case .failure = saved { panel.showError("Review the account before reconnecting.") }
-                if presentWindows { panel.show() }
-            }
+            if let provider { panel.form.send(.provider(provider)) }
+            if saved.failed { panel.showError("Review the account before reconnecting.") }
+            if presentWindows { panel.show(in: surface(windowID)?.window) }
         }
     }
 
     func dismissSetup() {
-        discardFirstDraft()
         openingID = UUID()
         opening?.cancel()
         opening = nil
+        if let id = setupWindowID, let draft = draftWindows[id] {
+            draft.pending = nil
+            draft.render(catalog)
+        }
         panel?.close()
         panel = nil
-        if windows.isEmpty, presentWindows { NSApp.terminate(nil) }
+        surface(setupWindowID)?.focus()
+        setupWindowID = nil
+        if windows.isEmpty && draftWindows.isEmpty, presentWindows { NSApp.terminate(nil) }
     }
 
     func controller(_ launch: ServiceLaunch) -> LocalService {
@@ -75,29 +147,58 @@ extension LiveApplication {
         }
     }
 
-    func connect(_ selection: LocalSelection, restoring: Bool = false) {
+    func connect(
+        _ selection: LocalSelection, restoring: Bool = false, in targetID: UUID? = nil,
+        account: String? = nil, thread: String? = nil
+    ) {
         guard opening == nil, !quitting, !safety.frozen else { return }
+        let target = targetID ?? setupWindowID
+        let initial = target.flatMap { draftWindows[$0] }
+        guard target == nil || surface(target) != nil else { return }
         let id = UUID()
         openingID = id
         panel?.setBusy("Connecting to \(selection.provider.title)…")
-        guard startFirstDraft(for: selection, restoring: restoring) else { return }
+        initial?.pending = selection
+        initial?.notice = nil
+        initial?.render(catalog)
         opening = Task { [weak self, setup, store, service = controller(selection.launch)] in
             do {
-                let workspace = try await setup.connect(selection, using: service, restoring: restoring)
+                let workspace = try await setup.connect(
+                    selection, using: service, restoring: restoring, projectID: initial?.project?.id)
                 let access = try await WorkspaceAccess.connect(workspace, service: service)
+                guard account == nil || access.scope.accountID == account else { throw ServiceFailure.changed }
+                if let thread { try await access.verifyConversation(thread) }
                 guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                 let saved = try await store.load(access.scope)
-                guard openingID == id, !Task.isCancelled, !quitting else { return }
                 let choices = try await setup.catalog(on: access.scope.deviceID)
                 guard openingID == id, !Task.isCancelled, !quitting else { return }
                 updateCatalog(choices)
-                try open(access, restoring: saved, initial: firstDraft?.surface)
+                if let target, let existing = windows[target] {
+                    // Adding an account in Settings never changes an open conversation.
+                    if existing.access.scope.accountID == access.scope.accountID {
+                        existing.showAccountNotice(nil)
+                        reconnect(existing.access)
+                    }
+                } else {
+                    try open(access, restoring: saved, initial: initial, thread: thread)
+                }
                 observeSidebar(using: service)
-                firstDraft = nil
                 opening = nil
                 panel?.close()
                 panel = nil
-            } catch { await self?.failedSetup(error, id: id) }
+                surface(target)?.focus()
+                setupWindowID = nil
+            } catch {
+                guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
+                if panel == nil, let initial {
+                    opening = nil
+                    initial.pending = nil
+                    accountFailed(error, selection: selection, in: initial.id)
+                    observeSidebar(using: service)
+                } else {
+                    await failedSetup(error, id: id)
+                }
+            }
         }
     }
 
@@ -141,7 +242,10 @@ extension LiveApplication {
         let request = await owner?.setupStop(after: error)
         guard id == openingID, !Task.isCancelled, !quitting else { return }
         opening = nil
-        firstDraft?.suspend()
+        if let id = setupWindowID, let draft = draftWindows[id] {
+            draft.pending = nil
+            draft.render(catalog)
+        }
         if let owner, let request {
             panel?.offerStop(Self.reason(for: error)) { [weak self] in
                 guard let self, openingID == id, self.service === owner else { return }
@@ -159,7 +263,7 @@ extension LiveApplication {
             default: panel?.showError(Self.reason(for: error))
             }
         }
-        if presentWindows { panel?.show() }
+        if presentWindows { panel?.show(in: surface(setupWindowID)?.window) }
     }
 
     private func stopForSetup(_ request: LocalService.SetupStop, using owner: LocalService) {
@@ -196,5 +300,12 @@ extension LiveApplication {
             return "The server denied this account. Review the account and its permissions."
         default: return "Couldn’t confirm the server or account. Check the local service and try again."
         }
+    }
+}
+
+extension Result {
+    fileprivate var failed: Bool {
+        if case .failure = self { return true }
+        return false
     }
 }

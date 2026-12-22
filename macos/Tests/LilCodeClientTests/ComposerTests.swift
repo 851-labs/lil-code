@@ -139,8 +139,9 @@ struct ComposerTests {
         let labels = root.transcript.footer.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
         #expect(labels.contains("Claude Code on this Mac requests approval"))
         #expect(
-            account.options.map(\.title) == ["Claude Code · Subscription", "Work · API billing", "Add Account…"])
+            account.options.map(\.title) == ["Claude Code", "New Chat with Work", "Manage Accounts…"])
         #expect(account.accessibilityValue() as? String == "Claude Code · Subscription")
+        #expect(account.options.prefix(2).map(\.detail) == ["Subscription", "API billing"])
         var received: [String] = []
         live.onIntent = { intent in
             switch intent {

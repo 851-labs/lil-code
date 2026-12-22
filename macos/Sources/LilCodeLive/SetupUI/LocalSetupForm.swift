@@ -16,7 +16,7 @@ final class LocalSetupForm: Surface, NSTextFieldDelegate {
     let load = Tool("", "Load Accounts")
     let addAccount = Tool("", "Add Account…", tip: "Add Codex API Account…")
     let allow = Tool.checkbox("Use this separately billed API account.")
-    let back = Tool("chevron.backward", "Back")
+    let back = Tool("", "Done")
     let connect = Tool("", "Connect", role: .primary)
     let stop = Tool("", "Stop Local Server…", role: .destructive)
     let status = NSTextField(wrappingLabelWithString: "")
@@ -33,7 +33,7 @@ final class LocalSetupForm: Surface, NSTextFieldDelegate {
     private var login: String?
     private let mark = NSImageView()
     private let material = NSVisualEffectView()
-    private let heading = label("Account options", 25, .labelColor, .bold)
+    private let heading = label("Accounts", 25, .labelColor, .bold)
     private let box = NSBox()
     private let section = label("", 14, .labelColor, .semibold)
     private let instruction = label("", 13, .secondaryLabelColor)
@@ -190,7 +190,8 @@ final class LocalSetupForm: Surface, NSTextFieldDelegate {
         instruction.isHidden = api || repair
         command.isHidden = api || repair || state.executable == nil
         for view in [box, section, providers] { view.isHidden = repair }
-        heading.stringValue = repair ? "Connect \(provider)" : "Account options"
+        heading.stringValue = repair ? "Connect \(provider)" : "Accounts"
+        back.caption(repair ? "Back" : "Done")
         heading.alignment = repair ? .center : .left
         source.alignment = repair ? .center : .left
         status.alignment = repair ? .center : .left

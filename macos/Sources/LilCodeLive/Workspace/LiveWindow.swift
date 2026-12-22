@@ -16,6 +16,14 @@ import LilCodeSDK
     private var selection: Task<Void, Never>?
     private var navigation: UInt64 = 0
     private var notice: WindowNotice?
+    private var freshIdentity: UUID
+    private(set) var connectionNotice: WindowNotice?
+    func showAccountNotice(_ value: WindowNotice?) {
+        connectionNotice = value
+        render()
+    }
+    var recoverAccount: (ConnectedState.Recovery) -> Void = { _ in }
+    var chooseHarness: (String) -> Void = { _ in }
     private var closed = false
     var locked = false { didSet { render() } }
     var busy: Bool { action != nil || reviewOpen }
@@ -28,19 +36,18 @@ import LilCodeSDK
 
     init(
         access: WorkspaceAccess, feed: WorkspaceFeed, store: DraftStore, saved: SavedWindow,
-        defaults: UserDefaults? = nil, updates: (any UpdateCommands)? = nil, initial: ConnectedWindow? = nil
+        defaults: UserDefaults? = nil, updates: (any UpdateCommands)? = nil, initial: ConnectedWindow? = nil,
+        freshIdentity: UUID = UUID()
     ) {
         self.access = access
+        self.freshIdentity = freshIdentity
         self.feed = feed
         drafts = WindowDrafts(saved, store: store, scope: access.scope)
         display = access.presentation(
             snapshot: snapshot, saved: saved, mutation: false, locked: false, notice: nil)
+        display.freshIdentity = freshIdentity
         if let initial {
             surface = initial
-            if !initial.input.isEmpty {
-                drafts.edit(SavedDraft(text: initial.input), in: nil)
-                display.fresh = .init(text: initial.input)
-            }
             surface.render(display)
         } else {
             surface = ConnectedWindow(state: display, defaults: defaults, updates: updates)
@@ -69,7 +76,8 @@ import LilCodeSDK
     /// Keep the real editor, its undo managers and the physical window. The
     /// old observer cannot publish after this swap, even if it was mid-refresh.
     func switchWorkspace(
-        _ next: WorkspaceAccess, feed nextFeed: WorkspaceFeed, saved: SavedWindow, store: DraftStore
+        _ next: WorkspaceAccess, feed nextFeed: WorkspaceFeed, saved: SavedWindow, store: DraftStore,
+        movingFreshDraft: Bool = false
     ) throws {
         guard locked, !closed, !busy, saved.id == id else { throw ServiceFailure.busy }
         selection?.cancel()
@@ -78,6 +86,8 @@ import LilCodeSDK
         drafts.onError = { [weak self] in self?.render() }
         navigation &+= 1
         access = next
+        if !movingFreshDraft { freshIdentity = UUID() }
+        connectionNotice = nil
         feed = nextFeed
         snapshot = WorkspaceView()
         notice = nil
@@ -113,6 +123,12 @@ import LilCodeSDK
         let feedback = drafts.problem ? WindowNotice("Draft not saved · Try again", .refresh) : notice
         display = access.presentation(
             snapshot: snapshot, saved: drafts.value, mutation: busy, locked: locked, notice: feedback)
+        display.freshIdentity = freshIdentity
+        if let connectionNotice {
+            display.notice = connectionNotice.text
+            display.recovery = connectionNotice.action
+            display.canSend = false
+        }
         if catalog.deviceID == nil || catalog.deviceID == access.scope.deviceID {
             catalog.apply(to: &display)
         }
@@ -136,6 +152,9 @@ import LilCodeSDK
         let current = drafts.value.selected
         switch intent {
         case .addAccount: setup()
+        case .chooseHarness(let tool):
+            guard catalog.harnesses.contains(where: { $0.id == tool }) else { return }
+            chooseHarness(tool)
         case .chooseAccount(let account):
             guard catalog.accounts.contains(where: { $0.id == account }) else { return }
             navigate(.account(account))
@@ -192,6 +211,8 @@ import LilCodeSDK
             guard id == current, display.hasOlder else { return }
             Task { [feed] in await feed.older(threadID: id) }
         case .recover(.setup): setup()
+        case .recover(.signIn): recoverAccount(.signIn)
+        case .recover(.cancelSignIn): recoverAccount(.cancelSignIn)
         case .recover(.reconnect): reconnect()
         case .recover(.retry):
             guard display.recovery == .retry, drafts.input(current)?.requestID != nil else { return }

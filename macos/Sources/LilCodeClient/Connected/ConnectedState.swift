@@ -68,6 +68,8 @@ package struct ConnectedState {
     package var threads: [Row] = []
     package var selected: String?
     package var fresh = Input()
+    /// Shared only across an explicit move of the same unsent draft.
+    package var freshIdentity: UUID?
     package var branches: [String] = []
     package var canSend = false
     package var canStop = false
@@ -155,7 +157,7 @@ package struct ConnectedState {
     }
 
     package enum Recovery {
-        case reconnect, refresh, retry, setup
+        case reconnect, refresh, retry, setup, signIn, cancelSignIn
     }
 }
 
@@ -163,6 +165,7 @@ package enum WindowIntent {
     case chooseProject(String?)
     case addProject
     case chooseAccount(String)
+    case chooseHarness(String)
     case addAccount
     case select(String?)
     case edit(String?, ConnectedState.Input)

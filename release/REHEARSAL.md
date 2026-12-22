@@ -95,8 +95,11 @@ the pinned dependencies. `LilCodeLiveTests` receives `LIL_CODE_TEST_HELPER`
 set to the absolute path of the package's `Contents/Helpers/lil-code`.
 Disposable profiles, in-memory credentials and local provider fixtures
 exercise service reuse, reconnect, cancellation, approvals and permission
-changes without a real account or provider request. The client must open
-a conversation with one subscription choice and no folder. Adding a trusted
+changes without a real account or provider request. Get Started must open
+one focused editor with no accounts, tools or projects. Reopening the app
+must skip welcome, even before the first connection. The harness picker
+must require a verified account before sending. Chats combines titles, and
+opening one must recheck its original account and project. Adding a trusted
 folder from the sidebar must leave project access off. The suite checks
 explicit access changes, stale sends, retries, draft isolation and separate
 API billing. The sign-in checks reject untrusted executables and cancel an
@@ -125,7 +128,7 @@ and another client's terminal survive a refused update. It also checks
 idle shutdown, saving all four drafts, revoked access and keeping an
 externally managed service running. `ApplicationFlowTests` checks the
 update menu, shared reconnect and the last-window quit guard. It also
-selects a fixture account through setup, edits a disposable project and
+selects a fixture account in Settings, edits a disposable project and
 reopens the saved thread and draft without repeating the turn.
 
 The required `InstallationTests` check that Lil Code and Lil Code Dev have

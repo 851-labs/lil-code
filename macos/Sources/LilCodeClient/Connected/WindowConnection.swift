@@ -84,7 +84,7 @@ import Foundation
     }
 
     func edit(_ value: Draft) {
-        guard !state.locked else { return }
+        guard !state.locked || state.connecting else { return }
         let input = ConnectedState.Input(
             text: value.text, worktree: value.location == .worktree, base: value.branch, access: value.access
         )

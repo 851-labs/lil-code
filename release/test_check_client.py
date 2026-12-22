@@ -32,7 +32,10 @@ class ClientTests(unittest.TestCase):
             "ProviderSignInTests.writableAndScriptExecutablesCannotLaunch()",
             "ProjectAccessTests.trustPromptRejectsAReplacementBeforeRegistration()",
             "InstallationTests.previewBundlesArePrivateToTheirOwnInstallation()",
-            "SubscriptionAppTests.firstRunRequiresSignInAndPreservesSubscriptionScope()",
+            "FirstLaunchTests.getStartedNeedsNoToolsOrAccountsAndOnlyExplicitNewWindowAddsAnEditor()",
+            "SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
+            "NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
+            "SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
             "SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",
             "ApplicationFlowTests.explicitAPIAccountReopensTrustedProjectThreadAndDraft()",
         ):

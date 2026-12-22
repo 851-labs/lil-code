@@ -1,76 +1,46 @@
 import AppKit
 import LilCodeClient
 
-/// An in-memory draft before a device and account are verified. It has no
-/// service, grant, project, submission handler or persistent storage key.
+/// The first editor can be used without a provider. No run client, billable
+/// action or default project access exists before a verified connection.
 @MainActor final class FirstDraft {
-    let selection: LocalSelection
+    let id = UUID()
+    let freshIdentity = UUID()
     let surface: ConnectedWindow
-    private(set) var suspended = false
+    var project: ConnectedState.Project?
+    var projectBinding: String?
+    var input = ConnectedState.Input()
+    var pending: LocalSelection?
+    var notice: WindowNotice?
+    var choosingProject = false
 
-    init(selection: LocalSelection, defaults: UserDefaults?, updates: (any UpdateCommands)?) {
-        self.selection = selection
-        let provider = selection.provider.title
+    init(defaults: UserDefaults?, updates: (any UpdateCommands)?) {
+        surface = ConnectedWindow(
+            state: ConnectedState(
+                project: "No project", provider: "", accountID: "", accountName: "", subscription: false),
+            defaults: defaults, updates: updates)
+    }
+
+    func render(_ catalog: WorkspaceCatalog) {
         var state = ConnectedState(
-            project: "No project", provider: provider, accountID: UUID().uuidString,
-            accountName: provider, subscription: selection.isSubscription)
-        state.locked = true
-        state.connecting = true
-        surface = ConnectedWindow(state: state, defaults: defaults, updates: updates)
+            project: project?.name ?? "No project", provider: pending?.provider.title ?? "", accountID: "",
+            accountName: "", subscription: pending?.isSubscription ?? false, projectID: project?.id,
+            projectPath: project?.path)
+        state.fresh = input
+        state.freshIdentity = freshIdentity
+        state.projectBinding = projectBinding
+        state.projectAvailable = project != nil && catalog.projects.contains(where: { $0 == project })
+        state.connecting = pending != nil
+        state.locked = state.connecting || choosingProject
+        state.notice = notice?.text
+        state.recovery = notice?.action
+        catalog.apply(to: &state)
+        surface.render(state)
     }
 
-    func matches(_ other: LocalSelection) -> Bool {
-        selection.provider == other.provider && selection.keyAccountID == other.keyAccountID
-            && selection.isSubscription == other.isSubscription
-    }
-
-    func present(visible: Bool) {
-        suspended = false
-        if visible {
-            surface.show()
-            surface.welcome()
-        } else {
-            surface.focus()
-        }
-    }
-
-    func suspend() {
-        suspended = true
-        surface.window.orderOut(nil)
-    }
-}
-
-extension LiveApplication {
-    /// Returning users can start typing too. If a saved editor contains a
-    /// different draft, mount it in its own window after verification.
-    func startFirstDraft(for choice: LocalSelection, restoring: Bool) -> Bool {
-        guard windows.isEmpty, let panel else { return true }
-        if let firstDraft, !firstDraft.matches(choice) {
-            guard mayDiscardFirstDraft() else {
-                panel.showError("Choose the original account to continue your draft.")
-                return false
-            }
-            discardFirstDraft()
-        }
-        let draft =
-            firstDraft
-            ?? FirstDraft(selection: choice, defaults: presentWindows ? .standard : nil, updates: updates)
-        firstDraft = draft
-        draft.surface.requestClose = { [weak self] in
-            guard let self, mayDiscardFirstDraft() else { return false }
-            dismissSetup()
-            return false
-        }
-        draft.present(visible: presentWindows)
-        if presentWindows, !restoring { panel.depart(over: draft.surface.window) }
-        return true
-    }
-
-    func mayDiscardFirstDraft() -> Bool {
-        guard let firstDraft, !firstDraft.surface.input.isEmpty || firstDraft.surface.composing else {
-            return true
-        }
-        guard presentWindows else { return false }
+    func mayDiscard(visible: Bool) -> Bool {
+        guard !surface.input.isEmpty || surface.composing else { return true }
+        guard visible else { return false }
         let alert = NSAlert()
         alert.messageText = "Discard your draft?"
         alert.informativeText = "Your account isn’t connected yet. This message is only in this window."
@@ -78,9 +48,144 @@ extension LiveApplication {
         alert.addButton(withTitle: "Discard").hasDestructiveAction = true
         return alert.runModal() == .alertSecondButtonReturn
     }
+}
 
-    func discardFirstDraft() {
-        firstDraft?.surface.window.close()
-        firstDraft = nil
+extension LiveApplication {
+    func surface(_ id: UUID?) -> ConnectedWindow? {
+        guard let id else { return nil }
+        return draftWindows[id]?.surface ?? windows[id]?.surface
+    }
+
+    var frontID: UUID? {
+        let key = NSApp.keyWindow
+        return draftWindows.first(where: { $0.value.surface.window === key })?.key
+            ?? windows.first(where: { $0.value.surface.window === key })?.key
+            ?? draftWindows.keys.first ?? windows.keys.first
+    }
+
+    @discardableResult
+    func startDraft(after previous: ConnectedWindow? = nil, welcome: LocalSetupPanel? = nil) -> FirstDraft {
+        let draft = FirstDraft(defaults: presentWindows ? .standard : nil, updates: updates)
+        draftWindows[draft.id] = draft
+        draft.surface.onIntent = { [weak self, weak draft] intent in
+            guard let self, let draft, draftWindows[draft.id] === draft else { return }
+            handle(intent, in: draft)
+        }
+        draft.surface.requestClose = { [weak self, weak draft] in
+            guard let self, let draft else { return true }
+            guard !safety.frozen, !quitting, !draft.choosingProject else { return false }
+            if draftWindows.count == 1 && windows.isEmpty && presentWindows {
+                NSApp.terminate(nil)
+                return false
+            }
+            return draft.mayDiscard(visible: presentWindows)
+        }
+        draft.surface.didClose = { [weak self, id = draft.id] in
+            guard let self else { return }
+            draftWindows[id] = nil
+            repairs[id] = nil
+            switching.removeValue(forKey: id)?.cancel()
+            if setupWindowID == id { dismissSetup() }
+        }
+        draft.render(catalog)
+        if presentWindows {
+            draft.surface.show(
+                cascadeFrom: previous.map {
+                    .init(x: $0.window.frame.minX + 20, y: $0.window.frame.maxY - 20)
+                })
+            if let welcome {
+                draft.surface.welcome()
+                welcome.depart(over: draft.surface.window)
+            }
+        } else {
+            draft.surface.focus()
+            welcome?.close()
+        }
+        return draft
+    }
+
+    private func handle(_ intent: WindowIntent, in draft: FirstDraft) {
+        guard !quitting, !safety.frozen else { return }
+        if case .edit(nil, let input) = intent {
+            guard draft.project != nil || (input.access == .none && !input.worktree),
+                !input.worktree || input.access != .none
+            else { return }
+            draft.input = input
+            return
+        }
+        guard draft.pending == nil, !draft.choosingProject else { return }
+        let id = draft.id
+        switch intent {
+        case .newWindow: startDraft(after: draft.surface)
+        case .chooseHarness(let tool): chooseHarness(tool, in: id)
+        case .chooseAccount(let account):
+            guard let value = catalog.accounts.first(where: { $0.id == account }) else { return }
+            if value.needsConnection {
+                repairAccount(value, in: id)
+            } else {
+                connectSaved(account, in: draft)
+            }
+        case .select(let selected?):
+            guard
+                let row = catalog.history.first(where: {
+                    $0.threadID == selected && $0.projectID == draft.project?.id
+                }),
+                let owner = row.accountID
+            else { return }
+            connectSaved(owner, in: draft, thread: selected)
+        case .addAccount, .recover(.setup): showAccounts(in: id)
+        case .recover(.signIn), .recover(.cancelSignIn): recoverAccount(in: id)
+        case .recover(.refresh), .recover(.reconnect): discoverTools()
+        case .addProject: selectProject(nil, adding: true, in: draft)
+        case .chooseProject(let project): selectProject(project, adding: false, in: draft)
+        default: break
+        }
+    }
+
+    private func selectProject(_ requestedID: String?, adding: Bool, in draft: FirstDraft) {
+        guard let service, !draft.surface.composing, switching[draft.id] == nil else { return }
+        draft.choosingProject = true
+        draft.render(catalog)
+        switching[draft.id] = Task { [self] in
+            defer {
+                switching[draft.id] = nil
+                draft.choosingProject = false
+                draft.render(catalog)
+                draft.surface.focus()
+            }
+            do {
+                var projectID = requestedID
+                if adding {
+                    guard let folder = await chooseProject(draft.surface.window) else { return }
+                    let selected = try FileIdentity.project(folder)
+                    guard await confirmProject(draft.surface.window, folder) else { return }
+                    projectID = try await setup.register(folder, using: service, confirmed: selected).id
+                }
+                let reader = try await SidebarReader.open(service)
+                let choices = try await reader.read(setup)
+                let project = choices.projects.first { $0.id == projectID }
+                guard projectID == nil || project != nil else { throw LocalSetupError.trustRequired }
+                let binding = try await setup.binding(for: projectID, on: choices.deviceID)
+                try Task.checkCancellation()
+                draft.project = project
+                draft.projectBinding = binding
+                draft.input = .init(text: draft.input.text)
+                draft.notice = nil
+                updateCatalog(choices)
+            } catch { if !Task.isCancelled { report(Self.reason(for: error)) } }
+        }
+    }
+}
+
+extension LocalSetup {
+    func binding(for id: String?, on device: String?) async throws -> String? {
+        guard let id else { return nil }
+        guard let settings = try readSettings(), settings.deviceID == device,
+            let record = settings.projects.first(where: { $0.value.id == id })
+        else {
+            throw LocalSetupError.trustRequired
+        }
+        try record.verify()
+        return "\(record.folder.device):\(record.folder.inode)"
     }
 }

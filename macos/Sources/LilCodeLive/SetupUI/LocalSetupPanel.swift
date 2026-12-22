@@ -30,8 +30,8 @@ private final class SetupWindow: NSWindow {
 @MainActor
 package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     package let window: NSWindow
-    package let welcome = WelcomeView()
-    // A normal subscription connection needs only the welcome controls.
+    package private(set) lazy var welcome = WelcomeView()
+    let showsWelcome: Bool
     private(set) lazy var form: LocalSetupForm = {
         let form = LocalSetupForm()
         form.send = { [weak self] in self?.send($0) }
@@ -64,18 +64,21 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
 
     package init(
         detected: [LocalProvider: URL], selection: LocalSelection? = nil,
+        onGetStarted: (@MainActor () -> Void)? = nil,
         detectProviders: @escaping @Sendable () -> [LocalProvider: URL] = { LocalSetup().detect() },
         onLoadAccounts: @escaping @MainActor (ServiceLaunch) -> Void,
         onConnect: @escaping @MainActor (LocalSelection) -> Void,
         onCancel: @escaping @MainActor () -> Void = {}
     ) {
+        showsWelcome = onGetStarted != nil
         state = LocalSetupState(detected: detected, selection: selection)
         self.detectProviders = detectProviders
         self.onLoadAccounts = onLoadAccounts
         self.onConnect = onConnect
         self.onCancel = onCancel
         let panel = SetupWindow(
-            contentRect: NSRect(origin: .zero, size: WelcomeView.size),
+            contentRect: NSRect(
+                origin: .zero, size: showsWelcome ? WelcomeView.size : NSSize(width: 500, height: 500)),
             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         window = panel
         super.init()
@@ -90,18 +93,23 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         window.autorecalculatesKeyViewLoop = true
         window.delegate = self
         panel.escape = { [weak self] in self?.escape() }
-        welcome.onChoose = { [weak self] in self?.send(.subscription($0.local)) }
-        welcome.onSetup = { [weak self] in self?.send(.options($0.local)) }
-        welcome.onMoreOptions = { [weak self] in self?.send(.options()) }
+        if let onGetStarted {
+            welcome.onGetStarted = onGetStarted
+            welcome.start.keyEquivalent = "\r"
+        }
         render()
         window.center()
     }
 
-    package func show() {
+    package func show(in parent: NSWindow? = nil) {
         guard !closed else { return }
         restoreWindow()
-        window.makeKeyAndOrderFront(nil)
-        if !state.showsOptions { welcome.animateIn() }
+        if let parent, !showsWelcome {
+            if window.sheetParent == nil { parent.beginSheet(window) }
+        } else {
+            window.makeKeyAndOrderFront(nil)
+        }
+        if showsWelcome { welcome.animateIn() }
     }
 
     /// The editor already owns the keyboard. Keep the departing welcome
@@ -116,7 +124,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         guard !reduceMotion, window.isVisible, editor.isVisible,
             NSApp.keyWindow == nil || NSApp.keyWindow === editor
         else {
-            window.orderOut(nil)
+            close()
             return
         }
         window.order(.above, relativeTo: editor.windowNumber)
@@ -128,10 +136,11 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
             context.duration = 0.18
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.55, 0, 0.9, 0.3)
             window.animator().alphaValue = 0
-        } completionHandler: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self, departure == id else { return }
+        } completionHandler: { [self] in
+            Task { @MainActor [self] in
+                guard departure == id else { return }
                 finishDeparture()
+                close()
             }
         }
     }
@@ -166,7 +175,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         guard !closed, !stopping else { return }
         if state.signingIn {
             send(.cancelSignIn)
-        } else if state.showsOptions, state.progress == nil {
+        } else if !showsWelcome, state.progress == nil {
             send(.back)
         } else {
             window.performClose(nil)
@@ -180,6 +189,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         stopObservingEditor()
         accountSheet?.cancel()
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }
+        window.sheetParent?.endSheet(window)
         window.close()
     }
 
@@ -247,25 +257,13 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
 
     private func render() {
         let previous = window.contentView
-        let target: NSView = state.showsOptions ? form : welcome
+        let target: NSView = showsWelcome ? welcome : form
         let changed = previous !== target
         if changed { window.contentView = target }
-        window.title =
-            state.showsOptions
-            ? (state.needsSignIn ? "Sign in to \(state.provider.title)" : "Account Options")
-            : "Welcome to \(AppEdition.current.name)"
-        let available = Set<WelcomeView.Provider>(
-            state.available.filter(\.supportsSubscription).map { $0 == .codex ? .codex : .claude })
-        if state.showsOptions {
-            if previous === welcome { welcome.render(available: available) }
-            form.render(state)
-        } else {
-            // Drop API details and consent when returning to the welcome.
-            (previous as? LocalSetupForm)?.render(state)
-            welcome.render(available: available, busy: state.progress, error: state.error)
-        }
+        window.title = showsWelcome ? "Welcome to \(AppEdition.current.name)" : "Settings – Accounts"
+        if !showsWelcome { form.render(state) }
         if changed || ((state.progress == nil || state.canCancelSignIn) && window.firstResponder === window) {
-            let first: NSView = state.showsOptions ? form.initialFirstResponder : welcome.initialFirstResponder
+            let first: NSView = showsWelcome ? welcome.start : form.initialFirstResponder
             window.initialFirstResponder = first
             window.makeFirstResponder(first)
         }
@@ -273,7 +271,11 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     }
 
     private func send(_ action: LocalSetupState.Action) {
-        guard !closed else { return }
+        guard !closed, !showsWelcome else { return }
+        if case .back = action, state.progress == nil && !state.needsSignIn {
+            window.performClose(nil)
+            return
+        }
         if case .error = action { restoreWindow() }
         let effect = state.apply(action)
         if !state.canStop {
@@ -308,7 +310,7 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     }
 
     private func pick(_ provider: LocalProvider) {
-        guard !closed, state.showsOptions, state.progress == nil, window.attachedSheet == nil else { return }
+        guard !closed, !showsWelcome, state.progress == nil, window.attachedSheet == nil else { return }
         let picker = NSOpenPanel()
         picker.prompt = "Choose"
         picker.allowsMultipleSelection = false
@@ -323,8 +325,4 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
             self?.send(.executable(provider, url))
         }
     }
-}
-
-extension WelcomeView.Provider {
-    fileprivate var local: LocalProvider { self == .codex ? .codex : .claude }
 }

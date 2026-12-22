@@ -32,8 +32,8 @@ import Testing
         panel.onCancelSignIn = { cancels += 1 }
         let form = panel.form
         form.send(.signIn)
-        let choice = provider == .codex ? panel.welcome.codex : panel.welcome.claude
-        choice.performClick(nil)
+        panel.form.send(.provider(provider))
+        panel.form.connect.performClick(nil)
         let selection = try #require(checks.first)
         #expect(selection.provider == provider && selection.isSubscription)
         panel.showError(LocalSetupError.signInRequired(provider).localizedDescription, signIn: provider)
@@ -97,8 +97,7 @@ import Testing
             return false
         }
         panel.onSignIn = { _ in Issue.record("Unexpected sign-in") }
-        let choice = provider == .codex ? panel.welcome.codex : panel.welcome.claude
-        choice.performClick(nil)
+        panel.form.send(.provider(provider))
         let form = panel.form
         #expect(opened.isEmpty && form.installGuide.isEnabled && !form.installGuide.isHidden)
         #expect(form.installGuide.accessibilityLabel()?.contains(provider.title) == true)
@@ -118,7 +117,7 @@ import Testing
     @Test func departureKeepsTheEditorInteractiveAndNeverCoversAnotherWindow() async throws {
         _ = NSApplication.shared
         let panel = LocalSetupPanel(
-            detected: [.codex: codex], onLoadAccounts: { _ in }, onConnect: { _ in })
+            detected: [:], onGetStarted: {}, onLoadAccounts: { _ in }, onConnect: { _ in })
         let editor = ConnectedWindow(
             state: ConnectedState(
                 project: "No project", provider: "Codex", accountID: "first", accountName: "Codex"))
@@ -146,19 +145,18 @@ import Testing
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: editor.window)
         #expect(!panel.window.isVisible)
 
-        panel.showError("Try again.")
-        panel.window.orderBack(nil)
-        panel.depart(over: editor.window, reduceMotion: false)
-        panel.showError("Connection failed.")
         try await Task.sleep(for: .milliseconds(260))
-        #expect(panel.window.isVisible && panel.window.canBecomeKey && !panel.window.ignoresMouseEvents)
-        #expect(panel.window.alphaValue == 1 && editor.input == "A")
+        #expect(!panel.window.isVisible && editor.input == "A")
 
-        panel.depart(over: editor.window, reduceMotion: true)
-        #expect(!panel.window.isVisible && editor.window.firstResponder === input)
+        let reduced = LocalSetupPanel(
+            detected: [:], onGetStarted: {}, onLoadAccounts: { _ in }, onConnect: { _ in })
+        reduced.window.level = editor.window.level
+        reduced.window.orderBack(nil)
+        reduced.depart(over: editor.window, reduceMotion: true)
+        #expect(!reduced.window.isVisible && editor.window.firstResponder === input)
     }
 
-    @Test func handoffAllowsRecoveryAndKeepsDraftDismissalSeparateFromSuccess() throws {
+    @Test func accountSettingsHonorCloseVetoDuringRecovery() throws {
         _ = NSApplication.shared
         var confirmations = 0
         let panel = LocalSetupPanel(
@@ -168,17 +166,9 @@ import Testing
             confirmations += 1
             return false
         }
-        panel.welcome.codex.performClick(nil)
-        let destination = NSWindow()
-        destination.isReleasedWhenClosed = false
-        defer { destination.close() }
-        panel.depart(over: destination)
-        #expect(panel.window.ignoresMouseEvents && !panel.window.canBecomeKey)
-        try escape(in: panel.window)
-        #expect(confirmations == 0)
         panel.showError("Check your connection.")
         #expect(!panel.window.ignoresMouseEvents && panel.window.canBecomeKey)
-        #expect(panel.window.alphaValue == 1 && panel.welcome.codex.isEnabled)
+        #expect(panel.window.alphaValue == 1 && panel.form.connect.isEnabled)
         try escape(in: panel.window)
         #expect(confirmations == 1)
         panel.window.performClose(nil)

@@ -53,7 +53,9 @@ extension LiveApplication {
         precondition(!presentWindows)
         opening?.cancel()
         sidebarUpdates?.cancel()
-        discardFirstDraft()
+        discovery?.cancel()
+        for task in signingIn.values { task.cancel() }
+        for draft in Array(draftWindows.values) { draft.surface.window.close() }
         panel?.close()
         for window in Array(windows.values) { window.surface.window.close() }
     }
@@ -138,8 +140,11 @@ struct ApplicationFlowTests {
             app.detectProviders = { [.codex: fixture.selection.executable] }
             app.presentSetup(restoring: true)
             try await eventually("First run should display account setup") { app.panel != nil }
+            app.panel?.welcome.start.performClick(nil)
+            let initial = try #require(app.draftWindows.values.first)
+            initial.surface.onIntent(.addAccount)
+            try await eventually("Open Settings to Accounts") { app.panel?.showsWelcome == false }
             let form = try #require(app.panel?.form)
-            app.panel?.welcome.more.performClick(nil)
             form.send(.apiBilling)
             form.load.performClick(nil)
             try await eventually("A fresh profile starts without API accounts") { app.opening == nil }
@@ -171,6 +176,7 @@ struct ApplicationFlowTests {
             let window = try #require(app.windows.values.first)
             #expect(app.panel == nil && window.access.scope.accountID == accountID)
             #expect(window.display.accountName == "Codex API 1")
+            #expect(window.surface === initial.surface && app.windows.count == 1 && app.draftWindows.isEmpty)
             let settings = try Data(contentsOf: fixture.setup.settingsURL)
             #expect(settings.range(of: Data("inert-test-value".utf8)) == nil)
             try await eventually("The explicitly selected API account can send") { window.display.canSend }

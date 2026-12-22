@@ -100,12 +100,15 @@ struct SubscriptionProjectTests {
         let provider = fixture.selection.provider
         app.detectProviders = { [provider: fixture.selection.executable] }
         app.presentSetup(restoring: true)
-        try await eventually("First run should offer a choice of account") { app.panel != nil }
+        try await eventually("First run should offer Get Started") { app.panel?.showsWelcome == true }
+        app.panel?.welcome.start.performClick(nil)
+        let editor = try #require(app.draftWindows.values.first)
+        editor.surface.onIntent(.addAccount)
+        try await eventually("Open Accounts without another editor") { app.panel?.showsWelcome == false }
         let panel = try #require(app.panel)
-        try #require(panel.window.contentView === panel.welcome)
-        let button = provider == .codex ? panel.welcome.codex : panel.welcome.claude
-        try #require(button.isEnabled && button.title.contains("subscription"))
-        button.performClick(nil)
+        panel.form.send(.provider(provider))
+        try #require(panel.form.connect.isEnabled)
+        panel.form.connect.performClick(nil)
         try await eventually("Connect with the selected subscription") { app.opening == nil }
         return panel.form
     }

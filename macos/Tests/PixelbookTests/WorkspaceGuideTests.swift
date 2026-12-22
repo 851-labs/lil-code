@@ -51,7 +51,7 @@ import Testing
         }
     }
 
-    @Test func oneSubscriptionActionFocusesTheRealEditorAndAcceptsTheFirstKeystroke() throws {
+    @Test func getStartedFocusesTheRealEditorAndAcceptsTheFirstKeystroke() throws {
         let (window, gallery) = fixture(.welcome)
         window.setContentSize(CGSize(width: 1490, height: 870))
         window.layoutIfNeeded()
@@ -64,14 +64,14 @@ import Testing
         #expect(gallery.inspector.list.items.map(\.title) == ComponentStory.welcome.variants)
         let ready = gallery.stage.sections[0]
         let sibling = try control(Content.self, in: gallery.stage.sections[1])
-        for provider in WelcomeView.Provider.allCases {
+        for provider in ["codex", "claude"] {
             let view = try control(WelcomeView.self, in: ready)
             #expect(ready.preview.bounds.size == WelcomeView.size)
             #expect(view.frame == ready.preview.bounds)
-            let button = provider == .codex ? view.codex : view.claude
-            #expect(button.accessibilityLabel()?.contains("subscription") == true)
+            let button = view.start
+            #expect(button.accessibilityLabel() == "Get Started")
             #expect(window.makeFirstResponder(button))
-            if provider == .codex {
+            if provider == "codex" {
                 button.performClick(nil)
             } else {
                 let enter = try #require(
@@ -88,8 +88,15 @@ import Testing
             #expect(window.firstResponder === editor)
             editor.insertText("A", replacementRange: editor.selectedRange())
             #expect(content.model.draft.text == "A" && sibling.composer.editor.string.isEmpty)
+            let picker = content.composer.identity
+            #expect(!content.model.available && picker.title == "Choose Harness")
+            #expect(content.model.connection?.state.canSend == false)
+            content.composer.send()
+            #expect(content.model.current == nil && editor.string == "A")
+            picker.choose("harness:" + provider)
             let state = try #require(content.model.connection?.state)
-            #expect(state.subscription && state.accountID == provider.rawValue && state.canSend)
+            #expect(state.subscription && state.accountID == provider && state.canSend)
+            #expect(editor.string == "A" && window.firstResponder === editor)
             #expect(state.accounts.count == 1 && state.projects.isEmpty && state.projectID == nil)
             #expect(content.model.draft.access == .none && content.context.isHidden)
             #expect(content.composer.access.isHidden && !content.composer.noProject.isHidden)
@@ -115,7 +122,7 @@ import Testing
         let ready = gallery.stage.sections[0]
         let panel = try control(WelcomeView.self, in: ready)
         let viewport = try #require(panel.enclosingScrollView)
-        panel.codex.performClick(nil)
+        panel.start.performClick(nil)
         let content = try control(Content.self, in: ready)
         #expect(window.firstResponder === content.composer.editor)
         #expect(viewport.documentVisibleRect.contains(content.composer.frame))
@@ -128,29 +135,24 @@ import Testing
         #expect(try control(WelcomeView.self, in: ready).frame == ready.preview.bounds)
     }
 
-    @Test func missingAndBusyProvidersKeepRecoverySeparateFromTheHappyPath() throws {
+    @Test func firstThreadDistinguishesSubscriptionAndAPISetupWithoutSelectingEither() throws {
         let (window, gallery) = fixture(.welcome)
         defer {
             gallery.stage.clear()
             window.close()
         }
         let sections = gallery.stage.sections
-        let ready = try control(WelcomeView.self, in: sections[0])
-        let missing = try control(WelcomeView.self, in: sections[2])
-        let busy = try control(WelcomeView.self, in: sections[3])
-        let retry = try control(WelcomeView.self, in: sections[4])
-        #expect(!busy.codex.isEnabled && !busy.claude.isEnabled && !busy.more.isEnabled)
-        #expect(sections[3].resetButton == nil)
-        #expect(!retry.status.stringValue.isEmpty && retry.codex.isEnabled)
-        #expect(ready.codex.frame == busy.codex.frame && ready.claude.frame == retry.claude.frame)
-        missing.more.performClick(nil)
-        #expect(sections[2].feedback.stringValue.contains("separately billed"))
-        #expect(missing.codex.title != ready.codex.title)
-        missing.codex.performClick(nil)
-        #expect(missing.codex.title == ready.codex.title && missing.claude.title != ready.claude.title)
-        #expect(missing.window === window)
-        missing.codex.performClick(nil)
-        #expect(try control(Content.self, in: sections[2]).model.draft.access == .none)
+        #expect(sections.count == 2)
+        let content = try control(Content.self, in: sections[1])
+        let picker = content.composer.identity
+        #expect(picker.options.map(\.title) == ["Codex", "Claude Code", "OpenCode", "Manage Accounts…"])
+        #expect(
+            picker.options.prefix(3).map(\.detail) == [
+                "Connect subscription", "Connect subscription", "Set up API billing",
+            ])
+        picker.choose("harness:opencode")
+        #expect(sections[1].feedback.stringValue.contains("API key"))
+        #expect(!content.model.available && picker.selectedID == nil)
     }
 
     @Test func sampleFoldersUseStableIDsAndNeverCarryPermissionsAcrossDrafts() throws {
@@ -164,6 +166,7 @@ import Testing
         let folders = try #require(content.sidebar.projects)
         #expect(folders.chats.selectedID == .chats && folders.list.items.isEmpty)
         let composer = content.composer
+        composer.identity.choose("harness:codex")
         composer.editor.insertText("A question", replacementRange: composer.editor.selectedRange())
         folders.addProject.performClick(nil)
         let first = try #require(content.model.connection?.state.projectID)
@@ -205,7 +208,7 @@ import Testing
         let initial = draft.editor.string
         #expect(draft.access.selectedID == Access.none.rawValue)
         draft.identity.choose(ExampleWorkspace.api.id)
-        #expect(draft.identity.title.contains("API billing") && draft.editor.string.isEmpty)
+        #expect(draft.identity.title.contains("API billing") && draft.editor.string == initial)
         draft.identity.choose(ExampleWorkspace.codex.id)
         #expect(draft.identity.title.contains("Subscription") && draft.editor.string == initial)
         let read = try control(Composer.self, in: sections[4])

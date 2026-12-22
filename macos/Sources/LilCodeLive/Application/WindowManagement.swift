@@ -2,44 +2,44 @@ import AppKit
 import LilCodeClient
 
 extension LiveApplication {
-    func open(_ access: WorkspaceAccess, restoring saved: [SavedWindow], initial: ConnectedWindow? = nil) throws {
+    /// Relaunch adopts one editor. Additional saved windows stay on disk and
+    /// are recovered only when the user explicitly opens another window.
+    func open(
+        _ access: WorkspaceAccess, restoring saved: [SavedWindow], initial: FirstDraft? = nil,
+        thread: String? = nil
+    ) throws {
         guard !quitting, !safety.frozen else { throw ServiceFailure.busy }
-        if let existing = windows.values.first(where: { $0.access.scope == access.scope }) {
-            try replace(access)
-            if presentWindows { existing.surface.window.makeKeyAndOrderFront(nil) }
-            return
-        }
-        let available = saved.filter { windows[$0.id] == nil }
-        var restored = available.isEmpty ? [SavedWindow()] : available
-        // Prefer a new editor over replacing a saved draft, selected thread
-        // or unresolved send. Keep every restored window independently.
-        if let initial, !initial.input.isEmpty, !available.isEmpty {
-            if let empty = restored.firstIndex(where: { $0.selected == nil && $0.fresh == SavedDraft() }) {
-                restored.append(restored.remove(at: empty))
-            } else {
-                restored.append(SavedWindow())
+        let available = saved.filter { windows[$0.id] == nil && draftWindows[$0.id] == nil }
+        var item = available.first ?? SavedWindow(id: initial?.id ?? UUID())
+        if let initial {
+            guard draftWindows[initial.id] === initial, initial.project?.id == access.scope.projectID,
+                initial.projectBinding == access.scope.projectBinding
+            else { throw ServiceFailure.changed }
+            let input = SavedDraft(initial.input)
+            if input != SavedDraft() || initial.surface.composing {
+                item =
+                    available.first { $0.selected == nil && $0.fresh == SavedDraft() }
+                    ?? SavedWindow(id: initial.id)
+                item.fresh = input
             }
+            draftWindows[initial.id] = nil
+            repairs[initial.id] = nil
         }
-        guard Set(restored.map(\.id)).count == restored.count,
-            restored.allSatisfy({ windows[$0.id] == nil })
-        else { throw DraftStore.Failure.corrupt }
-        let feed = access.feed()
-        var previous: LiveWindow?
-        for item in restored {
-            previous = mount(
-                access, feed: feed, saved: item, after: previous,
-                initial: item.id == restored.last?.id ? initial : nil)
-        }
+        if let thread { item.selected = thread }
+        let feed = windows.values.first { $0.access.scope == access.scope }?.feed ?? access.feed()
+        let window = mount(access, feed: feed, saved: item, after: nil, initial: initial)
+        if initial != nil { window.surface.focus() }
     }
 
     @discardableResult
     private func mount(
         _ access: WorkspaceAccess, feed: WorkspaceFeed, saved: SavedWindow, after previous: LiveWindow?,
-        initial: ConnectedWindow? = nil
+        initial: FirstDraft? = nil
     ) -> LiveWindow {
         let window = LiveWindow(
             access: access, feed: feed, store: store, saved: saved,
-            defaults: presentWindows ? .standard : nil, updates: updates, initial: initial)
+            defaults: presentWindows ? .standard : nil, updates: updates, initial: initial?.surface,
+            freshIdentity: initial?.freshIdentity ?? UUID())
         windows[window.id] = window
         window.catalog = catalog
         window.navigate = { [weak self, weak window] destination in
@@ -56,7 +56,9 @@ extension LiveApplication {
             guard let self, let window else { return }
             reconnect(window.access)
         }
-        window.setup = { [weak self] in self?.presentSetup(restoring: false) }
+        window.setup = { [weak self, id = window.id] in self?.showAccounts(in: id) }
+        window.chooseHarness = { [weak self, id = window.id] in self?.chooseHarness($0, in: id) }
+        window.recoverAccount = { [weak self, id = window.id] _ in self?.recoverAccount(in: id) }
         window.surface.requestClose = { [weak self, weak window] in
             guard let self, let window else { return true }
             return requestClose(window)
@@ -71,8 +73,7 @@ extension LiveApplication {
                 return NSPoint(x: frame.minX + 20, y: frame.maxY - 20)
             }
             if let initial {
-                if previous != nil { initial.window.makeKeyAndOrderFront(nil) }
-                initial.focus()
+                initial.surface.focus()
             } else {
                 window.surface.show(cascadeFrom: point)
             }
@@ -82,7 +83,7 @@ extension LiveApplication {
 
     private func requestClose(_ window: LiveWindow) -> Bool {
         guard !quitting, !window.locked, !closing.contains(window.id) else { return false }
-        if windows.count == 1, panel == nil {
+        if windows.count == 1, draftWindows.isEmpty, panel == nil {
             guard updates?.canTerminate() != false else { return false }
             // Preserve the last window until the application has accepted quit.
             if presentWindows {
@@ -113,13 +114,15 @@ extension LiveApplication {
     private func didClose(_ window: LiveWindow) {
         guard windows.removeValue(forKey: window.id) === window else { return }
         switching.removeValue(forKey: window.id)?.cancel()
+        repairs[window.id] = nil
+        signingIn.removeValue(forKey: window.id)?.cancel()
         window.disconnect()
         let scope = window.access.scope
         if !windows.values.contains(where: { $0.access.scope == scope }) {
             reconnecting.removeValue(forKey: scope)?.cancel()
             Task { [feed = window.feed] in await feed.close() }
         }
-        if windows.isEmpty, presentWindows { NSApp.mainMenu = setupMenus() }
+        if windows.isEmpty, draftWindows.isEmpty, presentWindows { NSApp.mainMenu = setupMenus() }
     }
 
     func reconnect(_ access: WorkspaceAccess) {

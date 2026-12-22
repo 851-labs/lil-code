@@ -7,7 +7,7 @@ import Testing
 @MainActor
 @Suite(.enabled(if: RustWorkspace.enabled), .serialized)
 struct SubscriptionAppTests {
-    @Test func firstRunRequiresSignInAndPreservesSubscriptionScope() async throws {
+    @Test func firstSendRequiresSignInAndPreservesSubscriptionScope() async throws {
         let fixture = try ProviderFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         try await fixture.foreground { service in
@@ -16,40 +16,52 @@ struct SubscriptionAppTests {
             app.detectProviders = { [.codex: fixture.selection.executable] }
             app.presentSetup(restoring: true)
             try await eventually("Load setup without an account") { app.panel != nil }
-            let form = try #require(app.panel?.form)
             app.signIn = { _ in
                 try await Task.sleep(for: .seconds(10))
                 Issue.record("A canceled login should not finish")
             }
-            app.panel?.welcome.codex.performClick(nil)
-            let pending = try #require(app.firstDraft?.surface)
+            app.panel?.welcome.start.performClick(nil)
+            let pending = try #require(app.draftWindows.values.first?.surface)
             let content = try #require(pending.window.contentView as? Content)
             let editor = content.composer.editor
             #expect(editor.isEditable && pending.window.firstResponder === editor)
+            #expect(!content.model.available && content.composer.identity.title == "Choose Harness")
+            try await eventually("Discover the supported Codex harness") {
+                content.composer.identity.options.contains { $0.id == "harness:codex" }
+            }
+            content.composer.identity.choose("harness:codex")
             #expect(content.model.connection?.state.connecting == true && !content.model.available)
             editor.insertText("Hello", replacementRange: NSRange(location: 0, length: 0))
             editor.setSelectedRange(NSRange(location: 1, length: 2))
             content.composer.send()
             #expect(pending.input == "Hello" && app.windows.isEmpty)
-            try await eventually("Missing sign-in should return to setup") { app.opening == nil }
-            #expect(app.windows.isEmpty && form.connect.isEnabled)
-            #expect(!form.signIn.isHidden && form.signIn.isEnabled)
+            try await eventually("Missing sign-in offers inline recovery without another window") {
+                app.opening == nil && content.model.connection?.state.recovery == .signIn
+            }
+            #expect(app.windows.isEmpty && app.panel == nil && app.draftWindows.count == 1)
             #expect(try fixture.setup.saved() == nil)
-            #expect(app.firstDraft?.suspended == true)
+            #expect(pending.window.firstResponder === editor)
             #expect(app.applicationShouldTerminate(NSApp) == .terminateCancel)
-
-            form.signIn.performClick(nil)
-            #expect(!form.cancelSignIn.isHidden)
-            form.cancelSignIn.performClick(nil)
-            try await eventually("Canceled login should not reconnect or discard input") { app.opening == nil }
+            let action = try #require(
+                content.composer.controls.subviews.compactMap { $0 as? NSButton }.first {
+                    $0.title == "Sign In to ChatGPT"
+                })
+            action.performClick(nil)
+            #expect(action.title == "Cancel Sign-In")
+            action.performClick(nil)
+            try await eventually("Canceled login should not reconnect or discard input") {
+                app.signingIn.isEmpty && content.model.connection?.state.recovery == .signIn
+            }
             #expect(!FileManager.default.fileExists(atPath: fixture.login.path))
-            #expect(app.windows.isEmpty && form.signIn.isEnabled && pending.input == "Hello")
+            #expect(app.windows.isEmpty && action.isEnabled && pending.input == "Hello")
             app.signIn = { choice in
                 #expect(choice == fixture.selection)
                 try fixture.signIn()
             }
-            form.signIn.performClick(nil)
-            try await eventually("Signed-in subscription opens one window") { app.opening == nil }
+            action.performClick(nil)
+            try await eventually("Signed-in subscription opens one window") {
+                app.opening == nil && app.windows.count == 1
+            }
             let window = try #require(app.windows.values.first)
             try await eventually("A project-free conversation should be ready") { window.display.canSend }
             #expect(
@@ -64,7 +76,7 @@ struct SubscriptionAppTests {
             #expect(editor.selectedRange() == NSRange(location: 1, length: 2))
             #expect(editor.string == "Hello" && editor.undoManager?.canUndo == true)
             #expect(window.display.threads.isEmpty && window.drafts.value.fresh.text == "Hello")
-            #expect(app.firstDraft == nil)
+            #expect(app.draftWindows.isEmpty)
             root.composer.send()
             try await eventually("Verified native response should arrive in the mounted transcript") {
                 window.display.selected != nil && window.display.canSend && !window.busy
@@ -93,14 +105,19 @@ struct SubscriptionAppTests {
             app.presentSetup(restoring: true)
             try await eventually("First launch presents the welcome") { app.panel != nil }
             let welcome = try #require(app.panel?.welcome)
-            welcome.codex.performClick(nil)
-            let surface = try #require(app.firstDraft?.surface)
+            welcome.start.performClick(nil)
+            let surface = try #require(app.draftWindows.values.first?.surface)
             let content = try #require(surface.window.contentView as? Content)
             let editor = content.composer.editor
             #expect(surface.window.firstResponder === editor)
-            #expect(app.windows.isEmpty && !content.model.available && !content.composer.identity.isEnabled)
+            #expect(app.windows.isEmpty && !content.model.available && content.composer.identity.isEnabled)
             editor.insertText("First keystrokes", replacementRange: NSRange(location: 0, length: 0))
             content.composer.send()
+            try await eventually("Show the installed harness before it has an account") {
+                content.composer.identity.options.contains { $0.id == "harness:codex" }
+            }
+            #expect(try fixture.setup.saved() == nil)
+            content.composer.identity.choose("harness:codex")
             try await eventually("The same window becomes ready without sending") {
                 app.windows.values.first?.display.canSend == true
             }
@@ -161,7 +178,8 @@ struct SubscriptionAppTests {
             #expect(reopened.panel == nil && restored.display.projectID == nil)
             #expect(restored.surface.input == "First keystrokes" && restored.display.fresh.access == .none)
             #expect(restored.display.projects.map(\.id) == [projectID])
-            #expect(reopened.windows[second.id]?.surface.input == "")
+            #expect(reopened.windows.count == 1 && reopened.draftWindows.isEmpty)
+            #expect(try await reopened.store.load(restored.access.scope).contains { $0.id == second.id })
         }
     }
 }

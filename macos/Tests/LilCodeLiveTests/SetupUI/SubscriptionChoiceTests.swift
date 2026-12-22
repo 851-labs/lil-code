@@ -13,9 +13,9 @@ struct SubscriptionChoiceTests {
         let saved = LocalSelection(
             provider: .codex, executable: try #require(tools[.codex]), detected: tools, keyAccountID: "paid")
         var state = LocalSetupState(detected: tools, selection: saved)
-        #expect(state.apply(.loadAccounts) == nil && state.apply(.addAccount) == nil)
         #expect(state.apply(.connect) == nil)
-        guard case .connect(let selected) = state.apply(.subscription(provider)) else {
+        #expect(state.apply(.provider(provider)) == nil)
+        guard case .connect(let selected) = state.apply(.connect) else {
             Issue.record("Choosing an installed provider should connect immediately")
             return
         }
@@ -24,13 +24,12 @@ struct SubscriptionChoiceTests {
         #expect(selected.launch == saved.launch)
         let restored = try JSONDecoder().decode(LocalSelection.self, from: JSONEncoder().encode(selected))
         #expect(restored == selected)
-        #expect(state.apply(.subscription(provider)) == nil)
         #expect(state.apply(.connect) == nil)
     }
 
     @Test func switchingBillingOrGoingBackClearsTheSelectedAPIAccount() {
         var state = LocalSetupState(detected: tools, selection: nil)
-        _ = state.apply(.options())
+
         _ = state.apply(.apiBilling)
         for action: LocalSetupState.Action in [.provider(.claude), .back] {
             _ = state.apply(.loadAccounts)
@@ -41,7 +40,7 @@ struct SubscriptionChoiceTests {
             _ = state.apply(action)
             #expect(!state.usesAPI && !state.allowsAPI && state.accountID == nil && state.accounts.isEmpty)
             #expect(state.apply(.loadAccounts) == nil && state.apply(.addAccount) == nil)
-            _ = state.apply(.options())
+
             _ = state.apply(.apiBilling)
             _ = state.apply(.allow(true))
             #expect(!state.canConnect && state.apply(.connect) == nil)
@@ -50,8 +49,8 @@ struct SubscriptionChoiceTests {
 
     @Test func failedDetectionDoesNotConnectOrAcceptLateResults() {
         var state = LocalSetupState(detected: [:], selection: nil)
-        #expect(state.apply(.subscription(.claude)) == nil)
-        #expect(state.showsOptions && !state.canConnect)
+        #expect(state.apply(.provider(.claude)) == nil)
+        #expect(state.provider == .claude && !state.canConnect)
         _ = state.apply(.checkAgain)
         _ = state.apply(.found(.codex, tools[.codex]))
         #expect(state.progress != nil && state.executable == nil)
