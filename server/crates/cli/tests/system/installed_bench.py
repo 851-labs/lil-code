@@ -18,8 +18,10 @@ chat in order for each round of warm follow-ups. Warm describes chat history,
 regardless of CLI process lifetime. Measure from HTTP submission to receipt,
 parsed model request, first visible text and settlement. This includes the CLI
 bridges and SSE-triggered reads. Boot and account setup happen before timing.
-The separate bridgeImportMs control measures Python launch and imports with
-no CLI. It is never subtracted. Retained workers can avoid that overhead.
+Build a second output with bench/peers/build.sh PEER DRIVER and pass
+--native-driver DRIVER to remove Python startup from Codex and OpenCode.
+Claude always uses a compiled launcher. The separate bridgeImportMs control
+measures the selected launcher starting without a CLI. It is never subtracted.
 
 Use --concurrent --sessions 4 to send each follow-up round as one wave.
 All chats share a start time and SSE listener. Only these waves include
@@ -506,7 +508,7 @@ def trial(agent, sessions, turns, concurrent, idle_seconds, separate_accounts=Fa
     if agent != "claude":
         for _ in range(3):
             started = time.monotonic()
-            subprocess.run(["/driver", "bench-imports", agent], env={}, stdout=subprocess.PIPE,
+            subprocess.run(["/bench-driver", "bench-imports", agent], env={}, stdout=subprocess.PIPE,
                            timeout=5, check=True)
             controls.append(1000 * (time.monotonic() - started))
     result = dict(samples=samples, launches=launches, modelRequests=requests, waves=waves,
@@ -539,7 +541,7 @@ def compare(args, agent, path):
                 cmd.extend(["--ro-bind", "/usr/include", "/usr/include",
                             "--ro-bind-try", "/usr/libexec/gcc", "/usr/libexec/gcc"])
             else:
-                cmd.extend(["--ro-bind", DRIVER, "/bench-driver"])
+                cmd.extend(["--ro-bind", args.native_driver or DRIVER, "/bench-driver"])
             cmd.extend(["--ro-bind", HERE, "/benchmark.py", "--ro-bind", HTTP, "/http_bench.py",
                         "/usr/bin/python3", "-IB", "/benchmark.py", agent, str(args.sessions),
                         str(args.turns), str(int(args.concurrent)), str(idle), str(int(args.separate_accounts))])
@@ -550,6 +552,7 @@ def compare(args, agent, path):
             runs.append(dict(build=build, pair=pair, **json.loads(result.stdout)))
         order.reverse()
     return dict(agent=agent, executableSha256=digest(path), model=MODELS[agent],
+                launcherSha256=None if agent == "claude" else digest(args.native_driver or DRIVER),
                 syntheticLogin=agent == "claude", runs=runs, summary=summarize(runs))
 
 
@@ -579,6 +582,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--native-driver", type=Path,
+                        help="Trusted Rust replay driver built by bench/peers/build.sh (Codex and OpenCode)")
     for agent in MODELS:
         parser.add_argument("--" + agent, type=Path)
     parser.add_argument("--sessions", type=int, help="Default 2 in serial or 4 with --concurrent")
@@ -598,6 +603,12 @@ def main():
         parser.error("Run as a regular Linux user with --codex, --opencode or --claude")
     if args.separate_accounts and set(agents) != {"opencode"}:
         parser.error("Use --separate-accounts with --opencode alone")
+    if args.native_driver:
+        args.native_driver = args.native_driver.resolve()
+        if not args.native_driver.is_file() or not os.access(args.native_driver, os.X_OK):
+            parser.error("Expected an executable replay driver")
+        if set(agents) == {"claude"}:
+            parser.error("Claude already uses a compiled launcher")
     if not (0 < args.sessions and 1 < args.turns <= 32 and args.pairs > 0 and args.pairs % 2 == 0):
         parser.error("Use one or more sessions, 2–32 turns and a positive even number of measured pairs")
     if args.concurrent and not 2 <= args.sessions <= 16:

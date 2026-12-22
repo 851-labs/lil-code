@@ -71,7 +71,7 @@ def bridge():
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run with assertions enabled")
-    if sys.argv[0] == "/driver" and sys.argv[1:2] == ["bench-imports"]:
+    if sys.argv[0] == "/bench-driver" and sys.argv[1:2] == ["bench-imports"]:
         isolated()
         if sys.argv[2] == "codex":
             import subprocess
