@@ -182,6 +182,12 @@ fn only_codex_allows_nested_namespaces() {
         Launch::Inspect,
         Launch::Mcp,
         Launch::Claude(ClaudeLogin::Offline),
+        Launch::Gemini {
+            network: Network::Offline,
+        },
+        Launch::Antigravity {
+            network: Network::Offline,
+        },
         EDIT,
         CODEX,
     ] {
@@ -199,7 +205,13 @@ fn only_codex_allows_nested_namespaces() {
         );
         assert!(!args.iter().any(|a| *a == "--share-net"));
         assert!(!args.iter().any(|a| *a == "/etc/alternatives"));
-        if matches!(launch, Launch::Inspect | Launch::Claude(_)) {
+        if matches!(
+            launch,
+            Launch::Inspect
+                | Launch::Claude(_)
+                | Launch::Gemini { .. }
+                | Launch::Antigravity { .. }
+        ) {
             assert!(
                 !args
                     .iter()

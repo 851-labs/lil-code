@@ -11,6 +11,25 @@ use lil_code_protocol::{Access, AccountAuth, ReasoningEffort, Thread};
 use std::sync::Arc;
 
 impl Turns<'_> {
+    // Reject unsupported contexts before opening a checkout or loading attachments.
+    pub(super) fn check_target(&self, thread: &Thread) -> Result<()> {
+        if accounts::uses_gemini_api(&thread.agent) {
+            // Only local owners and clients explicitly scoped to this account.
+            // A paired run grant is intentionally broader and cannot opt in.
+            let grant = self.scope.grant;
+            if thread.parent.is_some() || (grant.client_id != "owner" && grant.account_id.is_none())
+            {
+                return Err(Error::forbidden());
+            }
+            if thread.project_id.is_some() || thread.access != Access::None {
+                return Err(Error::invalid(
+                    "This agent requires a conversation without a project",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn check_provider(&self, thread: &Thread) -> Result<()> {
         if !self.providers.available(&thread.agent) {
             return Err(Error::conflict(
@@ -35,6 +54,14 @@ impl Turns<'_> {
                 .is_some_and(|m| m.starts_with("openai/") && m.len() > 7)
         {
             return Err(Error::invalid("Choose an openai/ model for OpenCode"));
+        }
+        if accounts::uses_gemini_api(&thread.agent)
+            && !thread
+                .model
+                .as_deref()
+                .is_some_and(lil_code_agents::gemini_model)
+        {
+            return Err(Error::invalid("Choose an explicit Gemini model"));
         }
 
         Ok(())
@@ -84,6 +111,8 @@ impl Turns<'_> {
         match thread.agent.as_str() {
             "codex" => Ok(Provider::CodexKey(Arc::new(key))),
             "opencode" => Ok(Provider::OpenCode(Arc::new(key))),
+            "gemini" => Ok(Provider::Gemini(Arc::new(key))),
+            "antigravity" => Ok(Provider::Antigravity(Arc::new(key))),
             _ => Err(Error::forbidden()),
         }
     }
@@ -119,5 +148,64 @@ impl Turns<'_> {
             ("claude", Access::Read | Access::Edit) => Ok(Provider::ClaudeProject),
             _ => Err(Error::forbidden()),
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn paired_devices_and_delegates_cannot_spend_an_opt_in_acp_account() {
+    use crate::{App, Providers, api::owner_grant, db::Db};
+    use lil_code_protocol::{Grant, StartSubagent};
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("profile"), "synthetic ACP tests").unwrap();
+    let providers = Providers {
+        gemini: Some(root.path().join("never-launched")),
+        antigravity: Some(root.path().join("never-launched")),
+        ..Default::default()
+    };
+    let app = App::new(db, providers, None, [0; 32]);
+    let remote = Grant {
+        client_id: "device:peer".into(),
+        scopes: vec!["run".into(), "approve".into(), "pairedRun".into()],
+        project_id: None,
+        account_id: None,
+    };
+    for agent in ["gemini", "antigravity"] {
+        let saved = app
+            .execute(
+                app.owner,
+                "account.save",
+                json!({
+                    "requestId":agent,"name":agent,"agent":agent,
+                    "auth":"apiKey","credential":"fixture-only"
+                }),
+            )
+            .unwrap();
+        let input = || {
+            serde_json::from_value(json!({
+                "requestId":"start","accountId":saved["accountId"],
+                "model":"gemini-2.5-flash","prompt":"hello"
+            }))
+            .unwrap()
+        };
+        let db = app.lock().unwrap();
+        let tx = db.transaction().unwrap();
+        assert!(
+            matches!(app.turns(&db, &remote).start_thread(input()), Err(e) if e.code == "forbidden")
+        );
+        let owner = owner_grant();
+        let turns = app.turns(&db, &owner);
+        let parent = turns.start_thread(input()).unwrap();
+        let child = StartSubagent {
+            request_id: "child".into(),
+            agent: agent.into(),
+            parent_thread_id: parent.receipt.thread_id,
+            parent_turn_id: parent.receipt.turn_id,
+            prompt: "child".into(),
+        };
+        assert!(matches!(turns.start_subagent(child), Err(e) if e.code == "forbidden"));
+        tx.rollback().unwrap();
     }
 }

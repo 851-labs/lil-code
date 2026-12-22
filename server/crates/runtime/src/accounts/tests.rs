@@ -69,6 +69,8 @@ fn missing_credentials_explain_only_the_supported_sign_in_options() {
         ("codex", AccountAuth::ApiKey),
         ("claude", AccountAuth::Subscription),
         ("opencode", AccountAuth::ApiKey),
+        ("gemini", AccountAuth::ApiKey),
+        ("antigravity", AccountAuth::ApiKey),
     ] {
         let mut input = account(&format!("{agent} {method:?}"), None, None);
         input.agent = agent.into();
@@ -87,6 +89,7 @@ fn missing_credentials_explain_only_the_supported_sign_in_options() {
             error.message.contains("API key"),
             method == AccountAuth::ApiKey
         );
+        assert_eq!(error.message.contains("Gemini"), uses_gemini_api(agent));
     }
 }
 
@@ -101,6 +104,8 @@ fn unsupported_auth_combinations_never_write_a_profile_or_key() {
         ("claude", AccountAuth::ApiKey, None),
         ("claude", AccountAuth::Subscription, Some(MARKER)),
         ("opencode", AccountAuth::Subscription, None),
+        ("gemini", AccountAuth::Subscription, None),
+        ("antigravity", AccountAuth::Subscription, Some(MARKER)),
         ("fake", AccountAuth::Subscription, None),
         ("fake", AccountAuth::ApiKey, Some(MARKER)),
     ] {
@@ -109,6 +114,35 @@ fn unsupported_auth_combinations_never_write_a_profile_or_key() {
         input.auth = Some(auth);
         assert!(save(&db, input).is_err());
         assert_eq!(db.revision().unwrap(), before);
+    }
+}
+
+#[test]
+fn paired_gemini_api_accounts_keep_each_agents_credential_separate() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Db::open(&dir.path().join("a"), PASSPHRASE).unwrap();
+    let b = Db::open(&dir.path().join("b"), PASSPHRASE).unwrap();
+    for (agent, other) in [("gemini", "antigravity"), ("antigravity", "gemini")] {
+        let key = format!("{MARKER}-{agent}");
+        let mut input = account("Fixture", None, Some(&key));
+        input.agent = agent.into();
+        let before = a.revision().unwrap();
+        assert!(save(&a, input.clone()).is_err());
+        assert_eq!(a.revision().unwrap(), before);
+        input.auth = Some(AccountAuth::ApiKey);
+        let id = save(&a, input).unwrap().account_id;
+        transfer(&a, &b);
+        let view = account_view(&b, profile(&b, &id).unwrap()).unwrap();
+        assert_eq!(view.agent, agent);
+        assert_eq!(view.provider, "google");
+        assert_eq!(view.auth, AccountAuth::ApiKey);
+        assert!(matches!(view.credential_status, CredentialStatus::ApiKey));
+        assert!(!serde_json::to_string(&view).unwrap().contains(MARKER));
+        assert!(credential(&b, &id, agent).unwrap().as_str() == key);
+        assert!(matches!(credential(&b, &id, other), Err(e) if e.code == "account_mismatch"));
+        assert!(connect(&b, &id, true).is_err());
+        let cross = json!({"agent":other,"credential":MARKER}).to_string();
+        assert!(validate_record(&b, ACCOUNT, &key_id(&id), &cross, None).is_err());
     }
 }
 

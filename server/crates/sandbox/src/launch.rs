@@ -1,5 +1,5 @@
-//! The caller selects a purpose. Only account-backed Codex and OpenCode
-//! workers may choose their network grant.
+//! The caller selects a purpose. Only account-backed workers may choose
+//! their network grant.
 
 /// Checkout access for a worker. The private provider home remains writable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,6 +61,16 @@ pub enum Launch {
         /// Process-wide networking.
         network: Network,
     },
+    /// Gemini CLI ACP with an empty, private, read-only working directory.
+    Gemini {
+        /// Process-wide networking.
+        network: Network,
+    },
+    /// Antigravity ACP with an empty, private, read-only working directory.
+    Antigravity {
+        /// Process-wide networking.
+        network: Network,
+    },
     /// Restricted Claude sign-in check or text-only prompt.
     Claude(ClaudeLogin),
 }
@@ -72,13 +82,20 @@ impl Launch {
             Self::ProjectCommand => Checkout::Edit,
             #[cfg(target_os = "linux")]
             Self::SignIn => Checkout::ReadOnly,
-            Self::Inspect | Self::Mcp | Self::Claude(_) => Checkout::ReadOnly,
+            Self::Inspect
+            | Self::Mcp
+            | Self::Claude(_)
+            | Self::Gemini { .. }
+            | Self::Antigravity { .. } => Checkout::ReadOnly,
         }
     }
 
     pub(super) fn network(self) -> Network {
         match self {
-            Self::Codex { network, .. } | Self::OpenCode { network, .. } => network,
+            Self::Codex { network, .. }
+            | Self::OpenCode { network, .. }
+            | Self::Gemini { network }
+            | Self::Antigravity { network } => network,
             #[cfg(target_os = "macos")]
             Self::Claude(ClaudeLogin::Keychain) => Network::Enabled,
             #[cfg(target_os = "linux")]
@@ -101,6 +118,8 @@ impl Launch {
                 "cli_auth_credentials_store=\"ephemeral\"",
             ],
             Self::OpenCode { .. } => &["acp"],
+            Self::Gemini { .. } => &["--acp"],
+            Self::Antigravity { .. } => &["acp", "--disable-telemetry"],
             #[cfg(target_os = "linux")]
             Self::Claude(ClaudeLogin::Dedicated) => &[
                 "--restricted",

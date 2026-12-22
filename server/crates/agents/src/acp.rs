@@ -2,6 +2,7 @@
 //! Peer for each authorized turn and discards the connection on any failure.
 //! Only updates during a matching session/prompt can reach that turn's sink.
 
+mod google;
 mod models;
 mod rpc;
 #[cfg(test)]
@@ -15,6 +16,8 @@ use lil_code_protocol::Access;
 use serde_json::{Value, json};
 
 use crate::{Event, Interrupted, Peer, Provider, Task, opencode::OpenCode};
+use google::Google;
+pub use google::gemini_model;
 use models::Selection;
 use rpc::Rpc;
 
@@ -101,6 +104,8 @@ impl Session {
         );
         let policy: &dyn Policy = match task.provider {
             Provider::OpenCode(_) => &OpenCode,
+            Provider::Gemini(_) if task.access == Access::None => &Google::Gemini,
+            Provider::Antigravity(_) if task.access == Access::None => &Google::Antigravity,
             _ => bail!("sandbox_unavailable"),
         };
         if let Some(model) = &task.model {

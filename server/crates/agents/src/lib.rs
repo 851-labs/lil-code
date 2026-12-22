@@ -1,8 +1,8 @@
-//! Sandboxed adapters for one authorized turn.
+//! Sandboxed agent sessions and single-turn adapters.
 //!
 //! The caller selects an account and checkout and owns cancellation, timeouts
 //! and durable state. Adapters translate private provider frames into typed
-//! callbacks. Dropping [`run`] shuts down the child and any pending decisions.
+//! callbacks. Each turn owns its own outputs and pending decisions.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 #![cfg_attr(
@@ -27,6 +27,7 @@ mod redaction;
 mod runtime;
 mod tools;
 
+pub use acp::gemini_model;
 pub use claude::{MAX_HISTORY_TURNS as CLAUDE_HISTORY_LIMIT, with_history as claude_prompt};
 #[cfg(target_os = "macos")]
 pub use group::Group;
@@ -56,6 +57,10 @@ pub struct Providers {
     pub codex: Option<PathBuf>,
     /// Trusted OpenCode v2 binary supporting ACP and ordered permission rules.
     pub opencode: Option<PathBuf>,
+    /// Trusted Gemini CLI for explicit, folderless ACP conversations.
+    pub gemini: Option<PathBuf>,
+    /// Trusted Antigravity CLI for explicit, folderless ACP conversations.
+    pub antigravity: Option<PathBuf>,
     /// Trusted GitHub CLI for explicit pull request operations.
     pub gh: Option<PathBuf>,
     /// Allow network access for provider processes and their child tools.
@@ -71,6 +76,8 @@ impl Providers {
             "claude" => self.claude.is_some() && claude::NATIVE_LOGIN_SUPPORTED,
             "codex" => self.codex.is_some(),
             "opencode" => self.opencode.is_some(),
+            "gemini" => self.gemini.is_some(),
+            "antigravity" => self.antigravity.is_some(),
             _ => false,
         }
     }
@@ -94,6 +101,10 @@ pub enum Provider {
     CodexKey(Arc<Zeroizing<String>>),
     /// OpenCode with an OpenAI API key.
     OpenCode(Arc<Zeroizing<String>>),
+    /// Gemini CLI with a dedicated Gemini API key.
+    Gemini(Arc<Zeroizing<String>>),
+    /// Antigravity with a dedicated Gemini API key.
+    Antigravity(Arc<Zeroizing<String>>),
 }
 
 impl Provider {
@@ -133,7 +144,10 @@ impl Provider {
 
     fn redaction_key(&self) -> &str {
         match self {
-            Self::CodexKey(key) | Self::OpenCode(key) => key.as_str(),
+            Self::CodexKey(key)
+            | Self::OpenCode(key)
+            | Self::Gemini(key)
+            | Self::Antigravity(key) => key.as_str(),
             Self::Fake
             | Self::CodexLogin
             | Self::ClaudeLogin
@@ -190,7 +204,12 @@ pub async fn run(
 ) -> Outcome {
     let result = match &task.provider {
         Provider::Fake => fake::run(&task.prompt, &mut runtime).await,
-        Provider::CodexKey(key) | Provider::OpenCode(key) if key.is_empty() || !key.is_ascii() => {
+        Provider::CodexKey(key)
+        | Provider::OpenCode(key)
+        | Provider::Gemini(key)
+        | Provider::Antigravity(key)
+            if key.is_empty() || !key.is_ascii() =>
+        {
             return Outcome::Failed("reauth_required");
         }
         _ => process::run(providers, profile, thread_id, task, Box::new(runtime)).await,

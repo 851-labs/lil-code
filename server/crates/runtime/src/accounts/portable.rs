@@ -123,7 +123,11 @@ pub(crate) fn credential(db: &Db, account_id: &str, agent: &str) -> Result<Zeroi
         Err(e) if e.code == "not_found" => {
             return Err(Error::conflict(
                 "reauth_required",
-                "Supply an authorized OpenAI API key for this separately billed account",
+                if super::uses_gemini_api(agent) {
+                    "Supply an authorized Gemini API key for this separately billed account"
+                } else {
+                    "Supply an authorized OpenAI API key for this separately billed account"
+                },
             ));
         }
         Err(e) => return Err(e),

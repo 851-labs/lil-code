@@ -1,4 +1,5 @@
 mod connection;
+mod extra;
 
 use super::{
     models::{has_choice, model_option},
@@ -139,6 +140,27 @@ fn separate_agent_text_from_thoughts_and_tool_output() {
     assert!(
         matches!(event(&tool).unwrap(),Some(Event::Tool(t)) if t.ends_with("result") && !t.contains("unrelated"))
     );
+}
+
+#[test]
+fn gemini_model_ids_are_plain_bounded_identifiers() {
+    use super::gemini_model;
+    assert!(gemini_model("gemini-2.5-flash"));
+    assert!(gemini_model("gemini-3.1-pro"));
+    assert!(gemini_model(&format!("gemini-{}", "x".repeat(121))));
+    for invalid in [
+        "gemini",
+        "gemini-",
+        "gemini--",
+        "gemini-other/provider",
+        "gemini-secret\n",
+        "gemini-🚀",
+        "gemini-xyz.",
+        "openai/other",
+        &format!("gemini-{}", "x".repeat(122)),
+    ] {
+        assert!(!gemini_model(invalid));
+    }
 }
 
 #[test]

@@ -17,8 +17,9 @@ use tokio::time::{sleep, timeout};
 use zeroize::Zeroizing;
 
 impl Config {
-    fn check_paths(&self) -> Result<()> {
+    fn check_paths(&mut self) -> Result<()> {
         ensure!(self.profile.is_absolute(), "Use an absolute profile path");
+        crate::serve::resolve_executables([&mut self.gemini, &mut self.antigravity])?;
         for path in [&self.codex, &self.claude, &self.opencode, &self.gh]
             .into_iter()
             .flatten()

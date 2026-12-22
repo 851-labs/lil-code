@@ -38,6 +38,14 @@ pub(super) struct Config {
     /// Explicit trusted OpenCode v2 executable
     #[arg(long)]
     opencode: Option<PathBuf>,
+    /// Trusted Gemini CLI for folderless chat with a separately billed Gemini API key
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gemini: Option<PathBuf>,
+    /// Trusted Antigravity CLI for folderless chat with a separately billed Gemini API key
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    antigravity: Option<PathBuf>,
     /// Trusted GitHub CLI for owner-only pull requests
     #[arg(long)]
     gh: Option<PathBuf>,

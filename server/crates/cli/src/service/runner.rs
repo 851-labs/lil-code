@@ -103,8 +103,13 @@ impl Paths {
         Ok(())
     }
 
-    pub(super) async fn serve(&self, config: Config, password: Zeroizing<String>) -> Result<()> {
+    pub(super) async fn serve(
+        &self,
+        mut config: Config,
+        password: Zeroizing<String>,
+    ) -> Result<()> {
         check_dir(&self.runtime, true)?;
+        crate::serve::resolve_executables([&mut config.gemini, &mut config.antigravity])?;
         let (router, token, control) = lil_code::open(
             &config.profile,
             &password,
@@ -113,6 +118,8 @@ impl Paths {
                 gh: config.gh,
                 codex: config.codex,
                 opencode: config.opencode,
+                gemini: config.gemini,
+                antigravity: config.antigravity,
                 network: config.provider_network,
             },
             config.peer_bind,

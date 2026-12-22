@@ -67,7 +67,10 @@ impl Sink {
             | (Provider::ClaudeLogin | Provider::ClaudeProject, "claude") => {
                 accounts::validate_native(db, id, &thread.agent)?;
             }
-            (Provider::CodexKey(key), "codex") | (Provider::OpenCode(key), "opencode") => {
+            (Provider::CodexKey(key), "codex")
+            | (Provider::OpenCode(key), "opencode")
+            | (Provider::Gemini(key), "gemini")
+            | (Provider::Antigravity(key), "antigravity") => {
                 if accounts::credential(db, id, &thread.agent)?.as_str() != key.as_str() {
                     return Err(Error::forbidden());
                 }

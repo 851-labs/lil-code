@@ -111,6 +111,8 @@ fn config(service: &Service) -> Config {
         codex: None,
         claude: None,
         opencode: None,
+        gemini: None,
+        antigravity: None,
         gh: None,
         provider_network: false,
         peer_bind: None,
@@ -129,6 +131,26 @@ fn previous_installations_load_without_a_claude_path() {
     let written = serde_json::to_vec(&restored).unwrap();
     let read: Config = serde_json::from_slice(&written).unwrap();
     assert_eq!(read.claude, Some(executable));
+}
+
+#[test]
+fn optional_acp_executables_stay_explicit_and_disjoint_from_network_access() {
+    let (_tmp, service) = setup();
+    let mut launch = config(&service);
+    let unset = serde_json::to_value(&launch).unwrap();
+    assert!(unset.get("gemini").is_none() && unset.get("antigravity").is_none());
+    let executable = helper(&service.paths.home, "provider", "exit 1");
+    launch.gemini = Some(executable.clone());
+    launch.antigravity = Some(executable.clone());
+    let bytes = serde_json::to_vec(&launch).unwrap();
+    let restored: Config = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(restored.gemini.as_ref(), Some(&executable));
+    assert_eq!(restored.antigravity.as_ref(), Some(&executable));
+    assert!(!restored.provider_network);
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o777)).unwrap();
+    for path in [&mut launch.gemini, &mut launch.antigravity] {
+        assert!(crate::serve::resolve_executables([path]).is_err());
+    }
 }
 
 async fn running(service: &Service) -> tokio::task::JoinHandle<Result<()>> {

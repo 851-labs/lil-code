@@ -231,12 +231,21 @@ fn restricted_mode_requires_an_empty_private_scratch_checkout() {
     let shell = Path::new("/bin/sh");
     let scratch = s._root.path().join("scratch");
     DirBuilder::new().mode(0o700).create(&scratch).unwrap();
-    let launch = Launch::Claude(ClaudeLogin::Offline);
+    let network = Network::Offline;
+    let restricted = [
+        Launch::Claude(ClaudeLogin::Offline),
+        Launch::Gemini { network },
+        Launch::Antigravity { network },
+    ];
     fs::write(scratch.join("unexpected"), "fixture").unwrap();
-    assert!(command(shell, launch, &scratch, &s.home).is_err());
+    for launch in restricted {
+        assert!(command(shell, launch, &scratch, &s.home).is_err());
+    }
     fs::remove_file(scratch.join("unexpected")).unwrap();
     fs::set_permissions(&scratch, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(command(shell, launch, &scratch, &s.home).is_err());
+    for launch in restricted {
+        assert!(command(shell, launch, &scratch, &s.home).is_err());
+    }
 }
 
 #[test]
@@ -263,6 +272,11 @@ fn provider_arguments_are_bound_to_the_selected_launch() {
             ],
         ),
         (Launch::OpenCode { checkout, network }, &["acp"]),
+        (Launch::Gemini { network }, &["--acp"]),
+        (
+            Launch::Antigravity { network },
+            &["acp", "--disable-telemetry"],
+        ),
         (
             Launch::Claude(ClaudeLogin::Offline),
             &["--restricted", "--strict-mcp-config"],

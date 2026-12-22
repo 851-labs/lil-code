@@ -46,6 +46,14 @@ pub(crate) struct Launch {
     /// Trusted OpenCode v2 executable for an account with an OpenAI API key
     #[arg(long)]
     opencode: Option<PathBuf>,
+    /// Trusted Gemini CLI for folderless chat with a separately billed Gemini API key
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gemini: Option<PathBuf>,
+    /// Trusted Antigravity CLI for folderless chat with a separately billed Gemini API key
+    #[arg(long)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    antigravity: Option<PathBuf>,
     /// Trusted GitHub CLI for pull requests. Also needs --provider-network.
     #[arg(long)]
     gh: Option<PathBuf>,
@@ -63,6 +71,8 @@ impl Launch {
             claude: self.claude.clone(),
             codex: self.codex.clone(),
             opencode: self.opencode.clone(),
+            gemini: self.gemini.clone(),
+            antigravity: self.antigravity.clone(),
             gh: self.gh.clone(),
             network: self.provider_network,
         }
@@ -71,39 +81,42 @@ impl Launch {
     // Resolve trusted paths before changing into a managed profile. Comparing
     // resolved paths also detects a symlink retargeted during an upgrade.
     pub(crate) fn resolve(&mut self) -> Result<()> {
-        use std::os::unix::fs::MetadataExt;
-
-        for path in [
+        resolve_executables([
             &mut self.claude,
             &mut self.codex,
             &mut self.opencode,
+            &mut self.gemini,
+            &mut self.antigravity,
             &mut self.gh,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            ensure!(path.is_absolute(), "Use absolute provider executable paths");
-            let resolved = path.canonicalize()?;
-            let meta = resolved.metadata()?;
-            ensure!(
-                meta.is_file()
-                    && meta.mode() & 0o111 != 0
-                    && meta.mode() & 0o022 == 0
-                    && (meta.uid() == 0 || meta.uid() == rustix::process::geteuid().as_raw()),
-                "Use a trusted executable owned by you or root without group or public writes"
-            );
-            *path = resolved;
-        }
-        Ok(())
+        ])
     }
 }
 
+pub(crate) fn resolve_executables<const N: usize>(paths: [&mut Option<PathBuf>; N]) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    for path in paths.into_iter().flatten() {
+        ensure!(path.is_absolute(), "Use absolute provider executable paths");
+        let resolved = path.canonicalize()?;
+        let meta = resolved.metadata()?;
+        ensure!(
+            meta.is_file()
+                && meta.mode() & 0o111 != 0
+                && meta.mode() & 0o022 == 0
+                && (meta.uid() == 0 || meta.uid() == rustix::process::geteuid().as_raw()),
+            "Use a trusted executable owned by you or root without group or public writes"
+        );
+        *path = resolved;
+    }
+    Ok(())
+}
+
 impl Options {
-    pub(crate) async fn execute(self) -> Result<()> {
+    pub(crate) async fn execute(mut self) -> Result<()> {
         ensure!(
             self.print_token || io::stderr().is_terminal(),
             "Use --print-token with a private pipe for non-interactive startup"
         );
+        resolve_executables([&mut self.launch.gemini, &mut self.launch.antigravity])?;
         let passphrase = passphrase(self.passphrase_stdin)?;
         let (router, token, control) = lil_code::open(
             &self.profile,

@@ -239,3 +239,71 @@ async fn dropping_a_turn_leaves_no_route_for_another_prompt() {
         "resume_unavailable"
     );
 }
+
+#[tokio::test]
+async fn google_agents_require_an_explicit_model_and_no_project_access() {
+    let key = Zeroizing::new("synthetic-key".to_owned());
+    for provider in [
+        Provider::Gemini(key.clone().into()),
+        Provider::Antigravity(key.into()),
+    ] {
+        for (access, model) in [
+            (Access::Read, Some("gemini-2.5-flash")),
+            (Access::Edit, Some("gemini-3.1-pro")),
+            (Access::None, None),
+            (Access::None, Some("openai/other")),
+        ] {
+            let mut task = task();
+            task.provider = provider.clone();
+            task.model = model.map(str::to_owned);
+            task.access = access;
+            let (mut io, requests, _events) = peer(&task, vec![]);
+            assert!(Session::default().turn(&mut io, &task).await.is_err());
+            drop(io);
+            assert!(sent(requests).is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn legacy_model_changes_only_select_an_advertised_gemini_model() {
+    let mut task = task();
+    task.provider = Provider::Gemini(Zeroizing::new("synthetic-key".to_owned()).into());
+    task.model = Some("gemini-2.5-flash".into());
+    for available in [true, false] {
+        let choices = if available {
+            json!([{"modelId":task.model}])
+        } else {
+            json!([])
+        };
+        let (mut io, requests, _events) = peer(
+            &task,
+            vec![
+                reply(1, json!({"protocolVersion":1})),
+                reply(
+                    2,
+                    json!({"sessionId":ID,"models":{
+                        "currentModelId":"gemini-default","availableModels":choices
+                    }}),
+                ),
+                reply(3, json!({})),
+                reply(4, json!({"stopReason":"end_turn"})),
+            ],
+        );
+        let result = Session::default().turn(&mut io, &task).await;
+        drop(io);
+        let sent = sent(requests);
+        if available {
+            result.unwrap();
+            assert_eq!(sent[2]["method"], "session/set_model");
+            assert_eq!(
+                sent[2]["params"],
+                json!({"sessionId":ID,"modelId":task.model})
+            );
+            assert_eq!(sent[3]["method"], "session/prompt");
+        } else {
+            assert_eq!(result.unwrap_err().to_string(), "model_unavailable");
+            assert_eq!(sent.len(), 2);
+        }
+    }
+}

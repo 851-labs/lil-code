@@ -73,6 +73,8 @@ pub(crate) fn root(db: &Db, project: &str) -> Result<(PathBuf, Identity)> {
                     | ".codex"
                     | ".claude"
                     | ".opencode"
+                    | ".gemini"
+                    | ".antigravity"
                     | ".lil-code"
                     | "keychains"
             )

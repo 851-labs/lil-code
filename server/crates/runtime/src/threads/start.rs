@@ -69,10 +69,10 @@ impl Turns<'_> {
         // Resolve the caller's choice before consulting defaults. Choosing
         // one account must never pick a different agent or a saved model
         // for another account.
-        let (agent, account_id, model) = if input.agent.is_none()
+        let using_defaults = input.agent.is_none()
             && input.account_id.is_none()
-            && self.scope.grant.allows("pairedRun")
-        {
+            && self.scope.grant.allows("pairedRun");
+        let (agent, account_id, model) = if using_defaults {
             let defaults = accounts::read_preferences(db)?;
             (
                 defaults.default_agent,
@@ -97,6 +97,10 @@ impl Turns<'_> {
             }
             None => agent.unwrap_or_else(|| "fake".into()),
         };
+        // Shared defaults must never opt another device into a metered ACP turn.
+        if using_defaults && accounts::uses_gemini_api(&agent) {
+            return Err(Error::invalid("Explicitly choose this account and model"));
+        }
         let thread = Thread {
             thread_id: uid(),
             project_id: input.project_id,
@@ -192,6 +196,7 @@ impl Turns<'_> {
         number: u64,
     ) -> Result<PreparedTurn> {
         super::queue::authorize_run(self.scope.grant, &thread)?;
+        self.check_target(&thread)?;
         let target = Target::resolve(self.scope.db, self.terminals, &thread, number)?;
         let inputs = self.scope.inputs(&thread, attachment_ids, prompt.clone())?;
         let provider = self.provider(&thread, &inputs.prompt)?;

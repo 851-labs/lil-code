@@ -92,8 +92,12 @@ fn label(s: &str, max: usize) -> bool {
     })
 }
 
+pub(crate) fn uses_gemini_api(agent: &str) -> bool {
+    matches!(agent, "gemini" | "antigravity")
+}
+
 fn agent_supported(s: &str) -> bool {
-    matches!(s, "fake" | "codex" | "opencode" | "claude")
+    matches!(s, "fake" | "codex" | "opencode" | "claude") || uses_gemini_api(s)
 }
 
 fn validate_profile(profile: &Profile) -> Result<()> {
@@ -104,7 +108,7 @@ fn validate_profile(profile: &Profile) -> Result<()> {
     }
     match (profile.agent.as_str(), profile.auth) {
         ("codex" | "claude", AccountAuth::Subscription)
-        | ("codex" | "opencode", AccountAuth::ApiKey)
+        | ("codex" | "opencode" | "gemini" | "antigravity", AccountAuth::ApiKey)
         | ("fake", AccountAuth::None) => Ok(()),
         _ => Err(Error::invalid(
             "Unsupported agent and authentication method",
@@ -194,6 +198,7 @@ fn account_view(db: &Db, p: Profile) -> Result<Account> {
         provider: match p.agent.as_str() {
             "fake" => "fake",
             "claude" => "anthropic",
+            "gemini" | "antigravity" => "google",
             _ => "openai",
         }
         .into(),
@@ -239,6 +244,9 @@ fn save(db: &Db, mut input: SaveAccount) -> Result<Account> {
             }
             profile.auth
         }
+        None if uses_gemini_api(&input.agent) => input.auth.ok_or_else(|| {
+            Error::invalid("Explicitly choose apiKey for this separately billed account")
+        })?,
         None => input.auth.unwrap_or(match input.agent.as_str() {
             "fake" => AccountAuth::None,
             "opencode" => AccountAuth::ApiKey,

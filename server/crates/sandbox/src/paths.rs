@@ -77,11 +77,14 @@ impl Paths {
                 "Project commands require the system shell"
             );
         }
-        if matches!(launch, Launch::Claude(_)) {
+        if matches!(
+            launch,
+            Launch::Claude(_) | Launch::Gemini { .. } | Launch::Antigravity { .. }
+        ) {
             private_dir(cwd)?;
             ensure!(
                 cwd.read_dir()?.next().is_none(),
-                "Native Claude needs a private empty scratch directory"
+                "This provider needs a private empty scratch directory"
             );
         }
         let home = home.canonicalize()?;

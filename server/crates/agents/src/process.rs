@@ -1,6 +1,5 @@
 //! Resolve private worker paths and run a provider under its sandbox.
-//! Keep the login view, child and process group in scope until the adapter
-//! returns or the supervisor drops this future.
+//! A connection owns the login view, child and process group as one unit.
 
 use super::{Peer, Provider, Providers, Runtime, Task, claude, codex, native_codex, opencode};
 use crate::sandbox::{self, Checkout, Launch, Network};
@@ -20,30 +19,86 @@ pub(super) async fn run(
     output: Box<dyn Runtime>,
 ) -> Result<()> {
     let (home, _scratch) = directories(profile, thread_id, &mut task)?;
-    let adapter = match &task.provider {
-        Provider::ClaudeLogin | Provider::ClaudeProject => {
-            return claude::run(providers, task, output, &home).await;
-        }
-        Provider::CodexKey(_) | Provider::CodexLogin | Provider::CodexProject => Adapter::Codex,
-        Provider::OpenCode(_) => Adapter::OpenCode,
-        Provider::Fake => bail!("A test turn cannot launch a provider process"),
-    };
-    let (mut cmd, _login) = adapter.command(providers, home, &task).await?;
+    if matches!(
+        task.provider,
+        Provider::ClaudeLogin | Provider::ClaudeProject
+    ) {
+        return claude::run(providers, task, output, &home).await;
+    }
+    let adapter = Adapter::for_provider(&task.provider)?;
+    let mut connection = open(adapter, providers, home, &task).await?;
+    let mut io = Peer::connect(&mut connection.child, output, &task)?;
+    match adapter {
+        Adapter::Codex => codex::run(&mut io, &task).await?,
+        _ => opencode::run(&mut io, &task).await?,
+    }
+    io.finish()
+}
+
+struct Connection {
+    child: Child,
+    #[cfg(target_os = "macos")]
+    _group: crate::Group,
+    _login: Option<native_codex::LoginView>,
+}
+
+async fn open(
+    adapter: Adapter,
+    providers: &Providers,
+    home: PathBuf,
+    task: &Task,
+) -> Result<Connection> {
+    let (mut cmd, _login) = adapter.command(providers, home.clone(), task).await?;
     match &task.provider {
         Provider::OpenCode(key) => opencode::configure(&mut cmd, task.access, key),
+        Provider::Gemini(key) | Provider::Antigravity(key) => {
+            configure_google(&mut cmd, &home, task, key)?
+        }
         Provider::CodexKey(_) => native_codex::restrict(&mut cmd),
         _ => {}
     }
-    let mut child = spawn(cmd)?;
+    let child = spawn(cmd)?;
     #[cfg(target_os = "macos")]
     let _group = super::Group::watch(child.id().context("Missing worker process")?)
         .context("sandbox_unavailable")?;
-    let mut io = Peer::connect(&mut child, output, &task)?;
-    match adapter {
-        Adapter::Codex => codex::run(&mut io, &task).await?,
-        Adapter::OpenCode => opencode::run(&mut io, &task).await?,
+    Ok(Connection {
+        child,
+        _login,
+        #[cfg(target_os = "macos")]
+        _group,
+    })
+}
+
+// Both ACP clients use an explicit key in a private, empty environment.
+// Never enable project tools, shell access or login discovery for these clients.
+fn configure_google(cmd: &mut Command, home: &Path, task: &Task, key: &str) -> Result<()> {
+    use std::io::Write;
+    ensure!(task.access == Access::None, "sandbox_unavailable");
+    let model = task
+        .model
+        .as_deref()
+        .filter(|m| crate::gemini_model(m))
+        .context("model_unavailable")?;
+    cmd.env("GEMINI_API_KEY", key);
+    if matches!(task.provider, Provider::Gemini(_)) {
+        let settings = home.join(".gemini");
+        native_codex::directory(&settings)?;
+        let mut file = tempfile::NamedTempFile::new_in(&settings)?;
+        let config = serde_json::json!({
+            "security":{"auth":{"selectedType":"gemini-api-key"}},
+            "tools":{"core":[]},
+            "general":{"enableAutoUpdate":false,"enableAutoUpdateNotification":false},
+            "telemetry":{"enabled":false}, "privacy":{"usageStatisticsEnabled":false},
+            "model":{"name":model}
+        });
+        file.write_all(&serde_json::to_vec(&config)?)?;
+        file.persist(settings.join("settings.json"))?;
+        cmd.env("GEMINI_CLI_HOME", home)
+            .env("GEMINI_CLI_NO_RELAUNCH", "true")
+            .env("GEMINI_CLI_DISABLE_AUTO_UPDATE", "true")
+            .env("GEMINI_TELEMETRY_ENABLED", "false");
     }
-    io.finish()
+    Ok(())
 }
 
 fn directories(
@@ -67,8 +122,8 @@ fn directories(
             "sandbox_unavailable"
         );
     }
-    // Subscription project turns replay approved history instead of resuming
-    // a provider session. Discard all of their private files between turns.
+    // The process has no direct checkout. Its private home expires with
+    // the worker and is never handed to a different authority.
     if native && task.project() {
         let scratch = native_codex::probe_dir(profile).context("sandbox_unavailable")?;
         task.cwd = scratch.path().join("empty");
@@ -104,12 +159,25 @@ fn directories(
     Ok((home, None))
 }
 
+#[derive(Clone, Copy)]
 enum Adapter {
     Codex,
     OpenCode,
+    Gemini,
+    Antigravity,
 }
 
 impl Adapter {
+    fn for_provider(p: &Provider) -> Result<Self> {
+        Ok(match p {
+            Provider::CodexKey(_) | Provider::CodexLogin | Provider::CodexProject => Self::Codex,
+            Provider::OpenCode(_) => Self::OpenCode,
+            Provider::Gemini(_) => Self::Gemini,
+            Provider::Antigravity(_) => Self::Antigravity,
+            _ => bail!("Not a JSON-RPC provider"),
+        })
+    }
+
     async fn command(
         &self,
         providers: &Providers,
@@ -134,6 +202,17 @@ impl Adapter {
             Self::OpenCode => (
                 providers.opencode.as_deref().context("No OpenCode")?,
                 Launch::OpenCode { checkout, network },
+            ),
+            Self::Gemini => (
+                providers.gemini.as_deref().context("No Gemini CLI")?,
+                Launch::Gemini { network },
+            ),
+            Self::Antigravity => (
+                providers
+                    .antigravity
+                    .as_deref()
+                    .context("No Antigravity CLI")?,
+                Launch::Antigravity { network },
             ),
         };
         let path = path.to_owned();

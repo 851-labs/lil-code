@@ -59,4 +59,24 @@ fn only_a_single_bound_login_with_network_can_trigger_an_authenticated_probe() {
         login_check(&db,"codex",Some(&id), true),
         Err(e) if e.code == "account_mismatch"
     ));
+
+    for agent in ["gemini", "antigravity"] {
+        let id = crate::uid();
+        db.put(
+            "account",
+            &id,
+            &json!({"accountId":id,"agent":agent,"auth":"apiKey","name":"Fixture"}),
+        )
+        .unwrap();
+        db.put(
+            "account",
+            &format!("credential:{id}"),
+            &json!({"agent":agent,"credential":"test-only"}),
+        )
+        .unwrap();
+        assert!(matches!(
+            login_check(&db, agent, Some(&id), true),
+            Ok(LoginCheck::Skip(Status::KeyConfigured))
+        ));
+    }
 }

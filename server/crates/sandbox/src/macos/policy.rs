@@ -17,6 +17,8 @@ pub(super) fn profile(launch: Launch) -> String {
         Launch::Inspect
         | Launch::ProjectCommand
         | Launch::Mcp
+        | Launch::Gemini { .. }
+        | Launch::Antigravity { .. }
         | Launch::Claude(ClaudeLogin::Offline)
         | Launch::OpenCode {
             network: Network::Offline,
@@ -110,6 +112,20 @@ mod tests {
     fn probe_and_mcp_receive_no_provider_permissions() {
         for launch in [Launch::Inspect, Launch::Mcp] {
             assert_eq!(profile(launch), BASE);
+        }
+    }
+
+    #[test]
+    fn folderless_acp_cannot_bind_or_use_the_login_keychain() {
+        for network in [Network::Offline, Network::Enabled] {
+            let expected = if network == Network::Enabled {
+                [BASE, NETWORK].concat()
+            } else {
+                BASE.to_owned()
+            };
+            for launch in [Launch::Gemini { network }, Launch::Antigravity { network }] {
+                assert_eq!(profile(launch), expected);
+            }
         }
     }
 }

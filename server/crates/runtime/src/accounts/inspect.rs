@@ -34,6 +34,8 @@ pub(crate) fn inspect_agent(
         "codex" => providers.codex.as_deref(),
         "claude" => providers.claude.as_deref(),
         "opencode" => providers.opencode.as_deref(),
+        "gemini" => providers.gemini.as_deref(),
+        "antigravity" => providers.antigravity.as_deref(),
         _ => return Err(Error::invalid("Unknown agent")),
     };
     let login = {
@@ -104,6 +106,11 @@ pub(crate) fn agents(providers: &Providers) -> Result<Agents> {
     Ok(Agents {
         agents: ["fake", "codex", "opencode", "claude"]
             .into_iter()
+            .chain(
+                ["gemini", "antigravity"]
+                    .into_iter()
+                    .filter(|name| providers.available(name)),
+            )
             .map(|agent| Agent {
                 agent: agent.into(),
                 available: providers.available(agent),
