@@ -332,9 +332,13 @@ test('Dev lists local conversations across accounts and reopens a thread with it
   assert.match(threads, /this Mac.*Chats.*project.*across accounts/)
   assert.match(threads, /Codex.*New Chat with Claude Code.*Replies still go to Codex/)
   assert.ok(threads.includes('](/mac-dev#accounts)'))
-  const [hit] = searchGuides('Return to a thread')
-  assert.equal(hit.path, guide.path)
-  assert.equal(hit.hash, 'threads')
+  assert.match(threads, /Reopen Saved Draft.*composer.*Thread.*own window/)
+  assert.match(threads, /same account.*trusted project folder.*Chats.*merged or sent/)
+  for (const query of ['Return to a thread', 'Reopen Saved Draft']) {
+    const [hit] = searchGuides(query)
+    assert.equal(hit.path, guide.path, query)
+    assert.equal(hit.hash, 'threads', query)
+  }
 })
 
 test('Mac data paths separate the signed preview from regular and isolated Dev builds', () => {
@@ -347,7 +351,9 @@ test('Mac data paths separate the signed preview from regular and isolated Dev b
   assert.ok(prose.includes('~/Library/Application Support/Lil Code Dev/'))
   assert.ok(prose.includes('Local Service/state.sqlite'))
   assert.ok(prose.includes('~/.codex/auth.json'))
-  for (const term of ['Accounts.json', 'Workspace.json', 'state.sqlite']) {
+  assert.match(prose, /Accounts\.json.*primaryEditorID.*main editor.*access choices.*Drafts\//)
+  assert.ok(prose.includes('](/mac-dev#threads)'))
+  for (const term of ['Accounts.json', 'Workspace.json', 'state.sqlite', 'primaryEditorID', 'Drafts/']) {
     const [first] = searchGuides(term)
     assert.equal(first.path, dev.path, term)
     assert.equal(first.hash, 'account-files', term)
