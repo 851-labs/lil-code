@@ -414,6 +414,49 @@ async fn opencode_v1_is_incompatible_even_with_a_configured_key() {
         let path = temp.path().join(name);
         fs::copy(&cli, &path).unwrap();
         let server = Server::boot(&cli, &cli, Some(&path), true).await;
+        // A configured path appears before setup. Version checks and local
+        // sign-in diagnostics belong to the owner, never the sidebar.
+        let grant = server
+            .call(
+                "client.issue",
+                json!({"requestId":"list","scopes":["read"]}),
+            )
+            .await;
+        let reader = grant["token"].as_str().unwrap();
+        let list = server
+            .request(reader, "agent.list", json!({}), StatusCode::OK)
+            .await;
+        let entry = list["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["agent"] == "opencode")
+            .unwrap();
+        assert_eq!(
+            *entry,
+            json!({"agent":"opencode","available":true,"requiresAccount":true})
+        );
+        server
+            .request(
+                reader,
+                "agent.inspect",
+                json!({"agent":"opencode"}),
+                StatusCode::FORBIDDEN,
+            )
+            .await;
+        let before = server
+            .call("agent.inspect", json!({"agent":"opencode"}))
+            .await;
+        assert_eq!(before["version"], version);
+        assert_eq!(
+            before["status"],
+            if available {
+                "accountRequired"
+            } else {
+                "invalidExecutable"
+            }
+        );
+        assert_eq!(before["ready"], false);
         let key = server
             .call(
                 "account.save",
@@ -430,6 +473,13 @@ async fn opencode_v1_is_incompatible_even_with_a_configured_key() {
         assert_eq!(result["status"], status);
         assert_eq!(result["available"], available);
         assert_eq!(result["ready"], false);
+        assert_eq!(result["models"], json!([]));
+        assert_eq!(
+            server
+                .request(reader, "agent.list", json!({}), StatusCode::OK)
+                .await,
+            list
+        );
     }
 }
 

@@ -7,6 +7,8 @@ mod codex_failures;
 #[path = "providers/opencode_failures.rs"]
 mod opencode_failures;
 mod support;
+#[path = "providers/workspace.rs"]
+mod workspace;
 use support::Server;
 
 use std::{fs, path::Path, time::Duration};

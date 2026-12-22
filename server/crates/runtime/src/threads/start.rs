@@ -16,8 +16,8 @@ use crate::{
     worker::Job,
 };
 use lil_code_protocol::{
-    Access, Grant, Item, ListSubagents, Project, Receipt, StartThread, StartTurn, Status, Thread,
-    Turn,
+    Access, AccountAuth, Grant, Item, ListSubagents, Project, Receipt, StartThread, StartTurn,
+    Status, Thread, Turn,
 };
 
 /// Turn admission needs provider availability and local writer checks.
@@ -93,14 +93,17 @@ impl Turns<'_> {
                 if agent.as_ref().is_some_and(|value| value != &selected) {
                     return Err(accounts::account_mismatch());
                 }
+                // A synced preference may have been set on a different device.
+                // Starting separately billed work needs a deliberate selection.
+                if using_defaults && accounts::auth(db, id)? == AccountAuth::ApiKey {
+                    return Err(Error::invalid(
+                        "Choose an explicit accountId for API key billing",
+                    ));
+                }
                 selected
             }
             None => agent.unwrap_or_else(|| "fake".into()),
         };
-        // Shared defaults must never opt another device into a metered ACP turn.
-        if using_defaults && accounts::uses_gemini_api(&agent) {
-            return Err(Error::invalid("Explicitly choose this account and model"));
-        }
         let thread = Thread {
             thread_id: uid(),
             project_id: input.project_id,
