@@ -212,12 +212,28 @@ struct SharedSidebarTests {
             #expect(window.surface.input.isEmpty)
             #expect(
                 try await app.store.load(scopes[0].scope).first?.fresh.text == "Keep this in the first account")
+            let content = try #require(surface.window.contentView as? Content)
+            content.composer.identity.choose(scopes[0].scope.accountID)
+            try await eventually("Choosing another account on a conversation starts a blank chat") {
+                app.switching.isEmpty && window.access.scope == scopes[0].scope && window.display.canSend
+            }
+            #expect(window.display.selected == nil && window.surface.input.isEmpty && app.windows.count == 1)
+            #expect(window.surface.canReopenDraft())
+            window.handle(.reopenDraft)
+            try await eventually("Explicit recovery restores an independent editor with the displaced draft") {
+                app.switching.isEmpty && app.windows.count == 2
+            }
+            let recovered = try #require(app.windows.values.first { $0 !== window })
+            #expect(recovered.surface.input == "Keep this in the first account")
+            #expect(recovered.access.scope == scopes[0].scope && recovered.id != window.id)
+            #expect(!surface.canReopenDraft() && window.surface.input.isEmpty)
             window.handle(.chooseProject(project.id))
             try await eventually("Chats should not appear in a project") {
                 window.display.projectID == project.id && window.display.canSend && app.switching.isEmpty
             }
             #expect(window.display.threads.isEmpty && window.display.fresh.access == .none)
             #expect(window.access.grant.projectID == project.id)
+            #expect(!surface.canReopenDraft() && recovered.surface.input == "Keep this in the first account")
             try FileManager.default.moveItem(at: fixture.project, to: fixture.root.appending(path: "old"))
             try FileManager.default.createDirectory(at: fixture.project, withIntermediateDirectories: false)
             #expect(try await reader.read(setup).projects.isEmpty)

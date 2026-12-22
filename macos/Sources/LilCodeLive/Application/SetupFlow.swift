@@ -174,7 +174,7 @@ extension LiveApplication {
                 guard account == nil || access.scope.accountID == account else { throw ServiceFailure.changed }
                 if let thread { try await access.verifyConversation(thread) }
                 guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
-                let saved = try await store.load(access.scope)
+                var saved = try await store.load(access.scope)
                 let choices = try await setup.catalog(on: access.scope.deviceID)
                 guard openingID == id, !Task.isCancelled, !quitting else { return }
                 updateCatalog(choices)
@@ -185,6 +185,19 @@ extension LiveApplication {
                         reconnect(existing.access)
                     }
                 } else {
+                    // The first character can arrive before the saved account
+                    // is verified. Keep the editor live while making a separate
+                    // slot for its old input. Read the latest text in open().
+                    if let initial, initial.isPrimary, let primary = workspace.primaryEditorID,
+                        initial.hasInput, let prior = saved.first(where: { $0.id == primary }),
+                        prior.fresh != SavedDraft()
+                    {
+                        guard windows[primary] == nil, draftWindows[initial.id] === initial
+                        else { throw ServiceFailure.busy }
+                        _ = try await store.adopt(SavedDraft(), replacing: prior, for: access.scope)
+                        saved = try await store.load(access.scope)
+                        guard openingID == id, !Task.isCancelled, !quitting else { return }
+                    }
                     try open(
                         access, restoring: saved, initial: initial, thread: thread,
                         primaryEditorID: workspace.primaryEditorID)

@@ -32,6 +32,7 @@ LIVE = {
     "LilCodeLiveTests.SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
     "LilCodeLiveTests.SharedSidebarTests.typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting()",
     "LilCodeLiveTests.SharedSidebarTests.projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart()",
+    "LilCodeLiveTests.DraftWindowTests.earlyTypingDuringRestoreKeepsBothDraftsThroughAnotherLaunch()",
     "LilCodeLiveTests.NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
     "LilCodeLiveTests.SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
     "LilCodeLiveTests.SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",

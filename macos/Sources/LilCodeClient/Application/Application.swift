@@ -11,6 +11,7 @@ import AppKit
     var updates: (any UpdateCommands)?
     var requestClose: (() -> Bool)?
     var didClose: (() -> Void)?
+    var canReopenDraft: () -> Bool = { false }
     let model: ConversationModel
     let preferences: WindowPreferences
     lazy var root = Content(model: model, preferences: preferences)
@@ -106,6 +107,8 @@ import AppKit
                 withTitle: "New Window", action: #selector(openWindow), keyEquivalent: "n")
             newWindow.keyEquivalentModifierMask = [.command, .shift]
             newWindow.target = self
+            thread.addItem(withTitle: "Reopen Saved Draft", action: #selector(reopenDraft), keyEquivalent: "")
+                .target = self
             thread.addItem(withTitle: "Load Earlier Messages", action: #selector(loadOlder), keyEquivalent: "")
                 .target = self
             thread.addItem(withTitle: "Refresh", action: #selector(refresh), keyEquivalent: "r").target = self
@@ -157,6 +160,7 @@ import AppKit
         if menuItem.action == #selector(commandPalette) { return true }
         guard root.palette.isHidden else { return false }
         switch menuItem.action {
+        case #selector(reopenDraft): return canReopenDraft()
         case #selector(loadOlder): return model.connection?.state.hasOlder == true
         case #selector(goBack): return root.history.canGoBack
         case #selector(goForward): return root.history.canGoForward
@@ -191,6 +195,7 @@ import AppKit
     }
 
     @objc private func openWindow() { model.connection?.send(.newWindow) }
+    @objc private func reopenDraft() { model.connection?.send(.reopenDraft) }
     @objc private func loadOlder() {
         if let connection = model.connection, let id = connection.state.selected, connection.state.hasOlder {
             connection.send(.loadOlder(id))

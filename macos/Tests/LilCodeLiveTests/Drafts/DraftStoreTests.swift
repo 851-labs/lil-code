@@ -29,6 +29,29 @@ struct DraftFixture {
 struct DraftStoreTests {
     typealias Failure = DraftStore.Failure
 
+    @Test func movingFreshTextKeepsAnExistingDraftAndItsRetryInTheOriginalScope() async throws {
+        let fixture = try DraftFixture()
+        defer { fixture.remove() }
+        let store = fixture.store
+        let scope = fixture.scope
+        let previous = SavedWindow(
+            selected: "other", fresh: SavedDraft(text: "Pending", access: .edit, requestID: "one"),
+            threads: ["other": SavedDraft(text: "Existing reply", access: .read)])
+        let sibling = SavedWindow(fresh: SavedDraft(text: "Independent window"))
+        try await store.save([previous, sibling], for: scope)
+        let moved = SavedDraft(text: "New message")
+        let displaced = try #require(try await store.adopt(moved, replacing: previous, for: scope))
+        let archive = try await fixture.store.load(scope)
+        #expect(archive.count == 3 && archive[1] == sibling)
+        #expect(archive[0].id == previous.id && archive[0].selected == nil && archive[0].fresh == moved)
+        #expect(archive[0].threads == previous.threads)
+        #expect(archive[2] == SavedWindow(id: displaced, fresh: previous.fresh))
+        await #expect(throws: Failure.unavailable) {
+            try await store.adopt(moved, replacing: previous, for: scope)
+        }
+        #expect(try await store.load(scope) == archive)
+    }
+
     @Test func fourIndependentWindowsRestoreSelectionFreshInputAndConversationDrafts() async throws {
         let fixture = try DraftFixture()
         defer { fixture.remove() }

@@ -9,6 +9,7 @@ extension LiveApplication {
         thread: String? = nil, primaryEditorID: UUID? = nil
     ) throws {
         guard !quitting, !safety.frozen else { throw ServiceFailure.busy }
+        indexDrafts(saved, in: access.scope)
         var item: SavedWindow
         if let initial {
             guard draftWindows[initial.id] === initial, initial.project?.id == access.scope.projectID,
@@ -18,12 +19,10 @@ extension LiveApplication {
             guard windows[preferred] == nil, preferred == initial.id || draftWindows[preferred] == nil
             else { throw ServiceFailure.busy }
             item = saved.first { $0.id == preferred } ?? SavedWindow(id: preferred)
-            let input = SavedDraft(initial.input)
-            if input != SavedDraft() || initial.surface.composing {
-                if item.selected != nil || item.fresh != SavedDraft() {
-                    item = SavedWindow(id: initial.id)
-                }
-                item.fresh = input
+            if initial.hasInput {
+                guard item.fresh == SavedDraft() else { throw ServiceFailure.changed }
+                item.selected = nil
+                item.fresh = SavedDraft(initial.input)
             }
             draftWindows[initial.id] = nil
             repairs[initial.id] = nil
@@ -46,7 +45,6 @@ extension LiveApplication {
             defaults: presentWindows ? .standard : nil, updates: updates, initial: initial?.surface,
             freshIdentity: initial?.freshIdentity ?? UUID())
         windows[window.id] = window
-        window.catalog = catalog
         window.navigate = { [weak self, weak window] destination in
             guard let self, let window else { return }
             navigate(destination, in: window)
@@ -57,6 +55,16 @@ extension LiveApplication {
             else { return }
             mount(window.access, feed: window.feed, saved: SavedWindow(), after: window)
         }
+        window.surface.canReopenDraft = { [weak self, weak window] in
+            guard let self, let window, !window.locked, switching[window.id] == nil else { return false }
+            return savedEditors[window.access.scope]?.contains { surface($0) == nil } == true
+        }
+        window.reopenDraft = { [weak self, weak window] in
+            guard let self, let window else { return }
+            reopenDraft(after: window)
+        }
+        window.catalog = catalog
+        if initial != nil && window.surface.canReopenDraft() { window.showSavedDraft() }
         window.reconnect = { [weak self, weak window] in
             guard let self, let window else { return }
             reconnect(window.access)
@@ -84,6 +92,41 @@ extension LiveApplication {
             }
         }
         return window
+    }
+
+    func indexDrafts(_ saved: [SavedWindow], in scope: DraftScope) {
+        savedEditors[scope] = Set(saved.compactMap { $0.reopeningDraft?.id })
+    }
+
+    /// This explicit menu command can recover only a closed editor from the
+    /// current account, exact project binding and verified local grant.
+    private func reopenDraft(after window: LiveWindow) {
+        let id = window.id
+        guard !quitting, !safety.frozen, windows[id] === window, window.surface.canReopenDraft() else { return }
+        let access = window.access
+        switching[id] = Task { [self] in
+            defer {
+                switching[id] = nil
+                window.clearSavedDraftNotice()
+            }
+            do {
+                let saved = try await store.load(access.scope)
+                indexDrafts(saved, in: access.scope)
+                guard
+                    let candidate = saved.last(where: { surface($0.id) == nil && $0.reopeningDraft != nil })?
+                        .reopeningDraft
+                else { return }
+                try await access.recheck(checkProject: true)
+                if let thread = candidate.selected { try await access.verifyConversation(thread) }
+                try Task.checkCancellation()
+                guard !quitting, !safety.frozen, windows[id] === window, window.access.scope == access.scope,
+                    surface(candidate.id) == nil, !closing.contains(id)
+                else { return }
+                mount(window.access, feed: window.feed, saved: candidate, after: window)
+            } catch {
+                if !Task.isCancelled && !quitting { report(Self.reason(for: error)) }
+            }
+        }
     }
 
     private func requestClose(_ window: LiveWindow) -> Bool {
@@ -123,6 +166,11 @@ extension LiveApplication {
         signingIn.removeValue(forKey: window.id)?.cancel()
         window.disconnect()
         let scope = window.access.scope
+        if window.drafts.value.reopeningDraft != nil {
+            savedEditors[scope, default: []].insert(window.id)
+        } else {
+            savedEditors[scope]?.remove(window.id)
+        }
         if !windows.values.contains(where: { $0.access.scope == scope }) {
             reconnecting.removeValue(forKey: scope)?.cancel()
             Task { [feed = window.feed] in await feed.close() }

@@ -138,4 +138,22 @@ package struct SavedWindow: Codable, Equatable, Sendable, Identifiable, CustomSt
     }
 
     package var description: String { "SavedWindow(<private>)" }
+
+    /// Prefer the last selected reply, then a fresh draft, then another
+    /// unfinished reply. An empty access choice alone is never a draft.
+    var reopeningDraft: SavedWindow? {
+        func unfinished(_ draft: SavedDraft) -> Bool {
+            !draft.text.isEmpty || draft.requestID != nil
+        }
+        var copy = self
+        if let selected, let draft = threads[selected], unfinished(draft) { return self }
+        if unfinished(fresh) {
+            copy.selected = nil
+        } else if let thread = threads.keys.sorted().first(where: { threads[$0].map(unfinished) == true }) {
+            copy.selected = thread
+        } else {
+            return nil
+        }
+        return copy
+    }
 }

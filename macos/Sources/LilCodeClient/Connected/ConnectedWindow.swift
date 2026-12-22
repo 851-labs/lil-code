@@ -20,6 +20,10 @@ import AppKit
         get { application.didClose }
         set { application.didClose = newValue }
     }
+    package var canReopenDraft: () -> Bool {
+        get { application.canReopenDraft }
+        set { application.canReopenDraft = newValue }
+    }
 
     package init(
         state: ConnectedState, defaults: UserDefaults? = nil, updates: (any UpdateCommands)? = nil

@@ -11,6 +11,7 @@ import LilCodeClient
     var project: ConnectedState.Project?
     var projectBinding: String?
     var input = ConnectedState.Input()
+    var hasInput: Bool { SavedDraft(input) != SavedDraft() || surface.composing }
     var pending: LocalSelection?
     var notice: WindowNotice?
     var choosingProject = false

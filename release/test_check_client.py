@@ -36,6 +36,7 @@ class ClientTests(unittest.TestCase):
             "SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
             "SharedSidebarTests.typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting()",
             "SharedSidebarTests.projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart()",
+            "DraftWindowTests.earlyTypingDuringRestoreKeepsBothDraftsThroughAnotherLaunch()",
             "NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
             "SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
             "SubscriptionAppTests.oneClickOpensChatsAndIsolatesProjectDraftsAcrossWindows()",

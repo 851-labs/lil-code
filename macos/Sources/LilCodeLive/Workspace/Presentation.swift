@@ -115,7 +115,7 @@ extension WorkspaceAccess {
                 state.canSend = canStart
                 unavailable = canStart ? nil : WindowNotice("Starting a thread requires run access", .setup)
             }
-            if let notice {
+            if let notice, notice.action != .reopenDraft {
                 feedback = notice
             } else if let unavailable {
                 feedback = unavailable
@@ -123,7 +123,7 @@ extension WorkspaceAccess {
                 feedback = WindowNotice("Message unconfirmed · Retry the same request", .retry)
                 state.canSend = false
             } else {
-                feedback = nil
+                feedback = notice
             }
         }
         if mutation || locked {

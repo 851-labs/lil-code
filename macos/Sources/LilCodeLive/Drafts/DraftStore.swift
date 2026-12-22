@@ -33,6 +33,25 @@ package actor DraftStore {
         try stage(id: window.id, value: window.forRecovery, for: scope)
     }
 
+    /// Make room for an explicitly transferred draft or a new conversation.
+    /// Persist any displaced input alongside its replacement in one write.
+    func adopt(_ draft: SavedDraft, replacing previous: SavedWindow, for scope: DraftScope) throws -> UUID? {
+        var windows = try load(scope)
+        let index = windows.firstIndex { $0.id == previous.id }
+        guard (index.map { windows[$0] } ?? SavedWindow(id: previous.id)) == previous else {
+            throw Failure.unavailable
+        }
+        var replacement = previous
+        replacement.selected = nil
+        replacement.fresh = draft
+        if let index { windows[index] = replacement } else { windows.append(replacement) }
+        let displaced = SavedWindow(fresh: previous.fresh).reopeningDraft
+        if let displaced { windows.append(displaced) }
+        try save(windows, for: scope)
+        try flush()
+        return displaced?.id
+    }
+
     /// Replace this scope's complete list, retaining the caller's window order.
     package func save(_ windows: [SavedWindow], for scope: DraftScope) throws {
         try validate(scope, windows)

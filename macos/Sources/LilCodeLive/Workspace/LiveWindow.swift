@@ -22,6 +22,18 @@ import LilCodeSDK
         connectionNotice = value
         render()
     }
+    func showSavedDraft() {
+        guard notice == nil else { return }
+        notice = WindowNotice("Reopen Saved Draft", .reopenDraft)
+        render()
+    }
+
+    func clearSavedDraftNotice() {
+        if notice?.action == .reopenDraft {
+            notice = nil
+            render()
+        }
+    }
     var recoverAccount: (ConnectedState.Recovery) -> Void = { _ in }
     var chooseHarness: (String) -> Void = { _ in }
     private var closed = false
@@ -29,6 +41,7 @@ import LilCodeSDK
     var locked = false { didSet { render() } }
     var busy: Bool { action != nil || reviewOpen }
     var newWindow: () -> Void = {}
+    var reopenDraft: () -> Void = {}
     var navigate: (WorkspaceDestination) -> Void = { _ in }
     var catalog = WorkspaceCatalog() { didSet { render() } }
     var reconnect: () -> Void = {}
@@ -240,6 +253,7 @@ import LilCodeSDK
         case .recover(.refresh):
             if drafts.problem { perform { [drafts] in try await drafts.flush() } } else { refresh() }
         case .newWindow: newWindow()
+        case .reopenDraft, .recover(.reopenDraft): reopenDraft()
         }
     }
 

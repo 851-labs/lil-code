@@ -150,7 +150,10 @@ extension LiveApplication {
                     access.scope.deviceID == original.scope.deviceID
                 else { throw ServiceFailure.changed }
                 let choices = try await setup.catalog(on: original.scope.deviceID)
-                var saved = try await store.load(access.scope).first { $0.id == id } ?? SavedWindow(id: id)
+                let editors = try await store.load(access.scope)
+                indexDrafts(editors, in: access.scope)
+                var displaced = false
+                var saved = editors.first { $0.id == id } ?? SavedWindow(id: id)
                 if let threadID {
                     try await access.verifyConversation(threadID)
                     saved.selected = threadID
@@ -177,32 +180,29 @@ extension LiveApplication {
                     guard access.scope.projectBinding == original.scope.projectBinding else {
                         throw LocalSetupError.trustRequired
                     }
+                    // A deliberate new chat never inherits an unrelated draft
+                    // or its permission. Reopen Saved Draft can retrieve it.
+                    let fresh = moving ? window.drafts.value.fresh : SavedDraft()
+                    if let parked = try await store.adopt(fresh, replacing: saved, for: access.scope) {
+                        savedEditors[access.scope, default: []].insert(parked)
+                        displaced = true
+                    }
                     saved.selected = nil
-                    if moving {
-                        let fresh = window.drafts.value.fresh
-                        guard saved.fresh == SavedDraft() || fresh == SavedDraft() else {
-                            report(
-                                "This account already has a draft here. Open it in a new window to keep both messages."
-                            )
-                            return
-                        }
-                        if fresh != SavedDraft() {
-                            saved.fresh = fresh
-                            // Persist the destination before retiring the previous
-                            // copy. A failed write cannot consume unsent input.
-                            try await store.save(saved, for: access.scope)
-                            try await store.flush()
-                            var source = window.drafts.value
-                            source.fresh = SavedDraft()
-                            try await store.save(source, for: original.scope)
-                            try await store.flush()
-                        }
+                    saved.fresh = fresh
+                    if moving, fresh != SavedDraft() {
+                        // Persist the destination before retiring the previous
+                        // copy. A failed write cannot consume unsent input.
+                        var source = window.drafts.value
+                        source.fresh = SavedDraft()
+                        try await store.save(source, for: original.scope)
+                        try await store.flush()
                     }
                 }
                 let previous = window.feed
                 let feed = windows.values.first { $0.access.scope == access.scope }?.feed ?? access.feed()
                 try window.switchWorkspace(
                     access, feed: feed, saved: saved, store: store, movingFreshDraft: moving)
+                if displaced { window.showSavedDraft() }
                 updateCatalog(choices)
                 observeSidebar(using: service)
                 if !windows.values.contains(where: { $0.feed === previous }) { await previous.close() }

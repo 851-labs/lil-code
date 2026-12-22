@@ -18,6 +18,7 @@ import LilCodeSDK
     var confirmProject: @MainActor (NSWindow, URL) async -> Bool = ProjectPicker.confirm
     var updates: (any UpdateCommands)?
     var windows: [UUID: LiveWindow] = [:]
+    var savedEditors: [DraftScope: Set<UUID>] = [:]
     var panel: LocalSetupPanel?
     var draftWindows: [UUID: FirstDraft] = [:]
     var repairs: [UUID: LocalSelection] = [:]

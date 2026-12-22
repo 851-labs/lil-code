@@ -158,7 +158,7 @@ package struct ConnectedState {
     }
 
     package enum Recovery {
-        case reconnect, refresh, retry, setup, signIn, cancelSignIn
+        case reconnect, refresh, retry, setup, signIn, cancelSignIn, reopenDraft
     }
 }
 
@@ -176,4 +176,5 @@ package enum WindowIntent {
     case loadOlder(String)
     case recover(ConnectedState.Recovery)
     case newWindow
+    case reopenDraft
 }
