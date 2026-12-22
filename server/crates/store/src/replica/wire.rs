@@ -76,6 +76,12 @@ mod encoded_body {
 pub(super) type Page<'a> = BTreeMap<(&'a str, &'a str), &'a Record>;
 
 impl Batch {
+    /// Inspect proposed record kinds without exposing their bodies. These
+    /// include losing writes and are untrusted until the batch is verified.
+    pub fn record_kinds(&self) -> impl Iterator<Item = &str> {
+        self.records.iter().map(|record| record.kind.as_str())
+    }
+
     /// Each record consumes one distinct SQL sequence number. Filtering
     /// can leave gaps, even an empty page. Promising more requires progress
     /// on this page and at least one possible sequence number after it.

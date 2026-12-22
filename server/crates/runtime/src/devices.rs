@@ -34,10 +34,18 @@ pub(crate) use roster::{address, init, list, revoke_device, route};
 const SYNC_SLOTS: usize = 7;
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Cursor-only commits do not require refreshing the public snapshots.
+/// Membership changes affect worker authority. Ordinary peer history only
+/// needs a new public snapshot. Cursor-only commits have no external effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Impact {
+    None,
+    Refresh,
+    Authority,
+}
+
 struct Update<T> {
     value: T,
-    changed: bool,
+    impact: Impact,
 }
 
 impl App {
@@ -55,8 +63,10 @@ impl App {
         let tx = db.transaction()?;
         let update = operation(&db)?;
         tx.commit()?;
-        if update.changed {
+        if update.impact == Impact::Authority {
             self.sessions.invalidate();
+        }
+        if update.impact != Impact::None {
             self.notify(Change::Refresh);
         }
         Ok(update.value)

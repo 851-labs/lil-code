@@ -1,7 +1,7 @@
 //! One authenticated v1 exchange. Device identity always comes from the
 //! transport. Live commands enter the ordinary owner transaction.
 
-use super::{Update, pairing::admit, remote, sync};
+use super::{Impact, Update, pairing::admit, remote, sync};
 use crate::{
     App,
     api::MAX_BODY,
@@ -62,7 +62,7 @@ impl App {
                 let welcome = admit(db, &peer, request)?;
                 Ok(Update {
                     value: Reply::Members(welcome),
-                    changed: true,
+                    impact: Impact::Authority,
                 })
             })?,
             Request::Pull { membership, after } => {
@@ -73,10 +73,10 @@ impl App {
                 after,
                 batch,
             } => self.peer_transaction(|db| {
-                let changed = sync::receive(db, &peer, generation, after, batch)?.changed;
+                let impact = sync::receive(db, &peer, generation, after, batch)?.impact;
                 Ok(Update {
                     value: Reply::Stored,
-                    changed,
+                    impact,
                 })
             })?,
         };

@@ -2,7 +2,7 @@
 //! before each network operation and check current membership on return.
 
 use super::{
-    Update, remote,
+    Impact, Update, remote,
     roster::{authority, install, load},
     wire::Reply,
 };
@@ -51,7 +51,7 @@ pub(super) fn pull(db: &Db, peer: &str, membership: Signed, after: i64) -> Resul
     match load(db)?.plan_pull(peer, membership)? {
         PullPlan::Members(signed) => Ok(Update {
             value: Reply::Members(signed),
-            changed: false,
+            impact: Impact::None,
         }),
         PullPlan::Page { group, changed } => {
             if changed {
@@ -63,7 +63,12 @@ pub(super) fn pull(db: &Db, peer: &str, membership: Signed, after: i64) -> Resul
                 after: cursor(db, peer)?,
                 batch: Page(batch),
             };
-            Ok(Update { value, changed })
+            let impact = if changed {
+                Impact::Authority
+            } else {
+                Impact::None
+            };
+            Ok(Update { value, impact })
         }
     }
 }
@@ -79,13 +84,37 @@ pub(super) fn receive(
 ) -> Result<Update<Group>> {
     let group = load(db)?;
     let advance = group.receive(peer, generation, cursor(db, peer)?, after, &batch)?;
+    // The merge verifies the whole page and reports a count, not which rows
+    // won. Retire workers on mixed or unfamiliar pages, even if the account
+    // or project row might have lost. Only the original writer owns history.
+    let refresh_only = batch.0.record_kinds().all(|kind| {
+        matches!(
+            kind,
+            "preference"
+                | "pin"
+                | "organization"
+                | "thread"
+                | "turn"
+                | "item"
+                | "interaction"
+                | "attachment"
+                | "patch"
+        )
+    });
     let count = replica::apply(db, batch.0, &authority(&group))?;
     if let Some(through) = advance {
         db.remember("cursor", peer, &through)?;
     }
+    let impact = if count == 0 {
+        Impact::None
+    } else if refresh_only {
+        Impact::Refresh
+    } else {
+        Impact::Authority
+    };
     Ok(Update {
         value: group,
-        changed: count > 0,
+        impact,
     })
 }
 
@@ -96,7 +125,7 @@ fn handle_reply(db: &Db, peer: &str, from: i64, reply: Reply) -> Result<Update<P
             install(db, &group)?;
             Ok(Update {
                 value: Progress::restart(),
-                changed: true,
+                impact: Impact::Authority,
             })
         }
         Reply::Page {
@@ -107,11 +136,11 @@ fn handle_reply(db: &Db, peer: &str, from: i64, reply: Reply) -> Result<Update<P
             let peer_has_more = batch.0.more;
             let Update {
                 value: group,
-                changed,
+                impact,
             } = receive(db, peer, generation, from, batch)?;
             let outgoing = replica::export_allowed(db, after, &authority(&group))?;
             let value = Progress::after_page(generation, after, peer_has_more, Page(outgoing));
-            Ok(Update { value, changed })
+            Ok(Update { value, impact })
         }
         Reply::Remote(_) | Reply::Stored => Err(SyncError::StaleGroup.into()),
     }

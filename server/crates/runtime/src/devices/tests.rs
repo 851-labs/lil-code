@@ -1,5 +1,5 @@
 use super::{
-    init,
+    Impact, init,
     pairing::admit,
     roster::{authority, install, load},
 };
@@ -216,6 +216,100 @@ async fn join_retries_the_same_invitation_after_a_local_receipt_failure() {
 }
 
 #[test]
+fn peer_history_and_preferences_refresh_clients_without_retiring_workers() {
+    use super::sync;
+    use crate::{App, Change, db::replica};
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("receiver"), "isolated receiver").unwrap();
+    let sender = Db::open(&root.path().join("sender"), "isolated sender").unwrap();
+    let peer = sender.id();
+    init(&db, ([127, 0, 0, 1], 12345).into()).unwrap();
+    let group = admitted(&db, &peer, ([127, 0, 0, 1], 12346).into());
+    install(&db, &group).unwrap();
+    let app = App::new(db, Providers::default(), None, [0; 32]);
+    let mut events = app.bus.subscribe();
+    let mut after = 0;
+    let mut receive = |expected| {
+        let batch = replica::export_allowed(&sender, after, &authority(&group)).unwrap();
+        let through = batch.through;
+        app.peer_transaction(|db| {
+            let update = sync::receive(db, &peer, group.generation(), after, sync::Page(batch))?;
+            assert_eq!(update.impact, expected);
+            Ok(update)
+        })
+        .unwrap();
+        after = through;
+        if expected != Impact::None {
+            assert!(matches!(events.try_recv(), Ok(Change::Refresh)));
+        }
+        assert!(events.is_empty());
+    };
+
+    let put = |kind: &str, id: &str, body: serde_json::Value| sender.put(kind, id, &body).unwrap();
+    put("preference", "theme", json!({"key":"theme","value":"dark"}));
+    receive(Impact::Refresh);
+    put(
+        "thread",
+        "t",
+        json!({
+            "threadId":"t", "ownerId":peer, "title":"Peer chat", "turnId":"u",
+            "agent":"fake", "location":{"kind":"local"}, "access":"none",
+            "status":"completed", "updatedAt":1
+        }),
+    );
+    put(
+        "turn",
+        "u",
+        json!({
+            "threadId":"t", "turnId":"u", "ownerId":peer, "number":1,
+            "access":"none", "status":"completed"
+        }),
+    );
+    put(
+        "item",
+        "m",
+        json!({
+            "threadId":"t", "turnId":"u", "ownerId":peer, "itemId":"m",
+            "position":1, "role":"tool", "text":"result"
+        }),
+    );
+    receive(Impact::Refresh);
+    receive(Impact::None);
+
+    // One account change on an otherwise harmless page must invalidate.
+    let id = crate::uid();
+    put(
+        "preference",
+        "theme",
+        json!({"key":"theme","value":"light"}),
+    );
+    put(
+        "account",
+        &id,
+        json!({
+            "accountId":id, "agent":"fake", "name":"Sample", "auth":"none"
+        }),
+    );
+    receive(Impact::Authority);
+    put("project", "p", json!({"projectId":"p","name":"Example"}));
+    receive(Impact::Authority);
+
+    // A new roster retires sessions even without receiving any records.
+    let joining = iroh_base::SecretKey::generate().public().to_string();
+    app.peer_transaction(|db| {
+        let roster = admitted(db, &joining, ([127, 0, 0, 1], 12347).into()).into_signed();
+        let update = sync::pull(db, &peer, roster, 0)?;
+        assert_eq!(update.impact, Impact::Authority);
+        Ok(update)
+    })
+    .unwrap();
+    assert!(matches!(events.try_recv(), Ok(Change::Refresh)));
+    assert!(events.is_empty());
+}
+
+#[test]
 fn sync_pages_must_advance_unless_empty_and_terminal() {
     use super::sync;
     use crate::db::replica;
@@ -230,10 +324,9 @@ fn sync_pages_must_advance_unless_empty_and_terminal() {
     install(&db, &group).unwrap();
     let receive = |after, batch| -> crate::error::Result<bool> {
         let tx = db.transaction()?;
-        let changed =
-            sync::receive(&db, &peer, group.generation(), after, sync::Page(batch))?.changed;
+        let update = sync::receive(&db, &peer, group.generation(), after, sync::Page(batch))?;
         tx.commit()?;
-        Ok(changed)
+        Ok(update.impact != Impact::None)
     };
 
     let export = |after| replica::export_allowed(&sender, after, &authority(&group)).unwrap();
