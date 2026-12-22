@@ -58,6 +58,20 @@ test('the sync overview distinguishes portable credentials and local state', () 
   ])
 })
 
+test('the paired computer guide links to local bindings and shared accounts', () => {
+  const sync = guides.find(g => g.path === '/what-syncs')
+  const second = sync.sections.find(s => s.id === 'second-computer').blocks.join(' ')
+  assert.ok(second.includes('](/accounts#storage)'))
+  assert.ok(second.includes('](/accounts#using-a-local-sign-in)'))
+  const accounts = guides.find(g => g.path === '/accounts')
+  const { blocks } = accounts.sections.find(s => s.id === 'storage')
+  const rows = Object.fromEntries(blocks.find(b => b.rows).rows)
+  assert.match(rows['Portable API key'], /syncs.*omit the key/)
+  assert.match(rows['Device binding'], /local.*stays on the device/)
+  assert.match(rows['Subscription sign-in'], /Keychain.*Linux/)
+  assert.match(rows['Mac app access'], /Keychain.*client tokens/)
+})
+
 test('subscription sign-in instructions keep build 5 and both provider logins findable', () => {
   const guide = guides.find(g => g.path === '/subscriptions')
   assert.notEqual(guide.badge, 'Development build')
@@ -144,6 +158,31 @@ test('account examples name the billing method and keep registration independent
   assert.ok(!section('using-a-local-sign-in').some(b => b.code?.includes('includeUsage')))
   const usage = section('checking-agent-readiness').find(b => b.code?.includes('includeUsage'))
   assert.deepEqual(payload(usage, 'agent.inspect'), { agent: 'codex', accountId: 'a1', includeUsage: true })
+})
+
+test('account discovery is read-only and checking a subscription requires the owner', () => {
+  const guide = guides.find(g => g.path === '/accounts')
+  const lists = guide.sections[0].blocks.find(b => b.code)
+  for (const name of ['agent.list', 'account.list']) {
+    const method = assertInput(name, payload(lists, name))
+    assert.equal(method.grant, 'read')
+    assert.equal(method.mutation, false)
+  }
+  const login = guide.sections.find(s => s.id === 'using-a-local-sign-in')
+  const check = login.blocks.find(b => b.code?.includes('call agent.inspect'))
+  const binding = payload(check, 'account.bind')
+  const inspect = payload(check, 'agent.inspect')
+  assert.equal(binding.connected, true)
+  assert.deepEqual(inspect, { agent: 'codex', accountId: binding.accountId })
+  assert.equal(assertInput('agent.inspect', inspect).grant, 'admin')
+  for (const [term, hash] of [
+    ['device binding', 'storage'], ['localLogin', 'using-a-local-sign-in'],
+    ['keyConfigured', 'checking-agent-readiness'], ['accountRequired', 'checking-agent-readiness'],
+  ]) {
+    const [first] = searchGuides(term)
+    assert.equal(first.path, guide.path, term)
+    assert.equal(first.hash, hash, term)
+  }
 })
 
 test('the CLI demo reuses the test account and explicitly reduces access on a follow-up', () => {

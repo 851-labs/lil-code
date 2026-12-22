@@ -68,7 +68,8 @@ const whatSyncs: Guide = {
       id: 'second-computer',
       title: 'On a second computer',
       blocks: [
-        'Every fully paired computer automatically receives all supported accounts, including any you add later. If a credential is tied to one device, the provider may require a separate sign-in.',
+        'Every fully paired computer automatically receives all supported accounts, including any you add later. Saved API keys travel with them. Pair only computers you trust to use those keys.',
+        'A subscription can appear in the list before you sign in. To run Codex or Claude Code on the second computer, sign in there and [connect the existing account](/accounts#using-a-local-sign-in). The provider login and its [link to this device](/accounts#storage) stay local.',
         'Syncing a project, a saved patch or a transcript won’t copy the repository or move an active terminal. Check out the repository separately on each computer. See [pair devices](/pairing) for setup and local binding.',
       ],
     },
