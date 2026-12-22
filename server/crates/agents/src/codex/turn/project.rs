@@ -81,7 +81,12 @@ impl Project {
                 Some("serverRequest/resolved") => params["requestId"] == *request,
                 Some("item/started" | "item/completed") => params["item"]["id"] == call,
                 Some("item/tool/call") => params["callId"] == call,
-                Some("thread/closed" | "turn/completed" | "error") => true,
+                // A final notification from a retired ephemeral thread
+                // cannot withdraw the live tool. Ambiguous IDs still can.
+                Some("thread/closed" | "turn/completed") => {
+                    id(&params["threadId"]).is_err() || params["threadId"] == p["threadId"]
+                }
+                Some("error") => true,
                 _ => false,
             }
         };

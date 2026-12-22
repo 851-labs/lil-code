@@ -21,7 +21,10 @@ mod tests;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
-use super::{Peer, Task, codex::rpc};
+use super::{
+    Peer, Task,
+    codex::{ResumeUnavailable, Rpc},
+};
 pub(crate) use config::{key_configuration_valid, native_configuration_valid, restrict};
 pub(crate) use launch::command;
 pub(super) use launch::directory;
@@ -70,22 +73,7 @@ fn requested_model<'a>(model: &'a Value, task: &Task) -> Option<&'a str> {
     selected.then_some(name)
 }
 
-// Do not persist account/read metadata. The effective identity remains the
-// device owner's currently signed-in Codex account, not a bearer credential.
-pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> Result<String> {
-    ensure!(
-        matches!(
-            task.provider,
-            super::Provider::CodexLogin | super::Provider::CodexProject
-        ) && native_configuration_valid(config),
-        "sandbox_unavailable"
-    );
-    let result = rpc(io, 3, "account/read", json!({"refreshToken":false}), None).await?;
-    ensure!(
-        result["account"]["type"] == "chatgpt" && result["requiresOpenaiAuth"] == true,
-        "reauth_required"
-    );
-
+pub(super) async fn select_model(io: &mut Peer, task: &Task, rpc: Rpc) -> Result<String> {
     // No unlisted/hidden model overrides or automatic provider fallback.
     let mut cursor = Value::Null;
     for n in 20..36 {
@@ -93,7 +81,7 @@ pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> 
         if !cursor.is_null() {
             params["cursor"] = cursor;
         }
-        let page = rpc(io, n, "model/list", params, None).await?;
+        let page = rpc.call(io, n, "model/list", params, None).await?;
         for model in page["data"].as_array().context("model_unavailable")? {
             if let Some(name) = requested_model(model, task) {
                 return Ok(name.to_owned());
@@ -110,14 +98,15 @@ pub(super) async fn select_model(io: &mut Peer, task: &Task, config: &Value) -> 
     bail!("model_unavailable")
 }
 
-// Distinguish a provider account notification from an arbitrary RPC failure.
-// Only the former can override the default failure to verify the sandbox.
+// Do not classify arbitrary messages as authorization or resume failures.
+// Only structured account changes and rejected sessions override a failed
+// sandbox verification.
 #[derive(Debug, thiserror::Error)]
 #[error("reauth_required")]
 struct AuthenticationLost;
 
 fn verification_error(error: anyhow::Error) -> anyhow::Error {
-    if error.is::<AuthenticationLost>() {
+    if error.is::<AuthenticationLost>() || error.is::<ResumeUnavailable>() {
         error
     } else {
         error.context("sandbox_unavailable")
@@ -131,9 +120,10 @@ pub(super) async fn verify_thread(
     thread: &str,
     task: &Task,
     model: &str,
+    rpc: Rpc,
 ) -> Result<()> {
     if task.session.is_some() && !task.project() {
-        rpc(
+        rpc.call(
             io,
             6,
             "thread/settings/update",
@@ -148,15 +138,16 @@ pub(super) async fn verify_thread(
         .await
         .map_err(verification_error)?;
     }
-    let read = rpc(
-        io,
-        7,
-        "thread/read",
-        json!({"threadId":thread,"includeTurns":false}),
-        None,
-    )
-    .await
-    .map_err(verification_error)?;
+    let read = rpc
+        .call(
+            io,
+            7,
+            "thread/read",
+            json!({"threadId":thread,"includeTurns":false}),
+            None,
+        )
+        .await
+        .map_err(verification_error)?;
     let live = &read["thread"];
     ensure!(
         live["id"] == thread
@@ -164,7 +155,11 @@ pub(super) async fn verify_thread(
             && live["modelProvider"] == "openai"
             && live["model"] == model
             && live["environments"] == json!([])
-            && (!task.project() || live["ephemeral"] == true),
+            && live["ephemeral"] == task.project()
+            && live
+                .get("status")
+                .is_none_or(|state| state["type"] == "idle")
+            && live["canAcceptDirectInput"] != false,
         "sandbox_unavailable"
     );
     Ok(())

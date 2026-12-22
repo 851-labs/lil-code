@@ -14,6 +14,9 @@ const write = (frame) => process.stdout.write(JSON.stringify(frame) + "\n")
 const notify = (method, params) => write({method, params})
 let resumed = false, missing = false, threadId, cwd, sandbox, pending, prompt, authenticated = false
 let model, names = [], dynamic, verified = false, updated = false
+let configured = false, accountChecked = false
+let turnId, turns = 0
+const calls = new Set()
 const home = process.env.HOME
 async function waitFor(file) {
   const deadline = Date.now() + 6000
@@ -22,7 +25,6 @@ async function waitFor(file) {
     await new Promise(resolve => setTimeout(resolve, 10))
   }
 }
-const turnId = "native-turn"
 const context = () => ({threadId, turnId})
 const finish = (status = "completed") =>
   notify("turn/completed", {threadId, turn: {id: turnId, status}})
@@ -97,15 +99,68 @@ function request() {
     params.permissions = {network:{enabled:true}}
   }
   if (prompt === "ask-unknown") method = "future/approval"
-  pending = "provider-ask"
+  pending = "provider-ask-" + turns
   write({id:pending, method, params})
 }
 
 function project(tool, args) {
-  pending = "provider-tool"
-  dynamic = {id:"a",type:"dynamicToolCall",tool,arguments:args,status:"inProgress"}
+  pending = "provider-tool-" + turns
+  dynamic = {id:"a" + turns,type:"dynamicToolCall",tool,arguments:args,status:"inProgress"}
   notify("item/started", {...context(),item:dynamic})
-  write({id:pending,method:"item/tool/call",params:{...context(),callId:"a",tool,arguments:args}})
+  write({id:pending,method:"item/tool/call",params:{...context(),callId:dynamic.id,tool,arguments:args}})
+}
+
+// Count actual deliveries, including a prompt repeated after a process dies.
+// Only fixed fixture labels and a process-local sequence go into the trace.
+const trace = label => appendFileSync(home + "/deliveries", turns + " " + label + "\n")
+async function recovery(input) {
+  switch (prompt) {
+    case "recover-seed":
+      trace("seed")
+      return reply("ready")
+    case "recover-stream":
+      trace("stream")
+      for (let i = 0; i < 320; i++) delta("x")
+      return reply("x".repeat(320))
+    case "recover-denied":
+      trace("unauthorized")
+      assert.fail("A rejected login must not receive the prompt")
+    case "recover-redact":
+      trace("redact")
+      delta("before changed-")
+      return reply("before changed-fixture-key after")
+    case "recover-idle":
+      openSync(home + "/lease", "w")
+      trace("idle")
+      reply("done")
+      await waitFor("disconnect")
+      process.exit(2)
+    case "recover-pending":
+    case "recover-write":
+      trace(prompt === "recover-pending" ? "pending" : "write")
+      delta("before the crash")
+      project("create_file", {path:"recovery.txt",text:"written once\n"})
+      if (prompt === "recover-pending") {
+        await waitFor("disconnect")
+        process.exit(2)
+      }
+      return
+    case "recover-next":
+      trace("next")
+      assert.equal(input.split("recover-next").length, 2)
+      if (names.length) {
+        const [history, current] = input.split("\n\nCurrent request:\n")
+        assert.equal(current, prompt)
+        const previous = JSON.parse(history.replace("Earlier conversation (JSON):\n", ""))
+        assert.deepEqual(previous.turns, [[{role:"user",text:"recover-seed"},{role:"assistant",text:"ready"}]])
+      } else {
+        assert.ok(resumed)
+        assert.equal(input, prompt)
+      }
+      return reply("continued")
+    default:
+      assert.fail("Unexpected recovery case")
+  }
 }
 
 function plan(status) {
@@ -131,7 +186,7 @@ function question() {
     delta("before local-synthetic-")
     delta("test-key after")
   }
-  pending = "private-request"
+  pending = "private-request-" + turns
   write({id:pending,method:"item/tool/requestUserInput",params})
   if (prompt === "question-withdrawn") {
     awaitWithdrawal()
@@ -148,7 +203,11 @@ function awaitWithdrawal() {
 for await (const line of createInterface({input:process.stdin})) {
   const {id, method, params, result, error} = JSON.parse(line)
   const ok = (result={}) => write({id, result})
-  if (missing && ["thread/start", "thread/resume", "turn/start"].includes(method)) {
+  if (method && id !== undefined) {
+    assert.ok(!calls.has(id), "duplicate RPC id")
+    calls.add(id)
+  }
+  if (missing && ["thread/start", "thread/resume", "thread/settings/update", "turn/start"].includes(method)) {
     appendFileSync(process.env.HOME + "/resume-attempts", method + "\n")
   }
   if (method === "initialize") {
@@ -157,6 +216,10 @@ for await (const line of createInterface({input:process.stdin})) {
   } else if (method === "initialized") {
     assert.equal(id,undefined)
   } else if (method === "config/read") {
+    assert.equal(pending, undefined)
+    configured = true
+    dynamic = undefined
+    updated = verified = accountChecked = false
     cwd = params.cwd
     assert.equal(cwd, process.cwd())
     assert.deepEqual(readdirSync(cwd), [])
@@ -171,11 +234,19 @@ for await (const line of createInterface({input:process.stdin})) {
       else config[key] = JSON.parse(value)
     }
     ok({config})
+  } else if (method === "account/read") {
+    assert.ok(configured && authenticated && !accountChecked && turns > 0)
+    assert.deepEqual(params, {refreshToken:false})
+    accountChecked = true
+    ok({account:{type:"apiKey"},requiresOpenaiAuth:true})
   } else if (method === "account/login/start") {
+    assert.ok(configured)
+    assert.equal(authenticated, false)
     assert.equal(params.type,"apiKey")
     assert.ok(params.apiKey.length > 0)
     if (params.apiKey === "gated-expired-local-synthetic-test-key") await waitFor("release-login")
     if (["expired-local-synthetic-test-key", "gated-expired-local-synthetic-test-key"].includes(params.apiKey)) {
+      if (existsSync(home + "/deliveries")) trace("rejected")
       notify("account/login/completed", {loginId:null, success:false, error:"private provider error"})
       ok({type:"apiKey"})
       continue
@@ -187,7 +258,7 @@ for await (const line of createInterface({input:process.stdin})) {
     if (params.apiKey === "fixture-refreshing") {
       ok({type:"apiKey"})
       setTimeout(() => {
-        authenticated = true
+        authenticated = accountChecked = true
         notify("account/login/completed", {loginId:null, success:true, error:null})
       }, 50)
       continue
@@ -197,11 +268,16 @@ for await (const line of createInterface({input:process.stdin})) {
       notify("account/login/completed", {loginId:"another", success:true, error:null})
       continue
     }
+    if (params.apiKey === "changed-fixture-key") trace("rotated")
     authenticated = true
+    accountChecked = true
     ok({type:"apiKey"})
     notify("account/login/completed",{loginId:null, success:true,error:null})
   } else if (method === "thread/start" || method === "thread/resume") {
-    assert.ok(authenticated)
+    assert.ok(authenticated && accountChecked)
+    if (turns) {
+      assert.ok(params.dynamicTools, "only isolated project turns start a new thread")
+    }
     resumed = method === "thread/resume" && params.threadId === "sample-codex-thread"
     assert.equal(params.approvalPolicy,"never")
     assert.equal(params.approvalsReviewer,"user")
@@ -228,15 +304,24 @@ for await (const line of createInterface({input:process.stdin})) {
       write({id,error:{code:-32602,message:"private provider error: unknown thread"}})
       continue
     }
-    threadId = params.threadId === "wrong-resume" ? "wrong" : params.threadId ?? "sample-codex-thread"
+    const fresh = turns === 0 ? "sample-codex-thread" : "sample-codex-thread-" + turns
+    threadId = params.threadId === "wrong-resume" ? "wrong" : params.threadId ?? fresh
     model = params.model ?? "default"
     ok({thread:{id:threadId},modelProvider:"openai",model, isolatedDynamicTools:names.length > 0,
         sandbox,cwd,approvalPolicy:params.approvalPolicy,approvalsReviewer:"user"})
   } else if (method === "thread/settings/update") {
+    if (turns) {
+      assert.ok(accountChecked && !names.length)
+      resumed = true
+    }
     assert.equal(params.threadId,threadId)
     assert.deepEqual(params.environments, [])
     assert.deepEqual(params.sandboxPolicy, sandbox)
     assert.equal(params.approvalPolicy,"never")
+    if (missing) {
+      write({id,error:{code:-32602,message:"private provider error: unknown thread"}})
+      continue
+    }
     updated = true
     ok()
   } else if (method === "thread/read") {
@@ -246,7 +331,11 @@ for await (const line of createInterface({input:process.stdin})) {
     verified = true
     ok({thread:{id:threadId,cwd,model,modelProvider:"openai",environments:[],ephemeral:names.length > 0}})
   } else if (method === "turn/start") {
-    assert.ok(verified)
+    assert.ok(configured && accountChecked && verified)
+    configured = accountChecked = verified = false
+    turns++
+    turnId = "native-turn-" + turns
+    assert.equal(params.model ?? "default",model)
     assert.equal(params.threadId,threadId)
     assert.equal(params.cwd,cwd)
     assert.deepEqual(params.sandboxPolicy, sandbox)
@@ -276,6 +365,11 @@ for await (const line of createInterface({input:process.stdin})) {
     }
     ok({turn:{id:turnId,status:"inProgress",items:[]}})
     if (prompt === "early") continue
+    if (prompt.startsWith("recover-")) {
+      assert.equal(params.input.length, 1)
+      await recovery(params.input[0].text)
+      continue
+    }
     if (prompt.startsWith("failure-")) {
       assert.equal(params.input.length, 1)
       await failureCase()
@@ -354,6 +448,11 @@ for await (const line of createInterface({input:process.stdin})) {
       assert.equal(result.contentItems[0].type, "inputText")
       const text = result.contentItems[0].text
       assert.ok(!text.includes("local-synthetic-test-key"))
+      if (prompt === "recover-write") {
+        assert.equal(result.success, true)
+        trace("committed")
+        process.exit(2)
+      }
       notify("item/completed", {...context(),item:{...dynamic,status:"completed"}})
       pending = undefined
       reply(dynamic.tool === "read_file" ? text : (result.success ? "accept" : "decline"))

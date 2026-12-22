@@ -34,6 +34,8 @@ pub(super) fn run() {
     let cwd = std::env::current_dir().unwrap();
     check_sandbox(&cwd);
     println!("\nready");
+    let mut ids = std::collections::HashSet::new();
+    let mut round = 0;
     let mut resumed = false;
     let mut verified = false;
     let mut model_selected = false;
@@ -44,7 +46,15 @@ pub(super) fn run() {
         let msg: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let p = &msg["params"];
         let reply = |result: Value| println!("{}", json!({"id":msg["id"],"result":result}));
-        let thread = "fixture";
+        let warm = round != 0;
+        let shared = round == 1 && case.starts_with("warm-shared");
+        let thread = if warm && project && case != "project-warm-duplicate"
+            || shared && case == "warm-shared"
+        {
+            "second"
+        } else {
+            "fixture"
+        };
         let model = if case == "resume" { "other" } else { "sample" };
         if project && msg.get("method").is_none() {
             assert_eq!(msg["id"], 0);
@@ -67,6 +77,15 @@ pub(super) fn run() {
             continue;
         }
         let method = msg["method"].as_str().unwrap();
+        if let Some(n) = msg.get("id") {
+            assert!(ids.insert(n.clone()), "Reused RPC ID for {method}");
+        }
+        if warm {
+            assert!(!matches!(
+                method,
+                "initialize" | "initialized" | "thread/resume"
+            ));
+        }
         if let Some(frame) = verification_failure(&case, method, &msg["id"]) {
             println!("{frame}");
             rejected = true;
@@ -77,6 +96,26 @@ pub(super) fn run() {
             "initialized" => {}
             "config/read" => {
                 assert_eq!(p["cwd"], json!(cwd));
+                if verified {
+                    assert!(case.contains("warm"));
+                    round += 1;
+                    resumed = !project && !(round == 1 && case.starts_with("warm-shared"));
+                    verified = false;
+                    model_selected = false;
+                }
+                if round != 0 && case == "warm-closed" {
+                    println!(
+                        "{}",
+                        json!({"method":"thread/closed","params":{"threadId":thread}})
+                    );
+                    rejected = true;
+                    continue;
+                }
+                if round != 0 && case == "warm-old-reply" {
+                    println!("{}", json!({"id":2,"result":config()}));
+                    rejected = true;
+                    continue;
+                }
                 reply(config())
             }
             "account/read" => {
@@ -95,11 +134,22 @@ pub(super) fn run() {
                         json!({"type":"chatgpt","email":"ignored@example.invalid","planType":"plus"})
                     }
                 };
-                reply(json!({"account":account,"requiresOpenaiAuth":true}))
+                let user = if warm && case == "warm-user" {
+                    rejected = true;
+                    "another"
+                } else {
+                    "sample"
+                };
+                reply(json!({"account":account,"requiresOpenaiAuth":true,"userId":user}))
             }
             "model/list" => {
                 assert_eq!(p["modelProvider"], "openai");
                 assert_eq!(p["includeHidden"], false);
+                if warm && case == "warm-model" {
+                    rejected = true;
+                    reply(model_page("other", true, None));
+                    continue;
+                }
                 if p["cursor"].is_null() {
                     reply(model_page("sample", true, Some("more")));
                 } else {
@@ -109,6 +159,7 @@ pub(super) fn run() {
                 model_selected = true;
             }
             "thread/start" | "thread/resume" => {
+                assert!(!warm || project || shared, "Live chat reopened");
                 assert!(model_selected);
                 assert_eq!(p["model"], model);
                 assert_eq!(p["sandbox"], "read-only");
@@ -178,7 +229,8 @@ pub(super) fn run() {
                 }))
             }
             "thread/settings/update" => {
-                assert!(resumed);
+                assert!(resumed && model_selected);
+                assert_eq!(p["threadId"], thread);
                 assert_eq!(p["environments"], json!([]));
                 resumed = false;
                 reply(json!({}));
@@ -186,13 +238,20 @@ pub(super) fn run() {
             "thread/read" => {
                 assert_ne!(case, "project-old");
                 assert!(!resumed);
-                let envs = if case == "executor" {
+                assert_eq!(p["threadId"], thread);
+                let envs = if case == "executor" || warm && case == "warm-executor" {
                     json!([{"environmentId":"local"}])
                 } else {
                     json!([])
                 };
+                let status = if warm && case == "warm-busy" {
+                    "active"
+                } else {
+                    "idle"
+                };
                 reply(json!({"thread": {
                     "id": thread,
+                    "status":{"type":status},
                     "ephemeral": project && case != "project-persisted",
                     "model": model,
                     "modelProvider": "openai",
@@ -203,6 +262,13 @@ pub(super) fn run() {
             }
             "turn/start" => {
                 assert!(verified);
+                assert_eq!(p["threadId"], thread);
+                if warm {
+                    assert!(matches!(
+                        case.as_str(),
+                        "warm" | "project-warm" | "warm-duplicate" | "warm-shared"
+                    ));
+                }
                 assert_ne!(case, "project-persisted");
                 assert_eq!(p["environments"], json!([]));
                 assert_eq!(p["model"], model);
@@ -232,6 +298,14 @@ pub(super) fn run() {
                         }})
                     );
                     println!("{request}");
+                    if warm {
+                        println!(
+                            "{}",
+                            json!({"method":"turn/completed","params":{
+                                "threadId":"fixture","turn":{"id":"t","status":"completed"}
+                            }})
+                        );
+                    }
                     if case == "project-withdrawn" {
                         println!(
                             "{}",
@@ -242,12 +316,47 @@ pub(super) fn run() {
                         println!("{request}");
                     }
                     reply(json!({"turn":{"id":"t","status":"inProgress"}}));
+                } else if warm {
+                    stream_followup(&case, thread, reply);
                 } else {
                     stream_turn(&case, thread, reply);
                 }
             }
             _ => panic!("unexpected native method"),
         }
+    }
+}
+
+// A late delta and completion must not affect the current turn. The
+// second chat even reuses the first chat's turn ID on another thread.
+fn stream_followup(case: &str, thread: &str, reply: impl FnOnce(Value)) {
+    let send = |thread: &str, turn: &str, text: &str| {
+        println!(
+            "{}",
+            json!({"method":"item/agentMessage/delta","params":{
+                "threadId":thread,"turnId":turn,"itemId":"msg","delta":text
+            }})
+        );
+        println!(
+            "{}",
+            json!({"method":"turn/completed","params":{
+                "threadId":thread,"turn":{"id":turn,"status":"completed"}
+            }})
+        );
+    };
+    send("fixture", "t", "stale");
+    let turn = if case == "warm-duplicate" || thread == "second" {
+        "t"
+    } else {
+        "new"
+    };
+    reply(json!({"turn":{"id":turn,"status":"inProgress"}}));
+    if case != "warm-duplicate" {
+        send(
+            thread,
+            turn,
+            if thread == "second" { "second" } else { "new" },
+        );
     }
 }
 
@@ -322,7 +431,7 @@ fn stream_turn(case: &str, thread: &str, reply: impl FnOnce(Value)) {
         }),
     );
     reply(json!({"turn": {"id": "t", "status": "inProgress"}}));
-    if case == "cancel" {
+    if matches!(case, "cancel" | "warm-cancel") {
         return;
     }
     notify(

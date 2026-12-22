@@ -58,6 +58,20 @@ pub(super) async fn exercise() {
     let mut saved = None;
     for case in [
         "start",
+        "warm",
+        "warm-shared",
+        "warm-shared-collision",
+        "warm-closed",
+        "warm-busy",
+        "warm-model",
+        "warm-executor",
+        "warm-user",
+        "warm-old-reply",
+        "warm-duplicate",
+        "warm-mismatch",
+        "warm-cancel",
+        "project-warm",
+        "project-warm-duplicate",
         "resume",
         "resume-missing",
         "resume-error",
@@ -105,12 +119,17 @@ pub(super) async fn exercise() {
         let (mut child, mut peer) = start_peer(command, case, capture.clone()).await;
         peer.provider = task.provider.clone();
         peer.access = task.access;
-        let result = timeout(
-            Duration::from_secs(4),
-            run_turn(&capture, &mut peer, &task, case),
-        )
-        .await
-        .unwrap();
+        let limit = Duration::from_secs(4);
+        let result = if case.contains("warm") {
+            peer = timeout(limit, warm_turns(peer, &mut task, &capture, case))
+                .await
+                .unwrap();
+            Ok(())
+        } else {
+            timeout(limit, run_turn(&capture, &mut peer, &task, case))
+                .await
+                .unwrap()
+        };
         drop(peer.input);
         assert!(
             timeout(Duration::from_secs(3), child.wait())
@@ -128,6 +147,10 @@ pub(super) async fn exercise() {
             "{case}"
         );
         assert_eq!(fs::read(&login).unwrap(), b"sentinel");
+        if case.contains("warm") {
+            result.unwrap();
+            continue;
+        }
         if case.starts_with("project") {
             let allowed = matches!(case, "project" | "project-follow-up" | "project-read");
             assert_eq!(result.is_ok(), allowed, "{case}: {result:?}");
@@ -311,4 +334,113 @@ fn check_result(text: &str, case: &str, result: anyhow::Result<()>) {
             assert!(text.is_empty());
         }
     }
+}
+
+async fn warm_turns(mut peer: Peer, task: &mut Task, first: &Capture, case: &str) -> Peer {
+    if case.starts_with("warm-shared") {
+        return shared_worker(peer, task, first, case).await;
+    }
+    let mut session = codex::Session::default();
+    if case == "warm-cancel" {
+        tokio::select! {
+            result = session.turn(&mut peer, task) => panic!("premature completion: {result:?}"),
+            _ = first.visible.notified() => {}
+        }
+    } else {
+        session.turn(&mut peer, task).await.unwrap();
+        peer.finish().unwrap();
+    }
+    task.session = first.session.lock().unwrap().clone();
+    assert!(task.session.is_some());
+    if case == "warm-mismatch" {
+        task.session = Some("different".into());
+    }
+    let second = Capture::default();
+    let mut peer = peer.detach().attach(Box::new(second.clone()), task);
+    let result = session.turn(&mut peer, task).await;
+    if matches!(case, "warm" | "project-warm") {
+        result.unwrap();
+        peer.finish().unwrap();
+        assert_eq!(*second.session.lock().unwrap(), task.session);
+        if case == "warm" {
+            assert_eq!(*first.text.lock().unwrap(), "hello world");
+            assert_eq!(*second.text.lock().unwrap(), "new");
+        } else {
+            for capture in [first, &second] {
+                assert!(capture.called.load(std::sync::atomic::Ordering::SeqCst));
+            }
+        }
+        return peer;
+    }
+    use crate::Outcome;
+    let expected = match case {
+        "warm-user" => Outcome::Failed("reauth_required"),
+        "warm-model" => Outcome::Failed("model_unavailable"),
+        "warm-mismatch" | "warm-closed" => Outcome::Failed("resume_unavailable"),
+        "warm-old-reply" | "warm-duplicate" => Outcome::Failed("worker_failed"),
+        "warm-cancel" => Outcome::Interrupted,
+        "warm-busy" | "warm-executor" | "project-warm-duplicate" => {
+            Outcome::Failed("sandbox_unavailable")
+        }
+        _ => panic!("unknown case"),
+    };
+    assert_eq!(
+        Outcome::provider_error(result.unwrap_err()),
+        expected,
+        "{case}"
+    );
+    assert!(second.text.lock().unwrap().is_empty());
+    assert!(!second.called.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(
+        session
+            .turn(&mut peer, task)
+            .await
+            .unwrap_err()
+            .is::<Interrupted>()
+    );
+    peer
+}
+
+async fn shared_worker(mut peer: Peer, task: &mut Task, first: &Capture, case: &str) -> Peer {
+    use codex::session::{Conversation, Worker};
+    let worker = Worker::initialize(&mut peer, task).await.unwrap();
+    let mut left = Conversation::default();
+    let turn = worker.begin(&mut peer, task, &mut left).await.unwrap();
+    assert_eq!(turn.thread_id(), "fixture");
+    turn.turn().await.unwrap();
+    peer.finish().unwrap();
+    task.session = first.session.lock().unwrap().clone();
+    // An unrelated chat cannot take over an already loaded resume handle.
+    let mut other = Conversation::default();
+    let Err(error) = worker.begin(&mut peer, task, &mut other).await else {
+        panic!("duplicate resume accepted");
+    };
+    assert_eq!(error.to_string(), "resume_unavailable");
+
+    task.session = None;
+    let second = Capture::default();
+    let mut peer = peer.detach().attach(Box::new(second.clone()), task);
+    let mut right = Conversation::default();
+    let started = worker.begin(&mut peer, task, &mut right).await;
+    if case == "warm-shared-collision" {
+        assert!(matches!(started, Err(ref e) if e.to_string() == "sandbox_unavailable"));
+        assert!(second.session.lock().unwrap().is_none());
+        assert!(second.text.lock().unwrap().is_empty());
+        return peer;
+    }
+    let turn = started.unwrap();
+    assert_eq!(turn.thread_id(), "second");
+    turn.turn().await.unwrap();
+    peer.finish().unwrap();
+
+    task.session = first.session.lock().unwrap().clone();
+    let last = Capture::default();
+    let mut peer = peer.detach().attach(Box::new(last.clone()), task);
+    let turn = worker.begin(&mut peer, task, &mut left).await.unwrap();
+    assert_eq!(turn.thread_id(), "fixture");
+    turn.turn().await.unwrap();
+    assert_eq!(*first.text.lock().unwrap(), "hello world");
+    assert_eq!(*second.text.lock().unwrap(), "second");
+    assert_eq!(*last.text.lock().unwrap(), "new");
+    peer
 }

@@ -28,23 +28,51 @@ pub(super) struct Peer {
     pub(super) visible: bool,
 }
 
+/// Only retain the I/O between turns. Outputs and credential filters belong
+/// to one turn and must never reach a later caller.
+pub(crate) struct Pipes {
+    input: ChildStdin,
+    reader: BufReader<ChildStdout>,
+    buffer: Vec<u8>,
+}
+
+impl Pipes {
+    pub(crate) fn attach(self, output: Box<dyn Runtime>, task: &Task) -> Peer {
+        Peer {
+            provider: task.provider.clone(),
+            access: task.access,
+            filter: Filter::default(),
+            metadata: MetadataGuard::default(),
+            input: self.input,
+            reader: self.reader,
+            buffer: self.buffer,
+            output,
+            visible: false,
+        }
+    }
+}
+
 impl Peer {
     pub(super) fn connect(
         child: &mut Child,
         output: Box<dyn Runtime>,
         task: &Task,
     ) -> Result<Self> {
-        Ok(Self {
-            provider: task.provider.clone(),
-            access: task.access,
-            filter: Filter::default(),
-            metadata: MetadataGuard::default(),
+        Ok(Pipes {
             input: child.stdin.take().context("Missing worker stdin")?,
             reader: BufReader::new(child.stdout.take().context("Missing worker stdout")?),
             buffer: vec![],
-            output,
-            visible: false,
-        })
+        }
+        .attach(output, task))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn detach(self) -> Pipes {
+        Pipes {
+            input: self.input,
+            reader: self.reader,
+            buffer: self.buffer,
+        }
     }
 
     pub(super) fn plan(&mut self, explanation: Option<String>, steps: Vec<PlanStep>) -> Result<()> {
