@@ -8,6 +8,11 @@ Optional --claude also needs GCC. Each trial starts inside a fresh namespace.
 Codex and OpenCode use test API keys. Claude gets a synthetic sign-in check.
 All timed prompts pass through the real CLI, with no live provider access.
 
+With --opencode alone, --separate-accounts saves a different account for each
+chat. All accounts use the same synthetic key. Each conversation must keep
+its own account ID, transcript and worker home, including after eviction.
+Sample the process tree again 2.2 seconds after the first retained sample.
+
 The first chat is cold. Open the additional chats, then loop over every
 chat in order for each round of warm follow-ups. Warm describes chat history,
 regardless of CLI process lifetime. Measure from HTTP submission to receipt,
@@ -37,6 +42,7 @@ absolute deviation of candidate minus baseline within-pair trial medians.
 
 import argparse
 import base64
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 import hashlib
@@ -408,8 +414,26 @@ def memory(pid, pool):
                   samples=len(readings))
 
 
-def exercise(client, backend, account, sessions, turns, pool):
+def save_accounts(client, agent, sessions, separate_accounts):
+    assert not separate_accounts or agent == "opencode"
+    credentials = (dict(auth="subscription") if agent == "claude" else
+                   dict(auth="apiKey", credential=fixture.SAMPLE))
+    accounts = []
+    for slot in range(1, (sessions if separate_accounts else 1) + 1):
+        name = f"Replay {slot}" if separate_accounts else "Replay"
+        request = f"account-{slot}" if separate_accounts else "account"
+        saved = client.call("account.save", name=name, agent=agent, requestId=request, **credentials)
+        account = saved["accountId"]
+        assert account and account not in accounts, "Expected distinct saved accounts"
+        accounts.append(account)
+    if agent == "claude":
+        client.call("account.bind", accountId=accounts[0], connected=True, requestId="binding")
+    return accounts if separate_accounts else accounts * sessions
+
+
+def exercise(client, backend, accounts, turns, pool):
     samples, threads, waves = [], {}, []
+    sessions = len(accounts)
     ids = range(1, sessions + 1)
     for turn in range(1, turns + 1):
         wave = None
@@ -418,7 +442,7 @@ def exercise(client, backend, account, sessions, turns, pool):
             wave = threading.Barrier(sessions, action=lambda: clock.append(time.monotonic())), clock
 
         def submit(session):
-            return sample(client, backend, account, session, turn, threads.get(session), wave=wave)
+            return sample(client, backend, accounts[session - 1], session, turn, threads.get(session), wave=wave)
 
         results = list(pool.map(submit, ids) if wave else map(submit, ids))
         if wave:
@@ -445,33 +469,35 @@ def idle_probe(seconds, client, pid, backend, account, previous, turn):
     return dict(seconds=seconds, waitedMs=round(waited * 1000, 3), memory=footprint, followUp=row)
 
 
-def trial(agent, sessions, turns, concurrent, idle_seconds):
+def trial(agent, sessions, turns, concurrent, idle_seconds, separate_accounts=False):
     fixture.isolated()
     os.umask(0o077)
     password = secrets.token_urlsafe(32).encode() + b"\n"
     settings = claude_fixture() if agent == "claude" else dict(driver="/bench-driver")
     root = settings.get("home", fixture.PROFILE)
 
-    def launch_count():
-        return sum(1 for _ in root.rglob(".bench-launch-*"))
+    def launch_counts():
+        return Counter(marker.parent for marker in root.rglob(".bench-launch-*"))
 
     with Model(agent, sessions, turns, concurrent) as backend:
         threading.Thread(target=backend.serve_forever, daemon=True).start()
         with (fixture.instance(agent, password, include_pid=True, **settings) as (url, token, pid),
               bench.Client(url, token) as client):
-            credentials = (dict(auth="subscription") if agent == "claude" else
-                           dict(auth="apiKey", credential=fixture.SAMPLE))
-            account = client.call("account.save", name="Replay", agent=agent, requestId="account",
-                                  **credentials)["accountId"]
-            if agent == "claude":
-                client.call("account.bind", accountId=account, connected=True, requestId="binding")
+            accounts = save_accounts(client, agent, sessions, separate_accounts)
             with ThreadPoolExecutor(sessions + 1) as pool, memory(pid, pool) as usage:
-                samples, waves, first = exercise(client, backend, account, sessions, turns, pool)
-            launches = launch_count()
+                samples, waves, first = exercise(client, backend, accounts, turns, pool)
+            homes = launch_counts()
+            launches = homes.total()
             requests = len(backend.received)
             assert launches > 0 and requests == sessions * turns
+            if separate_accounts:
+                assert len(homes) == sessions and max(homes.values()) <= turns, "Unexpected worker sharing or relaunch"
+                # Compare short bursts with the settled cache. No timed
+                # turn includes this wait or the optional idle return.
+                time.sleep(2.2)
+                usage["afterBurst"] = rss(pid)
             if idle_seconds:
-                idle = idle_probe(idle_seconds, client, pid, backend, account, first, turns + 1)
+                idle = idle_probe(idle_seconds, client, pid, backend, accounts[0], first, turns + 1)
         backend.shutdown()
         assert backend.received.keys() == backend.expected and not backend.failed.is_set()
         assert backend.active == 0
@@ -485,8 +511,13 @@ def trial(agent, sessions, turns, concurrent, idle_seconds):
             controls.append(1000 * (time.monotonic() - started))
     result = dict(samples=samples, launches=launches, modelRequests=requests, waves=waves,
                   memory=usage, bridgeImportMs=round(median(controls), 3) if controls else None)
+    if separate_accounts:
+        result.update(accountCount=len(set(accounts)), launchesPerHome=sorted(homes.values()))
     if idle_seconds:
-        idle.update(launches=launch_count() - launches, modelRequests=len(backend.received) - requests)
+        final = launch_counts()
+        if separate_accounts:
+            assert final.keys() == homes.keys(), "Returning chat changed worker homes"
+        idle.update(launches=final.total() - launches, modelRequests=len(backend.received) - requests)
         assert idle["modelRequests"] == 1 and idle["launches"] in (0, 1)
         result["idle"] = idle
     return result
@@ -511,7 +542,7 @@ def compare(args, agent, path):
                 cmd.extend(["--ro-bind", DRIVER, "/bench-driver"])
             cmd.extend(["--ro-bind", HERE, "/benchmark.py", "--ro-bind", HTTP, "/http_bench.py",
                         "/usr/bin/python3", "-IB", "/benchmark.py", agent, str(args.sessions),
-                        str(args.turns), str(int(args.concurrent)), str(idle)])
+                        str(args.turns), str(int(args.concurrent)), str(idle), str(int(args.separate_accounts))])
             print(f"{agent} pair {pair} {build}", file=sys.stderr, flush=True)
             timeout = 120 * (args.sessions * args.turns + bool(idle)) + idle
             result = subprocess.run(cmd, env={"PATH": "/usr/bin:/bin"}, timeout=timeout,
@@ -554,6 +585,8 @@ def main():
     parser.add_argument("--turns", type=int, default=3)
     parser.add_argument("--concurrent", action="store_true",
                         help="Run follow-ups in parallel waves with 50 ms of model delay")
+    parser.add_argument("--separate-accounts", action="store_true",
+                        help="Save one synthetic account per chat (OpenCode only)")
     parser.add_argument("--idle-seconds", type=int, default=0,
                         help="Check one candidate return after idle per agent (default off)")
     parser.add_argument("--pairs", type=int, default=2, help="Measured pairs, excluding warm-up pair zero")
@@ -563,6 +596,8 @@ def main():
     agents = {name: getattr(args, name) for name in MODELS if getattr(args, name)}
     if sys.platform != "linux" or os.geteuid() == 0 or not agents:
         parser.error("Run as a regular Linux user with --codex, --opencode or --claude")
+    if args.separate_accounts and set(agents) != {"opencode"}:
+        parser.error("Use --separate-accounts with --opencode alone")
     if not (0 < args.sessions and 1 < args.turns <= 32 and args.pairs > 0 and args.pairs % 2 == 0):
         parser.error("Use one or more sessions, 2–32 turns and a positive even number of measured pairs")
     if args.concurrent and not 2 <= args.sessions <= 16:
@@ -571,6 +606,7 @@ def main():
         parser.error("Idle seconds cannot be negative")
     report = dict(baselineSha256=digest(args.baseline), candidateSha256=digest(args.candidate),
                   warmupPair=0, pairs=args.pairs, sessions=args.sessions, turns=args.turns,
+                  separateAccounts=args.separate_accounts,
                   concurrent=args.concurrent, followUpDelayMs=WAVE_DELAY_MS if args.concurrent else 0,
                   agents=[compare(args, name, path) for name, path in agents.items()])
     print(json.dumps(report))
@@ -581,6 +617,6 @@ if __name__ == "__main__":
         raise SystemExit("Run with assertions enabled")
     if INSIDE:
         print(json.dumps(trial(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]),
-                               bool(int(sys.argv[4])), int(sys.argv[5]))))
+                               bool(int(sys.argv[4])), int(sys.argv[5]), bool(int(sys.argv[6])))))
     else:
         main()

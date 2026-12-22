@@ -162,8 +162,8 @@ def trial(agent, sessions, turns):
         backend.agent, backend.posts, backend.received, backend.titles = agent, 0, [], []
         threading.Thread(target=backend.serve_forever, daemon=True).start()
         for restarting in (False, True):
-            with (fixture.instance(agent, password, driver="/extra") as ready,
-                  replay.bench.Client(*ready) as client):
+            with (fixture.instance(agent, password, driver="/extra", include_pid=True) as instance,
+                  replay.bench.Client(*instance[:2]) as client):
                 if not restarting:
                     account = client.call("account.save", name="Replay", agent=agent,
                                           auth="apiKey", credential=fixture.SAMPLE,
@@ -182,6 +182,9 @@ def trial(agent, sessions, turns):
                     info = client.call("agent.inspect", agent=agent, accountId=account)
                     assert info["status"] == "keyConfigured" and info["ready"] is False
                     assert re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", info["version"])
+                else:
+                    time.sleep(0.1)
+                    retained = replay.rss(instance[2])
             count = sum(1 for _ in fixture.PROFILE.rglob(".bench-launch-*"))
             launches.append(count - sum(launches))
         backend.shutdown()
@@ -196,7 +199,7 @@ def trial(agent, sessions, turns):
     return dict(agent=agent, cliVersion=info["version"], model=MODELS[agent],
                 serverSha256=replay.digest(Path("/server")), titleRequests=len(titles),
                 launchesBeforeRestart=launches[0], launchesAfterRestart=launches[1],
-                samples=samples, summary=summary)
+                samples=samples, summary=summary, retained=retained)
 
 
 def bindings(binary, agent, path):
