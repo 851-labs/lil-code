@@ -16,19 +16,28 @@ import Testing
     }
 
     @Test func repeatedOffscreenReviewsKeepTheSearchFieldAndNavigationReadable() throws {
-        let (window, gallery) = fixture(.welcome)
+        let (window, gallery) = fixture(.transcript)
         defer {
             gallery.stage.clear()
             window.close()
         }
         let list = gallery.navigator.list
         let frame = try #require(gallery.superview)
-        for appearance in [NSAppearance.Name.aqua, .darkAqua, .darkAqua] {
+        // Match --review welcome, including reusing a window initially on
+        // Transcript and changing appearance after several capture passes.
+        window.appearance = NSAppearance(named: .aqua)
+        gallery.choose(.welcome)
+        for (appearance, section) in [(NSAppearance.Name.aqua, 0), (.aqua, 1), (.darkAqua, 0), (.darkAqua, 1)] {
             window.appearance = NSAppearance(named: appearance)
+            gallery.stage.reveal(section)
             window.layoutIfNeeded()
+            gallery.layoutSubtreeIfNeeded()
             let position = list.documentVisibleRect
+            let listFrame = list.frame
             let bitmap = try GalleryReview.snapshot(gallery)
             #expect(list.documentVisibleRect == position)
+            #expect(list.frame == listFrame)
+            #expect(!list.isHidden)
             let scale = CGFloat(bitmap.pixelsWide) / frame.bounds.width
             let row = try #require(list.row(for: ComponentStory.welcome.id))
             for view in [gallery.navigator.search, row] as [NSView] {
@@ -38,15 +47,18 @@ import Testing
                 // bezel can be solid white. Both have no internal contrast.
                 var low: CGFloat = 1
                 var high: CGFloat = 0
+                var opaque = true
                 for x in stride(from: Int(area.minX * scale), to: Int(area.maxX * scale), by: 2) {
                     for y in stride(from: Int(top * scale), to: Int((top + area.height) * scale), by: 2) {
                         guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
                         let value = color.redComponent * color.alphaComponent
+                        if color.alphaComponent < 0.9 { opaque = false }
                         low = min(low, value)
                         high = max(high, value)
                     }
                 }
                 #expect(high - low > 0.1)
+                #expect(opaque)
             }
         }
     }

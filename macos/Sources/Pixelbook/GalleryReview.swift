@@ -98,16 +98,32 @@ import LilCodeClient
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        // The native split-view scroll edge can erase its entire scroll view
-        // in an unordered window. Keep the rows at their exact coordinates
-        // while excluding the area behind Search from the offscreen pass.
+        // The split-view accessory's native scroll edge punches a transparent
+        // hole through cacheDisplay in an unordered window. Ask AppKit to draw
+        // the visible document directly, clipped below the pinned search field.
         let navigator = gallery.navigator
         let list = navigator.list
-        let frame = list.frame
-        let position = list.documentVisibleRect.origin
-        let top = navigator.search.convert(navigator.search.bounds, to: navigator).maxY
-        list.frame = frame.divided(atDistance: top, from: .minYEdge).remainder
-        list.contentView.scroll(to: CGPoint(x: position.x, y: position.y + top))
+        let hidden = list.isHidden
+        var preview: NSImageView?
+        if !hidden, !gallery.sidebarHidden, let document = list.documentView {
+            let visible = list.documentVisibleRect.divided(
+                atDistance: list.topPadding, from: document.isFlipped ? .minYEdge : .maxYEdge
+            ).remainder
+            if !visible.isEmpty, let rows = document.bitmapImageRepForCachingDisplay(in: visible) {
+                document.cacheDisplay(in: visible, to: rows)
+                let image = NSImage(size: visible.size)
+                image.addRepresentation(rows)
+                let snapshot = NSImageView(image: image)
+                snapshot.frame = document.convert(visible, to: navigator.content)
+                list.isHidden = true
+                navigator.content.addSubview(snapshot)
+                preview = snapshot
+            }
+        }
+        defer {
+            preview?.removeFromSuperview()
+            list.isHidden = hidden
+        }
         // Subsequent cacheDisplay passes can reuse a solid white search
         // bezel in Dark Aqua. Rebuild the native bezel before each capture.
         if navigator.search.isBezeled {
@@ -115,8 +131,6 @@ import LilCodeClient
             navigator.search.isBezeled = true
         }
         view.cacheDisplay(in: view.bounds, to: bitmap)
-        list.frame = frame
-        list.contentView.scroll(to: position)
         return bitmap
     }
 }
