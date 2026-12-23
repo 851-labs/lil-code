@@ -76,6 +76,17 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         }
     }
 
+    /// Changing menu levels also clears the search. Rebuild the rows
+    /// once, without applying the old filter to the new set of options.
+    func open(_ options: [ComboOption], selected: String?) {
+        if self.options == options && self.selected == selected {
+            reset()
+            return
+        }
+        if !query.isEmpty { field.stringValue = "" }
+        update(options, selected: selected)
+    }
+
     func reset() {
         guard query.isEmpty else {
             query = ""

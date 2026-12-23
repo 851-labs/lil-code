@@ -24,6 +24,25 @@ public struct ComboOption: Equatable {
 /// A compact button for a searchable list of values. The owner supplies the
 /// checked value, so an action such as “Manage Accounts…” can share the list.
 public final class ComboBox: ActionButton {
+    /// Switch the contents of the open menu while retaining its search
+    /// field, keyboard focus, accessibility relationship and glass surface.
+    public struct Submenu {
+        let title: String
+        let help: String
+        let options: [ComboOption]
+        let select: (String) -> Void
+
+        public init(title: String, help: String, options: [ComboOption], select: @escaping (String) -> Void) {
+            self.title = title
+            self.help = help
+            self.options = options
+            self.select = select
+        }
+    }
+
+    public var submenu: (String) -> Submenu? = { _ in nil }
+    private var submenuID: String?
+
     public var placement: Popper.Placement {
         didSet { popper?.placement = placement }
     }
@@ -41,7 +60,7 @@ public final class ComboBox: ActionButton {
         if let contents { return contents }
         let panel = ComboPanel(placeholder: placeholder, maximumWidth: maximumMenuWidth)
         panel.update(options, selected: selectedID)
-        panel.onSelect = { [weak self] id in self?.choose(id) }
+        panel.onSelect = { [weak self] in self?.choose($0) }
         panel.onDismiss = { [weak self] in self?.dismiss() }
         contents = panel
         return panel
@@ -81,12 +100,26 @@ public final class ComboBox: ActionButton {
         title = value?.title ?? label
         image = value.flatMap { $0.symbol.isEmpty ? nil : symbolImage(named: $0.symbol) }
         setAccessibilityValue(value?.title)
-        contents?.update(options, selected: selectedID)
+        if let submenuID {
+            guard options.contains(where: { $0.id == submenuID }), let page = submenu(submenuID) else {
+                dismiss()
+                return
+            }
+            contents?.update(page.options, selected: nil)
+        } else {
+            contents?.update(options, selected: selectedID)
+        }
         popper?.reposition()
     }
 
     public func choose(_ id: String) {
         guard isEnabled, options.contains(where: { $0.id == id }) else { return }
+        if let page = submenu(id) {
+            guard window != nil else { return }
+            submenuID = id
+            show(page)
+            return
+        }
         dismiss()
         onSelect(id)
     }
@@ -107,8 +140,30 @@ public final class ComboBox: ActionButton {
             return
         }
         guard isEnabled, window != nil else { return }
+        show(nil)
+    }
+
+    private func show(_ page: Submenu?) {
         let panel = panel
-        panel.reset()
+        panel.setAccessibilityLabel(page?.title)
+        panel.setAccessibilityHelp(page?.help)
+        panel.open(page?.options ?? options, selected: page == nil ? selectedID : nil)
+        // The parent and child can both have rows with the same ID. A
+        // callback from a closing menu must never pick a different project.
+        panel.onSelect = { [weak self, parent = submenuID] id in
+            guard let self, popper?.isPresented == true, submenuID == parent else { return }
+            if let parent {
+                guard let page = submenu(parent), page.options.contains(where: { $0.id == id }) else { return }
+                page.select(id)
+            } else {
+                choose(id)
+            }
+        }
+        if let popper {
+            popper.reposition()
+            panel.focusSearch()
+            return
+        }
         let menu = Popper(content: panel, placement: placement, sizeThatFits: panel.sizeFitting)
         let shadow = NSShadow()
         shadow.shadowOffset = CGSize(width: 0, height: -4)
@@ -117,10 +172,14 @@ public final class ComboBox: ActionButton {
         menu.shadow = shadow
         menu.onDismiss = { [weak self] in
             self?.popper = nil
+            self?.submenuID = nil
             self?.setAccessibilityExpanded(false)
             self?.setAccessibilityLinkedUIElements([])
         }
-        guard menu.present(relativeTo: self) else { return }
+        guard menu.present(relativeTo: self) else {
+            submenuID = nil
+            return
+        }
         popper = menu
         setAccessibilityExpanded(true)
         setAccessibilityLinkedUIElements([panel])

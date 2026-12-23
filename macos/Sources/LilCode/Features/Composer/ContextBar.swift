@@ -27,7 +27,6 @@ final class ContextBar: Surface {
     }
     private var choices: Choices?
     private var widths: [CGFloat] = []
-    private var manager: Popper?
     var focusEditor: () -> Void = {}
 
     init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
@@ -35,6 +34,7 @@ final class ContextBar: Surface {
         self.preferences = preferences
         super.init()
         project.lineBreakMode = .byTruncatingMiddle
+        project.submenu = { [weak self] id in id == "manage" ? self?.managementMenu() : nil }
         project.onSelect = { [weak self] id in self?.chooseProject(id) }
         branch.onSelect = { [weak self] id in
             self?.model.perform(.branch(id))
@@ -61,9 +61,6 @@ final class ContextBar: Surface {
         guard model.selected == nil, model.connection?.state.locked != true else { return }
         switch id {
         case "add": model.perform(.addProject)
-        case "manage":
-            manageProjects()
-            return
         case "none": model.perform(.chooseProject(nil))
         default:
             guard id.hasPrefix("folder:") else { return }
@@ -72,24 +69,18 @@ final class ContextBar: Surface {
         focusEditor()
     }
 
-    private func manageProjects() {
-        guard let live = model.connection?.state else { return }
-        let panel = ComboPanel(placeholder: "Search projects…", maximumWidth: 460)
-        panel.setAccessibilityLabel("Manage Projects")
-        panel.setAccessibilityHelp(
-            "Hiding a project only removes it from the picker. Its chats and permissions stay the same.")
-        panel.update(managementOptions(live), selected: nil)
-        let popper = Popper(content: panel) { [weak panel] available in
-            guard let size = panel?.intrinsicContentSize else { return .zero }
-            return CGSize(width: min(available.width, size.width), height: min(available.height, size.height))
-        }
-        panel.onDismiss = { [weak popper] in popper?.dismiss() }
-        panel.onSelect = { [weak self] id in
+    private func managementMenu() -> ComboBox.Submenu? {
+        guard model.selected == nil, let live = model.connection?.state, !live.locked else { return nil }
+        return ComboBox.Submenu(
+            title: "Manage Projects",
+            help: "Hiding a project only removes it from the picker. Its chats and permissions stay the same.",
+            options: managementOptions(live)
+        ) { [weak self] id in
             guard let self, let state = model.connection?.state, model.selected == nil, !state.locked else {
                 return
             }
             if id == "add" {
-                manager?.dismiss()
+                project.dismiss()
                 chooseProject(id)
                 return
             }
@@ -99,16 +90,6 @@ final class ContextBar: Surface {
             }
             refresh()
         }
-        popper.onDismiss = { [weak self] in
-            self?.manager = nil
-            self?.project.setAccessibilityExpanded(false)
-            self?.project.setAccessibilityLinkedUIElements([])
-        }
-        guard popper.present(relativeTo: project) else { return }
-        manager = popper
-        project.setAccessibilityExpanded(true)
-        project.setAccessibilityLinkedUIElements([panel])
-        panel.focusSearch()
     }
 
     private func managementOptions(_ state: ConnectedState) -> [ComboOption] {
@@ -147,10 +128,6 @@ final class ContextBar: Surface {
             if let id = live.projectID { selection = "folder:" + id }
             options.append(Self.addFolder)
             options.append(ComboOption("manage", "Manage Projects…", symbol: "slider.horizontal.3"))
-            if let panel = manager?.content as? ComboPanel {
-                panel.update(managementOptions(live), selected: nil)
-                manager?.reposition()
-            }
         } else {
             for name in model.projects {
                 options.append(ComboOption("folder:" + name, name, symbol: "folder"))
@@ -185,7 +162,6 @@ final class ContextBar: Surface {
         if isHidden != hidden { isHidden = hidden }
         if hidden || previousKey != key || live?.locked == true {
             for box in [project, branch, location, host] { box.dismiss() }
-            manager?.dismiss()
         }
         previousKey = key
         guard !isHidden else { return }

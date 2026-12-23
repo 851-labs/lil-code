@@ -253,6 +253,64 @@ struct PopperTests {
         #expect(text.receivesHover(at: location))
     }
 
+    @Test func projectManagementReusesTheMenuAndKeepsFolderActionsSeparate() throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let box = ComboBox("Project", placeholder: "Search projects…")
+        root.addSubview(box)
+        box.place(120, 60, 150, 26)
+        let options = [ComboOption("a", "App"), ComboOption("manage", "Manage Projects…")]
+        var actions = [String]()
+        var hidden = false
+        box.onSelect = { actions.append("choose " + $0) }
+        box.submenu = { id in
+            guard id == "manage" else { return nil }
+            return .init(
+                title: "Manage Projects", help: "Show or hide",
+                options: [ComboOption("a", hidden ? "Show App" : "Hide App")]
+            ) { id in
+                actions.append("manage " + id)
+                hidden.toggle()
+            }
+        }
+        box.update(options, selected: "a")
+        #expect(box.sendAction(box.action, to: box.target))
+        let panel = box.panel
+        let menu = try #require(panel.superview as? Popper)
+        panel.query = "manage"
+        let selectParent = panel.onSelect
+        selectParent("manage")
+        #expect(menu.isPresented && menu.content === panel && panel.superview === menu)
+        #expect(panel.query.isEmpty && panel.accessibilityLabel() == "Manage Projects")
+        #expect(panel.list.items.first?.title == "Hide App")
+        #expect(box.title == "App" && box.selectedID == "a")
+        selectParent("a")
+        let selectChild = panel.onSelect
+        selectChild("a")
+        box.update(options, selected: "a")
+        #expect(panel.list.items.first?.title == "Show App")
+        #expect(actions == ["manage a"])
+        panel.query = "app"
+        panel.onDismiss()
+        selectChild("a")
+        #expect(box.sendAction(box.action, to: box.target))
+        #expect(box.panel === panel && panel.query.isEmpty)
+        #expect(panel.accessibilityLabel() != "Manage Projects")
+        #expect(panel.list.items.first?.title == "App")
+        selectChild("a")
+        panel.onSelect("a")
+        #expect(actions == ["manage a", "choose a"])
+        #expect(!box.isAccessibilityExpanded())
+
+        box.choose("manage")
+        box.update([options[0]], selected: "a")
+        #expect(!box.isAccessibilityExpanded())
+        panel.onSelect("a")
+        #expect(actions == ["manage a", "choose a"])
+    }
+
     @Test func scrollingTracksTheButtonUntilItLeavesTheVisibleDocument() throws {
         _ = NSApplication.shared
         let root = Surface()
