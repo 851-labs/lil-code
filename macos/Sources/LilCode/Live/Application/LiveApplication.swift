@@ -15,6 +15,7 @@ import LilCodeSDK
     var service: LocalService?
     var catalog = WorkspaceCatalog()
     var sidebarUpdates: Task<Void, Never>?
+    var sidebarReader: SidebarReader?
     var switching: [UUID: Task<Void, Never>] = [:]
     var chooseProject: @MainActor (NSWindow) async -> URL? = ProjectPicker.choose
     var updates: (any UpdateCommands)?

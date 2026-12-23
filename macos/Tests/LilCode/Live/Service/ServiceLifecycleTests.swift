@@ -179,6 +179,13 @@ struct ServiceLifecycleTests {
     }
 
     @Test func extraScopeOrBroaderControlCannotSlipIntoAClientGrant() throws {
+        let organizer = try ServiceGrant(projectID: nil, accountID: nil, scopes: ["organize", "read"])
+        #expect(organizer.scopes == ["organize", "read"])
+        for scopes in [["organize"], ["read", "organize", "run"], ["read", "organize", "approve"]] {
+            #expect(throws: Failure.invalidRequest) {
+                try ServiceGrant(projectID: nil, accountID: nil, scopes: scopes)
+            }
+        }
         for scopes in [["admin"], ["read", "terminal"], ["read", "future"], ["run"], []] {
             #expect(throws: Failure.invalidRequest) {
                 try ServiceGrant(projectID: "p", accountID: nil, scopes: scopes)

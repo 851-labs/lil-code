@@ -10,13 +10,13 @@ enum WorkspaceDestination {
     case conversation(String, accountID: String)
 }
 
-/// The catalog only describes destinations. A click always reconnects using
-/// the stored binding and rechecks the selected folder on the server.
-struct WorkspaceCatalog: Sendable {
+/// A profile reader supplies the list, never an execution grant.
+struct WorkspaceCatalog: Sendable, Equatable {
     var accounts: [ConnectedState.Account] = []
     var projects: [ConnectedState.Project] = []
     var harnesses: [ConnectedState.Harness] = []
-    var history: [LilCodeAPI.ThreadRecord] = []
+    var history: [String: LilCodeAPI.ThreadRecord] = [:]
+    var directory: ConversationDirectory?
     var deviceID: String?
 }
 
@@ -99,10 +99,8 @@ extension LiveApplication {
                 var connecting: LocalSelection?
                 switch destination {
                 case .conversation(let thread, let owner):
-                    guard
-                        catalog.history.contains(where: {
-                            $0.threadID == thread && $0.accountID == owner && $0.projectID == projectID
-                        })
+                    guard let row = catalog.history[thread], row.accountID == owner, row.projectID == projectID,
+                        catalog.directory?.entries[thread]?.canResume == true
                     else { throw ServiceFailure.changed }
                     accountID = owner
                     threadID = thread

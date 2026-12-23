@@ -1,6 +1,6 @@
 import Foundation
 
-enum SidebarGrouping: String, CaseIterable {
+package enum SidebarGrouping: String, CaseIterable, Sendable {
     case none = "None"
     case project = "Project"
     case host = "Host"

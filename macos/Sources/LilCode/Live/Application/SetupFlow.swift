@@ -132,6 +132,7 @@ extension LiveApplication {
         if let service, service.launch == launch { return service }
         let current = makeService(launch)
         sidebarUpdates?.cancel()
+        sidebarReader = nil
         service = current
         return current
     }

@@ -1,5 +1,6 @@
 import AppKit
 import DependenciesTestSupport
+import LilCodeSDK
 import Testing
 
 @testable import LilCodeClient
@@ -21,6 +22,71 @@ struct SharedSidebarTests {
             scopes.append(try await WorkspaceAccess.connect(target, service: service))
         }
         return scopes
+    }
+
+    @Test func fullProfileIndexKeepsOrganizationIndependentOfProjectAndExecution() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let setup = fixture.setup
+        try await fixture.managed { service, _ in
+            let reader = try await SidebarReader.open(service)
+            let folder = try await setup.register(fixture.project, using: service)
+            let accounts = try await makeAccounts(fixture, using: service)
+            let choice = try await setup.selection(for: accounts[0].scope.accountID)
+            let target = try await setup.connect(choice, using: service, restoring: true, projectID: folder.id)
+            let first = try await WorkspaceAccess.connect(target, service: service)
+            let second = accounts[1]
+            let a = try await start("Project", on: first)
+            let b = try await start("No project", on: second)
+            let organizer = try await reader.organizer(using: service)
+            let grant = try await organizer.currentClient()
+            #expect(grant.scopes == ["read", "organize"])
+            #expect(grant.projectID == nil && grant.accountID == nil)
+            #expect(first.hasApproval && !second.hasApproval)
+            let create = try organizer.prepareSectionCreate(name: "Icebox")
+            let id = try await create.send()
+            #expect(try await create.send() == id)
+            let updates: [LilCodeAPI.SidebarChange] = [
+                .group(.project), .thread(a, .place(.section(id, before: nil))),
+                .thread(a, .pin(true)), .thread(b, .title("Elsewhere")), .thread(b, .archive(true)),
+            ]
+            for update in updates { try await organizer.prepareSidebarChange(update).send() }
+            let catalog = try await reader.read(setup)
+            let index = try #require(catalog.directory)
+            #expect(index.grouping == .project && index.pinned == [a])
+            // The service retains hidden membership, returning visible rows only.
+            #expect(index.sections.map(\.id) == [id] && index.sections.map(\.members) == [[]])
+            #expect(Set(index.order) == [a, b])
+            #expect(index.entries[a]?.projectID == folder.id && index.entries[a]?.canResume == true)
+            #expect(index.entries[b]?.title == "Elsewhere" && index.entries[b]?.archived == true)
+            #expect(index.entries[b]?.canResume == false && index.entries[b]?.accountID == second.scope.accountID)
+            let archived = try #require(catalog.history[b])
+            let page = try await reader.transcript(for: archived)
+            #expect(page.thread.archived && page.thread.projectID == nil)
+            #expect(try await first.api.currentClient() == first.grant)
+            #expect(try await second.api.currentClient() == second.grant)
+            try await organizer.prepareSidebarChange(.thread(a, .pin(false))).send()
+            try await organizer.prepareSidebarChange(.thread(b, .archive(false))).send()
+            let restored = try await reader.read(setup)
+            #expect(restored.directory?.pinned.isEmpty == true)
+            #expect(restored.directory?.sections.map(\.members) == [[a]])
+            #expect(restored.directory?.entries[b]?.canResume == true)
+            do {
+                try await first.api.prepareSidebarChange(.thread(a, .title("Denied"))).send()
+                Issue.record("A conversation grant was able to organize")
+            } catch LilCodeAPI.Failure.server(403, _, _) {}
+        }
+    }
+
+    private func start(_ title: String, on access: WorkspaceAccess) async throws -> String {
+        let input = SavedDraft(text: title, requestID: UUID().uuidString)
+        let receipt = try await access.submit(access.prepare(input, threadID: nil))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        while try await access.api.readTranscript(id: receipt.threadID).thread.knownStatus == .running {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return receipt.threadID
     }
 
     @Test func projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart() async throws {

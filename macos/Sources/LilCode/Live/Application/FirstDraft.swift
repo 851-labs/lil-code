@@ -131,10 +131,8 @@ extension LiveApplication {
                 connectSaved(account, in: draft)
             }
         case .select(let selected?):
-            guard
-                let row = catalog.history.first(where: {
-                    $0.threadID == selected && $0.projectID == draft.project?.id
-                }),
+            guard let row = catalog.history[selected], row.projectID == draft.project?.id,
+                catalog.directory?.entries[selected]?.canResume == true,
                 let owner = row.accountID
             else { return }
             connectSaved(owner, in: draft, thread: selected)

@@ -10,15 +10,16 @@ struct ServiceGrant: Hashable, Encodable, Sendable {
 
     init(projectID: String?, accountID: String?, scopes: [String]) throws {
         let permissions = Set(scopes)
-        guard permissions.contains("read"), permissions.isSubset(of: ["read", "run", "approve"]),
+        let organizer = permissions == ["read", "organize"]
+        guard permissions.contains("read"), organizer || permissions.isSubset(of: ["read", "run", "approve"]),
             projectID?.isEmpty != true, accountID?.isEmpty != true,
-            accountID == nil || permissions.contains("run")
+            accountID == nil || permissions.contains("run"), !organizer || (projectID == nil && accountID == nil)
         else { throw ServiceFailure.invalidRequest }
         if projectID == nil {
             // An account may run a conversation without a checkout. Never
             // grant unscoped execution or project approvals in that case.
             let allowed: Set<String> = accountID == nil ? ["read"] : ["read", "run"]
-            guard permissions == allowed else { throw ServiceFailure.invalidRequest }
+            guard permissions == allowed || organizer else { throw ServiceFailure.invalidRequest }
         }
         self.projectId = projectID
         self.accountId = accountID

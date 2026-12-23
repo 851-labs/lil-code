@@ -12,6 +12,7 @@ package struct ConnectedState {
     package var projects: [Project] = []
     package var accounts: [Account] = []
     package var harnesses: [Harness] = []
+    package var directory: ConversationDirectory?
     package var hasAccount: Bool { !accountID.isEmpty && !connecting }
     package let subscription: Bool
     package var initialModel: String?
