@@ -82,6 +82,14 @@ package struct SavedWindow: Codable, Equatable, Sendable, Identifiable, CustomSt
         self.threads = threads
     }
 
+    /// The thread owns its checkout. The window only supplies unsent text
+    /// and this message's access choice, even after returning to a worktree.
+    package func reply(to id: String, worktree: Bool, base: String) -> ConnectedState.Input {
+        let draft = threads[id]
+        return ConnectedState.Input(
+            text: draft?.text ?? "", worktree: worktree, base: base, access: draft?.input.access ?? .none)
+    }
+
     /// Clear only the submitted copy. A late receipt cannot consume a new edit
     /// or a different request, even when the selection has since changed.
     @discardableResult
@@ -103,6 +111,15 @@ package struct SavedWindow: Codable, Equatable, Sendable, Identifiable, CustomSt
     }
 
     package var description: String { "SavedWindow(<private>)" }
+
+    /// A deliberate change of account may transfer the fresh draft. Keep
+    /// unfinished input at the destination available to reopen separately.
+    package mutating func adopt(_ incoming: SavedDraft) -> SavedWindow? {
+        let displaced = SavedWindow(fresh: fresh).reopeningDraft
+        selected = nil
+        fresh = incoming
+        return displaced
+    }
 
     /// Prefer the last selected reply, then a fresh draft, then another
     /// unfinished reply. An empty access choice alone is never a draft.

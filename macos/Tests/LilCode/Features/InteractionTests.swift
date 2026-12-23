@@ -67,7 +67,8 @@ struct InteractionTests {
         #expect(!window.isVisible)
     }
 
-    @Test func newThreadAndCurrentProjectUseDistinctDraftsInOneEditor() throws {
+    @Test(.dependency(\.uuid, .incrementing))
+    func newThreadAndCurrentProjectUseDistinctDraftsInOneEditor() throws {
         _ = NSApplication.shared
         let workspace = ExampleWorkspace(sampleHistory: true)
         let app = Application(model: workspace.model)

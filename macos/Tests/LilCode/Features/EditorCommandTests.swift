@@ -6,7 +6,53 @@ import Testing
 
 @MainActor @Suite(.dependency(\.continuousClock, .immediate))
 struct EditorCommandTests {
-    @Test func simulatedAndConnectedEditorsMakeTheSameDecisions() async throws {
+    @Test func sampleAccountTransferKeepsDisplacedInputWithinItsProject() throws {
+        let example = ExampleWorkspace(project: ExampleWorkspace.fieldbook, sampleHistory: true)
+        let model = example.model
+        let connection = try #require(model.connection)
+        let thread = try #require(model.selected)
+        model.perform(.new(model.project))
+        model.perform(.access(.readOnly))
+        model.draft.text = "Already here"
+        model.perform(.select(thread))
+        model.perform(.account(ExampleWorkspace.claude.id))
+        #expect(model.draft.text.isEmpty)
+        model.perform(.access(.ask))
+        model.draft.text = "Moved explicitly"
+        model.perform(.account(ExampleWorkspace.codex.id))
+        #expect(model.draft.text == "Moved explicitly" && model.draft.access == .ask)
+        #expect(connection.state.recovery == .reopenDraft)
+
+        model.perform(.chooseProject("home"))
+        #expect(model.draft.text.isEmpty && connection.state.recovery == nil)
+        connection.send(.reopenDraft)
+        #expect(model.draft.text.isEmpty)
+        model.perform(.chooseProject(ExampleWorkspace.fieldbook.id))
+        connection.send(.recover(.reopenDraft))
+        #expect(model.draft.text == "Already here" && model.draft.access == .readOnly)
+        connection.send(.reopenDraft)
+        #expect(model.draft.text == "Moved explicitly" && model.draft.access == .ask)
+    }
+
+    @Test func leavingAnEmptyEditorClearsAccessButPreservesTheThreadCheckout() throws {
+        let example = ExampleWorkspace(project: ExampleWorkspace.fieldbook, sampleHistory: true)
+        let model = example.model
+        let thread = try #require(model.selected)
+        model.perform(.new(model.project))
+        model.perform(.access(.ask))
+        model.perform(.location(.worktree))
+        model.draft.text = " \n"
+        model.perform(.select(thread))
+        model.perform(.new(model.project))
+        #expect(model.draft.text == " \n")
+        #expect(model.draft.access == .none && model.draft.location == .local)
+        let window = SavedWindow(threads: ["t": SavedDraft(text: "", access: .edit)]).forRecovery
+        let input = window.reply(to: "t", worktree: true, base: "release")
+        #expect(input.worktree && input.base == "release" && input.access == .none)
+    }
+
+    @Test(.dependency(\.uuid, .incrementing))
+    func simulatedAndConnectedEditorsMakeTheSameDecisions() async throws {
         let client = ControlledClient()
         let local = ConversationModel(client: client)
         let example = ExampleWorkspace(project: ExampleWorkspace.fieldbook)

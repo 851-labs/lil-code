@@ -23,7 +23,7 @@ package actor DraftStore {
 
     /// A writer cannot switch grants or choose another destination at save time.
     nonisolated func writer(for scope: DraftScope) -> DraftWriter {
-        DraftWriter(
+        .persistent(
             save: { try await self.save($0, for: scope) },
             flush: { try await self.flush() })
     }
@@ -50,10 +50,8 @@ package actor DraftStore {
             throw Failure.unavailable
         }
         var replacement = previous
-        replacement.selected = nil
-        replacement.fresh = draft
+        let displaced = replacement.adopt(draft)
         if let index { windows[index] = replacement } else { windows.append(replacement) }
-        let displaced = SavedWindow(fresh: previous.fresh).reopeningDraft
         if let displaced { windows.append(displaced) }
         try save(windows, for: scope)
         try flush()

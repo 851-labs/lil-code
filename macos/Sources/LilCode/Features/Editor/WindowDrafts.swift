@@ -2,18 +2,13 @@ import Dependencies
 import Foundation
 import Observation
 
-/// Construct one writer for a verified scope, or supply a private sample or test store.
-package struct DraftWriter: Sendable {
-    let save: @Sendable (SavedWindow) async throws -> Void
-    let flush: @Sendable () async throws -> Void
-
-    package init(
-        save: @escaping @Sendable (SavedWindow) async throws -> Void,
-        flush: @escaping @Sendable () async throws -> Void
-    ) {
-        self.save = save
-        self.flush = flush
-    }
+/// Samples keep the current window in memory. A persistent writer is
+/// constructed by the owner of a verified workspace or a test fixture.
+package enum DraftWriter: Sendable {
+    case memory
+    case persistent(
+        save: @Sendable (SavedWindow) async throws -> Void,
+        flush: @Sendable () async throws -> Void)
 }
 
 extension ConnectedState.Input {
@@ -123,6 +118,7 @@ extension ConnectedState.Input {
 
     private func changed() {
         revision &+= 1
+        guard case .persistent = writer else { return }
         debounce?.cancel()
         debounce = Task { [weak self, clock] in
             do {
@@ -138,11 +134,12 @@ extension ConnectedState.Input {
     /// A barrier must wait for any save already in progress, even when the
     /// writer suspends. An older completion cannot overwrite a newer snapshot.
     private func write(flushing: Bool) async throws {
+        guard case .persistent(let save, let flush) = writer else { return }
         let version = revision
-        let task = Task { [writer, value, previous = writing] in
+        let task = Task { [value, previous = writing] in
             _ = await previous?.result
-            try await writer.save(value)
-            if flushing { try await writer.flush() }
+            try await save(value)
+            if flushing { try await flush() }
         }
         writing = task
         let result = await task.result

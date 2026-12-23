@@ -47,9 +47,8 @@ extension WorkspaceAccess {
             item.pinned = row.pinned
             item.updatedAt = row.updatedAt
             item.age = Self.age(row.updatedAt)
-            item.input = .init(
-                text: saved.threads[id]?.text ?? "", worktree: row.location.kind == "newWorktree",
-                base: row.location.base ?? "HEAD", access: saved.threads[id]?.input.access ?? .none)
+            item.input = saved.reply(
+                to: id, worktree: row.location.kind == "newWorktree", base: row.location.base ?? "HEAD")
             let history = snapshot.transcripts[id]
             switch row.knownStatus {
             case .running, .stopping:

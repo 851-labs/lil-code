@@ -18,7 +18,7 @@ import Testing
         var events: [String] = []
 
         func editor(_ value: SavedWindow = .init()) -> WindowDrafts {
-            let writer = DraftWriter(
+            let writer = DraftWriter.persistent(
                 save: { try await self.save($0) },
                 flush: { try await self.flush() })
             return withDependencies {

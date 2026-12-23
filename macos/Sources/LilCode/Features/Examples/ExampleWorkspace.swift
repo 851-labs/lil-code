@@ -24,7 +24,13 @@ import Foundation
         let account: String
         let project: String?
     }
-    private var saved: [Scope: ConnectedState] = [:]
+    private struct Page {
+        var state: ConnectedState
+        var window: SavedWindow
+    }
+    private var saved: [Scope: Page] = [:]
+    private var displaced: [Scope: [SavedDraft]] = [:]
+    private(set) var drafts: WindowDrafts
     private weak var example: ComponentExample?
     let model: ConversationModel
 
@@ -36,6 +42,7 @@ import Foundation
         state.accounts = firstRun ? [] : [Self.codex, Self.claude, Self.api]
         state.projects = project == nil ? [] : Array(Self.folders.prefix(2))
         state.fresh = input
+        drafts = WindowDrafts(.init(fresh: SavedDraft(input)), writer: .memory)
         let connection = WindowConnection(state)
         model = ConversationModel(connection: connection)
         connection.send = { [weak self] in self?.receive($0) }
@@ -57,9 +64,9 @@ import Foundation
             ]
             var other = Self.start(Self.claude, project)
             other.threads = [keys]
-            saved[Scope(account: other.accountID, project: other.projectID)] = other
+            saved[Scope(account: other.accountID, project: other.projectID)] = Page(state: other, window: .init())
             state.threads = [map]
-            state.selected = map.id
+            drafts.select(map.id)
             show(state)
         }
     }
@@ -91,13 +98,8 @@ import Foundation
         var state = connection.state
         switch intent {
         case .edit(let id, let input):
-            if let id, let index = state.threads.firstIndex(where: { $0.id == id }) {
-                state.threads[index].input = input
-            } else if id == nil {
-                state.fresh = input
-            }
-            // The editor already reflects this change. Avoid refreshing it mid-keystroke.
-            connection.state = state
+            // AppKit already displays the edit. Project it on the next snapshot.
+            drafts.edit(input, in: id, hasProject: state.projectID != nil, canApprove: true)
             return
         case .addProject:
             guard
@@ -141,12 +143,25 @@ import Foundation
                 switchTo(state, accountID: account.id, projectID: state.projectID, threadID: id)
                 return
             }
-            if state.selected != id { Self.clearEmptyChoices(in: &state) }
-            state.selected = id
+            guard id == nil || state.threads.contains(where: { $0.id == id }) else { return }
+            drafts.select(id)
         case .send(let id):
-            Self.submit(id, in: &state)
-        case .decide(let id, _, _, let allow):
-            guard let i = state.threads.firstIndex(where: { $0.id == id }) else { return }
+            submit(id, in: &state)
+        case .reopenDraft, .recover(.reopenDraft):
+            // A gallery example has one editor. Swap its draft instead of
+            // creating a second app window, preserving both sides.
+            let scope = Scope(account: state.accountID, project: state.projectID)
+            guard let draft = displaced[scope]?.popLast() else { return }
+            var window = drafts.value.forRecovery
+            if let previous = window.adopt(draft) { displaced[scope, default: []].append(previous.fresh) }
+            drafts = WindowDrafts(window, writer: .memory)
+            state.freshIdentity = UUID()
+        case .decide(let id, let request, let details, let allow):
+            guard state.canDecide, id == state.selected,
+                let i = state.threads.firstIndex(where: { $0.id == id }),
+                case .approval(let current, _, _, let shown) = state.threads[i].status,
+                current.utf8.elementsEqual(request.utf8), shown.utf8.elementsEqual(details.utf8)
+            else { return }
             state.threads[i].status = .idle
             state.threads[i].messages.append(
                 .notice(id: UUID().uuidString, text: allow ? "Approved once" : "Declined"))
@@ -160,9 +175,21 @@ import Foundation
     private func show(_ active: ConnectedState) {
         var state = active
         state.threads.removeAll { $0.owner != nil }
+        let window = drafts.value
+        state.fresh = window.fresh.input
+        state.selected = window.selected
+        let scope = Scope(account: state.accountID, project: state.projectID)
+        let canReopen = displaced[scope]?.isEmpty == false
+        state.notice = canReopen ? "Reopen Saved Draft" : nil
+        state.recovery = canReopen ? .reopenDraft : nil
+        for index in state.threads.indices {
+            let row = state.threads[index]
+            state.threads[index].input = window.reply(
+                to: row.id, worktree: row.input.worktree, base: row.input.base)
+        }
         for account in state.accounts where account.id != state.accountID {
             let scope = Scope(account: account.id, project: state.projectID)
-            for thread in saved[scope]?.threads ?? [] {
+            for thread in saved[scope]?.state.threads ?? [] {
                 var title = ConnectedState.Row(id: thread.id, title: thread.title, model: thread.model)
                 title.owner = account
                 title.age = thread.age
@@ -187,63 +214,68 @@ import Foundation
         let folder = state.projects.first { $0.id == projectID }
         guard projectID == nil || folder != nil else { return }
         let origin = Scope(account: state.accountID, project: state.projectID)
-        saved[origin] = state
-        saved[origin]?.threads.removeAll { $0.owner != nil }
-        var target = saved[Scope(account: accountID, project: projectID)] ?? Self.start(account, folder)
-        target.accounts = state.accounts
-        target.projects = state.projects
-        Self.clearEmptyChoices(in: &target)
+        let destination = Scope(account: accountID, project: projectID)
+        guard destination != origin else { return }
+        var page = Page(state: state, window: drafts.value.forRecovery)
+        page.state.threads.removeAll { $0.owner != nil }
+        var target = saved[destination] ?? Page(state: Self.start(account, folder), window: .init())
+        target.state.accounts = state.accounts
+        target.state.projects = state.projects
         if let threadID {
-            guard target.threads.contains(where: { $0.id == threadID }) else { return }
-            target.selected = threadID
+            guard target.state.threads.contains(where: { $0.id == threadID }) else { return }
+            target.window.selected = threadID
         } else if state.projectID != nil && projectID == nil {
-            target.selected = nil
+            target.window.selected = nil
         } else if accountID != state.accountID {
-            target.selected = nil
-            if state.selected == nil {
-                target.fresh = state.fresh
-                target.freshIdentity = state.freshIdentity
-                saved[origin]?.fresh = .init()
+            let moving = state.selected == nil
+            let fresh = moving ? drafts.value.fresh : SavedDraft()
+            guard fresh.requestID == nil else { return }
+            if let previous = target.window.adopt(fresh) {
+                displaced[destination, default: []].append(previous.fresh)
+            }
+            if moving {
+                target.state.freshIdentity = state.freshIdentity
+                page.window.fresh = .init()
             }
         }
-        if !state.hasAccount && state.projectID != projectID { target.fresh = .init(text: state.fresh.text) }
-        show(target)
+        if !state.hasAccount && state.projectID != projectID {
+            target.window.fresh = .init(text: drafts.value.fresh.text)
+        }
+        saved[origin] = page
+        saved[destination] = nil
+        drafts = WindowDrafts(target.window, writer: .memory)
+        show(target.state)
     }
 
-    /// Only an unsent message restores its access choice on a later visit.
-    /// Existing threads keep their location even when the editor is empty.
-    private static func clearEmptyChoices(in state: inout ConnectedState) {
-        if state.fresh.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            state.fresh = .init(text: state.fresh.text)
-        }
-        for index in state.threads.indices
-        where state.threads[index].input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            state.threads[index].input.access = .none
-        }
-    }
-
-    private static func submit(_ id: String?, in state: inout ConnectedState) {
+    private func submit(_ id: String?, in state: inout ConnectedState) {
+        guard state.canSend, id == state.selected else { return }
+        let index = state.threads.firstIndex { $0.id == id }
+        guard id == nil || index != nil else { return }
+        let head = index.map { String(state.threads[$0].updatedAt) }
+        guard
+            let pending = drafts.beginSubmission(
+                in: id, initialModel: state.initialModel, headTurnID: head,
+                prepare: { ConnectedState.Message.prompt(id: UUID().uuidString, text: $0.text) })
+        else { return }
+        let submitted = pending.draft
         if id == nil {
             var row = ConnectedState.Row(
-                id: UUID().uuidString, title: String(state.fresh.text.prefix(56)), model: "Default")
-            row.input = state.fresh
+                id: UUID().uuidString, title: String(submitted.text.prefix(56)), model: "Default")
+            row.input = submitted.input
             state.threads.insert(row, at: 0)
-            state.selected = row.id
-            state.fresh = .init()
         }
-        guard let index = state.threads.firstIndex(where: { $0.id == state.selected }) else { return }
-        var row = state.threads[index]
+        let position = index ?? 0
+        var row = state.threads[position]
         row.updatedAt = (state.threads.map(\.updatedAt).max() ?? 0) + 1
         row.age = "Now"
-        row.messages.append(.prompt(id: UUID().uuidString, text: row.input.text))
-        row.input.text = ""
-        if row.input.access == .ask, let path = state.projectPath {
+        row.messages.append(pending.request)
+        if submitted.access == .edit, let path = state.projectPath {
             row.status = .approval(
                 id: UUID().uuidString, summary: "Run swift test", folder: path, details: "swift test")
         } else {
             row.messages.append(.reply(id: UUID().uuidString, text: "Sample message received in Pixelbook."))
         }
-        row.input.access = .none
-        state.threads[index] = row
+        state.threads[position] = row
+        if drafts.acknowledge(submitted, in: id) { drafts.select(row.id) }
     }
 }
