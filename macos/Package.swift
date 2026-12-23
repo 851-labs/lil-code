@@ -64,9 +64,14 @@ let package = Package(
             name: "Pixelbook", dependencies: ["LilCodeClient", ui, transcript],
             linkerSettings: appLinkerSettings
         ),
-        .testTarget(name: "LilCodeClientTests", dependencies: ["LilCodeClient", ui]),
-        .testTarget(name: "LilCodeLiveTests", dependencies: ["LilCodeLive", "LilCodeClient", ui, sdk]),
         .testTarget(
-            name: "PixelbookTests", dependencies: ["Pixelbook", "LilCodeClient", ui, transcript]),
+            name: "LilCodeClientTests", dependencies: ["LilCodeClient", ui],
+            path: "Tests/LilCode/Features"),
+        .testTarget(
+            name: "LilCodeLiveTests", dependencies: ["LilCodeLive", "LilCodeClient", ui, sdk],
+            path: "Tests/LilCode/Live"),
+        .testTarget(
+            name: "PixelbookTests", dependencies: ["Pixelbook", "LilCodeClient", ui, transcript],
+            path: "Tests/Pixelbook"),
     ]
 )
