@@ -135,7 +135,7 @@ struct ToolbarBackdropTests {
         let wheel = try #require(
             CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 80, wheel2: 0, wheel3: 0))
         wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(NSEvent.Phase.began.rawValue))
-        bar.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+        scroll.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
         // Let AppKit start the gesture, then drive the clip view through
         // the top and its elastic rebound without waiting for display ticks.
         scroll.contentView.scroll(to: .zero)

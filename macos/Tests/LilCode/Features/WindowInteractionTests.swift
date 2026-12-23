@@ -153,6 +153,70 @@ struct WindowInteractionTests {
         #expect(try !preferences.isTitleBarPress(mouse(in: settings, x: 230, y: 26)))
     }
 
+    @Test func scrollInputStartsBelowTheToolbar() throws {
+        final class DocumentScroll: NSScrollView {
+            var events = 0
+            override func scrollWheel(with event: NSEvent) { events += 1 }
+        }
+        _ = NSApplication.shared
+        let window = AppWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 400),
+            styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let pane = Surface()
+        let scroll = DocumentScroll()
+        let title = ToolbarBackdrop()
+        window.configureToolbar("ScrollTest", title: ToolbarTitle(), backdrops: [title])
+        window.contentView = pane
+        pane.add(scroll, title)
+        scroll.frame = pane.bounds
+        title.track(scroll)
+        // AppKit dispatches pointer events only to ordered windows.
+        window.alphaValue = 0
+        window.orderBack(nil)
+        let height = ToolbarLayout(in: window).height
+        title.place(0, 0, pane.bounds.width, height)
+        window.layoutIfNeeded()
+        let screenHeight = try #require(NSScreen.screens.first).frame.height
+        func scrollAt(_ y: CGFloat, phases: [NSEvent.Phase]) throws -> Int {
+            let before = scroll.events
+            let point = pane.convert(CGPoint(x: pane.bounds.midX, y: y), to: nil)
+            for phase in phases {
+                let delta: Int32 = phase.isEmpty ? 32 : -32
+                let wheel = try #require(
+                    CGEvent(
+                        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                        wheel1: phase == .ended ? 0 : delta, wheel2: 0, wheel3: 0))
+                // The unposted CGEvent has no associated window. Give AppKit
+                // local coordinates with the Quartz y-axis flipped.
+                wheel.location = CGPoint(x: point.x, y: screenHeight - point.y)
+                wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+                let event = try #require(NSEvent(cgEvent: wheel))
+                try #require(event.locationInWindow == point)
+                window.sendEvent(event)
+            }
+            return scroll.events - before
+        }
+        let wheel: [NSEvent.Phase] = [[]]
+        let gesture: [NSEvent.Phase] = [.began, .changed, .ended]
+        for phases in [wheel, gesture] {
+            #expect(try scrollAt(height / 2, phases: phases) == 0)
+            #expect(try scrollAt(height - 1, phases: phases) == 0)
+            #expect(try scrollAt(height + 1, phases: phases) > 0)
+        }
+    }
+
+    private func hover(_ divider: PanelDivider, at point: NSPoint, inside: Bool) throws {
+        let window = try #require(divider.window)
+        let event = try #require(
+            NSEvent.enterExitEvent(
+                with: inside ? .mouseEntered : .mouseExited, location: point, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                trackingNumber: 0, userData: nil))
+        if inside { divider.mouseEntered(with: event) } else { divider.mouseExited(with: event) }
+    }
+
     @Test func bothDividersResizeThroughTheToolbarWithoutMovingTheWindow() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())
@@ -162,6 +226,8 @@ struct WindowInteractionTests {
         model.perform(.select(model.threads[0].id))
         root.toggleChanges()
         let inspector = try #require(root.changes)
+        window.alphaValue = 0
+        window.orderBack(nil)
         window.layoutIfNeeded()
         let top = ToolbarLayout(in: window).height
         let frame = try #require(root.superview)
@@ -171,6 +237,10 @@ struct WindowInteractionTests {
             let delta: CGFloat = divider === root.divider ? 30 : -30
             #expect(!divider.mouseDownCanMoveWindow)
             #expect(divider.toolTip != nil)
+            divider.updateTrackingAreas()
+            let grip = try #require(divider.trackingAreas.first { $0.owner === divider })
+            #expect(grip.options.contains([.activeAlways, .mouseEnteredAndExited]))
+            #expect(grip.rect == CGRect(x: 0, y: 0, width: divider.bounds.width, height: top))
             for y in [top / 2, top - 1, top, top + 120] {
                 let press = try mouse(in: divider, x: 2, y: y, count: 1)
                 let drag = try mouse(
@@ -180,9 +250,15 @@ struct WindowInteractionTests {
                 try #require(frame.hitTest(frame.convert(press.locationInWindow, from: nil)) === divider)
                 try #require(!window.isTitleBarPress(press))
                 #expect(divider.acceptsFirstMouse(for: press))
-                divider.mouseDown(with: press)
-                divider.mouseDragged(with: drag)
-                divider.mouseUp(with: release)
+                let inToolbar = grip.rect.contains(divider.convert(press.locationInWindow, from: nil))
+                if inToolbar { try hover(divider, at: press.locationInWindow, inside: true) }
+                #expect(window.isMovable == !inToolbar)
+                window.sendEvent(press)
+                if inToolbar { try hover(divider, at: drag.locationInWindow, inside: false) }
+                window.sendEvent(drag)
+                #expect(window.isMovable == !inToolbar)
+                window.sendEvent(release)
+                #expect(window.isMovable)
                 window.layoutIfNeeded()
                 #expect(divider.frame.midX == initial + delta)
                 divider.mouseDragged(
@@ -190,12 +266,51 @@ struct WindowInteractionTests {
                 #expect(divider.frame.midX == initial + delta)
                 let reset = try mouse(in: divider, x: 4, y: y)
                 try #require(!window.isTitleBarPress(reset))
-                divider.mouseDown(with: reset)
+                window.sendEvent(reset)
+                window.sendEvent(try mouse(in: divider, x: 4, y: y, type: .leftMouseUp))
+                root.motion.finish()
                 window.layoutIfNeeded()
                 #expect(divider.frame.midX == initial)
                 #expect(window.frame == original)
             }
         }
+    }
+
+    @Test func interruptedGripRestoresOnlyMovementItDisabled() throws {
+        _ = NSApplication.shared
+        let root = Content(model: ConversationModel(client: MockClient()))
+        let window = makeWindow(content: root, size: .init(width: 1120, height: 760))
+        defer { window.close() }
+        let divider = root.divider
+        let press = try mouse(in: divider, x: divider.bounds.midX, y: 20, count: 1)
+        window.isMovable = false
+        try hover(divider, at: press.locationInWindow, inside: true)
+        try hover(divider, at: press.locationInWindow, inside: false)
+        #expect(!window.isMovable)
+        window.isMovable = true
+        let overlay = Surface()
+        overlay.frame = divider.frame
+        root.addSubview(overlay)
+        try hover(divider, at: press.locationInWindow, inside: true)
+        #expect(window.isMovable)
+        overlay.removeFromSuperview()
+        if #available(macOS 26, *) {
+            try hover(divider, at: press.locationInWindow, inside: true)
+            divider.mouseDown(with: press)
+            try hover(divider, at: .zero, inside: false)
+            #expect(!window.isMovable)
+            divider.mouseCancelled(with: press)
+            #expect(window.isMovable)
+        }
+        try hover(divider, at: press.locationInWindow, inside: true)
+        #expect(!window.isMovable)
+        divider.isHidden = true
+        #expect(window.isMovable)
+        divider.isHidden = false
+        try hover(divider, at: press.locationInWindow, inside: true)
+        #expect(!window.isMovable)
+        divider.removeFromSuperview()
+        #expect(window.isMovable)
     }
 
     @Test func toolbarClickDismissesCommandsWithoutNavigatingOrTogglingTheSidebar() throws {

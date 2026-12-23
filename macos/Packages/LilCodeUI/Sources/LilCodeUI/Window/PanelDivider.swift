@@ -7,6 +7,9 @@ public final class PanelDivider: Surface {
     private let edge: Edge
     private let separator = WindowSeparator(.vertical)
     private var dragOffset: CGFloat?
+    private var toolbarArea: NSTrackingArea?
+    private var overToolbar = false
+    private weak var stationaryWindow: NSWindow?
     public var resize: (CGFloat) -> Void = { _ in }
     public var reset: () -> Void = {}
 
@@ -29,6 +32,37 @@ public final class PanelDivider: Surface {
     }
     public override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
+    // WindowServer can start moving the window before mouseDown reaches us.
+    // Track only the part of this splitter inside the window's title bar.
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        let top = window.map { convert($0.contentLayoutRect, from: nil).minY } ?? bounds.minY
+        let rect = bounds.divided(atDistance: max(0, top - bounds.minY), from: .minYEdge).slice
+        if toolbarArea?.rect == rect { return }
+        if let toolbarArea { removeTrackingArea(toolbarArea) }
+        toolbarArea = nil
+        overToolbar = false
+        restoreWindowIfNeeded()
+        guard !rect.isEmpty else { return }
+        let area = NSTrackingArea(rect: rect, options: [.mouseEnteredAndExited, .activeAlways], owner: self)
+        toolbarArea = area
+        addTrackingArea(area)
+    }
+
+    public override func mouseEntered(with event: NSEvent) {
+        guard receivesHover(at: event.locationInWindow) else { return }
+        overToolbar = true
+        if let window, window.isMovable {
+            stationaryWindow = window
+            window.isMovable = false
+        }
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        overToolbar = false
+        restoreWindowIfNeeded()
+    }
+
     public override func mouseDown(with event: NSEvent) {
         dragOffset = nil
         guard let parent = superview, bounds.contains(convert(event.locationInWindow, from: nil)) else {
@@ -46,7 +80,36 @@ public final class PanelDivider: Surface {
         resize((edge == .leading ? x : parent.bounds.width - x).rounded())
     }
 
-    public override func mouseUp(with event: NSEvent) { dragOffset = nil }
+    public override func mouseUp(with event: NSEvent) { endDrag() }
+
+    @available(macOS 26, *)
+    public override func mouseCancelled(with event: NSEvent) { endDrag() }
+
+    public override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if window !== newWindow {
+            overToolbar = false
+            endDrag()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    public override func viewDidHide() {
+        super.viewDidHide()
+        overToolbar = false
+        endDrag()
+    }
+
+    private func endDrag() {
+        dragOffset = nil
+        restoreWindowIfNeeded()
+    }
+
+    private func restoreWindowIfNeeded() {
+        // A resize can carry the pointer outside the grip before mouse-up.
+        guard !overToolbar, dragOffset == nil else { return }
+        stationaryWindow?.isMovable = true
+        stationaryWindow = nil
+    }
 
     public override func layout() {
         super.layout()

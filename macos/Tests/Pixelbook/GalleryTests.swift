@@ -265,6 +265,8 @@ struct GalleryTests {
     @Test func galleryUsesTheSameToolbarAndDraggableSplitAsTheClient() throws {
         let (window, gallery) = fixture()
         defer { window.close() }
+        window.alphaValue = 0
+        window.orderBack(nil)
         window.layoutIfNeeded()
         let inset = window.frame.height - window.contentLayoutRect.maxY
         #expect(window.toolbar?.displayMode == .iconOnly)
@@ -288,9 +290,9 @@ struct GalleryTests {
         try #require(frame.hitTest(frame.convert(down.locationInWindow, from: nil)) === split)
         try #require((window as? AppWindow)?.isTitleBarPress(down) == false)
         #expect(split.acceptsFirstMouse(for: down))
-        split.mouseDown(with: down)
-        split.mouseDragged(with: try event(.leftMouseDragged, x: 323))
-        split.mouseUp(with: try event(.leftMouseUp, x: 323))
+        window.sendEvent(down)
+        window.sendEvent(try event(.leftMouseDragged, x: 323))
+        window.sendEvent(try event(.leftMouseUp, x: 323))
         #expect(window.frame.origin == origin)
         window.layoutIfNeeded()
         #expect(split.frame.midX == 323 && gallery.backdrop.frame.minX == 323)

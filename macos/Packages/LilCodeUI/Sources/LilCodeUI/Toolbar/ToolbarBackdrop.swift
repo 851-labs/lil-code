@@ -247,9 +247,8 @@ public final class ToolbarBackdrop: Surface {
         super.hitTest(point) == nil ? nil : self
     }
 
-    public override func scrollWheel(with event: NSEvent) {
-        if let scroll { scroll.scrollWheel(with: event) } else { super.scrollWheel(with: event) }
-    }
+    // The fixed toolbar consumes scrolls even when the document is visible through it.
+    public override func scrollWheel(with event: NSEvent) {}
 }
 
 // Default layer autoresizing rounds both edges to whole points, exposing

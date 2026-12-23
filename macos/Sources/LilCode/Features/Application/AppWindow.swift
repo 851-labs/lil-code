@@ -143,7 +143,7 @@ package final class ToolbarTitle: Surface {
 
 /// A nontransparent title bar normally consumes the whole strip. Ask the
 /// real toolbar controls first, then let the pane handle its own buttons,
-/// splitter, scroll wheel and draggable background, including between items.
+/// splitter and background. Its fixed backdrop stops scrolls at the title.
 private final class ToolbarHitArea: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard !isHidden, bounds.contains(convert(point, from: superview)),
