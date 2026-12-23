@@ -387,10 +387,14 @@ final class Content: Surface {
         backdrop.place(left, 0, main, bar.height)
         let width = min(main - 68, fresh ? 636 : Transcript.columnWidth)
         let x = left + (main - width) / 2
-        let y = fresh ? (h - composer.height) / 2 + 17 : h - composer.height - 20
+        let replyY = h - composer.height - 20
+        let y = fresh ? (h - composer.height) / 2 + 17 : replyY
         composer.place(x, y, width, composer.height)
         transcript.toolbarHeight = bar.height
-        transcript.place(left, 0, main, fresh ? h : y - 6)
+        // The empty scroll view still anchors the toolbar on New Thread.
+        // Keep its reading height so the next reply mounts the right number
+        // of rows on the first pass, before the composer slides into place.
+        transcript.place(left, 0, main, replyY - 6)
         if fresh {
             context.place(x, composer.frame.maxY + 7, width, 29)
             heading.place(x, y - 70, width, 44)

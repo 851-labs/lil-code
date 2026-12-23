@@ -16,6 +16,7 @@ struct WindowTests {
         #expect(root.transcript.canvas.isHidden)
         #expect(!root.transcript.scroll.isAccessibilityElement())
         let home = root.composer.frame
+        let viewport = root.transcript.frame
         let frame = try #require(root.superview)
         func checkHit(_ control: NSButton) {
             let middle = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
@@ -30,7 +31,7 @@ struct WindowTests {
         #expect(root.changes == nil)
         let button = try #require(root.inspectorButton)
         checkHit(button)
-        #expect(!root.transcript.canvas.isHidden)
+        #expect(!root.transcript.canvas.isHidden && root.transcript.frame == viewport)
         #expect(root.transcript.scroll.isAccessibilityElement())
         #expect(root.composer.frame.minY > home.maxY)
         #expect(root.composer.editor === editor)
