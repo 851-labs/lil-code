@@ -7,7 +7,7 @@ extension Transcript {
         let id = row.id
         switch row.node.body {
         case .message(.reply(let text)):
-            let reply = mount(id) { MarkdownReply() }
+            let reply = mount(id) { replyRow(for: text) }
             reply.viewport = viewport
             reply.open = { [weak self] link, sender in self?.assets.open(link, from: sender) }
             reply.wrap = { [weak self] i in self?.toggleWrap(id.fence(i)) }
@@ -19,7 +19,7 @@ extension Transcript {
             reply.show(text, assets: assets, wraps: Set(indices), streaming: streaming && rows.last?.id == id)
             return reply.arrange(width: width)
         case .message(let block):
-            let view = mount(id) { BlockRow() }
+            let view = mount(id) { promptRow(for: block) }
             view.toggle = { [weak self] in
                 guard let self else { return }
                 let open = choices.open[id] ?? false
@@ -49,7 +49,7 @@ extension Transcript {
             strip.arrange(images, assets: assets, offset: choices.offsets[id] ?? 0, width: width)
             return 86
         case .actions(let source):
-            let actions = mount(id) { AnswerActions() }
+            let actions = mount(id) { answerRow() }
             actions.show(source, stopped: plan.stoppedTurns.contains(id.turn))
             return 26
         }

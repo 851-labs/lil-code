@@ -18,6 +18,7 @@ final class AnswerActions: Surface {
     private let speak = TranscriptButton("speaker.wave.2", "Read aloud")
     private let more = TranscriptButton("ellipsis", "More actions")
     private var speech: AVSpeechSynthesizer?
+    private var showingMenu = false
     private(set) var source = ""
 
     init() {
@@ -44,7 +45,17 @@ final class AnswerActions: Surface {
         super.viewWillMove(toSuperview: newSuperview)
     }
 
+    func prepareForReuse() -> Bool {
+        guard speech == nil, !showingMenu, copy.icon == "doc.on.doc",
+            ![copy, speak, more].contains(where: { $0.isHighlighted || window?.firstResponder === $0 })
+        else { return false }
+        source = ""
+        return true
+    }
+
     private func menuForAnswer() {
+        showingMenu = true
+        defer { showingMenu = false }
         let menu = NSMenu()
         for (title, action) in [
             ("Copy as plain text", #selector(plain)), ("Copy as Markdown", #selector(markdown)),

@@ -30,9 +30,30 @@ final class MarkdownReply: Surface {
     private var loading: NSTextField?
     private static let gap: CGFloat = 18
 
+    static let synchronousLimit = 16_384
+
+    /// Reuse only the TextKit view for a single synchronous prose run.
+    /// A pending parse or a fence can own work and controls for the old thread.
+    func prepareProseForReuse() -> Bool {
+        guard pending == nil, index.count == 1, let reading = mounted[0] as? Reading,
+            reading.prepareForReuse()
+        else { return false }
+        original = nil
+        text = nil
+        pendingBookmark = nil
+        valid.removeAll(keepingCapacity: true)
+        measured.removeAll(keepingCapacity: true)
+        open = { _, _ in }
+        wrap = { _ in }
+        resized = {}
+        return true
+    }
+
     var viewport: Viewport?
     private(set) var adjustment: CGFloat = 0
     private(set) var pieces = [NSView]()
+    /// Only acknowledge bytes once parsing and the piece index have caught up.
+    var renderedUTF8Count: Int? { pending == nil ? original?.utf8.count : nil }
     var pieceCount: Int { index.count }
     func piece(at i: Int) -> NSView? { mounted[i] }
     func origin(of i: Int) -> CGFloat { heights.top(of: i) }
@@ -67,7 +88,7 @@ final class MarkdownReply: Surface {
         assetRevision = assets.revision
         pending?.cancel()
         pending = nil
-        if source.utf8.count <= 16_384 {
+        if source.utf8.count <= Self.synchronousLimit {
             update(MarkdownParser.parse(source), assets: assets)
             return
         }

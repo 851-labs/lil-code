@@ -201,6 +201,18 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
         return ceil(layoutManager.usedRect(for: textContainer).maxY)
     }
 
+    /// Never transfer an active text selection, a hover or a link target
+    /// between conversations. Rebinding finishes before the next draw.
+    func prepareForReuse() -> Bool {
+        guard window?.firstResponder !== self, selectedRanges.count == 1,
+            selectedRange().length == 0, !hasMarkedText()
+        else { return false }
+        cancelHover()
+        if selectedRange().location != 0 { setSelectedRange(NSRange(location: 0, length: 0)) }
+        onLink = { _ in }
+        return true
+    }
+
     func display(_ text: NSAttributedString, keepingPrefix: Bool = false) {
         guard let storage = textStorage else { return }
         if storage.length == text.length, string.utf8.elementsEqual(text.string.utf8), storage.isEqual(to: text) {
@@ -406,6 +418,14 @@ final class BlockRow: Surface {
         return summary
     }()
     required init?(coder: NSCoder) { nil }
+
+    func preparePromptForReuse() -> Bool {
+        guard case .prompt = block, body.prepareForReuse() else { return false }
+        block = nil
+        toggle = {}
+        toggleWrap = {}
+        return true
+    }
 
     @objc private func disclose() { toggle() }
 

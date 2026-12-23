@@ -41,6 +41,81 @@ struct ReplyViewportTests {
         }
     }
 
+    @Test func switchingRebindsPlainRowsAndDiscardsUnclaimedViewsBeforeReturning() throws {
+        _ = NSApplication.shared
+        let view = Transcript()
+        view.frame = NSRect(x: 0, y: 0, width: 810, height: 540)
+        view.layoutSubtreeIfNeeded()
+        func open(_ name: String, _ answer: String) {
+            view.show(
+                Conversation(
+                    project: name, title: name, entries: [Entry(.prompt(name)), Entry(.reply(answer))]))
+        }
+        open("One", "[Earlier](https://example.org)")
+        let first = try #require(view.views.values.compactMap { $0 as? BlockRow }.first)
+        let reply = try #require(view.views.values.compactMap { $0 as? MarkdownReply }.first)
+        let text = try #require(reply.piece(at: 0) as? Reading)
+        let oldIDs = Set(view.views.keys)
+        #expect(text.textStorage?.attribute(.link, at: 0, effectiveRange: nil) != nil)
+        open("Two", "New **answer**")
+        #expect(first.superview === view.canvas && first.body.string == "Two")
+        #expect(reply.piece(at: 0) === text && text.string == "New answer")
+        #expect(text.textStorage?.attribute(.link, at: 0, effectiveRange: nil) == nil)
+        #expect(Set(view.views.keys).isDisjoint(with: oldIDs))
+        first.body.setSelectedRange(.init(location: 0, length: 2))
+        text.setSelectedRange(.init(location: 1, length: 2))
+        open("Three", "Another response")
+        #expect(first.superview == nil && reply.superview == nil)
+        let current = try #require(view.views.values.compactMap { $0 as? MarkdownReply }.first)
+        let body = try #require(current.piece(at: 0) as? Reading)
+        #expect(body.string == "Another response" && body.selectedRange().length == 0)
+        view.show(nil)
+        #expect(view.views.isEmpty)
+        #expect(view.canvas.subviews.allSatisfy { !($0 is BlockRow || $0 is MarkdownReply) })
+    }
+
+    @Test func answerButtonsFollowTheVisibleReplyAndKeepCopyFeedbackIsolated() throws {
+        _ = NSApplication.shared
+        let view = Transcript()
+        view.frame = NSRect(x: 0, y: 0, width: 810, height: 540)
+        view.layoutSubtreeIfNeeded()
+        func open(_ name: String) throws -> AnswerActions {
+            let prompt = Entry(.prompt("Show " + name), turn: .init(outcome: .completed, elapsed: 1))
+            view.show(Conversation(project: name, title: name, entries: [prompt, Entry(.reply(name))]))
+            return try #require(view.views.values.compactMap { $0 as? AnswerActions }.first)
+        }
+        let first = try open("First")
+        let second = try open("Second")
+        #expect(first === second && second.source == "Second")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        second.copy.copyText(second.source, name: "Copy answer", to: board)
+        #expect(board.string(forType: .string) == "Second" && second.copy.icon == "checkmark")
+        let third = try open("Third")
+        #expect(second !== third && second.superview == nil)
+        #expect(third.copy.icon == "doc.on.doc" && third.source == "Third")
+        view.show(nil)
+        #expect(third.superview == nil)
+    }
+
+    @Test func oldReplyCannotAppearAsAPlaceholderDuringAnAsynchronousSwitch() throws {
+        _ = NSApplication.shared
+        let view = Transcript()
+        view.frame = NSRect(x: 0, y: 0, width: 810, height: 540)
+        view.layoutSubtreeIfNeeded()
+        view.show(Conversation(project: "A", title: "A", entries: [Entry(.reply("Previous account"))]))
+        let first = try #require(view.views.values.first as? MarkdownReply)
+        let large = String(repeating: source, count: 9)
+        view.show(Conversation(project: "B", title: "B", entries: [Entry(.reply(large))]))
+        let second = try #require(view.views.values.first as? MarkdownReply)
+        #expect(first !== second && first.superview == nil)
+        #expect(second.pieces.isEmpty)
+        view.show(Conversation(project: "C", title: "C", entries: [Entry(.reply("Current account"))]))
+        #expect(second.superview == nil)
+        let third = try #require(view.views.values.first as? MarkdownReply)
+        #expect((third.piece(at: 0) as? Reading)?.string == "Current account")
+    }
+
     @Test func switchingAwayAndBackRestoresTheSameVisibleText() throws {
         _ = NSApplication.shared
         let view = Transcript()

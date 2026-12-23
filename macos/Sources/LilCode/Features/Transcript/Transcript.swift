@@ -34,6 +34,11 @@ final class Transcript: Surface {
     private(set) var follow = true
     private(set) var rows = [Row]()
     private(set) var views: [ID: NSView] = [:]
+    // Spare rows exist only during one synchronous switch. Unused rows
+    // leave the window before show() returns, even with an empty viewport.
+    private var prompts = [BlockRow]()
+    private var replies = [MarkdownReply]()
+    private var answers = [AnswerActions]()
     var assets = TranscriptAssets() {
         didSet { if assets.revision != oldValue.revision { position() } }
     }
@@ -95,7 +100,17 @@ final class Transcript: Surface {
             restore = thread.flatMap { anchors[$0] }
             if case .waiting = item?.phase { restore = nil }
             measured.removeAll(keepingCapacity: true)
-            for row in views.values { row.removeFromSuperview() }
+            for row in views.values {
+                if item != nil, let prompt = row as? BlockRow, prompt.preparePromptForReuse() {
+                    prompts.append(prompt)
+                } else if item != nil, let reply = row as? MarkdownReply, reply.prepareProseForReuse() {
+                    replies.append(reply)
+                } else if item != nil, let actions = row as? AnswerActions, actions.prepareForReuse() {
+                    answers.append(actions)
+                } else {
+                    row.removeFromSuperview()
+                }
+            }
             views.removeAll(keepingCapacity: true)
             fadeIn()
         }
@@ -106,6 +121,26 @@ final class Transcript: Surface {
         let live = streaming && plan.codex
         footer.show(live ? .idle : item?.phase ?? .idle, agent: agent, available: available)
         rebuild(restore: restore)
+        if switched {
+            for row in prompts { row.removeFromSuperview() }
+            for row in replies { row.removeFromSuperview() }
+            for row in answers { row.removeFromSuperview() }
+            answers.removeAll(keepingCapacity: true)
+            prompts.removeAll(keepingCapacity: true)
+            replies.removeAll(keepingCapacity: true)
+        }
+    }
+
+    func answerRow() -> AnswerActions { answers.popLast() ?? AnswerActions() }
+
+    func promptRow(for block: Block) -> BlockRow {
+        if case .prompt = block, let row = prompts.popLast() { return row }
+        return BlockRow()
+    }
+
+    func replyRow(for text: String) -> MarkdownReply {
+        if text.utf8.count <= MarkdownReply.synchronousLimit, let row = replies.popLast() { return row }
+        return MarkdownReply()
     }
 
     /// Previews can start at any row with an explicit set of disclosure choices.
@@ -223,7 +258,7 @@ final class Transcript: Surface {
         views[id]?.removeFromSuperview()
         let row = create()
         views[id] = row
-        canvas.addSubview(row)
+        if row.superview !== canvas { canvas.addSubview(row) }
         return row
     }
 
