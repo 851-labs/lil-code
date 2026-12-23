@@ -30,6 +30,34 @@ struct HeightTests {
 
 @MainActor
 struct TranscriptTests {
+    @Test func smallUpwardScrollStopsFollowingUntilReturningToTheBottom() throws {
+        _ = NSApplication.shared
+        var item = Conversation(project: "Sample", title: "History")
+        item.entries = (0..<60).map { Entry(.reply("Reply \($0)")) }
+        let transcript = Transcript()
+        let host = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 840, height: 520), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        defer { host.close() }
+        host.contentView = transcript
+        transcript.layoutSubtreeIfNeeded()
+        transcript.show(item)
+        let scroll = transcript.scroll
+        let start = scroll.documentVisibleRect.minY
+        try #require(start > 200 && transcript.follow)
+        scroll.contentView.scroll(to: .init(x: 0, y: start - 2))
+        #expect(!transcript.follow && !transcript.latest.isHidden)
+        #expect(abs(scroll.documentVisibleRect.minY - (start - 2)) < 0.5)
+        let id = try #require(transcript.anchor?.id)
+        item.entries.append(Entry(.reply("One more response")))
+        transcript.show(item)
+        #expect(!transcript.follow && transcript.anchor?.id == id)
+        scroll.contentView.scroll(
+            to: .init(x: 0, y: transcript.canvas.bounds.height - scroll.documentVisibleRect.height))
+        #expect(transcript.follow && transcript.latest.isHidden)
+    }
+
     @Test func scrollAndSelectionStayPutWhileReading() throws {
         _ = NSApplication.shared
         let client = ControlledClient()

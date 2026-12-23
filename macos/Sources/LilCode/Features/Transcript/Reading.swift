@@ -349,14 +349,13 @@ private actor CodeWorker {
 
 final class BlockRow: Surface {
     let body = Reading()
-    let codeScroll = HorizontalScrollView()
+    private(set) lazy var codeScroll = HorizontalScrollView()
     private var measurement: (width: CGFloat, height: CGFloat)?
-    private let summary = ActionButton()
-    private let filename = NSTextField(labelWithString: "")
-    let copy = TranscriptButton("doc.on.doc", "Copy code")
-    let wrap = TranscriptButton("arrow.turn.down.left", "Wrap lines")
+    private lazy var filename = NSTextField(labelWithString: "")
+    private(set) lazy var copy = TranscriptButton("doc.on.doc", "Copy code")
+    private(set) lazy var wrap = TranscriptButton("arrow.turn.down.left", "Wrap lines")
     let panel = NSBox()
-    private let codeIcon = NSImageView()
+    private lazy var codeIcon = NSImageView()
     private var language: String?
     private(set) var wrapped = false
     var toggleWrap: () -> Void = {}
@@ -374,25 +373,38 @@ final class BlockRow: Surface {
         // reused row also follows the appearance of its destination window.
         panel.fillColor = NSColor(name: nil) { _ in NSColor.labelColor.withAlphaComponent(0.05) }
         panel.borderWidth = 0
+        add(panel, body)
+    }
+
+    // A transcript can show dozens of plain prompts. Only a code listing
+    // needs its own scroll view, filename and toolbar.
+    private func installCodeControls() {
+        guard codeScroll.superview == nil else { return }
         codeIcon.image = NSImage(
             systemSymbolName: "chevron.left.forwardslash.chevron.right", accessibilityDescription: nil)
         codeIcon.contentTintColor = .labelColor
         codeIcon.setAccessibilityElement(false)
         filename.font = ReplyFont.filename
         filename.lineBreakMode = .byTruncatingMiddle
+        copy.invoke = { [weak self] in
+            guard let self else { return }
+            copy.copyText(body.string, name: "Copy code")
+        }
+        wrap.invoke = { [weak self] in self?.toggleWrap() }
+        add(filename, codeIcon, wrap, copy, codeScroll)
+    }
+
+    private lazy var summary: ActionButton = {
+        let summary = ActionButton()
         summary.isBordered = false
         summary.imagePosition = .imageLeading
         summary.alignment = .left
         summary.lineBreakMode = .byTruncatingTail
         summary.target = self
         summary.action = #selector(disclose)
-        copy.invoke = { [weak self] in
-            guard let self else { return }
-            copy.copyText(body.string, name: "Copy code")
-        }
-        wrap.invoke = { [weak self] in self?.toggleWrap() }
-        add(panel, summary, filename, codeIcon, wrap, copy, codeScroll, body)
-    }
+        addSubview(summary)
+        return summary
+    }()
     required init?(coder: NSCoder) { nil }
 
     @objc private func disclose() { toggle() }
@@ -442,21 +454,22 @@ final class BlockRow: Surface {
         self.block = block
         self.expanded = expanded
         panel.isHidden = true
-        summary.isHidden = true
-        filename.isHidden = true
-        codeIcon.isHidden = true
-        wrap.isHidden = true
-        copy.isHidden = true
+        if case .activity = previous { summary.isHidden = true }
         body.isHidden = false
         if case .code = block {
+            installCodeControls()
             codeScroll.isHidden = false
             if codeScroll.documentView !== body { codeScroll.documentView = body }
-        } else {
+        } else if case .code = previous {
+            filename.isHidden = true
+            filename.toolTip = nil
+            filename.stringValue = ""
+            codeIcon.isHidden = true
+            wrap.isHidden = true
+            copy.isHidden = true
             codeScroll.isHidden = true
-            if body.superview !== self {
-                codeScroll.documentView = nil
-                addSubview(body)
-            }
+            codeScroll.documentView = nil
+            addSubview(body)
         }
         switch block {
         case .prompt(let text):

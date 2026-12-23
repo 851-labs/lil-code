@@ -188,7 +188,9 @@ final class Transcript: Surface {
 
     @objc private func scrolled() {
         guard !positioning else { return }
-        follow = canvas.frame.height - scroll.documentVisibleRect.maxY < 10
+        // A trackpad can move one point per tick. Snapping back inside a
+        // multi-point threshold traps slow upward gestures at the bottom.
+        follow = canvas.frame.height - scroll.documentVisibleRect.maxY < 0.5
         position()
     }
 
@@ -289,7 +291,7 @@ final class Transcript: Surface {
             scroll.contentView.scroll(to: CGPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
-        follow = height - y - size.height < 10
+        follow = height - y - size.height < 0.5
         latest.isHidden = follow
         latest.place(bounds.midX - 16, bounds.height - 44, 32, 32)
     }

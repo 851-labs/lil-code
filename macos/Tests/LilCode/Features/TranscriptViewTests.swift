@@ -15,6 +15,30 @@ struct TranscriptViewTests {
         return host
     }
 
+    @Test func plainMessagesNeedNoCodeToolbarAndRebindingRestoresTheRightControls() {
+        _ = NSApplication.shared
+        let row = BlockRow()
+        row.show(.prompt("Plain"), expanded: false)
+        #expect(row.subviews.count == 2)
+        #expect(row.body.superview === row && row.panel.superview === row)
+        #expect(!row.subviews.contains { $0 is NSButton || $0 is NSScrollView })
+        for i in 0..<3 {
+            row.setWrapped(i == 1)
+            row.show(.code(file: "Sample.swift", source: "let i = \(i)"), expanded: false)
+            _ = row.arrange(width: 500)
+            #expect(row.codeScroll.documentView === row.body && !row.codeScroll.isHidden)
+            #expect(!row.wrap.isHidden && !row.copy.isHidden && row.body.string == "let i = \(i)")
+            #expect(row.codeScroll.hasHorizontalScroller == (i != 1))
+            #expect(row.subviews.compactMap { $0 as? NSScrollView }.count == 1)
+            row.show(.activity(summary: "Looked up a file", detail: "Found it"), expanded: false)
+            #expect(row.body.isHidden && row.codeScroll.documentView == nil && row.codeScroll.isHidden)
+            #expect(row.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }.count == 1)
+            row.show(.prompt("Next"), expanded: false)
+            #expect(row.body.superview === row && !row.body.isHidden && row.body.string == "Next")
+            #expect(row.subviews.compactMap { $0 as? NSButton }.allSatisfy { $0.isHidden })
+        }
+    }
+
     @Test func userMessagesKeepTheirTrailingEdgeAndCenterTheTextAfterReflow() throws {
         _ = NSApplication.shared
         let row = BlockRow()
