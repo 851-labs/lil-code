@@ -39,5 +39,9 @@ struct WindowTests {
         #expect(root.changes == nil && root.inspectorButton == nil && button.superview == nil)
         #expect(root.composer.frame == home)
         #expect(root.composer.editor === editor)
+        model.perform(.select(model.threads[1].id))
+        root.layoutSubtreeIfNeeded()
+        #expect(root.inspectorButton === button && root.changes == nil)
+        checkHit(button)
     }
 }

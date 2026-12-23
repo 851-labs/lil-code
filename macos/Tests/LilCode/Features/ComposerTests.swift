@@ -359,6 +359,25 @@ struct ComposerTests {
         #expect(composer.editor === editor && !window.isVisible)
     }
 
+    @Test func measuringTheSamePickerTracksChangesToItsLabelAndIcon() {
+        _ = NSApplication.shared
+        var width = Composer.PickerWidth()
+        let picker = ComboBox("Project", placeholder: "Search…")
+        picker.title = "No Project"
+        let first = width.measure(picker)
+        picker.frame.size.width = 70
+        #expect(width.measure(picker) == first)
+        picker.title = "Show a project with a longer name"
+        #expect(width.measure(picker) > first)
+        picker.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        #expect(width.measure(picker) == picker.fitted)
+        picker.controlSize = .small
+        picker.font = .systemFont(ofSize: 16)
+        #expect(width.measure(picker) == picker.fitted)
+        picker.image = nil
+        #expect(width.measure(picker) == picker.fitted)
+    }
+
     @Test func compactControlsRemainReachable() throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())

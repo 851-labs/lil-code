@@ -30,7 +30,7 @@ final class ContextBar: Surface {
         let branches: [String]
     }
     private var choices: Choices?
-    private var widths: [CGFloat] = []
+    private var widths = [Composer.PickerWidth](repeating: .init(), count: 4)
     var focusEditor: () -> Void = {}
 
     init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
@@ -212,7 +212,6 @@ final class ContextBar: Surface {
             branch.update(Self.branchChoices(next.branches), selected: draft.branch)
         }
         branch.toolTip = "Base revision — \(draft.branch)"
-        widths = [host, project, location, branch].map { ceil($0.fittingSize.width) }
         needsLayout = true
     }
 
@@ -222,8 +221,7 @@ final class ContextBar: Surface {
         guard bounds.width > 0, bounds.height > 0 else { return }
         let gap: CGFloat = bounds.width < 500 ? 2 : 6
         let minimum = min(78, max(0, (bounds.width + gap) / CGFloat(fields.count) - gap))
-        guard widths.count >= fields.count else { return }
-        var widths = Array(self.widths.prefix(fields.count))
+        var widths = fields.enumerated().map { self.widths[$0].measure($1) }
         var overflow = widths.reduce(0, +) + gap * CGFloat(fields.count - 1) - bounds.width
         for field in [project, branch, location, host] where overflow > 0 {
             guard let index = fields.firstIndex(of: field) else { continue }

@@ -51,6 +51,36 @@ final class Composer: Surface, NSTextViewDelegate {
     private var accessChoices: [Access] = []
     private var previewIdentity: Identity?
     private var previewAccounts: [Account] = []
+
+    // A resize changes the space available to each picker, not its
+    // unconstrained width. Avoid building an AppKit fitting engine on each
+    // pass through layout while keeping changes to the actual label live.
+    struct PickerWidth {
+        private var title = ""
+        private var icon: CGSize?
+        private var font: NSFont?
+        private var size: NSControl.ControlSize = .regular
+        private var points: CGFloat?
+
+        @MainActor mutating func measure(_ button: ComboBox) -> CGFloat {
+            if let points, title == button.title, icon == button.image?.size, font == button.font,
+                size == button.controlSize
+            {
+                return points
+            }
+            title = button.title
+            icon = button.image?.size
+            font = button.font
+            size = button.controlSize
+            let width = button.fitted
+            points = width
+            return width
+        }
+    }
+    private var harnessWidth = PickerWidth()
+    private var modelWidth = PickerWidth()
+    private var accessWidth = PickerWidth()
+
     private static func harnessSymbol(_ provider: String) -> String {
         HarnessSymbol(provider: provider)?.rawValue ?? "person.crop.circle"
     }
@@ -194,12 +224,16 @@ final class Composer: Surface, NSTextViewDelegate {
         if let live {
             refreshAccounts(live, modelName: value.identity.model)
         } else {
-            if previewIdentity != value.identity || previewAccounts != model.accounts
-                || identity.isEnabled != (model.selected == nil)
-            {
+            let canSelect = model.selected == nil
+            let changed = previewIdentity != value.identity || previewAccounts != model.accounts
+            if changed {
                 refreshPreviewChoices(value)
                 previewIdentity = value.identity
                 previewAccounts = model.accounts
+            }
+            if changed || identity.isEnabled != canSelect {
+                identity.isEnabled = canSelect
+                identity.toolTip = canSelect ? "Choose account" : "This thread uses \(identity.title)"
             }
         }
 
@@ -230,6 +264,7 @@ final class Composer: Surface, NSTextViewDelegate {
         let enabled = !live.locked && !live.browsing && !live.connecting
         if identity.isEnabled != enabled { identity.isEnabled = enabled }
         guard menu != harnessMenu || label != harnessLabel else { return }
+        let sameProvider = harnessLabel?.provider == label.provider && harnessLabel?.id == label.id
         harnessLabel = label
         if let provider = live.connectingTo {
             identity.isEnabled = false
@@ -274,8 +309,10 @@ final class Composer: Surface, NSTextViewDelegate {
         }
         let choices = harnessChoices
         // A refresh must never change which billing source Return will select.
-        if identity.options != choices { identity.dismiss() }
-        identity.update(choices, selected: live.hasAccount ? live.accountID : nil)
+        let selectedID = live.hasAccount ? live.accountID : nil
+        let changed = identity.options != choices
+        if changed { identity.dismiss() }
+        if changed || identity.selectedID != selectedID { identity.update(choices, selected: selectedID) }
         let help =
             pinned
             ? "This conversation keeps its harness. Choose another to start a new chat."
@@ -283,8 +320,10 @@ final class Composer: Surface, NSTextViewDelegate {
         if live.hasAccount {
             let name = live.subscription ? live.provider : live.accountName
             let current = title(name, subscription: live.subscription)
-            identity.title = current
-            identity.image = symbolImage(named: Self.harnessSymbol(live.provider))
+            if identity.title != current { identity.title = current }
+            if !sameProvider || changed {
+                identity.image = symbolImage(named: Self.harnessSymbol(live.provider))
+            }
             let provider = live.accountName == live.provider ? "" : live.provider + " · "
             let model = modelName == "Default" ? "" : " · " + modelName
             let description = provider + title(live.accountName, subscription: live.subscription) + model
@@ -311,8 +350,6 @@ final class Composer: Surface, NSTextViewDelegate {
             Self.manageID, "Manage Accounts…", symbol: "person.crop.circle", keywords: "settings connections")
         identity.update(accounts + [manage], selected: value.identity.accountID)
         identity.image = nil
-        identity.isEnabled = model.selected == nil
-        identity.toolTip = identity.isEnabled ? "Choose account" : "This thread uses \(identity.title)"
         let provider = value.identity.provider
         let icon = HarnessSymbol(provider: provider)?.rawValue ?? "cpu"
         let options = (model.account?.models ?? []).map { ComboOption($0, $0, symbol: icon, section: provider) }
@@ -351,8 +388,11 @@ final class Composer: Surface, NSTextViewDelegate {
             editor.scrollRangeToVisible(editor.selectedRange())
             updateHeight()
         }
-        placeholder.stringValue = model.selected == nil ? "Ask anything…" : "Ask a follow-up…"
-        editor.setAccessibilityPlaceholderValue(placeholder.stringValue)
+        let prompt = model.selected == nil ? "Ask anything…" : "Ask a follow-up…"
+        if placeholder.stringValue != prompt {
+            placeholder.stringValue = prompt
+            editor.setAccessibilityPlaceholderValue(prompt)
+        }
         refreshChoices(value)
         if let live = model.connection?.state {
             editor.isEditable = !live.browsing && live.acceptsDraftEdits
@@ -482,20 +522,20 @@ final class Composer: Surface, NSTextViewDelegate {
             let short = value.access == .ask && (compact || !engine.isHidden && w < 560)
             let title = short ? "Ask to edit or run" : value.access.rawValue
             if access.title != title { access.title = title }
-            access.place(12, center - 13, ceil(access.fittingSize.width), 26)
+            access.place(12, center - 13, accessWidth.measure(access), 26)
             leading = access.frame.maxX + gap
         }
         var trailing = submit.frame.minX - gap
         if !engine.isHidden {
             let title = compact ? value.identity.model : "\(value.identity.provider) · \(value.identity.model)"
             if engine.title != title { engine.title = title }
-            let reserved = min(ceil(identity.fittingSize.width), w * 0.25)
-            let width = min(ceil(engine.fittingSize.width), max(0, trailing - leading - reserved - gap))
+            let reserved = min(harnessWidth.measure(identity), w * 0.25)
+            let width = min(modelWidth.measure(engine), max(0, trailing - leading - reserved - gap))
             engine.place(trailing - width, center - 13, width, 26)
             trailing = engine.frame.minX - gap
         }
         if connecting.isHidden {
-            let width = min(ceil(identity.fittingSize.width), max(0, trailing - leading))
+            let width = min(harnessWidth.measure(identity), max(0, trailing - leading))
             identity.place(trailing - width, center - 13, width, 26)
         } else {
             let inset: CGFloat = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 22

@@ -18,6 +18,11 @@ final class Content: Surface {
     let context: ContextBar
     let transcript = Transcript()
     private(set) var inspectorButton: ToolbarPanelButton?
+    private lazy var inspectorToggle: ToolbarPanelButton = {
+        let button = ChangesView.makeToggle()
+        button.invoke = { [weak self] in self?.toggleChanges() }
+        return button
+    }()
     private(set) var changes: ChangesView?
     private let changeSelection = ChangesView.Selection()
     private var prefersSidebar = true
@@ -140,7 +145,7 @@ final class Content: Surface {
             header.stringValue += " · Simulation"
         }
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
-        if window?.contentView === self { window?.title = windowTitle }
+        if let window, window.contentView === self, window.title != windowTitle { window.title = windowTitle }
         heading.isHidden = thread != nil
         // AppKit uses the scroll view beneath the title to locate the pane's
         // edges. Removing it on a new draft frosts the entire window toolbar.
@@ -240,10 +245,8 @@ final class Content: Surface {
     private func updateInspector(for thread: Conversation?) {
         if let thread {
             if inspectorButton == nil {
-                let toggle = ChangesView.makeToggle()
-                toggle.invoke = { [weak self] in self?.toggleChanges() }
-                inspectorButton = toggle
-                addSubview(toggle, positioned: .below, relativeTo: palette)
+                inspectorButton = inspectorToggle
+                addSubview(inspectorToggle, positioned: .below, relativeTo: palette)
                 updateToolbarControls()
             }
             if reviewing { changes?.show(thread) }
