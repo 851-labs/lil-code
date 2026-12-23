@@ -345,10 +345,18 @@ test('Mac welcome, project permissions and recovery are findable separately from
   assert.ok(retry.some(r => r.path === dev.path && r.hash === 'next-message'))
 })
 
-test('Dev chooses a project on New Thread and reopens conversations with their original accounts', () => {
+test('Dev groups conversations independently of projects and reopens a thread with its original account', () => {
   const guide = guides.find(g => g.path === '/mac-dev')
   const threads = guide.sections.find(section => section.id === 'threads').blocks.join(' ')
-  assert.match(threads, /sidebar.*messages and draft.*⌘N/)
+  assert.match(threads, /sidebar.*across accounts, projects and hosts.*draft/)
+  const organize = guide.sections.find(section => section.id === 'organize').blocks.join(' ')
+  assert.match(organize, /Right-click.*Grouping.*None.*Project.*Host/)
+  assert.match(organize, /New Section….*Drag.*Move to Section.*Archived.*Restore/)
+  assert.match(organize, /insertion line.*Move Up.*Move Down/)
+  assert.match(organize, /host, project, checkout and account stay the same.*no extra file access/)
+  assert.match(organize, /Deleting a section keeps its threads/)
+  const synced = guides.find(g => g.path === '/what-syncs').sections.find(s => s.id === 'second-computer')
+  assert.match(synced.blocks.join(' '), /Grouping → Host.*read-only.*original computer/)
   const project = guide.sections.find(section => section.id === 'add-project').blocks.join(' ')
   assert.match(project, /New Thread.*Below the composer.*This Mac.*project picker.*Add Project….*Add Project/)
   assert.match(project, /Manage Projects….*hide or show.*this Mac.*threads and permissions/)

@@ -50,7 +50,7 @@ export const macDev: Guide = {
       id: 'threads',
       title: 'Return to a thread',
       blocks: [
-        'Click a thread in the sidebar to return to its messages and draft. Press **⌘N** for a new thread without a folder.',
+        'The sidebar lists conversations across accounts, projects and hosts. Click a thread to return to its messages and draft. Click a group heading to fold or unfold it. Your conversation stays open. [Threads from another computer](/what-syncs#second-computer) open read-only.',
         'With both tools connected, ask Codex to name a feature in a project called **Notes**. Choose **New Chat with Claude Code** in the harness menu to draft release notes. Reopen the first thread in the sidebar. Replies still go to Codex with the original account and billing method.',
         'Switching harnesses keeps a new draft’s text, folder and access. Check all three before sending. In a thread, switching starts a new chat and leaves your unsent reply in the original thread.',
         'If you type before a draft loads or switch to an account that already has one, choose **Reopen Saved Draft** in the composer or the **Thread** menu. Each use opens one draft in its own window for the same account and trusted project folder or **No Project**. Nothing is merged or sent.',
@@ -58,10 +58,20 @@ export const macDev: Guide = {
       ],
     },
     {
+      id: 'organize',
+      title: 'Organize the sidebar',
+      blocks: [
+        'Right-click a thread or empty space in the sidebar and open **Grouping**. Choose **None** for a flat list, **Project** to group threads by folder or **Host** to group them by computer. This changes the list below your pinned threads and custom sections.',
+        'Right-click and choose **New Section…** to create **Side Projects**. Drag a thread there or right-click the thread and choose **Move to Section → Side Projects**. Choose **Pin** to move it to the top and **Unpin** to return it to the section. **Archive** puts it under **Archived** until you choose **Restore**.',
+        'To reorder pinned threads or threads in a custom section, drag one to the insertion line or right-click it and choose **Move Up** or **Move Down**. Right-click a section heading to rename, reorder or delete that section. Deleting a section keeps its threads.',
+        'A thread’s host, project, checkout and account stay the same when you move it. The agent gets no extra file access. [Grouping, sections and pins sync](/what-syncs) between paired computers.',
+      ],
+    },
+    {
       id: 'add-project',
       title: 'Choose a project on New Thread',
       blocks: [
-        'Press **⌘N** for **New Thread**. Below the composer, look for **This Mac** and open the project picker. It says **No Project** if you haven’t picked a folder. Search by name or path, or choose **Add Project…**. Check the folder in the Mac dialog and click **Add Project** only if you trust it. This saves the folder without giving the agent access. Switching folders keeps the text you typed and resets access for the new folder.',
+        'Click **New Thread** at the top of the sidebar or press **⌘N**. Below the composer, look for **This Mac** and open the project picker. It says **No Project** if you haven’t picked a folder. Search by name or path. To register another folder, choose **Add Project…** and check the path in the Mac dialog. Click **Add Project** only if you trust the folder. This saves the folder without giving the agent access.',
         'With the project selected, open **No project access** in the composer and choose **Read only**. File contents may go to your provider.',
         'With file access, choose **Project folder** for the current checkout or **New Worktree** for a [separate checkout](/projects-and-threads#choose). Try “Find the instructions for running tests in the README.”',
         'To shorten the list, choose **Manage Projects…** in the project picker. Click a folder to hide or show it on this Mac. A selected folder stays visible while you use it. Hiding a folder keeps its threads and permissions intact.',
