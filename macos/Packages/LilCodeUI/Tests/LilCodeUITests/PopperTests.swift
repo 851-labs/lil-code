@@ -302,6 +302,36 @@ struct PopperTests {
         #expect(root.subviews.compactMap { $0 as? Popper }.isEmpty)
     }
 
+    @Test func closingPickerKeepsTheOldFrameUntilReopeningOnTheNewOptions() throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let button = ComboBox("Project", placeholder: "Search…", keepsMenuInWindow: true)
+        root.addSubview(button)
+        button.place(80, 70, 140, 26)
+        button.update([ComboOption("old", "Old project")], selected: "old")
+        var chosen = [String]()
+        button.onSelect = { chosen.append($0) }
+        #expect(button.sendAction(button.action, to: button.target))
+        let panel = button.panel
+        let menu = try #require(panel.superview as? Popper)
+        let old = try #require(panel.list.row(for: .option("old")))
+        menu.dismiss(animated: true)
+        button.update([ComboOption("new", "New project")], selected: "new")
+        #expect(button.title == "New project" && button.selectedID == "new")
+        #expect(panel.list.row(for: .option("old")) === old)
+        panel.onSelect("old")
+        #expect(chosen.isEmpty && menu.accessibilityChildren()?.isEmpty == true)
+
+        #expect(button.sendAction(button.action, to: button.target))
+        #expect(panel.list.selectedID == .option("new") && panel.list.row(for: .option("old")) == nil)
+        panel.onSelect("old")
+        #expect(chosen.isEmpty && menu.isPresented)
+        panel.onSelect("new")
+        #expect(chosen == ["new"] && !menu.isPresented)
+    }
+
     @Test func projectManagementReusesTheMenuAndKeepsFolderActionsSeparate() throws {
         _ = NSApplication.shared
         let root = Surface()

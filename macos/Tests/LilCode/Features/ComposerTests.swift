@@ -217,6 +217,26 @@ struct ComposerTests {
         #expect(root.model.draft.access == .none)
     }
 
+    @Test func emptyDraftsStillSwitchUndoHistoryWhenChoosingAProject() throws {
+        _ = NSApplication.shared
+        let initial = ConnectedState(project: "No project", provider: "Codex", accountID: "a", accountName: "Work")
+        let live = ConnectedWindow(state: initial)
+        defer { live.window.close() }
+        let root = try #require(live.window.contentView as? Content)
+        let editor = root.composer.editor
+        let first = try #require(editor.undoManager)
+        let project = ConnectedState(
+            project: "Sample", provider: "Codex", accountID: "a", accountName: "Work",
+            projectID: "sample", projectPath: "/Sample")
+        live.render(project)
+        let selected = try #require(editor.undoManager)
+        #expect(editor.string.isEmpty && editor.selectedRange() == NSRange(location: 0, length: 0))
+        #expect(selected !== first)
+        live.render(initial)
+        #expect(root.composer.editor === editor && editor.undoManager === first)
+        #expect(editor.string.isEmpty && !editor.hasMarkedText())
+    }
+
     @Test func editorHistoryIsolatedByAccountAndProjectID() throws {
         _ = NSApplication.shared
         func snapshot(account: String, project: String) -> ConnectedState {

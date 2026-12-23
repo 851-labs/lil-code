@@ -102,6 +102,10 @@ public final class ComboBox: ActionButton {
         title = value?.title ?? label
         image = value.flatMap { $0.symbol.isEmpty ? nil : symbolImage(named: $0.symbol) }
         setAccessibilityValue(value?.title)
+        // A dismissed picker can still be fading out or parked in the window.
+        // Leave that image alone. show(_:) opens on the current options and
+        // selection before restoring focus, even after a rapid second click.
+        if popper == nil, contents?.superview is Popper { return }
         if let submenuID {
             guard options.contains(where: { $0.id == submenuID }), let page = submenu(submenuID) else {
                 dismiss()

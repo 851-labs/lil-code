@@ -328,7 +328,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         // Finish binding this frame before retiring its old hit targets.
         for key in unused {
             guard let row = mounted.removeValue(forKey: key) else { continue }
-            let recycle = row.canRecycle && spareRows.count < (style == .menu ? 14 : 32)
+            let recycle = row.canRecycle && spareRows.count < 32
             if style == .menu && recycle {
                 row.isHidden = true
             } else {

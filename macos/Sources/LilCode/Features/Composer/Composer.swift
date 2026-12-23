@@ -376,17 +376,24 @@ final class Composer: Surface, NSTextViewDelegate {
         if previousKey != key {
             for box in [access, identity, engine] { box.dismiss() }
         }
-        if previousKey != key || (!editor.hasMarkedText() && !editor.string.utf8.elementsEqual(value.text.utf8)) {
+        let sameText = editor.string.utf8.elementsEqual(value.text.utf8)
+        let composing = editor.hasMarkedText()
+        if previousKey != key || (!composing && !sameText) {
             if let previousKey { selections[previousKey] = editor.selectedRange() }
             editor.breakUndoCoalescing()
             if previousKey == key { undoHistory.removeValue(forKey: key) }
             previousKey = key
-            editor.string = value.text
-            let count = (value.text as NSString).length
-            let range = selections[key] ?? NSRange(location: count, length: 0)
-            editor.setSelectedRange(NSMaxRange(range) <= count ? range : NSRange(location: count, length: 0))
-            editor.scrollRangeToVisible(editor.selectedRange())
-            updateHeight()
+            // Crossing an account or project boundary still switches undo
+            // histories. Avoid asking TextKit to replace an empty draft with
+            // another empty draft unless we need to end marked input.
+            if composing || !sameText || !value.text.isEmpty {
+                editor.string = value.text
+                let count = (value.text as NSString).length
+                let range = selections[key] ?? NSRange(location: count, length: 0)
+                editor.setSelectedRange(NSMaxRange(range) <= count ? range : NSRange(location: count, length: 0))
+                editor.scrollRangeToVisible(editor.selectedRange())
+                updateHeight()
+            }
         }
         let prompt = model.selected == nil ? "Ask anything…" : "Ask a follow-up…"
         if placeholder.stringValue != prompt {
