@@ -466,12 +466,10 @@ for that team and checks the signed app before replacing the old copy. If
 the identity is unavailable or ambiguous, the installed app stays in place.
 Remove the file to return to ad hoc signing.
 
-After an ad hoc rebuild, macOS may need permission to read the local
-service’s saved Keychain items. Dev keeps the project names visible with a
-lock while it waits. Use **Allow Keychain Access…** to request one item at
-a time. A project or another account can require its own grant. Dev keeps
-approved values in memory for this session and leaves the profile intact
-if you decline.
+Dev reconnects through the same Keychain flow as the release app. After a
+signing change, macOS may ask for access to items saved by the previous
+build. Declining leaves the profile intact. Projects appear in the sidebar
+once the local service verifies them.
 
 On the first run only, you can append `--continue-from "/absolute/path/to/Lil Code Dev.app"`
 to use a previous copy’s profile. Choose a signed Dev preview in a direct

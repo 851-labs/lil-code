@@ -3,8 +3,6 @@ import LilCodeClient
 import LilCodeSDK
 
 struct WindowNotice: Equatable {
-    static let allowKeychain = WindowNotice("Allow Keychain Access…", .reconnect)
-
     let text: String
     let action: ConnectedState.Recovery?
 

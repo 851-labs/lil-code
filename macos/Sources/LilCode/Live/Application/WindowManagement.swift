@@ -67,10 +67,6 @@ extension LiveApplication {
         if initial != nil && window.surface.canReopenDraft() { window.showSavedDraft() }
         window.reconnect = { [weak self, weak window] in
             guard let self, let window else { return }
-            if let destination = window.blockedDestination, let previewCredentials {
-                previewCredentials.withApproval { navigate(destination, in: window) }
-                return
-            }
             reconnect(window.access)
         }
         window.setup = { [weak self, id = window.id] in self?.showAccounts(in: id) }

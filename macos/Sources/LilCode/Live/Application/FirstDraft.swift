@@ -4,11 +4,6 @@ import LilCodeClient
 /// The first editor can be used without a provider. No run client, billable
 /// action or default project access exists before a verified connection.
 @MainActor final class FirstDraft {
-    enum KeychainRetry: Equatable {
-        case discover
-        case connect(LocalSelection, restoring: Bool, account: String?, thread: String?)
-    }
-
     let id = UUID()
     let freshIdentity = UUID()
     let isPrimary: Bool
@@ -18,21 +13,8 @@ import LilCodeClient
     var input = ConnectedState.Input()
     var hasInput: Bool { SavedDraft(input) != SavedDraft() || surface.composing }
     var pending: LocalSelection?
-    var notice: WindowNotice? {
-        didSet { keychainRetry = nil }
-    }
-    private(set) var keychainRetry: KeychainRetry?
+    var notice: WindowNotice?
     var choosingProject = false
-
-    var acceptsDiscoveryNotice: Bool {
-        if case .connect = keychainRetry { return false }
-        return pending == nil
-    }
-
-    func keychainBlocked(_ retry: KeychainRetry, needsApproval: Bool) {
-        notice = needsApproval ? .allowKeychain : WindowNotice("Keychain unavailable · Retry", .reconnect)
-        keychainRetry = retry
-    }
 
     init(preferences: DisplayPreferences, updates: (any UpdateCommands)?, isPrimary: Bool) {
         self.isPrimary = isPrimary
@@ -158,26 +140,7 @@ extension LiveApplication {
             connectSaved(owner, in: draft, thread: selected)
         case .addAccount, .recover(.setup): showAccounts(in: id)
         case .recover(.signIn), .recover(.cancelSignIn): recoverAccount(in: id)
-        case .recover(.refresh):
-            if draft.keychainRetry == nil { discoverTools() }
-        case .recover(.reconnect):
-            guard opening == nil, panel == nil, draft.notice?.action == .reconnect else { return }
-            let allow = draft.notice == .allowKeychain
-            let retry = draft.keychainRetry
-            draft.notice = nil
-            func resume() {
-                if case .connect(let selection, let restoring, let account, let thread) = retry {
-                    connect(selection, restoring: restoring, in: id, account: account, thread: thread)
-                } else {
-                    draft.render(catalog)
-                    discoverTools()
-                }
-            }
-            if allow, retry != nil, let previewCredentials {
-                previewCredentials.withApproval { resume() }
-            } else {
-                resume()
-            }
+        case .recover(.refresh), .recover(.reconnect): discoverTools()
         case .addProject: selectProject(nil, adding: true, in: draft)
         case .chooseProject(let project): selectProject(project, adding: false, in: draft)
         default: break
@@ -221,14 +184,7 @@ extension LiveApplication {
                 draft.input = .init(text: draft.input.text)
                 draft.notice = nil
                 updateCatalog(choices)
-            } catch {
-                guard !Task.isCancelled else { return }
-                if case ServiceFailure.credentials = error, previewCredentials?.needsApproval == true {
-                    if draft.keychainRetry == nil { draft.keychainBlocked(.discover, needsApproval: true) }
-                } else {
-                    report(Self.reason(for: error))
-                }
-            }
+            } catch { if !Task.isCancelled { report(Self.reason(for: error)) } }
         }
     }
 }

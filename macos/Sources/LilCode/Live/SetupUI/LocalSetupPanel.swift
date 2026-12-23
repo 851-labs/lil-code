@@ -55,12 +55,6 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
     var openInstallationGuide: @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) }
     private var onStop: (@MainActor () -> Void)?
     private var stopID: UUID?
-    enum KeychainAction: String {
-        case connect = "Retry"
-        case load = "Reload Accounts"
-        case add = "Add Account"
-    }
-    private var keychainRetry: (action: KeychainAction, credentials: PreviewCredentials)?
     private var stopping = false {
         didSet { window.standardWindowButton(.closeButton)?.isEnabled = !stopping }
     }
@@ -220,12 +214,6 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
         send(.error(message, missingTool: missingTool, signIn: signIn))
     }
 
-    func offerKeychainAccess(_ action: KeychainAction, using credentials: PreviewCredentials) {
-        let step = action == .connect && state.usesAPI ? "Confirm API billing again, then choose" : "Choose"
-        showError("\(step) \(action.rawValue) to ask macOS for access to one Keychain item.")
-        keychainRetry = (action, credentials)
-    }
-
     func offerStop(_ message: String, action: @escaping @MainActor () -> Void) {
         onStop = action
         stopID = UUID()
@@ -289,26 +277,12 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
             return
         }
         if case .error = action { restoreWindow() }
-        let retry = keychainRetry
-        // A failed API connection clears billing consent. Checking it again
-        // keeps the offer, but a change of account, model or provider cancels it.
-        switch action {
-        case .allow: break
-        default: keychainRetry = nil
-        }
         let effect = state.apply(action)
         if !state.canStop {
             onStop = nil
             stopID = nil
         }
         render()
-        func request(_ button: KeychainAction, _ submit: () -> Void) {
-            if let retry, retry.action == button {
-                retry.credentials.withApproval(submit)
-            } else {
-                submit()
-            }
-        }
         switch effect {
         case .detect(let provider):
             Task { [weak self, detectProviders] in
@@ -328,9 +302,9 @@ package final class LocalSetupPanel: NSObject, NSWindowDelegate {
                 showError("Couldn’t open the installation guide. Check your default browser and try again.")
                 return
             }
-        case .addAccount(let launch): request(.add) { onAddAccount(launch) }
-        case .loadAccounts(let launch): request(.load) { onLoadAccounts(launch) }
-        case .connect(let selection): request(.connect) { onConnect(selection) }
+        case .addAccount(let launch): onAddAccount(launch)
+        case .loadAccounts(let launch): onLoadAccounts(launch)
+        case .connect(let selection): onConnect(selection)
         case nil: break
         }
     }

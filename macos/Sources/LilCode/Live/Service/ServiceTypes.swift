@@ -99,7 +99,7 @@ package enum ServiceFailure: Error, Equatable, LocalizedError {
     package var errorDescription: String? {
         switch self {
         case .missingHelper: "This copy of Lil Code is missing its local helper."
-        case .credentials: "The private credentials for this profile are unavailable. Check Keychain access."
+        case .credentials: "Lil Code couldn’t access the saved credentials for this profile."
         case .unavailable: "The local server did not confirm the operation. Check its status before retrying."
         case .occupied: "Another server is using this profile. Connect to it with an external session."
         case .denied: "The local server denied access."

@@ -12,23 +12,17 @@ package protocol ServiceCredentialsStore: Sendable {
 
 package struct KeychainServiceCredentials: ServiceCredentialsStore {
     let service: String
-    private let loginOnly: Bool
 
-    package init(loginOnly: Bool = false) {
-        service = LocalInstallation.current.keychainService
-        self.loginOnly = loginOnly
-    }
+    package init() { service = LocalInstallation.current.keychainService }
 
     // Use the local login Keychain. Ad hoc builds have no application
     // identifier entitlement for the data-protection Keychain.
     private func query(_ key: String) -> [CFString: Any] {
-        var fields: [CFString: Any] = [
+        [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccount: key,
         ]
-        if loginOnly { fields[kSecUseDataProtectionKeychain] = false }
-        return fields
     }
 
     package func load(key: String) throws -> Data? {

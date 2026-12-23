@@ -20,21 +20,7 @@ import Observation
     private var notice: WindowNotice?
     private var freshIdentity: UUID
     private var authorizationIDs: [DraftScope: UUID]
-    private(set) var connectionNotice: WindowNotice? {
-        didSet { blockedDestination = nil }
-    }
-    private(set) var blockedDestination: WorkspaceDestination?
-
-    func offerKeychainAccess(for destination: WorkspaceDestination) {
-        connectionNotice = .allowKeychain
-        blockedDestination = destination
-        render()
-    }
-
-    func clearBlockedDestination() {
-        if blockedDestination != nil { showAccountNotice(nil) }
-    }
-
+    private(set) var connectionNotice: WindowNotice?
     func showAccountNotice(_ value: WindowNotice?) {
         connectionNotice = value
         render()
@@ -196,7 +182,6 @@ import Observation
     }
 
     private func selected(_ id: String?) {
-        clearBlockedDestination()
         navigation &+= 1
         drafts.select(id)
         notice = nil
@@ -236,7 +221,6 @@ import Observation
                 drafts.edit(
                     input, in: id, hasProject: access.scope.projectID != nil, canApprove: access.hasApproval)
             else { return }
-            clearBlockedDestination()
             if notice != nil || pending {
                 notice = nil
                 render()

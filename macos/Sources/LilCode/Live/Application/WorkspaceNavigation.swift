@@ -15,7 +15,6 @@ enum WorkspaceDestination {
 struct WorkspaceCatalog: Sendable {
     var accounts: [ConnectedState.Account] = []
     var projects: [ConnectedState.Project] = []
-    var pendingProjectNames: [String] = []
     var harnesses: [ConnectedState.Harness] = []
     var history: [LilCodeAPI.ThreadRecord] = []
     var deviceID: String?
@@ -56,7 +55,6 @@ extension LiveApplication {
             report(reason)
             return
         }
-        window.clearBlockedDestination()
         if case .account(let id) = destination, let saved = catalog.accounts.first(where: { $0.id == id }),
             saved.needsConnection
         {
@@ -87,7 +85,6 @@ extension LiveApplication {
         window.locked = true
         if moving { window.surface.focus() }
         switching[id] = Task { [self, window] in
-            var retry = destination
             defer {
                 switching.removeValue(forKey: id)
                 window.pendingHarness = nil
@@ -120,9 +117,6 @@ extension LiveApplication {
                     else { return }
                     registered = true
                     projectID = project.id
-                    // The picker has already registered the folder. On retry
-                    // recheck the saved identity without asking for it again.
-                    retry = .project(project.id)
                 }
                 if !registered && connecting == nil && accountID == original.scope.accountID
                     && projectID == original.scope.projectID
@@ -212,9 +206,7 @@ extension LiveApplication {
                 if !windows.values.contains(where: { $0.feed === previous }) { await previous.close() }
             } catch {
                 guard !Task.isCancelled, !quitting else { return }
-                if case ServiceFailure.credentials = error, previewCredentials?.needsApproval == true {
-                    window.offerKeychainAccess(for: retry)
-                } else if case .connect(let choice) = destination {
+                if case .connect(let choice) = destination {
                     accountFailed(error, selection: choice, in: id)
                 } else if case .account(let selected) = destination,
                     let choice = try? await setup.selection(for: selected)

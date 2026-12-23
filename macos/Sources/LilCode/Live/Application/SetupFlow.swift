@@ -21,16 +21,11 @@ extension LiveApplication {
             guard let self, id == openingID, !Task.isCancelled, !quitting else { return }
             opening = nil
             let settings = try? saved.get()
-            // Show names while the service is unavailable. Only SidebarReader
-            // can put a project ID, path or conversation into the catalog.
-            if catalog.deviceID == nil {
-                catalog.pendingProjectNames = settings?.projects.map { $0.value.url.lastPathComponent } ?? []
-            }
             if let selection = settings?.accounts.first?.value.selection {
                 didGetStarted = true
                 let draft = startDraft()
                 connect(selection, restoring: true, in: draft.id)
-            } else if didGetStarted || saved.failed || !catalog.pendingProjectNames.isEmpty {
+            } else if didGetStarted || saved.failed || settings?.projects.isEmpty == false {
                 let draft = startDraft()
                 if saved.failed {
                     draft.notice = WindowNotice("Check saved accounts in Settings", .setup)
@@ -69,20 +64,15 @@ extension LiveApplication {
                 let choices = try await reader.read(setup)
                 guard !Task.isCancelled, !quitting, service === owner else { return }
                 updateCatalog(choices)
-                for draft in draftWindows.values where draft.acceptsDiscoveryNotice {
-                    guard draft.notice?.action == .reconnect else { continue }
+                for draft in draftWindows.values where draft.notice?.action == .reconnect {
                     draft.notice = nil
                     draft.render(choices)
                 }
                 observeSidebar(using: owner, reader: reader)
             } catch {
                 guard !Task.isCancelled, !quitting, service === owner else { return }
-                for draft in draftWindows.values where draft.acceptsDiscoveryNotice {
-                    if case ServiceFailure.credentials = error {
-                        draft.keychainBlocked(.discover, needsApproval: previewCredentials?.needsApproval == true)
-                    } else {
-                        draft.notice = WindowNotice("Couldn’t load harnesses · Retry", .reconnect)
-                    }
+                for draft in draftWindows.values where draft.pending == nil {
+                    draft.notice = WindowNotice("Couldn’t load harnesses · Retry", .reconnect)
                     draft.render(catalog)
                 }
             }
@@ -156,7 +146,7 @@ extension LiveApplication {
                 guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                 opening = nil
                 panel?.showAccounts(accounts)
-            } catch { await self?.failedSetup(error, id: id, action: .load) }
+            } catch { await self?.failedSetup(error, id: id) }
         }
     }
 
@@ -227,19 +217,12 @@ extension LiveApplication {
                     opening = nil
                     initial.pending = nil
                     guard draftWindows[initial.id] === initial else { return }
-                    if case ServiceFailure.credentials = error {
-                        repairs[initial.id] = nil
-                        initial.keychainBlocked(
-                            .connect(selection, restoring: restoring, account: account, thread: thread),
-                            needsApproval: previewCredentials?.needsApproval == true)
-                        initial.render(catalog)
-                        initial.surface.focus()
-                        return
-                    }
                     accountFailed(error, selection: selection, in: initial.id)
+                    // A denied credential read must not immediately repeat in the sidebar.
+                    if case ServiceFailure.credentials = error { return }
                     observeSidebar(using: service)
                 } else {
-                    await failedSetup(error, id: id, action: .connect)
+                    await failedSetup(error, id: id)
                 }
             }
         }
@@ -275,11 +258,11 @@ extension LiveApplication {
                         }
                     }
                 }
-            } catch { await self?.failedSetup(error, id: id, action: .add) }
+            } catch { await self?.failedSetup(error, id: id) }
         }
     }
 
-    private func failedSetup(_ error: Error, id: UUID, action: LocalSetupPanel.KeychainAction) async {
+    private func failedSetup(_ error: Error, id: UUID) async {
         guard id == openingID, !Task.isCancelled, !quitting else { return }
         let owner = service
         let request = await owner?.setupStop(after: error)
@@ -289,9 +272,7 @@ extension LiveApplication {
             draft.pending = nil
             draft.render(catalog)
         }
-        if case ServiceFailure.credentials = error, let previewCredentials, previewCredentials.needsApproval {
-            panel?.offerKeychainAccess(action, using: previewCredentials)
-        } else if let owner, let request {
+        if let owner, let request {
             panel?.offerStop(Self.reason(for: error)) { [weak self] in
                 guard let self, openingID == id, self.service === owner else { return }
                 stopForSetup(request, using: owner)
