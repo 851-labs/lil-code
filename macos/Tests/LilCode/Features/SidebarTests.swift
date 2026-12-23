@@ -729,10 +729,18 @@ struct SidebarTests {
         #expect(!drag.drop(at: prior) && edits.count == count)
         try #require(drag.begin(source))
         let bottom = CGPoint(x: 44, y: side.bounds.maxY - 2)
+        let before = list.documentVisibleRect.minY
         drag.update(at: bottom)
+        let firstFrame = list.documentVisibleRect.minY
+        #expect(firstFrame > before)
+        drag.update(at: bottom)
+        #expect(list.documentVisibleRect.minY == firstFrame)
         drag.advance(by: 1.0 / 60)
-        #expect(list.documentVisibleRect.minY > 0)
+        #expect(list.documentVisibleRect.minY > firstFrame)
         drag.cancel()
+        let stopped = list.documentVisibleRect.minY
+        drag.advance(by: 1.0 / 120)
+        #expect(list.documentVisibleRect.minY == stopped)
         #expect(drag.source == nil && drag.destination == nil && edits.count == count)
         try #require(drag.begin(source))
         state.locked = true

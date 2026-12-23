@@ -91,13 +91,21 @@ import LilCodeUI
         pointer = point
         let top = point.y - side.list.topPadding
         let bottom = side.bounds.maxY - point.y
+        let stationary = velocity == 0
         velocity = max(0, 28 - bottom) - max(0, 28 - top)
         if velocity == 0 {
             stopScrolling()
-        } else if link == nil, side.window?.isVisible == true {
-            let display = side.displayLink(target: self, selector: #selector(scroll(_:)))
-            display.add(to: .main, forMode: .common)
-            link = display
+        } else if stationary {
+            // Move on edge entry. Further pointer updates adjust velocity,
+            // leaving the display link in charge of subsequent steps.
+            let rate = max(60, side.window?.screen?.maximumFramesPerSecond ?? 60)
+            let operation = advance(by: 1.0 / Double(rate))
+            if velocity != 0, side.window?.isVisible == true {
+                let display = side.displayLink(target: self, selector: #selector(scroll(_:)))
+                display.add(to: .main, forMode: .common)
+                link = display
+            }
+            return operation
         }
         return indicate(at: point)
     }
@@ -107,17 +115,24 @@ import LilCodeUI
         advance(by: time)
     }
 
-    func advance(by interval: TimeInterval) {
+    @discardableResult
+    func advance(by interval: TimeInterval) -> NSDragOperation {
         guard let side = sidebar, let document = side.list.documentView, source != nil,
             velocity != 0
-        else { return stopScrolling() }
+        else {
+            stopScrolling()
+            return []
+        }
         let clip = side.list.contentView
         let limit = max(0, document.bounds.height - clip.bounds.height)
         let y = min(limit, max(0, clip.bounds.minY + interval * velocity * 24))
-        guard abs(y - clip.bounds.minY) >= 0.25 else { return stopScrolling() }
-        clip.scroll(to: CGPoint(x: 0, y: y))
-        side.list.reflectScrolledClipView(clip)
-        _ = indicate(at: pointer)
+        if abs(y - clip.bounds.minY) >= 0.25 {
+            clip.scroll(to: CGPoint(x: 0, y: y))
+            side.list.reflectScrolledClipView(clip)
+        } else {
+            stopScrolling()
+        }
+        return indicate(at: pointer)
     }
 
     private func stopScrolling() {
