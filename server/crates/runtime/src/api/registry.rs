@@ -103,6 +103,22 @@ pub(super) static METHODS: LazyLock<Vec<Route>> = LazyLock::new(|| {
         write(methods::THREAD_UPDATE, |ctx, input| {
             ctx.scope().update_thread(input)
         }),
+        read(methods::SIDEBAR_READ, |ctx, _| ctx.scope().sidebar()),
+        write(methods::SIDEBAR_GROUP, |ctx, input| {
+            ctx.scope().group_threads(input)
+        }),
+        write(methods::SECTION_CREATE, |ctx, input| {
+            ctx.scope().create_section(input)
+        }),
+        write(methods::SECTION_RENAME, |ctx, input| {
+            ctx.scope().rename_section(input)
+        }),
+        write(methods::SECTION_MOVE, |ctx, input| {
+            ctx.scope().move_section(input)
+        }),
+        write(methods::SECTION_DELETE, |ctx, input| {
+            ctx.scope().delete_section(input)
+        }),
         write(methods::TURN_START, |ctx, input| {
             Ok(ctx.turns().start_turn(input)?.pending())
         }),

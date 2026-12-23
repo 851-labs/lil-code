@@ -272,7 +272,7 @@ impl App {
                         {
                             continue;
                         }
-                        Ok(Change::Refresh) => continue,
+                        Ok(Change::Refresh | Change::Sidebar) => continue,
                         _ => break,
                     }
                 }

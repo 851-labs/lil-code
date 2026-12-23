@@ -50,10 +50,11 @@ impl StoredVersion {
             ));
         }
 
-        // Only account profile deletion is permanent. Every other key uses
-        // (logical stamp, writer) including credentials and preference resets.
-        let removed = incoming.is_account_profile() && self.tombstone;
-        let removing = incoming.is_account_profile() && incoming.body == "null";
+        // A stale rename must never resurrect a deleted account or section.
+        // Credentials, preferences and thread placement remain reversible.
+        let permanent = incoming.is_account_profile() || incoming.kind == "section";
+        let removed = permanent && self.tombstone;
+        let removing = permanent && incoming.body == "null";
         Ok((removing, candidate) > (removed, current))
     }
 }

@@ -1,5 +1,8 @@
 //! Exercise page authentication and atomic cursor updates through the public API.
 
+#[path = "replication/sidebar.rs"]
+mod sidebar;
+
 use lil_code_protocol::error::Error;
 use lil_code_store::{
     Db,

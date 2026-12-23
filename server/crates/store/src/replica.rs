@@ -4,7 +4,7 @@
 //!
 //! A cursor belongs to the sender's local SQL sequence. Imported winners get
 //! fresh local sequence numbers for forwarding. Replays and losing writes never
-//! advance that sequence. Permanent account tombstones outrank live profiles.
+//! advance that sequence. Deleted account and section IDs stay retired.
 //! Otherwise the largest (logical stamp, writer ID) wins independently of delivery order.
 //!
 //! The device layer owns membership and transaction boundaries. This module

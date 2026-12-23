@@ -45,8 +45,17 @@ impl super::Scope<'_> {
 
     pub(crate) fn update_thread(&self, input: ThreadUpdate) -> Result<Pending<Ack>> {
         let thread = self.thread(&input.thread_id)?;
-        if input.pinned.is_none() && input.archived.is_none() && input.title.is_none() {
-            return Err(Error::invalid("Choose a title, pin or archive change"));
+        let fields = input.pinned.is_some() || input.archived.is_some() || input.title.is_some();
+        if let Some(placement) = input.placement {
+            let db = self.shared_layout()?;
+            if fields {
+                return Err(Error::invalid("Send placement on its own"));
+            }
+            db.place_thread(&input.thread_id, placement)?;
+        } else if !fields {
+            return Err(Error::invalid(
+                "Choose a title, pin, archive or placement change",
+            ));
         }
         // Keep presentation separate from the execution owner's signed
         // thread. A later turn can update the head without undoing a rename.

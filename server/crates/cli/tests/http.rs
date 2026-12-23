@@ -1,4 +1,7 @@
 //! Black-box tests. Use only the executable and its documented wire format.
+#[path = "http/sidebar.rs"]
+mod sidebar;
+
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Stdio, time::Duration};
 
 use reqwest::{Client, Response, StatusCode, Url, redirect::Policy};

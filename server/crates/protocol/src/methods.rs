@@ -11,6 +11,7 @@ mod conversation;
 mod devices;
 mod git;
 mod projects;
+mod sidebar;
 mod tasks;
 mod tools;
 
@@ -20,6 +21,7 @@ pub use conversation::*;
 pub use devices::*;
 pub use git::*;
 pub use projects::*;
+pub use sidebar::*;
 pub use tasks::*;
 pub use tools::*;
 

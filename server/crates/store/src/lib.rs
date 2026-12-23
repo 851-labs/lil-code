@@ -21,6 +21,7 @@ mod receipts;
 mod records;
 pub mod replica;
 mod sessions;
+mod sidebar;
 mod tasks;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]

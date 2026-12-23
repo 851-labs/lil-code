@@ -50,7 +50,13 @@ impl Record {
                     .map(|record| record.body.as_str());
                 (rules.settings)(db, &self.kind, &self.id, &self.body, profile)
             }
-            // Account and preference tombstones above have additional key rules.
+            "grouping" => {
+                if self.id != "sidebar" || !self.body.trim_start().starts_with('"') {
+                    return Err(invalid());
+                }
+                self.parse::<lil_code_protocol::Grouping>().map(|_| ())
+            }
+            // Settings above have additional key rules.
             _ if self.body == "null" && self.ownership() == Ownership::AnyMember => Ok(()),
             "project" => {
                 let project: Project = self.parse()?;
@@ -63,9 +69,16 @@ impl Record {
                 Ok(())
             }
             "pin" | "organization" => self.parse::<bool>().map(|_| ()),
-            "title" => {
-                let title = self.parse::<String>()?;
-                if !lil_code_protocol::valid_label(&title, 200) {
+            "title" | "section" => {
+                let limit = if self.kind == "title" { 200 } else { 120 };
+                if !lil_code_protocol::valid_label(&self.parse::<String>()?, limit) {
+                    return Err(invalid());
+                }
+                Ok(())
+            }
+            "sectionOrder" | "pinOrder" | "memberOrder" => self.parse::<i64>().map(|_| ()),
+            "sectionMember" => {
+                if !valid_id(&self.parse::<String>()?) {
                     return Err(invalid());
                 }
                 Ok(())

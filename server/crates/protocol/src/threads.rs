@@ -193,6 +193,9 @@ pub struct ThreadUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 200))]
     pub title: Option<String>,
+    /// Use alone with an unfiltered organizer grant. Omit beforeThreadId to append.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<crate::Placement>,
 }
 
 /// Conversation metadata, execution owner and latest turn state.

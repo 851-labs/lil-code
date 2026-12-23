@@ -145,9 +145,9 @@ impl Record {
             "attachment" | "thread" | "turn" | "item" | "patch" | "interaction" => {
                 Ownership::OriginalWriter
             }
-            "project" | "preference" | "account" | "pin" | "organization" | "title" => {
-                Ownership::AnyMember
-            }
+            "project" | "preference" | "account" | "pin" | "organization" | "title"
+            | "grouping" | "section" | "sectionOrder" | "sectionMember" | "pinOrder"
+            | "memberOrder" => Ownership::AnyMember,
             _ => Ownership::LocalOnly,
         }
     }

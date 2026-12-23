@@ -18,7 +18,7 @@ impl Sink {
         {
             loop {
                 match changes.recv().await {
-                    Ok(Change::Project(_) | Change::Thread { .. }) => continue,
+                    Ok(Change::Project(_) | Change::Thread { .. } | Change::Sidebar) => continue,
                     Ok(Change::Access | Change::Refresh) | Err(RecvError::Lagged(_)) => break,
                     Err(RecvError::Closed) => return,
                 }

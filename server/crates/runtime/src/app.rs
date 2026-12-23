@@ -25,6 +25,8 @@ use tokio_util::sync::CancellationToken;
 pub(crate) enum Change {
     Access,
     Refresh,
+    /// Section names and grouping are visible only without a filter.
+    Sidebar,
     Project(String),
     Thread {
         project: Option<String>,

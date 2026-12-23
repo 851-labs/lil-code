@@ -267,7 +267,7 @@ pub const THREAD_START: Method<StartThread, Receipt> = Method::mutation(
 pub const THREAD_UPDATE: Method<ThreadUpdate, Ack> = Method::mutation(
     "thread.update",
     Scoped(Scope::Organize),
-    "Rename, pin or archive a conversation without changing its execution",
+    "Rename, pin, move or archive a conversation without changing its execution",
     || json!({"requestId": "pin-1", "threadId": "t1", "pinned": true}),
 );
 

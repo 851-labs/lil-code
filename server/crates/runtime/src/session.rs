@@ -100,6 +100,7 @@ impl Subscription {
                 {
                     project
                 }
+                Ok(Change::Sidebar) if grant.unrestricted() => None,
                 Ok(Change::Refresh) | Err(RecvError::Lagged(_)) => None,
                 Err(RecvError::Closed) => return None,
                 _ => continue,

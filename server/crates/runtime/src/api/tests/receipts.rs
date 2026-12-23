@@ -156,6 +156,41 @@ async fn failed_resume_receipt_preserves_the_paused_head_and_retry_launches_once
 }
 
 #[tokio::test]
+async fn section_order_and_name_publish_together_only_after_commit() {
+    let root = tempfile::tempdir().unwrap();
+    let (_runtime, app, control) = offline(root.path()).await;
+    let mut events = app.bus.subscribe();
+    let create = || {
+        app.execute(
+            app.owner,
+            "section.create",
+            json!({
+                "requestId":"create","name":"Work"
+            }),
+        )
+    };
+    let read = || app.execute(app.owner, "sidebar.read", json!({})).unwrap();
+    let before = app.lock().unwrap().revision().unwrap();
+    app.lock().unwrap().fail_receipt_writes(true).unwrap();
+    assert_eq!(create().unwrap_err().code, "internal");
+    assert_eq!(read()["sections"], json!([]));
+    assert_eq!(app.lock().unwrap().revision().unwrap(), before);
+    assert!(events.is_empty());
+    app.lock().unwrap().fail_receipt_writes(false).unwrap();
+    let created = create().unwrap();
+    assert!(matches!(events.try_recv(), Ok(Change::Sidebar)));
+    assert_eq!(create().unwrap(), created);
+    assert!(events.is_empty());
+    assert_eq!(
+        read()["sections"],
+        json!([{
+            "sectionId":created["sectionId"], "name":"Work", "threadIds":[]
+        }])
+    );
+    control.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_failed_receipt_neither_publishes_nor_consumes_the_request_id() {
     use tokio::sync::broadcast::error::TryRecvError;
 

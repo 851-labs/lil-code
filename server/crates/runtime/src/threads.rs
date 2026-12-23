@@ -9,6 +9,7 @@ pub(crate) mod imports;
 pub(crate) mod interaction;
 mod location;
 pub(crate) mod queue;
+mod sidebar;
 mod start;
 mod views;
 
