@@ -178,7 +178,7 @@ final class Composer: Surface, NSTextViewDelegate {
         access.update(
             options.map { ComboOption($0.rawValue, $0.rawValue, symbol: $0.symbol) },
             selected: value.access.rawValue)
-        access.isEnabled = live?.canChooseAccess ?? true
+        access.isEnabled = model.canChooseAccess
         access.toolTip = value.access.help(for: project)
         access.setAccessibilityHelp(access.toolTip)
     }
@@ -327,14 +327,7 @@ final class Composer: Surface, NSTextViewDelegate {
         placeholder.isHidden = !editor.string.isEmpty
         let phase = model.current?.phase ?? .idle
         let running = phase == .streaming
-        let ready =
-            phase.canSend && model.available
-            && !editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if let live = model.connection?.state {
-            submit.isEnabled = !live.locked && (running ? live.canStop : (ready && live.canSend))
-        } else {
-            submit.isEnabled = running || ready
-        }
+        submit.isEnabled = running ? model.canStop : model.canSend(editor.string)
         let symbol = running ? stopIcon : sendIcon
         if submit.image !== symbol { submit.image = symbol }
         submit.toolTip =

@@ -65,16 +65,14 @@ extension Content {
                         model?.perform(.retry(id))
                     }, at: 1)
             }
-            if !thread.phase.canSend && model.connection?.state.canStop != false {
+            if model.canStop {
                 items.insert(
                     PaletteAction("Stop current turn", icon: "stop.circle", hint: Shortcut.stop.hint) {
                         [weak model] in
                         if model?.selected == id { model?.perform(.stop) }
                     }, at: 1)
             }
-        } else if model.connection == nil
-            || (model.connection?.state.canChooseAccess == true && model.draft.access != .none)
-        {
+        } else if model.canChooseLocation {
             let place: Location = model.draft.location == .local ? .worktree : .local
             items.append(
                 PaletteAction(
@@ -83,8 +81,7 @@ extension Content {
                     model?.perform(.location(place))
                 })
         }
-        let allowsAccess = model.connection?.state.canChooseAccess ?? true
-        for access in Access.allCases where allowsAccess && model.draft.access != access {
+        for access in Access.allCases where model.canChooseAccess && model.draft.access != access {
             let title = access.rawValue
             items.append(
                 PaletteAction(title, icon: "checkmark.shield", hint: "Access") { [weak model] in

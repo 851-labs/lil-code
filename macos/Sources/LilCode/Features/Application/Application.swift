@@ -184,15 +184,11 @@ import AppKit
             menuItem.state = model.selected == id ? .on : .off
             return true
         case #selector(send):
-            return model.available && (model.current?.phase ?? .idle).canSend
-                && !model.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return model.canSend(model.draft.text)
         case #selector(allow), #selector(decline):
-            guard case .waiting = model.current?.phase else { return false }
-            if let state = model.connection?.state { return state.canDecide }
-            return menuItem.action == #selector(decline) || model.available
+            return model.canRespond(allow: menuItem.action == #selector(allow))
         case #selector(stop):
-            if let state = model.connection?.state { return state.canStop }
-            return !(model.current?.phase ?? .idle).canSend
+            return model.canStop
         case #selector(reviewRequest):
             guard case .waiting = model.current?.phase else { return false }
             return true

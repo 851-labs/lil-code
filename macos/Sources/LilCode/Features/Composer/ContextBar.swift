@@ -79,7 +79,7 @@ final class ContextBar: Surface {
             project.isEnabled = false
             host.isEnabled = false
             location.isHidden = draft.access == .none
-            location.isEnabled = !location.isHidden && live.canChooseAccess
+            location.isEnabled = model.canChooseLocation
             location.toolTip = "Choose where to work in \(path)"
             branch.isHidden = location.isHidden || draft.location != .worktree
             branch.isEnabled = !branch.isHidden && location.isEnabled && live.branches.count > 1

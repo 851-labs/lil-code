@@ -91,56 +91,7 @@ import Foundation
         send(.edit(state.selected, input))
     }
 
-    func perform(_ command: Command, model: ConversationModel) {
-        guard !state.locked else { return }
-        switch command {
-        case .chooseProject(let id) where id == nil || state.projects.contains(where: { $0.id == id }):
-            if id == state.projectID { send(.select(nil)) } else { send(.chooseProject(id)) }
-        case .addProject:
-            send(.addProject)
-        case .account(let id) where id != state.accountID && state.accounts.contains(where: { $0.id == id }):
-            send(.chooseAccount(id))
-        case .addAccount:
-            send(.addAccount)
-        case .new(let project) where project == state.project:
-            send(.select(nil))
-        case .select(let id):
-            guard let row = state.threads.first(where: { threadIDs[$0.id] == id }) else { return }
-            send(.select(row.id))
-        case .access(let value) where state.canChooseAccess:
-            var input = model.draft
-            input.access = value
-            if value == .none && state.selected == nil {
-                input.location = .local
-                input.branch = "HEAD"
-            }
-            model.draft = input
-            model.changed()
-        case .branch(let base)
-        where state.canChooseAccess && model.draft.access != .none && state.selected == nil
-            && state.branches.contains(base):
-            model.draft.branch = base
-            model.changed()
-        case .location(let location)
-        where state.canChooseAccess && model.draft.access != .none && state.selected == nil:
-            model.draft.location = location
-            model.changed()
-        case .send:
-            guard state.canSend, !model.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                (model.current?.phase ?? .idle).canSend
-            else { return }
-            send(.send(state.selected))
-        case .stop:
-            if state.canStop, let selected = state.selected { send(.stop(selected)) }
-        case .respond(let id, let approval, let allow):
-            guard state.canDecide, let thread = state.selected, threadIDs[thread] == id,
-                model.current?.phase == .waiting(approval), let request = approval.serverID,
-                let details = approval.details
-            else { return }
-            send(.decide(thread: thread, approval: request, details: details, allow: allow))
-        default:
-            // Organization and provider binding are not simulated for live threads.
-            break
-        }
+    func serverID(for thread: UUID) -> String? {
+        threadIDs.first { $0.value == thread }?.key
     }
 }
