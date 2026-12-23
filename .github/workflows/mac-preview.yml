@@ -46,13 +46,15 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       github.repository == '851-labs/lil-code' &&
       github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Select and verify the release Xcode
+        run: bash release/check-xcode.sh --select-on-runner
       - name: Check reviewed inputs and run offline release tests
         shell: bash
         run: |
@@ -94,7 +96,7 @@ jobs:
     environment:
       name: mac-preview-signing
       deployment: false
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 75
     env:
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
@@ -106,6 +108,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Select and verify the release Xcode
+        run: bash release/check-xcode.sh --select-on-runner
       - name: Check live feed and build the reviewed revision
         shell: bash
         env:

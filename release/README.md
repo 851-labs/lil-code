@@ -1,8 +1,8 @@
 # Lil Code preview packaging
 
-Use a native Apple silicon Mac, Xcode with the macOS 26 SDK or later, stable Rust
-and Python 3.9 or later. Start in the repository root. Run all release commands
-only against reviewed code.
+Use an Apple silicon Mac, stable Rust and Python 3.9 or later. From the repository
+root, run `bash release/check-xcode.sh` to check your toolchain against CI.
+Run all release commands only against reviewed code.
 
 ## Build a local preview
 
