@@ -70,7 +70,15 @@ plutil -replace CFBundleIdentifier -string "$id" "$next/Contents/Info.plist"
 codesign --force --sign - "$next"
 [[ $(preview_id "$next") == "$id" ]]
 cmp "$1" "$next/Contents/Helpers/lil-code"
-if [[ $mode == update ]] && diff -qr "$app" "$next" >/dev/null; then mode=reopen; fi
+# Compare framework links themselves. Following Versions/Current revisits the same tree.
+if [[ $mode == update ]]; then
+    if diff -qr --no-dereference "$app" "$next" >/dev/null; then
+        mode=reopen
+    elif [[ $? != 1 ]]; then
+        echo 'Could not compare Dev builds. Nothing replaced.' >&2
+        exit 1
+    fi
+fi
 xcrun swift Scripts/InstallDev.swift "$mode" "$stage" "$id" "$original"
 open "$app"
 printf '%s\n' "$app"

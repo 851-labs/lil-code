@@ -15,6 +15,22 @@ cd "$scratch"
 
 printf 'int main(void) { return 0; }\n' | xcrun clang -x c - -o helper
 codesign --force --sign - helper
+cp helper client
+
+# Mirror Sparkle's two paths to the same versioned resources.
+framework=Fixture.framework
+mkdir -p "$framework/Versions/A/Resources"
+ln -s A "$framework/Versions/Current"
+ln -s Versions/Current/Resources "$framework/Resources"
+ln -s Versions/Current/Fixture "$framework/Fixture"
+printf 'int fixture(void) { return 0; }\n' | xcrun clang -dynamiclib -x c - -o "$framework/Versions/A/Fixture"
+plist="$framework/Versions/A/Resources/Info.plist"
+plutil -create xml1 "$plist"
+plutil -insert CFBundleIdentifier -string test.Fixture "$plist"
+plutil -insert CFBundlePackageType -string FMWK "$plist"
+plutil -insert CFBundleExecutable -string Fixture "$plist"
+codesign --force --sign - "$framework"
+
 cat > bin/open <<'SH'
 #!/bin/bash
 printf '%s\n' "$@" >> "$HOME/opened"
@@ -24,8 +40,9 @@ cat > Scripts/build-app <<'SH'
 set -euo pipefail
 [[ $# == 5 && $1 == lil-code-dev && $2 == --local-helper && $4 == --output && $5 == "$HOME/"* ]]
 app="$5/Lil Code Dev.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers"
-cp "$3" "$app/Contents/MacOS/lil-code"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Frameworks"
+cp -R Fixture.framework "$app/Contents/Frameworks/"
+cp client "$app/Contents/MacOS/lil-code"
 cp "$3" "$app/Contents/Helpers/lil-code"
 plist="$app/Contents/Info.plist"
 plutil -create xml1 "$plist"
@@ -44,6 +61,7 @@ plist="$app/Contents/Info.plist"
 run() {
     : > "$HOME/opened"
     Scripts/run-dev "$scratch/helper" "$@" >log 2>&1 || { cat log >&2; exit 1; }
+    if grep -q 'Directory loop detected' log; then cat log >&2; exit 1; fi
     [[ $(cat "$HOME/opened") == "$app" ]]
     [[ $(plutil -extract CFBundleVersion raw "$plist") == "$BUILD_NUMBER" ]]
     codesign --verify --deep --strict "$app"
@@ -71,6 +89,13 @@ inode=$(stat -f %i "$app")
 run
 [[ $(stat -f %i "$app") == "$inode" ]]
 
+# The main executable and build number stay unchanged while the helper changes.
+codesign --force --sign - --identifier test.changed-helper helper
+run
+[[ $(stat -f %i "$app") != "$inode" ]]
+cmp helper "$app/Contents/Helpers/lil-code"
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$id" ]]
+
 mkdir "$root/Previous" "$root/Production" "$HOME/Outside"
 mv "$app" "$root/Previous/"
 previous="$root/Previous/$name"
@@ -91,6 +116,6 @@ rmdir "$root/Current/.updating"
 run --continue-from "$previous"
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$id" ]]
 reject 'already has a profile' --continue-from "$previous"
-diff -qr "$previous" "$HOME/Outside/$name"
+diff -qr --no-dereference "$previous" "$HOME/Outside/$name"
 codesign --verify --deep --strict "$production"
 echo 'Verified Dev install, update, reopen and profile selection in a disposable home.'
