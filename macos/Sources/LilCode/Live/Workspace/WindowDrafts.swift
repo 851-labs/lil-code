@@ -1,8 +1,10 @@
+import Dependencies
 import Foundation
 import LilCodeClient
 
 /// One main-actor owner per mounted editor. Disk I/O is isolated in DraftStore.
 @MainActor final class WindowDrafts {
+    @Dependency(\.continuousClock) private var clock
     private let store: DraftStore
     private let scope: DraftScope
     private(set) var value: SavedWindow
@@ -53,9 +55,9 @@ import LilCodeClient
     private func changed() {
         revision &+= 1
         debounce?.cancel()
-        debounce = Task { [weak self] in
+        debounce = Task { [weak self, clock] in
             do {
-                try await Task.sleep(for: .milliseconds(250))
+                try await clock.sleep(for: .milliseconds(250))
                 try await self?.write()
             } catch is CancellationError {
             } catch { self?.failed() }

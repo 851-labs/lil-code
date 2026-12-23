@@ -1,10 +1,12 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 @testable import LilCodeUI
 
 @MainActor
+@Suite(.dependency(\.continuousClock, ContinuousClock()))
 struct SidebarTests {
     private func choose(_ name: String, in menu: NSMenu) throws {
         let item = try #require(menu.item(withTitle: name))

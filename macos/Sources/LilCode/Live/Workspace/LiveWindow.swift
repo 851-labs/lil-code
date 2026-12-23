@@ -1,8 +1,10 @@
 import AppKit
+import Dependencies
 import LilCodeClient
 import LilCodeSDK
 
 @MainActor final class LiveWindow {
+    @Dependency(\.uuid) private var requestID
     private(set) var drafts: WindowDrafts
     let surface: ConnectedWindow
     let isPrimary: Bool
@@ -289,7 +291,7 @@ import LilCodeSDK
             guard let row = snapshot.transcripts[id]?.thread, access.permits(row) else { return }
         }
         if input.requestID == nil {
-            input.requestID = UUID().uuidString
+            input.requestID = requestID().uuidString
             if id == nil { input.requestModel = access.initialModel }
             if let id { input.expectedHeadTurnID = snapshot.transcripts[id]?.thread.turnID }
         }

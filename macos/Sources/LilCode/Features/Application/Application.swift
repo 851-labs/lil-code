@@ -17,7 +17,7 @@ import AppKit
     lazy var root = Content(model: model, preferences: preferences)
     lazy var settings = SettingsPresenter(model: model, preferences: preferences)
 
-    init(defaults: UserDefaults? = nil, workspace: MockWorkspace = .shared, grant: String = "sample") {
+    init(defaults: UserDefaults? = nil, workspace: MockWorkspace = MockWorkspace(), grant: String = "sample") {
         model = workspace.makeModel(grant: grant)
         preferences = WindowPreferences(defaults: defaults)
         super.init()

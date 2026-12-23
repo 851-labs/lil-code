@@ -1,4 +1,7 @@
 import AppKit
+import Clocks
+import Dependencies
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
@@ -68,7 +71,9 @@ struct ServerAccessTests {
         #expect(!AccessSample.busy.report.idle)
     }
 
-    @MainActor @Test func settingsFollowsHostAndCancelsTheOldCheck() async throws {
+    @MainActor @Test(.dependency(\.continuousClock, TestClock<Duration>()))
+    func settingsFollowsHostAndCancelsTheOldCheck() async throws {
+        @Dependency(\.continuousClock, as: TestClock<Duration>.self) var clock
         _ = NSApplication.shared
         let app = Application(workspace: MockWorkspace())
         app.prepare(size: CGSize(width: 1040, height: 720))
@@ -88,7 +93,8 @@ struct ServerAccessTests {
         choice.selectedSegment = 1
         #expect(choice.sendAction(choice.action, to: choice.target))
         #expect(server.check.isEnabled)
-        try await Task.sleep(for: .milliseconds(300))
+        await clock.advance(by: .milliseconds(250))
+        try await clock.checkSuspension()
         #expect(server.title.stringValue == "Limited features")
         #expect(app.model.draft.text == "My draft")
         #expect(app.root.composer.editor.string == "My draft")

@@ -21,6 +21,9 @@ let appLinkerSettings: [LinkerSetting] = {
 
 let ui = Target.Dependency.product(name: "LilCodeUI", package: "LilCodeUI")
 let sdk = Target.Dependency.product(name: "LilCodeSDK", package: "LilCodeSDK")
+let dependencies = Target.Dependency.product(name: "Dependencies", package: "swift-dependencies")
+let clocks = Target.Dependency.product(name: "Clocks", package: "swift-clocks")
+let testSupport = Target.Dependency.product(name: "DependenciesTestSupport", package: "swift-dependencies")
 
 let transcript = Target.Dependency.product(name: "LilCodeTranscript", package: "LilCodeTranscript")
 
@@ -38,17 +41,19 @@ let package = Package(
         .package(path: "Packages/SourceHighlights"),
         .package(path: "Packages/LilCodeUpdates"),
         .package(path: "Packages/LilCodeSDK"),
+        .package(url: "https://github.com/pointfreeco/swift-dependencies", exact: "1.12.0"),
+        .package(url: "https://github.com/pointfreeco/swift-clocks", exact: "1.0.6"),
     ],
     targets: [
         .target(
             name: "LilCodeClient",
             dependencies: [
-                ui, .product(name: "MarkdownBlocks", package: "MarkdownBlocks"),
+                ui, dependencies, .product(name: "MarkdownBlocks", package: "MarkdownBlocks"),
                 .product(name: "SourceHighlights", package: "SourceHighlights"),
             ],
             path: "Sources/LilCode/Features"),
         .target(
-            name: "LilCodeLive", dependencies: ["LilCodeClient", ui, sdk],
+            name: "LilCodeLive", dependencies: ["LilCodeClient", ui, sdk, dependencies],
             path: "Sources/LilCode/Live"),
         .executableTarget(
             name: "LilCodeApp",
@@ -65,10 +70,11 @@ let package = Package(
             linkerSettings: appLinkerSettings
         ),
         .testTarget(
-            name: "LilCodeClientTests", dependencies: ["LilCodeClient", ui],
+            name: "LilCodeClientTests", dependencies: ["LilCodeClient", ui, dependencies, clocks, testSupport],
             path: "Tests/LilCode/Features"),
         .testTarget(
-            name: "LilCodeLiveTests", dependencies: ["LilCodeLive", "LilCodeClient", ui, sdk],
+            name: "LilCodeLiveTests",
+            dependencies: ["LilCodeLive", "LilCodeClient", ui, sdk, dependencies, clocks, testSupport],
             path: "Tests/LilCode/Live"),
         .testTarget(
             name: "PixelbookTests", dependencies: ["Pixelbook", "LilCodeClient", ui, transcript],

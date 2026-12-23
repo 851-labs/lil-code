@@ -1,11 +1,12 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 @testable import LilCodeLive
 
 @MainActor
-@Suite(.enabled(if: RustWorkspace.enabled), .serialized)
+@Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct SetupRecoveryTests {
     private func attempt(_ app: LiveApplication, with fixture: ProviderFixture) async throws -> LocalSetupPanel {
         app.detectProviders = { [.codex: fixture.selection.executable] }

@@ -1,9 +1,17 @@
 import AppKit
+import Dependencies
+import DependenciesTestSupport
 import LilCodeSDK
 import Testing
 
 @testable import LilCodeClient
 @testable import LilCodeLive
+
+// These suites wait for a real helper process. Give each test its own request sequence.
+func workspaceDependencies(_ values: inout DependencyValues) {
+    values.continuousClock = ContinuousClock()
+    values.uuid = .incrementing
+}
 
 extension RustWorkspace {
     func access() async throws -> WorkspaceAccess {
@@ -27,7 +35,7 @@ extension RustWorkspace {
 }
 
 @MainActor
-@Suite(.enabled(if: RustWorkspace.enabled), .serialized)
+@Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct WindowFlowTests {
     @Test func editorSendsServerIDsAndRestoresSelectionAcrossRestart() async throws {
         _ = NSApplication.shared
@@ -57,6 +65,7 @@ struct WindowFlowTests {
             editor.insertText("ask", replacementRange: .init(location: 0, length: 0))
             #expect(primary.drafts.value.fresh.text == "ask")
             root.composer.send()
+            #expect(primary.drafts.value.fresh.requestID == UUID(0).uuidString)
             root.composer.send()
             try await eventually("Server approval should reach the mounted footer") {
                 primary.display.canDecide && !primary.busy

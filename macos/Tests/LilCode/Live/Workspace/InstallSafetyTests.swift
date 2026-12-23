@@ -1,4 +1,5 @@
 import AppKit
+import DependenciesTestSupport
 import LilCodeSDK
 import Testing
 
@@ -24,7 +25,7 @@ extension RustWorkspace {
 }
 
 @MainActor
-@Suite(.enabled(if: RustWorkspace.enabled), .serialized)
+@Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct InstallSafetyTests {
     @Test func ordinaryQuitPreservesTurnsAndApprovalsWhileUpdatesWait() async throws {
         _ = NSApplication.shared

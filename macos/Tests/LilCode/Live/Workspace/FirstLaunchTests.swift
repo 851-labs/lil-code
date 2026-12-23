@@ -1,11 +1,12 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 @testable import LilCodeLive
 
 @MainActor
-@Suite(.enabled(if: RustWorkspace.enabled), .serialized)
+@Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct FirstLaunchTests {
     @Test func getStartedNeedsNoToolsOrAccountsAndOnlyExplicitNewWindowAddsAnEditor() async throws {
         _ = NSApplication.shared

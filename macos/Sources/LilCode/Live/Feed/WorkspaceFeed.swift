@@ -1,3 +1,4 @@
+import Dependencies
 import Foundation
 import LilCodeSDK
 
@@ -11,6 +12,7 @@ package actor WorkspaceFeed {
     }
 
     private let source: FeedSource
+    @Dependency(\.continuousClock) private var clock
     private var observers: [UUID: Observer] = [:]
     private var view = WorkspaceView()
     private var closed = false
@@ -129,9 +131,9 @@ package actor WorkspaceFeed {
     }
 
     private func listen(after delay: Duration) {
-        listening = Task { [weak self, api = source.api] in
+        listening = Task { [weak self, api = source.api, clock] in
             do {
-                if delay > .zero { try await Task.sleep(for: delay) }
+                if delay > .zero { try await clock.sleep(for: delay) }
                 for try await event in try await api.events() {
                     try Task.checkCancellation()
                     await self?.receive(event)
@@ -158,9 +160,9 @@ package actor WorkspaceFeed {
     /// One timer also owns the in-flight read. Hints before the read are
     /// collapsed into it. A hint during the read schedules one trailing pass.
     private func scheduleRead(after delay: Duration) {
-        reading = Task { [weak self, source] in
+        reading = Task { [weak self, source, clock] in
             do {
-                try await Task.sleep(for: delay)
+                try await clock.sleep(for: delay)
                 guard let request = await self?.beginRead() else { return }
                 let next = try await source.read(request)
                 await self?.received(next, request: request)

@@ -1,7 +1,10 @@
+import Dependencies
 import Foundation
 
 struct MockClient: ConversationClient {
-    var delay: Duration = .milliseconds(145)
+    @Dependency(\.continuousClock) private var clock
+    private let delay = Duration.milliseconds(145)
+
     let accounts = [
         Account(id: "work", name: "Work", provider: "Codex", models: ["Standard", "Fast"], connected: [.mac]),
         Account(
@@ -139,11 +142,11 @@ struct MockClient: ConversationClient {
     func run(_ turn: Turn) -> AsyncStream<Event> {
         let delay = turn.input.identity.model == "Fast" || turn.input.identity.model == "Quick" ? delay / 2 : delay
         return AsyncStream { continuation in
-            let task = Task {
+            let task = Task { [clock] in
                 defer { continuation.finish() }
                 func stream(_ text: String) async throws {
                     for (index, word) in text.split(separator: " ").enumerated() {
-                        try await Task.sleep(for: delay)
+                        try await clock.sleep(for: delay)
                         continuation.yield(.delta((index == 0 && !text.hasPrefix(" ") ? "" : " ") + word))
                     }
                 }
@@ -165,7 +168,7 @@ struct MockClient: ConversationClient {
                                 UUID(),
                                 .call(ToolCall(.read("README.md"), detail: "Project overview for \(turn.project)"))
                             ))
-                        try await Task.sleep(for: delay)
+                        try await clock.sleep(for: delay)
                         continuation.yield(
                             .work(
                                 UUID(),
@@ -187,7 +190,7 @@ struct MockClient: ConversationClient {
                         "For “\(subject)”, I’d start with a regression test in \(turn.project). The test should capture the expected behavior before changing the implementation."
                     if codex && turn.input.access == .ask {
                         continuation.yield(.work(UUID(), .progress(proposal)))
-                        try await Task.sleep(for: delay * 5)
+                        try await clock.sleep(for: delay * 5)
                     } else {
                         try await stream(proposal)
                     }

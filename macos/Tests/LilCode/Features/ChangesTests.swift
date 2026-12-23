@@ -1,14 +1,15 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 
 @MainActor
 struct ChangesTests {
-    @Test(arguments: [true, false])
+    @Test(.dependency(\.continuousClock, .immediate), arguments: [true, false])
     func reviewChangesPerThread(allow: Bool) async throws {
         _ = NSApplication.shared
-        let model = ConversationModel(client: MockClient(delay: .zero))
+        let model = ConversationModel(client: MockClient())
         let root = Content(model: model)
         let window = makeWindow(content: root, size: .init(width: 1240, height: 800))
         let example = model.threads[0]

@@ -1,11 +1,12 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 @testable import LilCodeLive
 
 @MainActor
-@Suite(.enabled(if: RustWorkspace.enabled), .serialized)
+@Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct SubscriptionAppTests {
     @Test func firstSendRequiresSignInAndPreservesSubscriptionScope() async throws {
         let fixture = try ProviderFixture()

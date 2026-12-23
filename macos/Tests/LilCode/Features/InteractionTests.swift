@@ -1,10 +1,12 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 @testable import LilCodeUI
 
 @MainActor
+@Suite(.dependency(\.continuousClock, ContinuousClock()))
 struct InteractionTests {
     private func allViews(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap { allViews($0) }

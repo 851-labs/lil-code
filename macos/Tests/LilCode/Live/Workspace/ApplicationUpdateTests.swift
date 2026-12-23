@@ -1,10 +1,11 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeLive
 
 @MainActor
-@Suite(.enabled(if: RustWorkspace.enabled), .serialized)
+@Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct ApplicationUpdateTests {
     @Test func cancelledInstallationReleasesEditorsAndRelaunchRestoresOneTurn() async throws {
         try await RustWorkspace.withWorkspace { fixture in

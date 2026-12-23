@@ -1,4 +1,5 @@
 import AppKit
+import DependenciesTestSupport
 import Synchronization
 import Testing
 
@@ -6,7 +7,7 @@ import Testing
 @testable import LilCodeLive
 
 @MainActor
-@Suite(.enabled(if: RustWorkspace.enabled), .serialized)
+@Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct PreviewRecoveryTests {
     /// A rebuilt preview can see that an item exists, but only a click
     /// may read it. Every item here belongs to the fixture's memory store.

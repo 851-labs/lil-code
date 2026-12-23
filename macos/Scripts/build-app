@@ -150,6 +150,7 @@ bundle() {
         Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets/*.symbolset
     ditto Packages/SourceHighlights/Licenses "$app/Contents/Resources/SourceHighlights"
     cp Packages/MarkdownBlocks/Sources/CMD4C/LICENSE.md "$app/Contents/Resources/MD4C-LICENSE.md"
+    cp PointFree-Licenses.txt "$app/Contents/Resources/"
     if [[ $product == lil-code ]]; then
         local framework="$app/Contents/Frameworks/Sparkle.framework"
         mkdir -p "$app/Contents/Frameworks"

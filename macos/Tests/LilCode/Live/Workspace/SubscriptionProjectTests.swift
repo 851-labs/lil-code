@@ -1,4 +1,5 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
@@ -8,7 +9,7 @@ import Testing
 /// A separate in-memory Claude peer exercises the positive UI path without
 /// touching Keychain or relaxing the host's code-signature requirement.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .dependencies(workspaceDependencies))
 struct SubscriptionProjectTests {
     @Test(.enabled(if: RustWorkspace.enabled)) func codexChatGPTTrustedProjectWithBundledHelper() async throws {
         try await exerciseProject(worktree: false)

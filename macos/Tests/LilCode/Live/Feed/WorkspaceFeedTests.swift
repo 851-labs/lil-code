@@ -1,3 +1,6 @@
+import Clocks
+import Dependencies
+import DependenciesTestSupport
 import Foundation
 import LilCodeLive
 import Testing
@@ -25,6 +28,7 @@ import Testing
     func cancel() { task?.cancel() }
 }
 
+@Suite(.dependency(\.continuousClock, ContinuousClock()))
 @MainActor struct WorkspaceFeedTests {
     typealias Row = FeedFixture.Row
     private struct Timeout: Error {}
@@ -97,22 +101,37 @@ import Testing
         await feed.close()
     }
 
-    @Test func reconnectWaitsForReadyAndRevocationClearsSnapshots() async throws {
+    @Test(.dependency(\.continuousClock, TestClock<Duration>()))
+    func reconnectWaitsForReadyAndRevocationClearsSnapshots() async throws {
+        @Dependency(\.continuousClock, as: TestClock<Duration>.self) var clock
         let fixture = FeedFixture(manualReady: true)
         let feed = try await fixture.feed()
         let window = await FeedWindow(feed)
         try await until { await fixture.subscriptions == 1 }
         await fixture.ready()
+        await fixture.change("outside")
+        try await until { await fixture.frames == 2 }
+        await clock.advance(by: .milliseconds(34))
+        #expect(await fixture.listCount == 0)
+        await clock.advance(by: .milliseconds(1))
         try await until { window.state?.phase == .ready }
         await fixture.disconnect()
         try await until { window.state?.phase == .retrying }
         await fixture.replace([Row(title: "While disconnected", sequence: 2)])
+        await clock.advance(by: .milliseconds(249))
+        #expect(await fixture.subscriptions == 1)
+        await clock.advance(by: .milliseconds(1))
         try await until { await fixture.subscriptions == 2 }
         #expect(await fixture.listCount == 1)
         await fixture.ready()
+        await fixture.change("outside")
+        try await until { await fixture.frames == 4 }
+        await clock.advance(by: .milliseconds(35))
         try await until { window.state?.threads.first?.title == "While disconnected" }
         await fixture.fail("events", status: 401)
         await fixture.disconnect()
+        try await until { window.state?.phase == .retrying }
+        await clock.advance(by: .milliseconds(250))
         try await until { window.state?.phase == .denied }
         #expect(window.state?.status == 401)
         #expect(window.state?.transcripts.isEmpty == true)
@@ -120,7 +139,7 @@ import Testing
         await feed.refresh()
         let another = await FeedWindow(feed)
         try await until { another.state?.phase == .denied }
-        try await Task.sleep(for: .milliseconds(350))
+        try await clock.checkSuspension()
         #expect(await fixture.subscriptions == 2)
         await feed.close()
     }

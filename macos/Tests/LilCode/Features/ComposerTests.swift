@@ -1,10 +1,12 @@
 import AppKit
+import DependenciesTestSupport
 import LilCodeUI
 import Testing
 
 @testable import LilCodeClient
 
 @MainActor
+@Suite(.dependency(\.continuousClock, ContinuousClock()))
 struct ComposerTests {
     @Test func firstMessageNeedsNoProjectOrPermissionPicker() throws {
         _ = NSApplication.shared

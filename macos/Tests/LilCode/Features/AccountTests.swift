@@ -1,8 +1,10 @@
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 
 @MainActor
+@Suite(.dependency(\.continuousClock, ContinuousClock()))
 struct AccountTests {
     @Test func unavailableIdentityCannotSubmitOrFallBack() throws {
         let model = ConversationModel(client: MockClient())

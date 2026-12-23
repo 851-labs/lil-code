@@ -151,7 +151,7 @@ extension WorkspaceAccess {
 extension LiveApplication {
     func observeSidebar(using service: LocalService, reader current: SidebarReader? = nil) {
         sidebarUpdates?.cancel()
-        sidebarUpdates = Task { [weak self, setup] in
+        sidebarUpdates = Task { [weak self, setup, clock] in
             do {
                 let reader: SidebarReader
                 if let current { reader = current } else { reader = try await SidebarReader.open(service) }
@@ -163,7 +163,7 @@ extension LiveApplication {
                             guard !Task.isCancelled, let self, !quitting, self.service === service else { return }
                             updateCatalog(next)
                             delay = .milliseconds(250)
-                            try await Task.sleep(for: .milliseconds(160))
+                            try await clock.sleep(for: .milliseconds(160))
                         }
                     } catch LilCodeAPI.Failure.server(401, _, _), LilCodeAPI.Failure.server(403, _, _) {
                         throw ServiceFailure.denied
@@ -172,7 +172,7 @@ extension LiveApplication {
                     } catch let problem as LocalSetupError { throw problem } catch {
                         // Reconnect the same reader, never restart a stopped service.
                     }
-                    try await Task.sleep(for: delay)
+                    try await clock.sleep(for: delay)
                     delay = min(.seconds(8), delay * 2)
                 }
             } catch {

@@ -3,8 +3,6 @@ import Foundation
 /// One feed and one latest snapshot per authorization scope. Window owners
 /// subscribe to this registry, never to another window's editor or selection.
 @MainActor final class MockWorkspace {
-    static let shared = MockWorkspace()
-
     private final class Channel {
         var feed: UpdateFeed?
         var value = UpdateState()

@@ -1,10 +1,12 @@
 import AppKit
+import Dependencies
 import LilCodeClient
 import LilCodeSDK
 
 /// One app owner, one service controller per launch configuration and one
 /// subscription per authorized scope. Views receive only presentation values.
 @MainActor package final class LiveApplication: NSObject, NSApplicationDelegate {
+    @Dependency(\.continuousClock) var clock
     let setup: LocalSetup
     var detectProviders: @Sendable () -> [LocalProvider: URL]
     let store: DraftStore

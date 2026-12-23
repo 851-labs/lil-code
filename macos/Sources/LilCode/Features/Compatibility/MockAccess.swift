@@ -1,3 +1,4 @@
+import Dependencies
 import Foundation
 
 enum AccessSample: String, CaseIterable {
@@ -59,8 +60,9 @@ struct AccessClient: Sendable {
 
     static func sample(_ initial: ServerReport, revokeOnDecision: Bool = false) -> Self {
         let helper = MockHelper(.ready(initial))
-        return Self { request, current in
-            try await Task.sleep(for: .milliseconds(250))
+        @Dependency(\.continuousClock) var clock
+        return Self { [clock] request, current in
+            try await clock.sleep(for: .milliseconds(250))
             do {
                 switch request {
                 case .check:

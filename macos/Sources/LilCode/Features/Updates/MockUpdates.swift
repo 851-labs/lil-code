@@ -1,8 +1,16 @@
+import Dependencies
 import Foundation
 import Synchronization
 
 /// Process-local sample data. Each reader sees a snapshot taken at read start.
 final class MockUpdates: UpdateClient {
+    private let clock: any Clock<Duration>
+
+    init() {
+        @Dependency(\.continuousClock) var clock
+        self.clock = clock
+    }
+
     private struct Sample {
         var snapshot = WorkspaceSnapshot()
         var listeners: [UUID: @Sendable (UpdateSignal) -> Void] = [:]
@@ -25,8 +33,8 @@ final class MockUpdates: UpdateClient {
     }
 
     func reconnect(_ retry: @escaping @Sendable () -> Void) -> CancelUpdate {
-        let task = Task.detached {
-            try await Task.sleep(for: .seconds(1))
+        let task = Task.detached { [clock] in
+            try await clock.sleep(for: .seconds(1))
             if !Task.isCancelled { retry() }
         }
         return { task.cancel() }

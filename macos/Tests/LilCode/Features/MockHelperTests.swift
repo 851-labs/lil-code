@@ -1,3 +1,4 @@
+import DependenciesTestSupport
 import Foundation
 import Testing
 
@@ -130,7 +131,8 @@ struct MockHelperTests {
         #expect(await profile.discover() == .ready(newer))
     }
 
-    @MainActor @Test func oppositeDecisionInSecondObserverRefreshesWithoutAReceipt() async throws {
+    @MainActor @Test(.dependency(\.continuousClock, .immediate))
+    func oppositeDecisionInSecondObserverRefreshesWithoutAReceipt() async throws {
         func submit(_ request: AccessState.Request, to session: AccessSession) async throws {
             session.send(.request(request))
             try #require(session.state.pending == request)

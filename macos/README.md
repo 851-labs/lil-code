@@ -268,6 +268,14 @@ Pixelbook’s [stress test](Sources/Pixelbook/Performance/) uses
 and the [native transcript](Sources/LilCode/Features/Transcript/) shared by
 Lil Code and Pixelbook.
 
+Feature timers use [Swift Dependencies](https://github.com/pointfreeco/swift-dependencies)
+and [Clocks](https://github.com/pointfreeco/swift-clocks). Override
+`continuousClock` and `uuid` when constructing a feature to control delivery,
+save delays and request IDs in tests. [WindowDraftTimingTests](Tests/LilCode/Live/Workspace/WindowDraftTimingTests.swift)
+advances a test clock without waiting for real time. Tests that use the Rust
+helper keep a continuous clock and start a new request sequence per test.
+Keep credentials, grants and storage bound to the verified workspace.
+
 ## Adding an example
 
 Register the story in [Catalog.swift](Sources/Pixelbook/Catalog.swift).

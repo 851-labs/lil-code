@@ -1,4 +1,5 @@
 import AppKit
+import DependenciesTestSupport
 import LilCodeSDK
 import Testing
 
@@ -70,7 +71,7 @@ extension LiveApplication {
 }
 
 @MainActor
-@Suite(.enabled(if: RustWorkspace.enabled), .serialized)
+@Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct ApplicationFlowTests {
     @Test func menuWindowsReconnectTogetherAndRespectLastWindowVeto() async throws {
         try await RustWorkspace.withWorkspace { fixture in

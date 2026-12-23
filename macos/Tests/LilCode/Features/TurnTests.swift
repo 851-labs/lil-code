@@ -1,4 +1,5 @@
 import AppKit
+import DependenciesTestSupport
 import LilCodeUI
 import Testing
 
@@ -169,10 +170,10 @@ struct TurnTests {
         try await eventually { model.current?.phase == .idle }
     }
 
-    @Test(arguments: [true, false])
+    @Test(.dependency(\.continuousClock, .immediate), arguments: [true, false])
     func scriptedWorkflow(approve: Bool) async throws {
         _ = NSApplication.shared
-        let model = ConversationModel(client: MockClient(delay: .zero))
+        let model = ConversationModel(client: MockClient())
         let content = Content(model: model)
         let window = makeWindow(content: content, size: .init(width: 1160, height: 780))
         let editor = content.composer.editor

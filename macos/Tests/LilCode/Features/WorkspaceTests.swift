@@ -1,4 +1,7 @@
 import AppKit
+import Clocks
+import Dependencies
+import DependenciesTestSupport
 import Synchronization
 import Testing
 
@@ -64,6 +67,7 @@ private final class ControlledUpdates: UpdateClient {
     func publish(_ update: ThreadUpdate, in scope: UpdateScope, replacing revision: UInt64) -> UInt64? { nil }
 }
 
+@Suite(.dependency(\.continuousClock, ContinuousClock()))
 @MainActor struct WorkspaceTests {
     private func owner(_ workspace: MockWorkspace, grant: String = "sample") -> Application {
         _ = NSApplication.shared
@@ -72,10 +76,28 @@ private final class ControlledUpdates: UpdateClient {
         return application
     }
 
-    private func eventually(_ predicate: () -> Bool) async throws {
+    private func eventually(
+        sourceLocation: SourceLocation = #_sourceLocation, _ predicate: () -> Bool
+    ) async throws {
         let end = ContinuousClock.now + .seconds(3)
         while !predicate(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(3)) }
-        try #require(predicate())
+        try #require(predicate(), sourceLocation: sourceLocation)
+    }
+
+    @Test(.dependency(\.continuousClock, TestClock<Duration>()))
+    func scriptedReconnectUsesTheInjectedClockEvenAfterLeavingTheCallingTask() async throws {
+        @Dependency(\.continuousClock, as: TestClock<Duration>.self) var clock
+        let updates = MockUpdates()
+        let retries = LockIsolated(0)
+        let cancel = updates.reconnect { retries.withValue { $0 += 1 } }
+        defer { cancel() }
+        let discarded = updates.reconnect { retries.withValue { $0 += 10 } }
+        discarded()
+        await clock.advance(by: .milliseconds(999))
+        #expect(retries.value == 0)
+        await clock.advance(by: .milliseconds(1))
+        try await eventually { retries.value == 1 }
+        try await clock.checkSuspension()
     }
 
     @Test func fourWindowsShareOneSubscriptionAndKeepTheirEditors() async throws {
@@ -268,8 +290,10 @@ private final class ControlledUpdates: UpdateClient {
         #expect(revisions == [500])
     }
 
-    @Test func remoteStopWinsAgainstAnOlderWriter() async throws {
-        let workspace = MockWorkspace(conversations: MockClient(delay: .milliseconds(5)))
+    @Test(.dependency(\.continuousClock, TestClock<Duration>()))
+    func remoteStopWinsAgainstAnOlderWriter() async throws {
+        @Dependency(\.continuousClock, as: TestClock<Duration>.self) var clock
+        let workspace = MockWorkspace()
         let sender = owner(workspace)
         let reader = owner(workspace)
         defer {
@@ -279,19 +303,32 @@ private final class ControlledUpdates: UpdateClient {
         sender.model.draft.text = "Stop from the second window"
         sender.model.perform(.send)
         let id = try #require(sender.model.selected)
-        try await eventually { reader.model.threads.first?.id == id }
+        try await eventually {
+            guard let thread = reader.model.threads.first, thread.id == id else { return false }
+            return thread.phase == .streaming && thread.entries.count > 1
+        }
         reader.model.perform(.select(id))
         reader.model.perform(.stop)
         try await eventually { sender.model.current?.phase == .idle }
+        await clock.advance(by: .seconds(30))
+        try await clock.checkSuspension()
         #expect(sender.model.current?.entries.last?.block == .status("Stopped"))
-        sender.model.perform(.new(sender.model.project))
+        #expect(reader.model.current?.entries.last?.block == .status("Stopped"))
+    }
+
+    @Test(.dependency(\.continuousClock, .immediate))
+    func closingTheSenderLeavesTheSharedTurnRunning() async throws {
+        let workspace = MockWorkspace()
+        let sender = owner(workspace)
+        let reader = owner(workspace)
+        defer { reader.window.close() }
         sender.model.perform(.access(.ask))
         sender.model.draft.text = "Close while streaming"
         sender.model.perform(.send)
-        let second = try #require(sender.model.selected)
+        let id = try #require(sender.model.selected)
         sender.window.close()
         try await eventually {
-            guard reader.model.threads.first?.id == second else { return false }
+            guard reader.model.threads.first?.id == id else { return false }
             if case .waiting = reader.model.threads.first?.phase { return true }
             return false
         }
@@ -369,8 +406,9 @@ private final class ControlledUpdates: UpdateClient {
         #expect(model.updates?.value.snapshot == nil)
     }
 
-    @Test func sendAndApprovalTravelThroughTheAppMock() async throws {
-        let workspace = MockWorkspace(conversations: MockClient(delay: .milliseconds(1)))
+    @Test(.dependency(\.continuousClock, .immediate))
+    func sendAndApprovalTravelThroughTheAppMock() async throws {
+        let workspace = MockWorkspace()
         let sender = owner(workspace)
         let reader = owner(workspace)
         let restricted = owner(workspace, grant: "other")
