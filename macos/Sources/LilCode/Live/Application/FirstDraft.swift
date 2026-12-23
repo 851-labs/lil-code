@@ -41,6 +41,7 @@ import LilCodeClient
         state.canRequestApproval = project != nil
         state.projectAvailable = project != nil && catalog.projects.contains(where: { $0 == project })
         state.connectingTo = pending?.provider.title
+        state.choosingProject = choosingProject
         state.locked = state.connecting || choosingProject
         state.notice = notice?.text
         state.recovery = notice?.action
@@ -138,6 +139,10 @@ extension LiveApplication {
             return
         }
         if case .edit(nil, let input) = intent {
+            if draft.choosingProject || draft.pending != nil {
+                draft.input.text = input.text
+                return
+            }
             guard input.isAllowed(isReply: false, hasProject: draft.project != nil, canApprove: true)
             else { return }
             draft.input = input
@@ -156,11 +161,21 @@ extension LiveApplication {
                 connectSaved(account, in: draft)
             }
         case .select(let selected?): openConversation(selected, in: draft)
+        case .select(nil):
+            draft.project = nil
+            draft.projectBinding = nil
+            draft.input = .init(text: draft.input.text)
+            draft.render(catalog)
+            draft.surface.focus()
         case .addAccount, .recover(.setup): showAccounts(in: id)
         case .recover(.signIn), .recover(.cancelSignIn): recoverAccount(in: id)
         case .recover(.refresh), .recover(.reconnect): discoverTools()
         case .addProject: selectProject(nil, adding: true, in: draft)
-        case .chooseProject(let project): selectProject(project, adding: false, in: draft)
+        case .chooseProject(let project):
+            guard project != draft.project?.id,
+                project == nil || catalog.projects.contains(where: { $0.id == project })
+            else { return }
+            selectProject(project, adding: false, in: draft)
         default: break
         }
     }

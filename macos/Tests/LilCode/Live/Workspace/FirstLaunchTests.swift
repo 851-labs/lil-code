@@ -82,14 +82,14 @@ struct FirstLaunchTests {
                 pickerCount += 1
                 return pickerCount == 1 ? nil : folder
             }
-            rootView.sidebar.projects?.addProject.performClick(nil)
+            rootView.context.project.choose("add")
             try await eventually("Cancel the picker without adding a project") {
                 pickerCount == 1 && !draft.choosingProject
             }
             #expect(try setup.savedProjects().isEmpty)
             #expect(draft.project == nil && draft.input.text == "First character")
             #expect(draft.surface.window.firstResponder === composer.editor)
-            rootView.sidebar.projects?.addProject.performClick(nil)
+            rootView.context.project.choose("add")
             try await eventually("Choose a folder before selecting any account") {
                 draft.project != nil && !draft.choosingProject
             }

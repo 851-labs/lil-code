@@ -67,8 +67,8 @@ import Foundation
             saved[Scope(account: other.accountID, project: other.projectID)] = Page(state: other, window: .init())
             state.threads = [map]
             drafts.select(map.id)
-            show(state)
         }
+        show(state)
     }
 
     func attach(to example: ComponentExample) {
@@ -103,6 +103,7 @@ import Foundation
             drafts.edit(input, in: id, hasProject: state.projectID != nil, canApprove: state.canRequestApproval)
             return
         case .addProject:
+            guard state.selected == nil else { return }
             guard
                 let folder = Self.folders.first(where: { folder in
                     !state.projects.contains { $0.id == folder.id }
@@ -115,6 +116,7 @@ import Foundation
             switchTo(state, accountID: state.accountID, projectID: folder.id)
             return
         case .chooseProject(let id):
+            guard state.selected == nil else { return }
             switchTo(state, accountID: state.accountID, projectID: id)
             return
         case .chooseHarness(let id):
@@ -140,8 +142,14 @@ import Foundation
             state.accounts.append(next)
             example?.didChange("Added \(next.name)")
         case .select(let id):
-            if let id, let account = state.threads.first(where: { $0.id == id })?.owner {
-                switchTo(state, accountID: account.id, projectID: state.projectID, threadID: id)
+            if id == nil, state.projectID != nil {
+                switchTo(state, accountID: state.accountID, projectID: nil, newThread: true)
+                return
+            }
+            if let id, let entry = state.directory?.entries[id], let account = entry.accountID,
+                account != state.accountID || entry.projectID != state.projectID
+            {
+                switchTo(state, accountID: account, projectID: entry.projectID, threadID: id)
                 return
             }
             guard id == nil || state.threads.contains(where: { $0.id == id }) else { return }
@@ -188,17 +196,33 @@ import Foundation
             state.threads[index].input = window.reply(
                 to: row.id, worktree: row.input.worktree, base: row.input.base)
         }
-        for account in state.accounts where account.id != state.accountID {
-            let scope = Scope(account: account.id, project: state.projectID)
-            for thread in saved[scope]?.state.threads ?? [] {
+        var sources = Dictionary(uniqueKeysWithValues: state.threads.map { ($0.id, scope) })
+        for (other, page) in saved where other != scope {
+            guard let account = state.accounts.first(where: { $0.id == other.account }) else { continue }
+            for thread in page.state.threads where thread.owner == nil {
+                sources[thread.id] = other
                 var title = ConnectedState.Row(id: thread.id, title: thread.title, model: thread.model)
                 title.owner = account
                 title.age = thread.age
+                title.input.worktree = thread.input.worktree
                 title.updatedAt = thread.updatedAt
+                if case .approval = thread.status { title.needsReview = true }
                 state.threads.append(title)
             }
         }
-        state.threads.sort { $0.updatedAt > $1.updatedAt }
+        state.threads.sort { $0.updatedAt == $1.updatedAt ? $0.id < $1.id : $0.updatedAt > $1.updatedAt }
+        let entries = state.threads.compactMap { row -> ConversationDirectory.Entry? in
+            guard let source = sources[row.id] else { return nil }
+            let name = state.projects.first { $0.id == source.project }?.name ?? "No Project"
+            return .init(
+                id: row.id, ownerID: "sample", host: Host.mac.rawValue,
+                projectID: source.project, project: name, accountID: source.account,
+                provider: row.owner?.provider ?? state.provider, canResume: true, title: row.title,
+                archived: false, updatedAt: row.updatedAt, working: false, waiting: row.needsReview,
+                worktree: row.input.worktree)
+        }
+        state.directory = .init(
+            deviceID: "sample", readerID: "sample", grouping: .none, pinned: [], sections: [], entries: entries)
         if let row = state.threads.first(where: { $0.id == state.selected }), case .approval = row.status {
             state.canDecide = true
             state.canSend = false
@@ -209,8 +233,10 @@ import Foundation
         model.apply(state)
     }
 
-    private func switchTo(_ state: ConnectedState, accountID: String, projectID: String?, threadID: String? = nil)
-    {
+    private func switchTo(
+        _ state: ConnectedState, accountID: String, projectID: String?, threadID: String? = nil,
+        newThread: Bool = false
+    ) {
         guard let account = (state.accounts + [Self.none]).first(where: { $0.id == accountID }) else { return }
         let folder = state.projects.first { $0.id == projectID }
         guard projectID == nil || folder != nil else { return }
@@ -225,12 +251,13 @@ import Foundation
         if let threadID {
             guard target.state.threads.contains(where: { $0.id == threadID }) else { return }
             target.window.selected = threadID
-        } else if state.projectID != nil && projectID == nil {
+        } else if newThread || (projectID != state.projectID && drafts.value.fresh.text.isEmpty) {
             target.window.selected = nil
-        } else if accountID != state.accountID {
+        } else {
             let moving = state.selected == nil
-            let fresh = moving ? drafts.value.fresh : SavedDraft()
-            guard fresh.requestID == nil else { return }
+            let input = moving ? drafts.value.fresh : SavedDraft()
+            guard input.requestID == nil else { return }
+            let fresh = state.projectID == projectID ? input : SavedDraft(text: input.text)
             if let previous = target.window.adopt(fresh) {
                 displaced[destination, default: []].append(previous.fresh)
             }
@@ -238,9 +265,6 @@ import Foundation
                 target.state.freshIdentity = state.freshIdentity
                 page.window.fresh = .init()
             }
-        }
-        if !state.hasAccount && state.projectID != projectID {
-            target.window.fresh = .init(text: drafts.value.fresh.text)
         }
         saved[origin] = page
         saved[destination] = nil

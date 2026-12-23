@@ -24,9 +24,8 @@ account is ready. Lil Code never submits the draft for you. Messages count
 toward the selected plan. Choose **Manage Accounts…** or open **Settings**
 to add accounts and review billing.
 
-The sidebar shows conversations from all your accounts. Select a project
-to see its threads, or use **New Thread** to return to chats without a folder.
-Open a conversation to return to its original account. On an unsent new
+The sidebar shows conversations across accounts and projects. Select a
+conversation to return to its original account, folder and checkout. On an unsent new
 message, switching harnesses keeps the text, folder and access choice in
 the same editor. From a conversation, choose **New Chat with Claude Code**
 or another named option to start a separate chat. An unfinished reply
@@ -38,14 +37,17 @@ Click the pencil in the sidebar toolbar or press **⌘N** to start a thread
 without a folder. The Changes inspector becomes available when you send
 a message or open a thread.
 
-Choose **Add Project…** in the sidebar, select a folder you trust, then
-click **Add Project**. The folder opens immediately. The toolbar shows
-**Project / Thread**. Hover over the project name to see its full path.
-New conversations start with **No project access**. Choose access in
-the composer before sending a message if the agent needs to work with files.
+Under the New Thread composer, open **No Project**. Search your saved
+folders by name or path, or choose **Add Project…** and pick a folder you
+trust. **Manage Projects…** lets you hide or show a folder in this picker.
+Your conversations and permissions stay intact. The **This Mac** menu shows
+the host available for new threads.
 
-To start another thread in the same project, click its name again or
-choose **Thread → New Thread in Current Project**.
+Choosing a different folder keeps your typed message and resets access to
+**No project access**. Review the access control before sending. The toolbar
+shows **Project / Thread**. Hover over the project name for its full path.
+For another conversation in that folder, start a new thread and choose
+the project below the composer.
 
 | Access | What the agent can do |
 | --- | --- |
@@ -103,7 +105,7 @@ the editor. Choose **Reopen Saved Draft** in the composer or
 **Thread → Reopen Saved Draft** to open the other draft in a separate
 window. Only drafts for the current verified account and folder are
 available. Press **⌘N** for drafts without a folder. To restore a project
-conversation, select the project in the sidebar and open the conversation.
+conversation, select its title directly in the sidebar.
 
 Configured builds require explicit approval before installing updates.
 Lil Code saves drafts and checks for busy turns, approvals and terminals

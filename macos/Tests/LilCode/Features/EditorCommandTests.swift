@@ -11,7 +11,8 @@ struct EditorCommandTests {
         let model = example.model
         let connection = try #require(model.connection)
         let thread = try #require(model.selected)
-        model.perform(.new(model.project))
+        model.perform(.newThread)
+        model.perform(.chooseProject(ExampleWorkspace.fieldbook.id))
         model.perform(.access(.readOnly))
         model.draft.text = "Already here"
         model.perform(.select(thread))
@@ -24,26 +25,30 @@ struct EditorCommandTests {
         #expect(connection.state.recovery == .reopenDraft)
 
         model.perform(.chooseProject("home"))
-        #expect(model.draft.text.isEmpty && connection.state.recovery == nil)
+        #expect(
+            model.draft.text == "Moved explicitly" && model.draft.access == .none
+                && connection.state.recovery == nil)
         connection.send(.reopenDraft)
-        #expect(model.draft.text.isEmpty)
+        #expect(model.draft.text == "Moved explicitly" && model.draft.access == .none)
         model.perform(.chooseProject(ExampleWorkspace.fieldbook.id))
         connection.send(.recover(.reopenDraft))
         #expect(model.draft.text == "Already here" && model.draft.access == .readOnly)
         connection.send(.reopenDraft)
-        #expect(model.draft.text == "Moved explicitly" && model.draft.access == .ask)
+        #expect(model.draft.text == "Moved explicitly" && model.draft.access == .none)
     }
 
     @Test func leavingAnEmptyEditorClearsAccessButPreservesTheThreadCheckout() throws {
         let example = ExampleWorkspace(project: ExampleWorkspace.fieldbook, sampleHistory: true)
         for model in [example.model, ConversationModel(client: MockClient())] {
             let thread = try #require(model.threads.first { $0.project == model.project })
-            model.perform(.new(model.project))
+            model.perform(.newThread)
+            model.perform(.chooseProject(model.connection != nil ? ExampleWorkspace.fieldbook.id : thread.project))
             model.perform(.access(.ask))
             model.perform(.location(.worktree))
             model.draft.text = " \n"
             model.perform(.select(thread.id))
-            model.perform(.new(model.project))
+            model.perform(.newThread)
+            model.perform(.chooseProject(model.connection != nil ? ExampleWorkspace.fieldbook.id : thread.project))
             #expect(model.draft.text == " \n")
             #expect(model.draft.access == .none && model.draft.location == .local)
         }

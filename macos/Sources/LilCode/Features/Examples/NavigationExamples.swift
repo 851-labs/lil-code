@@ -4,7 +4,7 @@ import LilCodeUI
 extension ComponentStory {
     package static let sidebar = ComponentStory(
         "sidebar", "Sidebar", "sidebar.left",
-        "Open conversations from different harnesses in one list. Select a project to see its threads.",
+        "Open conversations from different harnesses in one list. Choose a project on New Thread.",
         variants: ["Without a project", "Saved projects", "New thread", "Selected", "Needs input"],
         keywords: ["add project", "folders", "no project"]
     ) { variant in

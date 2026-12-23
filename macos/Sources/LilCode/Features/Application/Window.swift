@@ -45,7 +45,7 @@ final class Content: Surface {
         sidebar = Sidebar(model: model)
         self.preferences = preferences
         composer = Composer(model: model)
-        context = ContextBar(model: model)
+        context = ContextBar(model: model, preferences: preferences)
         super.init()
         heading.alignment = .center
         projectTitle.lineBreakMode = .byTruncatingMiddle
@@ -80,6 +80,7 @@ final class Content: Surface {
         }
         sidebar.toggle.invoke = { [weak self] in self?.toggleSidebar() }
         sidebar.revealRequest = { [weak self] in self?.transcript.toLatest() }
+        context.focusEditor = { [weak self] in self?.focusComposer() }
         sidebar.focusEditor = { [weak self] in
             guard let self else { return }
             window?.makeFirstResponder(composer.editor)
@@ -117,7 +118,7 @@ final class Content: Surface {
             history = NavigationHistory(key)
             changeSelection.fileByThread.removeAll()
         } else if switched {
-            if sameProfile && history.current.thread == key.thread {
+            if (sameProfile || key.thread == nil) && history.current.thread == key.thread {
                 history.replaceCurrent(key)
             } else {
                 history.visit(key)
@@ -180,13 +181,9 @@ final class Content: Surface {
         }
     }
 
-    func startDraft(in project: String? = nil) {
+    func startDraft() {
         palette.dismiss()
-        if model.connection != nil, project == nil {
-            model.perform(.chooseProject(nil))
-        } else {
-            model.perform(.new(project ?? model.project))
-        }
+        model.perform(.newThread)
         focusComposer()
     }
 
@@ -195,7 +192,7 @@ final class Content: Surface {
         if let id = destination.thread {
             model.perform(.select(id))
         } else {
-            model.perform(.new(destination.project))
+            model.perform(.newThread)
         }
         focusComposer()
     }
@@ -218,6 +215,7 @@ final class Content: Surface {
 
     private func applyPreferences() {
         let display = preferences.observe { [weak self] in self?.applyPreferences() }
+        context.refresh()
         sidebar.list.animationsEnabled = display.animations
         changes?.list.animationsEnabled = display.animations
         sidebar.showTimestamps = display.timestamps
@@ -385,13 +383,13 @@ final class Content: Surface {
         backdrop.place(left, 0, main, bar.height)
         let width = min(main - 68, fresh ? 636 : Transcript.columnWidth)
         let x = left + (main - width) / 2
-        let y = fresh ? (h - composer.height) / 2 + (context.isHidden ? 25 : 42) : h - composer.height - 20
+        let y = fresh ? (h - composer.height) / 2 + 17 : h - composer.height - 20
         composer.place(x, y, width, composer.height)
         transcript.toolbarHeight = bar.height
         transcript.place(left, 0, main, fresh ? h : y - 6)
         if fresh {
-            context.place(x, y - 36, width, 29)
-            heading.place(x, y - (context.isHidden ? 70 : 108), width, 44)
+            context.place(x, composer.frame.maxY + 7, width, 29)
+            heading.place(x, y - 70, width, 44)
         }
         palette.frame = bounds
     }

@@ -104,6 +104,8 @@ package struct ConnectedState {
     /// The pending provider never supplies a grant or a conversation.
     package var connectingTo: String?
     package var connecting: Bool { connectingTo != nil }
+    package var choosingProject = false
+    package var acceptsDraftEdits: Bool { !locked || connecting || choosingProject }
     package var locked = false
     package var notice: String?
     package var recovery: Recovery?

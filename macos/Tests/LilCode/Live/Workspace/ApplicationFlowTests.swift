@@ -234,12 +234,17 @@ struct ApplicationFlowTests {
             try await eventually("Restore the last verified account without new consent") { app.opening == nil }
             let window = try #require(app.windows[saved.0])
             #expect(app.panel == nil && window.display.projectID == nil)
-            window.handle(.chooseProject(saved.3))
+            try await eventually("List the saved conversation across projects") {
+                window.display.threads.contains { $0.id == saved.1 }
+            }
+            window.handle(.select(saved.1))
             try await eventually("The existing prompt and response should appear with the newer draft") {
                 window.display.canSend && window.surface.input == "Follow up later"
                     && (window.display.threads.first?.messages.count ?? 0) >= 2
             }
-            #expect(window.display.selected == saved.1 && window.access.scope.accountID == saved.2)
+            #expect(
+                window.display.selected == saved.1 && window.access.scope.accountID == saved.2
+                    && window.display.projectID == saved.3)
             #expect(try await window.access.api.readTranscript(id: saved.1).turns.count == 1)
         }
         try FileManager.default.removeItem(at: fixture.root)

@@ -89,7 +89,7 @@ import Foundation
     }
 
     func edit(_ value: Draft) {
-        guard !state.browsing, !state.locked || state.connecting else { return }
+        guard !state.browsing, state.acceptsDraftEdits else { return }
         send(.edit(state.selected, value.input))
     }
 

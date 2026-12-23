@@ -5,6 +5,14 @@ import Observation
 /// owns a defaults domain can opt in to writing it.
 @MainActor @Observable package final class DisplayPreferences {
     private let defaults: UserDefaults?
+    /// Presentation only. Hiding a folder never removes a trusted binding or history.
+    var hiddenProjects: Set<String> {
+        didSet {
+            guard hiddenProjects != oldValue else { return }
+            defaults?.set(hiddenProjects.sorted(), forKey: "LilCode.hiddenProjects")
+        }
+    }
+
     var panelAnimations: Bool {
         didSet {
             guard panelAnimations != oldValue else { return }
@@ -20,6 +28,7 @@ import Observation
 
     package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
+        hiddenProjects = Set(defaults?.stringArray(forKey: "LilCode.hiddenProjects") ?? [])
         panelAnimations = defaults?.object(forKey: "LilCode.panelAnimations") as? Bool ?? true
         showTimestamps = defaults?.object(forKey: "LilCode.showTimestamps") as? Bool ?? true
     }
@@ -28,7 +37,8 @@ import Observation
     /// next main actor turn so simultaneous edits are applied together.
     func observe(_ changed: @escaping @MainActor () -> Void) -> (animations: Bool, timestamps: Bool) {
         withObservationTracking {
-            (panelAnimations, showTimestamps)
+            _ = hiddenProjects
+            return (panelAnimations, showTimestamps)
         } onChange: {
             Task { @MainActor in changed() }
         }

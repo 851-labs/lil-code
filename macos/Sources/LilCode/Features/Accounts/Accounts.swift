@@ -5,7 +5,7 @@ enum Host: String, CaseIterable {
     case mini = "Mac mini"
 }
 
-struct Account: Identifiable {
+struct Account: Identifiable, Equatable {
     let id: String
     let name: String
     let provider: String

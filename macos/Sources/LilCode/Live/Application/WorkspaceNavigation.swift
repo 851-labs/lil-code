@@ -1,8 +1,10 @@
 import AppKit
 import LilCodeClient
 import LilCodeSDK
+import QuartzCore
 
 enum WorkspaceDestination {
+    case newThread
     case addProject
     case project(String?)
     case account(String)
@@ -73,13 +75,17 @@ extension LiveApplication {
                 return
             }
             window.pendingHarness = catalog.accounts.first(where: { $0.id == selected })?.provider
-        default: break
+        case .project, .addProject:
+            guard window.drafts.value.selected == nil, !window.surface.composing else { return }
+            window.choosingProject = true
+        case .newThread: break
         }
         let changeHarness = window.pendingHarness != nil
-        let moving = changeHarness && window.drafts.value.selected == nil
+        let moving = (changeHarness || window.choosingProject) && window.drafts.value.selected == nil
         if moving, window.drafts.value.fresh.requestID != nil {
             window.pendingHarness = nil
-            report("Resolve the unconfirmed message before changing harnesses.")
+            window.choosingProject = false
+            report("Resolve the unconfirmed message before changing the project or harness.")
             return
         }
         window.locked = true
@@ -88,8 +94,9 @@ extension LiveApplication {
             defer {
                 switching.removeValue(forKey: id)
                 window.pendingHarness = nil
+                window.choosingProject = false
                 window.locked = false
-                if (changeHarness || presentWindows) && windows[id] === window { window.surface.focus() }
+                if windows[id] === window { window.surface.focus() }
             }
             do {
                 var accountID = original.scope.accountID
@@ -101,6 +108,7 @@ extension LiveApplication {
                     accountID = selected
                 case .connect(let choice):
                     connecting = choice
+                case .newThread: projectID = nil
                 case .project(let selected):
                     projectID = selected
                 case .addProject:
@@ -115,16 +123,32 @@ extension LiveApplication {
                     return
                 }
                 if !moving { try await window.drafts.flush() }
-                let selection: LocalSelection
-                if let connecting {
-                    selection = connecting
+                let service: LocalService
+                let target: LocalWorkspace
+                if changeHarness {
+                    let selection: LocalSelection
+                    if let connecting {
+                        selection = connecting
+                    } else {
+                        selection = try await setup.selection(for: accountID)
+                    }
+                    service = controller(selection.launch)
+                    target = try await setup.connect(
+                        selection, using: service, restoring: connecting == nil, projectID: projectID,
+                        makeCurrent: window.isPrimary)
                 } else {
-                    selection = try await setup.selection(for: accountID)
+                    service = original.service
+                    let binding = try await setup.binding(for: projectID, on: original.scope.deviceID)
+                    guard registered || projectID.flatMap({ catalog.projectBindings[$0] }) == binding else {
+                        throw LocalSetupError.trustRequired
+                    }
+                    let account = ConnectedState.Account(
+                        id: accountID, name: original.account, provider: original.agent,
+                        subscription: original.isSubscription)
+                    target = try await setup.resume(
+                        account: account, agent: original.agent, device: original.scope.deviceID,
+                        projectID: projectID, binding: binding, using: service)
                 }
-                let service = controller(selection.launch)
-                let target = try await setup.connect(
-                    selection, using: service, restoring: connecting == nil, projectID: projectID,
-                    makeCurrent: window.isPrimary)
                 let access = try await WorkspaceAccess.connect(target, service: service)
                 guard connecting != nil || access.scope.accountID == accountID,
                     access.scope.projectID == projectID,
@@ -135,14 +159,17 @@ extension LiveApplication {
                 // conversation and include folders that lost trust.
                 let reader = try await SidebarReader.open(service)
                 let choices = try await reader.read(setup)
-                guard choices.deviceID == access.scope.deviceID else { throw ServiceFailure.changed }
+                guard choices.deviceID == access.scope.deviceID,
+                    choices.accounts.contains(where: { $0.id == access.scope.accountID }),
+                    projectID.flatMap({ choices.projectBindings[$0] }) == access.scope.projectBinding
+                else { throw ServiceFailure.changed }
                 let editors = try await store.load(access.scope)
                 indexDrafts(editors, in: access.scope)
                 var displaced = false
                 var saved = editors.first { $0.id == id } ?? SavedWindow(id: id)
                 // New Thread returns to the project-free draft. Keep any
                 // unfinished reply on its thread instead of reopening it.
-                if case .project(nil) = destination { saved.selected = nil }
+                if case .newThread = destination { saved.selected = nil }
                 try Task.checkCancellation()
                 guard windows[id] === window, !quitting, !safety.frozen, reconnecting[access.scope] == nil
                 else { throw ServiceFailure.busy }
@@ -150,31 +177,39 @@ extension LiveApplication {
                 // and swap. Never commit a partially composed IME candidate.
                 if moving {
                     guard !window.surface.composing else {
-                        report("Finish composing text before changing harnesses.")
+                        report("Finish composing text before changing the project or harness.")
                         return
                     }
                     window.pendingHarness = nil
+                    window.choosingProject = false
                     window.locked = true
                     try await window.drafts.flush()
                 }
-                if changeHarness && access.scope == original.scope {
+                var continuingDraft = moving
+                if access.scope == original.scope {
                     // Repairing the original binding is a reconnect, not a
                     // request for a new conversation.
                     saved = window.drafts.value
-                } else if changeHarness {
-                    guard access.scope.projectBinding == original.scope.projectBinding else {
+                } else if changeHarness || moving {
+                    guard !changeHarness || access.scope.projectBinding == original.scope.projectBinding else {
                         throw LocalSetupError.trustRequired
                     }
                     // A deliberate new chat never inherits an unrelated draft
                     // or its permission. Reopen Saved Draft can retrieve it.
-                    let fresh = moving ? window.drafts.value.fresh : SavedDraft()
-                    if let parked = try await store.adopt(fresh, replacing: saved, for: access.scope) {
-                        savedEditors[access.scope, default: []].insert(parked)
-                        displaced = true
+                    let incoming = moving ? window.drafts.value.fresh : SavedDraft()
+                    let fresh = changeHarness ? incoming : SavedDraft(text: incoming.text)
+                    if !changeHarness && incoming.text.isEmpty {
+                        saved.selected = nil
+                        continuingDraft = false
+                    } else {
+                        if let parked = try await store.adopt(fresh, replacing: saved, for: access.scope) {
+                            savedEditors[access.scope, default: []].insert(parked)
+                            displaced = true
+                        }
+                        saved.selected = nil
+                        saved.fresh = fresh
                     }
-                    saved.selected = nil
-                    saved.fresh = fresh
-                    if moving, fresh != SavedDraft() {
+                    if moving, incoming != SavedDraft() {
                         // Persist the destination before retiring the previous
                         // copy. A failed write cannot consume unsent input.
                         var source = window.drafts.value
@@ -186,7 +221,7 @@ extension LiveApplication {
                 let previous = window.feed
                 let feed = windows.values.first { $0.access.scope == access.scope }?.feed ?? access.feed()
                 try window.switchWorkspace(
-                    access, feed: feed, saved: saved, store: store, movingFreshDraft: moving)
+                    access, feed: feed, saved: saved, store: store, movingFreshDraft: continuingDraft)
                 if displaced { window.showSavedDraft() }
                 updateCatalog(choices)
                 observeSidebar(using: service, reader: reader)
@@ -219,7 +254,15 @@ extension LiveApplication {
     }
 
     static func choose(in window: NSWindow) async -> URL? {
+        await choose(in: window, directory: nil)
+    }
+
+    static func choose(in window: NSWindow, directory: URL?) async -> URL? {
+        // Commit picker dismissal and the pending state before AppKit starts the open panel service.
+        window.displayIfNeeded()
+        CATransaction.flush()
         let picker = makePanel()
+        if let directory { picker.directoryURL = directory }
         guard await picker.beginSheetModal(for: window) == .OK else { return nil }
         return picker.url?.standardizedFileURL.resolvingSymlinksInPath()
     }

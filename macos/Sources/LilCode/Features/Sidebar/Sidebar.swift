@@ -5,7 +5,6 @@ final class Sidebar: MaterialPane {
     static let defaultWidth: CGFloat = 254
     let toggle = ToolbarPanelButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     let model: ConversationModel
-    let projects: SidebarProjects?
     let list = NavigationList<SidebarRow.Item>("Threads")
     private var organizing = false
     private var selection: UUID?
@@ -30,17 +29,11 @@ final class Sidebar: MaterialPane {
 
     init(model: ConversationModel) {
         self.model = model
-        projects = model.connection == nil ? nil : SidebarProjects(model: model)
         arrangement = SidebarLayout(projects: model.projects)
         super.init()
-        if let projects {
+        if model.connection != nil {
             arrangement.grouping = .none
             arrangement.properties = [.timestamp, .status, .worktree]
-            projects.focusEditor = { [weak self] in self?.focusEditor() }
-            projects.list.menuForItem = { [weak self] _ in self?.contextMenu(for: nil) }
-            content.addSubview(projects)
-        } else {
-            list.setAccessibilityLabel("Projects and threads")
         }
         list.onSelect = { [weak self] item, source in
             guard let self else { return }
@@ -62,8 +55,6 @@ final class Sidebar: MaterialPane {
         list.onAction = { [weak self] item, index in
             guard let self, let row = rows.first(where: { $0.item == item }) else { return }
             switch row.item {
-            case .group(.main): promptForSection()
-            case .group(let group): startThread(in: group)
             case .thread(let id) where row.archived: organize(.archive(id, false), reveal: id)
             case .thread(let id) where index == 0: organize(.pin(id, !row.pinned), reveal: id)
             case .thread(let id) where row.canArchive: organize(.archive(id, true))
@@ -89,11 +80,6 @@ final class Sidebar: MaterialPane {
 
     func update(reveal id: UUID? = nil) {
         guard !organizing else { return }
-        if let state = model.connection?.state, let projects {
-            let oldHeight = projects.listHeight
-            projects.update(state, animated: list.animationsEnabled)
-            if projects.listHeight != oldHeight { needsLayout = true }
-        }
         // Replying from Archived can move a thread without changing its ID.
         let current = model.current
         let group = current.map(arrangement.parent(of:))
@@ -105,7 +91,6 @@ final class Sidebar: MaterialPane {
         selectedGroup = group
         let selected = selection.map(SidebarRow.Item.thread)
         let reveal = id.map(SidebarRow.Item.thread) ?? (switched ? selected : nil)
-        if projects != nil && next.isEmpty != rows.isEmpty { needsLayout = true }
         rows = next
         visibleThreads = rows.compactMap { row in
             if case .thread(let id) = row.item { return id }
@@ -113,7 +98,7 @@ final class Sidebar: MaterialPane {
         }
         var parent: SidebarGroup?
         let items = rows.map { row in
-            let item = row.navigationItem(parent: parent, connected: projects != nil)
+            let item = row.navigationItem(parent: parent, connected: model.connection != nil)
             if case .group(let group) = row.item { parent = group }
             return item
         }
@@ -148,29 +133,10 @@ final class Sidebar: MaterialPane {
         update(reveal: id)
     }
 
-    func startThread(in group: SidebarGroup) {
-        switch group {
-        case .project(let project): model.perform(.new(project))
-        case .host(let host):
-            model.perform(.new(model.project))
-            model.perform(.host(host))
-        default: return
-        }
-        focusEditor()
-    }
-
     override func layout() {
         super.layout()
         let bar = ToolbarLayout(in: window)
         if toggle.superview === content { bar.position(toggle, x: 12) }
-        if let projects {
-            let top = bar.height + 4
-            let height = projects.height(available: bounds.height - top, hasThreads: !rows.isEmpty)
-            projects.place(0, top, bounds.width, height)
-            let bottom = projects.frame.maxY
-            list.place(0, bottom, bounds.width, bounds.height - bottom)
-        } else {
-            layoutSidebar(list, below: bar.height + 8)
-        }
+        layoutSidebar(list, below: bar.height + 8)
     }
 }

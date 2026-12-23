@@ -374,7 +374,10 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
             end -= 21
         }
         let start = heading ? inset + 12 : x + (item.symbol.isEmpty ? 0 : 25)
-        let width = item.detail.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width)
+        // A label cell needs two points on either side of its intrinsic text.
+        // Keep the title legible even beside a long project path.
+        let detailWidth = item.detail.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width + 4)
+        let width = style == .menu ? min(detailWidth, max(0, (end - start) * 0.55)) : detailWidth
         let room = end - start - width - 7
         detail.isHidden =
             item.detail.isEmpty || (hovered && !item.actions.isEmpty)

@@ -52,11 +52,20 @@ struct PreviewRecoveryTests {
             try await eventually("Open the selected folder with its own grant") {
                 app.switching.isEmpty && window.access.scope.projectID != nil && window.display.canSend
             }
+            #expect(editor.string == "Without a folder" && window.display.fresh.access == .none)
             content.model.perform(.access(.readOnly))
-            editor.insertText("Only in this folder", replacementRange: editor.selectedRange())
+            editor.insertText(
+                "Only in this folder", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
             try #require(window.access.scope.projectBinding != nil && window.drafts.value.fresh.access == .read)
             try #require(await app.safety.saveForQuit([window]) == nil)
-            return (id: window.id, chats: chats, project: window.access.scope)
+            let projectScope = window.access.scope
+            content.startDraft()
+            try await eventually("Start the independent draft") {
+                app.switching.isEmpty && window.display.projectID == nil && window.display.canSend
+            }
+            editor.insertText("Without a folder", replacementRange: editor.selectedRange())
+            try #require(await app.safety.saveForQuit([window]) == nil)
+            return (id: window.id, chats: chats, project: projectScope)
         }
 
         try await fixture.foreground(credentials: SavedItems(saved: fixture.profile.store)) { service in
@@ -74,12 +83,12 @@ struct PreviewRecoveryTests {
             let project = try #require(saved.project.projectID)
             #expect(window.display.notice == nil && window.display.recovery == nil)
             let content = try #require(window.surface.window.contentView as? Content)
-            let items = try #require(content.sidebar.projects?.list.items)
-            #expect(items.map(\.id) == [project])
-            let row = try #require(items.first)
-            #expect(row.symbol == "folder" && row.trailingSymbol.isEmpty)
-            window.surface.onIntent(.chooseProject(project))
-            try await eventually("Resume the project directly from the sidebar") {
+            let row = try #require(content.context.project.options.first { $0.id == "folder:" + project })
+            #expect(row.symbol == "folder")
+            let editor = content.composer.editor
+            editor.insertText("", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            content.context.project.choose(row.id)
+            try await eventually("Resume the project directly from the picker") {
                 app.switching.isEmpty && window.display.projectID == project && window.display.canSend
             }
             #expect(app.windows[saved.id] === window && app.windows.count == 1 && app.panel == nil)

@@ -54,9 +54,6 @@ extension Sidebar {
             menu.item(closed ? "Expand" : "Collapse", closed ? "chevron.right" : "chevron.down") { [weak self] in
                 self?.toggleGroup(group)
             }
-            if !group.isSection {
-                menu.item("New Thread", "square.and.pencil") { [weak self] in self?.startThread(in: group) }
-            }
             menu.divide()
         case .thread(let id):
             if model.connection == nil, let thread = model.threads.first(where: { $0.id == id }) {
@@ -66,11 +63,7 @@ extension Sidebar {
         case nil: break
         }
 
-        if let state = model.connection?.state {
-            menu.item("Add Project…", "folder.badge.plus", enabled: !state.locked) { [weak self] in
-                self?.model.perform(.addProject)
-            }
-        } else {
+        if model.connection == nil {
             menu.item("New Section…", "folder.badge.plus") { [weak self] in self?.promptForSection() }
             menu.divide()
             addGrouping(to: menu)

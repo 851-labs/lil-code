@@ -4,7 +4,7 @@ import AppKit
 /// Local editor and list commands still travel through the responder chain.
 package enum Shortcut: CaseIterable {
     case back, forward, previousItem, nextItem, selectItem
-    case newThread, newInProject, send, newline, review, stop
+    case newThread, send, newline, review, stop
     case palette, sidebar, inspector, settings
     case general, accounts, shortcuts, nextSection, previousSection
     case find, previousExample, nextExample, resetExample
@@ -96,7 +96,6 @@ package enum Shortcut: CaseIterable {
                 alias: Key("\u{f701}", [.command, .option]))
         case .selectItem: .init(.navigation, "Select Visible Thread", numbers: .command)
         case .newThread: .init(.threads, "New Thread", "n")
-        case .newInProject: .init(.threads, "New Thread in Project", numbers: [.command, .option])
         case .send: .init(.threads, "Send", "\r", .command, alias: Key("\r", []))
         case .newline: .init(.threads, "Insert a New Line", "\r", .shift)
         case .review: .init(.threads, "Review Request", "r", [.command, .shift])

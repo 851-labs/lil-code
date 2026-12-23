@@ -110,15 +110,6 @@ extension Content {
                     "Next sidebar item", icon: "arrow.down", hint: Shortcut.nextItem.hint, keywords: "thread"
                 ) { [weak self] in self?.sidebar.advance(1) })
         }
-        let keys = Shortcut.newInProject.definition.keys
-        for (index, project) in model.projects.enumerated() {
-            let hint = keys.indices.contains(index) ? keys[index].display : "Project"
-            items.append(
-                PaletteAction("New thread in \(project)", icon: "folder", hint: hint, keywords: "project") {
-                    [weak self] in
-                    self?.startDraft(in: project)
-                })
-        }
         return items
     }
 }

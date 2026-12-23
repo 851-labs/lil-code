@@ -137,16 +137,16 @@ struct SubscriptionProjectTests {
             pickerCount += 1
             return pickerCount == 1 ? nil : fixture.project
         }
-        let projects = try #require(root.sidebar.projects)
-        try #require(projects.addProject.isEnabled)
-        projects.addProject.performClick(nil)
+        let projects = root.context.project
+        try #require(projects.isEnabled)
+        projects.choose("add")
         try await eventually("Cancelling the picker leaves the draft unchanged") {
             pickerCount == 1 && app.switching.isEmpty
         }
         #expect(window.access.scope.projectID == nil && window.surface.input == "No folder draft")
         #expect(try fixture.setup.savedProjects().isEmpty)
-        try #require(projects.addProject.isEnabled)
-        projects.addProject.performClick(nil)
+        try #require(projects.isEnabled)
+        projects.choose("add")
         try await eventually("Open the chosen folder with the same account") {
             app.switching.isEmpty && window.access.scope.projectID != nil && window.display.canSend
         }
@@ -154,8 +154,11 @@ struct SubscriptionProjectTests {
         let project = try #require(window.access.scope.projectID)
         #expect(try fixture.setup.savedProjects().map(\.id) == [project])
         #expect(window.display.projects.map(\.id) == [project] && window.display.projectID == project)
-        #expect(window.display.fresh.access == .none && window.surface.input.isEmpty)
+        #expect(window.display.fresh.access == .none && window.surface.input == "No folder draft")
         #expect(root.model.draft.access == .none && window.display.subscription)
+        #expect(window.surface.window.firstResponder === root.composer.editor)
+        root.composer.editor.insertText(
+            "", replacementRange: NSRange(location: 0, length: "No folder draft".utf16.count))
         #expect(try await window.access.api.listThreads(projectID: project).isEmpty)
         return project
     }
@@ -235,6 +238,13 @@ struct SubscriptionProjectTests {
                 app.reconnecting.isEmpty && window.feed !== old && window.display.canSend
             }
             #expect(window.surface.input == "follow up" && window.display.selected == id)
+            root.startDraft()
+            try await eventually("Start a separate draft outside this project") {
+                app.switching.isEmpty && window.display.projectID == nil && window.display.canSend
+            }
+            #expect(root.composer.editor.string.isEmpty)
+            root.composer.editor.insertText(
+                "No folder draft", replacementRange: root.composer.editor.selectedRange())
             #expect(await app.safety.saveForQuit([window]) == nil)
             return (window: window.id, thread: id, account: account, checkout: checkout, project: project)
         }
@@ -249,17 +259,20 @@ struct SubscriptionProjectTests {
                 app.panel == nil && window.display.canSend && window.surface.input == "No folder draft"
             }
             #expect(window.access.scope.projectID == nil && window.display.selected == nil)
-            #expect(window.display.projects.map(\.id) == [saved.project] && window.display.threads.isEmpty)
+            #expect(
+                window.display.projects.map(\.id) == [saved.project]
+                    && window.display.threads.contains { $0.id == id })
             let root = try #require(window.surface.window.contentView as? Content)
-            let projects = try #require(root.sidebar.projects)
-            projects.list.activate(saved.project)
+            let row = try #require(
+                root.sidebar.visibleThreads.first { root.model.connection?.serverID(for: $0) == id })
+            root.sidebar.list.activate(.thread(row))
             try await eventually("Restore the original project thread and unsent draft") {
                 app.switching.isEmpty && window.access.scope.projectID == saved.project
                     && window.display.selected == id && window.surface.input == "follow up"
                     && window.display.canSend
             }
             #expect(window.access.scope.accountID == saved.account && window.access.isSubscription)
-            #expect(projects.list.selectedID == saved.project)
+            #expect(root.context.isHidden && root.sidebar.list.selectedID == .thread(row))
             try chooseAccess(.readOnly, in: root)
             root.composer.send()
             try await eventually("Use the same checkout for the follow-up") {

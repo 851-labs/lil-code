@@ -89,7 +89,6 @@ struct PanelTests {
         let root = Content(model: workspace.model)
         let window = makeWindow(content: root, size: CGSize(width: 760, height: 950))
         defer { window.close() }
-        let projects = try #require(root.sidebar.projects)
         for width: CGFloat in [760, 1180] {
             window.setContentSize(CGSize(width: width, height: 950))
             for collapsed in [false, true] {
@@ -105,7 +104,8 @@ struct PanelTests {
                 if !collapsed {
                     #expect(root.sidebar.frame.minY == 0 && root.divider.frame.minY == 0)
                     #expect(root.sidebar.frame.maxX == bar.minX)
-                    #expect(projects.frame.minY >= bar.maxY)
+                    #expect(
+                        root.context.frame.minY > root.composer.frame.maxY && root.context.frame.minX >= bar.minX)
                 }
                 root.toggleSidebar()
             }

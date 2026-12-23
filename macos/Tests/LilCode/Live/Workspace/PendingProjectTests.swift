@@ -24,8 +24,8 @@ struct PendingProjectTests {
         await app.opening?.value
         let draft = try #require(app.draftWindows.values.first)
         let content = try #require(draft.surface.window.contentView as? Content)
-        let list = try #require(content.sidebar.projects?.list)
-        #expect(list.items.isEmpty && list.isHidden && app.panel == nil)
+        let picker = content.context.project
+        #expect(picker.options.map(\.id) == ["none", "add", "manage"] && app.panel == nil)
 
         await app.opening?.value
         await app.discovery?.value
@@ -33,19 +33,20 @@ struct PendingProjectTests {
         draft.surface.window.layoutIfNeeded()
         #expect(app.catalog.projects.isEmpty && app.catalog.history.isEmpty)
         #expect(content.model.connection?.state.projects.isEmpty == true)
-        #expect(list.items.isEmpty && list.isHidden && list.selectedID == nil)
+        #expect(picker.options.map(\.id) == ["none", "add", "manage"] && picker.selectedID == "none")
         #expect(try fixture.setup.savedProjects().map(\.id) == [saved.id])
         content.model.perform(.chooseProject(saved.id))
         #expect(app.switching.isEmpty && draft.project == nil && draft.input.access == .none)
-        #expect(list.selectedID == nil && content.composer.access.isHidden)
+        #expect(picker.selectedID == "none" && content.composer.access.isHidden)
 
         var verified = WorkspaceCatalog(deviceID: "device")
         if hasAccount {
             verified.projects = [.init(id: saved.id, name: saved.url.lastPathComponent, path: saved.url.path)]
         }
         app.updateCatalog(verified)
-        #expect(list.items.map(\.id) == verified.projects.map(\.id))
-        #expect(list.isHidden == verified.projects.isEmpty && list.allowsKeyboardFocus)
+        #expect(
+            picker.options.map(\.id) == ["none"] + verified.projects.map { "folder:" + $0.id } + ["add", "manage"])
+        #expect(picker.isEnabled && !content.context.isHidden)
         #expect(draft.project == nil && draft.input.access == .none)
     }
 }

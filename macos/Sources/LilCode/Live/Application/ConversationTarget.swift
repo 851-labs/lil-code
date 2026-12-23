@@ -48,19 +48,28 @@ extension LocalSetup {
     /// Opening known history never changes the current account or runs
     /// provider setup. Only the exact, already saved identity may resume.
     func resume(_ target: ConversationTarget, using service: LocalService) async throws -> LocalWorkspace {
-        guard target.resumable, let account = target.account, let settings = try readSettings(),
-            settings.deviceID == target.device, target.row.ownerID == settings.deviceID,
+        guard target.resumable, let account = target.account, target.row.ownerID == target.device,
+            target.project?.id == target.row.projectID
+        else { throw LocalSetupError.accountChanged }
+        return try await resume(
+            account: account, agent: target.row.agent, device: target.device,
+            projectID: target.row.projectID, binding: target.binding, using: service)
+    }
+
+    func resume(
+        account: ConnectedState.Account, agent: String, device: String, projectID: String?,
+        binding: String?, using service: LocalService
+    ) async throws -> LocalWorkspace {
+        guard let settings = try readSettings(), settings.deviceID == device,
             let saved = settings.accounts.first(where: { $0.value.id == account.id })
         else { throw LocalSetupError.accountChanged }
         let choice = saved.value.selection
-        guard choice.isValid, choice.provider.rawValue == target.row.agent,
+        guard choice.isValid, choice.provider.rawValue == agent,
             choice.isSubscription == account.subscription, service.launch[choice.provider] == choice.executable,
             FileIdentity.executable(choice.executable) == saved.tool
         else { throw LocalSetupError.accountChanged }
-        let projectID = target.row.projectID
         let project = settings.projects.first { $0.value.id == projectID }
-        guard projectID == project?.value.id, target.project?.id == projectID,
-            target.binding == project.map({ "\($0.folder.device):\($0.folder.inode)" })
+        guard projectID == project?.value.id, binding == project.map({ "\($0.folder.device):\($0.folder.inode)" })
         else { throw LocalSetupError.trustRequired }
         try project?.verify()
         try Task.checkCancellation()

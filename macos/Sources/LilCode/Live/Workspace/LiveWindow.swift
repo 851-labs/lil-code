@@ -44,6 +44,7 @@ import Observation
     var chooseHarness: (String) -> Void = { _ in }
     private var closed = false
     var pendingHarness: String?
+    var choosingProject = false
     var locked = false { didSet { render() } }
     var busy: Bool { action != nil || reviewOpen }
     var newWindow: () -> Void = {}
@@ -199,6 +200,7 @@ import Observation
             snapshot: snapshot, saved: drafts.value, mutation: busy, locked: locked, notice: feedback)
         display.authorizationID = authorizationIDs[access.scope]
         display.freshIdentity = freshIdentity
+        display.choosingProject = choosingProject
         if let connectionNotice {
             display.notice = connectionNotice.text
             display.recovery = connectionNotice.action
@@ -263,7 +265,7 @@ import Observation
         if locked {
             // Keep accepting native text edits during provider readiness checks.
             // No other action, including a permission change, can cross the switch.
-            guard display.connecting, case .edit(nil, let input) = intent else { return }
+            guard display.acceptsDraftEdits, case .edit(nil, let input) = intent else { return }
             drafts.editWhileConnecting(input.text)
             return
         }
@@ -289,9 +291,13 @@ import Observation
             guard catalog.accounts.contains(where: { $0.id == account }) else { return }
             navigate(.account(account))
         case .chooseProject(let project):
-            guard project == nil || catalog.projects.contains(where: { $0.id == project }) else { return }
+            guard current == nil, project != access.scope.projectID,
+                project == nil || catalog.projects.contains(where: { $0.id == project })
+            else { return }
             navigate(.project(project))
-        case .addProject: navigate(.addProject)
+        case .addProject:
+            guard current == nil else { return }
+            navigate(.addProject)
         case .edit(let id, let input):
             let pending = drafts.input(id)?.requestID != nil
             guard
@@ -304,6 +310,12 @@ import Observation
             }
         case .select(let id):
             guard !surface.composing, !reviewOpen else { return }
+            if id == nil, access.scope.projectID != nil {
+                rememberSelection()
+                browser.cancel()
+                navigate(.newThread)
+                return
+            }
             if let id {
                 guard let row = display.threads.first(where: { $0.id == id }) else { return }
                 if let target = ConversationTarget(id, in: catalog),
@@ -417,7 +429,7 @@ import Observation
                 if !Task.isCancelled {
                     switch error {
                     case LocalSetupError.trustRequired:
-                        notice = WindowNotice("Project changed · Add the folder again from the sidebar")
+                        notice = WindowNotice("Project changed · Add the folder again on New Thread")
                     case LocalSetupError.conversationAccessUnsupported:
                         notice = WindowNotice("This server needs an update · Review setup", .setup)
                     case ServiceFailure.changed:

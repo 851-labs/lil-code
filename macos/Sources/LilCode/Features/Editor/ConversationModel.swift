@@ -1,6 +1,7 @@
 import Foundation
 
 enum Command {
+    case newThread
     case addProject
     case chooseProject(String?)
     case addAccount
@@ -93,8 +94,8 @@ enum Command {
             guard connection?.state.browsing != true else { return }
             var value = newValue
             if let state = connection?.state, state.locked {
-                // While a harness connects, only text can change in the fresh editor.
-                guard state.connecting, state.selected == nil else { return }
+                // While checking a harness or folder, only text can change in the fresh editor.
+                guard state.acceptsDraftEdits, state.selected == nil else { return }
                 value = fresh
                 value.text = newValue.text
             }
@@ -107,7 +108,11 @@ enum Command {
         }
     }
 
-    var canChooseAccess: Bool { connection?.state.canChooseAccess ?? true }
+    var hasProject: Bool {
+        if let connection { return connection.state.projectID != nil }
+        return project != "No Project"
+    }
+    var canChooseAccess: Bool { connection?.state.canChooseAccess ?? hasProject }
     var accessOptions: [Access] {
         guard let state = connection?.state else { return Access.allCases }
         guard state.projectID != nil else { return [.none] }
@@ -121,7 +126,7 @@ enum Command {
     func permits(_ value: Draft) -> Bool {
         let state = connection?.state
         return value.input.isAllowed(
-            isReply: selected != nil, hasProject: state == nil || state?.projectID != nil,
+            isReply: selected != nil, hasProject: hasProject,
             canApprove: state?.canRequestApproval ?? true)
     }
 
@@ -150,14 +155,35 @@ enum Command {
     func perform(_ command: Command) {
         guard connection?.state.locked != true else { return }
         switch command {
+        case .newThread:
+            if let connection {
+                connection.send(.select(nil))
+                return
+            }
+            select(nil, in: "No Project")
         case .addProject:
+            guard selected == nil else { return }
             connection?.send(.addProject)
             return
         case .chooseProject(let id):
-            guard let connection, id == nil || connection.state.projects.contains(where: { $0.id == id })
-            else { return }
-            connection.send(id == connection.state.projectID ? .select(nil) : .chooseProject(id))
-            return
+            guard selected == nil else { return }
+            if let connection {
+                guard id != connection.state.projectID,
+                    id == nil || connection.state.projects.contains(where: { $0.id == id })
+                else { return }
+                connection.send(.chooseProject(id))
+                return
+            }
+            let name = id ?? "No Project"
+            guard name != project, id == nil || projects.contains(name) else { return }
+            let source = fresh
+            if !source.text.isEmpty {
+                fresh = Draft()
+            }
+            select(nil, in: name)
+            if !source.text.isEmpty {
+                fresh = Draft(text: source.text, identity: source.identity)
+            }
         case .addAccount:
             connection?.send(.addAccount)
             return

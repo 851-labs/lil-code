@@ -37,8 +37,9 @@ struct WindowInteractionTests {
         defer { window.close() }
         let editor = root.composer.editor
         window.makeFirstResponder(editor)
-        editor.insertText("Unsent draft", replacementRange: editor.selectedRange())
         let thread = try #require(model.threads.first { $0.project == model.project })
+        root.startDraft()
+        editor.insertText("Unsent draft", replacementRange: editor.selectedRange())
         model.perform(.select(thread.id))
         #expect(root.sidebar.list.selectedID == .thread(thread.id))
         #expect(root.sidebar.rows.first?.item == .group(.pinned))

@@ -97,8 +97,11 @@ struct SubscriptionAppTests {
             #expect(root.reviewing)
             editor.insertText("Reply only here", replacementRange: editor.selectedRange())
             app.chooseProject = { _ in fixture.project }
-            let projects = try #require(root.sidebar.projects)
-            projects.addProject.performClick(nil)
+            let projects = root.context.project
+            projects.choose("add")
+            #expect(app.switching.isEmpty && window.display.selected == selected && root.context.isHidden)
+            root.startDraft()
+            projects.choose("add")
             try await eventually("Switch to a fresh project") {
                 app.switching.isEmpty && window.display.projectID != nil && window.display.canSend
             }
@@ -111,7 +114,7 @@ struct SubscriptionAppTests {
                     && !window.display.threads.isEmpty
             }
             #expect(window.display.selected == nil && root.changes == nil && editor.string.isEmpty)
-            #expect(window.display.fresh.access == .none && projects.list.selectedID == nil)
+            #expect(window.display.fresh.access == .none && projects.selectedID == "none")
             #expect(root.window?.firstResponder === editor && app.windows.count == 1)
             let thread = try #require(root.sidebar.visibleThreads.first)
             root.sidebar.list.activate(.thread(thread))
@@ -166,16 +169,23 @@ struct SubscriptionAppTests {
             #expect(first.display.projects.isEmpty && editor.string == "First keystrokes")
             #expect(try fixture.setup.savedProjects().isEmpty)
             app.chooseProject = { _ in fixture.project }
-            content.model.perform(.addProject)
+            content.context.project.choose("add")
+            try #require(first.display.choosingProject && editor.isEditable)
+            editor.insertText(" while checking", replacementRange: editor.selectedRange())
+            editor.setSelectedRange(.init(location: 2, length: 3))
             try await eventually("The chosen project is visible with a fresh composer") {
                 first.display.projectID != nil && first.display.canSend
             }
             let projectID = try #require(first.display.projectID)
-            #expect(editor.string.isEmpty && first.display.fresh.access == .none)
+            #expect(editor.string == "First keystrokes while checking" && first.display.fresh.access == .none)
+            #expect(
+                editor.selectedRange() == .init(location: 2, length: 3) && surface.window.firstResponder === editor
+            )
             let canonical = try FileIdentity.project(fixture.project)
             #expect(first.display.projectPath == canonical.path)
             content.model.perform(.access(.ask))
-            editor.insertText("For this folder", replacementRange: NSRange(location: 0, length: 0))
+            editor.insertText(
+                "For this folder", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
             #expect(content.model.draft.access == .ask && first.drafts.value.fresh.access == .edit)
             #expect(second.display.fresh.access == .none && second.display.projectID == nil)
             second.navigate(.project(projectID))
@@ -187,13 +197,18 @@ struct SubscriptionAppTests {
             try await eventually("Chats preserve their own draft") {
                 first.display.projectID == nil && first.display.canSend
             }
-            #expect(editor.string == "First keystrokes" && first.display.fresh.access == .none)
-            content.model.perform(.chooseProject(projectID))
+            #expect(editor.string.isEmpty && first.display.fresh.access == .none)
+            content.context.project.choose("folder:" + projectID)
             try await eventually("Restore the exact project's draft") {
                 first.display.projectID == projectID && first.display.canSend
             }
             #expect(editor.string == "For this folder" && first.display.fresh.access == .ask)
             #expect(second.surface.input.isEmpty && second.display.fresh.access == .none)
+            content.actions.onPress(1)
+            try await eventually("Start another project-free draft") {
+                first.display.projectID == nil && first.display.canSend
+            }
+            editor.insertText("Independent draft", replacementRange: editor.selectedRange())
             try await first.drafts.flush()
             try await second.drafts.flush()
             app.closeHiddenWindows()
@@ -206,7 +221,7 @@ struct SubscriptionAppTests {
             }
             let restored = try #require(reopened.windows[first.id])
             #expect(reopened.panel == nil && restored.display.projectID == nil)
-            #expect(restored.surface.input == "First keystrokes" && restored.display.fresh.access == .none)
+            #expect(restored.surface.input == "Independent draft" && restored.display.fresh.access == .none)
             #expect(restored.display.projects.map(\.id) == [projectID])
             #expect(reopened.windows.count == 1 && reopened.draftWindows.isEmpty)
             #expect(try await reopened.store.load(restored.access.scope).contains { $0.id == second.id })

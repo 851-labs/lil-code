@@ -190,7 +190,7 @@ extension ComponentStory {
 
     package static let location = ComponentStory(
         "context", "Project Bar", "arrow.triangle.branch",
-        "Choose a location and base branch for a project from the sidebar.",
+        "Choose a host and project on New Thread. With project access, choose a folder or a worktree and base branch.",
         variants: ["Local", "Worktree", "Simulated host"]
     ) { variant in
         let workspace =

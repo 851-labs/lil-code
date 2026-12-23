@@ -26,7 +26,7 @@ struct ComposerTests {
             default: Issue.record("Unexpected action from a project-free conversation")
             }
         }
-        #expect(root.context.isHidden && composer.engine.isHidden)
+        #expect(!root.context.isHidden && composer.engine.isHidden && root.context.project.selectedID == "none")
         #expect(composer.access.isHidden && !composer.access.isEnabled)
         #expect(!composer.noProject.isHidden && composer.noProject.stringValue == "No project access")
         #expect(!composer.noProject.isEditable && !composer.noProject.isSelectable)
@@ -76,9 +76,9 @@ struct ComposerTests {
             live.onIntent = { intent in
                 if case .edit(let id, let input) = intent { edits.append((id, input)) }
             }
-            #expect(!context.isHidden && context.project.isHidden && context.host.isHidden)
-            #expect(context.projectName.stringValue == "Sample" && context.projectName.toolTip == "/work/Sample")
-            #expect(context.location.isHidden && context.branch.isHidden)
+            #expect(!context.isHidden && !context.project.isHidden && !context.host.isHidden)
+            #expect(context.project.title == "Sample" && context.project.toolTip == "/work/Sample")
+            #expect(!context.location.isHidden && !context.location.isEnabled && context.branch.isHidden)
             #expect(composer.access.isEnabled && !composer.access.isHidden)
             #expect(composer.access.selectedID == Access.none.rawValue)
             #expect(
@@ -97,7 +97,7 @@ struct ComposerTests {
             #expect(edits.last?.1 == .init(worktree: true, base: "feature", access: .readOnly))
             composer.access.choose(Access.none.rawValue)
             #expect(edits.last?.1 == .init(access: .none))
-            #expect(context.location.isHidden && context.branch.isHidden)
+            #expect(!context.location.isHidden && !context.location.isEnabled && context.branch.isHidden)
 
             var row = ConnectedState.Row(id: "thread", title: "Review notes", model: "Default")
             row.input = .init(text: "Follow up", access: .readOnly)
@@ -234,13 +234,13 @@ struct ComposerTests {
         let composer = root.composer
         let editor = composer.editor
         let undo = try #require(composer.undoManager(for: editor))
-        #expect(root.context.projectName.stringValue == "/work/one/Sample")
+        #expect(root.context.project.accessibilityValue() as? String == "/work/one/Sample")
         let selection = NSRange(location: 1, length: 2)
         editor.setSelectedRange(selection)
         for other in [snapshot(account: "a", project: "two"), snapshot(account: "b", project: "one")] {
             live.render(other)
             let path = try #require(other.projectPath)
-            #expect(root.context.projectName.stringValue == path)
+            #expect(root.context.project.accessibilityValue() as? String == path)
             #expect(composer.access.toolTip?.contains(path) == true)
             #expect(composer.access.accessibilityHelp()?.contains(path) == true)
             #expect(composer.undoManager(for: editor) !== undo)
@@ -273,7 +273,7 @@ struct ComposerTests {
             if selection != nil {
                 #expect(root.transcript.frame.maxY == composer.frame.minY - 6)
             } else {
-                #expect(root.context.frame.maxY == composer.frame.minY - 7)
+                #expect(root.context.frame.minY == composer.frame.maxY + 7)
             }
             #expect(composer.material.frame == composer.bounds)
             #expect(composer.controls.bounds.size == composer.bounds.size)
@@ -300,8 +300,8 @@ struct ComposerTests {
         let access = composer.access
         let account = composer.identity
         let engine = composer.engine
-        #expect([project, branch, location].allSatisfy { $0.placement == .init() })
-        #expect(host.placement == .init(alignment: .trailing))
+        #expect([host, project].allSatisfy { $0.placement == .init() })
+        #expect([branch, location].allSatisfy { $0.placement == .init(alignment: .trailing) })
         #expect(access.placement == .init(side: .above))
         #expect([account, engine].allSatisfy { $0.placement == .init(side: .above, alignment: .trailing) })
         let sizes = popups.map { $0.panel.intrinsicContentSize }
@@ -313,23 +313,25 @@ struct ComposerTests {
             control.choose(option.id)
             root.layoutSubtreeIfNeeded()
         }
+        try choose(location, "New Worktree")
         try choose(branch, "feature/searchable-pickers")
         #expect(model.draft.branch == "feature/searchable-pickers")
         window.makeFirstResponder(editor)
         editor.insertText("Unsent", replacementRange: editor.selectedRange())
         try choose(project, "lil-mux")
-        #expect(editor.string.isEmpty && model.project == "lil-mux")
+        #expect(editor.string == "Unsent" && model.project == "lil-mux")
         #expect(branch.selectedID == "main")
         branch.choose("feature/searchable-pickers")
         #expect(model.draft.branch == "main")
         try choose(project, "lil-code")
         #expect(editor.string == "Unsent")
-        #expect(branch.selectedID == "feature/searchable-pickers")
+        #expect(branch.selectedID == "main" && branch.isHidden)
         let submit = try #require(
             composer.controls.subviews.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Send" })
         #expect(submit.isEnabled)
         try choose(location, "New Worktree")
         #expect(model.draft.location == .worktree)
+        try choose(branch, "feature/searchable-pickers")
         #expect(!submit.isEnabled)
         composer.send()
         #expect(editor.string == "Unsent" && model.selected == nil)

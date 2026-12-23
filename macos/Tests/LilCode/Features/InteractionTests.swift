@@ -25,13 +25,13 @@ struct InteractionTests {
         #expect(!app.validateMenuItem(inspector))
         #expect(!app.root.paletteActions().contains { $0.hint == Shortcut.inspector.hint })
         window.makeFirstResponder(editor)
-        func key(_ text: String, _ code: UInt16, extra: NSEvent.ModifierFlags = []) throws {
+        func key(_ text: String, _ code: UInt16, extra: NSEvent.ModifierFlags = [], handled: Bool = true) throws {
             let event = try #require(
                 NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: extra.union(.command),
                     timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: text,
                     charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
-            #expect(menu.performKeyEquivalent(with: event))
+            #expect(menu.performKeyEquivalent(with: event) == handled)
         }
         try key("k", 40)
         #expect(!app.root.palette.isHidden)
@@ -62,13 +62,13 @@ struct InteractionTests {
         #expect(model.current?.phase == .streaming)
         try key(".", 47, extra: .control)
         #expect(model.current?.phase == .idle)
-        try key("2", 19, extra: .option)
-        #expect(model.project == "lil-mux")
+        try key("2", 19, extra: .option, handled: false)
+        #expect(model.project == "No Project")
         #expect(!window.isVisible)
     }
 
     @Test(.dependency(\.uuid, .incrementing))
-    func newThreadAndCurrentProjectUseDistinctDraftsInOneEditor() throws {
+    func onlyNewThreadOffersProjectChoicesInOneEditor() throws {
         _ = NSApplication.shared
         let workspace = ExampleWorkspace(sampleHistory: true)
         let app = Application(model: workspace.model)
@@ -78,9 +78,9 @@ struct InteractionTests {
         let root = app.root
         let menu = app.makeMenus()
         let thread = try #require(menu.items.compactMap(\.submenu).first { $0.title == "Thread" })
-        let current = try #require(thread.item(withTitle: "New Thread in Current Project"))
+        #expect(thread.item(withTitle: "New Thread in Current Project") == nil)
         let editor = root.composer.editor
-        let folders = try #require(root.sidebar.projects)
+        let folders = root.context.project
         let connection = try #require(root.model.connection)
         let handle = connection.send
         var newWindows = 0
@@ -96,41 +96,38 @@ struct InteractionTests {
                     charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
             #expect(menu.performKeyEquivalent(with: event))
         }
-        #expect(!app.validateMenuItem(current))
-        #expect(!root.paletteActions().contains { $0.title == "New thread in No project" })
+        #expect(!root.paletteActions().contains { $0.title.hasPrefix("New thread in ") })
         editor.insertText("Original reply", replacementRange: editor.selectedRange())
-        folders.addProject.performClick(nil)
-        let project = try #require(folders.list.selectedID)
-        #expect(app.validateMenuItem(current))
+        folders.choose("add")
+        #expect(connection.state.projects.isEmpty && root.context.isHidden)
+        try press("n", 45, .command)
+        #expect(!root.context.isHidden && folders.selectedID == "none")
+        folders.choose("add")
+        let project = try #require(folders.selectedID)
+        #expect(project.hasPrefix("folder:"))
         editor.insertText("Project topic", replacementRange: editor.selectedRange())
         root.composer.send()
-        #expect(root.inspectorButton != nil)
-        try press("1", 18, [.command, .option])
-        #expect(root.changes == nil && root.model.selected == nil && folders.list.selectedID == project)
+        #expect(root.inspectorButton != nil && root.context.isHidden)
+        let chat = try #require(root.model.selected)
+        try press("n", 45, .command)
+        #expect(newWindows == 0 && folders.selectedID == "none")
+        #expect(root.model.selected == nil && root.changes == nil && editor.string.isEmpty)
+        #expect(root.model.draft.access == .none)
+        let original = try #require(root.model.threads.first { $0.title == "Plan a trail map" })
+        root.sidebar.list.activate(.thread(original.id))
+        #expect(editor.string == "Original reply")
+        root.actions.onPress(1)
+        folders.choose(project)
+        #expect(root.model.selected == nil && root.context.project.selectedID == project)
         root.model.perform(.access(.ask))
         editor.insertText("Project draft", replacementRange: editor.selectedRange())
+        root.sidebar.list.activate(.thread(chat))
+        #expect(root.model.selected == chat && editor.string.isEmpty)
         try press("n", 45, .command)
-        #expect(newWindows == 0)
-        #expect(folders.list.selectedID == nil)
-        #expect(root.model.selected == nil)
-        #expect(root.changes == nil)
-        #expect(editor.string == "")
-        #expect(root.model.draft.access == .none)
-        #expect(!app.validateMenuItem(current))
+        #expect(folders.selectedID == "none" && editor.string.isEmpty)
+        folders.choose(project)
+        #expect(editor.string == "Project draft" && root.model.draft.access == .ask)
         #expect(window.firstResponder === editor)
-        let original = try #require(root.sidebar.visibleThreads.first)
-        root.sidebar.list.activate(.thread(original))
-        #expect(root.inspectorButton != nil)
-        #expect(editor.string == "Original reply")
-        folders.list.activate(project)
-        #expect(root.changes == nil && editor.string == "Project draft" && root.model.draft.access == .ask)
-        root.sidebar.list.activate(.thread(try #require(root.sidebar.visibleThreads.first)))
-        #expect(root.inspectorButton != nil)
-        folders.list.activate(project)
-        #expect(root.changes == nil && editor.string == "Project draft")
-        try press("N", 45, [.shift, .command])
-        #expect(newWindows == 1)
-        #expect(editor.string == "Project draft" && folders.list.selectedID == project)
     }
 
     @Test func multilineAndMarkedText() throws {
@@ -194,17 +191,14 @@ struct InteractionTests {
         #expect(row("Cover sidebar shortcuts") == list.selectedID)
         let project = try #require(row("atlas"))
         let cell = try #require(list.row(for: project))
-        let plus = try #require(
-            allViews(cell).compactMap { $0 as? NSButton }.first {
-                $0.accessibilityLabel() == "New thread in atlas"
-            })
-        #expect(plus.isHidden)
         cell.setHovered(true)
         cell.layoutSubtreeIfNeeded()
-        #expect(!plus.isHidden)
-        plus.performClick(nil)
+        #expect(!allViews(cell).contains { $0.accessibilityLabel() == "New thread in atlas" })
+        #expect(list.selectedID == waiting)
+        root.startDraft()
+        root.context.project.choose("folder:atlas")
         #expect(model.project == "atlas" && model.selected == nil)
-        #expect(list.selectedID == row("New thread"))
+        #expect(list.selectedID == nil)
         #expect(!window.isVisible)
     }
 

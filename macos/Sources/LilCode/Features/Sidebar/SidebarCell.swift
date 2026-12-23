@@ -28,9 +28,8 @@ extension SidebarRow {
         case .group(let group):
             entry.role = isHeading ? .heading : .group
             entry.expanded = expanded
-            if connected { break }
-            if group == .main {
-                entry.actions = [.init("plus", "New Section…")]
+            if !group.isSection {
+                entry.parent = .group(.main)
             } else if !group.isSection {
                 entry.parent = .group(.main)
                 entry.actions = [.init("square.and.pencil", "New thread in " + title)]
