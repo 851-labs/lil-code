@@ -7,8 +7,8 @@ simulation and review modes use sample data and never start the server.
 
 ## Set up one Mac
 
-Open a helper-bundled **Lil Code Dev.app** from this checkout. Choose
-**Get Started** once and start typing. You can use the first window and
+For everyday development, [run the persistent Dev app](#running-the-development-app).
+On first launch, choose **Get Started** and start typing. You can use the first window and
 add a project before connecting an account or installing any tools. Future
 launches go straight to the editor, even if you never connected an account.
 
@@ -386,6 +386,35 @@ thread selection and drafts under Application Support.
 | --- | --- | --- |
 | Lil Code | `com.dylanplayer.lil-code` | `Lil Code` |
 | Lil Code Dev | `com.dylanplayer.lil-code.dev` | `Lil Code Dev` |
+
+### Running the development app
+
+From `macos/`, build the matching local helper and run the app.
+
+```sh
+(cd ../server && cargo build --locked -p lil-code)
+Scripts/run-dev "$PWD/../server/target/debug/lil-code"
+```
+
+[Scripts/run-dev](Scripts/run-dev) keeps one copy at
+`~/Library/Application Support/Lil Code Previews/Current/Lil Code Dev.app`.
+Pin that copy in the Dock. Reopen it from Finder or repeat the command after
+editing the client. Its preview identifier stays the same, so it keeps your
+projects, accounts, conversations and drafts. Each project still needs to
+match its saved folder and the local service’s trust record.
+
+On the first run only, you can append `--continue-from "/absolute/path/to/Lil Code Dev.app"`
+to use a previous copy’s profile. Choose a signed Dev preview in a direct
+subfolder of `~/Library/Application Support/Lil Code Previews/`.
+The command leaves the old bundles and separate profiles in place.
+
+The command verifies the staged build before asking older Dev previews in
+that folder to quit. If you cancel Quit or the app needs more time to save,
+the installed build stays in place. An unchanged build reuses its running
+window. The release app, Pixelbook, other installations and background
+helpers stay running.
+
+### Isolated previews
 
 To try a new build without opening an existing profile, use
 [Scripts/build-preview](Scripts/build-preview). Build a matching helper

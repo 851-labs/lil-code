@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
 Usage: Scripts/build-app [lil-code-dev|lil-code|pixelbook|both]
-       Scripts/build-app lil-code-dev --local-helper /absolute/path/to/lil-code
+       Scripts/build-app lil-code-dev --local-helper /absolute/path/to/lil-code [--output /staging/directory]
        Scripts/build-app lil-code --distribution
        Scripts/build-app pixelbook --developer-id
 
@@ -23,6 +23,12 @@ usage() {
     echo 'Run Scripts/build-app --help for local helper and signing options.' >&2
     exit 64
 }
+output="$PWD/.build"
+if [[ $# == 5 && $1 == lil-code-dev && $2 == --local-helper && $4 == --output ]]; then
+    [[ $5 == /* && -d $5 && ! -L $5 && -O $5 ]] || usage
+    output=$5
+    set -- "$1" "$2" "$3"
+fi
 [[ $# -le 3 ]] || usage
 if [[ ${1:-} == --local-helper ]]; then set -- lil-code-dev "$@"; fi
 target=${1:-both}
@@ -197,10 +203,14 @@ PLIST
     /usr/bin/plutil -lint "$app/Contents/Info.plist" > /dev/null
     /usr/bin/codesign "${sign_args[@]}" "$app"
     verify "$app" "$bundle_id"
-    if [[ -e ".build/$name.app" ]]; then mv ".build/$name.app" "$scratch/previous-$product.app"; fi
-    mv "$app" ".build/$name.app"
-    verify ".build/$name.app" "$bundle_id"
-    printf '%s\n' "$PWD/.build/$name.app"
+    local destination="$output/$name.app"
+    if [[ -e "$destination" || -L "$destination" ]]; then
+        [[ $output == "$PWD/.build" ]] || { echo 'Choose a new staging directory.' >&2; exit 1; }
+        mv "$destination" "$scratch/previous-$product.app"
+    fi
+    mv "$app" "$destination"
+    verify "$destination" "$bundle_id"
+    printf '%s\n' "$destination"
 }
 
 if [[ $mode == --distribution ]]; then

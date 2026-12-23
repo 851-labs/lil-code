@@ -1,0 +1,96 @@
+#!/bin/bash
+# Exercise the real local installer with inert bundles and no Launch Services opens.
+set -Eeuo pipefail
+trap 'echo "check-run-dev failed at line $LINENO" >&2' ERR
+umask 077
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/lil-code-run.XXXXXX")
+scratch=$(cd "$scratch" && pwd -P)
+trap 'rm -r "$scratch"' EXIT
+export HOME="$scratch/home" CFFIXED_USER_HOME="$scratch/home" TMPDIR="$scratch/tmp/"
+export PATH="$scratch/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+mkdir "$HOME" "$TMPDIR" "$scratch/bin" "$scratch/Scripts"
+cp Scripts/run-dev Scripts/InstallDev.swift "$scratch/Scripts/"
+cd "$scratch"
+
+printf 'int main(void) { return 0; }\n' | xcrun clang -x c - -o helper
+codesign --force --sign - helper
+cat > bin/open <<'SH'
+#!/bin/bash
+printf '%s\n' "$@" >> "$HOME/opened"
+SH
+cat > Scripts/build-app <<'SH'
+#!/bin/bash
+set -euo pipefail
+[[ $# == 5 && $1 == lil-code-dev && $2 == --local-helper && $4 == --output && $5 == "$HOME/"* ]]
+app="$5/Lil Code Dev.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers"
+cp "$3" "$app/Contents/MacOS/lil-code"
+cp "$3" "$app/Contents/Helpers/lil-code"
+plist="$app/Contents/Info.plist"
+plutil -create xml1 "$plist"
+plutil -insert CFBundleIdentifier -string com.dylanplayer.lil-code.dev "$plist"
+plutil -insert CFBundleExecutable -string lil-code "$plist"
+plutil -insert CFBundlePackageType -string APPL "$plist"
+plutil -insert CFBundleVersion -string "$BUILD_NUMBER" "$plist"
+codesign --force --sign - "$app"
+SH
+chmod +x bin/open Scripts/build-app
+
+root="$HOME/Library/Application Support/Lil Code Previews"
+name="Lil Code Dev.app"
+app="$root/Current/$name"
+plist="$app/Contents/Info.plist"
+run() {
+    : > "$HOME/opened"
+    Scripts/run-dev "$scratch/helper" "$@" >log 2>&1 || { cat log >&2; exit 1; }
+    [[ $(cat "$HOME/opened") == "$app" ]]
+    [[ $(plutil -extract CFBundleVersion raw "$plist") == "$BUILD_NUMBER" ]]
+    codesign --verify --deep --strict "$app"
+}
+reject() {
+    local reason=$1
+    shift
+    : > "$HOME/opened"
+    if Scripts/run-dev "$scratch/helper" "$@" >log 2>&1; then
+        echo "Unexpectedly installed: $*" >&2
+        exit 1
+    fi
+    grep -Fq "$reason" log || { cat log >&2; exit 1; }
+    [[ ! -s "$HOME/opened" ]]
+}
+
+export BUILD_NUMBER=1
+run
+id=$(plutil -extract CFBundleIdentifier raw "$plist")
+[[ $id == com.dylanplayer.lil-code.dev.preview.* ]]
+export BUILD_NUMBER=2
+run
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$id" ]]
+inode=$(stat -f %i "$app")
+run
+[[ $(stat -f %i "$app") == "$inode" ]]
+
+mkdir "$root/Previous" "$root/Production" "$HOME/Outside"
+mv "$app" "$root/Previous/"
+previous="$root/Previous/$name"
+cp -R "$previous" "$HOME/Outside/"
+cp -R "$previous" "$root/Production/"
+export BUILD_NUMBER=3
+production="$root/Production/$name"
+plutil -replace CFBundleVersion -string 0 "$production/Contents/Info.plist"
+reject 'verified Lil Code Dev preview' --continue-from "$production"
+plutil -replace CFBundleIdentifier -string com.dylanplayer.lil-code "$production/Contents/Info.plist"
+codesign --force --sign - "$production"
+reject 'verified Lil Code Dev preview' --continue-from "$production"
+reject 'Lil Code Previews directory' --continue-from "$HOME/Outside/$name"
+mkdir "$root/Current/.updating"
+reject 'Another Dev update'
+rmdir "$root/Current/.updating"
+[[ ! -e $app ]]
+run --continue-from "$previous"
+[[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$id" ]]
+reject 'already has a profile' --continue-from "$previous"
+diff -qr "$previous" "$HOME/Outside/$name"
+codesign --verify --deep --strict "$production"
+echo 'Verified Dev install, update, reopen and profile selection in a disposable home.'
