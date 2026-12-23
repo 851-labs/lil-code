@@ -401,15 +401,18 @@ final class Composer: Surface, NSTextViewDelegate {
             editor.setAccessibilityPlaceholderValue(prompt)
         }
         refreshChoices(value)
-        if let live = model.connection?.state {
-            editor.isEditable = !live.browsing && live.acceptsDraftEdits
+        // Assigning isEditable can synchronously update the system input
+        // context, even when switching between two editable conversations.
+        let live = model.connection?.state
+        let editable = live.map { !$0.browsing && $0.acceptsDraftEdits } ?? !model.browsing
+        if editor.isEditable != editable { editor.isEditable = editable }
+        if let live {
             unavailable.isHidden = live.notice == nil
             unavailable.isEnabled = live.recovery != nil && !live.locked
             let title = live.notice ?? ""
             if unavailable.title != title { unavailable.caption(title) }
             unavailable.lineBreakMode = .byTruncatingMiddle
         } else {
-            editor.isEditable = !model.browsing
             if model.browsing {
                 unavailable.isHidden = false
                 unavailable.isEnabled = false
@@ -433,14 +436,18 @@ final class Composer: Surface, NSTextViewDelegate {
         placeholder.isHidden = !editor.string.isEmpty
         let phase = model.current?.phase ?? .idle
         let running = phase == .streaming
-        submit.isEnabled = running ? model.canStop : model.canSend(editor.string)
+        let enabled = running ? model.canStop : model.canSend(editor.string)
+        if submit.isEnabled != enabled { submit.isEnabled = enabled }
         let symbol = running ? stopIcon : sendIcon
         if submit.image !== symbol { submit.image = symbol }
-        submit.toolTip =
+        let help =
             running
             ? Shortcut.stop.help("Stop")
             : (phase.canSend ? "Send  " + Shortcut.send.description : "Respond to the pending request first")
-        submit.setAccessibilityLabel(running ? "Stop" : "Send")
+        if submit.toolTip != help {
+            submit.toolTip = help
+            submit.setAccessibilityLabel(running ? "Stop" : "Send")
+        }
     }
 
     func send() {

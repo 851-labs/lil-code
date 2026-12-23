@@ -176,6 +176,13 @@ struct ComposerTests {
         account.choose(add.id)
         root.composer.access.choose(Access.readOnly.rawValue)
         #expect(received == ["b", "add"])
+        state.locked = false
+        live.render(state)
+        let editor = root.composer.editor
+        #expect(editor.isEditable && editor.string == "Draft")
+        editor.setSelectedRange(NSRange(location: 1, length: 2))
+        live.render(state)
+        #expect(editor.isEditable && editor.selectedRange() == NSRange(location: 1, length: 2))
     }
 
     @Test func canonicallyEquivalentReplacementStillDisplaysTheSavedBytes() throws {
