@@ -45,9 +45,9 @@ struct PanelTests {
         }
         var buttons = [root.sidebar.toggle]
         if root.model.current != nil {
-            let inspector = try #require(root.changes)
-            #expect(inspector.close.frame.maxX == root.bounds.maxX - 12)
-            buttons.append(inspector.close)
+            let button = try #require(root.inspectorButton)
+            #expect(button.frame.maxX == root.bounds.maxX - 12)
+            buttons.append(button)
         } else {
             #expect(root.changes == nil)
         }
@@ -121,11 +121,14 @@ struct PanelTests {
         let window = try #require(makeWindow(content: root, size: CGSize(width: width, height: 720)) as? AppWindow)
         defer { window.close() }
         let first = try #require(root.model.current)
+        #expect(root.changes == nil)
+        let button = try #require(root.inspectorButton)
+        #expect(window.toolbarControls.contains(button))
+        button.invoke()
         let inspector = try #require(root.changes)
-        #expect(window.toolbarControls.contains(inspector.close))
+        #expect(inspector.close === button)
         #expect(window.toolbarControls.contains(inspector.divider))
         #expect(inspector.backdrop.usesSystemScrollEdge == root.backdrop.usesSystemScrollEdge)
-        inspector.close.invoke()
         #expect(root.reviewing && !inspector.isHidden)
         #expect(root.sidebar.isHidden == (width == 760))
         root.motion.beginSlide(to: CGPoint(x: Sidebar.defaultWidth, y: 0), at: 1)
@@ -143,9 +146,10 @@ struct PanelTests {
         #expect(root.composer.frame.midX == root.backdrop.frame.midX)
         #expect(window.firstResponder === root.composer.editor)
         root.model.perform(.select(first.id))
+        #expect(root.changes == nil && !root.reviewing)
+        try #require(root.inspectorButton).invoke()
         let restored = try #require(root.changes)
-        #expect(restored !== inspector && !root.reviewing && restored.isHidden)
-        restored.close.invoke()
+        #expect(restored !== inspector)
         #expect(root.reviewing && !restored.isHidden)
     }
 
@@ -247,7 +251,9 @@ struct PanelTests {
         #expect(!root.reviewing && root.changes == nil && root.transcript.canvas.isHidden)
         model.perform(.select(model.threads[0].id))
         root.layoutSubtreeIfNeeded()
+        root.toggleChanges()
         let changes = try #require(root.changes)
+        root.toggleChanges()
         for pane in [root.sidebar as MaterialPane, changes] {
             #expect(pane.content.isDescendant(of: pane))
             #expect(pane.content.bounds == pane.bounds)
@@ -301,7 +307,9 @@ struct PanelTests {
         root.transcript.scroll.contentView.scroll(to: CGPoint(x: 0, y: 4800))
         let anchor = try #require(root.transcript.anchor)
         let original = root.motion.value
+        root.toggleChanges()
         let changes = try #require(root.changes)
+        root.toggleChanges()
         let inspector = CGPoint(x: 0, y: 300)
         root.motion.beginSlide(to: inspector, at: 2)
         for frame in 0...32 {
@@ -360,7 +368,7 @@ struct PanelTests {
         #expect(commands.first { $0.title == "Show inspector" }?.hint == "⇧⌘D")
         #expect(!commands.contains { $0.hint == "⌘F" })
         #expect(root.sidebar.toggle.toolTip?.contains("⌃⌘S") == true)
-        #expect(root.changes?.close.toolTip?.contains("⇧⌘D") == true)
+        #expect(root.inspectorButton?.toolTip?.contains("⇧⌘D") == true)
         commands.first { $0.title == "Stop current turn" }?.run()
         #expect(root.model.current?.phase == .idle)
     }

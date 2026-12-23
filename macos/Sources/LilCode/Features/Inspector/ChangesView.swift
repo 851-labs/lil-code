@@ -14,7 +14,10 @@ final class ChangesView: MaterialPane {
     let backdrop = ToolbarBackdrop()
     let divider = PanelDivider(.trailing)
     let title = label("Changes", 14, .labelColor, .semibold)
-    let close = ToolbarPanelButton("sidebar.right", Shortcut.inspector.help("Toggle inspector"))
+    let close: ToolbarPanelButton
+    static func makeToggle() -> ToolbarPanelButton {
+        ToolbarPanelButton("sidebar.right", Shortcut.inspector.help("Toggle inspector"))
+    }
     private let empty = label("No changes to review", 14, .secondaryLabelColor)
     let list = NavigationList<Row>("Changed files")
     private let filename = label("", 13, .labelColor, .medium)
@@ -31,7 +34,8 @@ final class ChangesView: MaterialPane {
     }
     var displayedPatch: String { diff.string }
 
-    init(selection: Selection = Selection()) {
+    init(selection: Selection = Selection(), toggle: ToolbarPanelButton? = nil) {
+        close = toggle ?? Self.makeToggle()
         self.selection = selection
         super.init(.inspector)
         rule.boxType = .separator
@@ -42,7 +46,8 @@ final class ChangesView: MaterialPane {
             guard let self, case .file(let id) = row, id != currentFile?.id else { return }
             choose(id)
         }
-        content.add(empty, list, backdrop, title, close, filename, rule, patch)
+        content.add(empty, list, backdrop, title, filename, rule, patch)
+        if toggle == nil { content.addSubview(close) }
         rebuild()
     }
     required init?(coder: NSCoder) { nil }

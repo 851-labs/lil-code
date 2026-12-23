@@ -92,8 +92,8 @@ struct SubscriptionAppTests {
 
             // Returning from a folder must open the draft even when the last
             // selection without a folder was a thread with an unfinished reply.
+            try #require(root.inspectorButton).invoke()
             let inspector = try #require(root.changes)
-            inspector.close.invoke()
             #expect(root.reviewing)
             editor.insertText("Reply only here", replacementRange: editor.selectedRange())
             app.chooseProject = { _ in fixture.project }
@@ -116,7 +116,7 @@ struct SubscriptionAppTests {
             let thread = try #require(root.sidebar.visibleThreads.first)
             root.sidebar.list.activate(.thread(thread))
             #expect(window.display.selected == selected && editor.string == "Reply only here")
-            #expect(root.changes != nil && !root.reviewing)
+            #expect(root.inspectorButton != nil && root.changes == nil && !root.reviewing)
         }
     }
 

@@ -17,6 +17,7 @@ final class Content: Surface {
     let composer: Composer
     let context: ContextBar
     let transcript = Transcript()
+    private(set) var inspectorButton: ToolbarPanelButton?
     private(set) var changes: ChangesView?
     private let changeSelection = ChangesView.Selection()
     private var prefersSidebar = true
@@ -33,7 +34,7 @@ final class Content: Surface {
     private var openSidebarWidth = Sidebar.defaultWidth
     let backdrop = ToolbarBackdrop()
     private var previous: Composer.DraftKey?
-    private var pendingOutput: Task<Void, Never>?
+    private let output = TranscriptRefresh()
 
     init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
         actionView = actions.glassView()
@@ -87,13 +88,8 @@ final class Content: Surface {
             self?.onModelChange()
         }
         model.outputChanged = { [weak self] id in
-            guard let self, id == self.model.selected, pendingOutput == nil else { return }
-            pendingOutput = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(16))
-                guard let self, !Task.isCancelled else { return }
-                pendingOutput = nil
-                updateTranscript()
-            }
+            guard let self, id == model.selected else { return }
+            output.schedule(in: self)
         }
         refresh()
     }
@@ -106,8 +102,7 @@ final class Content: Surface {
     }
 
     func refresh() {
-        pendingOutput?.cancel()
-        pendingOutput = nil
+        output.cancel()
         let thread = model.current
         let key = Composer.DraftKey(model)
         let switched = key != previous
@@ -195,7 +190,7 @@ final class Content: Surface {
     private func focusComposer() {
         window?.makeFirstResponder(composer.editor)
     }
-    private func updateTranscript() {
+    fileprivate func updateTranscript() {
         let identity = model.current?.submitted?.identity ?? model.draft.identity
         let account = model.account?.name ?? "Unknown account"
         let agent: String
@@ -228,30 +223,36 @@ final class Content: Surface {
         return CGPoint(x: left, y: right)
     }
 
-    // Neither the split item nor any of its toolbar controls belong to a draft.
-    // Keep one inspector while switching conversations so file selections survive.
+    // Mount only the toggle on a conversation. The file list, patch reader and
+    // split controls don't exist until the first request to see changes.
     private func updateInspector(for thread: Conversation?) {
-        guard let thread else {
-            guard let changes else { return }
-            changes.title.removeFromSuperview()
-            changes.close.removeFromSuperview()
-            changes.divider.removeFromSuperview()
-            changes.removeFromSuperview()
-            self.changes = nil
-            reviewing = false
-            updateToolbarControls()
-            // Also cancel an in-progress close or compact sidebar swap.
-            motion.move(to: panelSizes, in: self, animated: false)
+        if let thread {
+            if inspectorButton == nil {
+                let toggle = ChangesView.makeToggle()
+                toggle.invoke = { [weak self] in self?.toggleChanges() }
+                inspectorButton = toggle
+                addSubview(toggle, positioned: .below, relativeTo: palette)
+                updateToolbarControls()
+            }
+            if reviewing { changes?.show(thread) }
             return
         }
-        if let changes {
-            if reviewing { changes.show(thread) }
-            return
-        }
-        let inspector = ChangesView(selection: changeSelection)
+        guard let inspectorButton else { return }
+        inspectorButton.removeFromSuperview()
+        self.inspectorButton = nil
+        changes?.title.removeFromSuperview()
+        changes?.divider.removeFromSuperview()
+        changes?.removeFromSuperview()
+        changes = nil
+        reviewing = false
+        updateToolbarControls()
+        motion.move(to: panelSizes, in: self, animated: false)
+    }
+
+    private func mountInspector(_ toggle: ToolbarPanelButton) {
+        let inspector = ChangesView(selection: changeSelection, toggle: toggle)
         changes = inspector
         inspector.list.animationsEnabled = preferences.panelAnimations
-        inspector.close.invoke = { [weak self] in self?.toggleChanges() }
         inspector.divider.resize = { [weak self] width in
             guard let self, reviewing else { return }
             let left = panelSizes.x
@@ -265,24 +266,25 @@ final class Content: Surface {
         inspector.title.removeFromSuperview()
         toolbarTitle.add(inspector.title)
         addSubview(inspector, positioned: .above, relativeTo: composer)
-        addSubview(inspector.divider, positioned: .below, relativeTo: palette)
-        addSubview(inspector.close, positioned: .below, relativeTo: palette)
+        addSubview(inspector.divider, positioned: .below, relativeTo: toggle)
         updateToolbarControls()
     }
 
     fileprivate func updateToolbarControls() {
         guard let window = window as? AppWindow, window.contentView === self else { return }
         window.toolbarControls = [sidebar.toggle, actionView, divider, palette]
+        if let inspectorButton { window.toolbarControls.append(inspectorButton) }
         if let changes {
             if backdrop.usesSystemScrollEdge { changes.backdrop.useSystemScrollEdge() }
-            window.toolbarControls += [changes.close, changes.divider]
+            window.toolbarControls.append(changes.divider)
         }
     }
 
     func toggleChanges() {
-        guard let changes, let thread = model.current else { return }
+        guard let inspectorButton, let thread = model.current else { return }
+        if changes == nil { mountInspector(inspectorButton) }
         reviewing.toggle()
-        if reviewing { changes.show(thread) }
+        if reviewing { changes?.show(thread) }
         adjustPanels(animated: true)
     }
     func toggleSidebar() {
@@ -299,14 +301,17 @@ final class Content: Surface {
     private var actionsX: CGFloat { max(140, motion.value.x.rounded() - 8 - SidebarActions.width) }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { motion.finish() }
+        if newWindow == nil {
+            motion.finish()
+            output.cancel()
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
     private func layoutTitles(in area: CGRect) {
         let width = motion.value.y.rounded()
         let split = area.maxX - width
-        let end = changes == nil ? area.maxX - 14 : min(split - 14, area.maxX - 60)
+        let end = inspectorButton == nil ? area.maxX - 14 : min(split - 14, area.maxX - 60)
         let gap: CGFloat = 8
         let slash = ceil(titleSeparator.fittingSize.width)
         let space = end - area.minX - slash - 2 * gap
@@ -357,8 +362,8 @@ final class Content: Surface {
             changes.place(w - right, 0, fullRight, h)
             changes.divider.isHidden = right == 0
             changes.divider.place(w - right - 4, 0, 8, h)
-            bar.position(changes.close, x: w - 48)
         }
+        if let inspectorButton { bar.position(inspectorButton, x: w - 48) }
         let fresh = model.selected == nil
         let offset = max(left + 14, actionsX + SidebarActions.width + 12)
         toolbarTitle.position(
@@ -376,6 +381,42 @@ final class Content: Surface {
             heading.place(x, y - (context.isHidden ? 70 : 108), width, 44)
         }
         palette.frame = bounds
+    }
+}
+
+/// Consume the latest output once at the next display update. A hidden
+/// window has no display clock, so let its current event finish instead.
+@MainActor private final class TranscriptRefresh: NSObject {
+    private weak var content: Content?
+    private var link: CADisplayLink?
+    private var pending: Task<Void, Never>?
+
+    func schedule(in content: Content) {
+        guard self.content == nil else { return }
+        self.content = content
+        if content.window?.isVisible == true {
+            let timer = content.displayLink(target: self, selector: #selector(fire))
+            link = timer
+            timer.add(to: .main, forMode: .common)
+        } else {
+            pending = Task { [weak self] in
+                if !Task.isCancelled { self?.fire() }
+            }
+        }
+    }
+
+    @objc private func fire() {
+        let target = content
+        cancel()
+        target?.updateTranscript()
+    }
+
+    func cancel() {
+        link?.invalidate()
+        link = nil
+        pending?.cancel()
+        pending = nil
+        content = nil
     }
 }
 
