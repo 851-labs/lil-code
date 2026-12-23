@@ -28,19 +28,18 @@ extension Conversation {
             endCompaction()
             phase = .waiting(approval)
             return .ended
+        case .finished:
+            finishTurn(.completed)
+            phase = .idle
+            return .ended
         }
 
         return .content
     }
-
-    mutating func complete() {
-        finishTurn(.completed)
-        phase = .idle
-    }
 }
 
-private extension Block {
-    mutating func appendToReply(_ delta: String) -> Bool {
+extension Block {
+    fileprivate mutating func appendToReply(_ delta: String) -> Bool {
         // Move the payload out of the enum so uniquely held replies can grow
         // in place. A snapshot held by another window still gets copy-on-write.
         switch consume self {

@@ -20,8 +20,6 @@ enum Command {
     case respond(UUID, Approval, Bool)
 }
 
-/// One active task per conversation. Each run gets its own token so that
-/// cancellation followed by resubmission can't pass late events to another turn.
 @MainActor final class ConversationModel {
     private enum Source {
         case scripted(any ConversationClient)
@@ -34,7 +32,7 @@ enum Command {
         return connection
     }
     private(set) var updates: WindowUpdates?
-    private var tasks: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]
+    private let streams = TurnStreams<UUID>()
     // A connected window already owns its other drafts outside the projection.
     // Only the local project picker needs a cache of inactive projects.
     private var inactive: [String: Draft] = [:]
@@ -365,7 +363,7 @@ enum Command {
         next.finishTurn(.stopped(notice: notice.id))
         next.entries.append(notice)
         guard updates?.publish(next, turn: nil) != false else { return }
-        tasks.removeValue(forKey: next.id)?.task.cancel()
+        streams.cancel(next.id)
         threads[i] = next
     }
 
@@ -416,29 +414,20 @@ enum Command {
         next.phase = .streaming
         if let updates { return updates.publish(next, turn: turn) }
         guard case .scripted(let client) = source else { return false }
-        let token = UUID()
-        let stream = client.run(turn)
-        let task = Task { [weak self] in
-            var position: Int?
-            for await event in stream {
-                guard let self, self.tasks[id]?.token == token, let i = self.index(id, hint: position) else { return }
-                position = i
-                switch threads[i].apply(event) {
-                case .content: outputChanged(id)
-                case .refresh: changed()
-                case .ended:
-                    tasks[id] = nil
-                    changed()
-                    return
-                }
+        var position: Int?
+        streams.start(id, events: client.run(turn)) { [weak self] event in
+            guard let self, let i = index(id, hint: position) else { return .ended }
+            position = i
+            let change = threads[i].apply(event)
+            switch change {
+            case .content: outputChanged(id)
+            case .refresh: changed()
+            case .ended:
+                if case .finished = event { threads[i].unread = selected != id }
+                changed()
             }
-            guard let self, self.tasks[id]?.token == token, let i = self.index(id) else { return }
-            self.tasks[id] = nil
-            self.threads[i].complete()
-            self.threads[i].unread = self.selected != id
-            self.changed()
+            return change
         }
-        tasks[id] = (token, task)
         return true
     }
 }

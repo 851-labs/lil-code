@@ -1,9 +1,25 @@
 import AppKit
 import DependenciesTestSupport
 import LilCodeUI
+import Synchronization
 import Testing
 
 @testable import LilCodeClient
+
+/// Scripted replies sleep once per word. Advance each delay and yield to
+/// the consumer once, without scheduling background jobs for every word.
+final class ScriptClock: Clock {
+    private let instant = Mutex(ContinuousClock.now)
+    var now: ContinuousClock.Instant { instant.withLock { $0 } }
+    var minimumResolution: Duration { .nanoseconds(1) }
+
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+        try Task.checkCancellation()
+        instant.withLock { $0 = max($0, deadline) }
+        await Task.yield()
+        try Task.checkCancellation()
+    }
+}
 
 @MainActor
 final class ControlledClient: ConversationClient {
@@ -70,7 +86,7 @@ struct TurnTests {
         client.streams[0].yield(.delta("B"))
         client.streams[1].yield(.delta("C"))
         client.streams[1].yield(.delta("D"))
-        client.streams.forEach { $0.finish() }
+        for stream in client.streams { stream.finish() }
         try await eventually { model.threads.allSatisfy { $0.phase == .idle } }
         #expect(model.current?.entries.last?.block == .reply("CD"))
         #expect(model.threads.first { $0.id == first }?.entries.last?.block == .reply("AB"))
@@ -194,13 +210,19 @@ struct TurnTests {
         try await eventually { model.current?.phase == .idle }
     }
 
-    @Test func failureRetryUsesSubmittedInput() async throws {
+    @Test(arguments: [false, true])
+    func failureRetryUsesSubmittedInput(shared: Bool) async throws {
         let client = ControlledClient()
-        let model = ConversationModel(client: client)
+        let model =
+            shared
+            ? MockWorkspace(conversations: client).makeModel(grant: "sample")
+            : ConversationModel(client: client)
         model.draft.text = "before"
         model.perform(.send)
         let id = try #require(model.selected)
         client.streams[0].yield(.failed("Lost simulation"))
+        client.streams[0].yield(.delta("after failure"))
+        client.streams[0].finish()
         try await eventually { model.current?.phase == .failed("Lost simulation") }
         model.draft.text = "after"
         model.perform(.retry(id))
@@ -208,11 +230,30 @@ struct TurnTests {
         #expect(client.calls.count == 2)
         #expect(client.calls.last?.input.text == "before")
         #expect(model.draft.text == "after")
+        client.streams[1].yield(.delta("success"))
         client.streams[1].finish()
         try await eventually { model.current?.phase == .idle }
+        #expect(
+            model.current?.entries.map(\.block) == [.prompt("before"), .status("Retrying"), .reply("success")])
+        #expect(model.draft.text == "after")
     }
 
-    @Test(.dependency(\.continuousClock, .immediate), arguments: [true, false])
+    @Test func closingAPrivateWindowEndsItsStream() async throws {
+        let client = ControlledClient()
+        var model: ConversationModel? = ConversationModel(client: client)
+        model?.draft.text = "private"
+        model?.perform(.send)
+        let stream = try #require(client.streams.first)
+        let released = { [weak model] in model == nil }
+        model = nil
+        #expect(released())
+        try await eventually {
+            if case .terminated = stream.yield(.delta("late")) { return true }
+            return false
+        }
+    }
+
+    @Test(.dependency(\.continuousClock, ScriptClock()), arguments: [true, false])
     func scriptedWorkflow(approve: Bool) async throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())

@@ -6,7 +6,7 @@ import Testing
 
 @MainActor
 struct ChangesTests {
-    @Test(.dependency(\.continuousClock, .immediate), arguments: [true, false])
+    @Test(.dependency(\.continuousClock, ScriptClock()), arguments: [true, false])
     func reviewChangesPerThread(allow: Bool) async throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())

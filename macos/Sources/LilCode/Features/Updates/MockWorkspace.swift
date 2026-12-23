@@ -14,16 +14,16 @@ import Foundation
         let thread: UUID
     }
 
-    private var runs: [RunKey: Task<Void, Never>] = [:]
+    private let runs = TurnStreams<RunKey>()
     private let client: any UpdateClient
-    private let conversations: MockClient
+    private let conversations: any ConversationClient
     private let history: [Conversation]
     private var channels: [UpdateScope: Channel] = [:]
 
     let preferences: DisplayPreferences
 
     init(
-        client: any UpdateClient = MockUpdates(), conversations: MockClient = MockClient(),
+        client: any UpdateClient = MockUpdates(), conversations: any ConversationClient = MockClient(),
         preferences: DisplayPreferences = .init()
     ) {
         self.preferences = preferences
@@ -75,25 +75,19 @@ import Foundation
             return nil
         }
         let key = RunKey(scope: scope, thread: thread.id)
-        runs.removeValue(forKey: key)?.cancel()
-        guard let turn else { return revision }
-        let stream = conversations.run(turn)
-        runs[key] = Task { [weak self, client] in
-            defer { if !Task.isCancelled { self?.runs[key] = nil } }
-            var current = thread
-            var latest = revision
-            for await event in stream {
-                guard !Task.isCancelled else { return }
-                let result = current.apply(event)
-                guard let version = client.publish(ThreadUpdate(current), in: scope, replacing: latest) else {
-                    return
-                }
-                latest = version
-                if result == .ended { return }
+        guard let turn else {
+            runs.cancel(key)
+            return revision
+        }
+        var current = thread
+        var latest = revision
+        runs.start(key, events: conversations.run(turn)) { [client] event in
+            let result = current.apply(event)
+            guard let version = client.publish(ThreadUpdate(current), in: scope, replacing: latest) else {
+                return .ended
             }
-            guard !Task.isCancelled else { return }
-            current.complete()
-            _ = client.publish(ThreadUpdate(current), in: scope, replacing: latest)
+            latest = version
+            return result
         }
         return revision
     }

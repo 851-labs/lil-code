@@ -110,6 +110,7 @@ enum Event {
     case request(Approval)
     case change(FileChange)
     case failed(String)
+    case finished
 }
 
 @MainActor protocol ConversationClient {

@@ -120,9 +120,10 @@ private final class ControlledUpdates: UpdateClient {
         model.closeUpdates()
     }
 
-    @Test(.dependency(\.continuousClock, .immediate))
-    func simultaneousSendsKeepTheLosingDraftUntilAnExplicitRetry() async throws {
-        let workspace = MockWorkspace()
+    @Test func simultaneousSendsKeepTheLosingDraftUntilAnExplicitRetry() async throws {
+        let client = ControlledClient()
+        client.history = client.fixture.history
+        let workspace = MockWorkspace(conversations: client)
         let first = owner(workspace)
         let second = owner(workspace)
         defer {
@@ -142,6 +143,8 @@ private final class ControlledUpdates: UpdateClient {
         #expect(first.model.draft.text.isEmpty)
         #expect(second.model.draft.text == "Second request")
         #expect(second.model.current?.entries.count == thread.entries.count)
+        try #require(client.calls.map(\.input.text) == ["First request"])
+        client.streams[0].finish()
         try await eventually {
             guard let current = second.model.current else { return false }
             return current.phase == .idle && current.entries.contains { $0.block == .prompt("First request") }
@@ -150,6 +153,8 @@ private final class ControlledUpdates: UpdateClient {
         second.model.perform(.access(.readOnly))
         second.model.perform(.send)
         #expect(second.model.draft.text.isEmpty && second.model.draft.access == .none)
+        try #require(client.calls.map(\.input.text) == ["First request", "Second request"])
+        client.streams[1].finish()
         try await eventually {
             guard let current = first.model.current else { return false }
             return current.phase == .idle && current.entries.contains { $0.block == .prompt("Second request") }
@@ -377,9 +382,9 @@ private final class ControlledUpdates: UpdateClient {
         #expect(reader.model.current?.entries.last?.block == .status("Stopped"))
     }
 
-    @Test(.dependency(\.continuousClock, .immediate))
-    func closingTheSenderLeavesTheSharedTurnRunning() async throws {
-        let workspace = MockWorkspace()
+    @Test func closingTheSenderLeavesTheSharedTurnRunning() async throws {
+        let client = ControlledClient()
+        let workspace = MockWorkspace(conversations: client)
         let sender = owner(workspace)
         let reader = owner(workspace)
         defer { reader.window.close() }
@@ -387,11 +392,12 @@ private final class ControlledUpdates: UpdateClient {
         sender.model.draft.text = "Close while streaming"
         sender.model.perform(.send)
         let id = try #require(sender.model.selected)
+        let reply = try #require(client.streams.first)
         sender.window.close()
+        reply.yield(.request(MockClient.review))
+        reply.finish()
         try await eventually {
-            guard reader.model.threads.first?.id == id else { return false }
-            if case .waiting = reader.model.threads.first?.phase { return true }
-            return false
+            reader.model.threads.first { $0.id == id }?.phase == .waiting(MockClient.review)
         }
     }
 
@@ -467,7 +473,7 @@ private final class ControlledUpdates: UpdateClient {
         #expect(model.updates?.value.snapshot == nil)
     }
 
-    @Test(.dependency(\.continuousClock, .immediate))
+    @Test(.dependency(\.continuousClock, ScriptClock()))
     func sendAndApprovalTravelThroughTheAppMock() async throws {
         let workspace = MockWorkspace()
         let sender = owner(workspace)
