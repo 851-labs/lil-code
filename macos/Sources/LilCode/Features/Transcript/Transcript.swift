@@ -34,8 +34,8 @@ final class Transcript: Surface {
     private(set) var follow = true
     private(set) var rows = [Row]()
     private(set) var views: [ID: NSView] = [:]
-    // Spare rows exist only during one synchronous switch. Unused rows
-    // leave the window before show() returns, even with an empty viewport.
+    // Rebind visible rows in place. Keep at most one small viewport of
+    // empty detached controls across New Thread or a short conversation.
     private var prompts = [BlockRow]()
     private var replies = [MarkdownReply]()
     private var answers = [AnswerActions]()
@@ -103,11 +103,11 @@ final class Transcript: Surface {
             // Follow mode mounts from the tail. Reuse rows in place when
             // both conversations have a similar mix of text and code.
             for row in views.values.sorted(by: { $0.frame.minY < $1.frame.minY }) {
-                if item != nil, let prompt = row as? BlockRow, prompt.preparePromptForReuse() {
+                if let prompt = row as? BlockRow, prompt.preparePromptForReuse() {
                     prompts.append(prompt)
-                } else if item != nil, let reply = row as? MarkdownReply, reply.prepareForReuse() {
+                } else if let reply = row as? MarkdownReply, reply.prepareForReuse() {
                     replies.append(reply)
-                } else if item != nil, let actions = row as? AnswerActions, actions.prepareForReuse() {
+                } else if let actions = row as? AnswerActions, actions.prepareForReuse() {
                     answers.append(actions)
                 } else {
                     row.removeFromSuperview()
@@ -124,12 +124,20 @@ final class Transcript: Surface {
         footer.show(live ? .idle : item?.phase ?? .idle, agent: agent, available: available)
         rebuild(restore: restore)
         if switched {
-            for row in prompts { row.removeFromSuperview() }
-            for row in replies { row.removeFromSuperview() }
-            for row in answers { row.removeFromSuperview() }
-            answers.removeAll(keepingCapacity: true)
-            prompts.removeAll(keepingCapacity: true)
-            replies.removeAll(keepingCapacity: true)
+            Self.detach(&prompts) { $0.clearPrompt() }
+            Self.detach(&replies) { $0.clearProse() }
+            Self.detach(&answers) { _ in true }
+        }
+    }
+
+    private static func detach<T: NSView>(_ pool: inout [T], clear: (T) -> Bool) {
+        var room = 8
+        pool.removeAll { view in
+            let used = view.superview != nil
+            if used { view.removeFromSuperview() }
+            guard room > 0, !used || clear(view) else { return true }
+            room -= 1
+            return false
         }
     }
 

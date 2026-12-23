@@ -72,6 +72,18 @@ final class MarkdownReply: Surface {
     func piece(at i: Int) -> NSView? { mounted[i] }
     func origin(of i: Int) -> CGFloat { heights.top(of: i) }
 
+    /// Only small, plain text views can wait offscreen for a later reply.
+    /// The parser output, links and prior layout must not travel with them.
+    func clearProse() -> Bool {
+        guard index.count == 1, fences.isEmpty, prose.count == 1, let body = prose.first,
+            body.string.utf8.count <= 4096
+        else { return false }
+        index = []
+        heights = RowHeights()
+        body.display(NSAttributedString())
+        return true
+    }
+
     func bookmark(at y: CGFloat) -> Bookmark? {
         guard !index.isEmpty, y >= 0 else { return nil }
         let i = min(index.count - 1, heights.index(at: y))

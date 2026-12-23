@@ -74,6 +74,36 @@ struct ReplyViewportTests {
         #expect(view.canvas.subviews.allSatisfy { !($0 is BlockRow || $0 is MarkdownReply) })
     }
 
+    @Test func newThreadEmptiesAndDetachesReusableTextBeforeAnotherConversation() throws {
+        _ = NSApplication.shared
+        let transcript = Transcript()
+        transcript.frame = NSRect(x: 0, y: 0, width: 810, height: 540)
+        transcript.layoutSubtreeIfNeeded()
+        func open(_ name: String, _ reply: String) {
+            transcript.show(
+                Conversation(
+                    project: name, title: name,
+                    entries: [
+                        Entry(.prompt(name), turn: .init(outcome: .completed, elapsed: 2)), Entry(.reply(reply)),
+                    ]))
+        }
+        open("First", "[Earlier](https://example.org)")
+        let prompt = try #require(transcript.views.values.compactMap { $0 as? BlockRow }.first)
+        let reply = try #require(transcript.views.values.compactMap { $0 as? MarkdownReply }.first)
+        let text = try #require(reply.piece(at: 0) as? Reading)
+        let actions = try #require(transcript.views.values.compactMap { $0 as? AnswerActions }.first)
+        transcript.show(nil)
+        #expect(transcript.rows.isEmpty && transcript.mountedCount == 0)
+        #expect(prompt.superview == nil && reply.superview == nil && actions.superview == nil)
+        #expect(prompt.body.string.isEmpty && text.string.isEmpty && actions.source.isEmpty)
+        #expect(reply.pieceCount == 0 && reply.renderedUTF8Count == nil)
+        open("Second", "Current **answer**")
+        #expect(prompt.superview === transcript.canvas && prompt.body.string == "Second")
+        #expect(reply.piece(at: 0) === text && text.string == "Current answer")
+        #expect(text.textStorage?.attribute(.link, at: 0, effectiveRange: nil) == nil)
+        #expect(actions.superview === transcript.canvas && actions.source == "Current **answer**")
+    }
+
     @Test func answerButtonsFollowTheVisibleReplyAndKeepCopyFeedbackIsolated() throws {
         _ = NSApplication.shared
         let view = Transcript()

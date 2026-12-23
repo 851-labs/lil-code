@@ -427,6 +427,13 @@ final class BlockRow: Surface {
         return true
     }
 
+    func clearPrompt() -> Bool {
+        guard content.length <= 4096 else { return false }
+        content = NSAttributedString()
+        body.display(content)
+        return true
+    }
+
     func prepareFenceForReuse() -> Bool {
         guard case .code = block, copy.icon == "doc.on.doc",
             !copy.isHighlighted, !wrap.isHighlighted,
