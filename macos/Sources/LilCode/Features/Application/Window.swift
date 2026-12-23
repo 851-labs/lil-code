@@ -34,6 +34,7 @@ final class Content: Surface {
     private var openSidebarWidth = Sidebar.defaultWidth
     let backdrop = ToolbarBackdrop()
     private var previous: Composer.DraftKey?
+    private var previousProfile: ConnectedState.Profile?
     private let output = TranscriptRefresh()
 
     init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
@@ -107,13 +108,22 @@ final class Content: Surface {
         let key = Composer.DraftKey(model)
         let switched = key != previous
         let wasFresh = previous?.thread == nil
-        if previous?.scope != key.scope || previous?.connected != key.connected {
+        let profile = model.connection?.state.profile
+        let sameProfile = profile != nil && previousProfile == profile
+        if previous?.scope != key.scope || previousProfile != profile
+            || (!sameProfile && previous?.connected != key.connected)
+        {
             history = NavigationHistory(key)
             changeSelection.fileByThread.removeAll()
         } else if switched {
-            history.visit(key)
+            if sameProfile && history.current.thread == key.thread {
+                history.replaceCurrent(key)
+            } else {
+                history.visit(key)
+            }
         }
         previous = key
+        previousProfile = profile
         header.stringValue = thread?.title ?? "New Thread"
         if let live = model.connection?.state, live.projectID != nil {
             projectTitle.stringValue = live.project

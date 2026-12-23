@@ -1,0 +1,87 @@
+import Foundation
+import LilCodeClient
+import LilCodeSDK
+
+/// Only the read grant can nominate a destination. A name, title or sidebar
+/// section never selects credentials, a project binding or a checkout.
+struct ConversationTarget: Sendable {
+    let reader: String
+    let device: String
+    let row: LilCodeAPI.ThreadRecord
+    let entry: ConversationDirectory.Entry
+    let account: ConnectedState.Account?
+    let project: ConnectedState.Project?
+    let binding: String?
+    var id: String { row.threadID }
+    var resumable: Bool { entry.canResume && account?.needsConnection == false }
+
+    init?(_ id: String, in catalog: WorkspaceCatalog) {
+        guard let directory = catalog.directory, let row = catalog.history[id],
+            row.threadID.utf8.elementsEqual(id.utf8), let entry = directory.entries[id],
+            entry.ownerID == row.ownerID, entry.accountID == row.accountID,
+            entry.projectID == row.projectID, entry.archived == row.archived
+        else { return nil }
+        self.reader = directory.readerID
+        self.device = directory.deviceID
+        self.row = row
+        self.entry = entry
+        let local = row.ownerID == device
+        self.account = local ? catalog.accounts.first { $0.id == row.accountID } : nil
+        self.project = local ? catalog.projects.first { $0.id == row.projectID } : nil
+        self.binding = local ? row.projectID.flatMap { catalog.projectBindings[$0] } : nil
+    }
+
+    func matches(_ record: LilCodeAPI.ThreadRecord) -> Bool {
+        row.matches(record) && row.location == record.location && row.archived == record.archived
+            && row.imported == record.imported
+    }
+
+    func valid(in catalog: WorkspaceCatalog) -> Bool {
+        guard let next = Self(id, in: catalog) else { return false }
+        return next.reader == reader && next.device == device && matches(next.row)
+            && next.resumable == resumable && account == next.account && project == next.project
+            && binding == next.binding
+    }
+}
+
+extension LocalSetup {
+    /// Opening known history never changes the current account or runs
+    /// provider setup. Only the exact, already saved identity may resume.
+    func resume(_ target: ConversationTarget, using service: LocalService) async throws -> LocalWorkspace {
+        guard target.resumable, let account = target.account, let settings = try readSettings(),
+            settings.deviceID == target.device, target.row.ownerID == settings.deviceID,
+            let saved = settings.accounts.first(where: { $0.value.id == account.id })
+        else { throw LocalSetupError.accountChanged }
+        let choice = saved.value.selection
+        guard choice.isValid, choice.provider.rawValue == target.row.agent,
+            choice.isSubscription == account.subscription, service.launch[choice.provider] == choice.executable,
+            FileIdentity.executable(choice.executable) == saved.tool
+        else { throw LocalSetupError.accountChanged }
+        let projectID = target.row.projectID
+        let project = settings.projects.first { $0.value.id == projectID }
+        guard projectID == project?.value.id, target.project?.id == projectID,
+            target.binding == project.map({ "\($0.folder.device):\($0.folder.inode)" })
+        else { throw LocalSetupError.trustRequired }
+        try project?.verify()
+        try Task.checkCancellation()
+        let session = try await service.session(
+            projectID: projectID, accountID: account.id,
+            scopes: projectID == nil ? ["read", "run"] : ["read", "run", "approve"])
+        guard session.endpoint.deviceID == settings.deviceID else { throw ServiceFailure.changed }
+        return LocalWorkspace(
+            selection: choice, primaryEditorID: settings.primaryEditorID, project: project,
+            accountID: account.id, accountName: account.name, session: session)
+    }
+}
+
+extension WorkspaceAccess {
+    func readSelection(_ target: ConversationTarget) async throws -> FeedTranscript {
+        guard permits(target.row), scope.projectBinding == target.binding else { throw ServiceFailure.denied }
+        try await recheck(checkProject: true)
+        let page = try await api.readTranscript(id: target.id)
+        guard target.matches(page.thread), permits(page.thread),
+            try await api.currentClient() == grant
+        else { throw ServiceFailure.changed }
+        return FeedTranscript(head: page, history: nil)
+    }
+}

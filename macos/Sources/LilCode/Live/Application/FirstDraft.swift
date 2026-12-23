@@ -8,6 +8,7 @@ import LilCodeClient
     let freshIdentity = UUID()
     let isPrimary: Bool
     let surface: ConnectedWindow
+    let browser = ConversationBrowser()
     var project: ConnectedState.Project?
     var projectBinding: String?
     var input = ConnectedState.Input()
@@ -25,6 +26,11 @@ import LilCodeClient
     }
 
     func render(_ catalog: WorkspaceCatalog) {
+        browser.invalidate(catalog)
+        if let page = browser.presentation(in: catalog) {
+            surface.render(page)
+            return
+        }
         var state = ConnectedState(
             project: project?.name ?? "No project", provider: pending?.provider.title ?? "", accountID: "",
             accountName: "", subscription: pending?.isSubscription ?? false, projectID: project?.id,
@@ -43,7 +49,7 @@ import LilCodeClient
     }
 
     func mayDiscard(visible: Bool) -> Bool {
-        guard !surface.input.isEmpty || surface.composing else { return true }
+        guard hasInput else { return true }
         guard visible else { return false }
         let alert = NSAlert()
         alert.messageText = "Discard your draft?"
@@ -72,6 +78,10 @@ extension LiveApplication {
         let draft = FirstDraft(
             preferences: displayPreferences, updates: updates, isPrimary: previous == nil)
         draftWindows[draft.id] = draft
+        draft.browser.changed = { [weak self, weak draft] in
+            guard let self else { return }
+            draft?.render(catalog)
+        }
         draft.surface.onIntent = { [weak self, weak draft] intent in
             guard let self, let draft, draftWindows[draft.id] === draft else { return }
             handle(intent, in: draft)
@@ -87,6 +97,7 @@ extension LiveApplication {
         }
         draft.surface.didClose = { [weak self, id = draft.id] in
             guard let self else { return }
+            draftWindows[id]?.browser.cancel(clear: true)
             draftWindows[id] = nil
             repairs[id] = nil
             signingIn.removeValue(forKey: id)?.cancel()
@@ -112,6 +123,20 @@ extension LiveApplication {
 
     private func handle(_ intent: WindowIntent, in draft: FirstDraft) {
         guard !quitting, !safety.frozen else { return }
+        if let page = draft.browser.selection {
+            switch intent {
+            case .select(nil):
+                draft.browser.cancel()
+                draft.render(catalog)
+            case .select(let id?): openConversation(id, in: draft)
+            case .recover(.refresh): openConversation(page.target.id, in: draft)
+            case .loadOlder(let id) where id == page.target.id:
+                if let sidebarReader { draft.browser.read(page, using: sidebarReader, older: true) }
+            case .newWindow: startDraft(after: draft.surface)
+            default: break
+            }
+            return
+        }
         if case .edit(nil, let input) = intent {
             guard input.isAllowed(isReply: false, hasProject: draft.project != nil, canApprove: true)
             else { return }
@@ -130,12 +155,7 @@ extension LiveApplication {
             } else {
                 connectSaved(account, in: draft)
             }
-        case .select(let selected?):
-            guard let row = catalog.history[selected], row.projectID == draft.project?.id,
-                catalog.directory?.entries[selected]?.canResume == true,
-                let owner = row.accountID
-            else { return }
-            connectSaved(owner, in: draft, thread: selected)
+        case .select(let selected?): openConversation(selected, in: draft)
         case .addAccount, .recover(.setup): showAccounts(in: id)
         case .recover(.signIn), .recover(.cancelSignIn): recoverAccount(in: id)
         case .recover(.refresh), .recover(.reconnect): discoverTools()

@@ -226,7 +226,7 @@ final class Composer: Surface, NSTextViewDelegate {
         // A refresh must never change which billing source Return will select.
         if identity.options != choices { identity.dismiss() }
         identity.update(choices, selected: live.hasAccount ? live.accountID : nil)
-        identity.isEnabled = !live.locked
+        identity.isEnabled = !live.locked && !live.browsing
         let help =
             pinned
             ? "This conversation keeps its harness. Choose another to start a new chat."
@@ -306,7 +306,7 @@ final class Composer: Surface, NSTextViewDelegate {
         editor.setAccessibilityPlaceholderValue(placeholder.stringValue)
         refreshChoices(value)
         if let live = model.connection?.state {
-            editor.isEditable = !live.locked || live.connecting
+            editor.isEditable = !live.browsing && (!live.locked || live.connecting)
             unavailable.isHidden = live.notice == nil
             unavailable.isEnabled = live.recovery != nil && !live.locked
             unavailable.caption(live.notice ?? "")

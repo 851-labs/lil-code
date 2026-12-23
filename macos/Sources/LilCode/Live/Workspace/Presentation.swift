@@ -142,7 +142,7 @@ extension WorkspaceAccess {
         return nil
     }
 
-    private static func messages(_ page: FeedTranscript?) -> [ConnectedState.Message] {
+    static func messages(_ page: FeedTranscript?) -> [ConnectedState.Message] {
         guard let page else { return [] }
         let grouped = Dictionary(grouping: page.items, by: \.turnID)
         var messages: [ConnectedState.Message] = []

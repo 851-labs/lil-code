@@ -151,7 +151,7 @@ private func sameID(_ actual: String?, _ expected: String?) -> Bool {
 }
 
 extension LilCodeAPI.ThreadRecord {
-    fileprivate func matches(_ other: Self) -> Bool {
+    func matches(_ other: Self) -> Bool {
         sameID(threadID, other.threadID) && sameID(projectID, other.projectID)
             && sameID(ownerID, other.ownerID) && sameID(accountID, other.accountID) && agent == other.agent
     }

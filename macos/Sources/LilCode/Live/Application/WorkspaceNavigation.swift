@@ -7,7 +7,6 @@ enum WorkspaceDestination {
     case project(String?)
     case account(String)
     case connect(LocalSelection)
-    case conversation(String, accountID: String)
 }
 
 /// A profile reader supplies the list, never an execution grant.
@@ -17,6 +16,7 @@ struct WorkspaceCatalog: Sendable, Equatable {
     var harnesses: [ConnectedState.Harness] = []
     var history: [String: LilCodeAPI.ThreadRecord] = [:]
     var directory: ConversationDirectory?
+    var projectBindings: [String: String] = [:]
     var deviceID: String?
 }
 
@@ -48,7 +48,7 @@ extension LiveApplication {
     func navigate(_ destination: WorkspaceDestination, in window: LiveWindow) {
         let id = window.id
         let original = window.access
-        guard !quitting, !safety.frozen, !window.locked, windows[id] === window,
+        guard !quitting, !safety.frozen, !window.locked, window.browser.selection == nil, windows[id] === window,
             !closing.contains(id), switching[id] == nil, reconnecting[original.scope] == nil
         else { return }
         if let reason = safety.canPause([window]) {
@@ -95,15 +95,8 @@ extension LiveApplication {
                 var accountID = original.scope.accountID
                 var projectID = original.scope.projectID
                 var registered = false
-                var threadID: String?
                 var connecting: LocalSelection?
                 switch destination {
-                case .conversation(let thread, let owner):
-                    guard let row = catalog.history[thread], row.accountID == owner, row.projectID == projectID,
-                        catalog.directory?.entries[thread]?.canResume == true
-                    else { throw ServiceFailure.changed }
-                    accountID = owner
-                    threadID = thread
                 case .account(let selected):
                     accountID = selected
                 case .connect(let choice):
@@ -150,10 +143,6 @@ extension LiveApplication {
                 // New Thread returns to the project-free draft. Keep any
                 // unfinished reply on its thread instead of reopening it.
                 if case .project(nil) = destination { saved.selected = nil }
-                if let threadID {
-                    try await access.verifyConversation(threadID)
-                    saved.selected = threadID
-                }
                 try Task.checkCancellation()
                 guard windows[id] === window, !quitting, !safety.frozen, reconnecting[access.scope] == nil
                 else { throw ServiceFailure.busy }

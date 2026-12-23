@@ -90,6 +90,7 @@ enum Command {
     var draft: Draft {
         get { current?.draft ?? fresh }
         set {
+            guard connection?.state.browsing != true else { return }
             var value = newValue
             if let state = connection?.state, state.locked {
                 // While a harness connects, only text can change in the fresh editor.

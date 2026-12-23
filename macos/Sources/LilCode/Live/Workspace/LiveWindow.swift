@@ -16,6 +16,9 @@ import Observation
     private var action: Task<Void, Never>?
     private var observer: Task<Void, Never>?
     private var selection: Task<Void, Never>?
+    let browser = ConversationBrowser()
+    var openConversation: (String) -> Void = { _ in }
+    var olderPage: (ConversationBrowser.Selection) -> Void = { _ in }
     private var navigation: UInt64 = 0
     private var notice: WindowNotice?
     private var freshIdentity: UUID
@@ -46,7 +49,12 @@ import Observation
     var newWindow: () -> Void = {}
     var reopenDraft: () -> Void = {}
     var navigate: (WorkspaceDestination) -> Void = { _ in }
-    var catalog = WorkspaceCatalog() { didSet { render() } }
+    var catalog = WorkspaceCatalog() {
+        didSet {
+            browser.invalidate(catalog)
+            render()
+        }
+    }
     var reconnect: () -> Void = {}
     var setup: () -> Void = {}
     var confirm = confirmApproval
@@ -55,7 +63,7 @@ import Observation
         access: WorkspaceAccess, feed: WorkspaceFeed, store: DraftStore, saved: SavedWindow,
         preferences: DisplayPreferences = .init(), updates: (any UpdateCommands)? = nil,
         initial: ConnectedWindow? = nil,
-        freshIdentity: UUID = UUID(), isPrimary: Bool = true
+        freshIdentity: UUID = UUID(), isPrimary: Bool = true, history: FeedTranscript? = nil
     ) {
         self.access = access
         self.isPrimary = isPrimary
@@ -63,6 +71,10 @@ import Observation
         authorizationIDs = [access.scope: UUID()]
         self.feed = feed
         drafts = WindowDrafts(saved, writer: store.writer(for: access.scope))
+        if let history, history.thread.threadID == saved.selected, access.permits(history.thread) {
+            snapshot.threads = [history.thread]
+            snapshot.transcripts[history.thread.threadID] = history
+        }
         display = access.presentation(
             snapshot: snapshot, saved: saved, mutation: false, locked: false, notice: nil)
         display.authorizationID = authorizationIDs[access.scope]
@@ -74,6 +86,7 @@ import Observation
             surface = ConnectedWindow(state: display, preferences: preferences, updates: updates)
         }
         surface.onIntent = { [weak self] intent in self?.handle(intent) }
+        browser.changed = { [weak self] in self?.render() }
         observeSaveProblem()
         observe()
     }
@@ -86,6 +99,7 @@ import Observation
         else { throw ServiceFailure.changed }
         observer?.cancel()
         selection?.cancel()
+        browser.cancel(clear: true)
         self.feed = feed
         access = replacement
         snapshot = WorkspaceView()
@@ -98,9 +112,18 @@ import Observation
     /// old observer cannot publish after this swap, even if it was mid-refresh.
     func switchWorkspace(
         _ next: WorkspaceAccess, feed nextFeed: WorkspaceFeed, saved: SavedWindow, store: DraftStore,
-        movingFreshDraft: Bool = false
+        movingFreshDraft: Bool = false, history: FeedTranscript? = nil
     ) throws {
-        guard locked, !closed, !busy, saved.id == id else { throw ServiceFailure.busy }
+        guard !closed, !busy, saved.id == id else { throw ServiceFailure.busy }
+        if let history {
+            guard !locked, browser.selection?.target.id == saved.selected,
+                history.thread.threadID == saved.selected,
+                next.permits(history.thread)
+            else { throw ServiceFailure.changed }
+        } else if !locked {
+            throw ServiceFailure.busy
+        }
+        browser.cancel()
         selection?.cancel()
         observer?.cancel()
         drafts = WindowDrafts(saved, writer: store.writer(for: next.scope))
@@ -112,6 +135,10 @@ import Observation
         connectionNotice = nil
         feed = nextFeed
         snapshot = WorkspaceView()
+        if let history {
+            snapshot.threads = [history.thread]
+            snapshot.transcripts[history.thread.threadID] = history
+        }
         notice = nil
         render()
         observe()
@@ -138,6 +165,8 @@ import Observation
             let stream = await feed.observe(window: id, selected: drafts.value.selected)
             for await value in stream {
                 guard !Task.isCancelled, let self, !closed, self.feed === feed else { return }
+                if value.phase == .connecting, !snapshot.transcripts.isEmpty { continue }
+                if value.phase == .denied || value.phase == .unsupported { browser.cancel(clear: true) }
                 snapshot = value
                 render()
             }
@@ -146,6 +175,7 @@ import Observation
 
     func disconnect() {
         closed = true
+        browser.cancel(clear: true)
         observer?.cancel()
         selection?.cancel()
         action?.cancel()
@@ -156,6 +186,11 @@ import Observation
 
     private func render() {
         guard !closed else { return }
+        if let page = browser.presentation(in: catalog) {
+            display = page
+            surface.render(display)
+            return
+        }
         let feedback = drafts.problem ? WindowNotice("Draft not saved · Try again", .refresh) : notice
         display = access.presentation(
             snapshot: snapshot, saved: drafts.value, mutation: busy, locked: locked, notice: feedback)
@@ -181,7 +216,34 @@ import Observation
         surface.render(display)
     }
 
+    private func rememberSelection() {
+        guard browser.selection == nil, snapshot.phase == .ready,
+            let id = drafts.value.selected, let transcript = snapshot.transcripts[id],
+            let target = ConversationTarget(id, in: catalog), target.resumable,
+            target.matches(transcript.thread), access.permits(transcript.thread),
+            target.binding == access.scope.projectBinding
+        else { return }
+        browser.remember(
+            .init(
+                target: target, transcript: transcript,
+                draft: drafts.value.reply(
+                    to: id, worktree: target.entry.worktree, base: target.row.location.base ?? "HEAD"),
+                authorization: authorizationIDs[access.scope]))
+    }
+
+    func browse(_ target: ConversationTarget) -> ConversationBrowser.Selection {
+        rememberSelection()
+        navigation &+= 1
+        return browser.begin(target)
+    }
+
+    func finishRequest() async {
+        await action?.value
+    }
+
     private func selected(_ id: String?) {
+        rememberSelection()
+        browser.cancel()
         navigation &+= 1
         drafts.select(id)
         notice = nil
@@ -201,6 +263,18 @@ import Observation
             guard display.connecting, case .edit(nil, let input) = intent else { return }
             drafts.editWhileConnecting(input.text)
             return
+        }
+        if let page = browser.selection {
+            switch intent {
+            case .select, .newWindow: break
+            case .loadOlder(let id) where id == page.target.id && display.hasOlder:
+                olderPage(page)
+                return
+            case .recover(.refresh):
+                openConversation(page.target.id)
+                return
+            default: return
+            }
         }
         let current = drafts.value.selected
         switch intent {
@@ -226,10 +300,18 @@ import Observation
                 render()
             }
         case .select(let id):
-            guard id == nil || display.threads.contains(where: { $0.id == id }) else { return }
-            if let id, let owner = display.threads.first(where: { $0.id == id })?.owner {
-                navigate(.conversation(id, accountID: owner.id))
-                return
+            guard !surface.composing, !reviewOpen else { return }
+            if let id {
+                guard let row = display.threads.first(where: { $0.id == id }) else { return }
+                if let target = ConversationTarget(id, in: catalog),
+                    !target.resumable || !access.permits(target.row)
+                        || target.binding != access.scope.projectBinding
+                        || !snapshot.threads.contains(where: { target.matches($0) })
+                {
+                    openConversation(id)
+                    return
+                }
+                if row.owner != nil && !snapshot.threads.contains(where: { $0.threadID == id }) { return }
             }
             selected(id)
         case .send(let id):

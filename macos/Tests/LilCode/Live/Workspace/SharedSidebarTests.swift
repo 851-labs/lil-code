@@ -89,6 +89,94 @@ struct SharedSidebarTests {
         return receipt.threadID
     }
 
+    @Test func switchingProjectsAcknowledgesTheLatestClickBeforeAnyReadAndRestoresTheEditor() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let setup = fixture.setup
+        try await fixture.managed { service, _ in
+            let reader = try await SidebarReader.open(service)
+            let project = try await setup.register(fixture.project, using: service)
+            let accounts = try await makeAccounts(fixture, using: service)
+            let choice = try await setup.selection(for: accounts[0].scope.accountID)
+            let target = try await setup.connect(choice, using: service, restoring: true, projectID: project.id)
+            let first = try await WorkspaceAccess.connect(target, service: service)
+            let second = accounts[1]
+            let a = try await start("Folder message", on: first)
+            let b = try await start("Other conversation", on: second)
+            let app = LiveApplication.hidden(root: fixture.root, service: service, setup: setup)
+            defer { app.closeHiddenWindows() }
+            app.service = service
+            app.sidebarReader = reader
+            app.updateCatalog(try await reader.read(setup))
+            try app.open(first, restoring: [.init(selected: a)])
+            let window = try #require(app.windows.values.first)
+            let content = try #require(window.surface.window.contentView as? Content)
+            try await eventually("The first conversation is editable") {
+                window.display.selected == a && window.display.canSend && window.display.threads.count == 2
+            }
+            let editor = content.composer.editor
+            let firstID = try #require(content.model.selected)
+            let secondID = try #require(content.model.threads.first { $0.id != firstID }?.id)
+            editor.insertText("Only on A", replacementRange: editor.selectedRange())
+            editor.setSelectedRange(NSRange(location: 2, length: 3))
+            content.model.perform(.select(secondID))
+            #expect(window.display.selected == b && window.display.projectID == nil)
+            #expect(
+                window.display.browsing && !window.locked && !window.display.canSend && !window.display.canDecide)
+            #expect(content.model.current?.entries.isEmpty == true && editor.string.isEmpty)
+            #expect(app.switching.isEmpty && app.opening == nil)
+            let previous = try #require(window.browser.selection)
+            content.model.perform(.select(firstID))
+            #expect(window.display.selected == a && editor.string == "Only on A")
+            #expect(window.browser.selection == nil && content.model.selected == firstID)
+            window.browser.fail(previous, ServiceFailure.denied)
+            #expect(window.display.selected == a && window.display.canSend)
+            for _ in 0..<3 {
+                content.model.perform(.select(secondID))
+                content.model.perform(.select(firstID))
+            }
+            content.model.perform(.select(secondID))
+            try await eventually("The final selection owns the exact project-free grant") {
+                window.display.selected == b && window.access.scope == second.scope && window.display.canSend
+            }
+            #expect(!window.access.hasApproval && !window.display.browsing && editor.string.isEmpty)
+            #expect(content.model.current?.entries.count == 2)
+            editor.insertText("Only on B", replacementRange: editor.selectedRange())
+            content.navigate(-1)
+            #expect(window.display.selected == a && editor.string == "Only on A")
+            #expect(content.model.current?.entries.count == 2 && content.model.selected == firstID)
+            #expect(editor.selectedRange() == NSRange(location: 2, length: 3))
+            try await eventually("A returns with its original approval scope") {
+                window.access.scope == first.scope && window.display.canSend
+            }
+            #expect(window.access.hasApproval && !window.display.browsing)
+            content.navigate(1)
+            #expect(window.display.selected == b && editor.string == "Only on B")
+            #expect(content.model.selected == secondID && content.model.current?.entries.count == 2)
+            try await eventually("B is usable without setup") {
+                window.access.scope == second.scope && window.display.canSend
+            }
+            #expect(app.windows.count == 1 && app.panel == nil && app.opening == nil)
+
+            let organizer = try await reader.organizer(using: service)
+            try await organizer.prepareSidebarChange(.thread(a, .archive(true))).send()
+            app.updateCatalog(try await reader.read(setup))
+            window.handle(.select(a))
+            try await eventually("An archived page is readable without switching execution grants") {
+                window.display.selected == a && window.display.browsing
+                    && content.model.current?.entries.count == 2
+            }
+            #expect(window.access.scope == second.scope && !window.display.canSend && !window.display.canDecide)
+            #expect(editor.string.isEmpty && !editor.isEditable)
+            window.handle(.edit(a, .init(text: "Must never cross into B")))
+            window.handle(.send(a))
+            #expect(window.drafts.value.threads[b]?.text == "Only on B")
+            app.updateCatalog(WorkspaceCatalog(deviceID: first.scope.deviceID))
+            #expect(window.browser.selection == nil && window.display.selected == b)
+            #expect(!window.display.threads.contains { $0.id == a })
+        }
+    }
+
     @Test func projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart() async throws {
         let fixture = try ProviderFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -156,6 +244,8 @@ struct SharedSidebarTests {
             let reopened = try #require(app.windows[saved.windowID])
             #expect(app.panel == nil && app.windows.count == 1 && reopened.display.projectID == nil)
             #expect(reopened.surface.input.isEmpty && reopened.display.fresh.access == .none)
+            let preferred = try #require(try setup.saved()?.keyAccountID)
+            #expect(preferred != saved.account)
             reopened.handle(.chooseProject(saved.project))
             try await eventually("Both titles are listed after a server restart") {
                 app.switching.isEmpty && reopened.display.threads.count == 2
@@ -175,7 +265,8 @@ struct SharedSidebarTests {
             try await eventually("Only the new editor switches harness") {
                 app.switching.isEmpty && other.display.accountID == alternate.id && other.display.canSend
             }
-            #expect(try setup.saved()?.keyAccountID == saved.account)
+            // Opening a conversation never changes the default for a future draft.
+            #expect(try setup.saved()?.keyAccountID == preferred)
             #expect(reopened.display.accountID == saved.account && reopened.surface.input == "Reply only here")
             #expect(await app.safety.saveForQuit(Array(app.windows.values)) == nil)
             let archive = try await app.store.load(reopened.access.scope)
@@ -313,10 +404,11 @@ struct SharedSidebarTests {
             #expect(recovered.access.scope == scopes[0].scope && recovered.id != window.id)
             #expect(!surface.canReopenDraft() && window.surface.input.isEmpty)
             window.handle(.chooseProject(project.id))
-            try await eventually("Chats should not appear in a project") {
+            try await eventually("The new draft uses the selected project") {
                 window.display.projectID == project.id && window.display.canSend && app.switching.isEmpty
             }
-            #expect(window.display.threads.isEmpty && window.display.fresh.access == .none)
+            #expect(window.display.threads.map(\.id) == [receipt.threadID] && window.display.fresh.access == .none)
+            #expect(window.snapshot.threads.isEmpty && window.display.threads.first?.messages.isEmpty == true)
             #expect(window.access.grant.projectID == project.id)
             #expect(!surface.canReopenDraft() && recovered.surface.input == "Keep this in the first account")
             try FileManager.default.moveItem(at: fixture.project, to: fixture.root.appending(path: "old"))

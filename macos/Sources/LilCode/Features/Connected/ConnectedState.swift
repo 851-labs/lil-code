@@ -22,7 +22,15 @@ package struct ConnectedState {
     /// or server grant identifiers are required to isolate editor state.
     package var authorizationID: UUID?
     package var canRequestApproval = false
-    var canChooseAccess: Bool { projectID != nil && projectAvailable && !locked }
+    /// A read-only page can still navigate, scroll, search and load earlier messages.
+    package var browsing = false
+    var canChooseAccess: Bool { projectID != nil && projectAvailable && !locked && !browsing }
+
+    struct Profile: Hashable {
+        let device: String
+        let reader: String
+    }
+    var profile: Profile? { directory.map { Profile(device: $0.deviceID, reader: $0.readerID) } }
 
     struct EditorScope: Hashable {
         let authorizationID: UUID?

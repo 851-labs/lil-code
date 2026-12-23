@@ -5,19 +5,20 @@ import Foundation
 @MainActor final class WindowConnection {
     var state: ConnectedState {
         didSet {
-            if oldValue.editorScope != state.editorScope {
+            if oldValue.profile != state.profile
+                || (state.profile == nil && oldValue.editorScope != state.editorScope)
+            {
                 threadIDs.removeAll()
                 itemIDs.removeAll()
+                recent.removeAll()
             }
         }
     }
     var send: (WindowIntent) -> Void = { _ in }
     private var threadIDs: [String: UUID] = [:]
-    private var itemIDs: [ItemKey: UUID] = [:]
-    private struct ItemKey: Hashable {
-        let thread: String
-        let id: String
-    }
+    // Keep recent entry IDs through a switch. Transcript anchors use these IDs.
+    private var itemIDs: [String: [String: UUID]] = [:]
+    private var recent: [String] = []
 
     init(_ state: ConnectedState) { self.state = state }
 
@@ -27,15 +28,18 @@ import Foundation
             id: state.accountID, name: state.accountName, provider: state.provider, models: models.sorted(),
             connected: state.hasAccount ? [.mac] : [])
         var ids: [String: UUID] = [:]
-        var items: [ItemKey: UUID] = [:]
-        let previousItems = itemIDs
+        if let id = state.selected, recent.last != id {
+            recent.removeAll { $0 == id }
+            recent.append(id)
+            if recent.count > 24 { itemIDs.removeValue(forKey: recent.removeFirst()) }
+        }
         let threads = state.threads.map { row in
             let thread = threadIDs[row.id] ?? UUID()
             ids[row.id] = thread
-            func item(_ id: String) -> UUID {
-                let key = ItemKey(thread: row.id, id: id)
-                let uuid = previousItems[key] ?? UUID()
-                items[key] = uuid
+            @MainActor func item(_ id: String) -> UUID {
+                if let uuid = itemIDs[row.id]?[id] { return uuid }
+                let uuid = UUID()
+                if row.id == state.selected { itemIDs[row.id, default: [:]][id] = uuid }
                 return uuid
             }
             let phase: Phase
@@ -57,14 +61,17 @@ import Foundation
                 case .notice(let id, let text): Entry(.status(text), id: item("status/" + id))
                 }
             }
+            let summary = state.directory?.entries[row.id]
             return Conversation(
-                id: thread, project: state.project, title: row.title, age: row.age, pinned: row.pinned,
+                id: thread, project: summary?.project ?? state.project, title: row.title, age: row.age,
+                pinned: row.pinned, archived: summary?.archived ?? false,
                 draft: draft(row.input, model: row.model, owner: row.owner), entries: entries, phase: phase,
                 changes: row.files.map { FileChange(path: $0.path, patch: $0.patch, preexisting: $0.before) },
                 reviewNotice: row.reviewNotice, needsReview: row.needsReview)
         }
         threadIDs = ids
-        itemIDs = items
+        for id in recent where ids[id] == nil { itemIDs[id] = nil }
+        recent.removeAll { ids[$0] == nil }
         return (
             account, draft(state.fresh, model: state.initialModel ?? "Default"), threads,
             state.selected.flatMap { ids[$0] }
@@ -82,7 +89,7 @@ import Foundation
     }
 
     func edit(_ value: Draft) {
-        guard !state.locked || state.connecting else { return }
+        guard !state.browsing, !state.locked || state.connecting else { return }
         send(.edit(state.selected, value.input))
     }
 

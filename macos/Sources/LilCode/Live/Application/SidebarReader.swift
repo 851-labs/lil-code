@@ -81,6 +81,7 @@ struct SidebarReader: Sendable {
                 (try? record.verify()) != nil
             else { continue }
             trusted.insert(folder.id)
+            result.projectBindings[folder.id] = "\(record.folder.device):\(record.folder.inode)"
             result.projects.append(.init(id: folder.id, name: folder.url.lastPathComponent, path: folder.url.path))
         }
         let remote = Set(threads.map(\.ownerID)).subtracting([deviceID]).sorted()
@@ -182,15 +183,16 @@ extension WorkspaceCatalog {
         state.projects = projects
         state.harnesses = harnesses
         let titles = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        guard let directory else { return }
         let active = Set(state.threads.map(\.id))
-        for thread in history.values
-        where thread.projectID == state.projectID && directory?.entries[thread.threadID]?.canResume == true {
-            guard let id = thread.accountID, id != state.accountID, let owner = titles[id],
-                !active.contains(thread.threadID)
-            else { continue }
+        for key in directory.order where !active.contains(key) {
+            guard let thread = history[key], let entry = directory.entries[key] else { continue }
             var item = ConnectedState.Row(
                 id: thread.threadID, title: thread.title, model: thread.model ?? "Default")
-            item.owner = owner
+            item.owner =
+                thread.accountID.flatMap { titles[$0] }
+                ?? ConnectedState.Account(
+                    id: thread.accountID ?? "", name: entry.host, provider: entry.provider, subscription: false)
             item.pinned = thread.pinned
             item.age = WorkspaceAccess.age(thread.updatedAt)
             item.updatedAt = thread.updatedAt

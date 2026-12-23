@@ -11,6 +11,10 @@ struct NavigationHistory<Destination: Equatable> {
 
     init(_ start: Destination) { entries = [start] }
 
+    mutating func replaceCurrent(_ destination: Destination) {
+        entries[index] = destination
+    }
+
     mutating func visit(_ destination: Destination) {
         guard current != destination else { return }
         entries.removeSubrange((index + 1)...)
