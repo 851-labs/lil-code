@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import LilCodeClient
 import Testing
 
 @testable import LilCodeLive

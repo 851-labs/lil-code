@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 import LilCodeSDK
 import Testing
 

@@ -1,4 +1,5 @@
 import Foundation
+import LilCodeClient
 import LilCodeSDK
 
 /// Every window holds an exact account and optional project grant. An

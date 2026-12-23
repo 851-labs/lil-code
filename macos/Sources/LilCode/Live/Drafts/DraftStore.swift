@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import LilCodeClient
 
 /// One owner serializes persisted window edits away from AppKit. Callers
 /// finish their debounce work before awaiting flush on quit or install.
@@ -18,6 +19,13 @@ package actor DraftStore {
 
     package init(directory: URL = DraftStore.defaultDirectory) {
         self.directory = directory
+    }
+
+    /// A writer cannot switch grants or choose another destination at save time.
+    nonisolated func writer(for scope: DraftScope) -> DraftWriter {
+        DraftWriter(
+            save: { try await self.save($0, for: scope) },
+            flush: { try await self.flush() })
     }
 
     package func load(_ scope: DraftScope) throws -> [SavedWindow] {

@@ -2,30 +2,6 @@ import Foundation
 import LilCodeClient
 import LilCodeSDK
 
-extension SavedDraft {
-    var input: ConnectedState.Input {
-        let permission: LilCodeClient.Access =
-            switch access {
-            case .none: .none
-            case .read: .readOnly
-            case .edit: .ask
-            }
-        return .init(text: text, worktree: location == .newWorktree, base: baseBranch, access: permission)
-    }
-
-    init(_ input: ConnectedState.Input) {
-        let permission: Access =
-            switch input.access {
-            case .none: .none
-            case .readOnly: .read
-            case .ask: .edit
-            }
-        self.init(
-            text: input.text, location: input.worktree ? .newWorktree : .local, access: permission,
-            baseBranch: input.base)
-    }
-}
-
 struct WindowNotice: Equatable {
     static let allowKeychain = WindowNotice("Allow Keychain Access…", .reconnect)
 

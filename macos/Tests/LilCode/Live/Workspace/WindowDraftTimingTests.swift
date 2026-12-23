@@ -1,6 +1,7 @@
 import Clocks
 import Dependencies
 import Foundation
+import LilCodeClient
 import Testing
 
 @testable import LilCodeLive
@@ -15,15 +16,15 @@ import Testing
             $0.continuousClock = clock
         } operation: {
             (
-                WindowDrafts(.init(), store: store, scope: fixture.scope),
-                WindowDrafts(.init(), store: store, scope: fixture.scope)
+                WindowDrafts(.init(), writer: store.writer(for: fixture.scope)),
+                WindowDrafts(.init(), writer: store.writer(for: fixture.scope))
             )
         }
 
-        a.edit(SavedDraft(text: "first"), in: nil)
-        b.edit(SavedDraft(text: "independent"), in: nil)
+        a.edit(.init(text: "first"), in: nil, hasProject: true, canApprove: true)
+        b.edit(.init(text: "independent"), in: nil, hasProject: true, canApprove: true)
         await clock.advance(by: .milliseconds(200))
-        a.edit(SavedDraft(text: "latest"), in: nil)
+        a.edit(.init(text: "latest"), in: nil, hasProject: true, canApprove: true)
         await clock.advance(by: .milliseconds(49))
         #expect(try await store.load(fixture.scope).isEmpty)
         await clock.advance(by: .milliseconds(1))

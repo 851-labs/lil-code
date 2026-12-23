@@ -105,7 +105,7 @@ struct InstallSafetyTests {
             windows[0].handle(.send(nil))
             #expect(!windows[0].busy)
             #expect(safety.blocker(windows: Array(windows.dropLast())) != nil)
-            windows[0].drafts.edit(.init(text: "Late change"), in: nil)
+            windows[0].drafts.edit(.init(text: "Late change"), in: nil, hasProject: false, canApprove: false)
             #expect(safety.blocker(windows: windows) != nil)
         }
     }

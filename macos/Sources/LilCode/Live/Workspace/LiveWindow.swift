@@ -1,10 +1,9 @@
 import AppKit
-import Dependencies
 import LilCodeClient
 import LilCodeSDK
+import Observation
 
 @MainActor final class LiveWindow {
-    @Dependency(\.uuid) private var requestID
     private(set) var drafts: WindowDrafts
     let surface: ConnectedWindow
     let isPrimary: Bool
@@ -75,7 +74,7 @@ import LilCodeSDK
         self.isPrimary = isPrimary
         self.freshIdentity = freshIdentity
         self.feed = feed
-        drafts = WindowDrafts(saved, store: store, scope: access.scope)
+        drafts = WindowDrafts(saved, writer: store.writer(for: access.scope))
         display = access.presentation(
             snapshot: snapshot, saved: saved, mutation: false, locked: false, notice: nil)
         display.freshIdentity = freshIdentity
@@ -86,7 +85,7 @@ import LilCodeSDK
             surface = ConnectedWindow(state: display, preferences: preferences, updates: updates)
         }
         surface.onIntent = { [weak self] intent in self?.handle(intent) }
-        drafts.onError = { [weak self] in self?.render() }
+        observeSaveProblem()
         observe()
     }
 
@@ -115,8 +114,8 @@ import LilCodeSDK
         guard locked, !closed, !busy, saved.id == id else { throw ServiceFailure.busy }
         selection?.cancel()
         observer?.cancel()
-        drafts = WindowDrafts(saved, store: store, scope: next.scope)
-        drafts.onError = { [weak self] in self?.render() }
+        drafts = WindowDrafts(saved, writer: store.writer(for: next.scope))
+        observeSaveProblem()
         navigation &+= 1
         access = next
         if !movingFreshDraft { freshIdentity = UUID() }
@@ -126,6 +125,20 @@ import LilCodeSDK
         notice = nil
         render()
         observe()
+    }
+
+    // Only a change in save status needs to redraw the window. Keystrokes
+    // and completions from a retired workspace must not move the editor.
+    private func observeSaveProblem() {
+        withObservationTracking {
+            _ = drafts.problem
+        } onChange: { [weak self, weak drafts] in
+            Task { @MainActor in
+                guard let self, !self.closed, self.drafts === drafts else { return }
+                self.observeSaveProblem()
+                self.render()
+            }
+        }
     }
 
     private func observe(after retiring: Task<Void, Never>? = nil) {
@@ -196,10 +209,7 @@ import LilCodeSDK
             // Keep accepting native text edits during provider readiness checks.
             // No other action, including a permission change, can cross the switch.
             guard display.connecting, case .edit(nil, let input) = intent else { return }
-            var draft = drafts.value.fresh
-            guard draft.requestID == nil else { return }
-            draft.text = input.text
-            drafts.edit(draft, in: nil)
+            drafts.editWhileConnecting(input.text)
             return
         }
         let current = drafts.value.selected
@@ -216,17 +226,13 @@ import LilCodeSDK
             navigate(.project(project))
         case .addProject: navigate(.addProject)
         case .edit(let id, let input):
-            guard id == current else { return }
-            let prior = drafts.input(id)
-            var changed = SavedDraft(input)
-            guard access.scope.projectID != nil || (input.access == .none && !input.worktree),
-                input.access != .ask || access.hasApproval,
-                id != nil || !input.worktree || input.access != .none
+            let pending = drafts.input(id)?.requestID != nil
+            guard
+                drafts.edit(
+                    input, in: id, hasProject: access.scope.projectID != nil, canApprove: access.hasApproval)
             else { return }
-            changed.preserveRequestID(from: prior)
-            drafts.edit(changed, in: id)
             clearBlockedDestination()
-            if notice != nil || prior?.requestID != nil {
+            if notice != nil || pending {
                 notice = nil
                 render()
             }
@@ -285,28 +291,26 @@ import LilCodeSDK
     }
 
     private func submit(_ id: String?) {
-        guard !busy, var input = drafts.input(id),
-            !input.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else { return }
+        guard !busy else { return }
         if let id {
             guard let row = snapshot.transcripts[id]?.thread, access.permits(row) else { return }
         }
-        if input.requestID == nil {
-            input.requestID = requestID().uuidString
-            if id == nil { input.requestModel = access.initialModel }
-            if let id { input.expectedHeadTurnID = snapshot.transcripts[id]?.thread.turnID }
-        }
+        let submitted: SavedDraft
         let request: LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>
         do {
-            request = try access.prepare(input, threadID: id)
+            guard
+                let prepared = try drafts.beginSubmission(
+                    in: id, initialModel: access.initialModel,
+                    headTurnID: id.flatMap { snapshot.transcripts[$0]?.thread.turnID },
+                    prepare: { try access.prepare($0, threadID: id) })
+            else { return }
+            (submitted, request) = prepared
         } catch {
             notice = WindowNotice("Check the message length, access and branch before sending.")
             render()
             return
         }
         let intent = navigation
-        let submitted = input
-        drafts.edit(input, in: id)
         perform { [self] in
             // A lost response can be retried under the same scope, even after relaunch.
             try await drafts.flush()
@@ -316,13 +320,7 @@ import LilCodeSDK
             } catch LilCodeAPI.Failure.server(409, "stale_turn", _) {
                 // This request definitely didn't run. Keep the text for review
                 // and never turn it into an automatic retry on a newer head.
-                if drafts.input(id) == submitted {
-                    var reviewed = submitted
-                    reviewed.requestID = nil
-                    reviewed.access = .none
-                    drafts.edit(reviewed, in: id)
-                    try await drafts.flush()
-                }
+                if drafts.rejectStale(submitted, in: id) { try await drafts.flush() }
                 notice = WindowNotice("New messages arrived · Review the conversation before sending", .refresh)
                 return
             }
