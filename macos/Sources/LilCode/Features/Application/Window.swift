@@ -419,14 +419,20 @@ final class Content: Surface {
 
     @objc private func fire() {
         let target = content
-        cancel()
+        // A hidden window renders inside the pending task. Cancelling that
+        // task here also cancels the highlighter for the reply being drawn.
+        clear()
         target?.updateTranscript()
     }
 
     func cancel() {
+        pending?.cancel()
+        clear()
+    }
+
+    private func clear() {
         link?.invalidate()
         link = nil
-        pending?.cancel()
         pending = nil
         content = nil
     }
