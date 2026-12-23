@@ -41,20 +41,12 @@ extension Sidebar {
         guard canOrganize, let window, window.attachedSheet == nil else { return }
         editor?.dismiss()
         let anchor: NSView = item.flatMap { list.row(for: $0) } ?? newThread
-        let sheet = SidebarNameEditor(
+        let host = nameHost ?? SidebarNameEditor.makeHost()
+        nameHost = host
+        guard let sheet = host.content as? SidebarNameEditor else { return }
+        sheet.configure(
             title: title, fieldLabel: field, current: current, validate: validate, accept: accept)
-        let host = Popper(
-            content: sheet,
-            sizeThatFits: { size in
-                CGSize(width: min(284, size.width), height: 126)
-            })
-        host.onDismiss = { [weak self, weak sheet] in
-            if self?.editor === sheet { self?.editor = nil }
-        }
         guard host.present(relativeTo: anchor) else { return }
-        editor = sheet
-        sheet.host = host
-        window.makeFirstResponder(sheet.field)
         sheet.field.selectText(nil)
     }
 }
@@ -63,24 +55,23 @@ extension Sidebar {
 /// composition and Popper restores focus on cancel or completion.
 final class SidebarNameEditor: Surface, NSTextFieldDelegate {
     let field = NSTextField()
-    let submit: ActionButton
-    private let heading: NSTextField
+    let submit = ActionButton("", "Create", role: .primary)
+    private let heading = label("", 13, .labelColor, .semibold)
     private let cancel = ActionButton("", "Cancel", style: .ghost)
     private let hint = label("", NSFont.smallSystemFontSize, .secondaryLabelColor)
-    private let current: String?
-    private let validate: (String) -> String?
-    private let accept: (String) -> Void
-    fileprivate weak var host: Popper?
+    private var current: String?
+    private var validate: (String) -> String? = { _ in nil }
+    private var accept: (String) -> Void = { _ in }
+    private weak var host: Popper?
 
-    init(
-        title: String, fieldLabel: String, current: String?, validate: @escaping (String) -> String?,
-        accept: @escaping (String) -> Void
-    ) {
-        self.current = current
-        self.validate = validate
-        self.accept = accept
-        submit = ActionButton("", current == nil ? "Create" : "Rename", role: .primary)
-        heading = label(title, 13, .labelColor, .semibold)
+    fileprivate static func makeHost() -> Popper {
+        let sheet = SidebarNameEditor()
+        let host = Popper(content: sheet) { CGSize(width: min(284, $0.width), height: 126) }
+        sheet.host = host
+        return host
+    }
+
+    private init() {
         super.init()
         let panel = NSVisualEffectView()
         panel.material = .popover
@@ -94,10 +85,6 @@ final class SidebarNameEditor: Surface, NSTextFieldDelegate {
         layer?.shadowOpacity = 0.2
         layer?.shadowOffset = .init(width: 0, height: -4)
         setAccessibilityRole(.group)
-        setAccessibilityLabel(title)
-        field.placeholderString = fieldLabel
-        field.setAccessibilityLabel(fieldLabel)
-        field.stringValue = current ?? ""
         field.delegate = self
         field.maximumNumberOfLines = 1
         field.lineBreakMode = .byTruncatingTail
@@ -105,10 +92,26 @@ final class SidebarNameEditor: Surface, NSTextFieldDelegate {
         cancel.invoke = { [weak self] in self?.dismiss() }
         submit.invoke = { [weak self] in self?.commit() }
         add(panel, heading, field, hint, cancel, submit)
-        check()
     }
 
     required init?(coder: NSCoder) { nil }
+
+    fileprivate func configure(
+        title: String, fieldLabel: String, current: String?, validate: @escaping (String) -> String?,
+        accept: @escaping (String) -> Void
+    ) {
+        self.current = current
+        self.validate = validate
+        self.accept = accept
+        heading.stringValue = title
+        setAccessibilityLabel(title)
+        field.placeholderString = fieldLabel
+        field.setAccessibilityLabel(fieldLabel)
+        field.stringValue = current ?? ""
+        submit.caption(current == nil ? "Create" : "Rename")
+        check()
+        needsLayout = true
+    }
 
     override func layout() {
         super.layout()

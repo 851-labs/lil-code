@@ -2,7 +2,9 @@ import AppKit
 import LilCodeUI
 
 extension SidebarRow {
-    func navigationItem(parent: SidebarGroup?, allowsActions: Bool) -> NavigationItem<Item> {
+    func navigationItem(
+        parent: SidebarGroup?, allowsActions: Bool, symbols: inout [String: String]
+    ) -> NavigationItem<Item> {
         var entry = NavigationItem(item, title, symbol: symbol, height: height)
         entry.accessibilityLabel = help
         entry.secondary = archived
@@ -14,7 +16,12 @@ extension SidebarRow {
         }
         entry.trailingSymbol = host.map { Host(rawValue: $0)?.symbol ?? "desktopcomputer" } ?? ""
         if case .thread = item {
-            entry.symbol = HarnessSymbol(provider: harness)?.rawValue ?? "bubble.left"
+            if let icon = symbols[harness] {
+                entry.symbol = icon
+            } else {
+                entry.symbol = HarnessSymbol(provider: harness)?.rawValue ?? "bubble.left"
+                symbols[harness] = entry.symbol
+            }
             entry.indicator = symbol
         }
         entry.indicatorColor =
@@ -37,8 +44,8 @@ extension SidebarRow {
             if archived {
                 entry.actions = [.init("arrow.uturn.backward", "Restore " + title)]
             } else {
-                entry.actions = [.init(pinned ? "pin.slash" : "pin", (pinned ? "Unpin " : "Pin ") + title)]
-                if canArchive { entry.actions.append(.init("archivebox", "Archive " + title)) }
+                let pin = NavigationAction(pinned ? "pin.slash" : "pin", (pinned ? "Unpin " : "Pin ") + title)
+                entry.actions = canArchive ? [pin, .init("archivebox", "Archive " + title)] : [pin]
             }
         }
         return entry

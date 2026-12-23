@@ -85,9 +85,14 @@ struct SidebarRow: Equatable {
     var canArchive: Bool { status != .approval && status != .streaming }
     var help: String {
         if case .group = item { return (expanded ? "Collapse " : "Expand ") + title }
-        let state = subtitle.hasPrefix(status.rawValue) ? "" : status.rawValue
-        return [title, harness, state, subtitle, detail, host ?? "", archived ? "Archived" : ""]
-            .filter { !$0.isEmpty }.joined(separator: ", ")
+        var result = title
+        if !harness.isEmpty { result += ", " + harness }
+        if status != .normal && !subtitle.hasPrefix(status.rawValue) { result += ", " + status.rawValue }
+        if !subtitle.isEmpty { result += ", " + subtitle }
+        if !detail.isEmpty { result += ", " + detail }
+        if let host, !host.isEmpty { result += ", " + host }
+        if archived { result += ", Archived" }
+        return result
     }
 }
 
@@ -195,7 +200,10 @@ struct SidebarLayout {
         row.archived = thread.archived
         row.pinned = thread.pinned
         row.indented = !group.isSection
-        var details: [String] = []
+        func append(_ value: String) {
+            if !row.subtitle.isEmpty { row.subtitle += " · " }
+            row.subtitle += value
+        }
         switch thread.phase {
         case .streaming:
             row.status = .streaming
@@ -216,21 +224,20 @@ struct SidebarLayout {
         case .idle: break
         }
         if properties.contains(.status), row.status != .normal, row.status != .unread {
-            details.append(row.status.rawValue)
+            append(row.status.rawValue)
         }
         if properties.contains(.project), group.isSection || grouping != .project, thread.project != "No Project" {
-            details.append(thread.project)
+            append(thread.project)
         }
-        if properties.contains(.branch) { details.append(thread.draft.branch) }
+        if properties.contains(.branch) { append(thread.draft.branch) }
         if properties.contains(.worktree), thread.draft.location == .worktree {
-            details.append(connected ? "Worktree" : thread.project + "-demo")
+            append(connected ? "Worktree" : thread.project + "-demo")
         }
         if properties.contains(.host), group.isSection || grouping != .host {
             row.host = host
-            if connected, host != Host.mac.rawValue { details.append(host) }
+            if connected, host != Host.mac.rawValue { append(host) }
         }
         row.detail = timestamp(for: thread)
-        row.subtitle = details.joined(separator: " · ")
         return row
     }
 }

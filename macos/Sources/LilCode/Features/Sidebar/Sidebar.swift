@@ -13,7 +13,11 @@ final class Sidebar: MaterialPane {
     let list = NavigationList<SidebarRow.Item>("Threads")
     private(set) lazy var drag = SidebarDrag(sidebar: self)
     private let header = SidebarHeader()
-    var editor: SidebarNameEditor?
+    var nameHost: Popper?
+    var editor: SidebarNameEditor? {
+        guard let nameHost, nameHost.isPresented else { return nil }
+        return nameHost.content as? SidebarNameEditor
+    }
     private var profile: ConnectedState.Profile?
     var canOrganize: Bool {
         guard let state = model.connection?.state else { return true }
@@ -120,8 +124,12 @@ final class Sidebar: MaterialPane {
             arrangement.collapsed = [.archived]
             selectedGroup = nil
             editor?.dismiss()
+            nameHost = nil
         }
-        if !canOrganize { editor?.dismiss() }
+        if !canOrganize {
+            editor?.dismiss()
+            nameHost = nil
+        }
         if let directory = live?.directory {
             arrangement.grouping = directory.grouping
         }
@@ -151,8 +159,10 @@ final class Sidebar: MaterialPane {
             return nil
         }
         var parent: SidebarGroup?
+        // A long list usually has only one or two distinct harness names.
+        var symbols = [String: String]()
         let items = rows.map { row in
-            let item = row.navigationItem(parent: parent, allowsActions: showsActions)
+            let item = row.navigationItem(parent: parent, allowsActions: showsActions, symbols: &symbols)
             if case .group(let group) = row.item { parent = group }
             return item
         }
@@ -168,7 +178,11 @@ final class Sidebar: MaterialPane {
         guard canOrganize, arrangement.grouping != mode else { return }
         arrangement.grouping = mode
         arrangement.collapsed.remove(.main)
+        // The optimistic snapshot is published synchronously to every window.
+        // Build this window's rows once, after revealing its selected group.
+        organizing = true
         model.connection?.send(.organize(.group(mode)))
+        organizing = false
         if let current = model.current { arrangement.reveal(current) }
         update()
     }
