@@ -42,7 +42,7 @@ public final class ToolbarBackdrop: Surface {
         layer?.addSublayer(progress)
         addTrackingArea(
             NSTrackingArea(
-                rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
+                rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow],
                 owner: self, userInfo: nil))
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(updateMaterial),
@@ -142,6 +142,12 @@ public final class ToolbarBackdrop: Surface {
         guard hovered else { return }
         hovered = false
         if !scrolled { updateFrost(.hover) }
+    }
+
+    // The scroll view extends underneath us. Crossing the toolbar edge does
+    // not exit its text view, so AppKit can leave the last text or link cursor.
+    public override func cursorUpdate(with event: NSEvent) {
+        if receivesHover(at: event.locationInWindow) { NSCursor.arrow.set() }
     }
 
     private func updateFrost(_ trigger: Trigger) {

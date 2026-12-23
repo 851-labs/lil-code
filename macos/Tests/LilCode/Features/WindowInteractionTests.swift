@@ -153,6 +153,48 @@ struct WindowInteractionTests {
         #expect(try !preferences.isTitleBarPress(mouse(in: settings, x: 230, y: 26)))
     }
 
+    @Test func toolbarRestoresTheArrowAboveTextWithoutOverridingTheDividerOrPalette() throws {
+        _ = NSApplication.shared
+        let original = NSCursor.current
+        let root = Content(model: ConversationModel(client: MockClient()))
+        let window = makeWindow(content: root, size: .init(width: 1050, height: 720))
+        defer {
+            window.close()
+            original.set()
+        }
+        let text = Reading(markdown: true)
+        text.string = String(repeating: "Text behind the title\n", count: 8)
+        let bar = root.backdrop
+        root.addSubview(text, positioned: .below, relativeTo: bar)
+        text.place(bar.frame.minX + 20, 0, 300, 150)
+        window.layoutIfNeeded()
+        #expect(bar.trackingAreas.contains { $0.options.contains([.cursorUpdate, .inVisibleRect]) })
+        func update(_ x: CGFloat, _ y: CGFloat) throws {
+            let event = try #require(
+                NSEvent.enterExitEvent(
+                    with: .cursorUpdate, location: root.convert(.init(x: x, y: y), to: nil), modifierFlags: [],
+                    timestamp: 1, windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                    trackingNumber: 0, userData: nil))
+            bar.cursorUpdate(with: event)
+            text.cursorUpdate(with: event)
+        }
+        let x = text.frame.minX + 8
+        try update(x, bar.frame.maxY + 1)
+        #expect(NSCursor.current == .iBeam)
+        try update(x, bar.frame.maxY - 1)
+        #expect(NSCursor.current == .arrow)
+        NSCursor.pointingHand.set()
+        try update(x, bar.frame.midY)
+        #expect(NSCursor.current == .arrow)
+        NSCursor.resizeLeftRight.set()
+        try update(root.divider.frame.midX + 1, bar.frame.midY)
+        #expect(NSCursor.current == .resizeLeftRight)
+        root.toggleCommands()
+        NSCursor.iBeam.set()
+        try update(x, bar.frame.midY)
+        #expect(NSCursor.current == .iBeam)
+    }
+
     @Test func scrollInputStartsBelowTheToolbar() throws {
         final class DocumentScroll: NSScrollView {
             var events = 0
