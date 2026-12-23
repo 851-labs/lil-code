@@ -11,6 +11,20 @@ private final class SetupWindow: NSWindow {
         if !ignoresMouseEvents, attachedSheet == nil { escape() }
     }
 
+    override func performClose(_ sender: Any?) {
+        guard let parent = sheetParent else {
+            super.performClose(sender)
+            return
+        }
+        // AppKit disables the close button on a sheet. End the sheet before
+        // closing so windowWillClose delivers the usual cancellation once.
+        guard !ignoresMouseEvents, attachedSheet == nil, delegate?.windowShouldClose?(self) != false else {
+            return
+        }
+        parent.endSheet(self, returnCode: .cancel)
+        close()
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard !ignoresMouseEvents else { return false }
         guard attachedSheet == nil else { return super.performKeyEquivalent(with: event) }

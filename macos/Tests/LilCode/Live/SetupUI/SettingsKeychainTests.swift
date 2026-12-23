@@ -54,6 +54,65 @@ struct SettingsKeychainTests {
         #expect(app.panel == nil && app.draftWindows[draft.id] === draft)
     }
 
+    @Test func failedConnectionCanDismissTheAttachedAccountsSheet() async {
+        // Ending a native sheet can stop the Swift test runner’s main run loop.
+        // Only accept the child’s explicit completion after all three actions.
+        await #expect(processExitsWith: .exitCode(42)) {
+            try await MainActor.run {
+                for action in Dismissal.allCases {
+                    try SettingsKeychainTests.dismissSheet(using: action)
+                }
+                exit(42)
+            }
+        }
+    }
+
+    private enum Dismissal: CaseIterable { case done, escape, commandW }
+
+    private static func dismissSheet(using action: Dismissal) throws {
+        _ = NSApplication.shared
+        let parent = NSWindow(
+            contentRect: NSRect(x: -20_000, y: 0, width: 840, height: 680),
+            styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.alphaValue = 0
+        parent.animationBehavior = .none
+        defer { parent.close() }
+        var cancellations = 0
+        let panel = LocalSetupPanel(
+            detected: [.codex: URL(filePath: "/fixture/codex")],
+            onLoadAccounts: { _ in }, onConnect: { _ in }, onCancel: { cancellations += 1 })
+        defer { panel.close() }
+        let sheet = panel.window
+        sheet.alphaValue = 0
+        sheet.animationBehavior = .none
+        panel.showError(ServiceFailure.credentials.localizedDescription)
+        panel.show(in: parent)
+        try #require(parent.attachedSheet === sheet && sheet.sheetParent === parent)
+        try #require(panel.form.status.stringValue == ServiceFailure.credentials.localizedDescription)
+        try #require(panel.form.back.isEnabled && panel.form.back.title == "Done")
+        panel.shouldDismiss = { false }
+        panel.form.back.performClick(nil)
+        try #require(parent.attachedSheet === sheet && cancellations == 0)
+        panel.shouldDismiss = { true }
+        switch action {
+        case .done: panel.form.back.performClick(nil)
+        case .escape, .commandW:
+            let escape = action == .escape
+            let value = escape ? "\u{1b}" : "w"
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: escape ? [] : .command,
+                    timestamp: 0, windowNumber: sheet.windowNumber, context: nil, characters: value,
+                    charactersIgnoringModifiers: value, isARepeat: false, keyCode: escape ? 53 : 13))
+            try #require(sheet.performKeyEquivalent(with: event))
+        }
+        try #require(cancellations == 1)
+        try #require(parent.attachedSheet == nil && sheet.sheetParent == nil)
+        panel.close()
+        try #require(cancellations == 1)
+    }
+
     @Test func failedConnectionStillRequiresFreshBillingConsent() throws {
         _ = NSApplication.shared
         let fixture = try SetupFixture()
