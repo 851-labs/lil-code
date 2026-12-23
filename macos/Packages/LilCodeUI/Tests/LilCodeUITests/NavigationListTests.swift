@@ -82,6 +82,70 @@ struct NavigationListTests {
         #expect(!window.isVisible)
     }
 
+    @Test func recycledSidebarControlsForgetThePreviousItem() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        var item = Item(1, "Previous", symbol: "folder")
+        item.expanded = true
+        item.toolTip = "Old folder"
+        item.subtitle = "Old subtitle"
+        item.actions = [NavigationAction("pin", "Pin")]
+        var next = Item(2, "Current")
+        next.actions = [NavigationAction("archivebox", "Archive")]
+        var invocations = [Int]()
+        list.onAction = { id, _ in invocations.append(id) }
+        list.onSelect = { id, _ in invocations.append(id) }
+        list.onDisclosure = { invocations.append($0) }
+        list.onDrag = { id, _ in invocations.append(id) }
+        list.apply([item], selected: 1)
+        let old = try #require(list.row(for: 1))
+        let previousActions = old.accessibilityCustomActions() ?? []
+        #expect(previousActions.count == 2)
+        old.setHovered(true)
+        list.apply([], selected: nil)
+        #expect(old.superview == nil && old.beginDrag == nil)
+        #expect(!old.accessibilityPerformPress())
+        #expect(old.accessibilityCustomActions()?.isEmpty == true)
+        #expect(old.icon.image == nil && old.toolTip == nil)
+        #expect(old.subviews.compactMap { $0 as? NSTextField }.allSatisfy { $0.stringValue.isEmpty })
+        list.onDrag = nil
+        list.apply([next], selected: nil)
+        let current = try #require(list.row(for: 2))
+        #expect(current === old && list.row(for: 1) == nil)
+        #expect(current.accessibilityLabel() == "Current" && current.beginDrag == nil)
+        #expect(!current.isAccessibilitySelected() && !current.isAccessibilityExpanded())
+        for action in previousActions { #expect(action.handler?() == false) }
+        #expect(invocations.isEmpty)
+        #expect(current.accessibilityPerformPress())
+        #expect(current.accessibilityCustomActions()?.first?.handler?() == true)
+        #expect(invocations == [2, 2])
+    }
+
+    @Test func scrollingDuringASidebarPressCannotTransferTheRelease() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        var ids = [Int]()
+        list.onDrag = { id, _ in ids.append(id) }
+        list.onSelect = { id, _ in ids.append(id) }
+        list.apply([Item(1, "Previous")], selected: nil)
+        let old = try #require(list.row(for: 1))
+        old.layoutSubtreeIfNeeded()
+        let button = try #require(old.hitTest(.init(x: 120, y: 12)) as? NSButton)
+        let point = button.convert(.init(x: 100, y: 12), to: nil)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        button.mouseDown(with: try event(.leftMouseDown))
+        list.apply([Item(2, "Current")], selected: nil, animated: false)
+        #expect(old.superview == nil && list.row(for: 2) !== old)
+        button.mouseUp(with: try event(.leftMouseUp))
+        #expect(ids.isEmpty && list.selectedID == nil)
+    }
+
     @Test func largeListRevealsItemsAndAnchorsScrolledContent() throws {
         let (window, list) = scene()
         defer { window.close() }

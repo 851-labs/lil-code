@@ -4,6 +4,8 @@ private final class RowButton: NSButton {
     var invoke: () -> Void = {}
     var beginDrag: ((NSEvent) -> Void)?
     private var pressOrigin: CGPoint?
+    private(set) var trackingClick = false
+    var pressed: Bool { trackingClick || pressOrigin != nil }
 
     init(transparent: Bool = false) {
         super.init(frame: .zero)
@@ -24,7 +26,11 @@ private final class RowButton: NSButton {
     // NSButton normally tracks through mouse-up in a nested event loop.
     // Opted-in rows need the original drag event to start an AppKit session.
     override func mouseDown(with event: NSEvent) {
-        guard beginDrag != nil, isEnabled else { return super.mouseDown(with: event) }
+        guard beginDrag != nil, isEnabled else {
+            trackingClick = true
+            defer { trackingClick = false }
+            return super.mouseDown(with: event)
+        }
         pressOrigin = event.locationInWindow
     }
 
@@ -74,6 +80,7 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
     private var selected = false
     private var hovered = false
     private var accessibleActions: [NSAccessibilityCustomAction] = []
+    private var actionGeneration: UInt64 = 0
     var actionsEnabled = true {
         didSet {
             guard oldValue != actionsEnabled, !item.actions.isEmpty else { return }
@@ -217,12 +224,16 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         let disclosureHelp = (value.expanded == true ? "Collapse " : "Expand ") + value.title
         setAccessibilityRole(primary.isHidden ? .staticText : .row)
         disclosure.setAccessibilityLabel(disclosureHelp)
-        if let expanded = value.expanded { setAccessibilityExpanded(expanded) }
+        setAccessibilityExpanded(value.expanded == true)
+        // VoiceOver can retain actions after a row has left the viewport.
+        actionGeneration &+= 1
+        let generation = actionGeneration
         var actions = [NSAccessibilityCustomAction]()
         if branch {
             actions.append(
                 NSAccessibilityCustomAction(name: disclosureHelp) { [weak self] in
-                    self?.expand()
+                    guard let self, !retiring, generation == actionGeneration else { return false }
+                    expand()
                     return true
                 })
         }
@@ -243,7 +254,7 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
             button.setAccessibilityLabel(entry.label)
             actions.append(
                 NSAccessibilityCustomAction(name: entry.label) { [weak self] in
-                    guard let self, actionsEnabled else { return false }
+                    guard let self, !retiring, actionsEnabled, generation == actionGeneration else { return false }
                     action(index)
                     return true
                 })
@@ -266,7 +277,13 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         view.layer?.add(fade, forKey: "content")
     }
 
-    /// Hidden menu controls have no input targets or accessible content.
+    // A pressed button can still receive a mouse-up or run a nested AppKit
+    // tracking loop. Never bind that button to a different conversation.
+    var canRecycle: Bool {
+        !primary.pressed && !disclosure.pressed && !buttons.contains(where: \.pressed)
+    }
+
+    /// Spare rows have no input targets or accessible content.
     func park() {
         retiring = true
         animate = false
@@ -277,11 +294,15 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         action = { _ in }
         contextMenu = { nil }
         pointed = nil
+        beginDrag = nil
         configure(NavigationItem(item.id, ""))
+        for view in [name, subtitle, detail, icon, trailing, indicator] {
+            view.layer?.removeAnimation(forKey: "content")
+        }
     }
 
     func display(_ slot: NavigationLayout<ID>.Slot, selected: Bool, animated: Bool) {
-        animate = animated
+        animate = animated && !retiring
         if slot.item != item { configure(slot.item) }
         if metrics != slot.current {
             metrics = slot.current

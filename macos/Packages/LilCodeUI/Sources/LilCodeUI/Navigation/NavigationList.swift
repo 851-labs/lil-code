@@ -77,9 +77,9 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     private let document = ListDocument()
     private var positions = NavigationLayout<ID>()
     private var mounted: [Int: NavigationRow<ID>] = [:]
-    // Search throws away most of a short menu on each keystroke. Retain at
-    // most a viewport of hidden controls and rebind every action before reuse.
-    private var spareMenuRows = [NavigationRow<ID>]()
+    // Keep a bounded supply of empty controls across scrolling and regrouping.
+    // Menu rows stay attached while hidden. Sidebar rows leave the document.
+    private var spareRows = [NavigationRow<ID>]()
     private var offscreenEntries = [ID: OffscreenEntry]()
     private let clock = FrameClock()
     private var start: CFTimeInterval?
@@ -315,20 +315,22 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
             row.display(slot, selected: slot.item.id == active, animated: animated)
             if row.isHidden { row.isHidden = false }
         }
+        // Finish binding this frame before retiring its old hit targets.
         for key in unused {
             guard let row = mounted.removeValue(forKey: key) else { continue }
-            if style == .menu, spareMenuRows.count < 14 {
+            let recycle = row.canRecycle && spareRows.count < (style == .menu ? 14 : 32)
+            if style == .menu && recycle {
                 row.isHidden = true
-                row.park()
-                spareMenuRows.append(row)
             } else {
                 row.removeFromSuperview()
             }
+            row.park()
+            if recycle { spareRows.append(row) }
         }
     }
 
     private func makeRow(_ item: Item) -> NavigationRow<ID> {
-        let row = spareMenuRows.popLast() ?? NavigationRow(item, style: style)
+        let row = spareRows.popLast() ?? NavigationRow(item, style: style)
         let id = item.id
         if style == .menu {
             row.pointed = { [weak self] in
