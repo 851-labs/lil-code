@@ -403,6 +403,15 @@ editing the client. Its preview identifier stays the same, so it keeps your
 projects, accounts, conversations and drafts. Each project still needs to
 match its saved folder and the local service’s trust record.
 
+Local builds use ad hoc signing by default. To keep the same signing identity
+across rebuilds, choose your team in Xcode → Settings → Apple Accounts and
+create an Apple Development certificate in Manage Certificates. Save the
+team’s ten-character ID as the only line of `DevelopmentTeam` beside the app
+in `Current/`. The launcher requires one valid Apple Development identity
+for that team and checks the signed app before replacing the old copy. If
+the identity is unavailable or ambiguous, the installed app stays in place.
+Remove the file to return to ad hoc signing.
+
 After an ad hoc rebuild, macOS may need permission to read the local
 service’s saved Keychain items. Dev keeps the project names visible with a
 lock while it waits. Use **Allow Keychain Access…** to request one item at
