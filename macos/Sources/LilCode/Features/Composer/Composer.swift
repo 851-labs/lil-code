@@ -212,7 +212,7 @@ final class Composer: Surface, NSTextViewDelegate {
         lock.isHidden = hasProject
         noProject.isHidden = hasProject
         engine.isHidden = live != nil
-        engine.isEnabled = live == nil
+        engine.isEnabled = live == nil && !model.browsing
         let pending = live?.connecting == true
         identity.isHidden = pending
         connecting.isHidden = !pending
@@ -402,7 +402,12 @@ final class Composer: Surface, NSTextViewDelegate {
             if unavailable.title != title { unavailable.caption(title) }
             unavailable.lineBreakMode = .byTruncatingMiddle
         } else {
-            if model.available {
+            editor.isEditable = !model.browsing
+            if model.browsing {
+                unavailable.isHidden = false
+                unavailable.isEnabled = false
+                unavailable.caption("Archived conversation")
+            } else if model.available {
                 unavailable.isHidden = model.permits(value)
                 unavailable.isEnabled = false
                 unavailable.caption("Choose project access to start a worktree")

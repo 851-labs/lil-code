@@ -56,7 +56,10 @@ enum Command {
         case .connected(let connection): connection.state.branches
         }
     }
-    var current: Conversation? { threads.first { $0.id == selected } }
+    var current: Conversation? {
+        guard let selected else { return nil }
+        return threads.first { $0.id == selected }
+    }
     var changed: () -> Void = {}
     var outputChanged: (UUID) -> Void = { _ in }
 
@@ -92,7 +95,7 @@ enum Command {
     var draft: Draft {
         get { current?.draft ?? fresh }
         set {
-            guard connection?.state.browsing != true else { return }
+            guard !browsing else { return }
             var value = newValue
             if let state = connection?.state, state.locked {
                 // While checking a harness or folder, only text can change in the fresh editor.
@@ -113,7 +116,8 @@ enum Command {
         if let connection { return connection.state.projectID != nil }
         return project != "No Project"
     }
-    var canChooseAccess: Bool { connection?.state.canChooseAccess ?? hasProject }
+    var browsing: Bool { connection?.state.browsing ?? (current?.archived == true) }
+    var canChooseAccess: Bool { connection?.state.canChooseAccess ?? (hasProject && !browsing) }
     var accessOptions: [Access] {
         guard let state = connection?.state else { return Access.allCases }
         guard state.projectID != nil else { return [.none] }
@@ -212,7 +216,6 @@ enum Command {
                 return
             }
             guard change.apply(threads: &threads, sections: &sections) else { return }
-            if case .archive(let id, true) = change, selected == id { select(nil, in: "No Project") }
         case .connection(let id, let host, let enabled):
             guard connection == nil, let i = accounts.firstIndex(where: { $0.id == id }) else { return }
             if enabled {
@@ -401,7 +404,7 @@ enum Command {
     private func start(_ next: inout Conversation, input: Draft, decision: (Approval, Bool)? = nil) -> Bool {
         let id = next.id
         let turn = Turn(threadID: id, project: project, input: input, decision: decision)
-        next.archived = false
+        guard !next.archived else { return false }
         if let start = next.turnStart, next.entries[start].turn == nil {
             next.entries[start].turn = TurnRecord(outcome: .running, started: Date())
         }

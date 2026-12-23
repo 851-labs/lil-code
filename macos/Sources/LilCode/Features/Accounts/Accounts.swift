@@ -26,7 +26,7 @@ extension ConversationModel {
         if let state = connection?.state {
             return !state.locked && (state.canSend || state.canDecide)
         }
-        guard let account, account.provider == draft.identity.provider,
+        guard !browsing, let account, account.provider == draft.identity.provider,
             account.models.contains(draft.identity.model)
         else { return false }
         return account.connected.contains(draft.identity.host)

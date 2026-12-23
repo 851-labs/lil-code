@@ -96,7 +96,9 @@ enum ThreadOrganization {
                     return false
                 }
                 threads[i].sectionID = section.id
+                threads[i].sectionPosition = 0
                 threads[i].pinned = false
+                threads[i].pinnedPosition = nil
             }
             sections.append(ThreadSection(id: section.id, name: name))
         case .rename(let id, let raw):
@@ -112,7 +114,10 @@ enum ThreadOrganization {
         case .remove(let id):
             guard let i = sections.firstIndex(where: { $0.id == id }) else { return false }
             sections.remove(at: i)
-            for j in threads.indices where threads[j].sectionID == id { threads[j].sectionID = nil }
+            for j in threads.indices where threads[j].sectionID == id {
+                threads[j].sectionID = nil
+                threads[j].sectionPosition = nil
+            }
         case .title(let id, let raw):
             guard let index = threads.firstIndex(where: { $0.id == id }),
                 let title = ThreadSection.cleaned(raw, limit: 200)
@@ -124,7 +129,8 @@ enum ThreadOrganization {
             else { return false }
             if section == nil {
                 guard anchor == nil else { return false }
-                threads[i].sidebarPosition = nil
+                threads[i].sectionPosition = nil
+                threads[i].pinnedPosition = nil
                 threads[i].pinned = false
             } else if !Self.place(i, before: anchor, pinned: false, section: section, threads: &threads) {
                 return false
@@ -134,10 +140,12 @@ enum ThreadOrganization {
             guard let i = threads.firstIndex(where: { $0.id == id }), !threads[i].archived else { return false }
             return Self.place(i, before: anchor, pinned: true, section: nil, threads: &threads)
         case .pin(let id, let pinned):
-            guard let i = threads.firstIndex(where: { $0.id == id }), !threads[i].archived else { return false }
+            guard let i = threads.firstIndex(where: { $0.id == id }), !threads[i].archived,
+                threads[i].pinned != pinned
+            else { return false }
             if pinned { return Self.place(i, before: nil, pinned: true, section: nil, threads: &threads) }
             threads[i].pinned = false
-            threads[i].sidebarPosition = nil
+            threads[i].pinnedPosition = nil
         case .archive(let id, let archived):
             guard let i = threads.firstIndex(where: { $0.id == id }), threads[i].phase.canSend,
                 !threads[i].needsReview,
@@ -150,18 +158,22 @@ enum ThreadOrganization {
     private static func place(
         _ source: Int, before: UUID?, pinned: Bool, section: UUID?, threads: inout [Conversation]
     ) -> Bool {
+        let rank = pinned ? \Conversation.pinnedPosition : \Conversation.sectionPosition
+        // Include temporarily hidden members in the order but never use one as a drop target.
         var order = threads.indices.filter {
-            $0 != source && !threads[$0].archived && threads[$0].pinned == pinned
-                && (pinned || threads[$0].sectionID == section)
-        }.sorted { (threads[$0].sidebarPosition ?? .max) < (threads[$1].sidebarPosition ?? .max) }
+            $0 != source && (pinned ? threads[$0].pinned : threads[$0].sectionID == section)
+        }.sorted { (threads[$0][keyPath: rank] ?? .max) < (threads[$1][keyPath: rank] ?? .max) }
         if let before {
-            guard let target = order.firstIndex(where: { threads[$0].id == before }) else { return false }
+            guard let target = order.firstIndex(where: { threads[$0].id == before }),
+                !threads[order[target]].archived, threads[order[target]].pinned == pinned
+            else { return false }
             order.insert(source, at: target)
         } else {
             order.append(source)
         }
         threads[source].pinned = pinned
-        for (position, index) in order.enumerated() { threads[index].sidebarPosition = position }
+        if !pinned { threads[source].pinnedPosition = nil }
+        for (position, index) in order.enumerated() { threads[index][keyPath: rank] = position }
         return true
     }
 }

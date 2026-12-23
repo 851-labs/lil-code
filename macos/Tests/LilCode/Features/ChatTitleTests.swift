@@ -52,6 +52,23 @@ struct ChatTitleTests {
         #expect(fields(in: root).map(\.stringValue) == ["New Thread"])
     }
 
+    @Test func simulatedToolbarFollowsTheDraftPickerAndOriginalConversation() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        model.perform(.newThread)
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: .init(width: 1220, height: 840))
+        defer { window.close() }
+        #expect(fields(in: root).map(\.stringValue) == ["New Thread"])
+        model.perform(.chooseProject("atlas"))
+        #expect(fields(in: root).map(\.stringValue) == ["atlas", "/", "New Thread"])
+        let original = try #require(model.threads.first { $0.project == "lil-code" })
+        model.perform(.select(original.id))
+        #expect(fields(in: root).map(\.stringValue) == ["lil-code", "/", original.title])
+        root.sidebar.newThread.invoke()
+        #expect(fields(in: root).map(\.stringValue) == ["New Thread"])
+    }
+
     @Test func longNamesShareTheSpaceBeforeTheInspector() throws {
         _ = NSApplication.shared
         let project = String(repeating: "Long project name ", count: 9)

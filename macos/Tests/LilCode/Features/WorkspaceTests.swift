@@ -274,7 +274,7 @@ private final class ControlledUpdates: UpdateClient {
             #expect(app.model.selected == pinned.id)
             #expect(app.model.current?.entries.last?.block == .reply("Visible result"))
             #expect(app.root.sidebar.rows.first(where: { $0.item == .thread(pinned.id) })?.title == "Last change")
-            #expect(app.window.title == "Last change — \(AppEdition.current.name)")
+            #expect(app.window.title == "\(pinned.project) / Last change — \(AppEdition.current.name)")
         }
         #expect(client.calls.peak == 1)
         #expect(client.calls.reads.count == 2)

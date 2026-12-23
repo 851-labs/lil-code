@@ -10,6 +10,7 @@ struct PaletteTests {
         let model = ConversationModel(client: MockClient())
         let content = Content(model: model)
         let window = makeWindow(content: content, size: CGSize(width: 920, height: 620))
+        defer { window.close() }
         let palette = content.palette
         let editor = content.composer.editor
         window.makeFirstResponder(editor)
@@ -36,9 +37,13 @@ struct PaletteTests {
         #expect(model.draft.location == .worktree)
         content.toggleCommands()
         palette.filter("atlas  thread")
-        #expect(palette.results.count == 1)
+        #expect(palette.results.isEmpty)
         palette.execute()
-        #expect(model.project == "atlas")
+        #expect(!palette.isHidden && model.project == "lil-code")
+        palette.dismiss()
+        content.context.project.choose("folder:atlas")
+        #expect(model.project == "atlas" && editor.string == "retain")
+        #expect(model.draft.location == .local && model.draft.access == .none)
         model.perform(.select(model.threads[0].id))
         content.toggleCommands()
         palette.filter("worktree")

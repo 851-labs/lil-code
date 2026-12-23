@@ -80,7 +80,10 @@ struct Conversation: Identifiable {
     var sectionID: UUID?
     var archived = false
     var directoryEntry: ConversationDirectory.Entry?
-    var sidebarPosition: Int?
+    // Pinning changes visibility without discarding the thread's place in its section.
+    var pinnedPosition: Int?
+    var sectionPosition: Int?
+    var sidebarPosition: Int? { pinned ? pinnedPosition : sectionPosition }
     var draft = Draft()
     var entries: [Entry] = []
     var workRevision: UInt64 = 0

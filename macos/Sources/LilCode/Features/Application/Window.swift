@@ -133,13 +133,8 @@ final class Content: Surface {
         previous = key
         previousProfile = profile
         header.stringValue = thread?.title ?? "New Thread"
-        if let live = model.connection?.state, live.projectID != nil {
-            projectTitle.stringValue = live.project
-            projectTitle.toolTip = live.projectPath
-        } else {
-            projectTitle.stringValue = ""
-            projectTitle.toolTip = nil
-        }
+        projectTitle.stringValue = model.hasProject ? model.project : ""
+        projectTitle.toolTip = model.hasProject ? model.connection?.state.projectPath : nil
         projectTitle.setAccessibilityHelp(projectTitle.toolTip)
         if model.connection == nil, CommandLine.arguments.contains("--simulate") {
             header.stringValue += " · Simulation"

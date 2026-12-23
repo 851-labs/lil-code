@@ -177,9 +177,9 @@ struct SidebarTests {
         #expect(model.sections.map(\.name) == ["Later", "Today"])
         model.perform(.organize(.pin(thread.id, true)))
         model.perform(.organize(.archive(thread.id, true)))
-        #expect(model.selected == nil)
+        #expect(model.selected == thread.id && model.browsing)
         model.perform(.organize(.archive(thread.id, false)))
-        model.perform(.select(thread.id))
+        #expect(model.selected == thread.id && !model.browsing)
         #expect(model.current?.pinned == true)
         model.perform(.organize(.pin(thread.id, false)))
         #expect(model.current?.sectionID == a.id)
@@ -190,6 +190,35 @@ struct SidebarTests {
         #expect(model.current?.sectionID == nil)
         #expect(model.draft.text == "Draft to preserve" && model.selected == thread.id)
         #expect(ConversationModel(client: MockClient()).sections.isEmpty)
+    }
+
+    @Test func pinnedAndArchivedSamplesKeepTheirPlaceWhenTheSectionChanges() throws {
+        let model = ConversationModel(client: MockClient())
+        let side = Sidebar(model: model)
+        let first = model.threads[3].id
+        let second = model.threads[4].id
+        let third = model.threads[6].id
+        let section = ThreadSection(id: UUID(), name: "Roadmap")
+        func members() -> [UUID] {
+            side.list.items.compactMap { item in
+                guard item.parent == .group(.custom(section.id)), case .thread(let id) = item.id else {
+                    return nil
+                }
+                return id
+            }
+        }
+        side.organize(.create(section, moving: first))
+        side.organize(.move(second, to: section.id))
+        #expect(members() == [first, second])
+        side.organize(.pin(first, true))
+        side.organize(.move(third, to: section.id))
+        #expect(members() == [second, third])
+        side.organize(.pin(first, false))
+        #expect(members() == [first, second, third])
+        side.organize(.archive(second, true))
+        side.organize(.move(third, to: section.id, before: first))
+        side.organize(.archive(second, false))
+        #expect(members() == [third, first, second])
     }
 
     @Test func editorAndArchiveStayInSyncWhenASectionIsFolded() throws {
@@ -219,6 +248,12 @@ struct SidebarTests {
         side.toggleGroup(.custom(today.id))
         model.perform(.select(thread.id))
         #expect(visibleRow()?.archived == true && editor.string == "Next turn")
+        #expect(!editor.isEditable && !model.canChooseAccess && !model.canSend(editor.string))
+        model.draft.text = "Must not overwrite an archived draft"
+        root.composer.send()
+        #expect(model.current?.archived == true && model.draft.text == "Next turn")
+        side.organize(.archive(thread.id, false), reveal: thread.id)
+        #expect(editor.isEditable && editor.string == "Next turn")
         root.composer.send()
         #expect(model.current?.archived == false && model.current?.sectionID == today.id)
         #expect(visibleRow()?.status == .streaming && visibleRow()?.archived == false)

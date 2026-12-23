@@ -87,7 +87,8 @@ import Foundation
             return Conversation(
                 id: thread, project: summary?.project ?? state.project, title: title, age: row.age,
                 pinned: pinned, sectionID: placement?.section, archived: summary?.archived ?? false,
-                directoryEntry: summary, sidebarPosition: placement?.position,
+                directoryEntry: summary, pinnedPosition: pinned ? placement?.position : nil,
+                sectionPosition: pinned ? nil : placement?.position,
                 draft: draft(row.input, model: row.model, owner: row.owner), entries: entries, phase: phase,
                 changes: row.files.map { FileChange(path: $0.path, patch: $0.patch, preexisting: $0.before) },
                 reviewNotice: row.reviewNotice, needsReview: row.needsReview)
