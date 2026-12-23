@@ -52,6 +52,14 @@ history pages. Review the complete current action and allowed choices before
 preparing an approval, and keep the server's thread and turn IDs for Stop
 and saved changes. Unavailable or truncated reviews are explicitly marked.
 
+For the conversation sidebar, pair `listThreads(includeArchived: true)` with
+`readSidebar()` on a full-profile reader. Restricted readers can list only
+their own threads. Resolve archived conversations first, then ordered pins,
+then section membership and finally grouping. Refetch both lists on change.
+Use a separate client with `read` and `organize` for `prepareSectionCreate`
+and `prepareSidebarChange`. Retry the original prepared mutation only while
+the outcome is uncertain. An invalidated insertion target requires a refresh.
+
 Before writing, check that `hello()` advertises `conversationAccess` and verify
 the current client's grants. The host manages saved accounts. Each account
 determines the provider and billing method. A local subscription start requires

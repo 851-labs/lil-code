@@ -111,7 +111,7 @@ extension LilCodeAPI {
         }
     }
 
-    private func prepare<Input: Encodable & Sendable, Output: Sendable>(
+    func prepare<Input: Encodable & Sendable, Output: Sendable>(
         _ requestID: String, _ operationID: String, _ input: Input, native: NativeRoute? = nil,
         send: @escaping @Sendable (Client, Input) async throws -> Output
     ) throws -> PreparedMutation<Output> {
@@ -129,7 +129,7 @@ extension LilCodeAPI {
     }
 }
 
-private enum NativeRoute: Sendable {
+enum NativeRoute: Sendable {
     case thread
     case turn(String)
     case approval

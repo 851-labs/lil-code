@@ -97,7 +97,7 @@ struct OperationTests {
 
     @Test func catalog() throws {
         let routes = Set(OperationCase.all.map(\.route))
-        #expect(routes.count == 100)
+        #expect(routes.count == 106)
         #expect(Set(OperationCase.all.map(\.id)).count == routes.count)
         if let examples = try Self.export.get() {
             #expect(Set(examples.keys) == routes)
