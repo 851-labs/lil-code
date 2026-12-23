@@ -18,8 +18,10 @@ import LilCodeClient
         if stories.contains(where: { $0.id == ComponentStory.welcome.id }) { prepareWelcome() }
         for story in stories {
             // Capture the reference appearance even when the Mac is in dark mode.
-            let captureStates = [ComponentStory.transcript, .welcome, .composer, .sidebar, .serverAccess]
-                .contains { $0.id == story.id }
+            let captureStates = [
+                ComponentStory.transcript, .welcome, .composer, .sidebar, .sections, .location, .serverAccess,
+            ]
+            .contains { $0.id == story.id }
             gallery.choose(story)
             try capture(window, gallery, url: folder.appendingPathComponent(story.id + ".png"))
             if story.id == ComponentStory.markdown.id || story.id == ComponentStory.surfaces.id {
@@ -41,6 +43,7 @@ import LilCodeClient
                 let darkState =
                     switch story.id {
                     case ComponentStory.transcript.id: 5
+                    case ComponentStory.sidebar.id: 2
                     case ComponentStory.serverAccess.id: story.variants.count - 2
                     default: 0
                     }
@@ -98,42 +101,13 @@ import LilCodeClient
     static func snapshot(_ gallery: Gallery) throws -> NSBitmapImageRep {
         precondition(gallery.window?.isVisible == false)
         let view = gallery.superview ?? gallery
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        // The split-view accessory's native scroll edge punches a transparent
-        // hole through cacheDisplay in an unordered window. Ask AppKit to draw
-        // the visible document directly, clipped below the pinned search field.
         let navigator = gallery.navigator
-        let list = navigator.list
-        let hidden = list.isHidden
-        var preview: NSImageView?
-        if !hidden, !gallery.sidebarHidden, let document = list.documentView {
-            let visible = list.documentVisibleRect.divided(
-                atDistance: list.topPadding, from: document.isFlipped ? .minYEdge : .maxYEdge
-            ).remainder
-            if !visible.isEmpty, let rows = document.bitmapImageRepForCachingDisplay(in: visible) {
-                document.cacheDisplay(in: visible, to: rows)
-                let image = NSImage(size: visible.size)
-                image.addRepresentation(rows)
-                let snapshot = NSImageView(image: image)
-                snapshot.frame = document.convert(visible, to: navigator.content)
-                list.isHidden = true
-                navigator.content.addSubview(snapshot)
-                preview = snapshot
-            }
-        }
-        defer {
-            preview?.removeFromSuperview()
-            list.isHidden = hidden
-        }
         // Subsequent cacheDisplay passes can reuse a solid white search
         // bezel in Dark Aqua. Rebuild the native bezel before each capture.
         if navigator.search.isBezeled {
             navigator.search.isBezeled = false
             navigator.search.isBezeled = true
         }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        return bitmap
+        return try Review.snapshot(view, sidebar: navigator, list: navigator.list)
     }
 }

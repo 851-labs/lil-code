@@ -1,11 +1,50 @@
 import AppKit
+import LilCodeUI
 
 /// Render actual AppKit views in an unordered window. No activation, screen capture or input events.
-@MainActor enum Review {
+@MainActor package enum Review {
+    package static func snapshot<ID: Hashable>(
+        _ view: NSView, sidebar: MaterialPane, list: NavigationList<ID>
+    ) throws -> NSBitmapImageRep {
+        precondition(view.window?.isVisible == false)
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        // The split-view accessory's native scroll edge punches a transparent
+        // hole through cacheDisplay in an unordered window. Ask AppKit to draw
+        // the visible document directly, clipped below the pinned header.
+        let hidden = list.isHidden
+        var preview: NSImageView?
+        if !hidden, sidebar.window === view.window, !sidebar.isHiddenOrHasHiddenAncestor,
+            let document = list.documentView
+        {
+            let visible = list.documentVisibleRect.divided(
+                atDistance: list.topPadding, from: document.isFlipped ? .minYEdge : .maxYEdge
+            ).remainder
+            if !visible.isEmpty, let rows = document.bitmapImageRepForCachingDisplay(in: visible) {
+                document.cacheDisplay(in: visible, to: rows)
+                let image = NSImage(size: visible.size)
+                image.addRepresentation(rows)
+                let snapshot = NSImageView(image: image)
+                snapshot.frame = document.convert(visible, to: sidebar.content)
+                list.isHidden = true
+                sidebar.content.addSubview(snapshot)
+                preview = snapshot
+            }
+        }
+        defer {
+            preview?.removeFromSuperview()
+            list.isHidden = hidden
+        }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return bitmap
+    }
+
     static func render() throws {
         let folder = URL(fileURLWithPath: ".build/review", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let model = ConversationModel(client: MockClient())
+        model.perform(.newThread)
         let root = Content(model: model)
         let window = makeWindow(content: root, size: CGSize(width: 1220, height: 840))
         let editor = root.composer.editor
@@ -17,10 +56,7 @@ import AppKit
             let content = window.contentView!
             content.layoutSubtreeIfNeeded()
             let view = content.superview ?? content
-            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let bitmap = try snapshot(view, sidebar: root.sidebar, list: root.sidebar.list)
             guard let data = bitmap.representation(using: .png, properties: [:]) else {
                 throw CocoaError(.fileWriteUnknown)
             }
@@ -55,7 +91,8 @@ import AppKit
         model.perform(.select(model.threads[7].id))
         try capture("failure")
         window.setContentSize(.init(width: 760, height: 560))
-        model.perform(.new("lil-code"))
+        model.perform(.newThread)
+        model.perform(.chooseProject("lil-code"))
         model.perform(.location(.worktree))
         model.perform(.host(.mini))
         try capture("compact-disconnected")
@@ -73,12 +110,13 @@ import AppKit
         settingsWindow.setContentSize(.init(width: 700, height: 484))
         settings.select(.accounts)
         try capture("compact-accounts", target: settingsWindow)
-        model.perform(.new("lil-code"))
+        model.perform(.newThread)
+        model.perform(.chooseProject("lil-code"))
         window.setContentSize(.init(width: 1220, height: 840))
         root.composer.send()
         try capture("streaming")
         model.perform(.stop)
-        model.perform(.new(model.project))
+        model.perform(.newThread)
         precondition(root.composer.editor === editor)
     }
 }

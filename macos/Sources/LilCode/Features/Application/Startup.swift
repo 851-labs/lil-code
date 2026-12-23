@@ -8,6 +8,7 @@ import AppKit
     } else {
         app.setActivationPolicy(.regular)
         let delegate = Application(workspace: MockWorkspace(preferences: .init(defaults: .standard)))
+        delegate.model.perform(.newThread)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }

@@ -25,17 +25,32 @@ toward the selected plan. Choose **Manage Accounts…** or open **Settings**
 to add accounts and review billing.
 
 The sidebar shows conversations across accounts and projects. Select a
-conversation to return to its original account, folder and checkout. On an unsent new
-message, switching harnesses keeps the text, folder and access choice in
+conversation to return to its original account, folder and checkout.
+Switching harnesses on an unsent new message keeps the text, folder and access choice in
 the same editor. From a conversation, choose **New Chat with Claude Code**
 or another named option to start a separate chat. An unfinished reply
 stays with the original conversation.
 
+### Organize conversations
+
+Right-click empty space in the sidebar to create a **New Section…** or
+choose **Grouping → None**, **Project** or **Host** for the remaining
+threads. Click a heading to expand or collapse it. Right-click a custom
+heading to rename, reorder or delete the section. Deleting a section
+keeps its conversations.
+
+Drag a thread into **Pinned** or a section, or open its menu with a
+right-click or **Shift-F10**. Use **Pin**, **Rename…**, **Move to Section**
+or **Archive**. Choose **Move to Section → None** to return a thread to
+the main list. Archived threads are available under **Archived**. Choose
+**Restore** to reply. Moving or grouping a conversation leaves its account,
+host, project, checkout and access unchanged.
+
 ### Projects and access
 
-Click the pencil in the sidebar toolbar or press **⌘N** to start a thread
-without a folder. The Changes inspector becomes available when you send
-a message or open a thread.
+Click **New Thread** at the top of the sidebar, click the pencil in the
+toolbar or press **⌘N** to start without a folder. The Changes inspector
+becomes available when you send a message or open a thread.
 
 Under the New Thread composer, open **No Project**. Search your saved
 folders by name or path, or choose **Add Project…** and pick a folder you
@@ -514,8 +529,8 @@ Remove the file to return to ad hoc signing.
 
 Dev reconnects through the same Keychain flow as the release app. After a
 signing change, macOS may ask for access to items saved by the previous
-build. Declining leaves the profile intact. Projects appear in the sidebar
-once the local service verifies them.
+build. Declining leaves the profile intact. Verified folders appear in the
+project picker under the New Thread composer.
 
 On the first run only, you can append `--continue-from "/absolute/path/to/Lil Code Dev.app"`
 to use a previous copy’s profile. Choose a signed Dev preview in a direct
@@ -564,8 +579,12 @@ Press **⌘R** (**View → Reset Example**)
 with that example focused to replay the Metal reveal. You can also use
 the circular reset button beside the example title. In **Shared history**,
 switch between Codex and Claude Code conversations. Try **Composer →
-Choose Harness** and **Sidebar** for account, access and folder examples.
-These examples use local samples. Run `swift run pixelbook --review welcome composer sidebar`
+Choose Harness** for account setup. Open **Sidebar → By project** to
+compare two folders with the same name. Use **Sections** to drag, pin
+and restore threads. **Project Bar** shows the folder and worktree
+controls, including a separate simulated host example. These examples
+use local samples. Run
+`swift run pixelbook --review welcome composer sidebar sections context`
 for offscreen review. On a machine without Metal, the AppKit prism stays
 visible. With Reduce Motion enabled, the scene is still.
 

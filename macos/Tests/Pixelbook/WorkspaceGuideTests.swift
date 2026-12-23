@@ -17,6 +17,49 @@ struct WorkspaceGuideTests {
         try #require(section.example.view.subviews.compactMap { $0 as? T }.first)
     }
 
+    private func expectReadable(_ view: NSView, in frame: NSView, bitmap: NSBitmapImageRep) {
+        let scale = CGFloat(bitmap.pixelsWide) / frame.bounds.width
+        let area = view.convert(view.bounds, to: frame).insetBy(dx: 10, dy: 6)
+        let top = frame.isFlipped ? area.minY : frame.bounds.height - area.maxY
+        // A missing row is transparent, and an unrefreshed search
+        // bezel can be solid white. Both have no internal contrast.
+        var low: CGFloat = 1
+        var high: CGFloat = 0
+        var opaque = true
+        for x in stride(from: Int(area.minX * scale), to: Int(area.maxX * scale), by: 2) {
+            for y in stride(from: Int(top * scale), to: Int((top + area.height) * scale), by: 2) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let value = color.redComponent * color.alphaComponent
+                if color.alphaComponent < 0.9 { opaque = false }
+                low = min(low, value)
+                high = max(high, value)
+            }
+        }
+        #expect(high - low > 0.1)
+        #expect(opaque)
+    }
+
+    @Test func newThreadReviewPreservesVisibleHistoryBelowThePinnedButton() throws {
+        _ = NSApplication.shared
+        let model = ConversationModel(client: MockClient())
+        model.perform(.newThread)
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: CGSize(width: 1220, height: 840))
+        defer { window.close() }
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.layoutIfNeeded()
+        root.layoutSubtreeIfNeeded()
+        let frame = try #require(root.superview)
+        let list = root.sidebar.list
+        let top = try #require(root.sidebar.visibleThreads.first)
+        let row = try #require(list.row(for: .thread(top)))
+        let position = list.documentVisibleRect
+        let bitmap = try Review.snapshot(frame, sidebar: root.sidebar, list: list)
+        expectReadable(row, in: frame, bitmap: bitmap)
+        #expect(list.documentVisibleRect == position && !list.isHidden && !window.isVisible)
+        #expect(model.selected == nil && !model.hasProject && root.changes == nil)
+    }
+
     @Test func repeatedOffscreenReviewsKeepTheSearchFieldAndNavigationReadable() throws {
         let (window, gallery) = fixture(.transcript)
         defer {
@@ -40,27 +83,9 @@ struct WorkspaceGuideTests {
             #expect(list.documentVisibleRect == position)
             #expect(list.frame == listFrame)
             #expect(!list.isHidden)
-            let scale = CGFloat(bitmap.pixelsWide) / frame.bounds.width
             let row = try #require(list.row(for: ComponentStory.welcome.id))
             for view in [gallery.navigator.search, row] as [NSView] {
-                let area = view.convert(view.bounds, to: frame).insetBy(dx: 10, dy: 6)
-                let top = frame.isFlipped ? area.minY : frame.bounds.height - area.maxY
-                // A missing row is transparent, and an unrefreshed search
-                // bezel can be solid white. Both have no internal contrast.
-                var low: CGFloat = 1
-                var high: CGFloat = 0
-                var opaque = true
-                for x in stride(from: Int(area.minX * scale), to: Int(area.maxX * scale), by: 2) {
-                    for y in stride(from: Int(top * scale), to: Int((top + area.height) * scale), by: 2) {
-                        guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                        let value = color.redComponent * color.alphaComponent
-                        if color.alphaComponent < 0.9 { opaque = false }
-                        low = min(low, value)
-                        high = max(high, value)
-                    }
-                }
-                #expect(high - low > 0.1)
-                #expect(opaque)
+                expectReadable(view, in: frame, bitmap: bitmap)
             }
         }
     }
@@ -222,6 +247,66 @@ struct WorkspaceGuideTests {
         content.sidebar.organize(.archive(current, false), reveal: current)
         #expect(model.current?.archived == false && editor.isEditable && editor.string == "What about shortcuts?")
         #expect(picker.selectedID == "claude")
+    }
+
+    @Test func sidebarNavigatesAcrossSameNamedProjectsAndReturnsToAnEmptyDraft() throws {
+        let (window, gallery) = fixture(.sidebar)
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        let empty = try control(Sidebar.self, in: gallery.stage.sections[0])
+        #expect(empty.visibleThreads.isEmpty && empty.newThread.isEnabled)
+        #expect(empty.newThread.accessibilityLabel() == "New Thread")
+        let button = empty.newThread.convert(empty.newThread.bounds, to: empty)
+        let toolbar = empty.toggle.convert(empty.toggle.bounds, to: empty)
+        #expect(button.minY >= toolbar.maxY)
+        #expect(button.maxY <= empty.list.topPadding)
+        let background = empty.contextMenu(for: nil)
+        #expect(background.item(withTitle: "New Section…")?.isEnabled == true)
+        let grouping = try #require(background.item(withTitle: "Grouping")?.submenu)
+        #expect(grouping.item(withTitle: "None")?.state == .on)
+
+        gallery.stage.reveal(2)
+        let side = try control(Sidebar.self, in: gallery.stage.sections[2])
+        let model = side.model
+        #expect(side.rows.contains { $0.item == .group(.project("work")) && $0.title == "Fieldbook · Work" })
+        #expect(side.rows.contains { $0.item == .group(.project("home")) && $0.title == "Fieldbook · Home" })
+        #expect(model.connection?.state.projectID == "work" && model.connection?.state.accountID == "codex")
+        let other = try #require(model.threads.first { $0.title == "Map shortcuts" })
+        side.list.activate(.thread(other.id), via: .keyboard)
+        #expect(model.selected == other.id && window.firstResponder === side.list)
+        #expect(model.connection?.state.projectID == "home" && model.connection?.state.accountID == "claude")
+        #expect(model.current?.entries.isEmpty == false && side.arrangement.grouping == .project)
+        side.groupBy(.none)
+        #expect(model.selected == other.id && model.connection?.state.projectID == "home")
+        side.newThread.invoke()
+        #expect(model.selected == nil && model.connection?.state.projectID == nil)
+        #expect(side.visibleThreads.count == 2 && empty.visibleThreads.isEmpty)
+    }
+
+    @Test func projectBarShowsOnlySupportedHostAndLocationChoices() throws {
+        let (window, gallery) = fixture(.location)
+        defer {
+            gallery.stage.clear()
+            window.close()
+        }
+        func bar(_ index: Int) throws -> ContextBar {
+            gallery.stage.reveal(index)
+            return try #require(gallery.stage.sections[index].example.view as? ContextBar)
+        }
+        let empty = try bar(0)
+        #expect(empty.host.options.map(\.title) == ["This Mac"] && empty.project.title == "No Project")
+        #expect(empty.location.isHidden && empty.branch.isHidden)
+        empty.project.choose("add")
+        #expect(empty.project.selectedID == "folder:work")
+        #expect(!empty.location.isHidden && !empty.location.isEnabled && empty.branch.isHidden)
+        let local = try bar(1)
+        #expect(local.location.title == "Project folder" && local.location.isEnabled && local.branch.isHidden)
+        let worktree = try bar(2)
+        #expect(worktree.location.selectedID == Location.worktree.rawValue)
+        #expect(!worktree.branch.isHidden && worktree.branch.isEnabled)
+        #expect(try bar(3).host.options.map(\.title) == Host.allCases.map(\.rawValue))
     }
 
     @Test func sampleFoldersUseStableIDsAndNeverCarryPermissionsAcrossDrafts() throws {

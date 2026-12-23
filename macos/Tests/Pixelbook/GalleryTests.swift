@@ -363,7 +363,8 @@ struct GalleryTests {
         let custom = try sidebar()
         let scroll = try #require(custom.content.subviews.first { $0 is NSScrollView } as? NSScrollView)
         #expect(scroll.documentVisibleRect.minY == 0)
-        #expect(custom.model.sections.map(\.name) == ["This week", "Later"])
+        #expect(custom.model.sections.map(\.name) == ["Side Projects", "Icebox"])
+        #expect(custom.rows.contains { $0.item == .group(.pinned) })
         let section = try #require(custom.model.sections.first)
         let selected = try #require(custom.model.selected)
         #expect(custom.rows.contains { $0.item == .thread(selected) })
@@ -385,6 +386,9 @@ struct GalleryTests {
         let hosts = try sidebar(2)
         #expect(hosts.arrangement.grouping == .host && hosts.model.sections.isEmpty)
         #expect(hosts.model.current?.draft.identity.host == .mini)
+        for host in Host.allCases {
+            #expect(hosts.rows.contains { $0.item == .group(.host(host.rawValue)) })
+        }
     }
 
     @Test func pagesKeepEverySectionInReadingOrderAtBothWindowSizes() throws {

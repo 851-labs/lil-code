@@ -191,13 +191,17 @@ extension ComponentStory {
     package static let location = ComponentStory(
         "context", "Project Bar", "arrow.triangle.branch",
         "Choose a host and project on New Thread. With project access, choose a folder or a worktree and base branch.",
-        variants: ["Local", "Worktree", "Simulated host"]
+        variants: ["No Project", "Local", "Worktree", "Simulated host"],
+        keywords: ["new thread", "add project", "manage projects", "folders", "base branch"]
     ) { variant in
-        let workspace =
-            variant == 2
-            ? nil
-            : ExampleWorkspace(
-                project: ExampleWorkspace.fieldbook, input: .init(worktree: variant == 1, access: .ask))
+        let workspace: ExampleWorkspace? =
+            switch variant {
+            case 0: ExampleWorkspace()
+            case 1, 2:
+                ExampleWorkspace(
+                    project: ExampleWorkspace.fieldbook, input: .init(worktree: variant == 2, access: .ask))
+            default: nil
+            }
         let model = workspace?.model ?? ConversationModel(client: MockClient())
         let bar = ContextBar(model: model)
         let example = ComponentExample(bar, widths: 380...760, resettable: true) { _, _ in 30 }

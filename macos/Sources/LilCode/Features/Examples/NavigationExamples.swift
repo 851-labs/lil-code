@@ -1,47 +1,64 @@
 import AppKit
 import LilCodeUI
 
+private enum SidebarSample: String, CaseIterable {
+    case empty = "Empty"
+    case shared = "Shared history"
+    case projects = "By project"
+    case draft = "New Thread"
+    case approval = "Needs approval"
+}
+
 extension ComponentStory {
     package static let sidebar = ComponentStory(
         "sidebar", "Sidebar", "sidebar.left",
-        "Open conversations from different harnesses in one list. Choose a project on New Thread.",
-        variants: ["Without a project", "Saved projects", "New thread", "Selected", "Needs input"],
-        keywords: ["add project", "folders", "no project"]
-    ) { variant in
-        if variant < 2 {
+        "Open conversations across accounts and projects. Right-click the background to change grouping or create a section.",
+        variants: SidebarSample.allCases.map(\.rawValue),
+        keywords: ["new thread", "grouping", "host", "pin", "archive", "folders", "no project"]
+    ) { index in
+        let sample = SidebarSample.allCases[index]
+        switch sample {
+        case .empty, .shared, .projects:
             let workspace = ExampleWorkspace(
-                project: variant == 0 ? nil : ExampleWorkspace.fieldbook, sampleHistory: true)
-            let example = sidebarExample(Sidebar(model: workspace.model))
+                project: sample == .projects ? ExampleWorkspace.fieldbook : nil,
+                firstRun: sample == .empty, sampleHistory: sample != .empty,
+                secondProject: sample == .projects ? ExampleWorkspace.folders[1] : nil)
+            let sidebar = Sidebar(model: workspace.model)
+            if sample == .projects { sidebar.groupBy(.project) }
+            let example = sidebarExample(sidebar)
+            if sample == .empty { example.note = "New Thread stays at the top, even before the first message." }
+            if sample == .projects { example.note = "The two Fieldbook folders have different parent folders." }
             workspace.attach(to: example)
             return example
-        }
-        let model = ConversationModel(client: MockClient())
-        if variant != 2 {
-            let selection =
-                variant == 3
-                ? model.threads[0]
-                : model.threads.first {
+        case .draft, .approval:
+            let model = ConversationModel(client: MockClient())
+            if sample == .approval,
+                let request = model.threads.first(where: {
                     if case .waiting = $0.phase { return true }
-                    return false
-                }
-            if let selection { model.perform(.select(selection.id)) }
+                    return $0.needsReview
+                })
+            {
+                model.perform(.select(request.id))
+            } else {
+                model.perform(.newThread)
+            }
+            return sidebarExample(Sidebar(model: model))
         }
-        return sidebarExample(Sidebar(model: model))
     }
 
     package static let sections = ComponentStory(
         "sections", "Sections", "folder.badge.plus",
-        "Right-click a thread to move it. Hover to pin, archive or restore.",
+        "Drag a thread to a section or use Move to Section in its menu. Pin, archive and restore from the same menu.",
         variants: ["Custom", "Archived", "By host"]
     ) { variant in
         let model = ConversationModel(client: MockClient())
         let sidebar = Sidebar(model: model)
         switch variant {
         case 0:
-            let today = ThreadSection(id: UUID(), name: "This week")
-            let later = ThreadSection(id: UUID(), name: "Later")
-            sidebar.organize(.create(today, moving: model.threads[3].id))
-            sidebar.organize(.create(later, moving: model.threads[6].id))
+            let projects = ThreadSection(id: UUID(), name: "Side Projects")
+            let icebox = ThreadSection(id: UUID(), name: "Icebox")
+            sidebar.organize(.create(projects, moving: model.threads[3].id))
+            sidebar.organize(.create(icebox, moving: model.threads[6].id))
             model.perform(.select(model.threads[3].id))
         case 1:
             sidebar.toggleGroup(.main)

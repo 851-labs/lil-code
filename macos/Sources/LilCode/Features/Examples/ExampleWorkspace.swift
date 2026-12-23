@@ -38,7 +38,8 @@ import Foundation
 
     init(
         account: ConnectedState.Account = codex, project: ConnectedState.Project? = nil,
-        input: ConnectedState.Input = .init(), firstRun: Bool = false, sampleHistory: Bool = false
+        input: ConnectedState.Input = .init(), firstRun: Bool = false, sampleHistory: Bool = false,
+        secondProject: ConnectedState.Project? = nil
     ) {
         var state = Self.start(firstRun ? Self.none : account, project)
         state.accounts = firstRun ? [] : [Self.codex, Self.claude, Self.api]
@@ -64,7 +65,7 @@ import Foundation
                 .reply(
                     id: "answer", text: "Use the up and down arrows to move, then press Return to open a trail."),
             ]
-            var other = Self.start(Self.claude, project)
+            var other = Self.start(Self.claude, secondProject ?? project)
             other.threads = [keys]
             saved[Scope(account: other.accountID, project: other.projectID)] = Page(state: other, window: .init())
             state.threads = [map]
