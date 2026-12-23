@@ -5,7 +5,7 @@ final class Content: Surface {
     let palette = CommandPalette()
     let model: ConversationModel
     let sidebar: Sidebar
-    let preferences: WindowPreferences
+    let preferences: DisplayPreferences
     let motion = PanelMotion()
     let actions = SidebarActions()
     let actionView: NSView
@@ -35,7 +35,7 @@ final class Content: Surface {
     private var previous: Composer.DraftKey?
     private var pendingOutput: Task<Void, Never>?
 
-    init(model: ConversationModel, preferences: WindowPreferences = WindowPreferences()) {
+    init(model: ConversationModel, preferences: DisplayPreferences = DisplayPreferences()) {
         actionView = actions.glassView()
         self.model = model
         history = NavigationHistory(
@@ -63,10 +63,6 @@ final class Content: Surface {
             needsLayout = true
         }
         composer.openAccounts = { [weak self] in self?.openSettings(.accounts) }
-        preferences.onChange = { [weak self] in
-            self?.applyPreferences()
-            self?.onModelChange()
-        }
         sidebar.timestampChanged = { [weak preferences] in preferences?.showTimestamps = $0 }
         applyPreferences()
         composer.heightChanged = { [weak self] in self?.needsLayout = true }
@@ -215,10 +211,11 @@ final class Content: Surface {
     }
 
     private func applyPreferences() {
-        sidebar.list.animationsEnabled = preferences.panelAnimations
-        changes?.list.animationsEnabled = preferences.panelAnimations
-        sidebar.showTimestamps = preferences.showTimestamps
-        if !preferences.panelAnimations { motion.finish() }
+        let display = preferences.observe { [weak self] in self?.applyPreferences() }
+        sidebar.list.animationsEnabled = display.animations
+        changes?.list.animationsEnabled = display.animations
+        sidebar.showTimestamps = display.timestamps
+        if !display.animations { motion.finish() }
     }
 
     private var panelSizes: CGPoint {

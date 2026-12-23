@@ -26,10 +26,10 @@ import AppKit
     }
 
     package init(
-        state: ConnectedState, defaults: UserDefaults? = nil, updates: (any UpdateCommands)? = nil
+        state: ConnectedState, preferences: DisplayPreferences = .init(), updates: (any UpdateCommands)? = nil
     ) {
         connection = WindowConnection(state)
-        application = Application(model: ConversationModel(connection: connection), defaults: defaults)
+        application = Application(model: ConversationModel(connection: connection), preferences: preferences)
         application.updates = updates
         let screen = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
         application.prepare(size: .init(width: min(1240, screen.width - 60), height: min(860, screen.height - 50)))

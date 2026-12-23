@@ -34,12 +34,12 @@ import LilCodeClient
         keychainRetry = retry
     }
 
-    init(defaults: UserDefaults?, updates: (any UpdateCommands)?, isPrimary: Bool) {
+    init(preferences: DisplayPreferences, updates: (any UpdateCommands)?, isPrimary: Bool) {
         self.isPrimary = isPrimary
         surface = ConnectedWindow(
             state: ConnectedState(
                 project: "No project", provider: "", accountID: "", accountName: "", subscription: false),
-            defaults: defaults, updates: updates)
+            preferences: preferences, updates: updates)
     }
 
     func render(_ catalog: WorkspaceCatalog) {
@@ -87,7 +87,7 @@ extension LiveApplication {
     @discardableResult
     func startDraft(after previous: ConnectedWindow? = nil, welcome: LocalSetupPanel? = nil) -> FirstDraft {
         let draft = FirstDraft(
-            defaults: presentWindows ? .standard : nil, updates: updates, isPrimary: previous == nil)
+            preferences: displayPreferences, updates: updates, isPrimary: previous == nil)
         draftWindows[draft.id] = draft
         draft.surface.onIntent = { [weak self, weak draft] intent in
             guard let self, let draft, draftWindows[draft.id] === draft else { return }

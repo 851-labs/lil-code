@@ -27,9 +27,10 @@ import LilCodeSDK
     var signingIn: [UUID: Task<Void, Never>] = [:]
     var setupWindowID: UUID?
     var discovery: Task<Void, Never>?
-    let preferences: UserDefaults?
+    private let defaults: UserDefaults?
+    let displayPreferences: DisplayPreferences
     var didGetStarted: Bool {
-        didSet { preferences?.set(didGetStarted, forKey: "didGetStarted") }
+        didSet { defaults?.set(didGetStarted, forKey: "didGetStarted") }
     }
     var signIn: @Sendable (LocalSelection) async throws -> Void = { try await ProviderSignIn.run($0) }
     var opening: Task<Void, Never>?
@@ -60,7 +61,8 @@ import LilCodeSDK
         setup: LocalSetup, store: DraftStore, preferences: UserDefaults? = nil,
         makeService: @escaping (ServiceLaunch) -> LocalService
     ) {
-        self.preferences = preferences
+        defaults = preferences
+        displayPreferences = DisplayPreferences(defaults: preferences)
         didGetStarted = preferences?.bool(forKey: "didGetStarted") ?? false
         self.setup = setup
         detectProviders = { setup.detect() }

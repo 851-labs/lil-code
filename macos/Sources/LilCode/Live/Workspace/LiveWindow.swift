@@ -67,7 +67,8 @@ import LilCodeSDK
 
     init(
         access: WorkspaceAccess, feed: WorkspaceFeed, store: DraftStore, saved: SavedWindow,
-        defaults: UserDefaults? = nil, updates: (any UpdateCommands)? = nil, initial: ConnectedWindow? = nil,
+        preferences: DisplayPreferences = .init(), updates: (any UpdateCommands)? = nil,
+        initial: ConnectedWindow? = nil,
         freshIdentity: UUID = UUID(), isPrimary: Bool = true
     ) {
         self.access = access
@@ -82,7 +83,7 @@ import LilCodeSDK
             surface = initial
             surface.render(display)
         } else {
-            surface = ConnectedWindow(state: display, defaults: defaults, updates: updates)
+            surface = ConnectedWindow(state: display, preferences: preferences, updates: updates)
         }
         surface.onIntent = { [weak self] intent in self?.handle(intent) }
         drafts.onError = { [weak self] in self?.render() }

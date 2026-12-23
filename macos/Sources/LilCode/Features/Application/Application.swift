@@ -13,19 +13,17 @@ import AppKit
     var didClose: (() -> Void)?
     var canReopenDraft: () -> Bool = { false }
     let model: ConversationModel
-    let preferences: WindowPreferences
+    let preferences: DisplayPreferences
     lazy var root = Content(model: model, preferences: preferences)
     lazy var settings = SettingsPresenter(model: model, preferences: preferences)
 
-    init(defaults: UserDefaults? = nil, workspace: MockWorkspace = MockWorkspace(), grant: String = "sample") {
-        model = workspace.makeModel(grant: grant)
-        preferences = WindowPreferences(defaults: defaults)
-        super.init()
+    convenience init(workspace: MockWorkspace = MockWorkspace(), grant: String = "sample") {
+        self.init(model: workspace.makeModel(grant: grant), preferences: workspace.preferences)
     }
 
-    init(model: ConversationModel, defaults: UserDefaults?) {
+    init(model: ConversationModel, preferences: DisplayPreferences = .init()) {
         self.model = model
-        preferences = WindowPreferences(defaults: defaults)
+        self.preferences = preferences
         super.init()
     }
     private(set) var window: NSWindow!

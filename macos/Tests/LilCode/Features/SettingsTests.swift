@@ -17,22 +17,71 @@ struct SettingsTests {
         let name = "LilCodeClientTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let settings = WindowPreferences(defaults: defaults)
+        let settings = DisplayPreferences(defaults: defaults)
         #expect(settings.panelAnimations && settings.showTimestamps)
-        var changes = 0
-        settings.onChange = { changes += 1 }
         settings.panelAnimations = false
         settings.panelAnimations = false
         settings.showTimestamps = false
-        #expect(changes == 2)
-        let reloaded = WindowPreferences(defaults: defaults)
+        let reloaded = DisplayPreferences(defaults: defaults)
         #expect(!reloaded.panelAnimations && !reloaded.showTimestamps)
-        let sample = WindowPreferences()
+        let sample = DisplayPreferences()
         #expect(sample.panelAnimations && sample.showTimestamps)
         #expect(defaults.persistentDomain(forName: name)?.count == 2)
     }
 
-    @Test func switchesUpdateTheSameWindowAndKeepTheDraft() throws {
+    @Test func onlyWindowsOfTheSameWorkspaceShareDisplaySettings() async throws {
+        _ = NSApplication.shared
+        let workspace = MockWorkspace()
+        let first = Application(workspace: workspace)
+        let second = Application(workspace: workspace)
+        let separate = Application()
+        let size = CGSize(width: 1080, height: 720)
+        for app in [first, second, separate] { app.prepare(size: size) }
+        defer {
+            for app in [first, second, separate] { app.window.close() }
+        }
+        let editor = second.root.composer.editor
+        second.window.makeFirstResponder(editor)
+        editor.insertText("Keep my draft", replacementRange: editor.selectedRange())
+        let selection = NSRange(location: 5, length: 2)
+        editor.setSelectedRange(selection)
+        let settings = second.settings.content
+        let controls = try #require(views(SettingsGeneral.self, in: settings).first)
+        let third = separate.root.sidebar
+        #expect(first.preferences === second.preferences && first.preferences !== separate.preferences)
+        first.root.sidebar.toggleProperty(.timestamp)
+        first.preferences.panelAnimations = false
+        try await eventually {
+            !second.root.sidebar.showTimestamps && !second.root.sidebar.list.animationsEnabled
+                && controls.timestamps.state == .off && controls.animationSwitch.state == .off
+        }
+        #expect(third.showTimestamps && third.list.animationsEnabled)
+        controls.timestamps.state = .on
+        #expect(controls.timestamps.sendAction(controls.timestamps.action, to: controls.timestamps.target))
+        try await eventually { first.root.sidebar.showTimestamps && second.root.sidebar.showTimestamps }
+        // Multiple mutations in one actor turn must use the final values.
+        second.preferences.showTimestamps = false
+        second.preferences.showTimestamps = true
+        second.preferences.panelAnimations = true
+        try await eventually { first.root.sidebar.list.animationsEnabled && controls.animationSwitch.state == .on }
+        #expect(first.root.sidebar.showTimestamps && controls.timestamps.state == .on)
+        #expect(editor === second.root.composer.editor && second.window.firstResponder === editor)
+        #expect(editor.string == "Keep my draft" && editor.selectedRange() == selection)
+        #expect(first.model.draft.text.isEmpty && separate.model.draft.text.isEmpty)
+
+        editor.setMarkedText(
+            "に", selectedRange: .init(location: 1, length: 0),
+            replacementRange: .init(location: NSNotFound, length: 0))
+        try #require(editor.hasMarkedText())
+        let marked = editor.markedRange()
+        first.root.sidebar.toggleProperty(.timestamp)
+        try await eventually { !second.root.sidebar.showTimestamps }
+        #expect(editor.hasMarkedText() && editor.markedRange() == marked)
+        #expect(second.window.firstResponder === editor)
+        editor.unmarkText()
+    }
+
+    @Test func switchesUpdateTheSameWindowAndKeepTheDraft() async throws {
         _ = NSApplication.shared
         let app = Application()
         app.prepare(size: CGSize(width: 1150, height: 820))
@@ -59,7 +108,7 @@ struct SettingsTests {
             control.state = .off
             #expect(control.sendAction(control.action, to: control.target))
         }
-        #expect(!app.preferences.panelAnimations && !app.root.sidebar.showTimestamps)
+        try await eventually { !app.preferences.panelAnimations && !app.root.sidebar.showTimestamps }
         #expect(app.root.sidebar.timestamp(for: thread).isEmpty)
         let manage = try #require(views(NSButton.self, in: general).first { $0.toolTip == "Manage accounts" })
         manage.performClick(nil)
@@ -76,7 +125,7 @@ struct SettingsTests {
     @Test func keyboardHistoryAndCompactLayout() throws {
         _ = NSApplication.shared
         let content = SettingsContent(
-            model: ConversationModel(client: MockClient()), preferences: WindowPreferences())
+            model: ConversationModel(client: MockClient()), preferences: DisplayPreferences())
         let window = makeSettingsWindow(content: content)
         defer { window.close() }
         func press(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = .command) throws {

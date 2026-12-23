@@ -64,7 +64,7 @@ extension ComponentStory {
         variants: SettingsSection.allCases.map(\.rawValue)
     ) { variant in
         let model = ConversationModel(client: MockClient())
-        let prefs = WindowPreferences()
+        let prefs = DisplayPreferences()
         let view = SettingsContent(model: model, preferences: prefs)
         view.addSubview(ExampleWindowLights())
         view.select(SettingsSection.allCases[variant])
@@ -72,7 +72,7 @@ extension ComponentStory {
             max(484, min(612, height))
         }
         model.changed = { [weak view] in view?.refresh() }
-        prefs.onChange = { [weak example] in example?.didChange("Example preferences changed") }
+        view.didChangePreferences = { [weak example] in example?.didChange("Example preferences changed") }
         return example
     }
 
@@ -81,7 +81,7 @@ extension ComponentStory {
         "Drag either divider to resize, double-click to reset, or toggle the panels while they slide.",
         variants: ["Sidebar", "Inspector", "No motion"]
     ) { variant in
-        let prefs = WindowPreferences()
+        let prefs = DisplayPreferences()
         prefs.panelAnimations = variant != 2
         let model = ConversationModel(client: MockClient())
         model.perform(.select(model.threads[0].id))

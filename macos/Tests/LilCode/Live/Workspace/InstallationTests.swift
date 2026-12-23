@@ -74,10 +74,10 @@ struct InstallationTests {
             prod.removePersistentDomain(forName: prodDomain)
             dev.removePersistentDomain(forName: devDomain)
         }
-        WindowPreferences(defaults: prod).showTimestamps = false
-        WindowPreferences(defaults: dev).panelAnimations = false
-        let old = WindowPreferences(defaults: UserDefaults(suiteName: prodDomain))
-        let new = WindowPreferences(defaults: UserDefaults(suiteName: devDomain))
+        DisplayPreferences(defaults: prod).showTimestamps = false
+        DisplayPreferences(defaults: dev).panelAnimations = false
+        let old = DisplayPreferences(defaults: UserDefaults(suiteName: prodDomain))
+        let new = DisplayPreferences(defaults: UserDefaults(suiteName: devDomain))
         #expect(!old.showTimestamps && old.panelAnimations)
         #expect(new.showTimestamps && !new.panelAnimations)
     }

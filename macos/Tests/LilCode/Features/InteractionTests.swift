@@ -70,7 +70,7 @@ struct InteractionTests {
     @Test func newThreadAndCurrentProjectUseDistinctDraftsInOneEditor() throws {
         _ = NSApplication.shared
         let workspace = ExampleWorkspace(sampleHistory: true)
-        let app = Application(model: workspace.model, defaults: nil)
+        let app = Application(model: workspace.model)
         app.prepare(size: .init(width: 1240, height: 820))
         let window = try #require(app.window)
         defer { window.close() }

@@ -276,6 +276,18 @@ advances a test clock without waiting for real time. Tests that use the Rust
 helper keep a continuous clock and start a new request sequence per test.
 Keep credentials, grants and storage bound to the verified workspace.
 
+### Who owns what
+
+- Each running app owns one [DisplayPreferences](Sources/LilCode/Features/Settings/DisplayPreferences.swift).
+  Native Observation updates the open sidebars, inspectors and Settings switches.
+  Only the app supplies its defaults domain. Pixelbook uses in-memory settings.
+- Windows on the same authorized account, project and device share one
+  [WorkspaceFeed](Sources/LilCode/Live/Feed/WorkspaceFeed.swift). A change of
+  grant or verified folder creates a different scope.
+- Each window owns its drafts, selected conversation and navigation history.
+  AppKit keeps the editor, undo stack, marked text and scroll position.
+  Tests share a sample workspace only by passing it to both windows.
+
 ## Adding an example
 
 Register the story in [Catalog.swift](Sources/Pixelbook/Catalog.swift).

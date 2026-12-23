@@ -42,7 +42,7 @@ extension LiveApplication {
     ) -> LiveWindow {
         let window = LiveWindow(
             access: access, feed: feed, store: store, saved: saved,
-            defaults: presentWindows ? .standard : nil, updates: updates, initial: initial?.surface,
+            preferences: displayPreferences, updates: updates, initial: initial?.surface,
             freshIdentity: initial?.freshIdentity ?? UUID(), isPrimary: initial?.isPrimary ?? (previous == nil))
         windows[window.id] = window
         window.navigate = { [weak self, weak window] destination in

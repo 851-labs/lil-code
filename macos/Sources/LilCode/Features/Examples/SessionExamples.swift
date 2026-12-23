@@ -137,7 +137,7 @@ extension ComponentStory {
         let composer = Composer(model: model)
         let footer = TurnFooter()
         let context = workspace.map { ContextBar(model: $0.model) }
-        let settings = workspace == nil ? SettingsPresenter(model: model, preferences: WindowPreferences()) : nil
+        let settings = workspace == nil ? SettingsPresenter(model: model, preferences: DisplayPreferences()) : nil
         composer.openAccounts = { [weak composer] in settings?.open(.accounts, from: composer?.window) }
         group.add(composer, footer)
         if let context { group.addSubview(context) }

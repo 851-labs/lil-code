@@ -270,7 +270,7 @@ struct SidebarTests {
         #expect(window.firstResponder === editor && editor.string.isEmpty)
     }
 
-    @Test func nativeMenusWorkFromProjectAndBlankSpace() throws {
+    @Test func nativeMenusWorkFromProjectAndBlankSpace() async throws {
         _ = NSApplication.shared
         let model = ConversationModel(client: MockClient())
         let root = Content(model: model)
@@ -297,7 +297,7 @@ struct SidebarTests {
         try choose("Timestamp", in: properties)
         #expect(!root.preferences.showTimestamps && !side.showTimestamps)
         root.preferences.showTimestamps = true
-        #expect(side.showTimestamps)
+        try await eventually { side.showTimestamps }
         try choose("Branch", in: properties)
         #expect(side.rows.contains { $0.subtitle.contains("main") })
         try choose("None", in: grouping)

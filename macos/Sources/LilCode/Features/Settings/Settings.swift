@@ -7,31 +7,6 @@ enum SettingsSection: String, CaseIterable {
     case shortcuts = "Shortcuts"
 }
 
-@MainActor final class WindowPreferences {
-    private let defaults: UserDefaults?
-    var onChange: () -> Void = {}
-    var panelAnimations: Bool {
-        didSet {
-            guard panelAnimations != oldValue else { return }
-            defaults?.set(panelAnimations, forKey: "LilCode.panelAnimations")
-            onChange()
-        }
-    }
-    var showTimestamps: Bool {
-        didSet {
-            guard showTimestamps != oldValue else { return }
-            defaults?.set(showTimestamps, forKey: "LilCode.showTimestamps")
-            onChange()
-        }
-    }
-
-    init(defaults: UserDefaults? = nil) {
-        self.defaults = defaults
-        panelAnimations = defaults?.object(forKey: "LilCode.panelAnimations") as? Bool ?? true
-        showTimestamps = defaults?.object(forKey: "LilCode.showTimestamps") as? Bool ?? true
-    }
-}
-
 private final class SettingsWindow: AppWindow {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if let settings = contentView as? SettingsContent, settings.handleShortcut(event) { return true }
@@ -73,8 +48,9 @@ final class SettingsContent: Surface {
     private let navigationContainer = ToolbarHistoryButtons("Settings history")
     fileprivate let historyView: NSView
     let sidebar = NavigationList<SettingsSection>("Settings sections")
-    private let preferences: WindowPreferences
+    private let preferences: DisplayPreferences
     private let general: SettingsGeneral
+    var didChangePreferences: () -> Void = {}
     private let accounts: AccountsView
     private let shortcuts = SettingsShortcuts()
     private let document = Surface()
@@ -83,7 +59,7 @@ final class SettingsContent: Surface {
     private(set) var section: SettingsSection = .general
     override var mouseDownCanMoveWindow: Bool { false }
 
-    init(model: ConversationModel, preferences: WindowPreferences) {
+    init(model: ConversationModel, preferences: DisplayPreferences) {
         historyView = navigationContainer.glassView()
         self.preferences = preferences
         general = SettingsGeneral(model: model, preferences: preferences)
@@ -100,9 +76,20 @@ final class SettingsContent: Surface {
         backdrop.track(scroll)
         document.add(general, accounts, shortcuts)
         general.manage = { [weak self] in self?.select(.accounts) }
+        applyPreferences()
         displaySection()
     }
     required init?(coder: NSCoder) { nil }
+
+    private func applyPreferences() {
+        let display = preferences.observe { [weak self] in
+            self?.applyPreferences()
+            self?.didChangePreferences()
+        }
+        sidebar.animationsEnabled = display.animations
+        general.animationSwitch.state = display.animations ? .on : .off
+        general.timestamps.state = display.timestamps ? .on : .off
+    }
 
     private func refreshSidebar() {
         let items = SettingsSection.allCases.map { page in
@@ -114,7 +101,6 @@ final class SettingsContent: Surface {
                 }
             return NavigationItem(page, page.rawValue, symbol: symbol, height: 32)
         }
-        sidebar.animationsEnabled = preferences.panelAnimations
         sidebar.apply(items, selected: section)
     }
 
@@ -152,7 +138,6 @@ final class SettingsContent: Surface {
     }
 
     func refresh() {
-        sidebar.animationsEnabled = preferences.panelAnimations
         general.refresh()
         if section == .accounts { accounts.refresh(opening: false) }
     }
@@ -220,7 +205,7 @@ final class SettingsContent: Surface {
     let content: SettingsContent
     private(set) var window: NSWindow?
 
-    init(model: ConversationModel, preferences: WindowPreferences) {
+    init(model: ConversationModel, preferences: DisplayPreferences) {
         content = SettingsContent(model: model, preferences: preferences)
     }
     func open(_ section: SettingsSection?, from parent: NSWindow?) {

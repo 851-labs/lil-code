@@ -7,7 +7,7 @@ import AppKit
         try Review.render()
     } else {
         app.setActivationPolicy(.regular)
-        let delegate = Application(defaults: .standard)
+        let delegate = Application(workspace: MockWorkspace(preferences: .init(defaults: .standard)))
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }

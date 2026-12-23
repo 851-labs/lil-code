@@ -18,7 +18,13 @@ final class Sidebar: MaterialPane {
     var showTimestamps: Bool {
         get { arrangement.properties.contains(.timestamp) }
         set {
-            if showTimestamps != newValue { toggleProperty(.timestamp) }
+            guard showTimestamps != newValue else { return }
+            if newValue {
+                arrangement.properties.insert(.timestamp)
+            } else {
+                arrangement.properties.remove(.timestamp)
+            }
+            update()
         }
     }
 

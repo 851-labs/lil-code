@@ -20,7 +20,13 @@ import Foundation
     private let history: [Conversation]
     private var channels: [UpdateScope: Channel] = [:]
 
-    init(client: any UpdateClient = MockUpdates(), conversations: MockClient = MockClient()) {
+    let preferences: DisplayPreferences
+
+    init(
+        client: any UpdateClient = MockUpdates(), conversations: MockClient = MockClient(),
+        preferences: DisplayPreferences = .init()
+    ) {
+        self.preferences = preferences
         self.client = client
         self.conversations = conversations
         history = conversations.history

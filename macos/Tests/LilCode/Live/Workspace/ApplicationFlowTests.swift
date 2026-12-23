@@ -103,9 +103,13 @@ struct ApplicationFlowTests {
             try await eventually("All app windows should use the same scoped connection") {
                 all.allSatisfy { $0.feed === old && $0.display.canSend }
             }
-            let editors = try all.map {
-                try #require(($0.surface.window.contentView as? Content)?.composer.editor)
+            let roots = try all.map { try #require($0.surface.window.contentView as? Content) }
+            #expect(roots.allSatisfy { $0.preferences === app.displayPreferences })
+            roots[0].sidebar.toggleProperty(.timestamp)
+            try await eventually("Every connected sidebar should follow the same preference") {
+                roots.allSatisfy { !$0.sidebar.showTimestamps }
             }
+            let editors = roots.map { $0.composer.editor }
             for (i, editor) in editors.enumerated() {
                 editor.insertText("Unsent \(i)", replacementRange: .init(location: 0, length: 0))
             }

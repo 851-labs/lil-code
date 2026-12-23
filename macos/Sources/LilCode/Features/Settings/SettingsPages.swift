@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 
 final class SettingsGeneral: Surface {
-    private let preferences: WindowPreferences
+    private let preferences: DisplayPreferences
     private let model: ConversationModel
     let animationSwitch = NSSwitch()
     let timestamps = NSSwitch()
@@ -13,7 +13,7 @@ final class SettingsGeneral: Surface {
     private let account = ActionButton()
     var manage: () -> Void = {}
 
-    init(model: ConversationModel, preferences: WindowPreferences) {
+    init(model: ConversationModel, preferences: DisplayPreferences) {
         self.preferences = preferences
         self.model = model
         let appearance = GroupedForm.Section(
@@ -53,8 +53,6 @@ final class SettingsGeneral: Surface {
     required init?(coder: NSCoder) { nil }
 
     func refresh() {
-        animationSwitch.state = preferences.panelAnimations ? .on : .off
-        timestamps.state = preferences.showTimestamps ? .on : .off
         context.header = model.selected == nil ? "New thread" : "Current thread"
         project.stringValue = model.project
         host.stringValue = model.draft.identity.host.rawValue
