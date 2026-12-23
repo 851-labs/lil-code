@@ -12,6 +12,9 @@ package actor LocalService {
     private let target: Target
     private let opening = SharedServiceCall<ServiceEndpoint>()
     private var authorizations = [ServiceGrant: SharedServiceCall<ServiceSession>]()
+    // The exact request includes the device, project, account and scopes.
+    // Across launches the authenticated helper replays its original receipt.
+    private var clients = [Data: ServiceSession]()
     private var managed: ServiceEndpoint?
     // A rejected ensure grants no API access. Keep only the instance we saw
     // before that attempt, for a possible explicit stop of our own process.
@@ -135,12 +138,15 @@ package actor LocalService {
             return ServiceSession(endpoint: endpoint, token: host.token, clientID: nil)
         }
         guard let instance = endpoint.instanceID else { throw ServiceFailure.denied }
-        let (profile, _) = try owner(instance)
+        _ = try owner(instance)
         let body = try grant.body(deviceID: endpoint.deviceID)
-        let key = profile.grantKey(body)
-        if let session = try grant.saved(endpoint: endpoint, store: profile.store, key: key) { return session }
+        if let client = clients[body] {
+            return ServiceSession(endpoint: endpoint, token: client.token, clientID: client.clientID)
+        }
         let response = try await api("client.issue", body: body, instanceID: instance)
-        return try grant.save(response, endpoint: endpoint, store: profile.store, key: key)
+        let client = try grant.session(response, endpoint: endpoint)
+        clients[body] = client
+        return client
     }
 
     /// A fresh process may meet a helper that an earlier version launched.

@@ -145,10 +145,6 @@ struct ServiceProfile: Sendable {
         }
     }
 
-    func grantKey(_ request: Data) -> String {
-        "grant-" + key + "-" + SHA256.hash(data: request).hex
-    }
-
     private func randomSecret() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {

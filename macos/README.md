@@ -73,8 +73,11 @@ Saving does not test the key with OpenAI or start a turn. Select the
 account to bill and confirm the billing choice. Switching to a subscription
 requires choosing that account explicitly.
 
-Lil Code keeps management credentials and scoped grants separately in
-Keychain. A missing helper, changed installation, expired login or rejected
+Lil Code keeps the local service credentials and device registration in
+Keychain. The app keeps scoped client tokens in memory. On relaunch the
+authenticated service returns the original token for the same device,
+account, project and permissions. A revoked token stays revoked.
+A missing helper, changed installation, expired login or rejected
 grant requires recovery. The app never substitutes another account or agent.
 Use **Thread → New Window** for an independent editor. Windows for the same
 authorized project share one event stream. **Reconnect** refreshes snapshots.
@@ -409,8 +412,9 @@ signed products, stages inert markers at `Contents/Helpers/lil-code` in two
 temporary copies and verifies that each client resolves its own marker.
 Run this on default ad hoc builds before staging a development helper.
 The [local service controller](Sources/LilCode/Live/Service/) resolves the
-bundled executable, checks the profile and service identity, and stores
-controller keys separately from project and account grants in Keychain.
+bundled executable and checks the profile and service identity. It reuses
+the same request ID for each scope so a restart can recover the original
+grant without a separate Keychain item for each account and project.
 
 ## Standalone SDK
 

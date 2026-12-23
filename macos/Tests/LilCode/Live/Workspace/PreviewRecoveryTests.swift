@@ -8,15 +8,21 @@ import Testing
 @MainActor
 @Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct PreviewRecoveryTests {
-    /// An existing profile already has everything needed to resume. A
-    /// second launch must not provision a new identity or issue new grants.
+    /// Only the controller and device registration are available after
+    /// an update. Old per-grant items must never trigger a password prompt.
     private struct SavedItems: ServiceCredentialsStore {
         let saved: any ServiceCredentialsStore
 
-        func load(key: String) throws -> Data? { try saved.load(key: key) }
+        func load(key: String) throws -> Data? {
+            guard !key.hasPrefix("grant-") else {
+                Issue.record("Reopening an account or project must not read a legacy token")
+                throw ServiceFailure.credentials
+            }
+            return try saved.load(key: key)
+        }
 
         func insert(_ data: Data, key: String) throws -> Bool {
-            Issue.record("Recovery must reuse the existing grant")
+            Issue.record("Recovery must not create a Keychain item")
             throw ServiceFailure.credentials
         }
 
