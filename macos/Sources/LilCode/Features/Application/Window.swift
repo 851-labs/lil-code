@@ -235,20 +235,24 @@ final class Content: Surface {
         return CGPoint(x: left, y: right)
     }
 
-    // Mount only the toggle on a conversation. The file list, patch reader and
-    // split controls don't exist until the first request to see changes.
+    // Keep the glass button in the window after its first use. Reattaching
+    // it rebuilds the native control during every New Thread transition.
+    // The inspector and its contents still belong to the open conversation.
     private func updateInspector(for thread: Conversation?) {
         if let thread {
             if inspectorButton == nil {
                 inspectorButton = inspectorToggle
-                addSubview(inspectorToggle, positioned: .below, relativeTo: palette)
+                if inspectorToggle.superview == nil {
+                    addSubview(inspectorToggle, positioned: .below, relativeTo: palette)
+                }
+                inspectorToggle.isHidden = false
                 updateToolbarControls()
             }
             if reviewing { changes?.show(thread) }
             return
         }
         guard let inspectorButton else { return }
-        inspectorButton.removeFromSuperview()
+        inspectorButton.isHidden = true
         self.inspectorButton = nil
         changes?.title.removeFromSuperview()
         changes?.divider.removeFromSuperview()
@@ -380,7 +384,9 @@ final class Content: Surface {
             CGRect(x: offset, y: bar.midY - 10, width: max(0, w - offset), height: 22), in: self)
         backdrop.separator.endsAtSplitter = right > 0
         backdrop.place(left, 0, main, bar.height)
-        let width = min(main - 68, fresh ? 636 : Transcript.columnWidth)
+        // Slide the same editor between New Thread and the transcript
+        // without reflowing the text or rebuilding its controls.
+        let width = min(main - 68, Transcript.columnWidth)
         let x = left + (main - width) / 2
         let replyY = h - composer.height - 20
         let y = fresh ? (h - composer.height) / 2 + 17 : replyY
