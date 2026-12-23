@@ -70,6 +70,18 @@ struct ServiceLifecycleTests {
     private typealias Script = ServiceScript
     private typealias Failure = ServiceFailure
 
+    @Test func fixtureWaitsOnlyForTheLaunchLockAfterStop() async throws {
+        let held = #"{"state":"starting"}"#
+        let exiting = Script([.success(held), .success(Script.vacant)])
+        #expect(try await ProviderFixture.waitForVacancy(exiting.service(), until: .now + .seconds(2)))
+        #expect(await exiting.calls.compactMap { $0.args.first } == ["discover", "discover"])
+
+        let timedOut = Script([.success(held)])
+        #expect(try await ProviderFixture.waitForVacancy(timedOut.service(), until: .now) == false)
+        let occupied = Script([.success(#"{"state":"occupied"}"#)])
+        #expect(try await ProviderFixture.waitForVacancy(occupied.service(), until: .now + .seconds(2)) == false)
+    }
+
     @Test func uncertainStartRediscoversBeforeReuseAndSecretsStayOnStdin() async throws {
         let script = Script([
             .success(Script.vacant), .failure(.unavailable), .success(Script.ready),

@@ -117,7 +117,7 @@ struct ProviderFixture: Sendable {
         } catch {
             result = .failure(error)
         }
-        try await Task.detached {
+        let vacant = try await Task.detached {
             let deadline = ContinuousClock.now + .seconds(15)
             while true {
                 do {
@@ -127,10 +127,24 @@ struct ProviderFixture: Sendable {
                     try await Task.sleep(for: .milliseconds(50))
                 }
             }
-            try #require(try await service.discover() == .vacant)
+            return try await Self.waitForVacancy(service, until: deadline)
         }.value
+        try #require(vacant, "The test helper did not release its profile after shutdown")
         // Only remove a failed test's profile after confirming the service exited.
         if case .failure = result { try? FileManager.default.removeItem(at: root) }
         return try result.get()
+    }
+
+    static func waitForVacancy(_ service: LocalService, until deadline: ContinuousClock.Instant) async throws
+        -> Bool
+    {
+        // After acknowledging stop the host can briefly hold the launch lock
+        // without a socket. Discovery reports that interval as starting.
+        var state = try await service.discover()
+        while state == .starting && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+            state = try await service.discover()
+        }
+        return state == .vacant
     }
 }
