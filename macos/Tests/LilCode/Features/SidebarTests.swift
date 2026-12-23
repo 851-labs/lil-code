@@ -432,6 +432,38 @@ struct SidebarTests {
         #expect(scrolled.accessibilityCustomActions()?.count == last.actions.count)
     }
 
+    @Test func updatingOneConversationPreservesItsMountedRowAndGroupAcrossARegroup() throws {
+        _ = NSApplication.shared
+        var state = directoryState(501, group: .host)
+        let root = Content(model: ConversationModel(connection: WindowConnection(state)))
+        let window = makeWindow(content: root, size: .init(width: 1060, height: 780))
+        defer { window.close() }
+        window.layoutIfNeeded()
+        let list = root.sidebar.list
+        list.animationsEnabled = false
+        let key = SidebarRow.Item.thread(root.model.threads[5].id)
+        let item = try #require(list.items.firstIndex { $0.id == key })
+        let row = try #require(list.row(for: key))
+        let image = try #require(row.icon.image)
+        #expect(list.items[item].parent == .group(.host("mac")))
+        state.selected = "t5"
+        state.threads[5].input.text = "Unfinished reply"
+        state.directory?.entries["t5"]?.title = "Updated"
+        root.model.apply(state)
+        #expect(list.row(for: key) === row && list.selectedID == key && row.icon.image === image)
+        #expect(list.items[item].parent == .group(.host("mac")))
+        #expect(list.items[item].actions.first?.label == "Pin Updated")
+        #expect(row.accessibilityLabel()?.contains("Updated, Codex, Draft") == true)
+        #expect(row.frame.height == 41)
+        state.threads[5].input.text = ""
+        state.directory?.grouping = .none
+        root.model.apply(state)
+        let updated = try #require(list.items.first { $0.id == key })
+        #expect(updated.parent == .group(.main) && updated.trailingSymbol == "laptopcomputer")
+        #expect(updated.subtitle.isEmpty && list.row(for: key)?.frame.height == 27)
+        #expect(list.row(for: key)?.accessibilityLabel()?.contains("Draft") == false)
+    }
+
     @Test func groupingPreservesServerOrderAndDistinctProjectAndHostIdentities() throws {
         _ = NSApplication.shared
         var state = directoryState(group: .project)

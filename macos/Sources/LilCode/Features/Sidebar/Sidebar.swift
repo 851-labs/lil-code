@@ -146,6 +146,9 @@ final class Sidebar: MaterialPane {
         let supportsActions = model.connection == nil || live?.directory != nil
         let changed = supportsActions != showsActions || next != rows
         guard switched || changed || id != nil else { return }
+        let sameOrder =
+            changed && showsActions == supportsActions && next.count == rows.count
+            && next.indices.allSatisfy { rows[$0].item == next[$0].item }
         showsActions = supportsActions
         selection = model.selected
         selectedGroup = group
@@ -155,19 +158,30 @@ final class Sidebar: MaterialPane {
             list.apply(list.items, selected: selected, reveal: reveal)
             return
         }
-        rows = next
-        visibleThreads = rows.compactMap { row in
-            if case .thread(let id) = row.item { return id }
-            return nil
-        }
-        var parent: SidebarGroup?
         // A long list usually has only one or two distinct harness names.
         var symbols = [String: String]()
-        let items = rows.map { row in
-            let item = row.navigationItem(parent: parent, allowsActions: showsActions, symbols: &symbols)
-            if case .group(let group) = row.item { parent = group }
-            return item
+        var items: [NavigationItem<SidebarRow.Item>]
+        if sameOrder, list.items.count == next.count {
+            // Only a few details change when selecting a conversation.
+            // Retain the other entries, including their action and VoiceOver labels.
+            items = list.items
+            for i in next.indices where rows[i] != next[i] {
+                items[i] = next[i].navigationItem(
+                    parent: items[i].parent, allowsActions: showsActions, symbols: &symbols)
+            }
+        } else {
+            visibleThreads = next.compactMap { row in
+                if case .thread(let id) = row.item { return id }
+                return nil
+            }
+            var parent: SidebarRow.Item?
+            items = next.map { row in
+                let item = row.navigationItem(parent: parent, allowsActions: showsActions, symbols: &symbols)
+                if case .group = row.item { parent = row.item }
+                return item
+            }
         }
+        rows = next
         list.apply(items, selected: selected, reveal: reveal, animated: drag.source == nil)
     }
 

@@ -154,6 +154,27 @@ struct NavigationLayout<ID: Hashable> {
     }
 
     mutating func set(_ items: [NavigationItem<ID>], animated: Bool, viewport: CGRect = .null) {
+        // A status or title change leaves the row order and the index intact.
+        // A fold in flight can have outgoing slots, so check both counts.
+        if slots.count == items.count, index.count == items.count,
+            items.indices.allSatisfy({ items[$0].height > 0 && slots[$0].item.id == items[$0].id })
+        {
+            for i in items.indices {
+                slots[i].item = items[i]
+                slots[i].from = slots[i].current
+                slots[i].target = Metrics(items[i])
+                slots[i].begins = 0
+                slots[i].ends = 1
+            }
+        } else {
+            reorder(items, animated: animated)
+            rebuildIndex()
+        }
+        if animated { scheduleFolds(in: viewport) }
+        advance(animated ? 0 : 1)
+    }
+
+    private mutating func reorder(_ items: [NavigationItem<ID>], animated: Bool) {
         let matches = retainedSlots(items)
         var result: [Slot] = []
         result.reserveCapacity(max(items.count, slots.count))
@@ -189,9 +210,6 @@ struct NavigationLayout<ID: Hashable> {
             next += 1
         }
         slots = result
-        if animated { scheduleFolds(in: viewport) }
-        rebuildIndex()
-        advance(animated ? 0 : 1)
     }
 
     // Give a contiguous group one moving edge. Allocate the remaining travel

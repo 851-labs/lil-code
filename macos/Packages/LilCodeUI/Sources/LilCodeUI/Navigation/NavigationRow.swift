@@ -126,7 +126,7 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
             add(highlight, icon, name, subtitle, detail, trailing, indicator, chevron, primary, disclosure)
         }
         setAccessibilityElement(true)
-        configure(item)
+        configure(item, initial: true)
     }
     public required init?(coder: NSCoder) { nil }
 
@@ -139,7 +139,7 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
     private var branch: Bool { item.role == .item && item.expanded != nil }
     private var heading: Bool { item.role == .heading }
 
-    private func configure(_ value: NavigationItem<ID>) {
+    private func configure(_ value: NavigationItem<ID>, initial: Bool = false) {
         let previous = item
         item = value
         if style == .menu {
@@ -157,36 +157,65 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
                 addSubview(disclosure)
             }
         }
-        name.font = .systemFont(
-            ofSize: heading ? NSFont.smallSystemFontSize : NSFont.systemFontSize,
-            weight: heading ? .semibold : .regular)
-        updateColors()
-        name.lineBreakMode = value.truncatesMiddle ? .byTruncatingMiddle : .byTruncatingTail
-        if previous.title != value.title { fadeChange(name) }
-        name.stringValue = value.title
-        if !value.subtitle.isEmpty {
+        if initial || previous.role != value.role {
+            name.font = .systemFont(
+                ofSize: heading ? NSFont.smallSystemFontSize : NSFont.systemFontSize,
+                weight: heading ? .semibold : .regular)
+        }
+        if initial || previous.role != value.role || previous.secondary != value.secondary
+            || previous.symbolColor != value.symbolColor || previous.indicatorColor != value.indicatorColor
+        {
+            updateColors()
+        }
+        if initial || previous.truncatesMiddle != value.truncatesMiddle {
+            name.lineBreakMode = value.truncatesMiddle ? .byTruncatingMiddle : .byTruncatingTail
+        }
+        if initial || previous.title != value.title {
+            fadeChange(name)
+            name.stringValue = value.title
+        }
+        if initial || previous.subtitle != value.subtitle {
             if !previous.subtitle.isEmpty && previous.subtitle != value.subtitle { fadeChange(subtitle) }
             subtitle.stringValue = value.subtitle
-        } else if !previous.subtitle.isEmpty {
-            subtitle.stringValue = ""
         }
-        if previous.detail != value.detail { fadeChange(detail) }
-        detail.stringValue = value.detail
+        if initial || previous.detail != value.detail {
+            fadeChange(detail)
+            detail.stringValue = value.detail
+        }
         if previous.symbol != value.symbol || previous.symbolColor != value.symbolColor { fadeChange(icon) }
-        icon.image = symbol(value.symbol, size: value.symbolSize)
-        if previous.trailingSymbol != value.trailingSymbol { fadeChange(trailing) }
-        trailing.image = symbol(value.trailingSymbol, size: 12)
-        if previous.indicator != value.indicator { fadeChange(indicator) }
-        indicator.image = symbol(value.indicator, size: value.indicator == "circle.fill" ? 7 : 12)
-        toolTip = value.toolTip
-        primary.toolTip = value.toolTip
+        if initial || previous.symbol != value.symbol || previous.symbolSize != value.symbolSize {
+            icon.image = symbol(value.symbol, size: value.symbolSize)
+        }
+        if initial || previous.trailingSymbol != value.trailingSymbol {
+            fadeChange(trailing)
+            trailing.image = symbol(value.trailingSymbol, size: 12)
+        }
+        if initial || previous.indicator != value.indicator {
+            fadeChange(indicator)
+            indicator.image = symbol(value.indicator, size: value.indicator == "circle.fill" ? 7 : 12)
+        }
+        if initial || previous.toolTip != value.toolTip {
+            toolTip = value.toolTip
+            primary.toolTip = value.toolTip
+        }
+        if initial || previous.accessibilityLabel != value.accessibilityLabel || previous.title != value.title {
+            let description = value.accessibilityLabel ?? value.title
+            setAccessibilityLabel(description)
+            primary.setAccessibilityLabel(description)
+        }
+        if initial || previous.role != value.role || previous.expanded != value.expanded
+            || previous.title != value.title || previous.actions != value.actions
+        {
+            configureActions(value)
+        }
+        updateControls()
+    }
+
+    private func configureActions(_ value: NavigationItem<ID>) {
         primary.isHidden = heading && value.expanded == nil
         disclosure.isHidden = !branch
         let disclosureHelp = (value.expanded == true ? "Collapse " : "Expand ") + value.title
-        let description = value.accessibilityLabel ?? value.title
         setAccessibilityRole(primary.isHidden ? .staticText : .row)
-        setAccessibilityLabel(description)
-        primary.setAccessibilityLabel(description)
         disclosure.setAccessibilityLabel(disclosureHelp)
         if let expanded = value.expanded { setAccessibilityExpanded(expanded) }
         var actions = [NSAccessibilityCustomAction]()
@@ -221,7 +250,6 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         }
         accessibleActions = actions
         publishActions()
-        updateControls()
     }
 
     private func publishActions() {
