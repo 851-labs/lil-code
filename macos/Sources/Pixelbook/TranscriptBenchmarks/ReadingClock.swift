@@ -94,7 +94,8 @@ enum ReadingError: LocalizedError {
         await withCheckedContinuation { waiting = $0 }
     }
 
-    @discardableResult func mark() throws -> Int {
+    @discardableResult func mark(observing viewport: NSScrollView? = nil) throws -> Int {
+        if let viewport { paint.scroll = viewport }
         lastProgress = CACurrentMediaTime()
         let i = next
         next += 1
@@ -129,6 +130,9 @@ enum ReadingError: LocalizedError {
         drawable.present()
         return i
     }
+
+    func paintTime(_ i: Int) -> Double? { paint.draws[i] }
+    func paintOffset(_ i: Int) -> CGFloat? { paint.offsets[i].map { CGFloat($0) } }
 
     func time(_ i: Int) -> Double? {
         guard let draw = paint.draws[i], let time = receipts.withLock({ $0[i] }), time >= draw else { return nil }

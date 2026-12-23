@@ -244,6 +244,46 @@ pairs are worse and the median loss exceeds both the second-largest absolute
 self-comparison change and the metric threshold (5% for time or memory, 2 FPS
 for frame rate).
 
+### Sidebar and New Thread timings
+
+Run this from `macos` on an unlocked Mac with a 120 Hz display. Keep the
+windows visible and let the test cancel its own menus and folder chooser.
+Choose a new output directory for each run.
+
+```sh
+Scripts/measure-interactions /tmp/lil-code-first-pass 3
+Scripts/measure-interactions /tmp/lil-code-20-rounds 20
+Scripts/measure-interactions --burst /tmp/lil-code-rapid 20
+```
+
+The Release build opens two test windows in sequence. The first exercises
+the real AppKit views with sample conversations. The second exercises the
+connected sidebar and project picker with 501 authorized summaries across
+24 folders. The directory, messages and delayed responses are fixtures.
+The browser selects a cached thread, visits an uncached one, switches away
+and checks that a late result cannot overwrite the new selection.
+
+Each run records an idle pass and another with 500 simulated agents. Each
+agent sends 64 bytes every 50 ms through its own stream. The test checks
+every byte against the final replies. It sends 120 consecutive wheel events
+with a keystroke every sixth event. Other gestures normally wait for the
+previous frame marker, up to 120 ms. `--burst` starts the next gesture on
+the next available display callback. Neither run contacts a provider.
+
+Open `agents-0.json` and `agents-500.json` for the first, median, p95, p99,
+worst and individual timings. Compare each stage against 1,000 / 120 ms.
+**Feedback ready** records the first observed state change. **Paint** records
+a small AppKit mark in the same window. **Presented** uses the matching Metal
+drawable to estimate when the transaction appeared. Use **control** to see
+the measurement cost. A missing marker leaves presentation unconfirmed.
+
+Inputs go directly to the native controls. The drag check includes the real
+preview, destination line, autoscroll and drop logic. It omits the system
+drag session. Menu and sheet visibility have separate observations. These
+measurements cannot establish physical input-to-pixel latency. Add `--check`
+to return a failing exit status for a missed or unconfirmed target. Invalid
+runs, missing interactions and lost output always fail.
+
 ## Where the code lives
 
 [Sources](Sources/) has one folder per app. [Package.swift](Package.swift)
