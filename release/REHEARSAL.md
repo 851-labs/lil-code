@@ -15,7 +15,9 @@ installing an update.
 ## Run two builds
 
 The commands below package one commit twice to isolate the build-number
-change. For a cross-revision upgrade, set `next` to the reviewed second commit.
+change. For two revisions that share a data format, set `next` to the
+reviewed second commit. Also test [separate profiles](#separate-profiles)
+when crossing the build 8 boundary.
 The two temporary packages must have no feed URL or public key. No signing
 credentials are needed.
 
@@ -78,6 +80,27 @@ If the helper bytes differ, the final command also runs the
 [server upgrade test](../server/crates/cli/tests/system/mac_upgrade.py).
 It checks scoped HTTP readers and event streams across a planned install
 and an unexpected helper replacement during active work.
+
+## Separate profiles
+
+Build 8 and the next preview use different data formats. The new helper
+cannot infer billing or permissions for existing conversations. On a test
+Mac, extract both verified apps into separate temporary directories. Point
+`old_app` and `new_app` at those copies. Run the following additional check
+with their exact bundled helpers.
+
+```sh
+python3 -B release/check_profiles.py \
+    --older "$old_app/Contents/Helpers/lil-code" \
+    --current "$new_app/Contents/Helpers/lil-code"
+```
+
+The check creates two temporary homes. It exercises active work, a pending
+approval and a terminal in each, then stops the services cleanly. Each
+helper must refuse the other database without changing it. Reopening with
+the original helper must restore the same identity and history, including
+the denied request. Replaying requests must leave history unchanged.
+Use the same-format rehearsal above to test an in-place service restart.
 
 ## Check the live client
 
@@ -225,8 +248,14 @@ key. The candidate's previous build must match the last published build.
 - With a draft present, exercise each busy condition separately. Check the
   refusal, reconnect, retained text and selection. Cancel or finish the turn,
   answer the approval, then close the terminal. Confirm an explicit idle
-  retry installs once, relaunches and restores the same device, transcript
-  and unsent draft without a second submission or approval.
+  retry installs once and relaunches. For compatible builds, confirm the
+  same device, transcript and unsent draft return without a second submission
+  or approval.
+- For the upgrade from 0.1.0, verify the profile notice in the update window
+  and again on first launch. Confirm the new app starts separately. Reinstall
+  0.1.0 on that test Mac and verify its original device, transcript, selection
+  and unsent draft return without resubmission. Reopen the new version and
+  verify its own work is intact.
 - Record both source commit IDs, build numbers, macOS version, commands and
   pass or fail results. Keep private profiles, credentials, terminal output
   and signing material out of the record.
