@@ -93,6 +93,15 @@ struct ComposerTests {
             #expect(!context.location.isHidden && context.location.isEnabled && context.branch.isHidden)
             context.location.choose(Location.worktree.rawValue)
             #expect(!context.branch.isHidden && context.branch.isEnabled)
+            for width: CGFloat in [736, 420, 300, 736] {
+                context.setFrameSize(.init(width: width, height: 29))
+                context.layoutSubtreeIfNeeded()
+                let controls = [context.host, context.project, context.location, context.branch]
+                #expect(controls.allSatisfy { context.bounds.contains($0.frame) && $0.frame.width >= 70 })
+                for (left, right) in zip(controls, controls.dropFirst()) {
+                    #expect((2...4).contains(right.frame.minX - left.frame.maxX))
+                }
+            }
             context.branch.choose("feature")
             #expect(edits.last?.1 == .init(worktree: true, base: "feature", access: .readOnly))
             composer.access.choose(Access.none.rawValue)

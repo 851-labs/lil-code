@@ -215,27 +215,53 @@ final class ContextBar: Surface {
         needsLayout = true
     }
 
+    private var segments: [CGRect] = []
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let last = segments.last else { return }
+        let pixel = 1 / (window?.backingScaleFactor ?? 2)
+        let rect = CGRect(x: 0, y: 0, width: min(last.maxX + 2, bounds.width), height: bounds.height)
+            .insetBy(dx: pixel / 2, dy: pixel / 2)
+        let capsule = NSBezierPath(roundedRect: rect, xRadius: rect.midY, yRadius: rect.midY)
+        NSColor.systemFill.setFill()
+        capsule.fill()
+        NSColor.separatorColor.setStroke()
+        capsule.lineWidth = pixel
+        capsule.stroke()
+        NSColor.separatorColor.setFill()
+        for (left, right) in zip(segments, segments.dropFirst()) {
+            let x = floor((left.maxX + right.minX) / 2)
+            CGRect(x: x, y: floor(bounds.midY - 7), width: 1, height: 15).fill()
+        }
+    }
+
     override func layout() {
         super.layout()
         let fields = [host, project, location, branch].filter { !$0.isHidden }
         guard bounds.width > 0, bounds.height > 0 else { return }
-        let gap: CGFloat = bounds.width < 500 ? 2 : 6
-        let minimum = min(78, max(0, (bounds.width + gap) / CGFloat(fields.count) - gap))
+        // Keep the pickers together at their natural size. On narrow windows,
+        // fit the whole group before truncating individual names.
+        let gap: CGFloat = bounds.width < 500 ? 2 : 4
+        let available = max(0, floor(bounds.width) - 4 - gap * CGFloat(fields.count - 1))
+        let minimum = min(78, floor(available / CGFloat(fields.count)))
         var widths = fields.enumerated().map { self.widths[$0].measure($1) }
-        var overflow = widths.reduce(0, +) + gap * CGFloat(fields.count - 1) - bounds.width
+        var overflow = widths.reduce(0, +) - available
         for field in [project, branch, location, host] where overflow > 0 {
             guard let index = fields.firstIndex(of: field) else { continue }
             let reduction = min(overflow, max(0, widths[index] - minimum))
             widths[index] -= reduction
             overflow -= reduction
         }
-        var x: CGFloat = 0
+        var x: CGFloat = 2
         for (index, field) in fields.enumerated() {
-            if field === location {
-                x = bounds.width - widths[index...].reduce(0, +) - (branch.isHidden ? 0 : gap)
-            }
             field.place(x, bounds.midY - 13, widths[index], 26)
             x = field.frame.maxX + gap
+        }
+        let frames = fields.map(\.frame)
+        if segments != frames {
+            segments = frames
+            needsDisplay = true
         }
     }
 }
