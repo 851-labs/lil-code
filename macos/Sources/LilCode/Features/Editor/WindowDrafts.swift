@@ -13,10 +13,10 @@ package enum DraftWriter: Sendable {
 
 extension ConnectedState.Input {
     /// An existing thread keeps its original worktree when access is removed.
-    package func isAllowed(in thread: String?, hasProject: Bool, canApprove: Bool) -> Bool {
+    package func isAllowed(isReply: Bool, hasProject: Bool, canApprove: Bool) -> Bool {
         (hasProject || (access == .none && !worktree))
             && (access != .ask || canApprove)
-            && (thread != nil || !worktree || access != .none)
+            && (isReply || !worktree || access != .none)
     }
 }
 
@@ -53,7 +53,8 @@ extension ConnectedState.Input {
 
     @discardableResult
     package func edit(_ input: ConnectedState.Input, in id: String?, hasProject: Bool, canApprove: Bool) -> Bool {
-        guard value.selected == id, input.isAllowed(in: id, hasProject: hasProject, canApprove: canApprove)
+        guard value.selected == id,
+            input.isAllowed(isReply: id != nil, hasProject: hasProject, canApprove: canApprove)
         else { return false }
         var next = SavedDraft(input)
         next.preserveRequestID(from: self.input(id))

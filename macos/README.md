@@ -312,6 +312,8 @@ Keep credentials, grants and storage bound to the verified workspace.
    Reopening a displaced draft swaps it into the example’s single window.
    The app can open a separate window. The standalone simulation also
    exercises offline accounts, branch previews and local thread organization.
+   Starting a new worktree requires explicit project access. An existing
+   thread keeps its checkout when access is removed for the next message.
 
 Run `swift test --no-parallel --filter 'EditorCommandTests|WindowDraftsTests'`
 to check the shared decisions and inject a suspended or failing writer.

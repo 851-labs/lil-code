@@ -24,6 +24,10 @@ struct Draft {
     var branch = "main"
     var access = Access.none
     var identity = Identity(accountID: "work", provider: "Codex", host: .mac, model: "Standard")
+
+    var input: ConnectedState.Input {
+        .init(text: text, worktree: location == .worktree, base: branch, access: access)
+    }
 }
 
 struct Approval: Equatable, Identifiable {

@@ -270,6 +270,21 @@ struct SubscriptionProjectTests {
             #expect(resumed.turns.map(\.access) == ["edit", "read"])
             let checkout = URL(filePath: try #require(resumed.thread.path)).resolvingSymlinksInPath()
             #expect(checkout.path == saved.checkout.path)
+
+            // The local client can withdraw access while keeping the original
+            // checkout for a later turn. The scoped API alone cannot do this.
+            let location = worktree ? Location.worktree : .local
+            #expect(root.model.draft.location == location && root.model.draft.access == .none)
+            root.composer.editor.insertText("No further access", replacementRange: .init(location: 0, length: 0))
+            root.composer.send()
+            try await eventually("Finish the reply without project access") {
+                window.display.canSend && window.snapshot.transcripts[id]?.turns.count == 3
+            }
+            let restricted = try await window.access.api.readTranscript(id: id)
+            #expect(restricted.turns.map(\.access) == ["edit", "read", "none"])
+            #expect(
+                restricted.thread.path == nil && restricted.thread.location.kind == resumed.thread.location.kind)
+            #expect(root.model.draft.location == location && root.model.draft.access == .none)
             try chooseAccess(.ask, in: root)
             root.composer.editor.insertText("pending", replacementRange: .init(location: 0, length: 0))
             root.composer.send()

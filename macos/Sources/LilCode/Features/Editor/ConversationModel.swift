@@ -117,8 +117,16 @@ enum Command {
         selected == nil && canChooseAccess && (connection == nil || draft.access != .none)
     }
 
+    func permits(_ value: Draft) -> Bool {
+        let state = connection?.state
+        return value.input.isAllowed(
+            isReply: selected != nil, hasProject: state == nil || state?.projectID != nil,
+            canApprove: state?.canRequestApproval ?? true)
+    }
+
     func canSend(_ text: String) -> Bool {
-        guard (current?.phase ?? .idle).canSend, Draft.hasMessage(text)
+        let thread = current
+        guard (thread?.phase ?? .idle).canSend, Draft.hasMessage(text), permits(thread?.draft ?? fresh)
         else { return false }
         if let state = connection?.state { return !state.locked && state.canSend }
         return available

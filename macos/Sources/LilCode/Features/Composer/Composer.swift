@@ -312,8 +312,15 @@ final class Composer: Surface, NSTextViewDelegate {
             unavailable.caption(live.notice ?? "")
             unavailable.lineBreakMode = .byTruncatingMiddle
         } else {
-            unavailable.isHidden = model.available
-            unavailable.caption("Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts")
+            if model.available {
+                unavailable.isHidden = model.permits(value)
+                unavailable.isEnabled = false
+                unavailable.caption("Choose project access to start a worktree")
+            } else {
+                unavailable.isHidden = false
+                unavailable.isEnabled = true
+                unavailable.caption("Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts")
+            }
         }
         updateHeight()
         updateSubmit()

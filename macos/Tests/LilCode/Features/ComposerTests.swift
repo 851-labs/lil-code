@@ -325,8 +325,14 @@ struct ComposerTests {
         try choose(project, "lil-code")
         #expect(editor.string == "Unsent")
         #expect(branch.selectedID == "feature/searchable-pickers")
+        let submit = try #require(
+            composer.controls.subviews.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Send" })
+        #expect(submit.isEnabled)
         try choose(location, "New Worktree")
         #expect(model.draft.location == .worktree)
+        #expect(!submit.isEnabled)
+        composer.send()
+        #expect(editor.string == "Unsent" && model.selected == nil)
         try choose(host, "Mac mini")
         #expect(!model.available && composer.height == 132)
         var managed = false
@@ -338,8 +344,7 @@ struct ComposerTests {
         try choose(access, "Read only")
         #expect(model.available && model.draft.access == .readOnly)
         #expect(model.draft.identity.model == "Quick" && model.draft.identity.provider == "Claude")
-        let submit = try #require(
-            composer.controls.subviews.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == "Send" })
+        #expect(submit.isEnabled)
         #expect(submit.sendAction(submit.action, to: submit.target))
         #expect(model.current?.phase == .streaming && model.current?.draft.location == .worktree)
         #expect(root.context.isHidden && !account.isEnabled)

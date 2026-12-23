@@ -127,27 +127,27 @@ struct WorkspaceAccess: Sendable {
             ownerID: scope.deviceID)
     }
 
-    func prepare(_ input: SavedDraft, threadID: String?) throws -> LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>
+    func prepare(_ draft: SavedDraft, threadID: String?) throws -> LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>
     {
-        guard let requestID = input.requestID,
-            let permission = LilCodeAPI.ThreadAccess(rawValue: input.access.rawValue)
+        guard let requestID = draft.requestID,
+            let permission = LilCodeAPI.ThreadAccess(rawValue: draft.access.rawValue)
         else { throw ServiceFailure.invalidRequest }
-        guard scope.projectID != nil || (permission == .none && input.location == .local),
-            permission != .edit || hasApproval
+        guard
+            draft.input.isAllowed(
+                isReply: threadID != nil, hasProject: scope.projectID != nil, canApprove: hasApproval)
         else { throw ServiceFailure.denied }
         if let threadID {
-            guard canContinue, let head = input.expectedHeadTurnID else { throw ServiceFailure.denied }
+            guard canContinue, let head = draft.expectedHeadTurnID else { throw ServiceFailure.denied }
             return try api.prepareTurnStart(
-                requestID: requestID, threadID: threadID, prompt: input.text, access: permission,
+                requestID: requestID, threadID: threadID, prompt: draft.text, access: permission,
                 expectedHeadTurnID: head)
         }
-        guard canStart, input.expectedHeadTurnID == nil,
-            permission != .none || input.location == .local
+        guard canStart, draft.expectedHeadTurnID == nil
         else { throw ServiceFailure.denied }
-        guard input.requestModel == initialModel else { throw ServiceFailure.changed }
+        guard draft.requestModel == initialModel else { throw ServiceFailure.changed }
         return try api.prepareThreadStart(
-            requestID: requestID, accountID: scope.accountID, prompt: input.text, projectID: scope.projectID,
-            location: input.location == .local ? .local : .newWorktree(base: input.baseBranch),
+            requestID: requestID, accountID: scope.accountID, prompt: draft.text, projectID: scope.projectID,
+            location: draft.location == .local ? .local : .newWorktree(base: draft.baseBranch),
             model: initialModel, access: permission)
     }
 

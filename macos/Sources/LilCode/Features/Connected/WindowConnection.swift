@@ -83,10 +83,7 @@ import Foundation
 
     func edit(_ value: Draft) {
         guard !state.locked || state.connecting else { return }
-        let input = ConnectedState.Input(
-            text: value.text, worktree: value.location == .worktree, base: value.branch, access: value.access
-        )
-        send(.edit(state.selected, input))
+        send(.edit(state.selected, value.input))
     }
 
     func serverID(for thread: UUID) -> String? {

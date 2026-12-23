@@ -139,6 +139,8 @@ struct WindowFlowTests {
             }
             try await eventually("Ready to send") { window.display.canSend }
             let root = try #require(window.surface.window.contentView as? Content)
+            let invalid = SavedDraft(text: "No grant", location: .newWorktree, requestID: UUID().uuidString)
+            #expect(throws: ServiceFailure.denied) { try access.prepare(invalid, threadID: nil) }
             root.model.perform(.access(.ask))
             root.model.perform(.location(.worktree))
             root.model.draft.text = "Build it"

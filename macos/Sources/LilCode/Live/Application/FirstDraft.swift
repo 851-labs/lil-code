@@ -131,7 +131,7 @@ extension LiveApplication {
     private func handle(_ intent: WindowIntent, in draft: FirstDraft) {
         guard !quitting, !safety.frozen else { return }
         if case .edit(nil, let input) = intent {
-            guard input.isAllowed(in: nil, hasProject: draft.project != nil, canApprove: true)
+            guard input.isAllowed(isReply: false, hasProject: draft.project != nil, canApprove: true)
             else { return }
             draft.input = input
             return
