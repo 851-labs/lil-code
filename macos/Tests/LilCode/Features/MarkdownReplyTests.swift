@@ -5,6 +5,37 @@ import Testing
 
 @MainActor
 struct MarkdownReplyTests {
+    @Test func wrappedLinesHardBreaksAndListItemsShareOneBaselineInterval() throws {
+        _ = NSApplication.shared
+        let view = MarkdownReply()
+        let source = """
+            A sentence that wraps across several lines in a narrow column so we can measure the first two.
+
+            At the river\\
+            On the bridge
+
+            - Alder
+            - Willow
+            """
+        view.show(source, assets: .init(), wraps: [])
+        _ = view.arrange(width: 215)
+        let text = try #require(view.pieces.first as? Reading)
+        let layout = try #require(text.layoutManager)
+        var baselines = [CGFloat]()
+        layout.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layout.numberOfGlyphs)) {
+            line, _, _, span, _ in
+            baselines.append(line.minY + layout.location(forGlyphAt: span.location).y)
+        }
+        let n = baselines.count
+        try #require(n >= 6)
+        let interval = baselines[1] - baselines[0]
+        let body = ReplyFont.body
+        #expect(abs(interval - (body.ascender - body.descender + body.leading + 7)) < 1)
+        #expect(abs(baselines[n - 3] - baselines[n - 4] - interval) < 1)
+        #expect(abs(baselines[n - 1] - baselines[n - 2] - interval) < 1)
+        #expect(baselines[n - 2] - baselines[n - 3] > interval + 10)
+    }
+
     @Test func stylesAndLinkTargetsStayInsideTheirRanges() throws {
         _ = NSApplication.shared
         let view = MarkdownReply()

@@ -204,12 +204,21 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
         textStorage.enumerateAttribute(Self.chip, in: characters) { value, range, _ in
             guard value != nil else { return }
             let span = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            layoutManager.enumerateEnclosingRects(
-                forGlyphRange: span,
-                withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: textContainer
-            ) { box, _ in
-                NSColor.labelColor.withAlphaComponent(0.09).setFill()
-                NSBezierPath(roundedRect: box.insetBy(dx: -2, dy: 1), xRadius: 5, yRadius: 5).fill()
+            // Selection rectangles include the space below a wrapped line.
+            // Keep the background on the code baseline, including inside headings.
+            let font = ReplyFont.code
+            let height = ceil(font.ascender - font.descender)
+            NSColor.labelColor.withAlphaComponent(0.09).setFill()
+            layoutManager.enumerateLineFragments(forGlyphRange: span) { line, _, _, glyphs, _ in
+                let baseline = line.minY + layoutManager.location(forGlyphAt: glyphs.location).y
+                layoutManager.enumerateEnclosingRects(
+                    forGlyphRange: NSIntersectionRange(span, glyphs),
+                    withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: textContainer
+                ) { box, _ in
+                    let chip = NSRect(
+                        x: box.minX - 2, y: baseline - ceil(font.ascender), width: box.width + 4, height: height)
+                    NSBezierPath(roundedRect: chip, xRadius: 5, yRadius: 5).fill()
+                }
             }
         }
     }
@@ -287,7 +296,7 @@ package enum ReplyFont {
     package static var tableHeading: NSFont { .systemFont(ofSize: body.pointSize, weight: .semibold) }
     package static var code: NSFont { .monospacedSystemFont(ofSize: body.pointSize, weight: .regular) }
     package static var filename: NSFont { .systemFont(ofSize: body.pointSize, weight: .medium) }
-    static let lineSpacing: CGFloat = 3
+    static let lineSpacing: CGFloat = 7
 
     /// Keep the hierarchy relative to the surrounding reply, even at a larger body size.
     package static func heading(_ level: Int) -> NSFont {

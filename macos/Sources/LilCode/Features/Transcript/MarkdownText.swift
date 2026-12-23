@@ -98,8 +98,8 @@ struct MarkdownText {
     ) -> NSMutableAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = ReplyFont.lineSpacing
-        style.paragraphSpacingBefore = previous == nil ? 0 : 10
-        if let previous, case .heading = previous.kind { style.paragraphSpacingBefore = 6 }
+        style.paragraphSpacingBefore = previous == nil ? 0 : 14
+        if let previous, case .heading = previous.kind { style.paragraphSpacingBefore = 4 }
         let firstColumn = range.location == block.range.location
         let depth = firstColumn ? min(4, block.quoteDepth) : 0
         let quote = CGFloat(depth) * Self.quoteIndent
@@ -115,11 +115,10 @@ struct MarkdownText {
                 style.tabStops = [NSTextTab(textAlignment: .left, location: style.headIndent)]
                 prefix = (block.taskChecked.map { $0 ? "☑" : "☐" } ?? marker) + "\t"
             }
-            if let previous {
-                style.paragraphSpacingBefore = previous.listDepth > 0 ? ReplyFont.lineSpacing : 6
-            }
+            // TextKit already includes the line spacing before the next item.
+            if (previous?.listDepth ?? 0) > 0 { style.paragraphSpacingBefore = 0 }
         } else if (previous?.listDepth ?? 0) > 0 {
-            style.paragraphSpacingBefore = 9
+            style.paragraphSpacingBefore = 7
         }
         var font = ReplyFont.body
         var color = block.quoteDepth > 0 ? NSColor.secondaryLabelColor : .textColor
@@ -152,7 +151,7 @@ struct MarkdownText {
         // otherwise repeats TextKit's paragraph gap and list marker indent.
         let newline = (value as NSString).range(of: "\n")
         if newline.location != NSNotFound, let rest = style.mutableCopy() as? NSMutableParagraphStyle {
-            rest.paragraphSpacingBefore = ReplyFont.lineSpacing
+            rest.paragraphSpacingBefore = 0
             rest.firstLineHeadIndent = rest.headIndent
             let start = NSMaxRange(newline)
             line.addAttribute(

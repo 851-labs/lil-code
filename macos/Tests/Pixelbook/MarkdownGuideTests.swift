@@ -82,7 +82,7 @@ struct MarkdownGuideTests {
         let continuation = try #require(
             paragraph.attribute(.paragraphStyle, at: paragraph.length - 1, effectiveRange: nil)
                 as? NSParagraphStyle)
-        #expect(continuation.paragraphSpacingBefore == continuation.lineSpacing)
+        #expect(continuation.paragraphSpacingBefore == 0)
         let text = try rendered("Inline styles")
         func attr(_ name: NSAttributedString.Key, at token: String) throws -> Any? {
             let range = (text.string as NSString).range(of: token)
