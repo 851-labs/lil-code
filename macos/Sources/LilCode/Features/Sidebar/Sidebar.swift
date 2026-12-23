@@ -1,16 +1,25 @@
 import AppKit
 import LilCodeUI
 
+private final class SidebarHeader: Surface {
+    var backgroundMenu: () -> NSMenu? = { nil }
+    override func menu(for event: NSEvent) -> NSMenu? { backgroundMenu() }
+}
+
 final class Sidebar: MaterialPane {
     static let defaultWidth: CGFloat = 254
     let toggle = ToolbarPanelButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     let model: ConversationModel
     let list = NavigationList<SidebarRow.Item>("Threads")
+    private let header = SidebarHeader()
+    let newThread = ActionButton(
+        "square.and.pencil", "New Thread", tip: Shortcut.newThread.help("New Thread"), style: .ghost,
+        size: .large)
     private var organizing = false
     private var selection: UUID?
     private var selectedGroup: SidebarGroup?
     private(set) var rows: [SidebarRow] = []
-    private(set) var arrangement: SidebarLayout
+    private(set) var arrangement = SidebarLayout()
     var focusEditor: () -> Void = {}
     var revealRequest: () -> Void = {}
     var timestampChanged: (Bool) -> Void = { _ in }
@@ -29,11 +38,9 @@ final class Sidebar: MaterialPane {
 
     init(model: ConversationModel) {
         self.model = model
-        arrangement = SidebarLayout(projects: model.projects)
         super.init()
         if model.connection != nil {
-            arrangement.grouping = .none
-            arrangement.properties = [.timestamp, .status, .worktree]
+            arrangement.properties = [.host, .timestamp, .status, .worktree]
         }
         list.onSelect = { [weak self] item, source in
             guard let self else { return }
@@ -63,6 +70,17 @@ final class Sidebar: MaterialPane {
         }
         list.menuForItem = { [weak self] in self?.contextMenu(for: $0) }
         content.add(list, toggle)
+        header.backgroundMenu = { [weak self] in self?.contextMenu(for: nil) }
+        header.addSubview(newThread)
+        newThread.alignment = .left
+        newThread.toolTip = nil
+        newThread.setAccessibilityHelp(Shortcut.newThread.hint)
+        newThread.setAccessibilityLabel("New Thread")
+        newThread.invoke = { [weak self] in
+            self?.model.perform(.newThread)
+            self?.focusEditor()
+        }
+        setSidebarHeader(header, height: 40)
         update()
     }
     required init?(coder: NSCoder) { nil }
@@ -80,6 +98,11 @@ final class Sidebar: MaterialPane {
 
     func update(reveal id: UUID? = nil) {
         guard !organizing else { return }
+        let enabled = model.connection?.state.locked != true
+        if newThread.isEnabled != enabled { newThread.isEnabled = enabled }
+        if let directory = model.connection?.state.directory {
+            arrangement.grouping = directory.grouping
+        }
         // Replying from Archived can move a thread without changing its ID.
         let current = model.current
         let group = current.map(arrangement.parent(of:))
@@ -91,6 +114,10 @@ final class Sidebar: MaterialPane {
         selectedGroup = group
         let selected = selection.map(SidebarRow.Item.thread)
         let reveal = id.map(SidebarRow.Item.thread) ?? (switched ? selected : nil)
+        if next == rows {
+            list.apply(list.items, selected: selected, reveal: reveal)
+            return
+        }
         rows = next
         visibleThreads = rows.compactMap { row in
             if case .thread(let id) = row.item { return id }
@@ -137,6 +164,7 @@ final class Sidebar: MaterialPane {
         super.layout()
         let bar = ToolbarLayout(in: window)
         if toggle.superview === content { bar.position(toggle, x: 12) }
-        layoutSidebar(list, below: bar.height + 8)
+        newThread.place(10, 4, bounds.width - 20, 32)
+        layoutSidebar(list, below: bar.height + 40)
     }
 }

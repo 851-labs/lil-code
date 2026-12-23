@@ -903,6 +903,8 @@ struct GalleryTests {
         let palette = try #require(gallery.stage.sections.first?.example.view.find(CommandPalette.self))
         #expect(!palette.results.isEmpty)
         palette.filter("new thread")
+        #expect(palette.results.map(\.title) == ["New thread"])
+        palette.filter("sidebar")
         palette.move(1)
         let title = try #require(palette.results.dropFirst().first?.title)
         palette.execute()

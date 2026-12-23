@@ -234,6 +234,9 @@ struct SidebarTests {
         let window = makeWindow(content: root, size: CGSize(width: 1220, height: 810))
         defer { window.close() }
         let side = root.sidebar
+        let initial = try #require(side.contextMenu(for: nil).item(withTitle: "Grouping")?.submenu)
+        #expect(initial.item(withTitle: "None")?.state == .on)
+        try choose("Project", in: initial)
         let project = SidebarRow.Item.group(.project("lil-code"))
         let menu = side.contextMenu(for: project)
         for options in [menu, side.contextMenu(for: nil)] {
@@ -245,9 +248,9 @@ struct SidebarTests {
         #expect(grouping.item(withTitle: "Project")?.state == .on)
         try choose("Host", in: grouping)
         #expect(side.arrangement.grouping == .host)
-        #expect(side.rows.contains { $0.item == .group(.host(.mini)) })
+        #expect(side.rows.contains { $0.item == .group(.host(Host.mini.rawValue)) })
         #expect(!side.rows.contains { $0.item == project })
-        let hosts = side.contextMenu(for: .group(.host(.mini)))
+        let hosts = side.contextMenu(for: .group(.host(Host.mini.rawValue)))
         #expect(hosts.item(withTitle: "New Thread") == nil)
         root.context.host.choose(Host.mini.rawValue)
         #expect(model.draft.identity.host == .mini && window.firstResponder === root.composer.editor)
@@ -292,6 +295,7 @@ struct SidebarTests {
         defer { window.close() }
         let frame = try #require(root.superview)
         let side = root.sidebar
+        side.groupBy(.project)
         let list = side.list
         func button(_ item: SidebarRow.Item, inset: CGFloat) throws -> NSButton {
             root.layoutSubtreeIfNeeded()
@@ -372,5 +376,100 @@ struct SidebarTests {
         #expect(side.contextMenu(for: .thread(request.id)).item(withTitle: "Archive")?.isEnabled == false)
         side.organize(.archive(request.id, true))
         #expect(!model.threads[2].archived)
+    }
+
+    private func directoryState(_ count: Int = 9, group: SidebarGrouping = .none) -> ConnectedState {
+        var state = connected()
+        var entries: [ConversationDirectory.Entry] = []
+        for i in 0..<count {
+            let remote = i % 2 == 0
+            let folder = i % 3 == 0 ? nil : state.projects[remote ? 0 : 1]
+            let row = ConnectedState.Row(id: "t\(i)", title: "Thread \(i)", model: "Default")
+            state.threads.append(row)
+            entries.append(
+                .init(
+                    id: row.id, ownerID: remote ? "remote-id" : "mac", host: remote ? "Host 1" : "This Mac",
+                    projectID: folder?.id, project: folder?.name ?? "No Project", accountID: "one",
+                    provider: remote ? "Claude Code" : "Codex", canResume: !remote,
+                    title: row.title, archived: i == 0, updatedAt: 0, working: false, waiting: false,
+                    worktree: false))
+        }
+        state.directory = .init(
+            deviceID: "mac", readerID: "reader", grouping: group, pinned: ["t4", "t1", "t0"],
+            sections: [
+                .init(id: "a", name: "Side Projects", members: ["t3", "t1", "t2"]),
+                .init(id: "b", name: "Icebox", members: []),
+            ], entries: entries)
+        return state
+    }
+
+    @Test func groupingPreservesServerOrderAndDistinctProjectAndHostIdentities() throws {
+        _ = NSApplication.shared
+        var state = directoryState(group: .project)
+        let connection = WindowConnection(state)
+        let model = ConversationModel(connection: connection)
+        let side = Sidebar(model: model)
+        let labels = side.rows.map(\.title)
+        #expect(
+            Array(labels.prefix(8)) == [
+                "Pinned", "Thread 4", "Thread 1", "Side Projects", "Thread 3", "Thread 2", "Icebox", "Projects",
+            ])
+        #expect(labels.contains("Notes · Personal/Clients") && labels.contains("Notes · Work/Clients"))
+        #expect(labels.contains("No Project"))
+        #expect(labels.last == "Archived" && !labels.contains("Thread 0"))
+        #expect(side.visibleThreads.count == 8 && Set(side.visibleThreads).count == 8)
+        let section = try #require(model.sections.first)
+        #expect(connection.sectionID(for: section.id) == "a")
+        side.toggleGroup(.archived)
+        #expect(side.rows.last?.title == "Thread 0")
+        state.directory?.grouping = .host
+        model.apply(state)
+        side.update()
+        #expect(model.sections.first == section)
+        #expect(side.rows.contains { $0.item == .group(.host("remote-id")) && $0.title == "Host 1" })
+        #expect(side.rows.contains { $0.item == .group(.host("mac")) && $0.title == "This Mac" })
+        #expect(!side.rows.contains { $0.help.contains("remote-id") })
+        #expect(side.rows.first { $0.title == "Thread 4" }?.harness == "Claude Code")
+        #expect(side.visibleThreads.count == 9 && Set(side.visibleThreads).count == 9)
+        state.threads = [state.threads[0]]
+        state.directory?.sections = []
+        model.apply(state)
+        side.update()
+        #expect(side.rows.map(\.title) == ["Archived", "Thread 0"])
+    }
+
+    @Test func newThreadStaysAboveScrollingThreadsAndReturnsFocusToComposer() throws {
+        _ = NSApplication.shared
+        var state = directoryState(100)
+        state.selected = "t1"
+        let connection = WindowConnection(state)
+        let root = Content(model: ConversationModel(connection: connection))
+        let window = makeWindow(content: root, size: .init(width: 1030, height: 684))
+        defer { window.close() }
+        let side = root.sidebar
+        let frame = try #require(root.superview)
+        root.layoutSubtreeIfNeeded()
+        let button = side.newThread
+        let before = button.convert(button.bounds, to: side)
+        #expect(before.minY >= ToolbarLayout(in: window).height && before.maxY <= side.list.topPadding)
+        side.list.reveal(.thread(try #require(root.model.threads.last?.id)))
+        side.list.finish()
+        #expect(side.list.documentVisibleRect.minY > 0)
+        #expect(button.convert(button.bounds, to: side) == before)
+        #expect(button.accessibilityLabel() == "New Thread")
+        let point = button.convert(.init(x: button.bounds.midX, y: button.bounds.midY), to: frame.superview)
+        let hit = frame.hitTest(point)
+        #expect(hit === button || hit?.isDescendant(of: button) == true)
+        var requests = 0
+        connection.send = { intent in
+            guard case .select(nil) = intent else { return }
+            requests += 1
+            state.selected = nil
+            root.model.apply(state)
+        }
+        window.makeFirstResponder(side.list)
+        button.performClick(nil)
+        #expect(requests == 1 && root.model.selected == nil)
+        #expect(window.firstResponder === root.composer.editor)
     }
 }

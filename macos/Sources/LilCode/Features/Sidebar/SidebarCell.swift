@@ -12,7 +12,7 @@ extension SidebarRow {
         } else {
             entry.subtitle = detail.isEmpty ? subtitle : subtitle + " · " + detail
         }
-        entry.trailingSymbol = host?.symbol ?? ""
+        entry.trailingSymbol = host.map { Host(rawValue: $0)?.symbol ?? "desktopcomputer" } ?? ""
         if case .thread = item {
             entry.symbol = HarnessSymbol(provider: harness)?.rawValue ?? "bubble.left"
             entry.indicator = symbol
@@ -30,9 +30,6 @@ extension SidebarRow {
             entry.expanded = expanded
             if !group.isSection {
                 entry.parent = .group(.main)
-            } else if !group.isSection {
-                entry.parent = .group(.main)
-                entry.actions = [.init("square.and.pencil", "New thread in " + title)]
             }
         case .thread:
             entry.parent = parent.map(Item.group)

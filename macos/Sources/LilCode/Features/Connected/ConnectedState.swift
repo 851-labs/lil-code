@@ -205,3 +205,17 @@ package enum WindowIntent {
     case newWindow
     case reopenDraft
 }
+
+extension ConnectedState.Project {
+    // Show enough of the parent path to distinguish same-named folders.
+    static func parent(of path: String, among paths: [String]) -> String {
+        let parent = (path as NSString).deletingLastPathComponent
+        let others = paths.filter { $0 != path }.map { ($0 as NSString).deletingLastPathComponent }
+        let components = parent.split(separator: "/")
+        for depth in components.indices {
+            let suffix = components.suffix(depth + 1).joined(separator: "/")
+            if !others.contains(where: { $0.hasSuffix("/" + suffix) }) { return suffix }
+        }
+        return parent
+    }
+}

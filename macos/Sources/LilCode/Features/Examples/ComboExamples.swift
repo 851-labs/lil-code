@@ -10,6 +10,7 @@ extension ComponentStory {
     ) { variant in
         if variant == 1 { return alignmentExample() }
         let model = ConversationModel(client: MockClient())
+        if variant == 0 || variant == 2 { model.perform(.location(.worktree)) }
         let root = ExampleGroup()
         let bar = ContextBar(model: model)
         bar.refresh()
@@ -21,13 +22,13 @@ extension ComponentStory {
             root.add(branch, host)
             let sample = ComponentExample(root, widths: 380...760, resettable: true) { _, _ in 30 }
             sample.note =
-                "Branch aligns to its leading edge and Host to its trailing edge. Scroll the page with a menu open."
+                "Host aligns to its leading edge and Branch to its trailing edge. Scroll the page with a menu open."
             root.arrange = { size in
                 let hostWidth = ceil(host.fittingSize.width)
                 let width = min(ceil(branch.fittingSize.width), size.width - hostWidth - 12)
                 let x = (size.width - width - hostWidth - 12) / 2
-                branch.place(x, 2, width, 26)
-                host.place(x + width + 12, 2, hostWidth, 26)
+                host.place(x, 2, hostWidth, 26)
+                branch.place(x + hostWidth + 12, 2, width, 26)
             }
             model.changed = { [weak bar, weak root, weak sample] in
                 bar?.refresh()

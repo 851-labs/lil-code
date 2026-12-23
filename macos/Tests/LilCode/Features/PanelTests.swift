@@ -259,6 +259,7 @@ struct PanelTests {
             #expect(pane.content.bounds == pane.bounds)
             #expect(pane.fill == .clear)
         }
+        root.sidebar.groupBy(.project)
         let list = root.sidebar.list
         #expect(!list.drawsBackground && list.scrollerStyle == .overlay)
         let thread = SidebarRow.Item.thread(model.threads[0].id)

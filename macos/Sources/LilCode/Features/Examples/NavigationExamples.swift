@@ -51,7 +51,7 @@ extension ComponentStory {
             }
         default:
             sidebar.groupBy(.host)
-            sidebar.toggleGroup(.host(.mac))
+            sidebar.toggleGroup(.host(Host.mac.rawValue))
             model.perform(.select(model.threads[6].id))
         }
         return sidebarExample(sidebar)

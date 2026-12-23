@@ -27,8 +27,15 @@ enum SidebarGroup: Hashable {
     case pinned
     case custom(UUID)
     case main, archived
-    case project(String)
-    case host(Host)
+    case project(String?)
+    case host(String)
+
+    var keepsMemberOrder: Bool {
+        switch self {
+        case .pinned, .custom: true
+        default: false
+        }
+    }
 
     var isSection: Bool {
         switch self {
@@ -61,7 +68,7 @@ struct SidebarRow: Equatable {
     var subtitle = ""
     var status = Status.normal
     var detail = ""
-    var host: Host?
+    var host: String?
     var expanded = false
     var indented = false
     var archived = false
@@ -79,20 +86,15 @@ struct SidebarRow: Equatable {
     var help: String {
         if case .group = item { return (expanded ? "Collapse " : "Expand ") + title }
         let state = subtitle.hasPrefix(status.rawValue) ? "" : status.rawValue
-        return [title, harness, state, subtitle, detail, host?.rawValue ?? "", archived ? "Archived" : ""]
+        return [title, harness, state, subtitle, detail, host ?? "", archived ? "Archived" : ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 
 struct SidebarLayout {
-    var grouping = SidebarGrouping.project
+    var grouping = SidebarGrouping.none
     var properties: Set<SidebarProperty> = [.host, .timestamp, .status, .project, .worktree]
-    var collapsed: Set<SidebarGroup>
-
-    init(projects: [String]) {
-        collapsed = [.archived]
-        collapsed.formUnion(projects.dropFirst(2).map { .project($0) })
-    }
+    var collapsed: Set<SidebarGroup> = [.archived]
 
     func parent(of thread: Conversation) -> SidebarGroup {
         if thread.archived { return .archived }
@@ -100,8 +102,10 @@ struct SidebarLayout {
         if let id = thread.sectionID { return .custom(id) }
         switch grouping {
         case .none: return .main
-        case .project: return .project(thread.project)
-        case .host: return .host(thread.draft.identity.host)
+        case .project:
+            if let entry = thread.directoryEntry { return .project(entry.projectID) }
+            return .project(thread.project == "No Project" ? nil : thread.project)
+        case .host: return .host(thread.directoryEntry?.ownerID ?? thread.draft.identity.host.rawValue)
         }
     }
 
@@ -112,29 +116,65 @@ struct SidebarLayout {
     }
 
     @MainActor func rows(for model: ConversationModel) -> [SidebarRow] {
-        let groups = Dictionary(grouping: model.threads, by: parent(of:))
+        let threads = model.threads
+        var groups: [SidebarGroup: [Int]] = [:]
+        var subgroups: [SidebarGroup] = []
+        for i in threads.indices {
+            let group = parent(of: threads[i])
+            if !group.isSection && groups[group] == nil { subgroups.append(group) }
+            groups[group, default: []].append(i)
+        }
+
         var rows: [SidebarRow] = []
+        rows.reserveCapacity(threads.count + groups.count + model.sections.count)
         func add(_ group: SidebarGroup, _ title: String, _ symbol: String = "") {
             let open = !collapsed.contains(group)
             rows.append(SidebarRow(item: .group(group), title: title, symbol: symbol, expanded: open))
-            for thread in groups[group, default: []] {
-                // Don't strand a pending approval behind a folded project.
-                if !open && (group.isSection || thread.phase == .idle) { continue }
-                rows.append(row(for: thread, in: group, connected: model.connection != nil))
+            guard open || !group.isSection, var indices = groups[group] else { return }
+            if group.keepsMemberOrder {
+                indices.sort { (threads[$0].sidebarPosition ?? .max) < (threads[$1].sidebarPosition ?? .max) }
+            }
+            for index in indices {
+                // Pending approvals stay reachable when a folder or host is folded.
+                if !open, !threads[index].needsReview {
+                    guard case .waiting = threads[index].phase else { continue }
+                }
+                rows.append(row(for: threads[index], in: group, connected: model.connection != nil))
             }
         }
 
         if groups[.pinned] != nil { add(.pinned, "Pinned") }
         for section in model.sections { add(.custom(section.id), section.name) }
-        if model.connection != nil && groups[.main] == nil { return rows }
-        add(.main, grouping.heading)
-        if !collapsed.contains(.main) {
-            switch grouping {
-            case .none: break
-            case .project:
-                for name in model.projects { add(.project(name), name, "folder") }
-            case .host:
-                for host in Host.allCases { add(.host(host), host.rawValue, host.symbol) }
+        if groups[.main] != nil || !subgroups.isEmpty { add(.main, grouping.heading) }
+        if !collapsed.contains(.main), !subgroups.isEmpty {
+            let folders = model.connection?.state.projects ?? []
+            var byName: [String: [String?]] = [:]
+            for group in subgroups {
+                if case .project(let id) = group, let index = groups[group]?.first {
+                    byName[threads[index].project, default: []].append(id)
+                }
+            }
+            for group in subgroups {
+                guard let index = groups[group]?.first else { continue }
+                let first = threads[index]
+                switch group {
+                case .project(let id):
+                    var name = first.project
+                    if let peers = byName[name], peers.count > 1 {
+                        let paths = folders.filter { peers.contains($0.id) }
+                        if let folder = paths.first(where: { $0.id == id }) {
+                            name +=
+                                " · " + ConnectedState.Project.parent(of: folder.path, among: paths.map(\.path))
+                        } else if let offset = peers.firstIndex(of: id) {
+                            name += " · \(offset + 1)"
+                        }
+                    }
+                    add(group, name, "folder")
+                case .host:
+                    let name = first.directoryEntry?.host ?? first.draft.identity.host.rawValue
+                    add(group, name, Host(rawValue: name)?.symbol ?? "desktopcomputer")
+                default: break
+                }
             }
         }
         if groups[.archived] != nil { add(.archived, "Archived") }
@@ -148,9 +188,10 @@ struct SidebarLayout {
     }
 
     private func row(for thread: Conversation, in group: SidebarGroup, connected: Bool) -> SidebarRow {
-        let host = thread.draft.identity.host
+        let host = thread.directoryEntry?.host ?? thread.draft.identity.host.rawValue
         var row = SidebarRow(
-            item: .thread(thread.id), title: thread.title, harness: thread.draft.identity.provider)
+            item: .thread(thread.id), title: thread.title,
+            harness: thread.directoryEntry?.provider ?? thread.draft.identity.provider)
         row.archived = thread.archived
         row.pinned = thread.pinned
         row.indented = !group.isSection
@@ -177,12 +218,17 @@ struct SidebarLayout {
         if properties.contains(.status), row.status != .normal, row.status != .unread {
             details.append(row.status.rawValue)
         }
-        if properties.contains(.project), group != .project(thread.project) { details.append(thread.project) }
+        if properties.contains(.project), group.isSection || grouping != .project, thread.project != "No Project" {
+            details.append(thread.project)
+        }
         if properties.contains(.branch) { details.append(thread.draft.branch) }
         if properties.contains(.worktree), thread.draft.location == .worktree {
             details.append(connected ? "Worktree" : thread.project + "-demo")
         }
-        if properties.contains(.host), group != .host(host) { row.host = host }
+        if properties.contains(.host), group.isSection || grouping != .host {
+            row.host = host
+            if connected, host != Host.mac.rawValue { details.append(host) }
+        }
         row.detail = timestamp(for: thread)
         row.subtitle = details.joined(separator: " · ")
         return row

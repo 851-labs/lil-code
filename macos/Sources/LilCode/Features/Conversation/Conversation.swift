@@ -79,6 +79,8 @@ struct Conversation: Identifiable {
     var pinned = false
     var sectionID: UUID?
     var archived = false
+    var directoryEntry: ConversationDirectory.Entry?
+    var sidebarPosition: Int?
     var draft = Draft()
     var entries: [Entry] = []
     var workRevision: UInt64 = 0

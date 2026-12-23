@@ -59,6 +59,7 @@ final class Content: Surface {
         backdrop.track(transcript.scroll)
         actions.search = { [weak self] in self?.toggleCommands() }
         actions.compose = { [weak self] in self?.startDraft() }
+        sidebar.newThread.invoke = actions.compose
         motion.changed = { [weak self] in
             guard let self else { return }
             if window?.contentView === self { (window as? AppWindow)?.positionActions(at: actionsX) }

@@ -84,6 +84,7 @@ enum Command {
         accounts = [projection.account]
         fresh = projection.fresh
         threads = projection.threads
+        sections = projection.sections
         selected = projection.selected
         changed()
     }

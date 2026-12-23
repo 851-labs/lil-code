@@ -169,6 +169,7 @@ struct InteractionTests {
         let root = Content(model: model)
         let window = makeWindow(content: root, size: .init(width: 1180, height: 810))
         defer { window.close() }
+        root.sidebar.groupBy(.project)
         let list = root.sidebar.list
         func row(_ name: String) -> SidebarRow.Item? {
             list.items.first { $0.title == name }?.id
