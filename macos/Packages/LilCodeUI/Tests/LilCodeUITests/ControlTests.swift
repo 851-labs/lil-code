@@ -135,6 +135,30 @@ struct ControlTests {
         }
     }
 
+    @Test(arguments: [60, 120]) func panelRespondsInTheClickTransaction(_ rate: Int) {
+        let motion = PanelMotion()
+        var frames = [CGPoint]()
+        motion.changed = { [weak motion] in
+            if let motion { frames.append(motion.value) }
+        }
+        let open = CGPoint(x: 254, y: 310)
+        motion.beginSlide(to: open, at: 10, framesPerSecond: rate)
+        let first = motion.value
+        #expect(frames == [first])
+        #expect(first.x > 0 && first.x < open.x)
+        #expect(first.y > 0 && first.y < open.y)
+        // An early callback must never move the panel backwards.
+        motion.advance(to: 10.001, reduceMotion: false)
+        #expect(frames == [first])
+        motion.advance(to: 10.04, reduceMotion: false)
+        let second = motion.value
+        #expect(second.x > first.x)
+        motion.beginSlide(to: .zero, at: 10.04, framesPerSecond: rate)
+        #expect(motion.value.x > 0 && motion.value.x < second.x)
+        motion.advance(to: 10.05, reduceMotion: true)
+        #expect(frames.last == CGPoint.zero)
+    }
+
     @Test func reversingPanelsStartsFromTheLastDisplayedFrame() {
         let motion = PanelMotion()
         let open = CGPoint(x: 254, y: 310)

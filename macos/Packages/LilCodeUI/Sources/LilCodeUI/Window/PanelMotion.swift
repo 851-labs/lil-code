@@ -6,13 +6,14 @@ import AppKit
     let from: CGPoint
     let to: CGPoint
     let start: CFTimeInterval
+    let firstFrame: CFTimeInterval
     private var duration: CFTimeInterval {
         let distance = max(abs(to.x - from.x), abs(to.y - from.y))
         return max(0.10, 0.245 * min(1, distance / 240))
     }
 
     func value(at time: CFTimeInterval) -> CGPoint {
-        let t = (time - start) / duration
+        let t = max(firstFrame, time - start) / duration
         if t <= 0 { return from }
         if t >= 1 { return to }
         let eased = FrameClock.easeOut(t)
@@ -36,15 +37,20 @@ import AppKit
             finish()
             return
         }
-        beginSlide(to: destination, at: CACurrentMediaTime())
+        let rate = view.window?.screen?.maximumFramesPerSecond ?? 60
+        beginSlide(to: destination, at: CACurrentMediaTime(), framesPerSecond: rate)
         clock.start(in: view, receiver: self)
     }
 
     // Keep the clock separate from AppKit scheduling so offscreen tests can
     // exercise a whole interrupted transition without ordering a window.
-    func beginSlide(to destination: CGPoint, at time: CFTimeInterval) {
+    func beginSlide(to destination: CGPoint, at time: CFTimeInterval, framesPerSecond: Int = 0) {
+        // Commit the first frame with the click. Waiting for the display link
+        // here would leave the old geometry in the click's transaction.
+        let lead = framesPerSecond > 0 ? 1 / Double(max(60, framesPerSecond)) : 0
         target = destination
-        slide = PanelSlide(from: value, to: target, start: time)
+        slide = PanelSlide(from: value, to: target, start: time, firstFrame: lead)
+        if lead > 0 { advance(to: time, reduceMotion: false) }
     }
 
     func advance(to time: CFTimeInterval, reduceMotion: Bool) {
@@ -55,7 +61,7 @@ import AppKit
         let next = slide.value(at: time)
         if next == target {
             finish()
-        } else {
+        } else if value != next {
             value = next
             changed()
         }
