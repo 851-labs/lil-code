@@ -323,6 +323,13 @@ final class Content: Surface {
     }
 
     private func layoutTitles(in area: CGRect) {
+        // The window already aligned this area. Rounding again inside a
+        // half-point toolbar origin moves the labels toward the inspector.
+        func place(_ label: NSTextField, at x: CGFloat, width: CGFloat) {
+            let frame = CGRect(x: x, y: area.minY, width: max(0, width), height: area.height)
+            if label.frame != frame { label.frame = frame }
+        }
+
         let width = motion.value.y.rounded()
         let split = area.maxX - width
         let end = inspectorButton == nil ? area.maxX - 14 : min(split - 14, area.maxX - 60)
@@ -335,14 +342,14 @@ final class Content: Surface {
         if !projectTitle.isHidden {
             // Keep more room for the chat when both names need truncation.
             let limit = max(floor(space * 0.4), space - ceil(header.fittingSize.width))
-            projectTitle.place(x, area.minY, min(ceil(projectTitle.fittingSize.width), limit), area.height)
-            titleSeparator.place(projectTitle.frame.maxX + gap, area.minY, slash, area.height)
+            place(projectTitle, at: x, width: min(ceil(projectTitle.fittingSize.width), limit))
+            place(titleSeparator, at: projectTitle.frame.maxX + gap, width: slash)
             x = titleSeparator.frame.maxX + gap
         }
-        header.place(x, area.minY, end - x, area.height)
+        place(header, at: x, width: end - x)
         guard let changes else { return }
         changes.title.isHidden = width <= 76
-        changes.title.place(split + 16, area.minY, width - 76, area.height)
+        place(changes.title, at: split + 16, width: width - 76)
     }
 
     override func layout() {

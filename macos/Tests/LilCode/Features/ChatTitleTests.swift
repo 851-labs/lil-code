@@ -89,6 +89,18 @@ struct ChatTitleTests {
             #expect(left.minX > root.actionView.convert(root.actionView.bounds, to: root).maxX)
             #expect(left.maxX < right.minX && right.maxX <= inspector.frame.minX - 14)
             #expect(live.window.title == "\(project) / \(thread) — \(AppEdition.current.name)")
+
+            // A native toolbar item can have a fractional origin. The labels
+            // should stay at the same positions relative to the window.
+            let item = root.toolbarTitle
+            let origin = item.bounds.origin
+            let frames = labels.map { $0.convert($0.bounds, to: root) }
+            item.setBoundsOrigin(CGPoint(x: origin.x + 0.5, y: origin.y))
+            item.needsLayout = true
+            let shifted = fields(in: root).map { $0.convert($0.bounds, to: root) }
+            #expect(shifted == frames)
+            item.setBoundsOrigin(origin)
+            item.needsLayout = true
         }
     }
 }
