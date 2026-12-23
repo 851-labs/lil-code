@@ -1,6 +1,7 @@
 """Run pinned Mac client and update tests against a reviewed ad hoc package."""
 
 import argparse
+import json
 import re
 import subprocess
 import tempfile
@@ -74,16 +75,41 @@ UPDATES = {
 }
 
 
-def check_results(report, required):
+def failure_locations(events):
+    """Extract source references only. Messages and file paths can contain private data."""
+    locations = set()
+    if events is None or not events.is_file():
+        return locations
+    with events.open("rb") as stream:
+        for row in stream:
+            try:
+                issue = json.loads(row)["payload"]["issue"]
+                if issue.get("isFailure") is not True:
+                    continue
+                source = issue["sourceLocation"]
+                file_id, line = source["fileID"], source["line"]
+                if (re.fullmatch(r"LilCode(?:Client|Live|Updates)Tests/[A-Za-z0-9_]+\.swift", file_id)
+                        and type(line) is int and 0 < line < 1_000_000):
+                    locations.add(f"{file_id}:{line}")
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue
+    return locations
+
+
+def check_results(report, required, events=None):
     passed = set()
+    failed = set()
     for case in ET.parse(report).iter("testcase"):
         test = case.get("classname", "") + "." + case.get("name", "")
         if case.find("failure") is not None or case.find("error") is not None:
             # Never forward assertion payloads, CLI diagnostics or profile data.
             name = test if re.fullmatch(r"[A-Za-z0-9_.():]+", test) else "(invalid name)"
-            raise ValueError("Failed Swift test " + name)
-        if case.find("skipped") is None and "time" in case.attrib:
+            failed.add(name)
+        elif case.find("skipped") is None and "time" in case.attrib:
             passed.add(test)
+    if failed:
+        details = sorted(failed) + sorted(failure_locations(events))
+        raise ValueError("Failed Swift tests " + ", ".join(details))
     require(required <= passed, "Missing or skipped Swift tests " + ", ".join(sorted(required - passed)))
     return len(passed)
 
@@ -91,16 +117,17 @@ def check_results(report, required):
 def run_suite(package, target, expected, env):
     verify_pin(package)
     report = Path(env["HOME"]) / (target + ".xml")
+    events = report.with_suffix(".jsonl")
     print(f"Building and running {target}", flush=True)
     result = subprocess.run(
         ["/usr/bin/xcrun", "swift", "test", "--force-resolved-versions", "--disable-netrc",
          "--disable-keychain", "--disable-xctest", "--no-parallel", "-j", "2",
-         "--filter", target, "--xunit-output", report],
+         "--filter", target, "--xunit-output", report, "--event-stream-output-path", events],
         cwd=package, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
         stderr=subprocess.STDOUT,
     )
     require(report.is_file(), f"No Swift test report for {target}. Check dependencies and compilation.")
-    count = check_results(report, expected)
+    count = check_results(report, expected, events)
     require(result.returncode == 0, f"{target} exited with status {result.returncode}")
     print(f"{target} passed {count} tests, including all required cases", flush=True)
 

@@ -1,6 +1,7 @@
 """Keep rehearsal tied to the packaged executable and mandatory Swift tests."""
 
 from io import StringIO
+import json
 import os
 import tempfile
 import unittest
@@ -86,6 +87,30 @@ class ClientTests(unittest.TestCase):
             body = '<testcase classname="Live" name="required()" time="1"/>'
             report.write_text(f"<testsuite>{body}{skipped}</testsuite>")
             self.assertEqual(check_client.check_results(report, {"Live.required()"}), 1)
+
+    def test_failed_suite_reports_all_test_names_and_safe_locations_only(self):
+        def event(name, line, failed=True):
+            location = {"fileID": name, "filePath": "/private/file", "line": line}
+            issue = {"isFailure": failed, "sourceLocation": location}
+            return json.dumps({"payload": {"issue": issue, "messages": ["private"]}})
+
+        with tempfile.TemporaryDirectory() as directory:
+            events = Path(directory) / "events.jsonl"
+            events.write_text("\n".join([
+                event("LilCodeClientTests/TitleTests.swift", 34),
+                event("LilCodeClientTests/TitleTests.swift", 34),
+                event("LilCodeClientTests/../private.swift", 9),
+                event("LilCodeClientTests/TitleTests.swift", "private"),
+                event("LilCodeClientTests/Other.swift", 1, False),
+                '{"payload":{}}', 'truncated private',
+            ]))
+            report = StringIO('<testsuite><testcase classname="A" name="one()">'
+                              '<failure message="private"/></testcase>'
+                              '<testcase classname="B" name="two()"><error/></testcase></testsuite>')
+            with self.assertRaises(ValueError) as error:
+                check_client.check_results(report, set(), events)
+            self.assertEqual(str(error.exception),
+                             "Failed Swift tests A.one(), B.two(), LilCodeClientTests/TitleTests.swift:34")
 
     @patch("check_client.helper.export_source")
     @patch("check_client.bundle.verify_package")
