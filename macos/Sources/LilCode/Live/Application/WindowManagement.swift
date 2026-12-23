@@ -77,7 +77,7 @@ extension LiveApplication {
             guard let self, let window else { return }
             reopenDraft(after: window)
         }
-        window.catalog = catalog
+        updateSidebar(in: window)
         if initial != nil && window.surface.canReopenDraft() { window.showSavedDraft() }
         window.reconnect = { [weak self, weak window] in
             guard let self, let window else { return }

@@ -48,8 +48,26 @@ extension LiveApplication {
 
     func publishCatalog(_ choices: WorkspaceCatalog) {
         catalog = choices
-        for window in windows.values { window.catalog = choices }
-        for draft in draftWindows.values { draft.render(catalog) }
+        for window in windows.values { updateSidebar(in: window) }
+        for draft in draftWindows.values {
+            draft.browser.followArchive(in: catalog, using: sidebarReader)
+            draft.render(catalog)
+        }
+    }
+
+    func updateSidebar(in window: LiveWindow) {
+        let scope = window.access.scope
+        let editor = window.drafts.value.selected.flatMap { id -> String? in
+            guard window.snapshot.phase != .denied, window.snapshot.phase != .unsupported,
+                catalog.deviceID == scope.deviceID, let row = catalog.history[id], row.ownerID == scope.deviceID,
+                row.accountID == scope.accountID, row.projectID == scope.projectID,
+                row.agent == window.access.agent,
+                row.projectID.flatMap({ catalog.projectBindings[$0] }) == scope.projectBinding
+            else { return nil }
+            return id
+        }
+        window.browser.followArchive(in: catalog, using: sidebarReader, editor: editor)
+        window.catalog = catalog
     }
 
     func navigate(_ destination: WorkspaceDestination, in window: LiveWindow) {

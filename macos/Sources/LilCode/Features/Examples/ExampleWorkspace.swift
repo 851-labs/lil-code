@@ -103,6 +103,7 @@ import Foundation
         case .organize(let edit):
             guard organization?.apply(edit) == true else { return }
         case .edit(let id, let input):
+            guard !state.browsing else { return }
             // AppKit already displays the edit. Project it on the next snapshot.
             drafts.edit(input, in: id, hasProject: state.projectID != nil, canApprove: state.canRequestApproval)
             return
@@ -242,6 +243,10 @@ import Foundation
         } else {
             state.canDecide = false
             state.canSend = state.hasAccount
+        }
+        state.browsing = false
+        if let id = state.selected, directory.entries[id]?.archived == true {
+            state.showArchivedConversation()
         }
         model.apply(state)
     }

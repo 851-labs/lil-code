@@ -24,6 +24,16 @@ package struct ConnectedState {
     package var canRequestApproval = false
     /// A read-only page can still navigate, scroll, search and load earlier messages.
     package var browsing = false
+
+    package mutating func showArchivedConversation() {
+        browsing = true
+        canSend = false
+        canStop = false
+        canDecide = false
+        notice = "Archived conversation"
+        recovery = nil
+    }
+
     var canChooseAccess: Bool { projectID != nil && projectAvailable && !locked && !browsing }
 
     struct Profile: Hashable {

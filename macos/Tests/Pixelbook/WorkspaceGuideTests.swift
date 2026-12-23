@@ -216,6 +216,12 @@ struct WorkspaceGuideTests {
         #expect(editor.string == "Mark the crossing." && picker.selectedID == "codex")
         model.perform(.select(try #require(model.threads.last).id))
         #expect(editor.string == "What about shortcuts?" && picker.selectedID == "claude")
+        let current = try #require(model.selected)
+        content.sidebar.organize(.archive(current, true))
+        #expect(model.current?.archived == true && !editor.isEditable && !model.canSend(editor.string))
+        content.sidebar.organize(.archive(current, false), reveal: current)
+        #expect(model.current?.archived == false && editor.isEditable && editor.string == "What about shortcuts?")
+        #expect(picker.selectedID == "claude")
     }
 
     @Test func sampleFoldersUseStableIDsAndNeverCarryPermissionsAcrossDrafts() throws {

@@ -48,12 +48,37 @@ import LilCodeSDK
     }
 
     func begin(_ target: ConversationTarget) -> Selection {
+        let next = select(target)
+        changed()
+        return next
+    }
+
+    private func select(_ target: ConversationTarget) -> Selection {
         cancel()
         let prior = cache.last { $0.target.id == target.id && target.matches($0.transcript.thread) }
         let next = Selection(target, cached: prior)
         selection = next
-        changed()
         return next
+    }
+
+    /// The account feed omits archived threads. Keep the open page on its
+    /// original conversation using the sidebar's read grant. Restoring a
+    /// different account's page must never switch the underlying editor.
+    func followArchive(in catalog: WorkspaceCatalog, using reader: SidebarReader?, editor: String? = nil) {
+        guard let id = selection?.target.id ?? editor, let row = catalog.history[id],
+            row.archived != (selection?.target.row.archived ?? false),
+            row.archived || editor != id,
+            let reader, let directory = catalog.directory, reader.matches(directory),
+            let target = ConversationTarget(id, in: catalog)
+        else { return }
+        if let previous = selection?.target {
+            guard previous.reader == target.reader, previous.device == target.device,
+                previous.row.matches(row), previous.row.location == row.location,
+                previous.binding == target.binding
+            else { return }
+        }
+        // The caller renders the complete catalog immediately after this call.
+        read(select(target), using: reader)
     }
 
     func fail(_ current: Selection, _ error: Error) {

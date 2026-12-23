@@ -497,6 +497,108 @@ struct SharedSidebarTests {
         }
     }
 
+    @Test func archivingAnOpenThreadMakesItReadOnlyAndRestoringPreservesItsReply() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let setup = fixture.setup
+        try await fixture.managed { service, _ in
+            let reader = try await SidebarReader.open(service)
+            let access = try await makeAccounts(fixture, using: service)[0]
+            let id = try await start("Field notes", on: access)
+            let app = LiveApplication.hidden(root: fixture.root, service: service, setup: setup)
+            defer { app.closeHiddenWindows() }
+            app.service = service
+            app.sidebarReader = reader
+            app.updateCatalog(try await reader.read(setup))
+            try app.open(access, restoring: [.init(selected: id)])
+            let window = try #require(app.windows.values.first)
+            let root = try #require(window.surface.window.contentView as? Content)
+            try await eventually("The selected conversation is editable") { window.display.canSend }
+            let thread = try #require(root.model.selected)
+            let editor = root.composer.editor
+            editor.insertText("Save for later", replacementRange: editor.selectedRange())
+            root.sidebar.organize(.archive(thread, true))
+            #expect(!window.display.canSend && !window.display.canDecide && !window.display.canStop)
+            #expect(!editor.isEditable && window.display.selected == id)
+            window.handle(.edit(id, .init(text: "Stale input")))
+            #expect(window.drafts.value.threads[id]?.text == "Save for later")
+            await app.sidebarChanges.task?.value
+            try await eventually("The archive uses a read-only transcript") {
+                window.display.browsing && root.model.current?.entries.count == 2
+                    && root.model.current?.archived == true
+            }
+            #expect(window.display.selected == id && !editor.isEditable)
+            let draft = app.startDraft(after: window.surface)
+            let other = try #require(draft.surface.window.contentView as? Content)
+            let prompt = other.composer.editor
+            prompt.insertText("Keep separate", replacementRange: prompt.selectedRange())
+            let archived = try #require(other.model.threads.first { $0.archived })
+            other.model.perform(.select(archived.id))
+            try await eventually("Unbound drafts can browse the archive") {
+                other.model.current?.entries.count == 2 && !prompt.isEditable
+            }
+            root.sidebar.organize(.archive(thread, false), reveal: thread)
+            #expect(!window.display.canSend && !editor.isEditable)
+            #expect(other.model.selected == archived.id && !prompt.isEditable)
+            await app.sidebarChanges.task?.value
+            try await eventually("The original conversation and unsent reply are restored together") {
+                window.display.canSend && root.model.selected == thread && editor.isEditable
+                    && editor.string == "Save for later" && root.model.current?.entries.count == 2
+            }
+            #expect(window.access.scope == access.scope && !window.display.browsing)
+            try await eventually("A restore in another window never chooses an account") {
+                other.model.selected == archived.id && other.model.current?.entries.count == 2
+                    && other.model.current?.archived == false && !prompt.isEditable
+            }
+            #expect(app.windows.count == 1 && app.draftWindows.count == 1)
+            other.model.perform(.newThread)
+            #expect(prompt.string == "Keep separate" && prompt.isEditable)
+        }
+    }
+
+    @Test func deniedOrganizationRollsBackWithoutChangingAuthorityOrTheDraft() async throws {
+        try await RustWorkspace.withWorkspace { fixture in
+            let service = fixture.service
+            let app = LiveApplication.hidden(
+                root: fixture.profileURL.deletingLastPathComponent(), service: service)
+            defer { app.closeHiddenWindows() }
+            let reader = try await SidebarReader.open(service)
+            app.service = service
+            app.sidebarReader = reader
+            let original = try await reader.read(app.setup)
+            app.updateCatalog(original)
+            let directory = try #require(original.directory)
+            let organizer = try await reader.organizer(using: service)
+            let grant = try await organizer.currentClient()
+            let draft = app.startDraft()
+            let root = try #require(draft.surface.window.contentView as? Content)
+            let editor = root.composer.editor
+            editor.insertText("Unsaved prompt", replacementRange: editor.selectedRange())
+            let sidebar = root.sidebar
+            try #require(sidebar.canOrganize && directory.grouping == .none)
+
+            _ = try await fixture.simulateOtherClient("client.revoke", parameters: ["clientId": grant.clientID])
+            sidebar.groupBy(.host)
+            #expect(sidebar.arrangement.grouping == .host)
+            await app.sidebarChanges.task?.value
+            #expect(sidebar.arrangement.grouping == .none)
+            #expect(app.sidebarChanges.pending.isEmpty)
+            #expect(app.catalog.directory == directory)
+            let checked = try await reader.read(app.setup)
+            #expect(checked.directory == directory && app.sidebarReader != nil)
+            #expect(editor.string == "Unsaved prompt" && draft.surface.window.firstResponder === editor)
+
+            _ = try await fixture.simulateOtherClient(
+                "client.revoke", parameters: ["clientId": directory.readerID])
+            sidebar.groupBy(.project)
+            await app.sidebarChanges.task?.value
+            #expect(app.sidebarReader == nil && app.catalog.directory == nil)
+            #expect(!sidebar.canOrganize && app.sidebarChanges.pending.isEmpty)
+            #expect(draft.input.text == "Unsaved prompt" && editor.string == draft.input.text)
+            #expect(draft.surface.window.firstResponder === editor && app.windows.isEmpty)
+        }
+    }
+
     @Test func rejectingOneEditReplaysNewerEditsAndDiscardsStaleOrRevokedReads() throws {
         let initial = WorkspaceCatalog(
             directory: .init(

@@ -17,10 +17,13 @@ struct ConversationTarget: Sendable {
 
     init?(_ id: String, in catalog: WorkspaceCatalog) {
         guard let directory = catalog.directory, let row = catalog.history[id],
-            row.threadID.utf8.elementsEqual(id.utf8), let entry = directory.entries[id],
+            row.threadID.utf8.elementsEqual(id.utf8), var entry = directory.entries[id],
             entry.ownerID == row.ownerID, entry.accountID == row.accountID,
-            entry.projectID == row.projectID, entry.archived == row.archived
+            entry.projectID == row.projectID
         else { return nil }
+        // A pending change can only reduce access. Keep an archived page
+        // readable until the restore and the next authorized read complete.
+        entry.archived = entry.archived || row.archived
         self.reader = directory.readerID
         self.device = directory.deviceID
         self.row = row

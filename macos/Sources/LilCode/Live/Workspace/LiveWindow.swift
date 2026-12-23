@@ -303,6 +303,7 @@ import Observation
             guard current == nil else { return }
             navigate(.addProject)
         case .edit(let id, let input):
+            guard !display.browsing else { return }
             let pending = drafts.input(id)?.requestID != nil
             guard
                 drafts.edit(

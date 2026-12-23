@@ -184,6 +184,13 @@ extension WorkspaceCatalog {
         state.harnesses = harnesses
         let titles = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
         guard let directory else { return }
+        // A pending archive takes effect immediately. A restore must also be
+        // confirmed in the server's thread record before editing can resume.
+        if !state.browsing, let id = state.selected,
+            directory.entries[id]?.archived == true || history[id]?.archived == true
+        {
+            state.showArchivedConversation()
+        }
         let active = Set(state.threads.map(\.id))
         for key in directory.order where !active.contains(key) {
             guard let thread = history[key], let entry = directory.entries[key] else { continue }
