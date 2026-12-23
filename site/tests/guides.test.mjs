@@ -315,7 +315,7 @@ test('Mac welcome, project permissions and recovery are findable separately from
   const section = id => dev.sections.find(s => s.id === id).blocks.join(' ')
   assert.equal(dev.sections[0].id, 'first-run')
   assert.ok(section('first-run').includes('](/mac-preview#setup)'))
-  assert.match(section('first-run'), /Get Started.*draft.*Chats.*Choose Harness.*Send/)
+  assert.match(section('first-run'), /Get Started.*draft.*New Thread.*Choose Harness.*Send/)
   assert.match(section('first-run'), /lock.*No project access.*Select a project.*permission menu/)
   assert.doesNotMatch(section('first-run'), /Local Chat|Project Coding|API key|Continue with (Codex|Claude Code)/)
   assert.match(section('accounts'), /Codex.*ChatGPT.*Claude Code.*Claude.ai/)
@@ -326,14 +326,14 @@ test('Mac welcome, project permissions and recovery are findable separately from
   const preview = guides.find(g => g.path === '/mac-preview').sections.find(s => s.id === 'setup')
   assert.deepEqual(preview.blocks.find(b => b.rows).rows.map(([mode]) => mode), ['Local Chat', 'Project Coding'])
   assert.doesNotMatch(JSON.stringify(preview.blocks), /Choose Harness|Get Started/)
-  assert.match(section('add-project'), /Trust and Add.*No project access.*Read only/)
+  assert.match(section('add-project'), /Add Project….*No project access.*Read only/)
   assert.match(section('next-message'), /blank reply.*No project access.*draft/)
   assert.match(section('next-message'), /Folder.*Allow Once/)
   for (const [query, hash] of [
     ['Get Started', 'first-run'], ['Choose Harness', 'first-run'],
     ['Settings', 'settings'], ['Manage Accounts', 'settings'], ['Cancel Sign-In', 'accounts'],
     ['Use this separately billed API account', 'settings'],
-    ['Trust and Add', 'add-project'], ['New messages arrived', 'next-message'],
+    ['Manage Projects', 'add-project'], ['New messages arrived', 'next-message'],
     ['Welcome', 'first-run'], ['Switch accounts', 'settings'],
   ]) {
     const [result] = searchGuides(query)
@@ -345,14 +345,20 @@ test('Mac welcome, project permissions and recovery are findable separately from
   assert.ok(retry.some(r => r.path === dev.path && r.hash === 'next-message'))
 })
 
-test('Dev lists local conversations across accounts and reopens a thread with its original account', () => {
+test('Dev chooses a project on New Thread and reopens conversations with their original accounts', () => {
   const guide = guides.find(g => g.path === '/mac-dev')
   const threads = guide.sections.find(section => section.id === 'threads').blocks.join(' ')
-  assert.match(threads, /this Mac.*Chats.*project.*across accounts/)
+  assert.match(threads, /sidebar.*messages and draft.*⌘N/)
+  const project = guide.sections.find(section => section.id === 'add-project').blocks.join(' ')
+  assert.match(project, /New Thread.*Below the composer.*This Mac.*project picker.*Add Project….*Add Project/)
+  assert.match(project, /Manage Projects….*hide or show.*this Mac.*threads and permissions/)
+  assert.doesNotMatch(project, /Trust and Add/)
+  assert.match(project, /No Project.*New Thread/)
+  assert.doesNotMatch(JSON.stringify(guide), /in the sidebar to turn|Select .{0,2}Chats|New Thread in Current Project|Add a project in the sidebar/)
   assert.match(threads, /Codex.*New Chat with Claude Code.*Replies still go to Codex/)
   assert.ok(threads.includes('](/mac-dev#accounts)'))
   assert.match(threads, /Reopen Saved Draft.*composer.*Thread.*own window/)
-  assert.match(threads, /same account.*trusted project folder.*Chats.*merged or sent/)
+  assert.match(threads, /same account.*trusted project folder.*No Project.*merged or sent/)
   for (const query of ['Return to a thread', 'Reopen Saved Draft']) {
     const [hit] = searchGuides(query)
     assert.equal(hit.path, guide.path, query)

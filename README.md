@@ -12,9 +12,9 @@ Lil Code is a local-first development environment for working with coding agents
 
 [Build Lil Code Dev with a fresh profile](https://code.lil.tech/mac-dev#build) and open the copy in the new folder. It has its own settings, drafts, Keychain entries and server data. The installed preview still uses the setup above.
 
-1. Click [Get Started](https://code.lil.tech/mac-dev#first-run) and type in the new draft. You can start without a folder or an account.
+1. Click [Get Started](https://code.lil.tech/mac-dev#first-run) and type in **New Thread**. You can start without a folder or an account.
 2. [Choose a harness](https://code.lil.tech/mac-dev#accounts) in the composer. Codex and Claude Code share a sidebar. Each thread keeps its original account and billing. [API keys](https://code.lil.tech/mac-dev#settings) use separate billing.
-3. [Add a project](https://code.lil.tech/mac-dev#add-project) when you need files. Choose [project access](https://code.lil.tech/projects-and-threads#access) in the composer. A new conversation starts with **No project access**, even in a trusted folder.
+3. [Choose or add a project](https://code.lil.tech/mac-dev#add-project) below the composer on **New Thread** when you need files. Choose [project access](https://code.lil.tech/projects-and-threads#access) in the composer. A new conversation starts with **No project access**, even in a trusted folder.
 
 To explore the interface without a server or account, use the [simulated Mac app](https://code.lil.tech/mac-app) or [Pixelbook, the component gallery](macos/README.md#explore-with-sample-data).
 
