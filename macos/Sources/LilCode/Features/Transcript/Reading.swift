@@ -427,6 +427,20 @@ final class BlockRow: Surface {
         return true
     }
 
+    func prepareFenceForReuse() -> Bool {
+        guard case .code = block, copy.icon == "doc.on.doc",
+            !copy.isHighlighted, !wrap.isHighlighted,
+            window?.firstResponder !== copy, window?.firstResponder !== wrap,
+            codeScroll.documentVisibleRect.minX == 0,
+            body.prepareForReuse()
+        else { return false }
+        highlight?.cancel()
+        highlight = nil
+        block = nil
+        toggleWrap = {}
+        return true
+    }
+
     @objc private func disclose() { toggle() }
 
     func setWrapped(_ value: Bool) {

@@ -98,6 +98,35 @@ struct ReplyViewportTests {
         #expect(third.superview == nil)
     }
 
+    @Test func reusingAMixedReplyRebindsFencesToTheirNewLocations() throws {
+        _ = NSApplication.shared
+        let view = Transcript()
+        view.frame = NSRect(x: 0, y: 0, width: 810, height: 600)
+        view.layoutSubtreeIfNeeded()
+        func open(_ source: String) throws -> MarkdownReply {
+            view.show(Conversation(project: "A", title: "A", entries: [Entry(.reply(source))]))
+            return try #require(view.views.values.first as? MarkdownReply)
+        }
+        let initial = try open("Before\n\n~~~swift\nlet one = 1\n~~~")
+        let code = try #require(initial.piece(at: 1) as? BlockRow)
+        code.toggleWrap()
+        #expect(code.wrapped)
+        let changed = try open("~~~rust\nlet two = 2;\n~~~\n\nAfter")
+        #expect(changed === initial && changed.piece(at: 0) === code)
+        #expect(!code.wrapped && code.body.string == "let two = 2;")
+        #expect((changed.piece(at: 1) as? Reading)?.string == "After")
+        code.toggleWrap()
+        #expect(code.wrapped)
+        code.body.setSelectedRange(.init(location: 0, length: 3))
+        let next = try open("Next\n\n~~~swift\nlet three = 3\n~~~")
+        let replacement = try #require(next.piece(at: 1) as? BlockRow)
+        #expect(code.superview == nil && replacement !== code)
+        #expect(!replacement.wrapped && replacement.body.string == "let three = 3")
+        let last = try open("No code here.")
+        #expect(last.pieces.count == 1 && replacement.superview == nil)
+        #expect(last.subviews.allSatisfy { !($0 is BlockRow) })
+    }
+
     @Test func oldReplyCannotAppearAsAPlaceholderDuringAnAsynchronousSwitch() throws {
         _ = NSApplication.shared
         let view = Transcript()

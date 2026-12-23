@@ -100,10 +100,12 @@ final class Transcript: Surface {
             restore = thread.flatMap { anchors[$0] }
             if case .waiting = item?.phase { restore = nil }
             measured.removeAll(keepingCapacity: true)
-            for row in views.values {
+            // Follow mode mounts from the tail. Reuse rows in place when
+            // both conversations have a similar mix of text and code.
+            for row in views.values.sorted(by: { $0.frame.minY < $1.frame.minY }) {
                 if item != nil, let prompt = row as? BlockRow, prompt.preparePromptForReuse() {
                     prompts.append(prompt)
-                } else if item != nil, let reply = row as? MarkdownReply, reply.prepareProseForReuse() {
+                } else if item != nil, let reply = row as? MarkdownReply, reply.prepareForReuse() {
                     replies.append(reply)
                 } else if item != nil, let actions = row as? AnswerActions, actions.prepareForReuse() {
                     answers.append(actions)

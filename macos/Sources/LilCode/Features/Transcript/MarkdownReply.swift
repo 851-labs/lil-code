@@ -32,12 +32,26 @@ final class MarkdownReply: Surface {
 
     static let synchronousLimit = 16_384
 
-    /// Reuse only the TextKit view for a single synchronous prose run.
-    /// A pending parse or a fence can own work and controls for the old thread.
-    func prepareProseForReuse() -> Bool {
-        guard pending == nil, index.count == 1, let reading = mounted[0] as? Reading,
-            reading.prepareForReuse()
-        else { return false }
+    // A new reply can have entirely different piece indices. Reuse visible
+    // views by kind until the next synchronous arrange, never across an await.
+    private var prose = [Reading]()
+    private var fences = [BlockRow]()
+
+    func prepareForReuse() -> Bool {
+        guard pending == nil, !pieces.isEmpty else { return false }
+        for view in pieces {
+            if let reading = view as? Reading, reading.prepareForReuse() {
+                prose.append(reading)
+            } else if let panel = view as? BlockRow, panel.prepareFenceForReuse() {
+                fences.append(panel)
+            } else {
+                view.removeFromSuperview()
+            }
+        }
+        guard !prose.isEmpty || !fences.isEmpty else { return false }
+        mounted.removeAll(keepingCapacity: true)
+        pieces.removeAll(keepingCapacity: true)
+        wrapped.removeAll(keepingCapacity: true)
         original = nil
         text = nil
         pendingBookmark = nil
@@ -139,7 +153,12 @@ final class MarkdownReply: Surface {
         let view: NSView
         switch part {
         case .prose(let text):
-            let reading = old as? Reading ?? Reading(markdown: true)
+            let reading = old as? Reading ?? prose.popLast() ?? Reading(markdown: true)
+            // Attaching text at zero width makes TextKit lay out one glyph
+            // per line before it learns the actual column width.
+            if let width, reading.frame.width != width {
+                reading.setFrameSize(NSSize(width: width, height: reading.frame.height))
+            }
             reading.onLink = { [weak self, weak reading] value in
                 guard let reading else { return }
                 self?.open(value, reading)
@@ -147,7 +166,7 @@ final class MarkdownReply: Surface {
             reading.display(text)
             view = reading
         case .fence(let tag, let source):
-            let panel = old as? BlockRow ?? BlockRow()
+            let panel = old as? BlockRow ?? fences.popLast() ?? BlockRow()
             // All panel controls fit inside its bounds. Let AppKit skip
             // redrawing offscreen buttons when the reply grows.
             if old !== panel { panel.clipsToBounds = true }
@@ -168,13 +187,17 @@ final class MarkdownReply: Surface {
         if old !== view {
             old?.removeFromSuperview()
             mounted[i] = view
-            addSubview(view)
+            if view.superview !== self { addSubview(view) }
         }
         valid.insert(i)
         return view
     }
 
     private func retain(_ visible: Range<Int>) {
+        for row in prose { row.removeFromSuperview() }
+        for row in fences { row.removeFromSuperview() }
+        prose.removeAll(keepingCapacity: true)
+        fences.removeAll(keepingCapacity: true)
         for (i, view) in mounted where !visible.contains(i) {
             view.removeFromSuperview()
             mounted[i] = nil
