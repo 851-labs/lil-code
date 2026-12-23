@@ -124,22 +124,30 @@ Select a heading or use the Up and Down
 keys to move between examples. The selection follows the page as you scroll.
 In a narrow window the inspector temporarily replaces the sidebar.
 
-Open **Transcript** to explore the
-seven [Codex transcript examples](Docs/CodexTranscript.md). Expand **Worked
-for 45s**, open the nine searches, inspect a query, or jump to **Mixed calls**
-to open sample files and command details. Select a thumbnail to preview it.
-Escape returns to the strip. Look for **Reset** on examples that keep
-state, such as an editable draft or an expanded activity. **⌘R** targets
-the focused example or the most visible one when no example has focus.
-If it has no Reset button, the shortcut is unavailable. Neighboring
-examples and their code disclosures stay in place.
+**Transcript** uses the same AppKit views as Lil Code. Try these seven
+[local examples](Sources/LilCodeClient/Examples/CodexExamples.swift) in order.
 
-Choose **Playback** under Transcript for a streaming reply and a long history. Run
-`swift run pixelbook --review transcript` to render all seven states,
-a dark appearance and a compact window under `.build/pixelbook-review/`.
+| Example | Try it |
+| --- | --- |
+| Completed | Open **Worked for 45s** to see the progress above the answer. |
+| Work open | Expand **Searched the web 9 times**. The answer stays below the searches. |
+| Searches open | Inspect a query. Close and reopen the work section. The query should stay open. |
+| Rich answer | Copy the route diagram, toggle wrapping and open the linked trail notes. |
+| Stopped | Open one of the 48 thumbnails. Press Escape to return to the strip. |
+| Working | Find the context compaction marker and the open strip of 15 images. |
+| Mixed calls | Open a command or an underlined file. The image strip stays open. |
 
-Choose **Transcript → Benchmarks** to run the [native transcript benchmark](Docs/TranscriptBenchmarks.md).
-Select a row to see the worst pause and compare local results. Use the Release build for timing.
+Moving between examples preserves your changes. **Reset** restores one
+example, including its scroll position, wrapping and open sections. **⌘R**
+targets the focused example or the most visible one if none has focus.
+It’s unavailable for examples without Reset. Nearby examples and their code
+disclosures stay in place.
+
+Choose **Transcript → Playback** for a streaming reply and a long history.
+In **Long history**, scroll up and use the down arrow to jump back to the end.
+Run `swift run pixelbook --review transcript`
+to save all seven examples, a dark view and a compact window in
+`.build/pixelbook-review/`. For timing, use [Transcript benchmarks](#transcript-benchmarks).
 
 Open **Settings → Accounts** in simulation to compare hosts. In Pixelbook,
 choose **Accounts → Server Access** or run `swift run pixelbook server-access`.
@@ -181,6 +189,55 @@ name to copy it. [HarnessSymbol](Packages/LilCodeUI/Sources/LilCodeUI/HarnessSym
 maps provider names to [custom SF Symbols](Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets/).
 The catalog includes artwork for future harnesses. Adding a symbol does not
 enable a provider or create an account.
+
+### Transcript benchmarks
+
+Use **Transcript → Benchmarks** for the native AppKit client. Each visit
+starts a fresh process with local sample data. Run a Release build with
+the window visible, the Mac plugged in, and display settings and load held
+constant. The separate `--benchmark` command tests the experimental renderer.
+
+```sh
+Scripts/build-app pixelbook
+bin=.build/Pixelbook.app/Contents/MacOS/pixelbook
+"$bin" --transcript quick
+"$bin" --transcript baseline --repeat 3
+"$bin" --transcript baseline --case code
+"$bin" --transcript verify
+"$bin" --transcript memory
+```
+
+**Quick** checks scrolling and typing during streaming. Use **Baseline** for
+sustained motion, jumps, resizing, reopening and cancellation. **Visual checks**
+(`verify`) tests content, focus and selection outside timed gestures. Check
+accessibility warnings with VoiceOver. **Memory** measures retained footprint
+across ten open and close cycles.
+
+**Open** includes launch through the first readable viewport. **First** is the
+worst gap across six wheel steps. **Scrub** estimates moving frames per second
+across the full scroll range, including initial delay. Count a changed viewport
+only when AppKit draws and a Metal marker records a distinct presentation.
+Typing latency includes input delivery. Check the stationary control separately.
+
+**At 120 Hz**, target at least 119 moving frames/s, p99 gaps under 10 ms and
+p95 typing and live update latency under 33 ms. A visit needs 100 samples for p95
+and 1,000 for p99, so Quick alone cannot establish sustained 120 Hz. Investigate
+gaps over 25 ms and missing signals. Repeat invalid timings after clearing
+obstructions or thermal pressure. Blank content, lost edits and timeouts fail
+regardless of speed.
+
+Select a row to see the worst pause. **Show files** opens `report.json`,
+`summary.csv` and the per-visit traces in the run folder. Summary latencies use
+milliseconds and traces use monotonic seconds. Use `--output DIRECTORY` to
+change the destination. The table reports medians across visits and sums blanks.
+
+**Compare…** alternates five pairs. For confirmation, add
+`--against .build/Pixelbook.app --repeat 10` to a baseline run to measure
+noise against the same build, then repeat with another trusted build. Keep
+fixtures and timing identical. Confirm a regression when at least eight of ten
+pairs are worse and the median loss exceeds both the second-largest absolute
+self-comparison change and the metric threshold (5% for time or memory, 2 FPS
+for frame rate).
 
 ## Where the code lives
 
