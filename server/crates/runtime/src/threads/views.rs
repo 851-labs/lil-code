@@ -68,7 +68,7 @@ impl super::Scope<'_> {
             self.db.put("title", &input.thread_id, &title)?;
         }
         if let Some(pinned) = input.pinned {
-            self.db.put("pin", &input.thread_id, &pinned)?;
+            self.db.set_pinned(&input.thread_id, pinned)?;
         }
         if let Some(archived) = input.archived {
             self.db.put("organization", &input.thread_id, &archived)?;

@@ -156,9 +156,13 @@ impl Server {
     }
 
     async fn cli(&self, args: &[&str], stdin: Option<&str>) -> Value {
+        self.cli_as(&self.token, args, stdin).await
+    }
+
+    async fn cli_as(&self, token: &str, args: &[&str], stdin: Option<&str>) -> Value {
         let mut client = binary()
             .env("LIL_CODE_URL", &self.base)
-            .env("LIL_CODE_TOKEN", &self.token)
+            .env("LIL_CODE_TOKEN", token)
             .arg("api")
             .args(args)
             .spawn()

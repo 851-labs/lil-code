@@ -86,6 +86,15 @@ impl Db {
         self.put("sectionOrder", id, &())
     }
 
+    /// Simple pins sort by their signed stamp until explicitly reordered.
+    /// An unchanged flag must not change that order or overwrite an offline pin.
+    pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
+        if self.optional::<bool>("pin", id)?.unwrap_or(false) != pinned {
+            self.put("pin", id, &pinned)?;
+        }
+        Ok(())
+    }
+
     /// Place an existing, authorized thread by its next visible neighbor.
     /// All writes share the same transaction as the request receipt.
     pub fn place_thread(&self, id: &str, placement: Placement) -> Result<()> {
@@ -103,7 +112,7 @@ impl Db {
                     before_thread_id.as_deref(),
                     |key, position| self.put("pinOrder", key, &position),
                 )?;
-                self.put("pin", id, &true)
+                self.set_pinned(id, true)
             }
             Placement::Section {
                 section_id,
@@ -119,12 +128,16 @@ impl Db {
                 place(rows, id, before_thread_id.as_deref(), |key, position| {
                     self.put("memberOrder", key, &position)
                 })?;
-                self.put("sectionMember", id, &section_id)?;
-                self.put("pin", id, &false)
+                if self.optional::<String>("sectionMember", id)?.as_ref() != Some(&section_id) {
+                    self.put("sectionMember", id, &section_id)?;
+                }
+                self.set_pinned(id, false)
             }
             Placement::Default {} => {
-                self.put("sectionMember", id, &())?;
-                self.put("pin", id, &false)
+                if self.optional::<String>("sectionMember", id)?.is_some() {
+                    self.put("sectionMember", id, &())?;
+                }
+                self.set_pinned(id, false)
             }
         }
     }

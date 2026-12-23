@@ -107,6 +107,28 @@ fn offline_move_rename_and_delete_converge_even_with_a_later_stale_name() {
 }
 
 #[test]
+fn reordering_writes_only_the_changed_position_and_repeating_a_pin_keeps_its_place() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Db::open(&root.path().join("profile"), "temporary fixture").unwrap();
+    db.create_section("work", "Work").unwrap();
+    for id in ["one", "two", "three"] {
+        chat(&db, id);
+        let before = db.revision().unwrap();
+        place(&db, id, "work", None);
+        assert_eq!(db.revision().unwrap() - before, 2);
+    }
+    let before = db.revision().unwrap();
+    place(&db, "two", "work", Some("one"));
+    assert_eq!(db.revision().unwrap() - before, 1);
+    db.set_pinned("two", true).unwrap();
+    db.set_pinned("one", true).unwrap();
+    let before = db.revision().unwrap();
+    db.set_pinned("two", true).unwrap();
+    assert_eq!(db.revision().unwrap(), before);
+    assert_eq!(layout(&db)["pinnedThreadIds"], json!(["two", "one"]));
+}
+
+#[test]
 fn no_orphan_ids_and_repeated_insertions_keep_their_exact_order() {
     let root = tempfile::tempdir().unwrap();
     let db = Db::open(&root.path().join("profile"), "temporary fixture").unwrap();

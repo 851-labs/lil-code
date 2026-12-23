@@ -19,6 +19,80 @@ async fn start(server: &Server, id: &str, project: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn delegated_cli_and_stream_recover_missed_changes_then_lose_access_on_revocation() {
+    let root = tempdir().unwrap();
+    let mut server = Server::start(&root.path().join("profile")).await;
+    let grant = server
+        .ok(
+            "client.issue",
+            json!({
+                "requestId":"grant","scopes":["read","organize"]
+            }),
+        )
+        .await;
+    let token = grant["token"].as_str().unwrap();
+    let description = server
+        .cli_as(token, &["describe", "section.create", "--json"], None)
+        .await;
+    assert_eq!(description["method"]["grant"], "organize");
+    let submit = description["example"].to_string();
+    let mut events = Events::open(&server, token).await;
+    let created = server
+        .cli_as(token, &["call", "section.create", "-"], Some(&submit))
+        .await;
+    assert_eq!(events.next().await.unwrap(), ("changed".into(), json!({})));
+    drop(events);
+
+    // A reconnect needs a read even if no more changes arrive.
+    server
+        .ok(
+            "section.rename",
+            json!({
+                "requestId":"rename","sectionId":created["sectionId"],"name":"Inbox"
+            }),
+        )
+        .await;
+    let mut events = Events::open(&server, token).await;
+    let cli = server.cli_as(token, &["call", "sidebar.read"], None).await;
+    assert_eq!(cli["sections"][0]["name"], "Inbox");
+    assert_eq!(
+        cli,
+        server
+            .request(token, "sidebar.read", json!({}), Http::OK)
+            .await
+    );
+    assert_eq!(
+        created,
+        server
+            .request(
+                token,
+                "section.create",
+                description["example"].clone(),
+                Http::OK
+            )
+            .await
+    );
+    server
+        .ok(
+            "client.revoke",
+            json!({"requestId":"revoke","clientId":grant["clientId"]}),
+        )
+        .await;
+    assert!(events.next().await.is_none());
+    for (method, params) in [
+        ("sidebar.read", json!({})),
+        ("thread.list", json!({"includeArchived":true})),
+        ("section.create", description["example"].clone()),
+    ] {
+        server
+            .request(token, method, params, Http::UNAUTHORIZED)
+            .await;
+    }
+    assert_eq!(server.ok("sidebar.read", json!({})).await, cli);
+    server.process.kill().await.unwrap();
+}
+
+#[tokio::test]
 async fn pin_archive_and_restore_preserve_section_and_execution_scope() {
     let root = tempdir().unwrap();
     let profile = root.path().join("profile");

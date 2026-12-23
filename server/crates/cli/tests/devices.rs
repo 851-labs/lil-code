@@ -1,5 +1,8 @@
 //! Real local HTTP servers, separate encrypted profiles and only loopback peers.
 //! No API token, provider installation or Git configuration from the test host.
+#[path = "devices/sidebar.rs"]
+mod sidebar;
+
 use std::{
     fs,
     net::SocketAddr,
