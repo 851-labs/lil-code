@@ -115,7 +115,7 @@ struct SidebarLayout {
         if !group.isSection { collapsed.remove(.main) }
     }
 
-    @MainActor func rows(for model: ConversationModel) -> [SidebarRow] {
+    @MainActor func rows(for model: ConversationModel, includingDropTargets: Bool = false) -> [SidebarRow] {
         let threads = model.threads
         var groups: [SidebarGroup: [Int]] = [:]
         var subgroups: [SidebarGroup] = []
@@ -143,9 +143,9 @@ struct SidebarLayout {
             }
         }
 
-        if groups[.pinned] != nil { add(.pinned, "Pinned") }
+        if includingDropTargets || groups[.pinned] != nil { add(.pinned, "Pinned") }
         for section in model.sections { add(.custom(section.id), section.name) }
-        if groups[.main] != nil || !subgroups.isEmpty { add(.main, grouping.heading) }
+        if includingDropTargets || groups[.main] != nil || !subgroups.isEmpty { add(.main, grouping.heading) }
         if !collapsed.contains(.main), !subgroups.isEmpty {
             let folders = model.connection?.state.projects ?? []
             var byName: [String: [String?]] = [:]

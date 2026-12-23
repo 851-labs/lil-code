@@ -134,6 +134,29 @@ extension Sidebar {
         }
         destination.divide()
         destination.item("New Section…", "folder.badge.plus") { [weak self] in self?.promptForSection(moving: id) }
+        let group = arrangement.parent(of: thread)
+        if group.keepsMemberOrder {
+            let order: [UUID] = list.items.compactMap { item in
+                guard item.parent == .group(group), case .thread(let key) = item.id else { return nil }
+                return key
+            }
+            if let index = order.firstIndex(of: id), order.count > 1 {
+                for step in [-1, 1] {
+                    let target = step < 0 ? index - 1 : index + 2
+                    let anchor = order.indices.contains(target) ? order[target] : nil
+                    let section = thread.sectionID
+                    menu.item(
+                        step < 0 ? "Move Up" : "Move Down", step < 0 ? "arrow.up" : "arrow.down",
+                        enabled: order.indices.contains(index + step)
+                    ) { [weak self] in
+                        let change: ThreadOrganization =
+                            pinned
+                            ? .insertPinned(id, before: anchor) : .move(id, to: section, before: anchor)
+                        self?.organize(change, reveal: id)
+                    }
+                }
+            }
+        }
         menu.item("Archive", "archivebox", enabled: thread.phase.canSend && !thread.needsReview) { [weak self] in
             self?.organize(.archive(id, true))
         }

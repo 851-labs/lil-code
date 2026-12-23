@@ -2,6 +2,8 @@ import AppKit
 
 private final class RowButton: NSButton {
     var invoke: () -> Void = {}
+    var beginDrag: ((NSEvent) -> Void)?
+    private var pressOrigin: CGPoint?
 
     init(transparent: Bool = false) {
         super.init(frame: .zero)
@@ -18,6 +20,32 @@ private final class RowButton: NSButton {
     required init?(coder: NSCoder) { nil }
     @objc private func press() { invoke() }
     override func menu(for event: NSEvent) -> NSMenu? { superview?.menu(for: event) }
+
+    // NSButton normally tracks through mouse-up in a nested event loop.
+    // Opted-in rows need the original drag event to start an AppKit session.
+    override func mouseDown(with event: NSEvent) {
+        guard beginDrag != nil, isEnabled else { return super.mouseDown(with: event) }
+        pressOrigin = event.locationInWindow
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard beginDrag != nil else { return super.mouseDragged(with: event) }
+        guard let press = pressOrigin else { return }
+        let point = event.locationInWindow
+        guard hypot(point.x - press.x, point.y - press.y) >= 4 else { return }
+        pressOrigin = nil
+        beginDrag?(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard beginDrag != nil else { return super.mouseUp(with: event) }
+        guard pressOrigin != nil else { return }
+        pressOrigin = nil
+        guard isEnabled, window != nil, visibleRect.contains(convert(event.locationInWindow, from: nil)) else {
+            return
+        }
+        sendAction(action, to: target)
+    }
 }
 
 /// Live controls move with the row. The main button covers the title and
@@ -52,6 +80,10 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
     var expand: () -> Void = {}
     var action: (Int) -> Void = { _ in }
     var contextMenu: () -> NSMenu? = { nil }
+    var beginDrag: ((NSEvent) -> Void)? {
+        get { primary.beginDrag }
+        set { primary.beginDrag = newValue }
+    }
 
     init(_ item: NavigationItem<ID>, style: NavigationList<ID>.Style) {
         self.style = style

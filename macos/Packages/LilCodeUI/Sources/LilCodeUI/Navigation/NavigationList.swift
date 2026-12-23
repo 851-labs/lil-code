@@ -34,7 +34,16 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     public var onDisclosure: (ID) -> Void = { _ in }
     public var onAction: (ID, Int) -> Void = { _, _ in }
     public var menuForItem: (ID?) -> NSMenu? = { _ in nil }
+    /// Only the main hit area of a selectable row can start a drag.
+    public var onDrag: ((ID, NSEvent) -> Void)? {
+        didSet {
+            for (id, index) in positions.index {
+                if let row = row(for: id) { bindDrag(row, item: positions.slots[index].item) }
+            }
+        }
+    }
     public var allowsKeyboardFocus = true
+    public var navigatesHeadings = false
     public var animationsEnabled = true {
         didSet { if !animationsEnabled { finish() } }
     }
@@ -325,7 +334,19 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         row.expand = { [weak self] in self?.disclose(id) }
         row.action = { [weak self] index in self?.onAction(id, index) }
         row.contextMenu = { [weak self] in self?.menuForItem(id) }
+        if onDrag != nil { bindDrag(row, item: item) }
         return row
+    }
+
+    private func bindDrag(_ row: NavigationRow<ID>, item: Item) {
+        guard item.role == .item, onDrag != nil else {
+            row.beginDrag = nil
+            return
+        }
+        row.beginDrag = { [weak self, id = item.id] event in
+            guard let self, positions.index[id] != nil else { return }
+            onDrag?(id, event)
+        }
     }
 
     public func activate(_ id: ID, via input: Input = .pointer) {
@@ -405,7 +426,21 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         }
     }
 
+    public override func accessibilityPerformShowMenu() -> Bool {
+        if let id = focusGroup ?? selectedID {
+            reveal(id)
+            return row(for: id)?.accessibilityPerformShowMenu() ?? false
+        }
+        guard let menu = menuForItem(nil) else { return false }
+        return menu.popUp(positioning: nil, at: .init(x: bounds.midX, y: bounds.midY), in: self)
+    }
+
     public override func keyDown(with event: NSEvent) {
+        if allowsKeyboardFocus, event.keyCode == 109, event.modifierFlags.contains(.shift),
+            accessibilityPerformShowMenu()
+        {
+            return
+        }
         guard allowsKeyboardFocus, event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         else {
             super.keyDown(with: event)
@@ -425,7 +460,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
             while items.indices.contains(index) {
                 let item = items[index]
                 distance += item.height
-                if item.role != .heading {
+                if item.role != .heading || (navigatesHeadings && item.expanded != nil) {
                     candidate = item
                     if !page || distance >= contentSize.height - topPadding { break }
                 }

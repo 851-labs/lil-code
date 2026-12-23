@@ -11,6 +11,7 @@ final class Sidebar: MaterialPane {
     let toggle = ToolbarPanelButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     let model: ConversationModel
     let list = NavigationList<SidebarRow.Item>("Threads")
+    private(set) lazy var drag = SidebarDrag(sidebar: self)
     private let header = SidebarHeader()
     var editor: SidebarNameEditor?
     private var profile: ConnectedState.Profile?
@@ -76,7 +77,12 @@ final class Sidebar: MaterialPane {
             default: break
             }
         }
+        list.navigatesHeadings = true
         list.menuForItem = { [weak self] in self?.contextMenu(for: $0) }
+        list.onDrag = { [weak self] item, event in
+            if case .thread(let id) = item { self?.drag.start(id, event: event) }
+        }
+        registerForDraggedTypes([SidebarDrag.type])
         content.add(list, toggle)
         header.backgroundMenu = { [weak self] in self?.contextMenu(for: nil) }
         header.addSubview(newThread)
@@ -124,7 +130,10 @@ final class Sidebar: MaterialPane {
         let group = current.map(arrangement.parent(of:))
         let switched = model.selected != selection || group != selectedGroup
         if switched, let current { arrangement.reveal(current) }
-        let next = arrangement.rows(for: model)
+        if let id = drag.source, !canOrganize || !model.threads.contains(where: { $0.id == id && !$0.archived }) {
+            drag.cancel(refresh: false)
+        }
+        let next = arrangement.rows(for: model, includingDropTargets: drag.source != nil)
         let changed = canOrganize != showsActions || next != rows
         guard switched || changed || id != nil else { return }
         showsActions = canOrganize
@@ -147,7 +156,7 @@ final class Sidebar: MaterialPane {
             if case .group(let group) = row.item { parent = group }
             return item
         }
-        list.apply(items, selected: selected, reveal: reveal)
+        list.apply(items, selected: selected, reveal: reveal, animated: drag.source == nil)
     }
 
     func toggleGroup(_ group: SidebarGroup) {
@@ -203,6 +212,19 @@ final class Sidebar: MaterialPane {
             field.removeFromSuperview()
             notice = nil
         }
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { drag.update(sender) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { drag.update(sender) }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { drag.leave() }
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { drag.accepts(sender) }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard drag.accepts(sender) else { return false }
+        return drag.drop(at: convert(sender.draggingLocation, from: nil))
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { drag.cancel(refresh: false) }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override func layout() {

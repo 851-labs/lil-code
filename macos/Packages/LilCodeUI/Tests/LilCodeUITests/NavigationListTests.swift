@@ -308,4 +308,38 @@ struct NavigationListTests {
         #expect(selected.last == 1 && list.selectedID == 1)
         #expect(window.firstResponder === list)
     }
+
+    @Test func optionalDragThresholdDoesNotSelectTheSourceOrChangeNormalClicks() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        var pressed: [Int] = []
+        var dragged: [Int] = []
+        list.onSelect = { id, _ in pressed.append(id) }
+        list.onDrag = { id, _ in dragged.append(id) }
+        list.apply([Item(0, "A"), Item(1, "B")], selected: 1)
+        let row = try #require(list.row(for: 0))
+        row.layoutSubtreeIfNeeded()
+        let button = try #require(row.hitTest(.init(x: 120, y: 12)) as? NSButton)
+        func event(_ type: NSEvent.EventType, dx: CGFloat = 0) throws -> NSEvent {
+            let point = button.convert(.init(x: button.bounds.midX + dx, y: button.bounds.midY), to: nil)
+            return try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        button.mouseDown(with: try event(.leftMouseDown))
+        button.mouseDragged(with: try event(.leftMouseDragged, dx: 2))
+        button.mouseDragged(with: try event(.leftMouseDragged, dx: 6))
+        button.mouseDragged(with: try event(.leftMouseDragged, dx: 9))
+        button.mouseUp(with: try event(.leftMouseUp))
+        #expect(dragged == [0] && pressed.isEmpty && list.selectedID == 1)
+        button.mouseDown(with: try event(.leftMouseDown))
+        button.mouseDragged(with: try event(.leftMouseDragged, dx: 1))
+        button.mouseUp(with: try event(.leftMouseUp, dx: 1))
+        #expect(pressed == [0] && dragged == [0] && list.selectedID == 0)
+        button.mouseDown(with: try event(.leftMouseDown))
+        button.mouseUp(with: try event(.leftMouseUp, dx: 320))
+        #expect(pressed == [0])
+    }
 }

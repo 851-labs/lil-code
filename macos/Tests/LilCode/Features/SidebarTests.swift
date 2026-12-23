@@ -542,4 +542,93 @@ struct SidebarTests {
         #expect(side.editor == nil && side.rows.map(\.title) == ["Icebox"])
         #expect(root.model.selected == nil && root.model.draft.text.isEmpty)
     }
+
+    @Test func dragUsesStableAnchorsAndNeverChangesAnEditorOrMovesAThreadBetweenFolders() throws {
+        _ = NSApplication.shared
+        var state = directoryState(80)
+        state.selected = "t4"
+        state.threads[4].input.text = "Keep this reply"
+        let connection = WindowConnection(state)
+        let root = Content(model: ConversationModel(connection: connection))
+        let window = makeWindow(content: root, size: .init(width: 1070, height: 810))
+        defer { window.close() }
+        let side = root.sidebar
+        let list = side.list
+        let document = try #require(list.documentView)
+        let drag = side.drag
+        var edits: [SidebarEdit] = []
+        connection.send = { [weak root] intent in
+            guard case .organize(let edit) = intent, state.directory?.apply(edit) == true else {
+                Issue.record("Drag emitted an unrelated intent")
+                return
+            }
+            edits.append(edit)
+            root?.model.apply(state)
+        }
+        root.layoutSubtreeIfNeeded()
+        list.animationsEnabled = false
+        let initial = root.model.threads
+        let source = initial[5].id
+        let target = initial[2].id
+        let section = try #require(root.model.sections.first)
+        let empty = try #require(root.model.sections.last)
+        let identity = state.directory?.entries["t5"]
+        let editor = root.composer.editor
+        window.makeFirstResponder(editor)
+        let selected = root.model.selected
+        func point(_ item: SidebarRow.Item, below: Bool = false) throws -> CGPoint {
+            let rect = try #require(list.rect(for: item))
+            return document.convert(.init(x: rect.midX, y: rect.midY + (below ? 3 : -3)), to: side)
+        }
+        func move(_ item: SidebarRow.Item, below: Bool = false) throws {
+            try #require(drag.begin(source))
+            let location = try point(item, below: below)
+            try #require(drag.update(at: location) == .move)
+            try #require(drag.drop(at: location))
+            #expect(drag.destination == nil && drag.source == nil)
+            #expect(root.model.selected == selected && editor.string == "Keep this reply")
+            #expect(window.firstResponder === editor && state.directory?.entries["t5"] == identity)
+        }
+        #expect(side.registeredDraggedTypes.contains(SidebarDrag.type))
+        #expect(!drag.begin(initial[0].id))
+        try move(.thread(target))
+        #expect(edits.last == .place("t5", .section("a"), before: "t2"))
+        #expect(state.directory?.sections[0].members == ["t3", "t1", "t5", "t2"])
+        try move(.thread(target), below: true)
+        #expect(state.directory?.sections[0].members.last == "t5")
+        try choose("Move Up", in: side.contextMenu(for: .thread(source)))
+        #expect(edits.last == .place("t5", .section("a"), before: "t2"))
+        try choose("Move Down", in: side.contextMenu(for: .thread(source)))
+        #expect(edits.last == .place("t5", .section("a"), before: nil))
+        try move(.group(.custom(empty.id)))
+        #expect(edits.last == .place("t5", .section("b"), before: nil))
+        try move(.group(.pinned))
+        #expect(edits.last == .place("t5", .pinned, before: "t4"))
+        try move(.group(.main))
+        #expect(edits.last == .place("t5", .ungrouped, before: nil))
+
+        let count = edits.count
+        try #require(drag.begin(source))
+        let prior = try point(.group(.custom(section.id)))
+        #expect(drag.update(at: prior) == .move)
+        drag.leave()
+        #expect(!drag.drop(at: prior) && edits.count == count)
+        try #require(drag.begin(source))
+        #expect(drag.update(at: prior) == .move)
+        state.directory?.sections.removeFirst()
+        root.model.apply(state)
+        #expect(!drag.drop(at: prior) && edits.count == count)
+        try #require(drag.begin(source))
+        let bottom = CGPoint(x: 44, y: side.bounds.maxY - 2)
+        drag.update(at: bottom)
+        drag.advance(by: 1.0 / 60)
+        #expect(list.documentVisibleRect.minY > 0)
+        drag.cancel()
+        #expect(drag.source == nil && drag.destination == nil && edits.count == count)
+        try #require(drag.begin(source))
+        state.locked = true
+        root.model.apply(state)
+        #expect(drag.source == nil && !drag.drop(at: bottom))
+        #expect(!drag.begin(source) && edits.count == count)
+    }
 }
