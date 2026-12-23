@@ -16,8 +16,11 @@ extension LiveApplication {
         guard opening == nil, windows.isEmpty, draftWindows.isEmpty else { return }
         let id = UUID()
         openingID = id
+        let firstLaunch = didGetStarted ? nil : installation
         opening = Task { [weak self, setup] in
-            let saved = await Task.detached { Result { try setup.readSettings() } }.value
+            let (saved, previous) = await Task.detached {
+                (Result { try setup.readSettings() }, firstLaunch?.hasPreviousProfile == true)
+            }.value
             guard let self, id == openingID, !Task.isCancelled, !quitting else { return }
             opening = nil
             let settings = try? saved.get()
@@ -33,12 +36,13 @@ extension LiveApplication {
                 }
                 discoverTools()
             } else {
-                let welcome = LocalSetupPanel(
+                let panel = LocalSetupPanel(
                     detected: [:], onGetStarted: { [weak self] in self?.getStarted() },
                     onLoadAccounts: { _ in }, onConnect: { _ in },
                     onCancel: { [weak self] in self?.dismissSetup() })
-                self.panel = welcome
-                if presentWindows { welcome.show() }
+                if previous { panel.welcome.showReconnectNotice() }
+                self.panel = panel
+                if presentWindows { panel.show() }
             }
         }
     }

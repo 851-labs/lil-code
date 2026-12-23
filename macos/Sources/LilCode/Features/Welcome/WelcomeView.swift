@@ -35,6 +35,15 @@ package final class WelcomeView: Surface {
 
     package required init?(coder: NSCoder) { nil }
 
+    package func showReconnectNotice() {
+        detail.usesSingleLineMode = false
+        detail.lineBreakMode = .byWordWrapping
+        detail.maximumNumberOfLines = 2
+        detail.stringValue =
+            "Reconnect your accounts to use this new profile.\nYour chats and drafts are still available in Lil Code 0.1.0."
+        needsLayout = true
+    }
+
     package func animateIn() {
         layoutSubtreeIfNeeded()
         artwork.animateIn()
@@ -45,10 +54,11 @@ package final class WelcomeView: Surface {
         let top = (bounds.height - Self.size.height) / 2
         material.frame = bounds
         artwork.place(0, top, bounds.width, 166)
-        heading.place(0, top + 161, bounds.width, 39)
-        detail.place(0, top + 201, bounds.width, 22)
+        let extra: CGFloat = detail.maximumNumberOfLines == 2 ? 18 : 0
+        heading.place(0, top + 161 - extra / 2, bounds.width, 39)
+        detail.place(0, top + 201 - extra / 2, bounds.width, 22 + extra)
         let width = min(224, bounds.width - 40)
-        start.place(bounds.midX - width / 2, top + 240, width, 48)
+        start.place(bounds.midX - width / 2, top + 240 + extra / 2, width, 48)
     }
 }
 

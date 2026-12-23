@@ -509,8 +509,13 @@ thread selection and drafts under Application Support.
 
 | Edition | Bundle identifier | Application Support folder |
 | --- | --- | --- |
-| Lil Code | `com.dylanplayer.lil-code` | `Lil Code` |
+| Lil Code | `com.dylanplayer.lil-code` | `Lil Code Profile 2` |
 | Lil Code Dev | `com.dylanplayer.lil-code.dev` | `Lil Code Dev` |
+
+Lil Code 0.2.0 starts a fresh production profile because its local service
+cannot open the 0.1.0 database. Reconnect your accounts and add your project
+folders again. To revisit earlier chats and drafts, open 0.1.0. Its
+`Lil Code` folder, preferences and Keychain entries stay in place.
 
 ### Running the development app
 

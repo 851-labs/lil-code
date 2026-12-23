@@ -8,6 +8,7 @@ import LilCodeSDK
 @MainActor package final class LiveApplication: NSObject, NSApplicationDelegate {
     @Dependency(\.continuousClock) var clock
     let setup: LocalSetup
+    let installation: LocalInstallation?
     var detectProviders: @Sendable () -> [LocalProvider: URL]
     let store: DraftStore
     let safety = InstallSafety()
@@ -48,18 +49,22 @@ import LilCodeSDK
     }
 
     package override convenience init() {
+        let installation = LocalInstallation.current
         self.init(
-            setup: .init(), store: .init(), preferences: .standard, makeService: { LocalService(launch: $0) })
+            setup: .init(), store: .init(), preferences: installation.preferences, installation: installation,
+            makeService: { LocalService(launch: $0) })
     }
 
     init(
         setup: LocalSetup, store: DraftStore, preferences: UserDefaults? = nil,
+        installation: LocalInstallation? = nil,
         makeService: @escaping (ServiceLaunch) -> LocalService
     ) {
         defaults = preferences
         displayPreferences = DisplayPreferences(defaults: preferences)
         didGetStarted = preferences?.bool(forKey: "didGetStarted") ?? false
         self.setup = setup
+        self.installation = installation
         detectProviders = { setup.detect() }
         self.store = store
         self.makeService = makeService

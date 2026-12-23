@@ -1,11 +1,12 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 @testable import LilCodeLive
 
 struct InstallationTests {
-    @Test func onlyTheDistributionIDSelectsTheOriginalProfile() throws {
+    @Test func onlyTheDistributionIDSelectsTheProductionProfile() throws {
         let production = AppEdition(bundleIdentifier: "com.dylanplayer.lil-code")
         #expect(production == .production)
         #expect(production.name == "Lil Code")
@@ -14,12 +15,14 @@ struct InstallationTests {
         }
         #expect(AppEdition.development.name == "Lil Code Dev")
         let base = URL.temporaryDirectory
-        let original = LocalInstallation(production, support: base)
+        let prod = LocalInstallation(production, support: base)
         let dev = LocalInstallation(.development, support: base)
-        #expect(original.settings.path == base.appending(path: "Lil Code/Accounts.json").path)
-        #expect(original.drafts.path == base.appending(path: "Lil Code/Drafts").path)
-        #expect(original.profile.path == base.appending(path: "Lil Code/Local Service").path)
-        #expect(original.keychainService == "com.dylanplayer.lil-code.local-service")
+        #expect(prod.settings.path == base.appending(path: "Lil Code Profile 2/Accounts.json").path)
+        #expect(prod.drafts.path == base.appending(path: "Lil Code Profile 2/Drafts").path)
+        #expect(prod.profile.path == base.appending(path: "Lil Code Profile 2/Local Service").path)
+        #expect(prod.keychainService == "com.dylanplayer.lil-code.profile-2.local-service")
+        #expect(prod.preferencesDomain == "com.dylanplayer.lil-code.profile-2")
+        #expect(dev.preferencesDomain == nil)
         #expect(dev.keychainService == "com.dylanplayer.lil-code.dev.local-service")
         #expect(dev.root.path == base.appending(path: "Lil Code Dev").path)
         #expect(LocalService.defaultProfileURL == LocalInstallation.current.profile)
@@ -27,6 +30,108 @@ struct InstallationTests {
         #expect(LocalSetup.defaultSettingsURL == LocalInstallation.current.settings)
         // Construct the store without querying the login Keychain.
         #expect(KeychainServiceCredentials().service == LocalInstallation.current.keychainService)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LIL_CODE_TEST_HELPER"] != nil))
+    func productionUpgradePreservesThePreviousProfile() async throws {
+        let helper = try #require(ProcessInfo.processInfo.environment["LIL_CODE_TEST_HELPER"])
+        let fixture = try SetupFixture()
+        defer { fixture.remove() }
+        let previous = fixture.root.appending(path: "Lil Code")
+        let files = ["Local Service/state.sqlite", "Drafts/earlier.json", "Workspace.json"]
+        let prod = LocalInstallation(.production, support: fixture.root)
+        #expect(!prod.hasPreviousProfile)
+        for name in files {
+            let url = previous.appending(path: name)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(name.utf8).write(to: url)
+        }
+        #expect(prod.hasPreviousProfile)
+        #expect(!LocalInstallation(.development, support: fixture.root).hasPreviousProfile)
+        let credentials = MemoryServiceCredentials()
+        func startAndStop(_ installation: LocalInstallation) async throws -> String {
+            let service = LocalService(
+                helperURL: URL(filePath: helper), profileURL: installation.profile,
+                credentials: credentials, launch: ServiceLaunch(tools: [:]))
+            let endpoint = try await service.ensure()
+            let id = try #require(endpoint.instanceID)
+            try await service.stop(instanceID: id)
+            return endpoint.deviceID
+        }
+        let device = try await startAndStop(prod)
+        let setup = LocalSetup(settingsURL: prod.settings)
+        let drafts = DraftStore(directory: prod.drafts)
+        let scope = DraftScope(deviceID: device, clientID: "client", projectID: "project", accountID: "account")
+        let window = SavedWindow(selected: "thread", fresh: .init(text: "New draft"))
+        #expect(try setup.saved() == nil)
+        #expect(try await drafts.load(scope).isEmpty)
+        let selection = try fixture.selection()
+        _ = try await setup.connect(selection, using: SetupPeer(selection, device: device))
+        try await drafts.save([window], for: scope)
+        try await drafts.flush()
+
+        let reopened = LocalInstallation(.production, support: fixture.root)
+        #expect(try await startAndStop(reopened) == device)
+        #expect(try LocalSetup(settingsURL: reopened.settings).saved() == selection)
+        #expect(try await DraftStore(directory: reopened.drafts).load(scope) == [window])
+        for name in files {
+            #expect(try Data(contentsOf: previous.appending(path: name)) == Data(name.utf8))
+        }
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: previous.path)
+        #expect(Set(paths) == Set(files + ["Local Service", "Drafts"]))
+    }
+
+    @MainActor @Test(.dependencies(workspaceDependencies))
+    func existingUsersSeeTheReconnectNoticeOnlyOnFirstRun() async throws {
+        _ = NSApplication.shared
+        let fixture = try SetupFixture()
+        defer { fixture.remove() }
+        let prod = LocalInstallation(.production, support: fixture.root)
+        let domain = "test-" + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        func launch() async -> LiveApplication {
+            let app = LiveApplication(
+                setup: LocalSetup(settingsURL: prod.settings), store: DraftStore(directory: prod.drafts),
+                preferences: defaults, installation: prod,
+                makeService: { launch in
+                    LocalService(
+                        helperURL: fixture.root.appending(path: "missing"), profileURL: prod.profile,
+                        credentials: MemoryServiceCredentials(), launch: launch)
+                })
+            app.presentWindows = false
+            app.detectProviders = { [:] }
+            app.presentSetup(restoring: true)
+            await app.opening?.value
+            return app
+        }
+        let fresh = await launch()
+        let original = try #require(fresh.panel?.welcome)
+        #expect(!original.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("0.1.0") })
+        fresh.closeHiddenWindows()
+
+        let old = fixture.root.appending(path: "Lil Code")
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: false)
+        try Data("previous".utf8).write(to: old.appending(path: "Workspace.json"))
+        let upgrade = await launch()
+        defer { upgrade.closeHiddenWindows() }
+        let welcome = try #require(upgrade.panel?.welcome)
+        welcome.layoutSubtreeIfNeeded()
+        let notice = try #require(
+            welcome.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("0.1.0") })
+        #expect(notice.stringValue.contains("Reconnect"))
+        #expect(notice.fittingSize.height <= notice.bounds.height)
+        #expect(notice.fittingSize.width <= notice.bounds.width)
+        #expect(notice.frame.maxY < welcome.start.frame.minY)
+        #expect(welcome.window?.firstResponder === welcome.start)
+        welcome.start.performClick(nil)
+        #expect(upgrade.panel == nil && upgrade.draftWindows.count == 1)
+
+        let next = await launch()
+        defer { next.closeHiddenWindows() }
+        #expect(next.panel == nil && next.draftWindows.count == 1)
+        #expect(prod.hasPreviousProfile)
     }
 
     @Test func previewBundlesArePrivateToTheirOwnInstallation() {
