@@ -89,6 +89,33 @@ struct SharedSidebarTests {
         return receipt.threadID
     }
 
+    @Test func restoredRowsAcceptTheFirstClickBeforeTheSidebarStreamStarts() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.managed { service, _ in
+            let accounts = try await makeAccounts(fixture, using: service)
+            let id = try await start("Other account", on: accounts[1])
+            let reader = try await SidebarReader.open(service)
+            let catalog = try await reader.read(fixture.setup)
+            let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
+            defer { app.closeHiddenWindows() }
+            app.service = service
+            app.updateCatalog(catalog)
+            try app.open(accounts[0], restoring: [])
+            app.observeSidebar(using: service, reader: reader)
+
+            // A row is actionable in the same main-actor turn that exposes it.
+            let window = try #require(app.windows.values.first)
+            try #require(window.display.threads.contains { $0.id == id })
+            window.handle(.select(id))
+            try #require(window.display.selected == id && window.display.browsing)
+            #expect(!window.display.canSend && window.access.scope == accounts[0].scope)
+            try await eventually("The authorized thread opens without another click") {
+                window.display.selected == id && window.display.canSend && window.access.scope == accounts[1].scope
+            }
+        }
+    }
+
     @Test func switchingProjectsAcknowledgesTheLatestClickBeforeAnyReadAndRestoresTheEditor() async throws {
         let fixture = try ProviderFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

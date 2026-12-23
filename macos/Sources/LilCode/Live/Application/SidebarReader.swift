@@ -228,13 +228,24 @@ extension WorkspaceAccess {
 
 extension LiveApplication {
     func observeSidebar(using service: LocalService, reader current: SidebarReader? = nil) {
+        guard self.service === service, !quitting else { return }
+        // Restored rows can be clicked before the event task gets its first
+        // turn. Bind the reader that authorized those rows immediately.
+        if let current {
+            guard let directory = catalog.directory, current.matches(directory) else { return }
+            sidebarReader = current
+        }
         sidebarUpdates?.cancel()
         sidebarUpdates = Task { [weak self, setup, clock] in
             do {
                 let reader: SidebarReader
-                if let current { reader = current } else { reader = try await SidebarReader.open(service) }
-                guard !Task.isCancelled, self?.service === service else { return }
-                self?.sidebarReader = reader
+                if let current {
+                    reader = current
+                } else {
+                    reader = try await SidebarReader.open(service)
+                    guard !Task.isCancelled, self?.service === service else { return }
+                    self?.sidebarReader = reader
+                }
                 var delay = Duration.milliseconds(250)
                 while !Task.isCancelled {
                     do {
