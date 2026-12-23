@@ -76,7 +76,17 @@ import LilCodeSDK
 
     private func projection() -> WorkspaceCatalog? {
         guard var next = base else { return nil }
-        for change in pending { next.directory?.apply(change.edit) }
+        for change in pending {
+            // A read can see a newly created section before the write reply.
+            // Keep the provisional row until we know the ID. The authoritative
+            // snapshot stays intact in case a different client won the name.
+            if case .create(_, let name) = change.edit {
+                next.directory?.sections.removeAll {
+                    $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+                }
+            }
+            next.directory?.apply(change.edit)
+        }
         return next
     }
 }
@@ -139,6 +149,10 @@ extension LiveApplication {
             guard !Task.isCancelled, self.service === service,
                 let projected = sidebarChanges.finish(request, result: result, refresh: refresh, readAt: readAt)
             else { return }
+            if case .create(let temporary, _) = request.edit, case .success(let id?) = result {
+                for window in windows.values { window.surface.confirmSection(temporary, as: id) }
+                for draft in draftWindows.values { draft.surface.confirmSection(temporary, as: id) }
+            }
             if projected != catalog { publishCatalog(projected) }
             if failed {
                 surface(request.window)?.showSidebarNotice(

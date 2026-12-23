@@ -461,6 +461,7 @@ struct SharedSidebarTests {
             side.groupBy(.project)
             side.organize(.create(section, moving: thread.id))
             let provisional = try #require(side.model.sections.first)
+            let otherID = try #require(first.model.sections.first?.id)
             side.organize(.rename(provisional.id, "Icebox"))
             side.organize(.title(thread.id, "Weekend hike"))
             #expect(first.sidebar.arrangement.grouping == .project)
@@ -470,15 +471,25 @@ struct SharedSidebarTests {
             #expect(first.model.current?.title != "Weekend hike" && window.display.selected == a)
             #expect(editor.string == "Unsent text" && draft.surface.window.firstResponder === editor)
             try #require(app.sidebarChanges.task != nil)
+            side.promptForSection(renaming: provisional.id)
+            let field = try #require(side.editor?.field.currentEditor() as? NSTextView)
+            field.insertText("Someday", replacementRange: field.selectedRange())
             await app.sidebarChanges.task?.value
             let known = try #require(app.catalog.directory)
             #expect(known.sections.map(\.members) == [[b]] && known.sections.map(\.name) == ["Icebox"])
+            #expect(side.model.sections.first?.id == provisional.id && first.model.sections.first?.id == otherID)
+            #expect(draft.surface.window.firstResponder === field && field.string == "Someday")
             #expect(known.grouping == .project && known.entries[b]?.title == "Weekend hike")
             #expect(known.entries[b]?.accountID == access[1].scope.accountID)
             #expect(!known.sections.contains { $0.id.hasPrefix("new-") })
             #expect(app.sidebarChanges.pending.isEmpty && app.sidebarChanges.task == nil)
             let saved = try await reader.read(setup)
             #expect(saved.directory == known)
+            field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            await app.sidebarChanges.task?.value
+            #expect(app.catalog.directory?.sections.first?.name == "Someday")
+            #expect(
+                first.model.sections.first?.name == "Someday" && draft.surface.window.firstResponder === editor)
             side.organize(.pin(thread.id, true))
             await app.sidebarChanges.task?.value
             #expect(app.catalog.directory?.pinned == [b] && app.catalog.directory?.sections.first?.members == [])
@@ -597,6 +608,28 @@ struct SharedSidebarTests {
             #expect(draft.input.text == "Unsaved prompt" && editor.string == draft.input.text)
             #expect(draft.surface.window.firstResponder === editor && app.windows.isEmpty)
         }
+    }
+
+    @Test func competingSectionNameNeverRetargetsAnUnconfirmedEdit() throws {
+        let initial = WorkspaceCatalog(
+            directory: .init(
+                deviceID: "device", readerID: "reader", grouping: .none, pinned: [], sections: [], entries: []))
+        let queue = SidebarChanges()
+        let window = UUID()
+        let create = SidebarChanges.Request(window: window, edit: .create(id: "pending", name: "Later"))
+        let rename = SidebarChanges.Request(window: window, edit: .rename("pending", "Icebox"))
+        let optimistic = try #require(queue.enqueue(create, in: initial))
+        _ = try #require(queue.enqueue(rename, in: optimistic))
+        var other = initial
+        other.directory?.sections = [.init(id: "another-client", name: "Later", members: [])]
+        let during = try #require(queue.receive(other, readAt: .now))
+        #expect(during.directory?.sections.map(\.id) == ["pending"])
+        #expect(during.directory?.sections.first?.name == "Icebox")
+        let after = queue.finish(create, result: .failure(ServiceFailure.changed), refresh: other, readAt: .now)
+        #expect(after == other)
+        #expect(queue.pending.first?.edit == .rename("pending", "Icebox"))
+        let final = queue.finish(rename, result: .failure(ServiceFailure.changed), refresh: other, readAt: .now)
+        #expect(final == other && queue.pending.isEmpty)
     }
 
     @Test func rejectingOneEditReplaysNewerEditsAndDiscardsStaleOrRevokedReads() throws {

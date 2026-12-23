@@ -123,4 +123,9 @@ import Foundation
     func sectionID(for section: UUID) -> String? {
         sectionIDs.first { $0.value == section }?.key
     }
+
+    func confirmSection(_ temporary: String, as id: String) {
+        // Keep the UUID used by the row, keyboard focus, drag and name editor.
+        if let viewID = sectionIDs.removeValue(forKey: temporary) { sectionIDs[id] = viewID }
+    }
 }
