@@ -77,7 +77,14 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         chevron.image = symbol("chevron.right", size: 10)
         primary.invoke = { [weak self] in self?.invoke() }
         disclosure.invoke = { [weak self] in self?.expand() }
-        add(highlight, icon, name, subtitle, detail, trailing, indicator, chevron, primary, disclosure)
+        // Menu rows usually have only an icon, a title and a hint. AppKit
+        // recursively installs every attached layer when the menu opens.
+        // Keep unused controls out of that path.
+        if style == .menu {
+            add(highlight, icon, name, detail, primary)
+        } else {
+            add(highlight, icon, name, subtitle, detail, trailing, indicator, chevron, primary, disclosure)
+        }
         setAccessibilityElement(true)
         configure(item)
     }
@@ -95,6 +102,21 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
     private func configure(_ value: NavigationItem<ID>) {
         let previous = item
         item = value
+        if style == .menu {
+            if !value.subtitle.isEmpty && subtitle.superview == nil {
+                addSubview(subtitle, positioned: .below, relativeTo: primary)
+            }
+            if !value.trailingSymbol.isEmpty && trailing.superview == nil {
+                addSubview(trailing, positioned: .below, relativeTo: primary)
+            }
+            if !value.indicator.isEmpty && indicator.superview == nil {
+                addSubview(indicator, positioned: .below, relativeTo: primary)
+            }
+            if value.expanded != nil && chevron.superview == nil {
+                addSubview(chevron, positioned: .below, relativeTo: primary)
+                addSubview(disclosure)
+            }
+        }
         name.font = .systemFont(
             ofSize: heading ? NSFont.smallSystemFontSize : NSFont.systemFontSize,
             weight: heading ? .semibold : .regular)
@@ -105,6 +127,8 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         if !value.subtitle.isEmpty {
             if !previous.subtitle.isEmpty && previous.subtitle != value.subtitle { fadeChange(subtitle) }
             subtitle.stringValue = value.subtitle
+        } else if !previous.subtitle.isEmpty {
+            subtitle.stringValue = ""
         }
         if previous.detail != value.detail { fadeChange(detail) }
         detail.stringValue = value.detail
@@ -164,6 +188,20 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         fade.type = .fade
         fade.duration = 0.14
         view.layer?.add(fade, forKey: "content")
+    }
+
+    /// Hidden menu controls have no input targets or accessible content.
+    func park() {
+        retiring = true
+        animate = false
+        setAccessibilityElement(false)
+        setHovered(false)
+        invoke = {}
+        expand = {}
+        action = { _ in }
+        contextMenu = { nil }
+        pointed = nil
+        configure(NavigationItem(item.id, ""))
     }
 
     func display(_ slot: NavigationLayout<ID>.Slot, selected: Bool, animated: Bool) {
@@ -336,7 +374,7 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
             end -= 21
         }
         let start = heading ? inset + 12 : x + (item.symbol.isEmpty ? 0 : 25)
-        let width = ceil(detail.fittingSize.width)
+        let width = item.detail.isEmpty ? 0 : ceil(detail.intrinsicContentSize.width)
         let room = end - start - width - 7
         detail.isHidden =
             item.detail.isEmpty || (hovered && !item.actions.isEmpty)
@@ -345,10 +383,12 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
             detail.place(end - width, y - 8, width, 16)
             end -= width + 7
         }
-        let titleHeight = name.fittingSize.height
+        let titleHeight = name.intrinsicContentSize.height
         name.place(start, y - titleHeight / 2 - metrics.subtitle * 8, end - start, titleHeight)
-        subtitle.alphaValue = metrics.subtitle
-        subtitle.place(start, y + 1, end - start, 15)
+        if subtitle.superview != nil {
+            subtitle.alphaValue = metrics.subtitle
+            subtitle.place(start, y + 1, end - start, 15)
+        }
     }
 
     // Preserve the normal top corners and clip only the two bottom corners.

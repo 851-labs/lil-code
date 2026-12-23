@@ -60,6 +60,9 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     private let document = ListDocument()
     private var positions = NavigationLayout<ID>()
     private var mounted: [Int: NavigationRow<ID>] = [:]
+    // Search throws away most of a short menu on each keystroke. Retain at
+    // most a viewport of hidden controls and rebind every action before reuse.
+    private var spareMenuRows = [NavigationRow<ID>]()
     private var offscreenEntries = [ID: OffscreenEntry]()
     private let clock = FrameClock()
     private var start: CFTimeInterval?
@@ -282,7 +285,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
             } else {
                 row = makeRow(slot.item)
                 mounted[key] = row
-                document.addSubview(row)
+                if row.superview == nil { document.addSubview(row) }
             }
             unused.remove(key)
             let rect = frame(for: slot)
@@ -293,12 +296,22 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
                 row.bottomCornerRadius = rect.maxY + bottomPadding == size.height ? bottomCornerRadius : 0
             }
             row.display(slot, selected: slot.item.id == active, animated: animated)
+            if row.isHidden { row.isHidden = false }
         }
-        for key in unused { mounted.removeValue(forKey: key)?.removeFromSuperview() }
+        for key in unused {
+            guard let row = mounted.removeValue(forKey: key) else { continue }
+            if style == .menu, spareMenuRows.count < 14 {
+                row.isHidden = true
+                row.park()
+                spareMenuRows.append(row)
+            } else {
+                row.removeFromSuperview()
+            }
+        }
     }
 
     private func makeRow(_ item: Item) -> NavigationRow<ID> {
-        let row = NavigationRow(item, style: style)
+        let row = spareMenuRows.popLast() ?? NavigationRow(item, style: style)
         let id = item.id
         if style == .menu {
             row.pointed = { [weak self] in

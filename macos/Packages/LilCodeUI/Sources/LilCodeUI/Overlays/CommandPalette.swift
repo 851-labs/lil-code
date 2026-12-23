@@ -140,10 +140,14 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
         cancelAlignment()
         if field.stringValue != query { field.stringValue = query }
         let terms = query.split(whereSeparator: \.isWhitespace)
-        matches = actions.indices.filter { index in
-            let item = actions[index]
-            let text = item.title + " " + item.hint + " " + item.keywords
-            return terms.allSatisfy { text.localizedCaseInsensitiveContains(String($0)) }
+        if terms.isEmpty {
+            matches = Array(actions.indices)
+        } else {
+            matches = actions.indices.filter { index in
+                let item = actions[index]
+                let text = item.title + " " + item.hint + " " + item.keywords
+                return terms.allSatisfy { text.localizedCaseInsensitiveContains(String($0)) }
+            }
         }
         if prioritizesTitles, !terms.isEmpty {
             let name = terms.joined(separator: " ")
@@ -153,7 +157,8 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
                 if title.range(of: name, options: [.anchored, .caseInsensitive]) != nil { return 1 }
                 return title.localizedCaseInsensitiveContains(name) ? 2 : 3
             }
-            matches.sort { rank($0) < rank($1) }
+            // Rank once per result, preserving source order within each rank.
+            matches = matches.map { ($0, rank($0)) }.sorted { $0.1 < $1.1 }.map(\.0)
         }
         results = matches.map { actions[$0] }
         selected = 0
@@ -202,7 +207,7 @@ public final class CommandPalette: Surface, NSSearchFieldDelegate {
     public override func layout() {
         super.layout()
         let inset = list.style.inset
-        let fieldHeight = ceil(field.fittingSize.height)
+        let fieldHeight = ceil(field.intrinsicContentSize.height)
         let width = min(400, max(1, bounds.width - 28))
         let top = fieldHeight + 2 * inset
         // Keep the field stationary while filtering. Allocate only complete

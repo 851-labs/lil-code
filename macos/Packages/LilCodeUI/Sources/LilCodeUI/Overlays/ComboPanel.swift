@@ -29,7 +29,7 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
     private let maximumWidth: CGFloat
     private static let rowHeight: CGFloat = 28
     private static let visibleRows = 10
-    private var header: CGFloat { ceil(field.fittingSize.height) + 2 * list.style.inset }
+    private var header: CGFloat { ceil(field.intrinsicContentSize.height) + 2 * list.style.inset }
 
     public init(placeholder: String, maximumWidth: CGFloat = 300) {
         self.maximumWidth = maximumWidth
@@ -66,8 +66,25 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         filter(preferred: query.isEmpty ? selected : current)
     }
 
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // An embedded panel retains its search. Reset a dismissed menu only
+        // once it is offscreen, so the fade never shows a different result.
+        if window == nil, superview is Popper, !query.isEmpty {
+            reset()
+            layoutSubtreeIfNeeded()
+        }
+    }
+
     func reset() {
-        query = ""
+        guard query.isEmpty else {
+            query = ""
+            return
+        }
+        let next = matches.firstIndex { $0.id == selected } ?? 0
+        guard index != next else { return }
+        index = next
+        highlight(list.items)
     }
 
     public func focusSearch() {
@@ -78,11 +95,13 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
 
     private func filter(preferred: String? = nil) {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        matches = options.filter { option in
-            if terms.isEmpty { return true }
-            let text = [option.title, option.detail, option.section, option.keywords].joined(separator: " ")
-            return terms.allSatisfy { text.localizedStandardContains($0) }
-        }
+        matches =
+            terms.isEmpty
+            ? options
+            : options.filter { option in
+                let text = [option.title, option.detail, option.section, option.keywords].joined(separator: " ")
+                return terms.allSatisfy { text.localizedStandardContains($0) }
+            }
         let target = preferred ?? (terms.isEmpty ? selected : nil)
         index = matches.firstIndex { $0.id == target } ?? 0
         empty.isHidden = !matches.isEmpty

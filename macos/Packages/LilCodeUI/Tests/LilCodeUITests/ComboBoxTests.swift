@@ -21,6 +21,31 @@ struct ComboBoxTests {
         return window
     }
 
+    @Test func filteredControlsReturnWithTheNewCheckmarkAndAction() throws {
+        _ = NSApplication.shared
+        let panel = ComboPanel(placeholder: "Choose project")
+        panel.update(options, selected: "a")
+        let window = host(panel)
+        defer { window.close() }
+        let prior = try #require(panel.list.row(for: .option("c")))
+        var presses = [String]()
+        panel.onSelect = { presses.append($0) }
+        panel.query = "Release"
+        #expect(!prior.accessibilityPerformPress())
+        #expect(!prior.isAccessibilityElement() && prior.isHidden)
+        panel.update([ComboOption("new", "New project", symbol: "folder", detail: "This Mac")], selected: "new")
+        panel.reset()
+        window.layoutIfNeeded()
+        let fresh = try #require(panel.list.row(for: .option("new")))
+        #expect(fresh.accessibilityLabel() == "New project, This Mac, Current value")
+        #expect(
+            fresh.subviews.compactMap { $0 as? NSImageView }.contains {
+                $0 !== fresh.icon && !$0.isHidden && $0.image != nil
+            })
+        #expect(fresh.accessibilityPerformPress())
+        #expect(presses == ["new"])
+    }
+
     @Test func selectionUsesIDsAndLeavesTheDisplayIndependent() throws {
         _ = NSApplication.shared
         let box = ComboBox("Branch", placeholder: "Search branches…")

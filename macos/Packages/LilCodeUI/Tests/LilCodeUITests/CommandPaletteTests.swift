@@ -26,6 +26,43 @@ struct CommandPaletteTests {
         [view] + view.subviews.flatMap { descendants($0) }
     }
 
+    @Test func reopeningAndFilteringReuseControlsWithoutKeepingPriorActions() throws {
+        let (window, palette, _) = scene()
+        defer { window.close() }
+        var selected: [Int] = []
+        palette.present(
+            (0..<30).map { i in
+                PaletteAction("Previous \(i)", icon: "folder", hint: "⌘K") { selected.append(-1) }
+            })
+        window.layoutIfNeeded()
+        let old = try #require(palette.list.row(for: 0))
+        let document = try #require(palette.list.documentView)
+        let original = Set(document.subviews.map(ObjectIdentifier.init))
+        palette.dismiss()
+        #expect(!old.accessibilityPerformPress())
+        #expect(old.isHidden && !old.isAccessibilityElement())
+        #expect(palette.list.items.isEmpty && selected.isEmpty)
+        #expect(
+            !descendants(document).compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue.contains("Previous")
+            })
+        for visit in 1...8 {
+            palette.present(
+                (0..<30).map { i in
+                    PaletteAction("Current \(i)", icon: "doc") { selected.append(visit * 100 + i) }
+                })
+            window.layoutIfNeeded()
+            let first = try #require(palette.list.row(for: 0))
+            #expect(original.contains(ObjectIdentifier(first)))
+            #expect(first.isAccessibilityElement() && first.accessibilityLabel() == "Current 0")
+            palette.filter("Current 20")
+            let match = try #require(palette.list.row(for: 20))
+            #expect(match.accessibilityPerformPress())
+            #expect(selected.last == visit * 100 + 20 && selected.count == visit)
+        }
+        #expect(document.subviews.count <= 14)
+    }
+
     @Test func concentricCornersAndStableSearchWhenFiltering() throws {
         let (window, palette, other) = scene()
         defer { window.close() }
@@ -58,7 +95,12 @@ struct CommandPaletteTests {
                 #expect(!descendants(panel).contains { $0.toolTip?.contains("Dismiss commands") == true })
                 for row in palette.list.documentView?.subviews ?? [] {
                     #expect(descendants(row).allSatisfy { $0.toolTip == nil })
-                    #expect(row.accessibilityLabel()?.isEmpty == false)
+                    if row.isHidden {
+                        #expect(!row.isAccessibilityElement())
+                        #expect(row.accessibilityLabel()?.isEmpty != false)
+                    } else {
+                        #expect(row.accessibilityLabel()?.isEmpty == false)
+                    }
                 }
             }
             palette.dismiss()
