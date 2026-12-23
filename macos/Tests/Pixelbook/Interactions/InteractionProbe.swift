@@ -86,12 +86,14 @@ private func runInteractions() async throws {
     try await show(connected.host, on: screen)
     try await connected.meter.start()
     for i in 0..<rounds { try await connected.round(i) }
+    // Collect the last transaction before the full byte comparison runs on the main actor.
+    try await Task.sleep(for: .milliseconds(100))
     feed.cancel()
     let audit = await feed.value
-    try await fixture.verify(audit, model: model)
     let report = try await connected.meter.report(
         agents: agents, rounds: rounds, audit: audit, revision: env["LIL_REVISION"] ?? "unknown",
         including: meter)
+    try await fixture.verify(audit, model: model)
     try report.save(to: URL(fileURLWithPath: path))
     #expect(!report.occluded && !report.hot && report.screenHz >= 120)
     #expect(report.samples.count >= 20 * rounds)

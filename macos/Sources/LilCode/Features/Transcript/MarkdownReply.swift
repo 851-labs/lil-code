@@ -101,6 +101,19 @@ final class MarkdownReply: Surface {
         measured.removeAll(keepingCapacity: true)
     }
 
+    /// Scrolling revisits the same text every frame. Identical storage is
+    /// sufficient, while independently supplied strings need exact UTF-8.
+    private static func sameSource(_ left: String, _ right: String) -> Bool {
+        guard left.utf8.count == right.utf8.count else { return false }
+        var lhs = left
+        var rhs = right
+        return lhs.withUTF8 { a in
+            rhs.withUTF8 { b in
+                a.baseAddress == b.baseAddress || a.elementsEqual(b)
+            }
+        }
+    }
+
     func show(_ source: String, assets: TranscriptAssets, wraps: Set<Int>, streaming: Bool = false) {
         if wraps != wrapped {
             for i in wrapped.symmetricDifference(wraps) {
@@ -109,7 +122,7 @@ final class MarkdownReply: Surface {
             }
             wrapped = wraps
         }
-        if let original, assetRevision == assets.revision, source.utf8.elementsEqual(original.utf8) { return }
+        if let original, assetRevision == assets.revision, Self.sameSource(source, original) { return }
         original = source
         assetRevision = assets.revision
         pending?.cancel()

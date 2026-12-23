@@ -34,6 +34,48 @@ func eventually(_ check: () -> Bool) async throws {
 
 @MainActor
 struct TurnTests {
+    @Test func growingReplyPreservesSnapshotsAndStartsANewBlockAfterTools() throws {
+        let lead = String(repeating: "Swift 🐈 ", count: 1_000)
+        var thread = Conversation(project: "Test", title: "Long answer")
+        _ = thread.apply(.delta(lead))
+        let saved = thread
+        let id = try #require(saved.entries.last?.id)
+        for _ in 0..<300 { _ = thread.apply(.delta("e\u{301}")) }
+        #expect(saved.entries.count == 1 && saved.entries[0].block == .reply(lead))
+        #expect(thread.entries.count == 1 && thread.entries[0].id == id)
+        guard case .reply(let text) = thread.entries[0].block else {
+            Issue.record("Reply changed type")
+            return
+        }
+        #expect(text.utf8.elementsEqual((lead + String(repeating: "e\u{301}", count: 300)).utf8))
+        _ = thread.apply(.append(.status("Tool finished")))
+        _ = thread.apply(.delta("Next"))
+        #expect(thread.entries.suffix(2).map(\.block) == [.status("Tool finished"), .reply("Next")])
+        #expect(thread.entries.last?.id != id)
+    }
+
+    @Test func startingAnotherThreadDuringAReplyKeepsBothStreamsInScope() async throws {
+        let client = ControlledClient()
+        let model = ConversationModel(client: client)
+        model.draft.text = "First"
+        model.perform(.send)
+        let first = try #require(model.selected)
+        client.streams[0].yield(.delta("A"))
+        try await eventually { model.current?.entries.last?.block == .reply("A") }
+        model.perform(.new(model.projects[1]))
+        model.draft.text = "Second"
+        model.perform(.send)
+        let second = try #require(model.selected)
+        #expect(first != second && model.threads.first?.id == second)
+        client.streams[0].yield(.delta("B"))
+        client.streams[1].yield(.delta("C"))
+        client.streams[1].yield(.delta("D"))
+        client.streams.forEach { $0.finish() }
+        try await eventually { model.threads.allSatisfy { $0.phase == .idle } }
+        #expect(model.current?.entries.last?.block == .reply("CD"))
+        #expect(model.threads.first { $0.id == first }?.entries.last?.block == .reply("AB"))
+    }
+
     @Test func approvalAndRetryUseTheSameButtonRolesAtEveryWidth() throws {
         _ = NSApplication.shared
         let footer = TurnFooter()

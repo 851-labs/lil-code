@@ -5,6 +5,21 @@ import Testing
 
 @MainActor
 struct MarkdownReuseTests {
+    @Test func canonicallyEqualSourceEditsStillUpdateTheExactBytes() throws {
+        _ = NSApplication.shared
+        let view = MarkdownReply()
+        let assets = TranscriptAssets()
+        let lead = String(repeating: "hello ", count: 64)
+        let left = lead + "é e\u{301}"
+        let right = lead + "e\u{301} é"
+        #expect(left == right && left.utf8.count == right.utf8.count)
+        for source in [left, left, right, right, left, "a", "b"] {
+            view.show(source, assets: assets, wraps: [])
+            let value = try #require((view.pieces.first as? Reading)?.string)
+            #expect(value.utf8.elementsEqual(source.utf8))
+        }
+    }
+
     @Test func streamingKeepsTheFormattedRunUntilItsAssetsChange() throws {
         _ = NSApplication.shared
         let transcript = Transcript()

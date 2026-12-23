@@ -269,6 +269,7 @@ Choose a new output directory for each run.
 Scripts/measure-interactions /tmp/lil-code-first-pass 3
 Scripts/measure-interactions /tmp/lil-code-20-rounds 20
 Scripts/measure-interactions --burst /tmp/lil-code-rapid 20
+Scripts/measure-interactions --sustained /tmp/lil-code-sustained 1
 ```
 
 The Release build opens two test windows in sequence. The first exercises
@@ -283,7 +284,14 @@ agent sends 64 bytes every 50 ms through its own stream. The test checks
 every byte against the final replies. It sends 120 consecutive wheel events
 with a keystroke every sixth event. Other gestures normally wait for the
 previous frame marker, up to 120 ms. `--burst` starts the next gesture on
-the next available display callback. Neither run contacts a provider.
+the next available display callback. These tests use local fixtures.
+
+With `--sustained`, the first round includes 7,200 wheel events and 1,200
+keystrokes while replies grow. The script compares the first and last
+1,200 inputs, counts distinct presentation markers and reports gaps over
+12.5 ms. This distinguishes a slowdown over time from a steady delay between
+input and presentation. A high frame rate can coexist with a delay of
+several frames.
 
 Open `agents-0.json` and `agents-500.json` for the first, median, p95, p99,
 worst and individual timings. Compare each stage against 1,000 / 120 ms.

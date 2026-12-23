@@ -200,10 +200,12 @@ final class InteractionProjects {
                 start = CACurrentMediaTime()
                 project.panel.onSelect("add")
             }, changed: { !project.isEnabled && connection.state.choosingProject })
-        try await meter.settle {
-            self.host.attachedSheet?.isVisible == true
+        // Finder can wait on file providers during NSOpenPanel initialization.
+        // Keep that time in the measured result, including multi-second stalls.
+        try await meter.settle(timeout: 75) {
+            self.host.attachedSheet?.isVisible == true || self.cancelled != nil
         }
-        guard let panel = host.attachedSheet as? NSOpenPanel else {
+        guard let panel = host.attachedSheet as? NSOpenPanel, panel.isVisible else {
             throw ReadingError.message("No project folder chooser")
         }
         meter.observe("addProject.window", since: start)

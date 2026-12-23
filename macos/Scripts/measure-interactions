@@ -5,15 +5,17 @@
 set -euo pipefail
 umask 077
 usage() {
-    echo "Usage: Scripts/measure-interactions [--check] [--burst] NEW_DIRECTORY [ROUNDS]" >&2
+    echo "Usage: Scripts/measure-interactions [--check] [--burst] [--sustained] NEW_DIRECTORY [ROUNDS]" >&2
     exit 2
 }
 strict=0
 export LIL_BURST=0
+export LIL_SUSTAINED=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --check) strict=1 ;;
         --burst) LIL_BURST=1 ;;
+        --sustained) LIL_SUSTAINED=1 ;;
         --) shift; break ;;
         -*) usage ;;
         *) break ;;
@@ -50,6 +52,7 @@ import sys
 
 directory = pathlib.Path(sys.argv[1])
 misses = False
+cycles = 60 if os.environ["LIL_SUSTAINED"] == "1" else 1
 for agents in (0, 500):
     path = directory / f"agents-{agents}.json"
     data = json.loads(path.read_text())
@@ -72,9 +75,9 @@ for agents in (0, 500):
             or data["revision"] != os.environ["LIL_REVISION"]
             or data["burst"] != (os.environ["LIL_BURST"] == "1")
             or any(data["groups"].get(key, {}).get("layout", {}).get("count", 0) < data["rounds"] for key in required)
-            or data["groups"]["continuous.scroll"]["layout"]["count"] != 100
-            or data["groups"]["continuous.scrollAndType"]["layout"]["count"] != 20
-            or data["surfaces"]["continuous.interval"]["count"] != 119
+            or data["groups"]["continuous.scroll"]["layout"]["count"] != 100 * cycles
+            or data["groups"]["continuous.scrollAndType"]["layout"]["count"] != 20 * cycles
+            or data["surfaces"]["continuous.interval"]["count"] != 120 * cycles - 1
             or any(data["surfaces"][key]["count"] < data["rounds"] for key in
                    ("background.menuWindow", "heading.menuWindow", "row.menuWindow", "addProject.window", "drag.prepare"))
             or data["agents"] != agents or data["rounds"] != int(sys.argv[3])
@@ -87,6 +90,22 @@ for agents in (0, 500):
     print(f"\n{path.name} on {data['chip']}, {data['os']}, {data['screenHz']} Hz, {data['revision']}")
     mode = "burst" if data["burst"] else "separate gestures"
     print(f"{data['rounds']} rounds of {mode}, {data['bytesChecked']:,} verified bytes. Times in ms.")
+    if cycles > 1:
+        rolling = [s for s in data["samples"] if s["action"].startswith("continuous.")]
+        if len(rolling) != cycles * 120 or any((i % 6 == 0) != (s["action"] == "continuous.scrollAndType")
+                                              for i, s in enumerate(rolling)):
+            raise SystemExit("Incomplete sustained input")
+        for phase, events in [("All", rolling), ("First", rolling[:1200]), ("Last", rolling[-1200:])]:
+            span = events[-1]["startMS"] - events[0]["startMS"]
+            stamps = sorted({round(s["startMS"] + s["presented"], 5)
+                             for s in events if s.get("presented") is not None})
+            if span <= 0:
+                raise SystemExit("Invalid input clock")
+            rate = (len(events) - 1) * 1000 / span
+            shown = (len(stamps) - 1) * 1000 / (stamps[-1] - stamps[0]) if len(stamps) > 1 else 0
+            gaps = sum(b - a > 12.5 for a, b in zip(stamps, stamps[1:]))
+            print(f"{phase} {len(events)} wheel events: {rate:.2f}/s, {len(stamps)} distinct markers, "
+                  f"{shown:.2f}/s, {gaps} gaps over 12.5 ms")
     print("Action                             p95 ready   p95 paint p95 present    over   missing   total")
     def cell(value):
         return f"{value:>11.2f}" if value is not None else "          -"

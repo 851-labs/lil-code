@@ -15,7 +15,7 @@ final class InteractionMeter: NSObject {
     private var dates: [Double] = []
     private var waiter: CheckedContinuation<Void, Error>?
     private var watchdog: Task<Void, Never>?
-    private var waitingSince = 0.0
+    private var deadline = 0.0
     private(set) var surfaces = [String: [Double?]]()
     /// Some AppKit wheel events are deferred. Capture movement without
     /// holding the next input back a frame while polling for its predecessor.
@@ -83,8 +83,8 @@ final class InteractionMeter: NSObject {
                 guard !Task.isCancelled, let self else { return }
                 // A system modal may have occupied the previous tick for
                 // seconds. Count a stall from the request for the next tick.
-                if waiter != nil, CACurrentMediaTime() - waitingSince > 3 {
-                    waiter?.resume(throwing: ReadingError.message("No display link. Keep the Mac unlocked."))
+                if waiter != nil, CACurrentMediaTime() > deadline {
+                    waiter?.resume(throwing: ReadingError.message("No display callback before the deadline."))
                     waiter = nil
                 }
             }
@@ -109,20 +109,20 @@ final class InteractionMeter: NSObject {
         waiter = nil
     }
 
-    func next() async throws {
+    func next(timeout: Double = 3) async throws {
         try Task.checkCancellation()
-        waitingSince = CACurrentMediaTime()
+        deadline = CACurrentMediaTime() + timeout
         try await withCheckedThrowingContinuation { waiter = $0 }
     }
 
-    func settle(_ condition: () -> Bool) async throws {
-        let end = CACurrentMediaTime() + 2
+    func settle(timeout: Double = 2, _ condition: () -> Bool) async throws {
+        let end = CACurrentMediaTime() + timeout
         while !condition() {
             guard CACurrentMediaTime() < end else {
                 throw ReadingError.message(
                     "Transition did not complete after \(pending.last?.name ?? "startup")")
             }
-            try await next()
+            try await next(timeout: max(3, end - CACurrentMediaTime()))
         }
     }
 

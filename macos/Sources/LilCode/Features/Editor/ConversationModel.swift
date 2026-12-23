@@ -320,7 +320,7 @@ enum Command {
     }
 
     private func submit(_ input: Draft) {
-        let position = selected.flatMap(index)
+        let position = selected.flatMap { index($0) }
         var next: Conversation
         if let position {
             next = threads[position]
@@ -397,7 +397,12 @@ enum Command {
         if refresh || !additions.isEmpty { changed() }
     }
 
-    private func index(_ id: UUID) -> Int? { threads.firstIndex { $0.id == id } }
+    private func index(_ id: UUID, hint: Int? = nil) -> Int? {
+        // A new turn can move a conversation. Only reuse a known position
+        // while it still identifies this exact stream's conversation.
+        if let hint, threads.indices.contains(hint), threads[hint].id == id { return hint }
+        return threads.firstIndex { $0.id == id }
+    }
 
     /// Commit a scripted turn only after the workspace accepts its revision.
     /// Another window may have answered or sent from the same thread first.
@@ -414,8 +419,10 @@ enum Command {
         let token = UUID()
         let stream = client.run(turn)
         let task = Task { [weak self] in
+            var position: Int?
             for await event in stream {
-                guard let self, self.tasks[id]?.token == token, let i = self.index(id) else { return }
+                guard let self, self.tasks[id]?.token == token, let i = self.index(id, hint: position) else { return }
+                position = i
                 switch threads[i].apply(event) {
                 case .content: outputChanged(id)
                 case .refresh: changed()

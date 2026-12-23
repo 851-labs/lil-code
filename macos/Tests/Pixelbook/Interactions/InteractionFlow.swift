@@ -13,9 +13,11 @@ extension InteractionTour {
         let editor = root.composer.editor
         transcript.toLatest()
         var lastStart: Double?
-        for i in 0..<120 {
+        let sustained = ProcessInfo.processInfo.environment["LIL_SUSTAINED"] == "1"
+        for i in 0..<(sustained ? 7_200 : 120) {
             let type = i.isMultiple(of: 6)
-            let delta = i < 60 ? -5 : 4
+            // Reverse every half second of inputs without drifting into the top edge.
+            let delta = i % 120 < 60 ? -5 : (sustained ? 5 : 4)
             let event = try wheelEvent(delta)
             let expected = editor.string + (type ? "x" : "")
             try await meter.measure(

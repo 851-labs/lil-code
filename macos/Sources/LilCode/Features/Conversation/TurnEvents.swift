@@ -13,10 +13,7 @@ extension Conversation {
         case .work(let item, let work): receive(work, id: item)
         case .delta(let text):
             endCompaction()
-            if case .reply(let old) = entries.last?.block {
-                let last = entries.count - 1
-                entries[last].block = .reply(old + text)
-            } else {
+            if entries.isEmpty || !entries[entries.count - 1].block.appendToReply(text) {
                 entries.append(Entry(.reply(text)))
             }
         case .change(let change):
@@ -39,5 +36,21 @@ extension Conversation {
     mutating func complete() {
         finishTurn(.completed)
         phase = .idle
+    }
+}
+
+private extension Block {
+    mutating func appendToReply(_ delta: String) -> Bool {
+        // Move the payload out of the enum so uniquely held replies can grow
+        // in place. A snapshot held by another window still gets copy-on-write.
+        switch consume self {
+        case .reply(var text):
+            text.append(delta)
+            self = .reply(text)
+            return true
+        case let other:
+            self = other
+            return false
+        }
     }
 }
