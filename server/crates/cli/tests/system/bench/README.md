@@ -1,8 +1,21 @@
-# Provider benchmarks
+# Server benchmarks
+
+## Conversation lists
+
+Run [conversations.py](conversations.py) with two trusted release binaries that support the same profile format. The script creates one encrypted temporary profile through the public API. Four fake accounts each have folderless chats and conversations in seven projects. A restricted reader sees one account in one project. No provider is configured.
+
+```sh
+python3 -IB crates/cli/tests/system/bench/conversations.py \
+  --before "$BEFORE" --after "$AFTER" --threads 1024
+```
+
+Each case measures a fresh loopback HTTP request through JSON decoding. The harness compares the returned thread IDs with the exact expected set outside the timer. It alternates build order for four trials and discards three warm-up reads per case per trial. `all` includes archived rows, `active` excludes them, `restricted` includes archived rows visible to the narrow reader, and `selected` reads one transcript. These are refresh costs. A client should select a cached row immediately and refresh asynchronously.
+
+## Provider benchmarks
 
 The benchmark runners use disposable profiles and the public HTTP API. First text means the first nonempty assistant reply visible in a `thread.read` after an event. This includes sandboxing, the provider adapter, persistence, event delivery and the follow-up read. The service is already running. We do not measure UI drawing or the provider’s internal token timings.
 
-## Reference run
+### Reference run
 
 The [original server](https://github.com/851-labs/lil-code/commit/9ee51cbdecc1fc6170f6f5c5e3d1303f787e719a) and [worker changes](https://github.com/851-labs/lil-code/commit/4ae3bd2a6edc118743a769ef9628bb208789ddef) used Rust 1.100.1 release builds. [The launcher](https://github.com/851-labs/lil-code/commit/64bed00fa544e74892846dc1c0d55e9caf84ce69) runs inside the test sandbox. Measurements used a Debian 13 arm64 VM with six CPUs and 8 GiB of RAM.
 

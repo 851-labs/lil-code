@@ -58,19 +58,9 @@ impl super::Scope<'_> {
     }
 
     pub(crate) fn threads(&self, input: ThreadsQuery) -> Result<Threads> {
-        let mut threads = vec![];
-        for thread in self.db.list::<Thread>("thread")? {
-            if self.visible(&thread)
-                && (input.project_id.is_none() || input.project_id == thread.project_id)
-            {
-                let thread = view(self.db, thread)?;
-                if input.include_archived || !thread.archived {
-                    threads.push(thread);
-                }
-            }
-        }
-        threads.sort_by_key(|thread| std::cmp::Reverse((thread.pinned, thread.updated_at)));
-        Ok(Threads { threads })
+        Ok(Threads {
+            threads: self.db.thread_summaries(self.grant, &input)?,
+        })
     }
 
     pub(crate) fn snapshot(&self, input: ThreadQuery) -> Result<Snapshot> {

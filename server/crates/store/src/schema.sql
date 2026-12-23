@@ -2,6 +2,9 @@ PRAGMA journal_mode = WAL;
 PRAGMA synchronous = FULL;
 PRAGMA temp_store = MEMORY;
 PRAGMA trusted_schema = OFF;
+-- A list can span thousands of encrypted pages. Allow up to 8 MiB of
+-- page cache on this connection, allocated on demand.
+PRAGMA cache_size = -8192;
 CREATE TABLE IF NOT EXISTS identity(slot INTEGER PRIMARY KEY CHECK(slot=1),seed BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS private(
     kind TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL,

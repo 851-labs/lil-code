@@ -13,6 +13,7 @@
 
 mod accounts;
 mod checkouts;
+mod conversations;
 mod history;
 mod local;
 mod profile;

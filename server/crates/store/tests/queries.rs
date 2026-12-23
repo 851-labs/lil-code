@@ -1,6 +1,6 @@
 //! Query projections can be consumed without server implementation types.
 
-use lil_code_protocol::{Access, AttachmentRef, Status, Thread, Turn};
+use lil_code_protocol::{Access, AttachmentRef, Grant, Status, Thread, ThreadsQuery, Turn};
 use lil_code_store::Db;
 use serde::Deserialize;
 use serde_json::json;
@@ -40,6 +40,77 @@ fn metadata_queries_exclude_credentials_and_deleted_profiles() {
         db.contains_credential("", Some(b"file: fixture-only-value"))
             .unwrap()
     );
+}
+
+#[test]
+fn summaries_filter_before_decoding_and_only_join_eligible_local_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("fixture"), "summary fixture").unwrap();
+    let local = db.id();
+    for (id, account, project, owner, access) in [
+        ("a", "one", Some("p"), local.as_str(), "read"),
+        ("b", "two", Some("p"), local.as_str(), "edit"),
+        ("c", "one", Some("p"), "remote", "read"),
+        ("d", "one", Some("p"), local.as_str(), "none"),
+        ("e", "one", None, local.as_str(), "none"),
+    ] {
+        let row = json!({
+            "threadId":id, "projectId":project, "ownerId":owner, "title":id,
+            "accountId":account, "agent":"fake", "location":{"kind":"local"},
+            "access":access, "turnId":"v", "status":"completed", "updatedAt":42
+        });
+        db.put("thread", id, &row).unwrap();
+        db.remember("checkout", id, &format!("checkout-{id}"))
+            .unwrap();
+    }
+    db.put("pin", "d", &true).unwrap();
+    db.put("organization", "b", &true).unwrap();
+    let mut grant = Grant {
+        client_id: "reader".into(),
+        project_id: None,
+        account_id: None,
+        scopes: vec!["read".into()],
+    };
+    let list = |grant: &Grant, project: Option<&str>, include_archived| {
+        db.thread_summaries(
+            grant,
+            &ThreadsQuery {
+                project_id: project.map(str::to_owned),
+                include_archived,
+            },
+        )
+        .unwrap()
+        .into_iter()
+        .map(|t| (t.thread_id, t.path))
+        .collect::<Vec<_>>()
+    };
+    let expected = vec![
+        ("d".into(), None),
+        ("a".into(), Some("checkout-a".into())),
+        ("c".into(), None),
+        ("e".into(), None),
+    ];
+    assert_eq!(list(&grant, None, false), expected);
+    assert_eq!(list(&grant, Some("p"), false), expected[..3]);
+    assert_eq!(
+        list(&grant, Some("p"), true)[2],
+        ("b".into(), Some("checkout-b".into()))
+    );
+
+    // The row has valid JSON but cannot decode as a Thread. It belongs to
+    // another account and must never enter the reader's result set.
+    db.put(
+        "thread",
+        "hidden",
+        &json!({"accountId":"two","projectId":"p"}),
+    )
+    .unwrap();
+    grant.account_id = Some("one".into());
+    assert_eq!(list(&grant, None, true), expected[3..]);
+    assert!(list(&grant, Some("p"), true).is_empty());
+    grant.project_id = Some("p".into());
+    assert_eq!(list(&grant, None, true), expected[..3]);
+    assert!(list(&grant, Some("other"), true).is_empty());
 }
 
 #[test]
