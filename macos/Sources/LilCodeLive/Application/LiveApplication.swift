@@ -10,6 +10,7 @@ import LilCodeSDK
     let store: DraftStore
     let safety = InstallSafety()
     let makeService: (ServiceLaunch) -> LocalService
+    var previewCredentials: PreviewCredentials?
     var service: LocalService?
     var catalog = WorkspaceCatalog()
     var sidebarUpdates: Task<Void, Never>?
@@ -43,8 +44,14 @@ import LilCodeSDK
     }
 
     package override convenience init() {
+        let preview = LocalInstallation.current.isPreview ? PreviewCredentials() : nil
         self.init(
-            setup: .init(), store: .init(), preferences: .standard, makeService: { LocalService(launch: $0) })
+            setup: .init(), store: .init(), preferences: .standard,
+            makeService: { launch in
+                if let preview { return LocalService(credentials: preview, launch: launch) }
+                return LocalService(launch: launch)
+            })
+        previewCredentials = preview
     }
 
     init(

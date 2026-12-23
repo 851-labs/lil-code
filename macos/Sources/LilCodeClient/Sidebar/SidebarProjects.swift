@@ -8,6 +8,7 @@ final class SidebarProjects: Surface {
     let list = NavigationList<String>("Projects")
     private let headerHeight: CGFloat = 36
     private var displayed: [ConnectedState.Project] = []
+    private var pendingNames: [String] = []
     private var active: String?
     private(set) var listHeight: CGFloat = 0
     var focusEditor: () -> Void = {}
@@ -41,12 +42,16 @@ final class SidebarProjects: Surface {
         addProject.isEnabled = !state.locked
         list.animationsEnabled = animated
         // Streaming and draft updates should preserve scrolling and focus.
-        guard displayed != state.projects || active != state.projectID else { return }
+        let pending = state.projects.isEmpty ? state.pendingProjectNames : []
+        guard displayed != state.projects || active != state.projectID || pendingNames != pending else { return }
+        let wasPending = !pendingNames.isEmpty
         displayed = state.projects
+        pendingNames = pending
         active = state.projectID
+        list.allowsKeyboardFocus = pendingNames.isEmpty
 
         let byName = Dictionary(grouping: state.projects, by: { $0.name.lowercased() })
-        let items = state.projects.map { project in
+        var items = state.projects.map { project in
             var item = NavigationItem(project.id, project.name, symbol: "folder", height: 31)
             if project.id == active {
                 item.symbol = "folder.fill"
@@ -62,9 +67,18 @@ final class SidebarProjects: Surface {
             }
             return item
         }
+        // A heading without disclosure is static text for both AppKit and
+        // VoiceOver. A placeholder never carries a saved project's identifier.
+        for (index, name) in pendingNames.enumerated() {
+            var item = NavigationItem("pending-\(index)", name, role: .heading, height: 31)
+            item.trailingSymbol = "lock"
+            item.truncatesMiddle = true
+            item.accessibilityLabel = "\(name), waiting for project verification"
+            items.append(item)
+        }
         list.isHidden = items.isEmpty
         listHeight = items.isEmpty ? 0 : items.reduce(10) { $0 + $1.height }
-        list.apply(items, selected: active, reveal: active)
+        list.apply(items, selected: active, reveal: active, animated: !wasPending && pendingNames.isEmpty)
     }
 
     // Show enough of the parent path to tell identically named folders apart.

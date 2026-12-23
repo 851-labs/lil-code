@@ -111,6 +111,7 @@ extension WorkspaceCatalog {
     func apply(to state: inout ConnectedState) {
         state.accounts = accounts
         state.projects = projects
+        state.pendingProjectNames = pendingProjectNames
         state.harnesses = harnesses
         let titles = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
         let active = Set(state.threads.map(\.id))

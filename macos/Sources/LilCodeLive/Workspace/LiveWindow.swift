@@ -18,7 +18,21 @@ import LilCodeSDK
     private var navigation: UInt64 = 0
     private var notice: WindowNotice?
     private var freshIdentity: UUID
-    private(set) var connectionNotice: WindowNotice?
+    private(set) var connectionNotice: WindowNotice? {
+        didSet { blockedDestination = nil }
+    }
+    private(set) var blockedDestination: WorkspaceDestination?
+
+    func offerKeychainAccess(for destination: WorkspaceDestination) {
+        connectionNotice = .allowKeychain
+        blockedDestination = destination
+        render()
+    }
+
+    func clearBlockedDestination() {
+        if blockedDestination != nil { showAccountNotice(nil) }
+    }
+
     func showAccountNotice(_ value: WindowNotice?) {
         connectionNotice = value
         render()
@@ -161,6 +175,7 @@ import LilCodeSDK
     }
 
     private func selected(_ id: String?) {
+        clearBlockedDestination()
         navigation &+= 1
         drafts.select(id)
         notice = nil
@@ -207,6 +222,7 @@ import LilCodeSDK
             else { return }
             changed.preserveRequestID(from: prior)
             drafts.edit(changed, in: id)
+            clearBlockedDestination()
             if notice != nil || prior?.requestID != nil {
                 notice = nil
                 render()

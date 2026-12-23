@@ -9,6 +9,7 @@ struct LocalInstallation: Sendable {
 
     let root: URL
     let keychainService: String
+    let isPreview: Bool
 
     init(_ edition: AppEdition, support: URL, bundleID: String? = nil) {
         // An isolated preview gets its own preferences domain, service,
@@ -18,10 +19,12 @@ struct LocalInstallation: Sendable {
         if edition == .development, let bundleID, bundleID.hasPrefix(prefix),
             let id = UUID(uuidString: String(bundleID.dropFirst(prefix.count)))
         {
+            isPreview = true
             let suffix = id.uuidString.lowercased()
             root = support.appending(path: "Lil Code Preview " + suffix, directoryHint: .isDirectory)
             keychainService = prefix + suffix + ".local-service"
         } else {
+            isPreview = false
             root = support.appending(path: edition.name, directoryHint: .isDirectory)
             keychainService = edition.rawValue + ".local-service"
         }

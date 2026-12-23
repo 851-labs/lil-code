@@ -9,6 +9,7 @@ extension ProviderFixture {
     /// Use the actual foreground Rust server for this test, including restarts.
     /// Adapt its private owner connection to LocalService's injected helper.
     func foreground<Result: Sendable>(
+        credentials: (any ServiceCredentialsStore)? = nil,
         isolation: isolated (any Actor)? = #isolation, _ operation: (LocalService) async throws -> Result
     ) async throws -> Result {
         guard let password = try profile.load(allowCreation: true).passphrase else {
@@ -55,7 +56,8 @@ extension ProviderFixture {
             guard let server = try? JSONDecoder().decode(ForegroundLogin.self, from: line) else {
                 throw ServiceFailure.unavailable
             }
-            let service = try await server.controller(profile: profile, launch: selection.launch)
+            let client = ServiceProfile(url: profile.url, store: credentials ?? profile.store)
+            let service = try await server.controller(profile: client, launch: selection.launch)
             result = .success(try await operation(service))
         } catch { result = .failure(error) }
         timeout.cancel()

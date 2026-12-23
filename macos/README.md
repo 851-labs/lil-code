@@ -403,6 +403,13 @@ editing the client. Its preview identifier stays the same, so it keeps your
 projects, accounts, conversations and drafts. Each project still needs to
 match its saved folder and the local service’s trust record.
 
+After an ad hoc rebuild, macOS may need permission to read the local
+service’s saved Keychain items. Dev keeps the project names visible with a
+lock while it waits. Use **Allow Keychain Access…** to request one item at
+a time. A project or another account can require its own grant. Dev keeps
+approved values in memory for this session and leaves the profile intact
+if you decline.
+
 On the first run only, you can append `--continue-from "/absolute/path/to/Lil Code Dev.app"`
 to use a previous copy’s profile. Choose a signed Dev preview in a direct
 subfolder of `~/Library/Application Support/Lil Code Previews/`.

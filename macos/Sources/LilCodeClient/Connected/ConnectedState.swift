@@ -10,6 +10,8 @@ package struct ConnectedState {
     package let projectID: String?
     package let projectPath: String?
     package var projects: [Project] = []
+    /// Display only until the local service verifies the project directory.
+    package var pendingProjectNames: [String] = []
     package var accounts: [Account] = []
     package var harnesses: [Harness] = []
     package var hasAccount: Bool { !accountID.isEmpty && !connecting }
