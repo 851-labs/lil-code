@@ -403,6 +403,35 @@ struct SidebarTests {
         return state
     }
 
+    @Test func choosingAFolderSuspendsRowActionsWithoutRebuildingTheSidebar() throws {
+        _ = NSApplication.shared
+        var state = directoryState(501)
+        let connection = WindowConnection(state)
+        let root = Content(model: ConversationModel(connection: connection))
+        let window = makeWindow(content: root, size: .init(width: 1060, height: 780))
+        defer { window.close() }
+        window.layoutIfNeeded()
+        let list = root.sidebar.list
+        let original = list.items
+        let first = try #require(original.first { !$0.actions.isEmpty })
+        let row = try #require(list.row(for: first.id))
+        #expect(!first.actions.isEmpty && row.accessibilityCustomActions()?.count == first.actions.count)
+        state.locked = true
+        state.choosingProject = true
+        root.model.apply(state)
+        #expect(!list.rowActionsEnabled && list.items == original && list.row(for: first.id) === row)
+        #expect(row.accessibilityCustomActions()?.isEmpty == true)
+        let last = try #require(original.last { !$0.actions.isEmpty })
+        list.reveal(last.id)
+        let scrolled = try #require(list.row(for: last.id))
+        #expect(scrolled.accessibilityCustomActions()?.isEmpty == true)
+        state.locked = false
+        state.choosingProject = false
+        root.model.apply(state)
+        #expect(list.rowActionsEnabled && list.items == original && list.row(for: last.id) === scrolled)
+        #expect(scrolled.accessibilityCustomActions()?.count == last.actions.count)
+    }
+
     @Test func groupingPreservesServerOrderAndDistinctProjectAndHostIdentities() throws {
         _ = NSApplication.shared
         var state = directoryState(group: .project)

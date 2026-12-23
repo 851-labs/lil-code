@@ -73,6 +73,14 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
     private let style: NavigationList<ID>.Style
     private var selected = false
     private var hovered = false
+    private var accessibleActions: [NSAccessibilityCustomAction] = []
+    var actionsEnabled = true {
+        didSet {
+            guard oldValue != actionsEnabled, !item.actions.isEmpty else { return }
+            publishActions()
+            if hovered { updateControls() }
+        }
+    }
     private var retiring = false
     private var animate = false
     var invoke: () -> Void = {}
@@ -206,12 +214,20 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
             button.setAccessibilityLabel(entry.label)
             actions.append(
                 NSAccessibilityCustomAction(name: entry.label) { [weak self] in
-                    self?.action(index)
+                    guard let self, actionsEnabled else { return false }
+                    action(index)
                     return true
                 })
         }
-        setAccessibilityCustomActions(actions)
+        accessibleActions = actions
+        publishActions()
         updateControls()
+    }
+
+    private func publishActions() {
+        // A branch can still expand while its editing actions are unavailable.
+        setAccessibilityCustomActions(
+            actionsEnabled ? accessibleActions : Array(accessibleActions.prefix(branch ? 1 : 0)))
     }
 
     private func fadeChange(_ view: NSView) {
@@ -362,9 +378,9 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         chevron.isHidden = !showDisclosure
         icon.isHidden = item.symbol.isEmpty || (showDisclosure && !branch)
         for (index, button) in buttons.enumerated() {
-            button.isHidden = !hovered || !item.actions.indices.contains(index)
+            button.isHidden = !actionsEnabled || !hovered || !item.actions.indices.contains(index)
         }
-        let showingActions = hovered && !item.actions.isEmpty
+        let showingActions = actionsEnabled && hovered && !item.actions.isEmpty
         trailing.isHidden = item.trailingSymbol.isEmpty || showingActions
         indicator.isHidden = item.indicator.isEmpty || showingActions
         needsLayout = true
@@ -412,7 +428,7 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         let width = style == .menu ? min(detailWidth, max(0, (end - start) * 0.55)) : detailWidth
         let room = end - start - width - 7
         detail.isHidden =
-            item.detail.isEmpty || (hovered && !item.actions.isEmpty)
+            item.detail.isEmpty || (actionsEnabled && hovered && !item.actions.isEmpty)
             || (!trailing.isHidden && name.intrinsicContentSize.width > room)
         if !detail.isHidden {
             detail.place(end - width, y - 8, width, 16)

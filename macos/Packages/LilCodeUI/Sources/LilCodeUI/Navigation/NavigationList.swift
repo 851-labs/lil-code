@@ -33,6 +33,14 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     public var onSelect: (ID, Input) -> Void = { _, _ in }
     public var onDisclosure: (ID) -> Void = { _ in }
     public var onAction: (ID, Int) -> Void = { _, _ in }
+    /// A transient lock should affect mounted controls without changing the
+    /// identity, layout or accessibility order of the entire document.
+    public var rowActionsEnabled = true {
+        didSet {
+            guard oldValue != rowActionsEnabled else { return }
+            for row in mounted.values { row.actionsEnabled = rowActionsEnabled }
+        }
+    }
     public var menuForItem: (ID?) -> NSMenu? = { _ in nil }
     /// Only the main hit area of a selectable row can start a drag.
     public var onDrag: ((ID, NSEvent) -> Void)? {
@@ -332,7 +340,11 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         }
         row.invoke = { [weak self] in self?.activate(id) }
         row.expand = { [weak self] in self?.disclose(id) }
-        row.action = { [weak self] index in self?.onAction(id, index) }
+        row.actionsEnabled = rowActionsEnabled
+        row.action = { [weak self] index in
+            guard let self, rowActionsEnabled else { return }
+            onAction(id, index)
+        }
         row.contextMenu = { [weak self] in self?.menuForItem(id) }
         if onDrag != nil { bindDrag(row, item: item) }
         return row

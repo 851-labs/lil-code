@@ -119,6 +119,7 @@ final class Sidebar: MaterialPane {
         let enabled = model.connection?.state.locked != true
         if newThread.isEnabled != enabled { newThread.isEnabled = enabled }
         let live = model.connection?.state
+        list.rowActionsEnabled = canOrganize
         if live?.profile != profile {
             profile = live?.profile
             arrangement.collapsed = [.archived]
@@ -142,9 +143,10 @@ final class Sidebar: MaterialPane {
             drag.cancel(refresh: false)
         }
         let next = arrangement.rows(for: model, includingDropTargets: drag.source != nil)
-        let changed = canOrganize != showsActions || next != rows
+        let supportsActions = model.connection == nil || live?.directory != nil
+        let changed = supportsActions != showsActions || next != rows
         guard switched || changed || id != nil else { return }
-        showsActions = canOrganize
+        showsActions = supportsActions
         selection = model.selected
         selectedGroup = group
         let selected = selection.map(SidebarRow.Item.thread)

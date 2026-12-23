@@ -295,6 +295,13 @@ struct NavigationListTests {
         #expect(disclosures == [0] && selected == [0] && actions == [0])
         #expect(row.accessibilityLabel() == item.title)
         #expect(row.accessibilityCustomActions()?.count == 2)
+        let action = try #require(row.hitTest(CGPoint(x: 224, y: 13)) as? NSButton)
+        list.rowActionsEnabled = false
+        #expect(row.accessibilityCustomActions()?.count == 1 && action.isHidden)
+        action.performClick(nil)
+        #expect(actions == [0] && list.row(for: 0) === row)
+        list.rowActionsEnabled = true
+        #expect(row.accessibilityCustomActions()?.count == 2 && !action.isHidden)
         #expect(row.accessibilityPerformPress() && selected == [0, 0])
         #expect(list.accessibilityRole() == .list)
         #expect(list.row(for: child.id)?.toolTip == nil)
