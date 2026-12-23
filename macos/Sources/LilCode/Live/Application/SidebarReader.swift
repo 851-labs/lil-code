@@ -232,9 +232,10 @@ extension LiveApplication {
                 while !Task.isCancelled {
                     do {
                         for try await _ in reader.changes() {
+                            let readAt = ContinuousClock.now
                             let next = try await reader.read(setup)
                             guard !Task.isCancelled, let self, !quitting, self.service === service else { return }
-                            if catalog != next { updateCatalog(next) }
+                            updateCatalog(next, readAt: readAt)
                             delay = .milliseconds(250)
                             try await clock.sleep(for: .milliseconds(160))
                         }

@@ -432,4 +432,94 @@ struct SharedSidebarTests {
         }
         try FileManager.default.removeItem(at: fixture.root)
     }
+
+    @Test func sidebarEditsReachBothWindowsImmediatelyAndPersistWithTheOriginalGrants() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let setup = fixture.setup
+        try await fixture.managed { service, _ in
+            let reader = try await SidebarReader.open(service)
+            let access = try await makeAccounts(fixture, using: service)
+            let a = try await start("Travel", on: access[0])
+            let b = try await start("Hiking", on: access[1])
+            let app = LiveApplication.hidden(root: fixture.root, service: service, setup: setup)
+            defer { app.closeHiddenWindows() }
+            app.service = service
+            app.sidebarReader = reader
+            app.updateCatalog(try await reader.read(setup))
+            try app.open(access[0], restoring: [.init(selected: a)])
+            let window = try #require(app.windows.values.first)
+            let first = try #require(window.surface.window.contentView as? Content)
+            let draft = app.startDraft(after: window.surface)
+            let second = try #require(draft.surface.window.contentView as? Content)
+            let side = second.sidebar
+            let editor = second.composer.editor
+            editor.insertText("Unsent text", replacementRange: editor.selectedRange())
+            let thread = try #require(
+                side.model.threads.first { side.model.connection?.serverID(for: $0.id) == b })
+            let section = ThreadSection(id: UUID(), name: "Side Projects")
+            side.groupBy(.project)
+            side.organize(.create(section, moving: thread.id))
+            let provisional = try #require(side.model.sections.first)
+            side.organize(.rename(provisional.id, "Icebox"))
+            side.organize(.title(thread.id, "Weekend hike"))
+            #expect(first.sidebar.arrangement.grouping == .project)
+            #expect(first.model.sections.map(\.name) == ["Icebox"])
+            #expect(side.model.threads.first { $0.id == thread.id }?.sectionID == provisional.id)
+            #expect(first.sidebar.rows.contains { $0.title == "Weekend hike" })
+            #expect(first.model.current?.title != "Weekend hike" && window.display.selected == a)
+            #expect(editor.string == "Unsent text" && draft.surface.window.firstResponder === editor)
+            try #require(app.sidebarChanges.task != nil)
+            await app.sidebarChanges.task?.value
+            let known = try #require(app.catalog.directory)
+            #expect(known.sections.map(\.members) == [[b]] && known.sections.map(\.name) == ["Icebox"])
+            #expect(known.grouping == .project && known.entries[b]?.title == "Weekend hike")
+            #expect(known.entries[b]?.accountID == access[1].scope.accountID)
+            #expect(!known.sections.contains { $0.id.hasPrefix("new-") })
+            #expect(app.sidebarChanges.pending.isEmpty && app.sidebarChanges.task == nil)
+            let saved = try await reader.read(setup)
+            #expect(saved.directory == known)
+            side.organize(.pin(thread.id, true))
+            await app.sidebarChanges.task?.value
+            #expect(app.catalog.directory?.pinned == [b] && app.catalog.directory?.sections.first?.members == [])
+            side.organize(.pin(thread.id, false))
+            await app.sidebarChanges.task?.value
+            #expect(app.catalog.directory?.sections.first?.members == [b])
+            let current = try #require(side.model.sections.first)
+            side.organize(.remove(current.id))
+            await app.sidebarChanges.task?.value
+            let next = try await reader.read(setup)
+            #expect(
+                next.directory?.sections.isEmpty == true && next.directory?.entries[b]?.title == "Weekend hike")
+            #expect(window.display.selected == a && draft.input.text == "Unsent text")
+            #expect(try await access[0].api.currentClient() == access[0].grant)
+            #expect(try await access[1].api.currentClient() == access[1].grant)
+        }
+    }
+
+    @Test func rejectingOneEditReplaysNewerEditsAndDiscardsStaleOrRevokedReads() throws {
+        let initial = WorkspaceCatalog(
+            directory: .init(
+                deviceID: "device", readerID: "viewer", grouping: .none, pinned: [],
+                sections: [.init(id: "1", name: "Active", members: [])], entries: []))
+        let queue = SidebarChanges()
+        let window = UUID()
+        let old = SidebarChanges.Request(window: window, edit: .rename("1", "Icebox"))
+        let next = SidebarChanges.Request(window: window, edit: .group(.host))
+        let optimistic = try #require(queue.enqueue(old, in: initial))
+        _ = try #require(queue.enqueue(next, in: optimistic))
+        let before = ContinuousClock.now
+        var competing = initial
+        competing.directory?.sections[0].name = "Elsewhere"
+        let reconciled = try #require(
+            queue.finish(
+                old, result: .failure(ServiceFailure.denied),
+                refresh: competing, readAt: .now))
+        #expect(reconciled.directory?.sections.first?.name == "Elsewhere")
+        #expect(reconciled.directory?.grouping == .host)
+        #expect(queue.receive(initial, readAt: before) == nil)
+        #expect(queue.receive(.init(deviceID: "device"), readAt: .now)?.directory == nil)
+        #expect(queue.pending.isEmpty && queue.base == nil)
+        #expect(queue.finish(next, result: .success(nil), refresh: initial, readAt: .now) == nil)
+    }
 }

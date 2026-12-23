@@ -13,7 +13,7 @@ struct ConversationTarget: Sendable {
     let project: ConnectedState.Project?
     let binding: String?
     var id: String { row.threadID }
-    var resumable: Bool { entry.canResume && account?.needsConnection == false }
+    var resumable: Bool { !entry.archived && entry.canResume && account?.needsConnection == false }
 
     init?(_ id: String, in catalog: WorkspaceCatalog) {
         guard let directory = catalog.directory, let row = catalog.history[id],

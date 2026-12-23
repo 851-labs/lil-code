@@ -12,10 +12,18 @@ final class Sidebar: MaterialPane {
     let model: ConversationModel
     let list = NavigationList<SidebarRow.Item>("Threads")
     private let header = SidebarHeader()
+    var editor: SidebarNameEditor?
+    private var profile: ConnectedState.Profile?
+    var canOrganize: Bool {
+        guard let state = model.connection?.state else { return true }
+        return !state.locked && state.directory != nil
+    }
+    private var showsActions = false
     let newThread = ActionButton(
         "square.and.pencil", "New Thread", tip: Shortcut.newThread.help("New Thread"), style: .ghost,
         size: .large)
     private var organizing = false
+    private var notice: NSTextField?
     private var selection: UUID?
     private var selectedGroup: SidebarGroup?
     private(set) var rows: [SidebarRow] = []
@@ -100,7 +108,15 @@ final class Sidebar: MaterialPane {
         guard !organizing else { return }
         let enabled = model.connection?.state.locked != true
         if newThread.isEnabled != enabled { newThread.isEnabled = enabled }
-        if let directory = model.connection?.state.directory {
+        let live = model.connection?.state
+        if live?.profile != profile {
+            profile = live?.profile
+            arrangement.collapsed = [.archived]
+            selectedGroup = nil
+            editor?.dismiss()
+        }
+        if !canOrganize { editor?.dismiss() }
+        if let directory = live?.directory {
             arrangement.grouping = directory.grouping
         }
         // Replying from Archived can move a thread without changing its ID.
@@ -109,12 +125,14 @@ final class Sidebar: MaterialPane {
         let switched = model.selected != selection || group != selectedGroup
         if switched, let current { arrangement.reveal(current) }
         let next = arrangement.rows(for: model)
-        guard switched || next != rows || id != nil else { return }
+        let changed = canOrganize != showsActions || next != rows
+        guard switched || changed || id != nil else { return }
+        showsActions = canOrganize
         selection = model.selected
         selectedGroup = group
         let selected = selection.map(SidebarRow.Item.thread)
         let reveal = id.map(SidebarRow.Item.thread) ?? (switched ? selected : nil)
-        if next == rows {
+        if !changed {
             list.apply(list.items, selected: selected, reveal: reveal)
             return
         }
@@ -125,7 +143,7 @@ final class Sidebar: MaterialPane {
         }
         var parent: SidebarGroup?
         let items = rows.map { row in
-            let item = row.navigationItem(parent: parent, connected: model.connection != nil)
+            let item = row.navigationItem(parent: parent, allowsActions: showsActions)
             if case .group(let group) = row.item { parent = group }
             return item
         }
@@ -138,8 +156,10 @@ final class Sidebar: MaterialPane {
     }
 
     func groupBy(_ mode: SidebarGrouping) {
+        guard canOrganize, arrangement.grouping != mode else { return }
         arrangement.grouping = mode
         arrangement.collapsed.remove(.main)
+        model.connection?.send(.organize(.group(mode)))
         if let current = model.current { arrangement.reveal(current) }
         update()
     }
@@ -151,6 +171,7 @@ final class Sidebar: MaterialPane {
     }
 
     func organize(_ change: ThreadOrganization, reveal id: UUID? = nil) {
+        guard canOrganize else { return }
         organizing = true
         model.perform(.organize(change))
         organizing = false
@@ -160,11 +181,36 @@ final class Sidebar: MaterialPane {
         update(reveal: id)
     }
 
+    func showNotice(_ message: String) {
+        notice?.removeFromSuperview()
+        let field = label(message, NSFont.smallSystemFontSize)
+        field.alignment = .center
+        field.drawsBackground = true
+        field.backgroundColor = .windowBackgroundColor
+        field.maximumNumberOfLines = 2
+        field.lineBreakMode = .byWordWrapping
+        content.addSubview(field)
+        notice = field
+        needsLayout = true
+        NSAccessibility.post(
+            element: self, notification: .announcementRequested,
+            userInfo: [
+                .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ])
+        Task { [weak self, weak field] in
+            try? await Task.sleep(for: .seconds(5))
+            guard let self, let field, notice === field else { return }
+            field.removeFromSuperview()
+            notice = nil
+        }
+    }
+
     override func layout() {
         super.layout()
         let bar = ToolbarLayout(in: window)
         if toggle.superview === content { bar.position(toggle, x: 12) }
         newThread.place(10, 4, bounds.width - 20, 32)
         layoutSidebar(list, below: bar.height + 40)
+        notice?.place(8, bounds.height - 50, bounds.width - 16, 42)
     }
 }

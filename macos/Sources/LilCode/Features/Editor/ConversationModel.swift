@@ -204,8 +204,15 @@ enum Command {
             select(id, in: threads[i].project)
             threads[i].unread = false
         case .organize(let change):
-            guard connection == nil, change.apply(threads: &threads, sections: &sections) else { return }
-            if case .archive(let id, true) = change, selected == id { select(nil, in: project) }
+            if let connection {
+                guard var directory = connection.state.directory else { return }
+                let edits = change.changes(using: connection, sections: sections)
+                for edit in edits { guard directory.apply(edit) else { return } }
+                for edit in edits { connection.send(.organize(edit)) }
+                return
+            }
+            guard change.apply(threads: &threads, sections: &sections) else { return }
+            if case .archive(let id, true) = change, selected == id { select(nil, in: "No Project") }
         case .connection(let id, let host, let enabled):
             guard connection == nil, let i = accounts.firstIndex(where: { $0.id == id }) else { return }
             if enabled {

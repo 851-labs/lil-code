@@ -8,6 +8,7 @@ import AppKit
     package var window: NSWindow { application.window }
     package var composing: Bool { application.root.composer.editor.hasMarkedText() }
     package var input: String { application.root.composer.editor.string }
+    package func showSidebarNotice(_ message: String) { application.root.sidebar.showNotice(message) }
     package var onIntent: (WindowIntent) -> Void {
         get { connection.send }
         set { connection.send = newValue }

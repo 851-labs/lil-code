@@ -38,7 +38,9 @@ extension Sidebar {
         let menu = SidebarMenu()
         switch item {
         case .group(let group):
-            if case .custom(let id) = group, let index = model.sections.firstIndex(where: { $0.id == id }) {
+            if canOrganize, case .custom(let id) = group,
+                let index = model.sections.firstIndex(where: { $0.id == id })
+            {
                 menu.item("Rename Section…", "pencil") { [weak self] in self?.promptForSection(renaming: id) }
                 menu.item("Move Up", "arrow.up", enabled: index > 0) { [weak self] in
                     self?.organize(.reorder(id, by: -1))
@@ -47,7 +49,7 @@ extension Sidebar {
                     self?.organize(.reorder(id, by: 1))
                 }
                 menu.divide()
-                menu.item("Remove Section", "trash") { [weak self] in self?.organize(.remove(id)) }
+                menu.item("Delete Section", "trash") { [weak self] in self?.organize(.remove(id)) }
                 menu.divide()
             }
             let closed = arrangement.collapsed.contains(group)
@@ -56,18 +58,18 @@ extension Sidebar {
             }
             menu.divide()
         case .thread(let id):
-            if model.connection == nil, let thread = model.threads.first(where: { $0.id == id }) {
+            if canOrganize, let thread = model.threads.first(where: { $0.id == id }) {
                 threadActions(thread, in: menu)
                 menu.divide()
             }
         case nil: break
         }
 
-        if model.connection == nil {
-            menu.item("New Section…", "folder.badge.plus") { [weak self] in self?.promptForSection() }
-            menu.divide()
-            addGrouping(to: menu)
+        menu.item("New Section…", "folder.badge.plus", enabled: canOrganize) { [weak self] in
+            self?.promptForSection()
         }
+        menu.divide()
+        addGrouping(to: menu)
         addProperties(to: menu)
         return menu
     }
@@ -81,7 +83,8 @@ extension Sidebar {
                 case .project: "folder"
                 case .host: "desktopcomputer"
                 }
-            grouping.item(mode.rawValue, symbol, checked: arrangement.grouping == mode) { [weak self] in
+            grouping.item(mode.rawValue, symbol, checked: arrangement.grouping == mode, enabled: canOrganize) {
+                [weak self] in
                 self?.groupBy(mode)
             }
         }
@@ -108,6 +111,7 @@ extension Sidebar {
 
     private func threadActions(_ thread: Conversation, in menu: SidebarMenu) {
         let id = thread.id
+        menu.item("Rename…", "pencil") { [weak self] in self?.promptForThread(id) }
         if thread.archived {
             menu.item("Restore", "arrow.uturn.backward") { [weak self] in
                 self?.organize(.archive(id, false), reveal: id)
@@ -119,7 +123,7 @@ extension Sidebar {
             self?.organize(.pin(id, !pinned), reveal: id)
         }
         let destination = menu.submenu("Move to Section", "folder")
-        destination.item(arrangement.grouping.heading, checked: !pinned && thread.sectionID == nil) {
+        destination.item("None", checked: !pinned && thread.sectionID == nil) {
             [weak self] in
             self?.organize(.move(id, to: nil), reveal: id)
         }
@@ -130,59 +134,9 @@ extension Sidebar {
         }
         destination.divide()
         destination.item("New Section…", "folder.badge.plus") { [weak self] in self?.promptForSection(moving: id) }
-        menu.item("Archive", "archivebox", enabled: thread.phase.canSend) { [weak self] in
+        menu.item("Archive", "archivebox", enabled: thread.phase.canSend && !thread.needsReview) { [weak self] in
             self?.organize(.archive(id, true))
         }
     }
 
-    func promptForSection(renaming id: UUID? = nil, moving thread: UUID? = nil) {
-        guard let window, window.attachedSheet == nil else { return }
-        let previous = model.sections.first { $0.id == id }
-        let sheet = SectionNamePrompt(current: previous, sections: model.sections)
-        sheet.present(on: window) { [weak self] name in
-            if let id {
-                self?.organize(.rename(id, name))
-            } else {
-                self?.organize(.create(ThreadSection(id: UUID(), name: name), moving: thread), reveal: thread)
-            }
-        }
-    }
-}
-
-@MainActor private final class SectionNamePrompt: NSObject, NSTextFieldDelegate {
-    private let alert = NSAlert()
-    private let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-    private let current: ThreadSection?
-    private let sections: [ThreadSection]
-
-    init(current: ThreadSection?, sections: [ThreadSection]) {
-        self.current = current
-        self.sections = sections
-        super.init()
-        alert.messageText = current == nil ? "New Section" : "Rename Section"
-        alert.addButton(withTitle: current == nil ? "Create" : "Rename")
-        alert.addButton(withTitle: "Cancel")
-        field.placeholderString = "Section name"
-        field.setAccessibilityLabel("Section name")
-        field.stringValue = current?.name ?? ""
-        field.delegate = self
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        validate()
-    }
-    private var name: String? {
-        ThreadSection.validName(field.stringValue, among: sections, excluding: current?.id)
-    }
-    private func validate() {
-        let valid = name != nil && name != current?.name
-        alert.buttons.first?.isEnabled = valid
-        field.toolTip = name == nil && !field.stringValue.isEmpty ? "Choose a unique section name" : nil
-    }
-    func controlTextDidChange(_ notification: Notification) { validate() }
-    func present(on window: NSWindow, accept: @escaping (String) -> Void) {
-        alert.beginSheetModal(for: window) { [self] result in
-            if result == .alertFirstButtonReturn, let name { accept(name) }
-        }
-        field.selectText(nil)
-    }
 }

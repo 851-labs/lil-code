@@ -2,7 +2,7 @@ import AppKit
 import LilCodeUI
 
 extension SidebarRow {
-    func navigationItem(parent: SidebarGroup?, connected: Bool) -> NavigationItem<Item> {
+    func navigationItem(parent: SidebarGroup?, allowsActions: Bool) -> NavigationItem<Item> {
         var entry = NavigationItem(item, title, symbol: symbol, height: height)
         entry.accessibilityLabel = help
         entry.secondary = archived
@@ -33,7 +33,7 @@ extension SidebarRow {
             }
         case .thread:
             entry.parent = parent.map(Item.group)
-            if connected { break }
+            guard allowsActions else { break }
             if archived {
                 entry.actions = [.init("arrow.uturn.backward", "Restore " + title)]
             } else {

@@ -124,6 +124,11 @@ extension LiveApplication {
 
     private func handle(_ intent: WindowIntent, in draft: FirstDraft) {
         guard !quitting, !safety.frozen else { return }
+        if case .organize(let edit) = intent {
+            guard draftWindows[draft.id] === draft, !draft.choosingProject, draft.pending == nil else { return }
+            organize(edit, in: draft.id)
+            return
+        }
         if let page = draft.browser.selection {
             switch intent {
             case .select(nil):
@@ -207,6 +212,7 @@ extension LiveApplication {
                     projectID = project.id
                 }
                 let reader = try await SidebarReader.open(service)
+                let readAt = ContinuousClock.now
                 let choices = try await reader.read(setup)
                 let project = choices.projects.first { $0.id == projectID }
                 guard projectID == nil || project != nil else { throw LocalSetupError.trustRequired }
@@ -216,7 +222,7 @@ extension LiveApplication {
                 draft.projectBinding = binding
                 draft.input = .init(text: draft.input.text)
                 draft.notice = nil
-                updateCatalog(choices)
+                updateCatalog(choices, readAt: readAt)
             } catch { if !Task.isCancelled { report(Self.reason(for: error)) } }
         }
     }

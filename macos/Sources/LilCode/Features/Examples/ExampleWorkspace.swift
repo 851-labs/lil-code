@@ -20,6 +20,8 @@ import Foundation
         ConnectedState.Project(id: "chats", name: "Chats", path: "/Samples/Work/Chats"),
     ]
 
+    private var organization: ConversationDirectory?
+
     private struct Scope: Hashable {
         let account: String
         let project: String?
@@ -98,6 +100,8 @@ import Foundation
         guard let connection = model.connection else { return }
         var state = connection.state
         switch intent {
+        case .organize(let edit):
+            guard organization?.apply(edit) == true else { return }
         case .edit(let id, let input):
             // AppKit already displays the edit. Project it on the next snapshot.
             drafts.edit(input, in: id, hasProject: state.projectID != nil, canApprove: state.canRequestApproval)
@@ -221,8 +225,17 @@ import Foundation
                 archived: false, updatedAt: row.updatedAt, working: false, waiting: row.needsReview,
                 worktree: row.input.worktree)
         }
-        state.directory = .init(
-            deviceID: "sample", readerID: "sample", grouping: .none, pinned: [], sections: [], entries: entries)
+        var directory = ConversationDirectory(
+            deviceID: "sample", readerID: "sample", grouping: organization?.grouping ?? .none,
+            pinned: organization?.pinned ?? [], sections: organization?.sections ?? [], entries: entries)
+        if let organization {
+            for (id, entry) in organization.entries where directory.entries[id] != nil {
+                directory.entries[id]?.title = entry.title
+                directory.entries[id]?.archived = entry.archived
+            }
+        }
+        organization = directory
+        state.directory = directory
         if let row = state.threads.first(where: { $0.id == state.selected }), case .approval = row.status {
             state.canDecide = true
             state.canSend = false

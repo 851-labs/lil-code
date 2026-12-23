@@ -190,6 +190,7 @@ package struct ConnectedState {
 }
 
 package enum WindowIntent {
+    case organize(SidebarEdit)
     case chooseProject(String?)
     case addProject
     case chooseAccount(String)

@@ -16,6 +16,7 @@ import LilCodeSDK
     var catalog = WorkspaceCatalog()
     var sidebarUpdates: Task<Void, Never>?
     var sidebarReader: SidebarReader?
+    let sidebarChanges = SidebarChanges()
     var switching: [UUID: Task<Void, Never>] = [:]
     var chooseProject: @MainActor (NSWindow) async -> URL? = ProjectPicker.choose
     var updates: (any UpdateCommands)?
@@ -120,7 +121,7 @@ import LilCodeSDK
     var readyForReplacement: Bool {
         !quitting && opening == nil && panel == nil && draftWindows.isEmpty && signingIn.isEmpty && closing.isEmpty
             && reconnecting.isEmpty
-            && switching.isEmpty
+            && switching.isEmpty && sidebarChanges.task == nil
     }
 
     package func prepareForInstall() async -> String? {
@@ -153,7 +154,7 @@ import LilCodeSDK
         guard draftWindows.values.allSatisfy({ $0.mayDiscard(visible: presentWindows) }) else {
             return .terminateCancel
         }
-        guard !windows.isEmpty else { return .terminateNow }
+        guard !windows.isEmpty || sidebarChanges.task != nil else { return .terminateNow }
         let all = Array(windows.values)
         if let reason = safety.canPause(all) {
             report(reason)
@@ -162,6 +163,7 @@ import LilCodeSDK
         quitting = true
         for window in all { window.locked = true }
         Task { [self] in
+            await sidebarChanges.task?.value
             let reason = await safety.saveForQuit(all)
             if let reason {
                 for window in all { window.locked = false }
@@ -176,6 +178,7 @@ import LilCodeSDK
     package func applicationWillTerminate(_ notification: Notification) {
         discovery?.cancel()
         sidebarUpdates?.cancel()
+        sidebarChanges.clear()
         for task in signingIn.values { task.cancel() }
         opening?.cancel()
         for task in reconnecting.values { task.cancel() }

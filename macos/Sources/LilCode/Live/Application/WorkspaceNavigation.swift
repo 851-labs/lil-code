@@ -41,10 +41,15 @@ extension LiveApplication {
         return try await setup.register(folder, using: service, selected: selected)
     }
 
-    func updateCatalog(_ choices: WorkspaceCatalog) {
+    func updateCatalog(_ choices: WorkspaceCatalog, readAt: ContinuousClock.Instant = .now) {
+        guard let next = sidebarChanges.receive(choices, readAt: readAt) else { return }
+        if next != catalog { publishCatalog(next) }
+    }
+
+    func publishCatalog(_ choices: WorkspaceCatalog) {
         catalog = choices
         for window in windows.values { window.catalog = choices }
-        for draft in draftWindows.values { draft.render(choices) }
+        for draft in draftWindows.values { draft.render(catalog) }
     }
 
     func navigate(_ destination: WorkspaceDestination, in window: LiveWindow) {
@@ -158,6 +163,7 @@ extension LiveApplication {
                 // settings snapshot alone would briefly drop every other
                 // conversation and include folders that lost trust.
                 let reader = try await SidebarReader.open(service)
+                let readAt = ContinuousClock.now
                 let choices = try await reader.read(setup)
                 guard choices.deviceID == access.scope.deviceID,
                     choices.accounts.contains(where: { $0.id == access.scope.accountID }),
@@ -223,7 +229,7 @@ extension LiveApplication {
                 try window.switchWorkspace(
                     access, feed: feed, saved: saved, store: store, movingFreshDraft: continuingDraft)
                 if displaced { window.showSavedDraft() }
-                updateCatalog(choices)
+                updateCatalog(choices, readAt: readAt)
                 observeSidebar(using: service, reader: reader)
                 if !windows.values.contains(where: { $0.feed === previous }) { await previous.close() }
             } catch {

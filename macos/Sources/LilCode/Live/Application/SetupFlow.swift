@@ -61,12 +61,13 @@ extension LiveApplication {
             let owner = controller(ServiceLaunch(tools: tools))
             do {
                 let reader = try await SidebarReader.open(owner)
+                let readAt = ContinuousClock.now
                 let choices = try await reader.read(setup)
                 guard !Task.isCancelled, !quitting, service === owner else { return }
-                updateCatalog(choices)
+                updateCatalog(choices, readAt: readAt)
                 for draft in draftWindows.values where draft.notice?.action == .reconnect {
                     draft.notice = nil
-                    draft.render(choices)
+                    draft.render(catalog)
                 }
                 observeSidebar(using: owner, reader: reader)
             } catch {
@@ -132,6 +133,7 @@ extension LiveApplication {
         if let service, service.launch == launch { return service }
         let current = makeService(launch)
         sidebarUpdates?.cancel()
+        sidebarChanges.clear()
         sidebarReader = nil
         service = current
         return current
@@ -178,10 +180,11 @@ extension LiveApplication {
                 guard let self, openingID == id, !Task.isCancelled, !quitting else { return }
                 var saved = try await store.load(access.scope)
                 let reader = try await SidebarReader.open(service)
+                let readAt = ContinuousClock.now
                 let choices = try await reader.read(setup)
                 guard openingID == id, !Task.isCancelled, !quitting else { return }
                 guard choices.deviceID == access.scope.deviceID else { throw ServiceFailure.changed }
-                updateCatalog(choices)
+                updateCatalog(choices, readAt: readAt)
                 if let target, let existing = windows[target] {
                     // Adding an account in Settings never changes an open conversation.
                     if existing.access.scope.accountID == access.scope.accountID {

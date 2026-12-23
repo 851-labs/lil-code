@@ -47,6 +47,10 @@ extension LiveApplication {
             freshIdentity: initial?.freshIdentity ?? UUID(), isPrimary: initial?.isPrimary ?? (previous == nil),
             initialRow: initialRow)
         windows[window.id] = window
+        window.organize = { [weak self, weak window] edit in
+            guard let self, let window, windows[window.id] === window else { return }
+            organize(edit, in: window.id)
+        }
         window.navigate = { [weak self, weak window] destination in
             guard let self, let window else { return }
             navigate(destination, in: window)

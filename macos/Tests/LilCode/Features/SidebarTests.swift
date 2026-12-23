@@ -370,7 +370,7 @@ struct SidebarTests {
         #expect(side.rows.first { $0.item == key }?.archived == true)
         try choose("Restore", in: side.contextMenu(for: key))
         #expect(side.rows[index + 1].item == key)
-        try choose("Remove Section", in: side.contextMenu(for: header))
+        try choose("Delete Section", in: side.contextMenu(for: header))
         #expect(model.sections.isEmpty && side.rows.contains { $0.item == key })
         let request = model.threads[2]
         #expect(side.contextMenu(for: .thread(request.id)).item(withTitle: "Archive")?.isEnabled == false)
@@ -471,5 +471,75 @@ struct SidebarTests {
         button.performClick(nil)
         #expect(requests == 1 && root.model.selected == nil)
         #expect(window.firstResponder === root.composer.editor)
+    }
+
+    @Test func emptySpaceMenuAndSectionEditorUseTheRealConnectedActions() throws {
+        _ = NSApplication.shared
+        var state = directoryState(0)
+        state.directory?.sections = []
+        let connection = WindowConnection(state)
+        let root = Content(model: ConversationModel(connection: connection))
+        let window = makeWindow(content: root, size: .init(width: 1020, height: 684))
+        defer { window.close() }
+        let side = root.sidebar
+        let frame = try #require(root.superview)
+        var edits: [SidebarEdit] = []
+        connection.send = { [weak root] intent in
+            guard case .organize(let edit) = intent, state.directory?.apply(edit) == true else {
+                Issue.record("Expected a valid organization edit")
+                return
+            }
+            edits.append(edit)
+            root?.model.apply(state)
+        }
+        func menuBelowRows() throws -> NSMenu {
+            root.layoutSubtreeIfNeeded()
+            let location = side.convert(.init(x: 74, y: side.bounds.maxY - 24), to: nil)
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: location, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: 1))
+            let hit = try #require(frame.hitTest(frame.superview?.convert(location, from: nil) ?? location))
+            return try #require(hit.menu(for: event))
+        }
+        let menu = try menuBelowRows()
+        let grouping = try #require(menu.item(withTitle: "Grouping")?.submenu)
+        #expect(grouping.item(withTitle: "None")?.state == .on)
+        try choose("Project", in: grouping)
+        #expect(edits == [.group(.project)] && side.arrangement.grouping == .project)
+        window.makeFirstResponder(root.composer.editor)
+        try choose("New Section…", in: menu)
+        let editor = try #require(side.editor)
+        let input = try #require(editor.field.currentEditor() as? NSTextView)
+        #expect(window.attachedSheet == nil && window.firstResponder === input)
+        #expect(!editor.submit.isEnabled && editor.field.accessibilityLabel() == "Section name")
+        input.insertText("  Side Projects  ", replacementRange: input.selectedRange())
+        #expect(editor.submit.isEnabled)
+        input.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(side.editor == nil && window.firstResponder === root.composer.editor)
+        let section = try #require(side.model.sections.first)
+        #expect(section.name == "Side Projects")
+        let after = try menuBelowRows()
+        #expect(after.item(withTitle: "Grouping")?.submenu?.item(withTitle: "Project")?.state == .on)
+        try choose("New Section…", in: after)
+        let second = try #require(side.editor)
+        let field = try #require(second.field.currentEditor() as? NSTextView)
+        field.insertText("side projects", replacementRange: field.selectedRange())
+        #expect(!second.submit.isEnabled)
+        field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        #expect(side.editor === second)
+        field.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        #expect(side.editor == nil && window.firstResponder === root.composer.editor)
+        #expect(edits.count == 2)
+        let header = SidebarRow.Item.group(.custom(section.id))
+        try choose("Rename Section…", in: side.contextMenu(for: header))
+        let rename = try #require(side.editor)
+        let name = try #require(rename.field.currentEditor() as? NSTextView)
+        name.insertText("Icebox", replacementRange: name.selectedRange())
+        rename.submit.performClick(nil)
+        #expect(side.editor == nil && side.rows.map(\.title) == ["Icebox"])
+        #expect(root.model.selected == nil && root.model.draft.text.isEmpty)
     }
 }

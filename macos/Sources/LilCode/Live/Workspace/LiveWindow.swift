@@ -18,6 +18,7 @@ import Observation
     private var selection: Task<Void, Never>?
     let browser = ConversationBrowser()
     var openConversation: (String) -> Void = { _ in }
+    var organize: (SidebarEdit) -> Void = { _ in }
     var olderPage: (ConversationBrowser.Selection) -> Void = { _ in }
     private var navigation: UInt64 = 0
     private var notice: WindowNotice?
@@ -271,7 +272,7 @@ import Observation
         }
         if let page = browser.selection {
             switch intent {
-            case .select, .newWindow: break
+            case .select, .newWindow, .organize: break
             case .loadOlder(let id) where id == page.target.id && display.hasOlder:
                 olderPage(page)
                 return
@@ -283,6 +284,9 @@ import Observation
         }
         let current = drafts.value.selected
         switch intent {
+        case .organize(let edit):
+            guard !reviewOpen else { return }
+            organize(edit)
         case .addAccount: setup()
         case .chooseHarness(let tool):
             guard catalog.harnesses.contains(where: { $0.id == tool }) else { return }
