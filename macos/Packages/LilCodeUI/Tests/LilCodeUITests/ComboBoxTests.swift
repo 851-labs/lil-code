@@ -191,6 +191,61 @@ struct ComboBoxTests {
         #expect(panel.intrinsicContentSize.width == 300)
     }
 
+    @Test func menuOnlyBouncesWhenTheResultsOverflow() throws {
+        _ = NSApplication.shared
+        let panel = ComboPanel(placeholder: "Search branches…")
+        panel.update(options, selected: "c")
+        let size = panel.intrinsicContentSize
+        let window = host(panel, size: size)
+        defer { window.close() }
+        let list = panel.list
+        #expect(list.horizontalScrollElasticity == .none && list.verticalScrollElasticity == .none)
+        window.setContentSize(NSSize(width: size.width, height: size.height - list.verticalLineScroll))
+        window.layoutIfNeeded()
+        #expect(list.verticalScrollElasticity == .automatic && list.horizontalScrollElasticity == .none)
+        #expect(list.documentVisibleRect.minY > 0)
+        panel.query = "Worktrees"
+        #expect(list.verticalScrollElasticity == .none && list.documentVisibleRect.minY == 0)
+        panel.query = ""
+        #expect(list.verticalScrollElasticity == .automatic && list.documentVisibleRect.minY > 0)
+        window.setContentSize(size)
+        window.layoutIfNeeded()
+        #expect(list.verticalScrollElasticity == .none && list.documentVisibleRect.minY == 0)
+    }
+
+    @Test func lastHighlightFollowsTheLowerCornersOfTheMenu() throws {
+        _ = NSApplication.shared
+        let panel = ComboPanel(placeholder: "Search branches…")
+        panel.update(options, selected: "c")
+        let size = panel.intrinsicContentSize
+        let window = host(panel, size: size)
+        defer { window.close() }
+        let list = panel.list
+        let first = try #require(list.row(for: .option("a")))
+        #expect(first.highlight.layer?.mask == nil)
+        func checkCorners() throws {
+            window.layoutIfNeeded()
+            let last = try #require(list.row(for: .option("c")))
+            let rect = last.highlight.convert(last.highlight.bounds, to: panel)
+            let inset = list.style.inset
+            #expect(rect.minX == inset && panel.bounds.maxX - rect.maxX == inset)
+            #expect(panel.bounds.maxY - rect.maxY == inset)
+            let layer = try #require(last.highlight.layer)
+            let mask = try #require(layer.mask)
+            #expect(layer.cornerRadius == first.highlight.layer?.cornerRadius)
+            #expect(mask.frame == last.highlight.bounds)
+            #expect(mask.maskedCorners == [.layerMinXMinYCorner, .layerMaxXMinYCorner])
+            #expect(mask.cornerRadius + inset == panel.field.frame.midY)
+        }
+        try checkCorners()
+        panel.query = "Worktrees"
+        window.layoutIfNeeded()
+        #expect(list.row(for: .option("c"))?.highlight.layer?.mask == nil)
+        panel.query = ""
+        window.setContentSize(NSSize(width: size.width + 40, height: size.height - list.verticalLineScroll))
+        try checkCorners()
+    }
+
     @Test func embeddedResultsPassScrollGesturesToThePageWhenAllChoicesFit() throws {
         final class Page: NSScrollView {
             var gestures = 0

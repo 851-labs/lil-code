@@ -190,6 +190,8 @@ public final class ComboPanel: Surface, NSSearchFieldDelegate {
         surface.panel.frame = bounds
         surface.layout(headerHeight: top)
         field.place(inset, inset, bounds.width - 2 * inset, top - 2 * inset)
+        // The search field and final option sit the same distance inside the glass.
+        list.bottomCornerRadius = field.frame.height / 2
         list.place(0, top, bounds.width, bounds.height - top)
         empty.place(12, list.frame.midY - 9, bounds.width - 24, 18)
     }

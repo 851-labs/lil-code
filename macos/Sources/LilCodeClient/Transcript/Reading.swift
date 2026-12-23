@@ -54,17 +54,21 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
         return tooltip
     }
 
+    // TextKit tracking areas can still fire when a picker covers the text.
+    // Check the frontmost view before letting TextKit change the cursor.
     override func cursorUpdate(with event: NSEvent) {
-        guard !drawsMarkdown || receivesHover(at: event.locationInWindow) else { return }
+        guard receivesHover(at: event.locationInWindow) else { return }
         super.cursorUpdate(with: event)
     }
 
     override func mouseEntered(with event: NSEvent) {
+        guard receivesHover(at: event.locationInWindow) else { return cancelHover() }
         super.mouseEntered(with: event)
         updateLinkHover(event.locationInWindow)
     }
 
     override func mouseMoved(with event: NSEvent) {
+        guard receivesHover(at: event.locationInWindow) else { return cancelHover() }
         super.mouseMoved(with: event)
         updateLinkHover(event.locationInWindow)
     }
@@ -89,9 +93,7 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
 
     private func updateLinkHover(_ location: NSPoint) {
         guard drawsMarkdown else { return }
-        guard receivesHover(at: location),
-            let range = linkRange(at: convert(location, from: nil))
-        else { return cancelHover() }
+        guard let range = linkRange(at: convert(location, from: nil)) else { return cancelHover() }
         guard range != hoveredLink else { return }
         cancelHover()
         hoveredLink = range

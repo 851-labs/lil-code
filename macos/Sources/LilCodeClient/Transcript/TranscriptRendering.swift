@@ -6,7 +6,7 @@ extension Transcript {
     func render(_ row: Row, width: CGFloat) -> CGFloat {
         let id = row.id
         switch row.node.body {
-        case .message(.reply(let text)) where plan.codex && id.turn != id.entry:
+        case .message(.reply(let text)):
             let reply = mount(id) { MarkdownReply() }
             reply.open = { [weak self] link, sender in self?.assets.open(link, from: sender) }
             reply.wrap = { [weak self] i in self?.toggleWrap(id.fence(i)) }

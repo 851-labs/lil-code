@@ -30,6 +30,8 @@ public final class Popper: NSView {
         wantsLayer = true
         setAccessibilityElement(false)
         addSubview(content)
+        addTrackingArea(
+            NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .cursorUpdate], owner: self))
     }
     public required init?(coder: NSCoder) { nil }
     public override var mouseDownCanMoveWindow: Bool { false }
@@ -153,6 +155,33 @@ public final class Popper: NSView {
 
     public override func hitTest(_ point: NSPoint) -> NSView? {
         isPresented ? super.hitTest(point) : nil
+    }
+
+    // NSView forwards unhandled pointer events to overlapping views underneath.
+    // Let controls inside the panel handle them first, then stop at this boundary.
+    public override func mouseDown(with event: NSEvent) {}
+    public override func mouseDragged(with event: NSEvent) {}
+    public override func mouseUp(with event: NSEvent) {}
+    public override func rightMouseDown(with event: NSEvent) {}
+    public override func rightMouseDragged(with event: NSEvent) {}
+    public override func rightMouseUp(with event: NSEvent) {}
+    public override func otherMouseDown(with event: NSEvent) {}
+    public override func otherMouseDragged(with event: NSEvent) {}
+    public override func otherMouseUp(with event: NSEvent) {}
+    public override func mouseMoved(with event: NSEvent) {}
+    @available(macOS 26, *) public override func mouseCancelled(with event: NSEvent) {}
+    public override func scrollWheel(with event: NSEvent) {}
+    public override func pressureChange(with event: NSEvent) {}
+    public override func tabletPoint(with event: NSEvent) {}
+    public override func tabletProximity(with event: NSEvent) {}
+    public override func changeMode(with event: NSEvent) {}
+    public override func quickLook(with event: NSEvent) {}
+    public override func magnify(with event: NSEvent) {}
+    public override func smartMagnify(with event: NSEvent) {}
+    public override func rotate(with event: NSEvent) {}
+    public override func swipe(with event: NSEvent) {}
+    public override func cursorUpdate(with event: NSEvent) {
+        if isPresented { NSCursor.arrow.set() }
     }
 
     public func dismiss() {

@@ -173,6 +173,86 @@ struct PopperTests {
         #expect(host.firstResponder === original && box.panel.window == nil)
     }
 
+    @Test func paddingContainsPointerEventsAndKeepsSearchAndOptionsInteractive() throws {
+        final class CoveredText: NSTextView {
+            var events = [NSEvent.EventType]()
+            override func mouseDown(with event: NSEvent) { events.append(event.type) }
+            override func mouseDragged(with event: NSEvent) { events.append(event.type) }
+            override func mouseUp(with event: NSEvent) { events.append(event.type) }
+            override func rightMouseDown(with event: NSEvent) { events.append(event.type) }
+            override func otherMouseDown(with event: NSEvent) { events.append(event.type) }
+            override func scrollWheel(with event: NSEvent) { events.append(event.type) }
+            override func cursorUpdate(with event: NSEvent) { events.append(event.type) }
+        }
+        let root = Surface()
+        let host = window(with: root)
+        let previousCursor = NSCursor.current
+        defer {
+            previousCursor.set()
+            host.close()
+        }
+        let text = CoveredText(frame: root.bounds)
+        text.string = "Existing selection"
+        text.isEditable = false
+        let box = ComboBox("Branch", placeholder: "Find…", placement: .init(side: .above))
+        root.add(text, box)
+        box.place(170, 400, 100, 26)
+        box.update([ComboOption("one", "One"), ComboOption("two", "Two")], selected: "one")
+        var chosen: String?
+        box.onSelect = { chosen = $0 }
+        try #require(box.sendAction(box.action, to: box.target))
+        host.layoutIfNeeded()
+        let panel = box.panel
+        let frame = try #require(root.superview)
+        func hit(at point: NSPoint) -> NSView? {
+            frame.hitTest(panel.convert(point, to: frame.superview))
+        }
+        func cursor(at point: NSPoint) -> NSEvent? {
+            NSEvent.enterExitEvent(
+                with: .cursorUpdate, location: panel.convert(point, to: nil), modifierFlags: [], timestamp: 1,
+                windowNumber: host.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)
+        }
+
+        // Use AppKit's actual hit in the gap under the field, then let the
+        // responders handle the event. Hit testing alone misses fall-through.
+        let gap = NSPoint(x: 9, y: panel.field.frame.maxY + 1)
+        let location = panel.convert(gap, to: nil)
+        let target = try #require(hit(at: gap))
+        #expect(target.isDescendant(of: panel))
+        func press(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: type, location: location, modifierFlags: [], timestamp: 1,
+                windowNumber: host.windowNumber, context: nil, eventNumber: 1, clickCount: 2, pressure: 1)
+        }
+        target.mouseDown(with: try #require(press(.leftMouseDown)))
+        target.mouseDragged(with: try #require(press(.leftMouseDragged)))
+        target.mouseUp(with: try #require(press(.leftMouseUp)))
+        target.rightMouseDown(with: try #require(press(.rightMouseDown)))
+        target.otherMouseDown(with: try #require(press(.otherMouseDown)))
+        let wheel = try #require(
+            CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 60, wheel2: 0, wheel3: 0))
+        let screen = host.convertPoint(toScreen: location)
+        wheel.location = NSPoint(x: screen.x, y: try #require(NSScreen.screens.first).frame.height - screen.y)
+        target.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+        NSCursor.iBeam.set()
+        target.cursorUpdate(with: try #require(cursor(at: gap)))
+        #expect(text.events.isEmpty)
+        #expect(NSCursor.current == .arrow)
+        #expect(panel.field.currentEditor() === host.firstResponder && box.isAccessibilityExpanded())
+        let field = panel.field.frame
+        let fieldCenter = NSPoint(x: field.midX, y: field.midY)
+        let fieldHit = try #require(hit(at: fieldCenter))
+        #expect(fieldHit.isDescendant(of: panel.field))
+        fieldHit.cursorUpdate(with: try #require(cursor(at: fieldCenter)))
+        #expect(NSCursor.current == .iBeam)
+        let row = try #require(panel.list.row(for: .option("two")))
+        let center = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: panel)
+        let button = try #require(hit(at: center) as? NSButton)
+        try #require(button.sendAction(button.action, to: button.target))
+        #expect(chosen == "two" && !box.isAccessibilityExpanded())
+        #expect(text.receivesHover(at: location))
+    }
+
     @Test func scrollingTracksTheButtonUntilItLeavesTheVisibleDocument() throws {
         _ = NSApplication.shared
         let root = Surface()

@@ -6,6 +6,41 @@ import Testing
 
 @MainActor
 struct MarkdownLinkTests {
+    @Test func transcriptTextCannotSetTheCursorThroughAnOpenPicker() throws {
+        _ = NSApplication.shared
+        let original = NSCursor.current
+        defer { original.set() }
+        let window = NSWindow(
+            contentRect: .init(x: 0, y: 0, width: 500, height: 300), styleMask: .titled,
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = Surface()
+        window.contentView = root
+        let text = Reading()
+        let box = ComboBox("Access", placeholder: "Search access levels…")
+        box.update([ComboOption("none", "No project access")], selected: "none")
+        root.add(text, box)
+        text.frame = root.bounds
+        text.string = String(repeating: "Text behind the picker\n", count: 18)
+        box.place(12, 12, 170, 26)
+        box.performClick(nil)
+        window.layoutIfNeeded()
+        let location = box.panel.convert(NSPoint(x: 9, y: 35), to: nil)
+        let event = try #require(
+            NSEvent.enterExitEvent(
+                with: .cursorUpdate, location: location, modifierFlags: [], timestamp: 1,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil))
+        #expect(!text.receivesHover(at: location))
+        NSCursor.arrow.set()
+        text.cursorUpdate(with: event)
+        #expect(NSCursor.current == .arrow)
+        box.dismiss()
+        #expect(text.receivesHover(at: location))
+        text.cursorUpdate(with: event)
+        #expect(NSCursor.current == .iBeam)
+    }
+
     @Test func hoverFollowsTheWholeWrappedLinkAndClearsWhenCoveredOrReused() throws {
         _ = NSApplication.shared
         let previousCursor = NSCursor.current

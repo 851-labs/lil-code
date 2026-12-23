@@ -21,7 +21,9 @@ final class Content: Surface {
     private let changeSelection = ChangesView.Selection()
     private var prefersSidebar = true
     private(set) var reviewing = false
-    private let header = label("", 14, .labelColor, .semibold)
+    private let projectTitle = label("", 14, .secondaryLabelColor)
+    private let titleSeparator = label("/", 14, .secondaryLabelColor)
+    private let header = label("", 14, .labelColor, .medium)
     let toolbarTitle = ToolbarTitle()
     private let heading = label("What should we work on?", 29, .labelColor, .semibold)
     let divider = PanelDivider(.leading)
@@ -44,7 +46,10 @@ final class Content: Surface {
         context = ContextBar(model: model)
         super.init()
         heading.alignment = .center
-        toolbarTitle.add(header)
+        projectTitle.lineBreakMode = .byTruncatingMiddle
+        titleSeparator.setAccessibilityElement(false)
+        header.allowsExpansionToolTips = true
+        toolbarTitle.add(projectTitle, titleSeparator, header)
         toolbarTitle.arrange = { [weak self] frame in self?.layoutTitles(in: frame) }
         add(
             center, sidebar, transcript, backdrop, heading, context, composer,
@@ -99,6 +104,11 @@ final class Content: Surface {
     required init?(coder: NSCoder) { nil }
     override var mouseDownCanMoveWindow: Bool { false }
 
+    fileprivate var windowTitle: String {
+        let prefix = projectTitle.stringValue.isEmpty ? "" : "\(projectTitle.stringValue) / "
+        return "\(prefix)\(header.stringValue) — \(AppEdition.current.name)"
+    }
+
     func refresh() {
         pendingOutput?.cancel()
         pendingOutput = nil
@@ -117,16 +127,18 @@ final class Content: Surface {
         previous = key
         header.stringValue = thread?.title ?? "New Thread"
         if let live = model.connection?.state, live.projectID != nil {
-            header.stringValue = "\(live.project)  ›  \(header.stringValue)"
-            header.toolTip = live.projectPath
+            projectTitle.stringValue = live.project
+            projectTitle.toolTip = live.projectPath
         } else {
-            header.toolTip = nil
+            projectTitle.stringValue = ""
+            projectTitle.toolTip = nil
         }
+        projectTitle.setAccessibilityHelp(projectTitle.toolTip)
         if model.connection == nil, CommandLine.arguments.contains("--simulate") {
             header.stringValue += " · Simulation"
         }
         header.textColor = thread == nil ? .secondaryLabelColor : .labelColor
-        if window?.contentView === self { window?.title = "\(header.stringValue) — \(AppEdition.current.name)" }
+        if window?.contentView === self { window?.title = windowTitle }
         heading.isHidden = thread != nil
         // AppKit uses the scroll view beneath the title to locate the pane's
         // edges. Removing it on a new draft frosts the entire window toolbar.
@@ -300,7 +312,20 @@ final class Content: Surface {
         let width = motion.value.y.rounded()
         let split = area.maxX - width
         let end = changes == nil ? area.maxX - 14 : min(split - 14, area.maxX - 60)
-        header.place(area.minX, area.minY, end - area.minX, area.height)
+        let gap: CGFloat = 8
+        let slash = ceil(titleSeparator.fittingSize.width)
+        let space = end - area.minX - slash - 2 * gap
+        var x = area.minX
+        projectTitle.isHidden = projectTitle.stringValue.isEmpty || space < 72
+        titleSeparator.isHidden = projectTitle.isHidden
+        if !projectTitle.isHidden {
+            // Keep more room for the chat when both names need truncation.
+            let limit = max(floor(space * 0.4), space - ceil(header.fittingSize.width))
+            projectTitle.place(x, area.minY, min(ceil(projectTitle.fittingSize.width), limit), area.height)
+            titleSeparator.place(projectTitle.frame.maxX + gap, area.minY, slash, area.height)
+            x = titleSeparator.frame.maxX + gap
+        }
+        header.place(x, area.minY, end - x, area.height)
         guard let changes else { return }
         changes.title.isHidden = width <= 76
         changes.title.place(split + 16, area.minY, width - 76, area.height)
@@ -364,7 +389,7 @@ final class Content: Surface {
         contentRect: NSRect(origin: .zero, size: size),
         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
         backing: .buffered, defer: false)
-    window.title = AppEdition.current.name
+    window.title = content.windowTitle
     window.configureToolbar(
         "LilCode", title: content.toolbarTitle, backdrops: [content.backdrop],
         navigation: (content.actionView, .toggle(content.sidebar.toggle)))

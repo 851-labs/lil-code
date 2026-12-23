@@ -26,6 +26,9 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
     typealias Metrics = NavigationLayout<ID>.Metrics
 
     let highlight = NSView()
+    var bottomCornerRadius: CGFloat = 0 {
+        didSet { if bottomCornerRadius != oldValue { needsLayout = true } }
+    }
     public let icon = NSImageView()
     private let name = label("")
     private let subtitle = label("", NSFont.smallSystemFontSize, .secondaryLabelColor)
@@ -303,11 +306,13 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         // During disclosure the row is clipped by its frame. Keep glyphs
         // and buttons at their natural size throughout the fold.
         let h = metrics.contentHeight
-        let y = heading ? h - 12 : h / 2
         let inset = style.inset
         let x = inset + 10 + metrics.indent
-        highlight.place(inset, 0, w - 2 * inset, h - 1)
+        highlight.place(inset, 0, w - 2 * inset, bottomCornerRadius > 0 ? h : h - 1)
+        if style == .menu { layoutMenuCorners() }
         primary.place(inset, 0, w - 2 * inset, h)
+        // The hit area includes the gap below the highlight. Center the visible contents over the fill.
+        let y = heading ? h - 12 : highlight.frame.midY
         icon.place(x, y - 9, 18, 18)
         var end = w - inset - 10
         if !chevron.isHidden {
@@ -344,5 +349,25 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
         name.place(start, y - titleHeight / 2 - metrics.subtitle * 8, end - start, titleHeight)
         subtitle.alphaValue = metrics.subtitle
         subtitle.place(start, y + 1, end - start, 15)
+    }
+
+    // Preserve the normal top corners and clip only the two bottom corners.
+    // The highlight is an unflipped view, so its bottom edge is at minY.
+    private func layoutMenuCorners() {
+        guard let layer = highlight.layer else { return }
+        guard bottomCornerRadius > 0 else {
+            layer.mask = nil
+            return
+        }
+        let mask = layer.mask ?? CALayer()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.frame = highlight.bounds
+        mask.backgroundColor = NSColor.black.cgColor
+        mask.cornerCurve = .continuous
+        mask.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        mask.cornerRadius = bottomCornerRadius
+        layer.mask = mask
+        CATransaction.commit()
     }
 }

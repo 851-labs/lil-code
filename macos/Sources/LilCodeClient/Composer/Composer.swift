@@ -174,12 +174,10 @@ final class Composer: Surface, NSTextViewDelegate {
         }
 
         let project = live?.projectPath ?? model.project
-        let section = "Next message in \(live?.composerProjectName ?? model.project)"
         let options = hasProject ? Access.allCases : [.none]
         access.update(
-            options.map { item in
-                ComboOption(item.rawValue, item.rawValue, symbol: item.symbol, section: section)
-            }, selected: value.access.rawValue)
+            options.map { ComboOption($0.rawValue, $0.rawValue, symbol: $0.symbol) },
+            selected: value.access.rawValue)
         access.isEnabled = live?.canChooseAccess ?? true
         access.toolTip = value.access.help(for: project)
         access.setAccessibilityHelp(access.toolTip)

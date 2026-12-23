@@ -74,6 +74,9 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
     // Keep the last item clear of the rounded corners. This space scrolls
     // with the document so there is no clipping strip above the panel edge.
     var bottomPadding: CGFloat { style.inset }
+    var bottomCornerRadius: CGFloat = 0 {
+        didSet { if bottomCornerRadius != oldValue { needsLayout = true } }
+    }
 
     // Rows scroll behind the title bar. Keep layout positions relative to the
     // first row so keyboard paging and accessibility exclude covered rows.
@@ -103,6 +106,7 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         if style == .menu {
             allowsKeyboardFocus = false
             animationsEnabled = false
+            horizontalScrollElasticity = .none
         }
         drawsBackground = false
         hasVerticalScroller = true
@@ -253,6 +257,10 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         let size = CGSize(
             width: contentSize.width,
             height: max(contentSize.height, topPadding + ceil(positions.height) + bottomPadding))
+        if style == .menu {
+            let elasticity: NSScrollView.Elasticity = size.height > contentSize.height ? .automatic : .none
+            if verticalScrollElasticity != elasticity { verticalScrollElasticity = elasticity }
+        }
         if document.frame.size != size { document.setFrameSize(size) }
         if let progress, let scrollMotion {
             let y = scrollMotion.from + (scrollMotion.to - scrollMotion.from) * progress
@@ -279,6 +287,11 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
             unused.remove(key)
             let rect = frame(for: slot)
             if row.frame != rect { row.frame = rect }
+            // Filtering may leave space below the last result. Only round
+            // the row that actually meets the bottom of the menu.
+            if style == .menu {
+                row.bottomCornerRadius = rect.maxY + bottomPadding == size.height ? bottomCornerRadius : 0
+            }
             row.display(slot, selected: slot.item.id == active, animated: animated)
         }
         for key in unused { mounted.removeValue(forKey: key)?.removeFromSuperview() }

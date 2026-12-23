@@ -82,7 +82,7 @@ struct ComposerTests {
                 composer.access.options.map(\.title) == [
                     "No project access", "Read only", "Ask before edits and commands",
                 ])
-            #expect(composer.access.options.allSatisfy { $0.section.contains("Sample") })
+            #expect(composer.access.options.allSatisfy { $0.section.isEmpty })
             #expect(composer.access.toolTip?.contains("/work/Sample") == true)
             #expect(composer.identity.title == (subscription ? "Codex · Subscription" : "Codex · API billing"))
             composer.access.choose(Access.readOnly.rawValue)
@@ -102,6 +102,7 @@ struct ComposerTests {
             state.selected = row.id
             live.render(state)
             #expect(context.isHidden && composer.access.isEnabled)
+            #expect(composer.access.options.allSatisfy { $0.section.isEmpty })
             composer.access.choose(Access.ask.rawValue)
             #expect(edits.last?.0 == row.id && edits.last?.1 == .init(text: "Follow up", access: .ask))
             for width in [1180, 760, 960] {
@@ -189,7 +190,8 @@ struct ComposerTests {
             live.render(other)
             let path = try #require(other.projectPath)
             #expect(root.context.projectName.stringValue == path)
-            #expect(composer.access.options.allSatisfy { $0.section.contains(path) })
+            #expect(composer.access.toolTip?.contains(path) == true)
+            #expect(composer.access.accessibilityHelp()?.contains(path) == true)
             #expect(composer.undoManager(for: editor) !== undo)
             #expect(editor.selectedRange() != selection)
             live.render(first)

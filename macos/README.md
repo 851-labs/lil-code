@@ -39,9 +39,10 @@ without a folder. The Changes inspector becomes available when you send
 a message or open a thread.
 
 Choose **Add Project…** in the sidebar, select a folder you trust, then
-click **Add Project**. The folder opens immediately. New conversations
-start with **No project access**. Choose access in the composer before
-sending a message if the agent needs to work with files.
+click **Add Project**. The folder opens immediately. The toolbar shows
+**Project / Thread**. Hover over the project name to see its full path.
+New conversations start with **No project access**. Choose access in
+the composer before sending a message if the agent needs to work with files.
 
 To start another thread in the same project, click its name again or
 choose **Thread → New Thread in Current Project**.
@@ -165,7 +166,9 @@ Choose **Show code** under either example to see how to blend with the
 desktop behind the window or with content inside it.
 
 **Foundations → Markdown** renders each sample with the transcript’s reply
-view. The raw Markdown is always visible and selectable below each reply.
+view. Every harness uses that view for assistant replies, both as they
+arrive and when you reopen a thread. Pixelbook keeps the raw Markdown
+visible and selectable below each sample.
 Copy keeps the original indentation and line breaks.
 Press **⌘K** and search for **Nested lists** or **Fenced code**. Hover over
 a link in a rendered reply, or use Tab to select it and Return to open it.
@@ -255,8 +258,11 @@ positions any AppKit view inside the window. It leaves a 4 pt gap by
 default and keeps 8 pt clear at the window edges. If the menu won’t fit,
 it flips to the side with more room. Adjust `gap` and `inset` on
 [Placement](Packages/LilCodeUI/Sources/LilCodeUI/PopperPlacement.swift)
-to change those distances. Run `swift run pixelbook combobox` to compare
-alignments and try resizing the window.
+to change those distances. The popper keeps clicks and scrolling inside
+its bounds, including in the gaps around controls. A combo box scrolls
+only when its filtered results exceed the available height.
+Run `swift run pixelbook combobox` to compare alignments and try resizing
+the window.
 
 ## Shared mock updates
 
