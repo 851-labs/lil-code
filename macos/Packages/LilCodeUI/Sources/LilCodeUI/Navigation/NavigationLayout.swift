@@ -114,18 +114,53 @@ struct NavigationLayout<ID: Hashable> {
     private var serial = 0
     var height: CGFloat { slots.last?.bottom ?? 0 }
 
+    /// Each destination has a unique ID. In old slot order, the longest
+    /// increasing subsequence of destination indices is exactly the set of
+    /// rows we can keep in place. Include departing slots so a reversed fold
+    /// can resume at the previous height. A regroup takes O(n log n) time.
+    private func retainedSlots(_ items: [NavigationItem<ID>]) -> [Int] {
+        var destination: [ID: Int] = [:]
+        destination.reserveCapacity(items.count)
+        for i in items.indices { destination[items[i].id] = i }
+        var tails: [(row: Int, slot: Int)] = []
+        var previous = [Int](repeating: -1, count: slots.count)
+        var matches = [Int](repeating: -1, count: items.count)
+        for i in slots.indices {
+            guard let row = destination[slots[i].item.id] else { continue }
+            var lo = 0
+            var hi = tails.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if tails[mid].row < row { lo = mid + 1 } else { hi = mid }
+            }
+            if lo > 0 { previous[i] = tails[lo - 1].slot }
+            if lo == tails.count {
+                tails.append((row, i))
+            } else {
+                // A moving row can own both an arriving and a departing
+                // slot. Prefer the more visible one when either would fit.
+                if tails[lo].row == row && slots[tails[lo].slot].current.height >= slots[i].current.height {
+                    continue
+                }
+                tails[lo] = (row, i)
+            }
+        }
+        var i = tails.last?.slot ?? -1
+        while i >= 0 {
+            if let row = destination[slots[i].item.id] { matches[row] = i }
+            i = previous[i]
+        }
+        return matches
+    }
+
     mutating func set(_ items: [NavigationItem<ID>], animated: Bool, viewport: CGRect = .null) {
-        // Include departing rows when diffing. Reversing a disclosure reuses
-        // those exact slots, with their last height, position and alpha.
-        let changes = items.map(\.id).difference(from: slots.map(\.item.id))
-        let removed = Set(changes.removals.map(\.offset))
-        let inserted = Set(changes.insertions.map(\.offset))
-        var result = [Slot]()
+        let matches = retainedSlots(items)
+        var result: [Slot] = []
+        result.reserveCapacity(max(items.count, slots.count))
         var old = 0
         var next = 0
-        result.reserveCapacity(items.count + removed.count)
         while old < slots.count || next < items.count {
-            if removed.contains(old) {
+            if next == items.count || matches[next] > old {
                 var slot = slots[old]
                 old += 1
                 if animated && slot.current.height > 0 {
@@ -141,7 +176,7 @@ struct NavigationLayout<ID: Hashable> {
             let end = Metrics(item)
             let start: Metrics
             let key: Int
-            if inserted.contains(next) {
+            if matches[next] == -1 {
                 serial += 1
                 key = serial
                 start = end.collapsed
@@ -231,13 +266,5 @@ struct NavigationLayout<ID: Hashable> {
         var end = start
         while end < slots.count && slots[end].origin < rect.maxY { end += 1 }
         return start..<end
-    }
-}
-
-extension CollectionDifference.Change {
-    fileprivate var offset: Int {
-        switch self {
-        case .insert(let offset, _, _), .remove(let offset, _, _): offset
-        }
     }
 }

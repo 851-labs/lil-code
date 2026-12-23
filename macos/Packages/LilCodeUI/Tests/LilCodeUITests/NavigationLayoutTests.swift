@@ -60,4 +60,32 @@ struct NavigationLayoutTests {
         #expect(layout.index.count == items.count)
         #expect(layout.height == CGFloat(items.count) * 27)
     }
+
+    @Test func regroupingKeepsAMaximalOrderedSetAndFinishesCleanly() {
+        var layout = Layout()
+        let ids = Array(0..<257)
+        let history = ids.map { Item($0, "Chat \($0)") }
+        layout.set(history, animated: false)
+        // Alternating a flat list, uneven groups and reversals used to
+        // exercise the worst case of the general-purpose sequence diff.
+        for count in [3, 19, 2, 31, 1] {
+            let sorted = ids.sorted { ($0 % count, $0) < ($1 % count, $1) }
+            let next = sorted.map { history[$0] }
+            let before = layout.slots.map(\.item.id)
+            let shared = before.count - sorted.difference(from: before).removals.count
+            let oldKeys = Set(layout.slots.map(\.key))
+            layout.set(next, animated: true)
+            let active = layout.slots.filter { !$0.retiring }
+            #expect(active.map(\.item) == next)
+            #expect(active.filter { oldKeys.contains($0.key) }.count == shared)
+            layout.advance(0.5)
+            #expect(layout.slots.map(\.origin) == layout.slots.map(\.origin).sorted())
+            layout.advance(1)
+            #expect(layout.slots.map(\.item) == next)
+            #expect(layout.index.count == next.count)
+        }
+        layout.set([], animated: true)
+        layout.advance(1)
+        #expect(layout.slots.isEmpty && layout.index.isEmpty)
+    }
 }
