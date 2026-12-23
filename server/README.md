@@ -57,14 +57,31 @@ Check `server.hello.capabilities` for `conversationAccess`. The [thread contract
 
 ### Browsing projects and conversations
 
-Use `project.list` and `thread.list` to show projects and conversations across providers. Both lists can be empty. The owner can add a project with `project.register` before connecting any accounts.
+Keep one conversation list across agents and hosts. A new draft can select a host, an optional project and a local checkout or worktree. Opening an existing conversation keeps its original account, owner, project and checkout. The owner can register projects before connecting an account.
 
-- For clients trusted to read the whole profile, issue `scopes: ["read"]` without filters. This includes full conversation history, preferences and account metadata. Group conversations by `projectId` and show those with a null project in Chats.
-- For a sidebar limited to selected accounts, issue `scopes: ["read"]` for each `accountId` and optional `projectId`. Merge the lists by thread ID. Omitting the project selects only that account’s folderless chats. Account-scoped readers can fetch attachments from visible conversations or their own uploads.
-- Issue `["read","organize"]` to let a reader rename, pin, archive and restore its visible conversations through `thread.update`. Neither `read` nor `run` alone permits these changes. Other scope combinations with `accountId` require `run`. Never add it to make browsing work.
-- Check `client.current`, subscribe to events and reload lists and open conversations after reconnecting. Keep the owner credential out of the reader. If a grant fails, leave that view unavailable.
+| Client grant | Visibility and actions |
+| --- | --- |
+| Unfiltered `read` | All conversations, projects, shared layout, preferences and account metadata. Issue only to a client trusted with this history. |
+| Filtered `read` | One project, one account’s folderless conversations, or the exact account and project pair. An account filter also limits attachment reads to the client’s own uploads and attachments in visible conversations. No global section names or grouping. |
+| Add `organize` to either reader | Rename, pin, archive or restore visible conversations through `thread.update`. Only unfiltered organizers can change grouping, edit sections or use `placement`. |
 
-Only the owner or a fully paired machine can start subscription work or change an existing conversation’s access. A new draft can select a different account. A follow-up keeps the original account, provider and billing method, even after a change of defaults. A disconnected account’s history remains readable.
+Neither `read` nor `run` alone permits organization. Other scope combinations with `accountId` require `run`. Keep sending, approvals and checkout permissions separate. Only the owner or a fully paired machine can start subscription work or change an existing conversation’s access. A disconnected account’s history remains readable.
+
+**Select from the cache and refresh in the background.** Check `client.current` and subscribe to events before loading data. Read `thread.list {"includeArchived":true}` once across the grant and `project.list` for labels. An unfiltered reader can also call `sidebar.read {}`. Key the cache by profile and authorization. Load `thread.read` for the selection. Never block selection on server startup, login checks, agent inspection or pending writes. Coalesce refreshes on change, reload after reconnect and discard inaccessible data on revocation.
+
+The [layout](crates/protocol/src/sidebar.rs) and summaries are separate snapshots. Match by `threadId`, skip unresolved IDs and display each thread once. Archived rows take precedence over pins, then ordered sections. Group the rest by `none`, `project` (`projectId`, including no project) or `host` (`ownerId`). Preserve empty sections. Unpinning or restoring a conversation reveals its section again.
+
+**Organize by ID.** Use `sidebar.group`, `section.create`, `section.rename`, `section.move` and `section.delete`. Deletion retires the section and keeps the conversations. For a drag, send `thread.update` with just `requestId`, `threadId` and `placement`. Restore archived rows before dragging.
+
+| Placement | Effect |
+| --- | --- |
+| `{"kind":"section","sectionId":"s1"}` | Unpin and move to that section. |
+| `{"kind":"pinned"}` | Pin while keeping any underlying section. |
+| `{"kind":"default"}` | Unpin and leave the section. |
+
+For a specific position, add `beforeThreadId` inside the placement with the ID of a visible neighbor in the destination section or pins. Use `beforeSectionId` with `section.move` to reorder sections. Omission appends.
+
+Retry the exact request after uncertain delivery. On `stale_placement` or a missing section, refresh before submitting a new move with a new ID. Paired devices sync layout changes using the same signed records as preferences. Use matching builds for paired tests. Discover available methods and example inputs with `lil-code api list` and `lil-code api describe section.move`.
 
 ### Discovery and storage
 
@@ -84,7 +101,7 @@ After a lost connection, read the conversation and reuse the exact request ID an
 
 ## Tests
 
-The [provider benchmarks](crates/cli/tests/system/bench/) compare first visible text, completed turns, concurrent chats, memory and recovery through the real HTTP and event APIs.
+The [benchmarks](crates/cli/tests/system/bench/) measure conversation refreshes, first visible text, completed turns, concurrent chats, memory and recovery through the real HTTP and event APIs.
 
 Each crate owns its tests. Keep checks of private details in a `#[cfg(test)]` module under `src/`. Exercise public behavior in named integration tests under `tests/`, such as [peer connections](crates/transport/tests/peers.rs) and [turns without HTTP](crates/runtime/tests/turns.rs).
 

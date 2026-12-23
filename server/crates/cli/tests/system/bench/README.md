@@ -6,10 +6,27 @@ Run [conversations.py](conversations.py) with two trusted release binaries that 
 
 ```sh
 python3 -IB crates/cli/tests/system/bench/conversations.py \
-  --before "$BEFORE" --after "$AFTER" --threads 1024
+  --before "$BEFORE" --after "$AFTER" --threads 1024 --sections 8
 ```
 
 Each case measures a fresh loopback HTTP request through JSON decoding. The harness compares the returned thread IDs with the exact expected set outside the timer. It alternates build order for four trials and discards three warm-up reads per case per trial. `all` includes archived rows, `active` excludes them, `restricted` includes archived rows visible to the narrow reader, and `selected` reads one transcript. These are refresh costs. A client should select a cached row immediately and refresh asynchronously.
+
+With `--sections`, the newer binary then assigns every active, unpinned conversation to a section and sets host grouping. Only the newer binary sees these changes. Each trial restarts the service, checks pin order and every section member, and times `thread.list` followed by `sidebar.read`. The combined time measures the pair directly. Writes and startup stay outside the timer.
+
+### Conversation refresh results
+
+Build [before](https://github.com/851-labs/lil-code/commit/7565a9ae845111cea799c1036fb3f1703192ff97) and [after](https://github.com/851-labs/lil-code/commit/127eb6c593a93aae1588fbc2d155daa3aea87d21) separately with `cargo build --locked --release -p lil-code` from each checkout’s `server/`. Set `BEFORE` and `AFTER` to the two executable paths. The command above ran on Apple silicon with Rust 1.100.1. Times are milliseconds over 80 requests per case per build.
+
+| Read | Before median | After median | Before p95 | After p95 |
+| --- | ---: | ---: | ---: | ---: |
+| All 1,024 conversations | 12.86 | 4.97 | 13.99 | 5.21 |
+| 877 active conversations | 12.85 | 4.60 | 13.79 | 4.96 |
+| 32 conversations allowed by one account and project grant | 5.22 | 1.36 | 5.57 | 1.55 |
+| One selected conversation | 0.52 | 0.39 | 0.60 | 0.54 |
+
+With eight sections, 797 members, 80 visible pins and 147 archived conversations, the layout read alone took 1.96 ms at the median. The two consecutive reads together took 7.01 ms at the median and 7.61 ms at p95. The slowest pair took 17.65 ms. Another run under load took 11.48 ms at the median and 12.74 ms at p95 for the pair. These times exclude client rendering. A 120 Hz client needs cached selection even when the typical refresh fits within 8.33 ms.
+
+For a stress check on a heavily loaded machine, change the options to `--threads 4096 --trials 2 --samples 10 --sections 8`. All visibility and ordering checks passed. The full list median fell from 135.34 to 70.50 ms. The combined refresh with sections took 126.65 ms at the median. The selected transcript’s p95 rose from 5.59 to 6.61 ms over 20 samples. Load varied across runs, so use these observations to plan for slow refreshes and rerun the comparison on the target hardware.
 
 ## Provider benchmarks
 
