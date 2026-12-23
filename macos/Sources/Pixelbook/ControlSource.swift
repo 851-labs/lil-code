@@ -72,7 +72,7 @@ enum ControlSource {
     private static func toolbar(_ i: Int) -> String {
         if i == 2 {
             return """
-                let history = HistoryButtons("Navigation", back: "Back", forward: "Forward")
+                let history = ToolbarHistoryButtons("Navigation", back: "Back", forward: "Forward")
                 let view = history.glassView()
                 let pages = ["General", "Accounts", "Shortcuts"]
                 var index = 1
@@ -86,13 +86,13 @@ enum ControlSource {
                 """
         }
         return """
-            let sidebar = GlassButton("sidebar.left", "Toggle sidebar")
+            let sidebar = ToolbarPanelButton("sidebar.left", "Toggle sidebar")
             let actions = ToolbarSegments("Thread actions", items: [
                 ("magnifyingglass", "Open command palette"),
                 ("square.and.pencil", "New thread"),
             ], width: 66)
             let group = actions.glassView()
-            let inspector = GlassButton("sidebar.right", "Toggle inspector")
+            let inspector = ToolbarPanelButton("sidebar.right", "Toggle inspector")
             for control in [sidebar, actions, inspector] {
                 control.isEnabled = \(i == 0)
             }
@@ -103,7 +103,7 @@ enum ControlSource {
     }
 
     private static func tooltips(_ live: NSView) -> String? {
-        let tools = live.subviews.compactMap { $0 as? Tool }
+        let tools = live.subviews.compactMap { $0 as? ActionButton }
         guard !tools.isEmpty else { return nil }
         let items = tools.map { tool in
             "    (\(String(reflecting: tool.icon)), \(String(reflecting: tool.toolTip ?? "")), \(String(reflecting: tool.accessibilityLabel() ?? ""))),"
@@ -113,7 +113,7 @@ enum ControlSource {
             \(items)
             ]
             let buttons = items.map { icon, tip, label in
-                let button = Tool.circular(icon, tip: tip)
+                let button = ActionButton.circular(icon, tip: tip)
                 button.iconSize = 16
                 button.setAccessibilityLabel(label)
                 return button

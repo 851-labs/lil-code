@@ -8,7 +8,7 @@ struct GroupedFormTests {
     @Test func sectionsMeasureWrappedTextAndKeepNativeControlTargets() throws {
         _ = NSApplication.shared
         let toggle = NSSwitch()
-        let button = Tool("", "Change")
+        let button = ActionButton("", "Change")
         var clicks = 0
         button.invoke = { clicks += 1 }
         let section = GroupedForm.Section(

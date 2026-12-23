@@ -35,7 +35,7 @@ cd lil-code
 | [Server and CLI](server/) | [Rust build tools](server/README.md#development) | `cargo run --locked -- --help` |
 | [Documentation site](site/) | Node.js 24 or later and npm | `npm ci && npm run dev` |
 
-Try the [AppKit component examples](macos/Sources/LilCodeClient/Examples/), connect a client using the [HTTP API and event stream](https://code.lil.tech/protocol), [build a client](https://code.lil.tech/build-a-client) or [run and edit the guides](site/README.md).
+Try the [AppKit component examples](macos/Sources/LilCode/Features/Examples/), connect a client using the [HTTP API and event stream](https://code.lil.tech/protocol), [build a client](https://code.lil.tech/build-a-client) or [run and edit the guides](site/README.md).
 
 ## License
 

@@ -251,7 +251,7 @@ struct ControlPreviewTests {
         window.layoutIfNeeded()
         gallery.stage.reveal(index)
         let section = gallery.stage.sections[index]
-        let run = try #require(section.example.view.subviews.compactMap { $0 as? Tool }.first)
+        let run = try #require(section.example.view.subviews.compactMap { $0 as? ActionButton }.first)
         let source = try #require(section.code)
         #expect(run.title == "Run")
         run.invoke()
@@ -275,6 +275,6 @@ struct ControlPreviewTests {
         #expect(next === section && next.code === source && source.expanded)
         #expect(gallery.stage.sections[1].example === sibling)
         #expect(run.window == nil)
-        #expect(next.example.view.subviews.compactMap { $0 as? Tool }.first?.title == "Run")
+        #expect(next.example.view.subviews.compactMap { $0 as? ActionButton }.first?.title == "Run")
     }
 }

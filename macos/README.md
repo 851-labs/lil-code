@@ -125,7 +125,7 @@ keys to move between examples. The selection follows the page as you scroll.
 In a narrow window the inspector temporarily replaces the sidebar.
 
 **Transcript** uses the same AppKit views as Lil Code. Try these seven
-[local examples](Sources/LilCodeClient/Examples/CodexExamples.swift) in order.
+[local examples](Sources/LilCode/Features/Examples/CodexExamples.swift) in order.
 
 | Example | Try it |
 | --- | --- |
@@ -185,7 +185,7 @@ Pixelbook using the included content.
 
 In Pixelbook, choose **Foundations → Symbols** or run `swift run pixelbook symbols`.
 Compare the harness marks at four sizes, change the weight or select a resource
-name to copy it. [HarnessSymbol](Packages/LilCodeUI/Sources/LilCodeUI/HarnessSymbol.swift)
+name to copy it. [HarnessSymbol](Packages/LilCodeUI/Sources/LilCodeUI/Controls/HarnessSymbol.swift)
 maps provider names to [custom SF Symbols](Packages/LilCodeUI/Sources/LilCodeUI/Resources/Harness.xcassets/).
 The catalog includes artwork for future harnesses. Adding a symbol does not
 enable a provider or create an account.
@@ -241,40 +241,40 @@ for frame rate).
 
 ## Where the code lives
 
-[Package.swift](Package.swift) defines one Swift package with four source targets.
-Swift Package Manager looks for each target’s code in `Sources/<TargetName>`
-by default. The two executables each have a `main.swift` and import the same
-client module, so Pixelbook can show the app’s controls without starting
-a second app.
+[Sources](Sources/) has one folder per app. [Package.swift](Package.swift)
+defines four targets for the apps. Each app has its own entry point, and
+both use the views in `LilCodeClient`. Only Lil Code uses `LilCodeLive` to
+connect to the server. Pixelbook can show the same sidebar with sample
+conversations.
 
-| Target | What to change here |
-| --- | --- |
-| [LilCodeApp](Sources/LilCodeApp/main.swift) | Selects the live application and updater or explicit simulation and review. |
-| [LilCodeLive](Sources/LilCodeLive/) | Owns first-run setup, scoped service sessions, shared event streams, window state, drafts and update safety. |
-| [LilCodeClient](Sources/LilCodeClient/) | The app’s windows, models and features. Start in [Sidebar](Sources/LilCodeClient/Sidebar/), [Composer](Sources/LilCodeClient/Composer/) or [Settings](Sources/LilCodeClient/Settings/) for changes to those features. |
-| [Pixelbook](Sources/Pixelbook/) | The `pixelbook` entry point, guide navigation, example frames and performance tools. |
+| Source | Swift target | What to change here |
+| --- | --- | --- |
+| [LilCode/main.swift](Sources/LilCode/main.swift) | `LilCodeApp` | Handle normal startup and the `--simulate` and `--review` flags. |
+| [LilCode/Features](Sources/LilCode/Features/) | `LilCodeClient` | Edit the [sidebar](Sources/LilCode/Features/Sidebar/), [composer](Sources/LilCode/Features/Composer/) or [settings](Sources/LilCode/Features/Settings/). |
+| [LilCode/Live](Sources/LilCode/Live/) | `LilCodeLive` | Connect to the [local server](Sources/LilCode/Live/Service/) or [save and restore drafts](Sources/LilCode/Live/Drafts/). |
+| [Pixelbook](Sources/Pixelbook/) | `Pixelbook` | Add a page to the [catalog](Sources/Pixelbook/Catalog.swift) or change the [transcript benchmarks](Sources/Pixelbook/TranscriptBenchmarks/). |
 
-[Packages](Packages/) is where this repo keeps local dependencies. Each has
-its own `Package.swift`, `Sources/` and `Tests/`.
-[LilCodeUI](Packages/LilCodeUI/) provides reusable AppKit controls.
+Views in `LilCode/Features` can share the client’s internal types. Put
+libraries you can build and test independently in [Packages](Packages/).
+For example, [LilCodeUI](Packages/LilCodeUI/Sources/LilCodeUI/) provides
+[ToolbarHistoryButtons](Packages/LilCodeUI/Sources/LilCodeUI/Toolbar/ToolbarHistoryButtons.swift)
+for Back and Forward. [Settings](Sources/LilCode/Features/Settings/Settings.swift)
+decides which section to show when you click one.
+
 [SourceHighlights](Packages/SourceHighlights/) colors source code.
 Pixelbook’s [stress test](Sources/Pixelbook/Performance/) uses
 [LilCodeTranscript](Packages/LilCodeTranscript/) to lay out and draw replies.
 [MarkdownBlocks](Packages/MarkdownBlocks/) parses replies for the stress test
-and the [native transcript](Sources/LilCodeClient/Transcript/) shared by
+and the [native transcript](Sources/LilCode/Features/Transcript/) shared by
 Lil Code and Pixelbook.
-
-A feature folder in `LilCodeClient` can use the rest of the client’s internal
-types. A separate package makes sense when the code can expose a small API
-and be built and tested independently.
 
 ## Adding an example
 
 Register the story in [Catalog.swift](Sources/Pixelbook/Catalog.swift).
 For component guides, each entry in the story’s `variants` array becomes
 an interactive section. Examples that use internal client views, such as
-[Settings](Sources/LilCodeClient/Examples/WindowExamples.swift), live in
-[LilCodeClient/Examples](Sources/LilCodeClient/Examples/). A guide built
+[Settings](Sources/LilCode/Features/Examples/WindowExamples.swift), live in
+[LilCode/Features/Examples](Sources/LilCode/Features/Examples/). A guide built
 from public controls can live entirely in Pixelbook, like
 [Segmented controls](Sources/Pixelbook/SegmentedExamples.swift).
 
@@ -284,7 +284,7 @@ Use `.window` for previews that fill the frame up to any source footer,
 such as Split Divider and Surfaces. Use `.page` for a tool or reference table
 that uses the guide’s margins. Pass `isCollapsible: false` to `ExampleSource`
 when the entire source should stay visible.
-[Window Panels](Sources/LilCodeClient/Examples/WindowExamples.swift) uses
+[Window Panels](Sources/LilCode/Features/Examples/WindowExamples.swift) uses
 inactive AppKit window buttons to show where the real window controls sit.
 
 ```sh
@@ -298,7 +298,7 @@ contents open and the first code sample expanded.
 
 ## Positioning a menu
 
-[ComboBox](Packages/LilCodeUI/Sources/LilCodeUI/ComboBox.swift) opens below
+[ComboBox](Packages/LilCodeUI/Sources/LilCodeUI/Overlays/ComboBox.swift) opens below
 the button and aligns the leading edges by default. For a picker at the
 bottom right of the composer, use the opposite corner.
 
@@ -310,11 +310,11 @@ let model = ComboBox(
 ```
 
 Set `model.placement.alignment` to `.leading`, `.center` or `.trailing`
-even while the menu is open. The [Popper](Packages/LilCodeUI/Sources/LilCodeUI/Popper.swift)
+even while the menu is open. The [Popper](Packages/LilCodeUI/Sources/LilCodeUI/Overlays/Popper.swift)
 positions any AppKit view inside the window. It leaves a 4 pt gap by
 default and keeps 8 pt clear at the window edges. If the menu won’t fit,
 it flips to the side with more room. Adjust `gap` and `inset` on
-[Placement](Packages/LilCodeUI/Sources/LilCodeUI/PopperPlacement.swift)
+[Placement](Packages/LilCodeUI/Sources/LilCodeUI/Overlays/PopperPlacement.swift)
 to change those distances. The popper keeps clicks and scrolling inside
 its bounds, including in the gaps around controls. A combo box scrolls
 only when its filtered results exceed the available height.
@@ -323,7 +323,7 @@ the window.
 
 ## Shared mock updates
 
-[MockWorkspace](Sources/LilCodeClient/Updates/MockWorkspace.swift) owns the sample
+[MockWorkspace](Sources/LilCode/Features/Updates/MockWorkspace.swift) owns the sample
 turns and shares one subscription per server, account and grant. The feed
 subscribes before reading, combines changes during a read and queues one
 delivery of the latest state on the main actor. Each window keeps its own
@@ -342,7 +342,7 @@ available**. Choose **Try update** to simulate replacing the local instance.
 Work in progress and pending approvals prevent an update. Resolving a request
 never starts an update by itself.
 
-[MockHelper](Sources/LilCodeClient/Compatibility/MockHelper.swift) models one
+[MockHelper](Sources/LilCode/Features/Compatibility/MockHelper.swift) models one
 profile in memory. Discovery observes it. Ensure reuses a compatible local
 server and only simulates a start for a confirmed vacancy. Uncertain profiles
 wait for another check. Stop requires separate management authority and
@@ -354,7 +354,7 @@ After building Dev and Pixelbook without a helper, run
 signed products, stages inert markers at `Contents/Helpers/lil-code` in two
 temporary copies and verifies that each client resolves its own marker.
 Run this on default ad hoc builds before staging a development helper.
-The [local service controller](Sources/LilCodeLive/Service) resolves the
+The [local service controller](Sources/LilCode/Live/Service/) resolves the
 bundled executable, checks the profile and service identity, and stores
 controller keys separately from project and account grants in Keychain.
 

@@ -5,10 +5,10 @@ import LilCodeUI
 /// Expand in the page, keeping the running control and its state in place.
 final class SourcePreview: Surface {
     let example: ExampleSource
-    private(set) lazy var toggle = Tool("", "Show code")
-    let copyButton: Tool
+    private(set) lazy var toggle = ActionButton("", "Show code")
+    let copyButton: ActionButton
     private(set) lazy var excerpt = CodeExcerpt(example.text)
-    private let reset: Tool?
+    private let reset: ActionButton?
     private let language: NSTextField
     private let copyName: String
     private let barHeight: CGFloat = 46
@@ -24,11 +24,11 @@ final class SourcePreview: Surface {
     private lazy var fade = CAGradientLayer()
     private var confirmation: Task<Void, Never>?
 
-    init(_ example: ExampleSource, name: String, reset: Tool?) {
+    init(_ example: ExampleSource, name: String, reset: ActionButton?) {
         self.example = example
         language = Chrome.label(example.language.rawValue, 12, color: .secondaryLabelColor, weight: .medium)
         copyName = example.language == .swift ? "Swift code" : "Markdown"
-        copyButton = Tool.circular("doc.on.doc", tip: "Copy " + copyName)
+        copyButton = ActionButton.circular("doc.on.doc", tip: "Copy " + copyName)
         self.reset = reset
         super.init()
         add(language, clip)

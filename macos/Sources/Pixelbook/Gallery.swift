@@ -12,7 +12,7 @@ final class Gallery: Surface {
     private let motion = PanelMotion()
     let backdrop = ToolbarBackdrop()
     let toolbarTitle = ToolbarTitle()
-    let toggle = GlassButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
+    let toggle = ToolbarPanelButton("sidebar.left", Shortcut.sidebar.help("Toggle sidebar"))
     private let group = Chrome.label("", 13, color: .secondaryLabelColor, weight: .medium)
     private let arrow = NSImageView()
     private let name = Chrome.label("", 14, weight: .semibold)
@@ -24,7 +24,7 @@ final class Gallery: Surface {
     private var inspectorWidth: CGFloat = 260
     private let splitter = PanelDivider(.leading)
     let inspectorDivider = PanelDivider(.trailing)
-    let inspectorToggle = GlassButton("sidebar.right", "Table of Contents")
+    let inspectorToggle = ToolbarPanelButton("sidebar.right", "Table of Contents")
     private let inspectorTitle = Chrome.label("Table of Contents", 14, weight: .semibold)
     private(set) var picker: ToolbarPicker?
     var toolbarControls: [NSView] { [toggle, inspectorToggle, splitter, inspectorDivider] }

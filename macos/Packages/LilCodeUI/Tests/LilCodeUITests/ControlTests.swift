@@ -7,8 +7,8 @@ import Testing
 struct ControlTests {
     @Test func ghostButtonsUseNativeRolloverWithoutMovingOrChangingActions() throws {
         _ = NSApplication.shared
-        let circle = Tool.circular("plus", tip: "Add note", style: .ghost)
-        let title = Tool("", "Clear", style: .ghost)
+        let circle = ActionButton.circular("plus", tip: "Add note", style: .ghost)
+        let title = ActionButton("", "Clear", style: .ghost)
         let combo = ComboBox("Harness", placeholder: "Search")
         for button in [circle, title, combo] {
             #expect(button.showsBorderOnlyWhileMouseInside && button.bezelStyle == .accessoryBar)
@@ -25,7 +25,7 @@ struct ControlTests {
             }
         }
         #expect(circle.accessibilityLabel() == "Add note" && combo.accessibilityRole() == .popUpButton)
-        #expect(!Tool("", "Clear").showsBorderOnlyWhileMouseInside)
+        #expect(!ActionButton("", "Clear").showsBorderOnlyWhileMouseInside)
         var calls = 0
         circle.invoke = { calls += 1 }
         circle.performClick(nil)
@@ -100,7 +100,7 @@ struct ControlTests {
 
     @Test func glassControlsHaveNativeActionsAndLabels() {
         _ = NSApplication.shared
-        let button = GlassButton("sidebar.left", "Toggle sidebar")
+        let button = ToolbarPanelButton("sidebar.left", "Toggle sidebar")
         var presses = 0
         button.invoke = { presses += 1 }
         button.performClick(nil)

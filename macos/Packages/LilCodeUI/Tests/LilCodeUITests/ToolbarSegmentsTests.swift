@@ -13,7 +13,7 @@ struct ToolbarSegmentsTests {
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let group = HistoryButtons("History", back: "Back", forward: "Forward")
+        let group = ToolbarHistoryButtons("History", back: "Back", forward: "Forward")
         let glass = group.glassView()
         window.contentView?.addSubview(glass)
         window.layoutIfNeeded()
@@ -150,7 +150,7 @@ struct ToolbarSegmentsTests {
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let history = HistoryButtons("History", back: "Back", forward: "Forward")
+        let history = ToolbarHistoryButtons("History", back: "Back", forward: "Forward")
         history.update(back: true, forward: true)
         let actions = ToolbarSegments(
             "Thread actions", items: [("magnifyingglass", "Search"), ("square.and.pencil", "New thread")],

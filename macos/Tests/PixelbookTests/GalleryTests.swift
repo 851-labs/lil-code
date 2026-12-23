@@ -502,9 +502,9 @@ struct GalleryTests {
         #expect(sections.map { $0.heading.stringValue } == ComponentStory.buttons.variants)
         #expect(gallery.find(NSSlider.self) == nil)
         #expect(gallery.stage.frame.maxY == gallery.bounds.maxY)
-        func tools(_ section: ButtonSection) throws -> [Tool] {
+        func tools(_ section: ButtonSection) throws -> [ActionButton] {
             let index = try #require(ButtonSection.supported.firstIndex(of: section))
-            return sections[index].example.view.subviews.compactMap { $0 as? Tool }
+            return sections[index].example.view.subviews.compactMap { $0 as? ActionButton }
         }
         let actions = try #require(try tools(.actions).first)
         let icons = try #require(try tools(.icons).first)
@@ -553,7 +553,7 @@ struct GalleryTests {
         if #available(macOS 26, *) {
             #expect(gallery.toggle.bezelStyle == .glass && gallery.toggle.borderShape == .circle)
             #expect(gallery.inspectorToggle.bezelStyle == .glass && gallery.inspectorToggle.borderShape == .circle)
-            let buttons = gallery.toolbarControls.compactMap { $0 as? GlassButton }
+            let buttons = gallery.toolbarControls.compactMap { $0 as? ToolbarPanelButton }
             #expect(buttons == [gallery.toggle, gallery.inspectorToggle])
         }
     }
@@ -805,7 +805,7 @@ struct GalleryTests {
         #expect(!patch.isEmpty && patch != changes.displayedPatch)
         gallery.choose(.buttons)
         let actions = try #require(gallery.stage.sections.first { $0.heading.stringValue == "Actions" })
-        let button = try #require(actions.example.view.find(Tool.self))
+        let button = try #require(actions.example.view.find(ActionButton.self))
         button.performClick(nil)
         #expect(actions.feedback.stringValue == "Running")
         gallery.choose(.tooltips)
@@ -822,7 +822,7 @@ struct GalleryTests {
                 let w = sample.widths.lowerBound
                 view.setFrameSize(CGSize(width: w, height: sample.height(width: w, available: 200)))
                 view.layoutSubtreeIfNeeded()
-                let icons = view.subviews.compactMap { $0 as? Tool }.filter { $0.title.isEmpty }
+                let icons = view.subviews.compactMap { $0 as? ActionButton }.filter { $0.title.isEmpty }
                 if story.id == "tooltips" {
                     #expect(icons.count == 4)
                 } else {
@@ -985,12 +985,12 @@ extension GalleryTests {
             let settings = story.id == ComponentStory.settings.id
             let control: NSSegmentedControl
             if settings {
-                control = try #require(root.find(HistoryButtons.self))
+                control = try #require(root.find(ToolbarHistoryButtons.self))
             } else {
                 control = try #require(root.find(SidebarActions.self))
-                #expect(root.find(HistoryButtons.self) == nil)
+                #expect(root.find(ToolbarHistoryButtons.self) == nil)
             }
-            let width: CGFloat = settings ? HistoryButtons.width : SidebarActions.width
+            let width: CGFloat = settings ? ToolbarHistoryButtons.width : SidebarActions.width
             if #available(macOS 26, *) {
                 var ancestor = control.superview
                 while let view = ancestor, !(view is NSGlassEffectView) { ancestor = view.superview }
@@ -1044,7 +1044,7 @@ extension GalleryTests {
         #expect(list.items.count == 4 && list.selectedID == "Calendar")
 
         gallery.choose(.toolbar)
-        let history = try #require(stage.sections.last?.example.view.find(HistoryButtons.self))
+        let history = try #require(stage.sections.last?.example.view.find(ToolbarHistoryButtons.self))
         history.navigate(-1)
         #expect(!history.isEnabled(forSegment: 0) && history.isEnabled(forSegment: 1))
         history.navigate(1)
@@ -1053,7 +1053,7 @@ extension GalleryTests {
 
         gallery.choose(.popper)
         window.layoutIfNeeded()
-        let button = try #require(stage.sections.first?.example.view as? Tool)
+        let button = try #require(stage.sections.first?.example.view as? ActionButton)
         button.invoke()
         let popper = try #require(gallery.find(Popper.self))
         let panel = try #require(popper.content as? ComboPanel)
@@ -1077,7 +1077,7 @@ extension GalleryTests {
         #expect(gallery.navigator === side && gallery.navigator.list.isDescendant(of: side.content))
         gallery.choose(.toolbar)
         let buttons = try #require(
-            gallery.stage.sections.first?.example.view.subviews.compactMap { $0 as? GlassButton })
+            gallery.stage.sections.first?.example.view.subviews.compactMap { $0 as? ToolbarPanelButton })
         #expect(buttons.count == 2)
         for button in buttons {
             #expect(button.toolTip != nil && button.image != nil)
@@ -1103,7 +1103,7 @@ extension GalleryTests {
             gallery.choose(story)
             let example = try #require(gallery.stage.sections.first?.example.view)
             let panel = try #require(example.find(MaterialPane.self))
-            let toggle = try #require(example.subviews.compactMap { $0 as? GlassButton }.first)
+            let toggle = try #require(example.subviews.compactMap { $0 as? ToolbarPanelButton }.first)
             let pinned = toggle.frame
             toggle.invoke()
             gallery.layoutSubtreeIfNeeded()

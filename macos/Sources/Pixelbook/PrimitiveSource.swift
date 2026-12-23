@@ -61,7 +61,7 @@ extension ControlSource {
 
     static func popper(above: Bool) -> String {
         """
-        let trigger = Tool("tag", "Choose label")
+        let trigger = ActionButton("tag", "Choose label")
         let panel = ComboPanel(placeholder: "Search labels…")
         let position = Popper.Placement(side: .\(above ? "above" : "below"), alignment: .center, gap: 6)
         let popper = Popper(content: panel, placement: position) { _ in panel.intrinsicContentSize }

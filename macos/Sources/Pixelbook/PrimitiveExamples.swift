@@ -91,7 +91,7 @@ extension ComponentStory {
         "Anchor a view to a control. Scroll or resize the window to see the panel follow its button.",
         variants: ["Below", "Above"], keywords: ["overlay", "position", "glass", "popup", "attachment"]
     ) { index in
-        let trigger = Tool("tag", "Choose label")
+        let trigger = ActionButton("tag", "Choose label")
         let panel = ComboPanel(placeholder: "Search labels…")
         let items = ["Design", "Documentation", "Testing"].map { ComboOption($0, $0, symbol: "tag") }
         panel.update(items, selected: nil)

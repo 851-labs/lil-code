@@ -92,7 +92,7 @@ struct SettingsTests {
         let sidebar = content.sidebar
         let history = try #require(
             window.toolbar?.items.compactMap(\.view).flatMap { item in
-                (item as? HistoryButtons).map { [$0] } ?? views(HistoryButtons.self, in: item)
+                (item as? ToolbarHistoryButtons).map { [$0] } ?? views(ToolbarHistoryButtons.self, in: item)
             }.first)
         #expect(sidebar.items.map(\.id) == SettingsSection.allCases)
         #expect(sidebar.selectedID == .general)

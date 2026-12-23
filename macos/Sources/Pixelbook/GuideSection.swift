@@ -7,7 +7,7 @@ import LilCodeUI
 @MainActor final class GuideSection {
     let view = Surface()
     private(set) var example: ComponentExample
-    let resetButton: Tool?
+    let resetButton: ActionButton?
     let heading: NSTextField
     let feedback = Chrome.label("", 12, color: .secondaryLabelColor)
     private let note: NSTextField
@@ -17,7 +17,7 @@ import LilCodeUI
     private var timeout: Task<Void, Never>?
 
     init(title: String, example: ComponentExample, style: ExampleFrame.Style, source: String?) {
-        let reset: Tool? =
+        let reset: ActionButton? =
             example.hasResettableState ? .circular("arrow.counterclockwise", tip: "Reset example") : nil
         if !title.isEmpty { reset?.setAccessibilityLabel("Reset \(title)") }
         resetButton = reset

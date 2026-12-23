@@ -45,13 +45,18 @@ let package = Package(
             dependencies: [
                 ui, .product(name: "MarkdownBlocks", package: "MarkdownBlocks"),
                 .product(name: "SourceHighlights", package: "SourceHighlights"),
-            ]),
-        .target(name: "LilCodeLive", dependencies: ["LilCodeClient", ui, sdk]),
+            ],
+            path: "Sources/LilCode/Features"),
+        .target(
+            name: "LilCodeLive", dependencies: ["LilCodeClient", ui, sdk],
+            path: "Sources/LilCode/Live"),
         .executableTarget(
             name: "LilCodeApp",
             dependencies: [
                 "LilCodeClient", "LilCodeLive", .product(name: "LilCodeUpdates", package: "LilCodeUpdates"),
             ],
+            path: "Sources/LilCode",
+            exclude: ["Features", "Live"],
             linkerSettings: appLinkerSettings + [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]),

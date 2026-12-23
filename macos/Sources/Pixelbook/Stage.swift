@@ -89,14 +89,14 @@ final class Stage: Surface {
 
     /// A keyboard reset always targets a single visible example. A field
     /// editor is shared by the window, so use its owning control for focus.
-    var resetTarget: Tool? {
+    var resetTarget: ActionButton? {
         let focus: NSView?
         if let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor {
             focus = editor.delegate as? NSView
         } else {
             focus = window?.firstResponder as? NSView
         }
-        var best: Tool?
+        var best: ActionButton?
         var height: CGFloat = 0
         for section in sections {
             // Choose a section before checking whether it can reset. A static

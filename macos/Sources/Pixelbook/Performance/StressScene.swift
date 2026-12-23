@@ -26,8 +26,8 @@ final class StressScene: Surface {
     private(set) var agents: Int
     let canvas = TranscriptCanvas()
     let composer = ComponentStory.composerExample()
-    let startButton = Tool("", "Start", role: .primary)
-    let resetButton = Tool("", "Reset")
+    let startButton = ActionButton("", "Start", role: .primary)
+    let resetButton = ActionButton("", "Reset")
     let destinations = NSSegmentedControl(
         labels: ["History", "10k lines", "Latest"], trackingMode: .selectOne, target: nil, action: nil)
     let cacheSwitch = NSSwitch()

@@ -8,7 +8,7 @@ alone cannot establish who produced a package.
 **The rehearsal performs a local bundle swap.** The script waits for an
 authenticated idle stop, then moves the verified second app into the temporary
 installation path. It never asks Sparkle to install. The
-[app entry point](../macos/Sources/LilCodeApp/main.swift) leaves updates
+[app entry point](../macos/Sources/LilCode/main.swift) leaves updates
 off in review mode. Regular launches check the live workspace before
 installing an update.
 

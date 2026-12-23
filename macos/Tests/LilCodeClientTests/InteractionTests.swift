@@ -240,7 +240,7 @@ struct InteractionTests {
             list.layoutSubtreeIfNeeded()
             let buttons = allViews(root).compactMap { $0 as? NSButton }.filter {
                 !$0.isHiddenOrHasHiddenAncestor && $0.isEnabled && !$0.visibleRect.isEmpty
-                    && ($0 is Tool || $0 is GlassButton || $0.isDescendant(of: root.sidebar))
+                    && ($0 is ActionButton || $0 is ToolbarPanelButton || $0.isDescendant(of: root.sidebar))
             }
             #expect(buttons.count >= model.projects.count + 2)
             for button in buttons {

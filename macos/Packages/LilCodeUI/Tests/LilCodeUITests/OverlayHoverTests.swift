@@ -20,8 +20,8 @@ import Testing
         let host = window(root)
         defer { host.close() }
         let trigger = NSButton()
-        let under = Tool("", "Show code")
-        let beside = Tool("", "Copy")
+        let under = ActionButton("", "Show code")
+        let beside = ActionButton("", "Copy")
         let nested = Surface()
         nested.add(under, beside)
         root.add(trigger, nested)
@@ -29,7 +29,7 @@ import Testing
         nested.place(60, 80, 430, 100)
         under.place(80, 5, 100, 28)
         beside.place(300, 5, 90, 28)
-        let content = Tool("", "Choose")
+        let content = ActionButton("", "Choose")
         let popper = Popper(content: content) { _ in CGSize(width: 164, height: 80) }
         let point = under.convert(CGPoint(x: 30, y: 14), to: nil)
         #expect(under.receivesHover(at: point))
@@ -55,7 +55,7 @@ import Testing
         let root = Surface()
         let host = window(root)
         defer { host.close() }
-        let behind = Tool("", "Copy")
+        let behind = ActionButton("", "Copy")
         let palette = CommandPalette()
         let trigger = NSButton()
         root.add(behind, trigger, palette)
@@ -82,9 +82,9 @@ import Testing
             host.close()
             other.close()
         }
-        let otherButton = Tool("", "Other")
-        let button = Tool("", "Open")
-        let group = HistoryButtons("History", back: "Back", forward: "Forward")
+        let otherButton = ActionButton("", "Other")
+        let button = ActionButton("", "Open")
+        let group = ToolbarHistoryButtons("History", back: "Back", forward: "Forward")
         group.update(back: true, forward: true)
         let glass = group.glassView()
         let palette = CommandPalette()
