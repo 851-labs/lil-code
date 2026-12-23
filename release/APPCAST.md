@@ -44,14 +44,6 @@ with the independently configured public key and needs no signing material.
 
 ## Stage one reviewed build
 
-Build 9 starts a separate profile. Keep the signed, plain-text notice and
-[`minimumAutoupdateVersion`](https://sparkle-project.org/documentation/publishing/)
-on every subsequent offer. The feed contains just one item, so a Mac still
-on 0.1.0 can jump directly to a later preview. Verify that the update window
-explains the fresh start and how to return to 0.1.0 before choosing Install.
-Keep its original download available. The original build 8 feed has neither
-field and must still verify byte for byte.
-
 The manual preview workflow stages a signed candidate after notarization.
 The equivalent command below assumes the protected signing environment, an
 extracted signed package in `$signed` containing `manifest.json` and the

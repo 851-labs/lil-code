@@ -116,10 +116,9 @@ class Update:
         # build is signed too, so an old candidate cannot replace a newer feed.
         notice = ""
         if self.build >= NEW_PROFILE_BUILD:
-            notice = f"""      <sparkle:minimumAutoupdateVersion>{NEW_PROFILE_BUILD}</sparkle:minimumAutoupdateVersion>
-      <description sparkle:format="plain-text">Upgrading from 0.1.0? This update starts a fresh profile. Reconnect your accounts and add your projects again.
-
-Your previous conversations and drafts stay on this Mac. To reopen them, quit Lil Code and reinstall 0.1.0 from code.lil.tech/mac-preview.</description>
+            notice = f"      <sparkle:minimumAutoupdateVersion>{NEW_PROFILE_BUILD}</sparkle:minimumAutoupdateVersion>\n"
+        if self.build == NEW_PROFILE_BUILD:
+            notice += """      <description sparkle:format="plain-text">This update starts a fresh profile. Reconnect your accounts and add your projects again.</description>
 """
         return f"""<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:sparkle="{SPARKLE}" xmlns:lil="{PREVIEW}">

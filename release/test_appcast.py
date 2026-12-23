@@ -52,7 +52,7 @@ class DownloadTests(unittest.TestCase):
         appcast.get(FEED, io.BytesIO(), 50, expect_missing=True)
         connection.return_value.close.assert_called()
 
-    def test_offer_always_explains_the_new_profile_to_build_eight(self):
+    def test_only_the_profile_change_has_a_notice(self):
         args = argparse.Namespace(feed_url=FEED, download_prefix=PREFIX)
         for build in (8, 9, 10):
             with self.subTest(build=build):
@@ -61,12 +61,14 @@ class DownloadTests(unittest.TestCase):
                 raw = item.xml(args)
                 if build == 8:
                     self.assertNotIn(b"minimumAutoupdateVersion", raw)
-                    self.assertNotIn(b"<description", raw)
                 else:
                     self.assertIn(b"<sparkle:minimumAutoupdateVersion>9</sparkle:minimumAutoupdateVersion>", raw)
+                if build != 9:
+                    self.assertNotIn(b"<description", raw)
+                else:
                     self.assertIn(b'<description sparkle:format="plain-text">', raw)
                     self.assertIn(b"fresh profile", raw)
-                    self.assertIn(b"reinstall 0.1.0", raw)
+                    self.assertIn(b"Reconnect your accounts and add your projects again.", raw)
 
     def test_reject_unsigned_and_bad_trailer(self):
         for raw in (b"<rss/>", b"<rss/><!-- sparkle-signatures:\n-->\n"):
