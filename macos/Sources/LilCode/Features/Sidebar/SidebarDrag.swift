@@ -26,20 +26,25 @@ import LilCodeUI
     }
 
     func start(_ id: UUID, event: NSEvent) {
+        guard let sidebar, let item = prepare(id) else { return }
+        let session = sidebar.beginDraggingSession(with: [item], event: event, source: self)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+    }
+
+    func prepare(_ id: UUID) -> NSDraggingItem? {
         guard let sidebar, let row = sidebar.list.row(for: .thread(id)),
             let bitmap = row.bitmapImageRepForCachingDisplay(in: row.bounds)
-        else { return }
+        else { return nil }
         let frame = row.convert(row.bounds, to: sidebar)
         row.cancelHover()
         row.cacheDisplay(in: row.bounds, to: bitmap)
         let image = NSImage(size: frame.size)
         image.addRepresentation(bitmap)
         let marker = NSPasteboardItem()
-        guard marker.setString(UUID().uuidString, forType: Self.type), begin(id) else { return }
+        guard marker.setString(UUID().uuidString, forType: Self.type), begin(id) else { return nil }
         let item = NSDraggingItem(pasteboardWriter: marker)
         item.setDraggingFrame(frame, contents: image)
-        let session = sidebar.beginDraggingSession(with: [item], event: event, source: self)
-        session.animatesToStartingPositionsOnCancelOrFail = true
+        return item
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
