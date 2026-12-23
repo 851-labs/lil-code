@@ -156,6 +156,23 @@ import Testing
         await feed.close()
     }
 
+    @Test func fiveHundredStreamingThreadsFetchOnlyThePagesInView() async throws {
+        let rows = (0..<500).map { Row(id: "active\($0)", status: "running") }
+        let fixture = FeedFixture(rows)
+        let feed = try await fixture.feed()
+        let first = await FeedWindow(feed, selected: "active499")
+        let second = await FeedWindow(feed, selected: "active390")
+        try await until { first.state?.phase == .ready && second.state?.phase == .ready }
+        #expect(first.state?.threads.count == 500)
+        #expect(Set(await fixture.reads) == ["active499", "active390"])
+        #expect(first.state?.transcripts["active2"] == nil)
+        await feed.select(window: first.id, threadID: "active2")
+        try await until { first.state?.transcripts["active2"] != nil }
+        #expect(Set(await fixture.reads) == ["active499", "active390", "active2"])
+        #expect(second.state?.transcripts["active390"] != nil)
+        await feed.close()
+    }
+
     @Test func selectionAccountAndActiveThreadsControlDetailReads() async throws {
         var rows = [
             Row(), Row(id: "other"), Row(id: "active", status: "running"), Row(id: "decision", status: "waiting"),

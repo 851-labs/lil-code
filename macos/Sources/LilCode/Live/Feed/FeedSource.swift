@@ -69,13 +69,23 @@ struct FeedSource: Sendable {
         }
         let project = next.projects.first
         let threads = try await api.listThreads(projectID: projectID, includeArchived: true)
-        for row in threads where includes(row, in: project) {
+        // Prefetch a small set of active conversations for quick approval
+        // switches. In a busy list the summary already carries live status.
+        // Never make every stream compete with the visible transcript.
+        let authorized = threads.filter { includes($0, in: project) }
+        let backgroundLimit = 4
+        let background = authorized.lazy.filter {
+            !request.selected.contains($0.threadID)
+                && ($0.isActive || request.view.transcripts[$0.threadID]?.thread.isActive == true)
+        }
+        let prefetch = background.prefix(backgroundLimit + 1).count <= backgroundLimit
+        for row in authorized {
             try Task.checkCancellation()
             let id = row.threadID
             let previous = request.view.transcripts[id].flatMap { $0.thread.matches(row) ? $0 : nil }
             let needed =
                 request.selected.contains(id) || request.older[id] != nil
-                || row.isActive || previous?.thread.isActive == true
+                || (prefetch && (row.isActive || previous?.thread.isActive == true))
             guard needed else {
                 next.threads.append(row)
                 if previous?.thread == row {

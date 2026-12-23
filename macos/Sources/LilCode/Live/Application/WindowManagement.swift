@@ -1,12 +1,13 @@
 import AppKit
 import LilCodeClient
+import LilCodeSDK
 
 extension LiveApplication {
     /// Relaunch adopts one editor. A fresh window never consumes another
     /// window's archive, even when the current account has no Chats history.
     func open(
         _ access: WorkspaceAccess, restoring saved: [SavedWindow], initial: FirstDraft? = nil,
-        thread: String? = nil, primaryEditorID: UUID? = nil, history: FeedTranscript? = nil
+        thread: String? = nil, primaryEditorID: UUID? = nil, initialRow: LilCodeAPI.ThreadRecord? = nil
     ) throws {
         guard !quitting, !safety.frozen else { throw ServiceFailure.busy }
         indexDrafts(saved, in: access.scope)
@@ -31,20 +32,20 @@ extension LiveApplication {
         }
         if let thread { item.selected = thread }
         let feed = windows.values.first { $0.access.scope == access.scope }?.feed ?? access.feed()
-        let window = mount(access, feed: feed, saved: item, after: nil, initial: initial, history: history)
+        let window = mount(access, feed: feed, saved: item, after: nil, initial: initial, initialRow: initialRow)
         if initial != nil { window.surface.focus() }
     }
 
     @discardableResult
     private func mount(
         _ access: WorkspaceAccess, feed: WorkspaceFeed, saved: SavedWindow, after previous: LiveWindow?,
-        initial: FirstDraft? = nil, history: FeedTranscript? = nil
+        initial: FirstDraft? = nil, initialRow: LilCodeAPI.ThreadRecord? = nil
     ) -> LiveWindow {
         let window = LiveWindow(
             access: access, feed: feed, store: store, saved: saved,
             preferences: displayPreferences, updates: updates, initial: initial?.surface,
             freshIdentity: initial?.freshIdentity ?? UUID(), isPrimary: initial?.isPrimary ?? (previous == nil),
-            history: history)
+            initialRow: initialRow)
         windows[window.id] = window
         window.navigate = { [weak self, weak window] destination in
             guard let self, let window else { return }

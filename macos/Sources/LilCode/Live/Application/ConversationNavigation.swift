@@ -21,7 +21,7 @@ extension LiveApplication {
             do {
                 let workspace = try await setup.resume(target, using: service)
                 let access = try await WorkspaceAccess.connect(workspace, service: service)
-                async let read = access.readSelection(target)
+                async let verify = access.authorizeSelection(target)
                 guard let window else { return }
                 await window.finishRequest()
                 try Task.checkCancellation()
@@ -29,7 +29,7 @@ extension LiveApplication {
                 let original = window.drafts
                 try await original.flush()
                 let saved = try await store.load(access.scope)
-                let history = try await read
+                let row = try await verify
                 try Task.checkCancellation()
                 guard let self, windows[window.id] === window, window.browser.selection === page,
                     window.drafts === original, self.service === service, target.valid(in: catalog),
@@ -40,7 +40,7 @@ extension LiveApplication {
                 next.selected = target.id
                 let previous = window.feed
                 let feed = windows.values.first { $0.access.scope == access.scope }?.feed ?? access.feed()
-                try window.switchWorkspace(access, feed: feed, saved: next, store: store, history: history)
+                try window.switchWorkspace(access, feed: feed, saved: next, store: store, initialRow: row)
                 if !windows.values.contains(where: { $0.feed === previous }) { await previous.close() }
             } catch { window?.browser.fail(page, error) }
         }
@@ -62,9 +62,9 @@ extension LiveApplication {
             do {
                 let workspace = try await setup.resume(target, using: service)
                 let access = try await WorkspaceAccess.connect(workspace, service: service)
-                async let read = access.readSelection(target)
+                async let verify = access.authorizeSelection(target)
                 let saved = try await store.load(access.scope)
-                let history = try await read
+                let row = try await verify
                 try Task.checkCancellation()
                 guard let self, let draft, draft.browser.selection === page,
                     draftWindows[draft.id] === draft, target.valid(in: catalog),
@@ -74,7 +74,7 @@ extension LiveApplication {
                 draft.projectBinding = target.binding
                 try open(
                     access, restoring: saved, initial: draft, thread: target.id,
-                    primaryEditorID: workspace.primaryEditorID, history: history)
+                    primaryEditorID: workspace.primaryEditorID, initialRow: row)
                 draft.browser.cancel(clear: true)
             } catch { draft?.browser.fail(page, error) }
         }

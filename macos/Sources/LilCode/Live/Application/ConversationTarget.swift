@@ -75,13 +75,15 @@ extension LocalSetup {
 }
 
 extension WorkspaceAccess {
-    func readSelection(_ target: ConversationTarget) async throws -> FeedTranscript {
+    /// Verify the editor before attaching its saved draft. The shared feed
+    /// loads the full transcript once, with typing already available.
+    func authorizeSelection(_ target: ConversationTarget) async throws -> LilCodeAPI.ThreadRecord {
         guard permits(target.row), scope.projectBinding == target.binding else { throw ServiceFailure.denied }
         try await recheck(checkProject: true)
-        let page = try await api.readTranscript(id: target.id)
-        guard target.matches(page.thread), permits(page.thread),
+        let rows = try await api.listThreads(projectID: scope.projectID)
+        guard let row = rows.first(where: { target.matches($0) }), permits(row),
             try await api.currentClient() == grant
         else { throw ServiceFailure.changed }
-        return FeedTranscript(head: page, history: nil)
+        return row
     }
 }

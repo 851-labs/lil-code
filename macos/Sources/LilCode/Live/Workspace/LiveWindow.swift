@@ -63,7 +63,7 @@ import Observation
         access: WorkspaceAccess, feed: WorkspaceFeed, store: DraftStore, saved: SavedWindow,
         preferences: DisplayPreferences = .init(), updates: (any UpdateCommands)? = nil,
         initial: ConnectedWindow? = nil,
-        freshIdentity: UUID = UUID(), isPrimary: Bool = true, history: FeedTranscript? = nil
+        freshIdentity: UUID = UUID(), isPrimary: Bool = true, initialRow: LilCodeAPI.ThreadRecord? = nil
     ) {
         self.access = access
         self.isPrimary = isPrimary
@@ -71,9 +71,8 @@ import Observation
         authorizationIDs = [access.scope: UUID()]
         self.feed = feed
         drafts = WindowDrafts(saved, writer: store.writer(for: access.scope))
-        if let history, history.thread.threadID == saved.selected, access.permits(history.thread) {
-            snapshot.threads = [history.thread]
-            snapshot.transcripts[history.thread.threadID] = history
+        if let initialRow, initialRow.threadID == saved.selected, access.permits(initialRow) {
+            snapshot.threads = [initialRow]
         }
         display = access.presentation(
             snapshot: snapshot, saved: saved, mutation: false, locked: false, notice: nil)
@@ -112,13 +111,13 @@ import Observation
     /// old observer cannot publish after this swap, even if it was mid-refresh.
     func switchWorkspace(
         _ next: WorkspaceAccess, feed nextFeed: WorkspaceFeed, saved: SavedWindow, store: DraftStore,
-        movingFreshDraft: Bool = false, history: FeedTranscript? = nil
+        movingFreshDraft: Bool = false, initialRow: LilCodeAPI.ThreadRecord? = nil
     ) throws {
         guard !closed, !busy, saved.id == id else { throw ServiceFailure.busy }
-        if let history {
+        let cached = browser.selection?.cached
+        if let initialRow {
             guard !locked, browser.selection?.target.id == saved.selected,
-                history.thread.threadID == saved.selected,
-                next.permits(history.thread)
+                initialRow.threadID == saved.selected, next.permits(initialRow)
             else { throw ServiceFailure.changed }
         } else if !locked {
             throw ServiceFailure.busy
@@ -135,9 +134,13 @@ import Observation
         connectionNotice = nil
         feed = nextFeed
         snapshot = WorkspaceView()
-        if let history {
-            snapshot.threads = [history.thread]
-            snapshot.transcripts[history.thread.threadID] = history
+        if let initialRow {
+            snapshot.threads = [initialRow]
+            if let cached, cached.authorization == authorizationIDs[next.scope],
+                cached.target.matches(initialRow)
+            {
+                snapshot.transcripts[initialRow.threadID] = cached.transcript
+            }
         }
         notice = nil
         render()
@@ -165,7 +168,7 @@ import Observation
             let stream = await feed.observe(window: id, selected: drafts.value.selected)
             for await value in stream {
                 guard !Task.isCancelled, let self, !closed, self.feed === feed else { return }
-                if value.phase == .connecting, !snapshot.transcripts.isEmpty { continue }
+                if value.phase == .connecting, !snapshot.threads.isEmpty { continue }
                 if value.phase == .denied || value.phase == .unsupported { browser.cancel(clear: true) }
                 snapshot = value
                 render()

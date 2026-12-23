@@ -136,10 +136,25 @@ struct SharedSidebarTests {
                 content.model.perform(.select(firstID))
             }
             content.model.perform(.select(secondID))
+            window.surface.window.makeFirstResponder(content.sidebar.list)
+            var editorAvailableBeforeMessages = false
+            let previousRefresh = content.onModelChange
+            content.onModelChange = { [weak window, weak editor] in
+                previousRefresh()
+                if let window, window.display.selected == b, !window.display.browsing,
+                    window.snapshot.phase == .connecting
+                {
+                    editorAvailableBeforeMessages = editor?.isEditable == true && !window.display.canSend
+                }
+            }
             try await eventually("The final selection owns the exact project-free grant") {
                 window.display.selected == b && window.access.scope == second.scope && window.display.canSend
             }
+            content.onModelChange = previousRefresh
+            #expect(editorAvailableBeforeMessages)
+            #expect(window.surface.window.firstResponder === content.sidebar.list)
             #expect(!window.access.hasApproval && !window.display.browsing && editor.string.isEmpty)
+            window.surface.focus()
             #expect(content.model.current?.entries.count == 2)
             editor.insertText("Only on B", replacementRange: editor.selectedRange())
             content.navigate(-1)

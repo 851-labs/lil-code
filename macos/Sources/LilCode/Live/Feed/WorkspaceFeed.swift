@@ -80,7 +80,11 @@ package actor WorkspaceFeed {
     package func select(window: UUID, threadID: String?) {
         guard let observer = observers[window], observer.selected != threadID else { return }
         observers[window]?.selected = threadID
-        if threadID != nil { refresh() }
+        guard threadID != nil, connected else { return }
+        // Skip the invalidation debounce on a click. Retain a single
+        // in-flight read shared by all observers.
+        dirty = true
+        if reading == nil { scheduleRead(after: .zero) }
     }
 
     package func older(threadID: String) {

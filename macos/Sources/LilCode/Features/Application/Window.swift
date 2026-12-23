@@ -107,7 +107,8 @@ final class Content: Surface {
         let thread = model.current
         let key = Composer.DraftKey(model)
         let switched = key != previous
-        let wasFresh = previous?.thread == nil
+        let previousThread = previous?.thread
+        let wasFresh = previousThread == nil
         let profile = model.connection?.state.profile
         let sameProfile = profile != nil && previousProfile == profile
         if previous?.scope != key.scope || previousProfile != profile
@@ -159,7 +160,9 @@ final class Content: Surface {
             }
         }
         needsLayout = true
-        if switched {
+        // Hydrating the same row must not steal focus from an arrow-key
+        // selection or a control the user reached during the read.
+        if switched && !(sameProfile && previousThread == key.thread && key.thread != nil) {
             let oldY = composer.frame.midY
             layoutSubtreeIfNeeded()
             if wasFresh != (thread == nil), window?.isVisible == true,
