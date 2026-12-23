@@ -82,6 +82,29 @@ struct NavigationListTests {
         #expect(!window.isVisible)
     }
 
+    @Test(arguments: [60, 120]) func disclosureRespondsInTheClickFrame(rate: Int) throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        var heading = Item(0, "Threads", role: .heading, height: 32)
+        heading.expanded = false
+        list.apply([heading, Item(2, "Next")], selected: 2, animated: false)
+        let next = try #require(list.row(for: 2))
+        let origin = next.frame.minY
+        heading.title = "Projects"
+        heading.expanded = true
+        list.update(
+            [heading, Item(1, "New row"), Item(2, "Next")], selected: 2, reveal: nil, at: 0, framesPerSecond: rate)
+        let label = try #require(
+            list.row(for: 0)?.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Projects" })
+        #expect(label.layer?.animation(forKey: "content") == nil)
+        let firstFrame = next.frame.minY
+        #expect(firstFrame > origin && firstFrame < origin + 27)
+        list.advance(to: 1 / Double(rate), reduceMotion: false)
+        #expect(next.frame.minY > firstFrame)
+        list.advance(to: 2 / Double(rate), reduceMotion: true)
+        #expect(next.frame.minY == origin + 27 && list.selectedID == 2)
+    }
+
     @Test func recycledSidebarControlsForgetThePreviousItem() throws {
         let (window, list) = scene()
         defer { window.close() }

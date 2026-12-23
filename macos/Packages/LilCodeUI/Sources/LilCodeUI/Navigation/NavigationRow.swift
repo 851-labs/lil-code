@@ -178,7 +178,8 @@ public final class NavigationRow<ID: Hashable>: Surface, HoverTracking {
             name.lineBreakMode = value.truncatesMiddle ? .byTruncatingMiddle : .byTruncatingTail
         }
         if initial || previous.title != value.title {
-            fadeChange(name)
+            // A changed grouping needs to be legible on the first frame.
+            if !heading { fadeChange(name) }
             name.stringValue = value.title
         }
         if initial || previous.subtitle != value.subtitle {

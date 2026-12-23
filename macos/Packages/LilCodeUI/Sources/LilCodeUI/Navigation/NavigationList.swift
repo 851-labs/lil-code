@@ -145,13 +145,16 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         let shouldAnimate =
             animated && animationsEnabled && !items.isEmpty && !entries.isEmpty
             && contentSize.height > 0 && FrameClock.canAnimate(self)
-        update(entries, selected: selected, reveal: reveal, at: shouldAnimate ? CACurrentMediaTime() : nil)
+        update(
+            entries, selected: selected, reveal: reveal, at: shouldAnimate ? CACurrentMediaTime() : nil,
+            framesPerSecond: shouldAnimate ? window?.screen?.maximumFramesPerSecond ?? 60 : 0)
         if start != nil { clock.start(in: self, receiver: self) }
     }
 
     // Separating the timeline from the display link also lets tests exercise
     // actual AppKit rows under a deterministic clock in a hidden window.
-    func update(_ entries: [Item], selected: ID?, reveal: ID?, at time: CFTimeInterval?) {
+    func update(_ entries: [Item], selected: ID?, reveal: ID?, at time: CFTimeInterval?, framesPerSecond: Int = 0)
+    {
         let changed = items != entries
         let animated = time != nil
         if selection != selected { focusGroup = nil }
@@ -178,7 +181,14 @@ public final class NavigationList<ID: Hashable>: NSScrollView, FrameReceiver {
         if let focusGroup, positions.index[focusGroup] == nil { self.focusGroup = nil }
         if !animated && start != nil { finish() }
         if let reveal { requestReveal(reveal) }
-        displayRows(progress: start == nil ? 1 : nil, animated: animated)
+        if changed, let time, start != nil, framesPerSecond > 0 {
+            // Put the first slice of the fold in the click transaction. The
+            // display link takes over from this position on the next frame.
+            start = time - 1 / Double(max(60, framesPerSecond))
+            advance(to: time, reduceMotion: false)
+        } else {
+            displayRows(progress: start == nil ? 1 : nil, animated: animated)
+        }
     }
 
     private func targetOrigin(_ index: Int) -> CGFloat {
