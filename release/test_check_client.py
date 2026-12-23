@@ -14,7 +14,9 @@ import check_client
 class ClientTests(unittest.TestCase):
     def test_dev_isolation_and_update_safeguards_must_run(self):
         self.assertIn("LilCodeLiveTests.devNeverConstructsTheUpdateController()", check_client.LIVE)
-        for name in ("onlyTheDistributionIDSelectsTheOriginalProfile()",
+        for name in ("onlyTheDistributionIDSelectsTheProductionProfile()",
+                     "productionUpgradePreservesThePreviousProfile()",
+                     "existingUsersSeeTheReconnectNoticeOnlyOnFirstRun()",
                      "independentMenusAndDefaults()",
                      "bothInstallationsRestoreTheirOwnSelectionsAndDraftsForTheSameScope()",
                      "simultaneousBundledHelpersReconnectAndRestartIndependently()"):
@@ -36,6 +38,8 @@ class ClientTests(unittest.TestCase):
             "SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
             "SharedSidebarTests.typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting()",
             "SharedSidebarTests.projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart()",
+            "SharedSidebarTests.sidebarEditsReachBothWindowsImmediatelyAndPersistWithTheOriginalGrants()",
+            "SharedSidebarTests.restoredRowsAcceptTheFirstClickBeforeTheSidebarStreamStarts()",
             "DraftWindowTests.earlyTypingDuringRestoreKeepsBothDraftsThroughAnotherLaunch()",
             "NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
             "SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
@@ -110,11 +114,15 @@ class ClientTests(unittest.TestCase):
             check_client.check(package, revision)
             root = export.call_args.args[1]
             export.assert_called_once_with(revision, root)
-            live, updates = run.call_args_list
+            client, live, updates = run.call_args_list
+            self.assertEqual(client.args[1:3], ("LilCodeClientTests", check_client.CLIENT))
+            self.assertIn("LilCodeClientTests.MarkdownReplyTests.nativeSelectionCentersEachLineWithoutRaisingCopiedText()",
+                          check_client.CLIENT)
+            self.assertNotIn("LIL_CODE_TEST_HELPER", client.args[-1])
             self.assertEqual(live.args[1:3], ("LilCodeLiveTests", check_client.LIVE))
             self.assertEqual(live.args[-1]["LIL_CODE_TEST_HELPER"], str(binary.resolve()))
             self.assertNotIn("LIL_CODE_TEST_HELPER", updates.args[-1])
-            for call in (live, updates):
+            for call in (client, live, updates):
                 self.assertNotIn("PROVIDER_TOKEN", call.args[-1])
                 self.assertEqual(Path(call.args[-1]["HOME"]).parent, root)
             self.assertFalse(root.exists())

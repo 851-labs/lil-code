@@ -157,9 +157,14 @@ reopens the saved thread and draft without repeating the turn.
 
 The required `InstallationTests` check that Lil Code and Lil Code Dev have
 separate profiles, menus, defaults, selections, drafts and service credentials.
+They also check that the new production profile leaves the 0.1.0 profile
+intact and that returning users see the reconnect notice only on first launch.
 Two instances of the packaged helper must reconnect and restart independently.
 Each isolated Dev preview must have its own profile. The Dev app must
 never construct an updater.
+
+`LilCodeClientTests` checks native text selection, line spacing, streaming
+tables, scrolling and New Thread. It runs without an attached helper.
 
 `LilCodeUpdatesTests` runs separately with a fake updater. It requires
 unconfigured builds, Dev and Pixelbook to stay offline. It also covers busy
@@ -174,13 +179,6 @@ Packaging and both temporary installs run the real `--review` client
 offscreen with a mock conversation. ImageIO checks all required screenshots,
 including a draft, the account list and streaming. Packaging removes SwiftPM
 scratch first so a missing resource cannot load from the build directory.
-For additional draft and menu coverage run the mock client tests on the same
-revision.
-
-```sh
-swift test --package-path macos --force-resolved-versions --no-parallel \
-    --filter 'TurnTests|MockHelperTests|WorkspaceTests|UpdateMenuTests'
-```
 
 The [Sparkle probe](Probe/README.md) builds an isolated AppKit host alongside
 five local feed fixtures. On a Mac reserved for UI testing, add `--ui` to

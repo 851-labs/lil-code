@@ -14,7 +14,16 @@ from package import verify_pin
 from rehearse import environment
 
 # Swift exits successfully when an opt-in test is skipped. Require the named
-# scenarios without freezing the total number of tests in either target.
+# scenarios without freezing the total number of tests in any target.
+CLIENT = {
+    "LilCodeClientTests.MarkdownReplyTests.nativeSelectionCentersEachLineWithoutRaisingCopiedText()",
+    "LilCodeClientTests.MarkdownReplyTests.wrappedLinesHardBreaksAndListItemsShareOneBaselineInterval()",
+    "LilCodeClientTests.MarkdownTableTests.labelsAndHorizontalRulesSpanTheReadingColumn()",
+    "LilCodeClientTests.MarkdownTableTests.widerStreamedCellsKeepSelectionStylesAndClipboardColumns()",
+    "LilCodeClientTests.TranscriptTests.scrollAndSelectionStayPutWhileReading()",
+    "LilCodeClientTests.SidebarTests.groupingPreservesServerOrderAndDistinctProjectAndHostIdentities()",
+    "LilCodeClientTests.SidebarTests.newThreadStaysAboveScrollingThreadsAndReturnsFocusToComposer()",
+}
 LIVE = {
     "LilCodeLiveTests.ServiceIntegrationTests.rustControllerSharesOneGrantAndSurvivesTheClient()",
     "LilCodeLiveTests.RustConversationTests.eventReconnectRefreshesTheMissedTurn()",
@@ -32,6 +41,8 @@ LIVE = {
     "LilCodeLiveTests.SharedSidebarTests.readOnlyDirectoryFindsToolsProjectsAndRoutesToTheOriginalGrant()",
     "LilCodeLiveTests.SharedSidebarTests.typingWhileSwitchingAccountsStaysInOneProjectWithoutSubmitting()",
     "LilCodeLiveTests.SharedSidebarTests.projectBeforeFirstAccountRestoresMixedHistoryAndReplyAfterRestart()",
+    "LilCodeLiveTests.SharedSidebarTests.sidebarEditsReachBothWindowsImmediatelyAndPersistWithTheOriginalGrants()",
+    "LilCodeLiveTests.SharedSidebarTests.restoredRowsAcceptTheFirstClickBeforeTheSidebarStreamStarts()",
     "LilCodeLiveTests.DraftWindowTests.earlyTypingDuringRestoreKeepsBothDraftsThroughAnotherLaunch()",
     "LilCodeLiveTests.NativeIntegrationTests.twoLiveChatsKeepTheirOwnSessionAndContinuedTurn()",
     "LilCodeLiveTests.SubscriptionAppTests.firstSendRequiresSignInAndPreservesSubscriptionScope()",
@@ -42,7 +53,9 @@ LIVE = {
     "LilCodeLiveTests.SubscriptionProjectTests.claudeCodeTrustedProjectWithBundledHelper()",
     "LilCodeLiveTests.SubscriptionProjectTests.claudeCodeTrustedProjectWithScriptedServer()",
     "LilCodeLiveTests.devNeverConstructsTheUpdateController()",
-    "LilCodeLiveTests.InstallationTests.onlyTheDistributionIDSelectsTheOriginalProfile()",
+    "LilCodeLiveTests.InstallationTests.onlyTheDistributionIDSelectsTheProductionProfile()",
+    "LilCodeLiveTests.InstallationTests.productionUpgradePreservesThePreviousProfile()",
+    "LilCodeLiveTests.InstallationTests.existingUsersSeeTheReconnectNoticeOnlyOnFirstRun()",
     "LilCodeLiveTests.InstallationTests.independentMenusAndDefaults()",
     "LilCodeLiveTests.InstallationTests.bothInstallationsRestoreTheirOwnSelectionsAndDraftsForTheSameScope()",
     "LilCodeLiveTests.InstallationTests.simultaneousBundledHelpersReconnectAndRestartIndependently()",
@@ -109,6 +122,7 @@ def check(package: Path, revision: str):
         if "DEVELOPER_DIR" in build:
             env["DEVELOPER_DIR"] = build["DEVELOPER_DIR"]
         macos = root / "macos"
+        run_suite(macos, "LilCodeClientTests", CLIENT, env)
         run_suite(macos, "LilCodeLiveTests", LIVE, dict(env, LIL_CODE_TEST_HELPER=str(executable)))
         run_suite(macos / "Packages/LilCodeUpdates", "LilCodeUpdatesTests", UPDATES, env)
 
