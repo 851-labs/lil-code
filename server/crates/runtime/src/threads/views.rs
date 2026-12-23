@@ -19,17 +19,14 @@ fn view(db: &Db, mut thread: Thread) -> Result<Thread> {
     } else {
         thread.path = None;
     }
-    thread.pinned = flag(db, "pin", &thread.thread_id)?;
-    thread.archived = flag(db, "organization", &thread.thread_id)?;
-    Ok(thread)
-}
-
-fn flag(db: &Db, kind: &str, id: &str) -> Result<bool> {
-    match db.get(kind, id) {
-        Ok(v) => Ok(v),
-        Err(e) if e.code == "not_found" => Ok(false),
-        Err(e) => Err(e),
+    thread.pinned = db.optional("pin", &thread.thread_id)?.unwrap_or(false);
+    thread.archived = db
+        .optional("organization", &thread.thread_id)?
+        .unwrap_or(false);
+    if let Some(title) = db.optional("title", &thread.thread_id)? {
+        thread.title = title;
     }
+    Ok(thread)
 }
 
 impl super::Scope<'_> {
@@ -48,6 +45,19 @@ impl super::Scope<'_> {
 
     pub(crate) fn update_thread(&self, input: ThreadUpdate) -> Result<Pending<Ack>> {
         let thread = self.thread(&input.thread_id)?;
+        if input.pinned.is_none() && input.archived.is_none() && input.title.is_none() {
+            return Err(Error::invalid("Choose a title, pin or archive change"));
+        }
+        // Keep presentation separate from the execution owner's signed
+        // thread. A later turn can update the head without undoing a rename.
+        if let Some(title) = input.title {
+            if !lil_code_protocol::valid_label(&title, 200)
+                || self.db.contains_credential(&title, None)?
+            {
+                return Err(Error::invalid("Choose a valid conversation title"));
+            }
+            self.db.put("title", &input.thread_id, &title)?;
+        }
         if let Some(pinned) = input.pinned {
             self.db.put("pin", &input.thread_id, &pinned)?;
         }

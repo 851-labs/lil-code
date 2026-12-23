@@ -72,7 +72,7 @@ fn owner_and_implicit_discovery_permissions_cannot_be_issued() {
 fn client_scope_names_round_trip_without_implicitly_confirming_shell_access() {
     let request = json!({
         "requestId":"r1", "projectId":"p1",
-        "scopes":["read","run","approve","fileRead","fileWrite","git","mcp","extension","terminal"]
+        "scopes":["read","organize","run","approve","fileRead","fileWrite","git","mcp","extension","terminal"]
     });
     let issue: Issue = from_value(request.clone()).unwrap();
     assert!(!issue.allow_host_shell);

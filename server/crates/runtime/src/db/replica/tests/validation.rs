@@ -30,6 +30,14 @@ fn thread_ids_and_child_records_belong_to_their_original_owner() {
         6
     );
     assert_eq!(b.get::<Item>("item", "m").unwrap().text, "result");
+    let after = b.revision().unwrap();
+    b.put("title", "t", &"Renamed on another host").unwrap();
+    incoming(&a, export_allowed(&b, after, &allowed).unwrap(), &allowed).unwrap();
+    assert_eq!(
+        a.get::<String>("title", "t").unwrap(),
+        "Renamed on another host"
+    );
+    assert_eq!(a.get::<Value>("thread", "t").unwrap(), thread(a.id()));
     b.put("thread", "t", &thread(a.id())).unwrap();
     assert!(incoming(&a, export_allowed(&b, 0, &allowed).unwrap(), &allowed).is_err());
     b.put("thread", "t", &thread(b.id())).unwrap();

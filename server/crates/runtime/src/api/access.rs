@@ -34,6 +34,9 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
     if p.scopes.is_empty() {
         return Err(Error::invalid("Choose at least one client permission"));
     }
+    if p.scopes.contains(&Scope::Organize) && !p.scopes.contains(&Scope::Read) {
+        return Err(Error::invalid("Organizing conversations requires read"));
+    }
     if p.scopes.iter().any(|scope| {
         matches!(
             scope,
@@ -62,9 +65,14 @@ pub(super) fn issue(access: &checkout::Access<'_>, p: Issue) -> Result<Pending<I
     if let Some(id) = &p.account_id {
         // An account filter can only narrow a reader. Combining it with
         // execution or approval permissions still requires an explicit run grant.
-        if p.scopes != [Scope::Read] && !p.scopes.contains(&Scope::Run) {
+        if !p.scopes.contains(&Scope::Run)
+            && !p
+                .scopes
+                .iter()
+                .all(|s| matches!(s, Scope::Read | Scope::Organize))
+        {
             return Err(Error::invalid(
-                "Use read alone or include run for an account",
+                "Use read, read with organize, or include run for an account",
             ));
         }
         crate::accounts::agent(db, id)?;

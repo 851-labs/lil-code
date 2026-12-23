@@ -1,6 +1,9 @@
 //! Public in-process calls with an encrypted profile and no HTTP listener.
 #![forbid(unsafe_code)]
 
+#[path = "turns/organization.rs"]
+mod organization;
+
 use lil_code_runtime::{Control, Kind, Runtime, Subscription, open};
 use serde_json::{Value, json};
 use std::{path::Path, time::Duration};
@@ -246,7 +249,10 @@ async fn account_only_grants_cannot_reveal_projects_settings_or_files() {
     let mut issue = json!({"requestId":"grant","accountId":account,"scopes":["read","run"]});
     for scopes in [
         json!(["approve"]),
+        json!(["organize"]),
+        json!(["run", "organize"]),
         json!(["read", "approve"]),
+        json!(["read", "organize", "approve"]),
         json!(["read", "run", "fileRead"]),
         json!(["run", "git"]),
     ] {
@@ -324,12 +330,12 @@ async fn scoped_conversations(
         for project in [None, Some(project_id)] {
             let mut issue = json!({
                 "requestId":format!("grant-{}", chats.len()),
-                "accountId":account,"scopes":["read","run"]
+                "accountId":account,"scopes":["read","run","organize"]
             });
             let mut start = json!({"requestId":"chat","accountId":account,"prompt":"hello"});
             if let Some(id) = project {
                 issue["projectId"] = id.clone();
-                issue["scopes"] = json!(["read", "run", "fileRead"]);
+                issue["scopes"] = json!(["read", "run", "organize", "fileRead"]);
                 start["projectId"] = id.clone();
                 start["access"] = json!("read");
             }

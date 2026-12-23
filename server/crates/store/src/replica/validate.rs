@@ -63,6 +63,13 @@ impl Record {
                 Ok(())
             }
             "pin" | "organization" => self.parse::<bool>().map(|_| ()),
+            "title" => {
+                let title = self.parse::<String>()?;
+                if !lil_code_protocol::valid_label(&title, 200) {
+                    return Err(invalid());
+                }
+                Ok(())
+            }
             "thread" => {
                 let thread: Thread = self.parse()?;
                 let valid_project = match &thread.project_id {

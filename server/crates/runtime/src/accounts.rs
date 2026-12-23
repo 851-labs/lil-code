@@ -11,7 +11,7 @@ mod tests;
 
 use lil_code_protocol::{
     Account, AccountAuth, Accounts, Ack, BindAccount, CredentialStatus, Grant, Preferences,
-    RemoveAccount, SaveAccount, SetPreference,
+    RemoveAccount, SaveAccount, SetPreference, valid_label as label,
 };
 use serde::{
     Deserialize, Deserializer, Serialize,
@@ -81,15 +81,6 @@ impl Profile {
 
 fn valid_id(id: &str) -> bool {
     Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id)
-}
-
-fn label(s: &str, max: usize) -> bool {
-    if s.is_empty() || s.len() > max || s.trim() != s {
-        return false;
-    }
-    !s.chars().any(|c| {
-        c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
-    })
 }
 
 pub(crate) fn uses_gemini_api(agent: &str) -> bool {

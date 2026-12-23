@@ -180,7 +180,7 @@ pub struct ThreadQuery {
     pub limit: Option<usize>,
 }
 
-/// Change a thread's shared pin or archive state.
+/// Organize a conversation without changing its owner or execution state.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(description = "")]
@@ -189,6 +189,10 @@ pub struct ThreadUpdate {
     pub thread_id: String,
     pub pinned: Option<bool>,
     pub archived: Option<bool>,
+    /// A single line of up to 200 UTF-8 bytes, without surrounding whitespace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 200))]
+    pub title: Option<String>,
 }
 
 /// Conversation metadata, execution owner and latest turn state.

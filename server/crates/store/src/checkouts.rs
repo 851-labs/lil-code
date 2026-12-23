@@ -12,7 +12,7 @@ impl Db {
             .execute(
                 "DELETE FROM private WHERE kind='client' AND json_extract(body,'$.projectId')=?1
                  AND EXISTS (SELECT 1 FROM json_each(body,'$.scopes')
-                             WHERE value NOT IN ('read','run','approve'))",
+                             WHERE value NOT IN ('read','organize','run','approve'))",
                 [project_id],
             )
             .safe()?;

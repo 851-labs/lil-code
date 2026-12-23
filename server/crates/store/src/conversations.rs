@@ -22,18 +22,22 @@ impl Db {
         let project = query.project_id.as_ref().or(grant.project_id.as_ref());
         let any_project = grant.unrestricted() && project.is_none();
         let owner = self.id();
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT t.body, json_extract(p.body,'$') IS 1, json_extract(a.body,'$') IS 1, c.body
-             FROM records AS t
-             LEFT JOIN records AS p ON p.kind='pin' AND p.id=t.id
-             LEFT JOIN records AS a ON a.kind='organization' AND a.id=t.id
-             LEFT JOIN private AS c ON c.kind='checkout' AND c.id=t.id AND t.writer=?1
-             WHERE t.kind='thread' AND t.body!='null'
-               AND (?2 OR json_extract(t.body,'$.projectId') IS ?3)
-               AND (?4 IS NULL OR json_extract(t.body,'$.accountId')=?4)
-               AND (?5 OR json_extract(a.body,'$') IS NOT 1)",
-        )
-        .safe()?;
+        let mut stmt = self
+            .conn
+            .prepare_cached(
+                "SELECT t.body, json_extract(p.body,'$') IS 1, json_extract(a.body,'$') IS 1,
+                        c.body, json_extract(n.body,'$')
+                 FROM records AS t
+                 LEFT JOIN records AS p ON p.kind='pin' AND p.id=t.id
+                 LEFT JOIN records AS a ON a.kind='organization' AND a.id=t.id
+                 LEFT JOIN records AS n ON n.kind='title' AND n.id=t.id
+                 LEFT JOIN private AS c ON c.kind='checkout' AND c.id=t.id AND t.writer=?1
+                 WHERE t.kind='thread' AND t.body!='null'
+                   AND (?2 OR json_extract(t.body,'$.projectId') IS ?3)
+                   AND (?4 IS NULL OR json_extract(t.body,'$.accountId')=?4)
+                   AND (?5 OR json_extract(a.body,'$') IS NOT 1)",
+            )
+            .safe()?;
         let mut rows = stmt
             .query(params![
                 owner,
@@ -52,6 +56,9 @@ impl Db {
             }
             thread.pinned = row.get(1).safe()?;
             thread.archived = row.get(2).safe()?;
+            if let Some(title) = row.get(4).safe()? {
+                thread.title = title;
+            }
             thread.path = if thread.owner_id == owner
                 && thread.project_id.is_some()
                 && thread.access != Access::None

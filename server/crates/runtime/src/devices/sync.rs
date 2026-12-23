@@ -93,6 +93,7 @@ pub(super) fn receive(
             "preference"
                 | "pin"
                 | "organization"
+                | "title"
                 | "thread"
                 | "turn"
                 | "item"

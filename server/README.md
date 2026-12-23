@@ -61,7 +61,8 @@ Use `project.list` and `thread.list` to show projects and conversations across p
 
 - For clients trusted to read the whole profile, issue `scopes: ["read"]` without filters. This includes full conversation history, preferences and account metadata. Group conversations by `projectId` and show those with a null project in Chats.
 - For a sidebar limited to selected accounts, issue `scopes: ["read"]` for each `accountId` and optional `projectId`. Merge the lists by thread ID. Omitting the project selects only that account’s folderless chats. Account-scoped readers can fetch attachments from visible conversations or their own uploads.
-- Check `client.current`, subscribe to events and reload lists and open conversations after reconnecting. Keep the owner credential out of the reader. If a grant fails, leave that view unavailable. Any other scope combination with `accountId` requires `run`. Never add it to make browsing work.
+- Issue `["read","organize"]` to let a reader rename, pin, archive and restore its visible conversations through `thread.update`. Neither `read` nor `run` alone permits these changes. Other scope combinations with `accountId` require `run`. Never add it to make browsing work.
+- Check `client.current`, subscribe to events and reload lists and open conversations after reconnecting. Keep the owner credential out of the reader. If a grant fails, leave that view unavailable.
 
 Only the owner or a fully paired machine can start subscription work or change an existing conversation’s access. A new draft can select a different account. A follow-up keeps the original account, provider and billing method, even after a change of defaults. A disconnected account’s history remains readable.
 

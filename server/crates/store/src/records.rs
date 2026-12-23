@@ -12,7 +12,12 @@ pub(crate) const MAX_STAMP: i64 = (1 << 53) - 1;
 impl Db {
     /// Decode the current signed value, treating a tombstone as missing.
     pub fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<T> {
-        let body: String = self
+        self.optional(kind, id)?.ok_or_else(Error::missing)
+    }
+
+    /// Read an optional signed value without masking decode or storage failures.
+    pub fn optional<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
+        let body: Option<String> = self
             .conn
             .query_row(
                 "SELECT body FROM records WHERE kind=? AND id=? AND body != 'null'",
@@ -20,9 +25,9 @@ impl Db {
                 |r| r.get(0),
             )
             .optional()
-            .safe()?
-            .ok_or_else(Error::missing)?;
-        Ok(serde_json::from_str(&Zeroizing::new(body))?)
+            .safe()?;
+        body.map(|text| Ok(serde_json::from_str(&Zeroizing::new(text))?))
+            .transpose()
     }
 
     /// List live records of one kind in descending version order.

@@ -43,3 +43,14 @@ pub struct Refresh {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
 }
+
+/// Accept a nonempty display label within a UTF-8 byte limit. Reject outer
+/// whitespace, control characters and invisible directional overrides.
+pub fn valid_label(s: &str, max: usize) -> bool {
+    if s.is_empty() || s.len() > max || s.trim() != s {
+        return false;
+    }
+    !s.chars().any(|c| {
+        c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+    })
+}

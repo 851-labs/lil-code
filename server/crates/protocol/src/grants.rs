@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 #[schemars(description = "")]
 pub enum Scope {
     Read,
+    /// Change how conversations are displayed. Requires read.
+    Organize,
     Run,
     Approve,
     FileRead,
@@ -25,6 +27,7 @@ impl Scope {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Read => "read",
+            Self::Organize => "organize",
             Self::Run => "run",
             Self::Approve => "approve",
             Self::FileRead => "fileRead",
@@ -83,7 +86,7 @@ impl Grant {
 #[schemars(description = "")]
 pub struct Issue {
     pub request_id: String,
-    /// At least one permission. Owner authority cannot be delegated.
+    /// At least one permission. Organize requires read. Owner authority cannot be delegated.
     #[schemars(length(min = 1))]
     #[serde(deserialize_with = "crate::input::names")]
     pub scopes: Vec<Scope>,
@@ -93,7 +96,7 @@ pub struct Issue {
     pub allow_host_shell: bool,
     /// Required for all checkout permissions. Restricted clients cannot read group settings.
     pub project_id: Option<String>,
-    /// Use read alone or include run. Limit conversations to this account in the selected
+    /// Use read, read with organize, or include run. Limit conversations to this account in the selected
     /// project, or only those without a project when projectId is omitted.
     /// This does not grant access to a provider's local subscription login.
     pub account_id: Option<String>,
