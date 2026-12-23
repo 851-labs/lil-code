@@ -106,6 +106,35 @@ struct NavigationListTests {
         #expect(list.documentVisibleRect.minY == 0)
     }
 
+    @Test func refreshingRowDetailsPreservesSelectionScrollAndFocus() throws {
+        let (window, list) = scene()
+        defer { window.close() }
+        var items = (0..<100).map { Item($0, "Row \($0)") }
+        items[80].detail = "Idle"
+        var selected: Int?
+        list.onSelect = { id, _ in selected = id }
+        list.apply(items, selected: nil, animated: false)
+        list.reveal(80)
+        let row = try #require(list.row(for: 80))
+        #expect(list.documentVisibleRect.contains(row.frame))
+        #expect(row.accessibilityPerformPress())
+        #expect(selected == 80 && list.selectedID == 80)
+        #expect(window.firstResponder === list)
+        let offset = list.documentVisibleRect.minY
+        #expect(offset > 0)
+        let labels = row.subviews.compactMap { $0 as? NSTextField }
+        let detail = try #require(labels.first { $0.stringValue == "Idle" })
+
+        items[80].detail = "Running"
+        list.apply(items, selected: selected, animated: false)
+        window.layoutIfNeeded()
+        #expect(list.row(for: 80) === row)
+        #expect(detail.stringValue == "Running" && !detail.isHidden)
+        #expect(list.selectedID == 80 && row.isAccessibilitySelected())
+        #expect(list.documentVisibleRect.minY == offset)
+        #expect(window.firstResponder === list)
+    }
+
     @Test func foldingLargeGroupsUsesOnlyOneClippedRowAndKeepsVirtualization() throws {
         let (window, list) = scene()
         defer { window.close() }
