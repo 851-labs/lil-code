@@ -3,7 +3,7 @@ import LilCodeUI
 import SourceHighlights
 
 /// TextKit handles mouse selection, keyboard copy and VoiceOver for the transcript.
-final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
+final class Reading: NSTextView, NSTextViewDelegate, NSLayoutManagerDelegate, HoverTracking {
     static let chip = NSAttributedString.Key("LilCodeInlineCode")
     static let quoteDepth = NSAttributedString.Key("LilCodeQuoteDepth")
     static let rule = NSAttributedString.Key("LilCodeRule")
@@ -32,6 +32,7 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
         textContainer?.containerSize.height = .greatestFiniteMagnitude
         focusRingType = .none
         delegate = self
+        layout.delegate = self
         isAutomaticLinkDetectionEnabled = false
         if markdown {
             linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
@@ -43,6 +44,34 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
         }
     }
     required init?(coder: NSCoder) { nil }
+
+    // TextKit puts line spacing below the glyphs and omits it on the last line.
+    // Center the text inside the native selection without putting a raised
+    // baseline in the attributed string copied to other apps.
+    nonisolated func layoutManager(
+        _ manager: NSLayoutManager, shouldSetLineFragmentRect line: UnsafeMutablePointer<NSRect>,
+        lineFragmentUsedRect used: UnsafeMutablePointer<NSRect>,
+        baselineOffset baseline: UnsafeMutablePointer<CGFloat>,
+        in container: NSTextContainer, forGlyphRange glyphs: NSRange
+    ) -> Bool {
+        guard glyphs.length > 0, let storage = manager.textStorage else { return false }
+        let start = manager.characterIndexForGlyph(at: glyphs.location)
+        guard start < storage.length,
+            let style = storage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle,
+            style.lineSpacing > 0,
+            let font = storage.attribute(.font, at: start, effectiveRange: nil) as? NSFont
+        else { return false }
+
+        let height = font.ascender - font.descender + style.lineSpacing
+        let extra = max(0, height - used.pointee.height)
+        line.pointee.size.height += extra
+        used.pointee.size.height += extra
+        // The selected area excludes paragraph spacing. Aim halfway between
+        // the visual centers of capital and lowercase letters.
+        let center = used.pointee.midY - line.pointee.minY
+        baseline.pointee = center + (font.capHeight + font.xHeight) / 4
+        return true
+    }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         if let value = link as? String { onLink(value) }
@@ -324,8 +353,6 @@ enum Typeset {
         if mono {
             style.minimumLineHeight = 20
         } else {
-            // Add space between lines, leaving the first baseline at the
-            // font's natural position and room for taller fallback glyphs.
             style.lineSpacing = ReplyFont.lineSpacing
         }
         let face = mono ? ReplyFont.code : ReplyFont.body
@@ -610,14 +637,13 @@ final class BlockRow: Surface {
             let width = min(maximum, Typeset.size(content, width: maximum).width)
             let font = ReplyFont.body
             let h = max(ceil(font.ascender - font.descender + font.leading), body.measure(width: width))
-            // The system font reserves more space above capitals than below
-            // descenders. Center the visible text, keeping selection in its view.
-            let top = 10 - floor((font.ascender - font.capHeight) / 2)
-            panel.place(w - width - 32, 0, width + 32, h + 20)
+            // The last line now includes its share of the bubble's padding.
+            let padding = 20 - ReplyFont.lineSpacing
+            panel.place(w - width - 32, 0, width + 32, h + padding)
             // NSBox lets opposing arcs cross when the radius exceeds half the bubble.
             panel.cornerRadius = min(22, panel.bounds.height / 2, panel.bounds.width / 2)
-            body.place(w - width - 16, top, width, h)
-            return h + 20
+            body.place(w - width - 16, floor(padding / 2), width, h)
+            return h + padding
         case .code:
             let available = max(1, w - 40)
             let natural = wrapped ? available : Typeset.size(content, width: 1_000_000).width
@@ -638,7 +664,7 @@ final class BlockRow: Surface {
             body.place(22, 30, w - 24, h)
             return h + 30
         default:
-            let h = Typeset.size(content, width: w).height
+            let h = body.measure(width: w)
             body.place(0, 0, w, h)
             return h
         }

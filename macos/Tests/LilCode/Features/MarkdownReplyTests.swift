@@ -5,6 +5,62 @@ import Testing
 
 @MainActor
 struct MarkdownReplyTests {
+    @Test func nativeSelectionCentersEachLineWithoutRaisingCopiedText() throws {
+        _ = NSApplication.shared
+        let reply = MarkdownReply()
+        let source = """
+            # Morning walk
+
+            A few steps into the garden we spotted a bright blue bird on a branch beside the path.
+
+            - A [guide](https://example.org) for the trail
+
+            Place | Details
+            --- | ---
+            Bridge | Water flowing below
+
+            Last line
+            """
+        reply.show(source, assets: .init(), wraps: [])
+        let view = try #require(reply.pieces.first as? Reading)
+        let layout = try #require(view.layoutManager)
+        let container = try #require(view.textContainer)
+        let storage = try #require(view.textStorage)
+        let range = NSRange(location: 0, length: storage.length)
+        view.setSelectedRange(range)
+        for width: CGFloat in [736, 215, 736] {
+            let height = reply.arrange(width: width)
+            #expect(view.selectedRange() == range)
+            let selection = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            var lines = 0
+            layout.enumerateLineFragments(forGlyphRange: selection) { line, _, _, glyphs, _ in
+                let index = layout.characterIndexForGlyph(at: glyphs.location)
+                let font = storage.attribute(.font, at: index, effectiveRange: nil) as! NSFont
+                let baseline = line.minY + layout.location(forGlyphAt: glyphs.location).y
+                let first = NSRange(location: glyphs.location, length: 1)
+                layout.enumerateEnclosingRects(
+                    forGlyphRange: first, withinSelectedGlyphRange: first, in: container
+                ) {
+                    rect, _ in
+                    #expect(rect.midY >= baseline - font.capHeight / 2)
+                    #expect(rect.midY <= baseline - font.xHeight / 2)
+                    #expect(rect.minY >= 0 && rect.maxY <= height)
+                    lines += 1
+                }
+            }
+            #expect(lines >= 8)
+        }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        #expect(view.writeSelection(to: board, types: view.writablePasteboardTypes))
+        let data = try #require(board.data(forType: .rtf))
+        let pasted = try #require(NSAttributedString(rtf: data, documentAttributes: nil))
+        let word = (pasted.string as NSString).range(of: "garden")
+        try #require(word.location != NSNotFound)
+        let raised = pasted.attribute(.baselineOffset, at: word.location, effectiveRange: nil) as? NSNumber
+        #expect((raised?.doubleValue ?? 0) == 0)
+    }
+
     @Test func wrappedLinesHardBreaksAndListItemsShareOneBaselineInterval() throws {
         _ = NSApplication.shared
         let view = MarkdownReply()

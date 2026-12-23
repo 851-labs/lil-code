@@ -107,10 +107,9 @@ struct MarkdownTable {
                     table: grid, startingRow: i, rowSpan: 1, startingColumn: j, columnSpan: 1)
                 cell.verticalAlignment = .top
                 if i > 0 {
-                    // The text already contributes the line spacing below the baseline.
-                    cell.setWidth(12, type: .absoluteValueType, for: .padding, edge: .minY)
-                    cell.setWidth(
-                        max(0, 12 - ReplyFont.lineSpacing), type: .absoluteValueType, for: .padding, edge: .maxY)
+                    let inset = max(0, 12 - ReplyFont.lineSpacing / 2)
+                    cell.setWidth(floor(inset), type: .absoluteValueType, for: .padding, edge: .minY)
+                    cell.setWidth(ceil(inset), type: .absoluteValueType, for: .padding, edge: .maxY)
                 }
                 if i < rows.count - 1 {
                     cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
