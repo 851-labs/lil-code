@@ -12,6 +12,13 @@ package enum Access: String, CaseIterable, Sendable {
 }
 
 struct Draft {
+    /// Typing, sending and recovering a draft must agree about whitespace.
+    /// Stop at the first visible scalar without copying a long message.
+    static func hasMessage(_ text: String) -> Bool {
+        let whitespace = CharacterSet.whitespacesAndNewlines
+        return text.unicodeScalars.contains { !whitespace.contains($0) }
+    }
+
     var text = ""
     var location = Location.local
     var branch = "main"

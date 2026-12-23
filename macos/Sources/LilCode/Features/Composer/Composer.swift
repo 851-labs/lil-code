@@ -340,7 +340,7 @@ final class Composer: Surface, NSTextViewDelegate {
     func send() {
         guard !editor.hasMarkedText() else { return }
         let key = previousKey
-        let hasInput = !model.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasInput = Draft.hasMessage(model.draft.text)
         model.perform(.send)
         if hasInput, model.draft.text.isEmpty, let key {
             undoHistory.removeValue(forKey: key)

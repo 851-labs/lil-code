@@ -100,6 +100,26 @@ private final class ControlledUpdates: UpdateClient {
         try await clock.checkSuspension()
     }
 
+    @Test func aRefusedWriteCannotConsumeInputOrInventAnApprovalOrStop() throws {
+        // This client refuses every write as if another window published first.
+        let workspace = MockWorkspace(client: ControlledUpdates())
+        let model = workspace.makeModel(grant: "sample")
+        let count = model.threads.count
+        model.draft.text = "Keep this request"
+        model.perform(.send)
+        #expect(model.selected == nil && model.threads.count == count)
+        #expect(model.draft.text == "Keep this request")
+        let thread = try #require(model.threads.first { $0.phase == .waiting(MockClient.review) })
+        model.perform(.select(thread.id))
+        model.draft.text = "Private reply"
+        model.perform(.respond(thread.id, MockClient.review, true))
+        model.perform(.stop)
+        #expect(model.current?.phase == .waiting(MockClient.review))
+        #expect(model.current?.entries.count == thread.entries.count)
+        #expect(model.draft.text == "Private reply")
+        model.closeUpdates()
+    }
+
     @Test func fourWindowsShareOneSubscriptionAndKeepTheirEditors() async throws {
         let client = ControlledUpdates()
         let workspace = MockWorkspace(client: client)

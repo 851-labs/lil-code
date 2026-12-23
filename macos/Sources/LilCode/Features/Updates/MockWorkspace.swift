@@ -155,11 +155,12 @@ import Foundation
         }
     }
 
-    func publish(_ thread: Conversation, turn: Turn?) {
+    func publish(_ thread: Conversation, turn: Turn?) -> Bool {
         guard
             let revision = workspace.publish(thread, turn: turn, scope: scope, replacing: versions[thread.id] ?? 0)
-        else { return }
+        else { return false }
         versions[thread.id] = revision
+        return true
     }
 
     func close() {

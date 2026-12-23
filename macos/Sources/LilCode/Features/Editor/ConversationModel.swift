@@ -113,7 +113,7 @@ enum Command {
     }
 
     func canSend(_ text: String) -> Bool {
-        guard (current?.phase ?? .idle).canSend, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard (current?.phase ?? .idle).canSend, Draft.hasMessage(text)
         else { return false }
         if let state = connection?.state { return !state.locked && state.canSend }
         return available
@@ -153,20 +153,18 @@ enum Command {
                 return
             }
             guard projects.contains(name) else { return }
-            switchProject(name)
-            selected = nil
+            select(nil, in: name)
         case .select(let id):
             guard let i = index(id) else { return }
             if let connection {
                 if let thread = connection.serverID(for: id) { connection.send(.select(thread)) }
                 return
             }
-            selected = id
-            switchProject(threads[i].project)
+            select(id, in: threads[i].project)
             threads[i].unread = false
         case .organize(let change):
             guard connection == nil, change.apply(threads: &threads, sections: &sections) else { return }
-            if case .archive(let id, true) = change, selected == id { selected = nil }
+            if case .archive(let id, true) = change, selected == id { select(nil, in: project) }
         case .connection(let id, let host, let enabled):
             guard connection == nil, let i = accounts.firstIndex(where: { $0.id == id }) else { return }
             if enabled {
@@ -221,9 +219,9 @@ enum Command {
             guard connection == nil, selected == id, available, let i = index(id), case .failed = threads[i].phase,
                 let input = threads[i].submitted
             else { return }
-            threads[i].entries.append(
-                Entry(.status("Retrying"), turn: TurnRecord(outcome: .running, started: Date())))
-            start(i, Turn(threadID: id, project: project, input: input, decision: nil))
+            var next = threads[i]
+            next.entries.append(Entry(.status("Retrying"), turn: TurnRecord(outcome: .running, started: Date())))
+            if start(&next, input: input) { threads[i] = next }
         case .stop:
             guard canStop, let selected, let i = index(selected) else { return }
             if let connection {
@@ -243,16 +241,27 @@ enum Command {
                 return
             }
             let result = allow ? "Approved once" : "Declined"
-            threads[i].entries.append(Entry(.status("\(result) · \(approval.action)")))
-            var input = threads[i].submitted ?? threads[i].draft
+            var next = threads[i]
+            next.entries.append(Entry(.status("\(result) · \(approval.action)")))
+            var input = next.submitted ?? next.draft
             input.text = ""
-            start(i, Turn(threadID: id, project: project, input: input, decision: (approval, allow)))
+            if start(&next, input: input, decision: (approval, allow)) { threads[i] = next }
         }
         observeUpdates()
         changed()
     }
 
-    private func switchProject(_ name: String) {
+    private func select(_ id: UUID?, in name: String) {
+        guard selected != id || project != name else { return }
+        // The sample's thread owns its checkout just like a connected thread.
+        if !Draft.hasMessage(draft.text) {
+            if let selected, let i = index(selected) {
+                threads[i].draft.access = .none
+            } else {
+                fresh = Draft(text: fresh.text, identity: fresh.identity)
+            }
+        }
+        selected = id
         guard project != name else { return }
         inactive[project] = fresh
         fresh = inactive.removeValue(forKey: name) ?? Draft()
@@ -260,21 +269,24 @@ enum Command {
     }
 
     private func submit(_ input: Draft) {
-        let text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let selected, let i = index(selected) {
-            threads.insert(threads.remove(at: i), at: 0)
+        let position = selected.flatMap(index)
+        var next: Conversation
+        if let position {
+            next = threads[position]
         } else {
+            let text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let title = String(text.prefix(72)).replacingOccurrences(of: "\n", with: " ")
-            threads.insert(Conversation(project: project, title: title, draft: input), at: 0)
-            selected = threads[0].id
-            fresh = Draft()
+            next = Conversation(project: project, title: title, draft: input)
         }
-        threads[0].draft.text = ""
-        threads[0].draft.access = .none
-        threads[0].submitted = input
-        threads[0].entries.append(Entry(.prompt(text)))
-        threads[0].age = "now"
-        start(0, Turn(threadID: threads[0].id, project: project, input: input, decision: nil))
+        next.draft.text = ""
+        next.draft.access = .none
+        next.submitted = input
+        next.entries.append(Entry(.prompt(input.text)))
+        next.age = "now"
+        guard start(&next, input: input) else { return }
+        if let position { threads.remove(at: position) } else { fresh = Draft() }
+        threads.insert(next, at: 0)
+        selected = next.id
     }
 
     func observeUpdates() {
@@ -291,12 +303,14 @@ enum Command {
     }
 
     private func stop(_ i: Int) {
-        tasks.removeValue(forKey: threads[i].id)?.task.cancel()
-        threads[i].phase = .idle
+        var next = threads[i]
+        next.phase = .idle
         let notice = Entry(.status("Stopped"))
-        threads[i].finishTurn(.stopped(notice: notice.id))
-        threads[i].entries.append(notice)
-        updates?.publish(threads[i], turn: nil)
+        next.finishTurn(.stopped(notice: notice.id))
+        next.entries.append(notice)
+        guard updates?.publish(next, turn: nil) != false else { return }
+        tasks.removeValue(forKey: next.id)?.task.cancel()
+        threads[i] = next
     }
 
     private func apply(_ changes: [ThreadUpdate]) {
@@ -329,19 +343,19 @@ enum Command {
 
     private func index(_ id: UUID) -> Int? { threads.firstIndex { $0.id == id } }
 
-    private func start(_ i: Int, _ turn: Turn) {
-        let id = threads[i].id
-        threads[i].archived = false
+    /// Commit a scripted turn only after the workspace accepts its revision.
+    /// Another window may have answered or sent from the same thread first.
+    private func start(_ next: inout Conversation, input: Draft, decision: (Approval, Bool)? = nil) -> Bool {
+        let id = next.id
+        let turn = Turn(threadID: id, project: project, input: input, decision: decision)
+        next.archived = false
+        if let start = next.turnStart, next.entries[start].turn == nil {
+            next.entries[start].turn = TurnRecord(outcome: .running, started: Date())
+        }
+        next.phase = .streaming
+        if let updates { return updates.publish(next, turn: turn) }
+        guard case .scripted(let client) = source else { return false }
         let token = UUID()
-        if let start = threads[i].turnStart, threads[i].entries[start].turn == nil {
-            threads[i].entries[start].turn = TurnRecord(outcome: .running, started: Date())
-        }
-        threads[i].phase = .streaming
-        if let updates {
-            updates.publish(threads[i], turn: turn)
-            return
-        }
-        guard case .scripted(let client) = source else { return }
         let stream = client.run(turn)
         let task = Task { [weak self] in
             for await event in stream {
@@ -362,5 +376,6 @@ enum Command {
             self.changed()
         }
         tasks[id] = (token, task)
+        return true
     }
 }

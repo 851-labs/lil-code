@@ -59,7 +59,7 @@ package struct SavedDraft: Codable, Equatable, Sendable, CustomStringConvertible
     }
 
     fileprivate var forRecovery: Self {
-        guard requestID == nil, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return self }
+        guard requestID == nil, !Draft.hasMessage(text) else { return self }
         return Self(text: text)
     }
 

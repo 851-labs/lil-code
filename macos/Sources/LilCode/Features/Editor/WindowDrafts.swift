@@ -75,7 +75,7 @@ extension ConnectedState.Input {
         prepare: (SavedDraft) throws -> Request
     ) rethrows -> (draft: SavedDraft, request: Request)? {
         guard value.selected == id, var draft = input(id),
-            !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            Draft.hasMessage(draft.text)
         else { return nil }
         if draft.requestID == nil {
             draft.requestID = requestID().uuidString

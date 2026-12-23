@@ -288,6 +288,36 @@ Keep credentials, grants and storage bound to the verified workspace.
   AppKit keeps the editor, undo stack, marked text and scroll position.
   Tests share a sample workspace only by passing it to both windows.
 
+### Following an editor action
+
+1. Start in [ConversationModel](Sources/LilCode/Features/Editor/ConversationModel.swift).
+   The composer, menu and command palette use its checks for sending, stopping,
+   project access and approval. An accepted action can start a scripted turn or
+   go through [WindowConnection](Sources/LilCode/Features/Connected/WindowConnection.swift),
+   which maps between window IDs and server IDs. A folder or account change
+   invalidates the mapping.
+2. [WindowDrafts](Sources/LilCode/Features/Editor/WindowDrafts.swift) owns
+   edits, selection, request identity and acknowledgement for a connected
+   editor. A retry keeps the original model and previous turn. A stale
+   response leaves the text for review. A late receipt clears only the exact
+   draft that was submitted, including its UTF-8 bytes. Views observe save
+   failures and recovery without redrawing on each keystroke.
+3. [LiveWindow](Sources/LilCode/Live/Workspace/LiveWindow.swift) checks the
+   active grant, prepares the SDK request and flushes the draft before sending.
+   Its [writer](Sources/LilCode/Live/Drafts/DraftStore.swift) is bound to one
+   verified scope. Normal edits save after 250 ms. Sending, quitting and
+   installing an update wait for any earlier save.
+4. [Pixelbook](Sources/LilCode/Features/Examples/ExampleWorkspace.swift)
+   uses the same editor with an in-memory writer and scripted responses.
+   Reopening a displaced draft swaps it into the example’s single window.
+   The app can open a separate window. The standalone simulation also
+   exercises offline accounts, branch previews and local thread organization.
+
+Run `swift test --no-parallel --filter 'EditorCommandTests|WindowDraftsTests'`
+to check the shared decisions and inject a suspended or failing writer.
+Include the [live tests](Tests/LilCode/Live/Workspace/) when changing grants,
+transport or persistence.
+
 ## Adding an example
 
 Register the story in [Catalog.swift](Sources/Pixelbook/Catalog.swift).

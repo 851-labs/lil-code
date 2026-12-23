@@ -36,16 +36,17 @@ struct EditorCommandTests {
 
     @Test func leavingAnEmptyEditorClearsAccessButPreservesTheThreadCheckout() throws {
         let example = ExampleWorkspace(project: ExampleWorkspace.fieldbook, sampleHistory: true)
-        let model = example.model
-        let thread = try #require(model.selected)
-        model.perform(.new(model.project))
-        model.perform(.access(.ask))
-        model.perform(.location(.worktree))
-        model.draft.text = " \n"
-        model.perform(.select(thread))
-        model.perform(.new(model.project))
-        #expect(model.draft.text == " \n")
-        #expect(model.draft.access == .none && model.draft.location == .local)
+        for model in [example.model, ConversationModel(client: MockClient())] {
+            let thread = try #require(model.threads.first { $0.project == model.project })
+            model.perform(.new(model.project))
+            model.perform(.access(.ask))
+            model.perform(.location(.worktree))
+            model.draft.text = " \n"
+            model.perform(.select(thread.id))
+            model.perform(.new(model.project))
+            #expect(model.draft.text == " \n")
+            #expect(model.draft.access == .none && model.draft.location == .local)
+        }
         let window = SavedWindow(threads: ["t": SavedDraft(text: "", access: .edit)]).forRecovery
         let input = window.reply(to: "t", worktree: true, base: "release")
         #expect(input.worktree && input.base == "release" && input.access == .none)
