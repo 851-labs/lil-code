@@ -1,11 +1,13 @@
 import AppKit
+import DependenciesTestSupport
 import LilCodeUI
 import Testing
 
 @testable import LilCodeClient
 @testable import Pixelbook
 
-@MainActor struct WorkspaceGuideTests {
+@MainActor @Suite(.dependency(\.uuid, .incrementing))
+struct WorkspaceGuideTests {
     private func fixture(_ page: ComponentStory) -> (NSWindow, Gallery) {
         _ = NSApplication.shared
         return galleryWindow(size: .init(width: 1220, height: 870), story: page)

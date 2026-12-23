@@ -1,11 +1,16 @@
 import AppKit
+import Clocks
+import Dependencies
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 @testable import Pixelbook
 
 @MainActor struct ServerAccessGuideTests {
-    @Test func examplesUseIndependentInteractiveAccessPanels() async throws {
+    @Test(.dependency(\.continuousClock, TestClock<Duration>()))
+    func examplesUseIndependentInteractiveAccessPanels() async throws {
+        @Dependency(\.continuousClock, as: TestClock<Duration>.self) var clock
         _ = NSApplication.shared
         let (window, gallery) = galleryWindow(size: NSSize(width: 850, height: 590), story: .serverAccess)
         defer {
@@ -48,16 +53,17 @@ import Testing
         #expect(approval.deny.sendAction(approval.deny.action, to: approval.deny.target))
         #expect(!approval.allow.isEnabled && !approval.deny.isEnabled)
         #expect(revoked.allow.sendAction(revoked.allow.action, to: revoked.allow.target))
-        // The sample requests start on the main actor. Allow it to drain
-        // pending AppKit work before testing the completed responses.
-        let pending = [update, busy, approval, denied, revoked]
-        // Other gallery tests can occupy the main actor for a whole render
-        // pass. Count opportunities to process replies, excluding that time.
-        for _ in 0..<300 {
-            if pending.allSatisfy({ $0.check.isEnabled }) { break }
-            try await Task.sleep(for: .milliseconds(10))
+        let pending = [update, approval, denied, revoked]
+        await clock.advance(by: .milliseconds(249))
+        #expect(pending.allSatisfy { !$0.check.isEnabled })
+        #expect(busy.check.isEnabled)
+        // Each request starts in a different task. Drain the scheduled
+        // delays and allow the helper's replies to reach the main actor.
+        let deadline = ContinuousClock.now + .seconds(3)
+        while pending.contains(where: { !$0.check.isEnabled }) {
+            try #require(ContinuousClock.now < deadline)
+            await clock.run()
         }
-        try #require(pending.allSatisfy { $0.check.isEnabled })
         #expect(update.title.stringValue == "Connected · Updated")
         #expect(update.check.isEnabled && update.check.title == "Check again")
         #expect(busy.title.stringValue == "Update waiting")
@@ -69,7 +75,8 @@ import Testing
         #expect(approval.check.sendAction(approval.check.action, to: approval.check.target))
         let approvalIndex = try #require(samples.firstIndex(of: .approval))
         try #require(gallery.stage.sections[approvalIndex].resetButton).invoke()
-        try await Task.sleep(for: .milliseconds(320))
+        await clock.advance(by: .milliseconds(250))
+        try await clock.checkSuspension()
         #expect(approval.title.stringValue == "Update available")
         #expect(approval.check.title == "Try update")
         let refreshed = gallery.stage.sections.compactMap { $0.example.view as? ServerAccessView }

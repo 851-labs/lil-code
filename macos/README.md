@@ -294,8 +294,8 @@ Keep credentials, grants and storage bound to the verified workspace.
    The composer, menu and command palette use its checks for sending, stopping,
    project access and approval. An accepted action can start a scripted turn or
    go through [WindowConnection](Sources/LilCode/Features/Connected/WindowConnection.swift),
-   which maps between window IDs and server IDs. A folder or account change
-   invalidates the mapping.
+   which maps between window IDs and server IDs. Changing the account, verified
+   folder or grant invalidates the mapping and isolates undo history.
 2. [WindowDrafts](Sources/LilCode/Features/Editor/WindowDrafts.swift) owns
    edits, selection, request identity and acknowledgement for a connected
    editor. A retry keeps the original model and previous turn. A stale
@@ -382,7 +382,9 @@ cancels reads and reconnects. Only an explicit Stop cancels a shared turn.
 
 Run `swift test --no-parallel --filter WorkspaceTests` for the four-window
 checks. They cover 500 updates to one thread and a burst across 500 threads,
-including a visible pinned row. These checks measure work counts. A frame
+including a visible pinned row. If two windows reply to the same revision,
+the losing window keeps its text and resets access. It only sends again
+when the user asks. These checks measure work counts. A frame
 rate claim still requires measuring scrolling, typing and streaming on hardware.
 
 ## Mock helper lifecycle

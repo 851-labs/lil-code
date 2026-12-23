@@ -288,7 +288,12 @@ enum Command {
         next.submitted = input
         next.entries.append(Entry(.prompt(input.text)))
         next.age = "now"
-        guard start(&next, input: input) else { return }
+        guard start(&next, input: input) else {
+            // A competing reply changed the conversation. As with a stale
+            // server turn, keep the text and require a new access choice.
+            if let position { threads[position].draft.access = .none }
+            return
+        }
         if let position { threads.remove(at: position) } else { fresh = Draft() }
         threads.insert(next, at: 0)
         selected = next.id

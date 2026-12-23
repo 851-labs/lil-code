@@ -77,7 +77,8 @@ let package = Package(
             dependencies: ["LilCodeLive", "LilCodeClient", ui, sdk, dependencies, clocks, testSupport],
             path: "Tests/LilCode/Live"),
         .testTarget(
-            name: "PixelbookTests", dependencies: ["Pixelbook", "LilCodeClient", ui, transcript],
+            name: "PixelbookTests",
+            dependencies: ["Pixelbook", "LilCodeClient", ui, transcript, dependencies, clocks, testSupport],
             path: "Tests/Pixelbook"),
     ]
 )

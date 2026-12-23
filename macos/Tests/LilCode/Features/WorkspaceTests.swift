@@ -120,6 +120,47 @@ private final class ControlledUpdates: UpdateClient {
         model.closeUpdates()
     }
 
+    @Test(.dependency(\.continuousClock, .immediate))
+    func simultaneousSendsKeepTheLosingDraftUntilAnExplicitRetry() async throws {
+        let workspace = MockWorkspace()
+        let first = owner(workspace)
+        let second = owner(workspace)
+        defer {
+            first.window.close()
+            second.window.close()
+        }
+        let thread = try #require(first.model.threads.first { $0.phase == .idle })
+        for window in [first, second] { window.model.perform(.select(thread.id)) }
+        first.model.draft.text = "First request"
+        second.model.draft.text = "Second request"
+        second.model.perform(.access(.ask))
+        #expect(second.model.draft.access == .ask)
+
+        // Both windows act on the same revision before the main actor can deliver an update.
+        first.model.perform(.send)
+        second.model.perform(.send)
+        #expect(first.model.draft.text.isEmpty)
+        #expect(second.model.draft.text == "Second request")
+        #expect(second.model.current?.entries.count == thread.entries.count)
+        try await eventually {
+            guard let current = second.model.current else { return false }
+            return current.phase == .idle && current.entries.contains { $0.block == .prompt("First request") }
+        }
+        #expect(second.model.draft.text == "Second request" && second.model.draft.access == .none)
+        second.model.perform(.access(.readOnly))
+        second.model.perform(.send)
+        #expect(second.model.draft.text.isEmpty && second.model.draft.access == .none)
+        try await eventually {
+            guard let current = first.model.current else { return false }
+            return current.phase == .idle && current.entries.contains { $0.block == .prompt("Second request") }
+        }
+        for window in [first, second] {
+            let entries = try #require(window.model.current?.entries)
+            #expect(entries.filter { $0.block == .prompt("First request") }.count == 1)
+            #expect(entries.filter { $0.block == .prompt("Second request") }.count == 1)
+        }
+    }
+
     @Test func fourWindowsShareOneSubscriptionAndKeepTheirEditors() async throws {
         let client = ControlledUpdates()
         let workspace = MockWorkspace(client: client)
