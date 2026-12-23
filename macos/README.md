@@ -198,8 +198,10 @@ view. Every harness uses that view for assistant replies, both as they
 arrive and when you reopen a thread. Pixelbook keeps the raw Markdown
 visible and selectable below each sample.
 Copy keeps the original indentation and line breaks.
-Press **⌘K** and search for **Nested lists** or **Fenced code**. Hover over
-a link in a rendered reply, or use Tab to select it and Return to open it.
+Press **⌘K** to find **Paragraphs and line breaks**, **Tables**,
+**Nested lists** or **Fenced code**. Resize the window to check wrapping.
+Copying a rendered table as plain text separates columns with tabs.
+Hover over a link in a rendered reply, or use Tab to select it and Return to open it.
 Web links open in the default browser. The sample note and map open in
 Pixelbook using the included content.
 

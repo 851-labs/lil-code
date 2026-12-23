@@ -6,7 +6,7 @@ import MarkdownBlocks
 @MainActor
 struct MarkdownText {
     enum Part {
-        case prose(NSAttributedString)
+        case prose(NSAttributedString, [MarkdownTable.Layout])
         case fence(tag: String?, source: String)
     }
 
@@ -30,15 +30,17 @@ struct MarkdownText {
             let first = block
             let start = inline
             let estimate: CGFloat
+            var tableRows = 0
             if case .code = document.blocks[first].kind {
                 block += 1
                 estimate = 102
             } else {
                 while block < document.blocks.count {
                     if case .code = document.blocks[block].kind { break }
+                    if case .tableRow = document.blocks[block].kind { tableRows += 1 }
                     block += 1
                 }
-                estimate = CGFloat(block - first) * 31
+                estimate = CGFloat(block - first - tableRows) * 31 + CGFloat(tableRows) * 41
             }
             let end = NSMaxRange(document.blocks[block - 1].range)
             while inline < document.inlines.count, document.inlines[inline].range.location < end {
@@ -89,7 +91,7 @@ struct MarkdownText {
             previous = block
         }
         table.flush(into: prose, final: true)
-        return .prose(prose)
+        return .prose(prose, table.layouts)
     }
 
     private func paragraph(
@@ -129,11 +131,8 @@ struct MarkdownText {
             style.headerLevel = level
             if previous != nil { style.paragraphSpacingBefore = 16 }
         case .tableRow(let header, _):
-            if header {
-                font = ReplyFont.tableHeading
-            } else {
-                style.paragraphSpacingBefore = 4
-            }
+            if header || firstColumn { font = ReplyFont.tableHeading }
+            if !header { style.paragraphSpacingBefore = 0 }
         case .thematicBreak:
             // Copy a valid Markdown delimiter and draw one system separator
             // across the available width, even in a narrow split view.

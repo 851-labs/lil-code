@@ -10,6 +10,7 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
     var onLink: (String) -> Void = { _ in }
     private let drawsMarkdown: Bool
     private var hoveredLink: NSRange?
+    private var tables: [MarkdownTable.Layout] = []
 
     init(markdown: Bool = false) {
         drawsMarkdown = markdown
@@ -226,7 +227,10 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
     /// Use the actual TextKit container for wrapping, list indents and paragraph gaps.
     func measure(width: CGFloat) -> CGFloat {
         guard let layoutManager, let textContainer else { return 0 }
-        if frame.width != width { setFrameSize(NSSize(width: width, height: frame.height)) }
+        if frame.width != width {
+            for table in tables { table.fit(width: width) }
+            setFrameSize(NSSize(width: width, height: frame.height))
+        }
         layoutManager.ensureLayout(for: textContainer)
         return ceil(layoutManager.usedRect(for: textContainer).maxY)
     }
@@ -243,13 +247,15 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
         return true
     }
 
-    func display(_ text: NSAttributedString, keepingPrefix: Bool = false) {
+    func display(_ text: NSAttributedString, keepingPrefix: Bool = false, tables: [MarkdownTable.Layout] = []) {
         guard let storage = textStorage else { return }
         if storage.length == text.length, string.utf8.elementsEqual(text.string.utf8), storage.isEqual(to: text) {
             return
         }
         cancelHover()
         let range = selectedRange()
+        self.tables = tables
+        for table in tables { table.fit(width: frame.width > 0 ? frame.width : Transcript.columnWidth) }
         if keepingPrefix, storage.length < text.length {
             let suffix = NSRange(location: storage.length, length: text.length - storage.length)
             storage.append(text.attributedSubstring(from: suffix))

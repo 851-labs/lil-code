@@ -41,7 +41,9 @@ struct MarkdownSample {
             "Paragraphs and line breaks",
             """
             Wrapped lines join
-            within a paragraph.
+            within a paragraph. By the time we reached the river, the first light
+            had caught the top of the trees. A heron stood still in the shallows
+            while the rest of the flock flew upstream.
 
             At the footbridge\\
             just after sunrise.
@@ -99,6 +101,12 @@ struct MarkdownSample {
             | Bridge                | 07:10 | 1.4   |
             | Wildflower meadow     | 08:20 | 3.2   |
             | Mill                  | 09:00 | 4.5   |
+
+            | Landmark | Location | What to look for |
+            | --- | --- | --- |
+            | Observation deck | Beside the pond | Ducks feeding near the edge of the water |
+            | Footbridge | West path | Herons in the shallows |
+            | Old mill | End of the trail | Swallows nesting under the eaves |
             """),
         .init(
             "Thematic break",

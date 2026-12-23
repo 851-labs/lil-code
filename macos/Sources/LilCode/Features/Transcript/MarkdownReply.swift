@@ -177,7 +177,7 @@ final class MarkdownReply: Surface {
         let part = text.part(index[i])
         let view: NSView
         switch part {
-        case .prose(let text):
+        case .prose(let text, let tables):
             let reading = old as? Reading ?? prose.popLast() ?? Reading(markdown: true)
             // Attaching text at zero width makes TextKit lay out one glyph
             // per line before it learns the actual column width.
@@ -188,7 +188,7 @@ final class MarkdownReply: Surface {
                 guard let reading else { return }
                 self?.open(value, reading)
             }
-            reading.display(text)
+            reading.display(text, tables: tables)
             view = reading
         case .fence(let tag, let source):
             let panel = old as? BlockRow ?? fences.popLast() ?? BlockRow()
