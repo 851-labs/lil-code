@@ -43,13 +43,16 @@ final class Transcript: Surface {
     struct Anchor {
         let id: ID
         let offset: CGFloat
+        var piece: MarkdownReply.Bookmark?
     }
 
     var anchor: Anchor? {
         let offset = scroll.documentVisibleRect.minY - top
         let index = heights.index(at: offset)
         guard rows.indices.contains(index) else { return nil }
-        return Anchor(id: rows[index].id, offset: offset - heights.top(of: index))
+        let id = rows[index].id
+        let y = offset - heights.top(of: index)
+        return Anchor(id: id, offset: y, piece: (views[id] as? MarkdownReply)?.bookmark(at: y))
     }
 
     init() {
@@ -206,9 +209,9 @@ final class Transcript: Surface {
         return nil
     }
 
-    private func measure(_ index: Int, width: CGFloat) {
+    private func measure(_ index: Int, width: CGFloat, viewport: MarkdownReply.Viewport) {
         let row = rows[index]
-        let h = render(row, width: width)
+        let h = render(row, width: width, viewport: viewport)
         measured[row.id] = h
         heights.set(h + gap(at: index), at: index)
     }
@@ -234,11 +237,12 @@ final class Transcript: Surface {
         defer { positioning = false }
         let width = min(Self.columnWidth, size.width - 68)
         let left = (size.width - width) / 2
+        let bookmark = pendingAnchor?.piece
         let restore = pendingAnchor.flatMap(origin)
         pendingAnchor = nil
         let start = offset ?? scroll.documentVisibleRect.minY
         let pivot = follow ? rows.count : restore?.index ?? heights.index(at: start - top)
-        let within = follow ? 0 : restore?.offset ?? (start - top - heights.top(of: pivot))
+        var within = follow ? 0 : restore?.offset ?? (start - top - heights.top(of: pivot))
         let buffer: CGFloat = 180
         var first = pivot
         var end = pivot
@@ -246,12 +250,18 @@ final class Transcript: Surface {
         let wanted = follow ? size.height + buffer : buffer + max(0, -within)
         while first > 0 && above < wanted {
             first -= 1
-            measure(first, width: width)
+            measure(first, width: width, viewport: .bottom(wanted - above))
             above += heights.top(of: first + 1) - heights.top(of: first)
         }
         var below: CGFloat = 0
         while end < rows.count && below < size.height + buffer + within {
-            measure(end, width: width)
+            measure(
+                end, width: width,
+                viewport: .reading(
+                    y: within - below, height: size.height + buffer, bookmark: end == pivot ? bookmark : nil))
+            if end == pivot, let reply = views[rows[end].id] as? MarkdownReply {
+                within += reply.adjustment
+            }
             below += heights.top(of: end + 1) - heights.top(of: end)
             end += 1
         }

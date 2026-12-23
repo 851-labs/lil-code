@@ -2,17 +2,47 @@ import AppKit
 import LilCodeUI
 import MarkdownBlocks
 
-/// Keep contiguous prose in a single selectable TextKit view. Only a fence
-/// interrupts selection. Appending to a reply reuses its existing views.
+/// A reply can itself be much longer than the viewport. Keep contiguous prose
+/// selectable, and mount only the prose runs and fences near the reader.
 final class MarkdownReply: Surface {
+    struct Bookmark {
+        let index: Int
+        let offset: CGFloat
+    }
+
+    enum Viewport {
+        case bottom(CGFloat)
+        case reading(y: CGFloat, height: CGFloat, bookmark: Bookmark?)
+    }
+
     private var original: String?
     private var assetRevision: UUID?
     private var pending: Task<Void, Never>?
-    private var measured: (width: CGFloat, count: Int)?
-    private var streaming = false
-    private var formatted: (document: MarkdownDocument, boundary: MarkdownText.Boundary)?
-    private(set) var pieces = [NSView]()
+    private var text: MarkdownText?
+    private var index: [MarkdownText.Piece] = []
+    private var heights = RowHeights()
+    private var mounted: [Int: NSView] = [:]
+    private var valid: Set<Int> = []
+    private var measured: Set<Int> = []
+    private var width: CGFloat?
     private var wrapped = Set<Int>()
+    private var pendingBookmark: Bookmark?
+    private var loading: NSTextField?
+    private static let gap: CGFloat = 18
+
+    var viewport: Viewport?
+    private(set) var adjustment: CGFloat = 0
+    private(set) var pieces = [NSView]()
+    var pieceCount: Int { index.count }
+    func piece(at i: Int) -> NSView? { mounted[i] }
+    func origin(of i: Int) -> CGFloat { heights.top(of: i) }
+
+    func bookmark(at y: CGFloat) -> Bookmark? {
+        guard !index.isEmpty, y >= 0 else { return nil }
+        let i = min(index.count - 1, heights.index(at: y))
+        return Bookmark(index: i, offset: y - origin(of: i))
+    }
+
     var open: (String, Reading) -> Void = { _, _ in }
     var wrap: (Int) -> Void = { _ in }
     var resized: () -> Void = {}
@@ -21,19 +51,16 @@ final class MarkdownReply: Surface {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        formatted = nil
-        measured = nil
+        measured.removeAll(keepingCapacity: true)
     }
 
     func show(_ source: String, assets: TranscriptAssets, wraps: Set<Int>, streaming: Bool = false) {
-        self.streaming = streaming
-        if !streaming || assetRevision != assets.revision { formatted = nil }
         if wraps != wrapped {
-            wrapped = wraps
-            measured = nil
-            for (i, view) in pieces.enumerated() {
-                (view as? BlockRow)?.setWrapped(wrapped.contains(i))
+            for i in wrapped.symmetricDifference(wraps) {
+                (mounted[i] as? BlockRow)?.setWrapped(wraps.contains(i))
+                measured.remove(i)
             }
+            wrapped = wraps
         }
         if let original, assetRevision == assets.revision, source.utf8.elementsEqual(original.utf8) { return }
         original = source
@@ -49,83 +76,185 @@ final class MarkdownReply: Surface {
             guard !Task.isCancelled else { return }
             let document = await Task.detached(priority: .userInitiated) { MarkdownParser.parse(source) }.value
             guard let self, !Task.isCancelled else { return }
+            pending = nil
             update(document, assets: assets)
             resized()
         }
     }
 
     private func update(_ document: MarkdownDocument, assets: TranscriptAssets) {
-        // A late definition can restyle earlier text. Compare the parsed
-        // snapshots and require a fence to still end the same prose run.
-        var start: MarkdownText.Boundary?
-        if let formatted, document.blocks.indices.contains(formatted.boundary.block),
-            case .code = document.blocks[formatted.boundary.block].kind,
-            document.sharedPrefix(with: formatted.document).blocks >= formatted.boundary.block
-        {
-            start = formatted.boundary
+        // A late reference definition can restyle earlier prose. Reuse only
+        // complete runs whose display bytes, styles and access are unchanged.
+        let next = MarkdownText(document: document, assets: assets)
+        let ranges = next.index()
+        let prefix =
+            text.flatMap { prior in
+                prior.assets.revision == assets.revision ? document.sharedPrefix(with: prior.document).blocks : nil
+            } ?? 0
+        var updated = RowHeights()
+        for (i, part) in ranges.enumerated() {
+            if part.blocks.upperBound <= prefix, index.indices.contains(i), part.blocks == index[i].blocks {
+                updated.append(heights.top(of: i + 1) - heights.top(of: i))
+            } else {
+                valid.remove(i)
+                measured.remove(i)
+                updated.append(part.estimate + Self.gap)
+            }
         }
-        let (parts, boundary) = MarkdownText(document: document, assets: assets).parts(after: start)
-        formatted = streaming ? boundary.map { (document, $0) } : nil
-        let kept = start?.piece ?? 0
-        if let prior = measured { measured = (prior.width, min(prior.count, kept)) }
-        while pieces.count > kept + parts.count { pieces.removeLast().removeFromSuperview() }
-        for (offset, part) in parts.enumerated() {
-            let i = kept + offset
-            let old = i < pieces.count ? pieces[i] : nil
-            let view: NSView
-            switch part {
-            case .prose(let text):
-                let reading = old as? Reading ?? Reading(markdown: true)
-                reading.onLink = { [weak self, weak reading] value in
-                    guard let reading else { return }
-                    self?.open(value, reading)
-                }
-                reading.display(text)
-                view = reading
-            case .fence(let tag, let source):
-                let panel = old as? BlockRow ?? BlockRow()
-                // All panel controls fit inside its bounds. Let AppKit skip
-                // redrawing offscreen buttons when the reply grows.
-                if old !== panel { panel.clipsToBounds = true }
-                panel.setWrapped(wrapped.contains(i))
-                panel.toggleWrap = { [weak self] in self?.wrap(i) }
-                let language = tag?.lowercased()
-                let title: String
-                switch language {
-                case nil, "", "plain", "txt", "text", "plaintext": title = "Plain text"
-                case "js", "javascript": title = "JavaScript"
-                case "ts", "typescript": title = "TypeScript"
-                case "json", "css", "html", "sql": title = language?.uppercased() ?? ""
-                default: title = tag?.capitalized ?? "Plain text"
-                }
-                panel.show(.code(file: title, source: source), expanded: false, language: language)
-                view = panel
-            }
-            if old !== view {
-                old?.removeFromSuperview()
-                if old != nil { pieces[i] = view } else { pieces.append(view) }
-                addSubview(view)
-            }
+        text = next
+        index = ranges
+        heights = updated
+        if viewport == nil {
+            for i in index.indices { _ = mount(i) }
+            retain(index.indices)
         }
     }
 
-    func arrange(width: CGFloat) -> CGFloat {
-        let kept = measured?.width == width ? measured?.count ?? 0 : 0
-        var y: CGFloat = kept > 0 ? pieces[kept - 1].frame.maxY : 0
-        for piece in pieces.dropFirst(kept) {
-            if y > 0 { y += 18 }
-            let height: CGFloat
-            if let panel = piece as? BlockRow {
-                height = panel.arrange(width: width)
-            } else if let prose = piece as? Reading {
-                height = prose.measure(width: width)
-            } else {
-                continue
+    private func mount(_ i: Int) -> NSView {
+        let old = mounted[i]
+        if valid.contains(i), let old { return old }
+        guard let text else { preconditionFailure("Missing indexed Markdown") }
+        let part = text.part(index[i])
+        let view: NSView
+        switch part {
+        case .prose(let text):
+            let reading = old as? Reading ?? Reading(markdown: true)
+            reading.onLink = { [weak self, weak reading] value in
+                guard let reading else { return }
+                self?.open(value, reading)
             }
-            piece.place(0, y, width, height)
-            y += height
+            reading.display(text)
+            view = reading
+        case .fence(let tag, let source):
+            let panel = old as? BlockRow ?? BlockRow()
+            // All panel controls fit inside its bounds. Let AppKit skip
+            // redrawing offscreen buttons when the reply grows.
+            if old !== panel { panel.clipsToBounds = true }
+            panel.setWrapped(wrapped.contains(i))
+            panel.toggleWrap = { [weak self] in self?.wrap(i) }
+            let language = tag?.lowercased()
+            let title: String
+            switch language {
+            case nil, "", "plain", "txt", "text", "plaintext": title = "Plain text"
+            case "js", "javascript": title = "JavaScript"
+            case "ts", "typescript": title = "TypeScript"
+            case "json", "css", "html", "sql": title = language?.uppercased() ?? ""
+            default: title = tag?.capitalized ?? "Plain text"
+            }
+            panel.show(.code(file: title, source: source), expanded: false, language: language)
+            view = panel
         }
-        measured = (width, pieces.count)
-        return max(23, y)
+        if old !== view {
+            old?.removeFromSuperview()
+            mounted[i] = view
+            addSubview(view)
+        }
+        valid.insert(i)
+        return view
+    }
+
+    private func retain(_ visible: Range<Int>) {
+        for (i, view) in mounted where !visible.contains(i) {
+            view.removeFromSuperview()
+            mounted[i] = nil
+            valid.remove(i)
+            measured.remove(i)
+        }
+        pieces = visible.compactMap { mounted[$0] }
+    }
+
+    func arrange(width: CGFloat) -> CGFloat {
+        adjustment = 0
+        if width != self.width {
+            self.width = width
+            measured.removeAll(keepingCapacity: true)
+        }
+        guard !index.isEmpty else {
+            retain(0..<0)
+            return reservePendingReply()
+        }
+
+        loading?.removeFromSuperview()
+        loading = nil
+        let pivot: Int
+        let above: CGFloat
+        let below: CGFloat
+        let offset: CGFloat
+        switch viewport {
+        case .bottom(let height):
+            pivot = index.count
+            above = height + Self.gap
+            below = 0
+            offset = 0
+        case .reading(let y, let height, let saved):
+            let point = saved ?? pendingBookmark ?? bookmark(at: y)
+            pivot = min(point?.index ?? 0, index.count - 1)
+            offset = point?.offset ?? y
+            above = max(0, 120 - offset)
+            below = max(0, height + offset)
+        case nil:
+            pivot = 0
+            above = 0
+            below = .greatestFiniteMagnitude
+            offset = 0
+        }
+        pendingBookmark = nil
+        var first = pivot
+        var end = pivot
+        var distance: CGFloat = 0
+        while first > 0 && distance < above {
+            first -= 1
+            distance += measure(first, width: width)
+        }
+        distance = 0
+        while end < index.count && distance < below {
+            distance += measure(end, width: width)
+            end += 1
+        }
+        if case .reading(let y, _, _) = viewport {
+            adjustment = heights.top(of: pivot) + offset - y
+        }
+        retain(first..<end)
+        for i in first..<end {
+            let y = heights.top(of: i)
+            mounted[i]?.place(0, y, width, heights.top(of: i + 1) - y - Self.gap)
+        }
+        return max(23, heights.total - Self.gap)
+    }
+
+    /// A large reply is parsed off the main actor. Reserve the viewport until
+    /// it arrives so we don't build, then immediately discard, unrelated turns.
+    private func reservePendingReply() -> CGFloat {
+        guard pending != nil, let viewport else {
+            loading?.removeFromSuperview()
+            loading = nil
+            pendingBookmark = nil
+            return 23
+        }
+        let height: CGFloat
+        switch viewport {
+        case .bottom(let wanted):
+            height = max(23, wanted)
+        case .reading(let y, let visible, let saved):
+            if let saved { pendingBookmark = saved }
+            height = max(23, y + visible)
+        }
+        if loading == nil {
+            let status = label("Loading reply…", 13, .secondaryLabelColor)
+            addSubview(status)
+            loading = status
+        }
+        loading?.place(0, max(0, height - 225), 180, 23)
+        return height
+    }
+
+    private func measure(_ i: Int, width: CGFloat) -> CGFloat {
+        let view = mount(i)
+        if measured.insert(i).inserted {
+            let h = (view as? BlockRow)?.arrange(width: width) ?? (view as? Reading)?.measure(width: width) ?? 0
+            heights.set(h + Self.gap, at: i)
+            return h + Self.gap
+        }
+        return heights.top(of: i + 1) - heights.top(of: i)
     }
 }

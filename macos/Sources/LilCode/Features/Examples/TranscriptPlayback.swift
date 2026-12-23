@@ -110,9 +110,8 @@ package struct PlaybackTurn: Codable, Sendable {
     package func jumpToMiddle() {
         if indices.count > 2, let middle, let row = transcript.rows.first(where: { $0.id.entry == middle }) {
             transcript.start(transcript.choices, at: row.id)
-        } else if let reply = replies.first, reply.pieces.count > 1 {
-            let piece = reply.pieces[reply.pieces.count / 2]
-            move(to: reply.frame.minY + piece.frame.minY - transcript.toolbarHeight)
+        } else if let reply = replies.first, reply.pieceCount > 1 {
+            move(to: reply.frame.minY + reply.origin(of: reply.pieceCount / 2) - transcript.toolbarHeight)
         } else {
             move(to: range / 2)
         }
@@ -141,6 +140,7 @@ package struct PlaybackTurn: Codable, Sendable {
 
     var replies: [MarkdownReply] { transcript.views.values.compactMap { $0 as? MarkdownReply } }
 
+    package var totalPieces: Int { replies.reduce(0) { $0 + $1.pieceCount } }
     package var mountedPieces: Int { replies.reduce(0) { $0 + $1.pieces.count } }
 
     /// Used only by the untimed replay to check that recycled views display the
@@ -157,8 +157,8 @@ package struct PlaybackTurn: Codable, Sendable {
     }
 
     package func showsPiece(_ index: Int) -> Bool {
-        guard let reply = replies.first, reply.pieces.indices.contains(index) else { return false }
-        return !visibleRect(of: reply.pieces[index]).isEmpty
+        guard let piece = replies.first?.piece(at: index) else { return false }
+        return !visibleRect(of: piece).isEmpty
     }
 
     package var readingPoint: (index: Int, offset: Double)? {

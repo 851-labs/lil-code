@@ -36,7 +36,10 @@ extension ReadingVisit {
             try await capture(label)
             if scenario == .code || scenario == .unicode { checkCode(label) }
         }
-        if scenario == .mixed { check(playback.mountedPieces == 467, "Mixed reply lost sections") }
+        if scenario == .mixed {
+            check(playback.totalPieces == 467, "Mixed reply lost sections")
+            check((1..<32).contains(playback.mountedPieces), "Mixed reply mounted offscreen sections")
+        }
         if scenario == .blocks { checkLinks() }
         if scenario == .unicode || scenario == .longLine {
             check(playback.panCode(), "Horizontal code scrolling was unavailable")

@@ -3,11 +3,12 @@ import AppKit
 extension Transcript {
     /// Row construction is shared by the app and the component guide. Closures
     /// capture stable IDs so actions still refer to the right item after a reflow.
-    func render(_ row: Row, width: CGFloat) -> CGFloat {
+    func render(_ row: Row, width: CGFloat, viewport: MarkdownReply.Viewport) -> CGFloat {
         let id = row.id
         switch row.node.body {
         case .message(.reply(let text)):
             let reply = mount(id) { MarkdownReply() }
+            reply.viewport = viewport
             reply.open = { [weak self] link, sender in self?.assets.open(link, from: sender) }
             reply.wrap = { [weak self] i in self?.toggleWrap(id.fence(i)) }
             reply.resized = { [weak self] in self?.position() }

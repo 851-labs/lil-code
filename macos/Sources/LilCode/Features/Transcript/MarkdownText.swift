@@ -14,37 +14,51 @@ struct MarkdownText {
     let document: MarkdownDocument
     let assets: TranscriptAssets
 
-    /// A code panel ends the preceding selectable prose. At this point
-    /// the next paragraph no longer depends on the previous one.
-    struct Boundary {
-        let block: Int
+    /// A selectable run of prose or a single fence. Index the whole reply, but
+    /// allocate attributed strings, attachments and links only near the viewport.
+    struct Piece {
+        let blocks: Range<Int>
         let inline: Int
-        let piece: Int
+        let estimate: CGFloat
     }
 
-    func parts(after start: Boundary?) -> (parts: [Part], boundary: Boundary?) {
-        let text = document.text as NSString
-        var result = [Part]()
-        var prose = NSMutableAttributedString()
-        var boundary = start
-        var inline = start?.inline ?? 0
-        var previous: MarkdownBlock?
-        func flush() {
-            guard prose.length > 0 else { return }
-            result.append(.prose(prose))
-            prose = NSMutableAttributedString()
-            previous = nil
-        }
-        for index in document.blocks.indices.dropFirst(start?.block ?? 0) {
-            let block = document.blocks[index]
-            if case .code(let tag, _) = block.kind {
-                if prose.length > 0 {
-                    flush()
-                    boundary = Boundary(block: index, inline: inline, piece: (start?.piece ?? 0) + result.count)
+    func index() -> [Piece] {
+        var pieces: [Piece] = []
+        var block = 0
+        var inline = 0
+        while block < document.blocks.count {
+            let first = block
+            let start = inline
+            let estimate: CGFloat
+            if case .code = document.blocks[first].kind {
+                block += 1
+                estimate = 102
+            } else {
+                while block < document.blocks.count {
+                    if case .code = document.blocks[block].kind { break }
+                    block += 1
                 }
-                result.append(.fence(tag: tag, source: text.substring(with: block.range)))
-                continue
+                estimate = CGFloat(block - first) * 31
             }
+            let end = NSMaxRange(document.blocks[block - 1].range)
+            while inline < document.inlines.count, document.inlines[inline].range.location < end {
+                inline += 1
+            }
+            pieces.append(Piece(blocks: first..<block, inline: start, estimate: estimate))
+        }
+        return pieces
+    }
+
+    func part(_ piece: Piece) -> Part {
+        let text = document.text as NSString
+        let firstBlock = document.blocks[piece.blocks.lowerBound]
+        if case .code(let tag, _) = firstBlock.kind {
+            return .fence(tag: tag, source: text.substring(with: firstBlock.range))
+        }
+        let prose = NSMutableAttributedString()
+        var inline = piece.inline
+        var previous: MarkdownBlock?
+        for block in document.blocks[piece.blocks] {
             let first = inline
             while inline < document.inlines.count,
                 document.inlines[inline].range.location < NSMaxRange(block.range)
@@ -63,8 +77,7 @@ struct MarkdownText {
             prose.append(content)
             previous = block
         }
-        flush()
-        return (result, boundary)
+        return .prose(prose)
     }
 
     private func paragraph(
