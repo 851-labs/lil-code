@@ -52,6 +52,22 @@ class DownloadTests(unittest.TestCase):
         appcast.get(FEED, io.BytesIO(), 50, expect_missing=True)
         connection.return_value.close.assert_called()
 
+    def test_offer_always_explains_the_new_profile_to_build_eight(self):
+        args = argparse.Namespace(feed_url=FEED, download_prefix=PREFIX)
+        for build in (8, 9, 10):
+            with self.subTest(build=build):
+                item = appcast.Update("0.1.0" if build == 8 else "0.2.0", build,
+                                      0 if build == 8 else build - 1, "a" * 64, 128, "A" * 86 + "==")
+                raw = item.xml(args)
+                if build == 8:
+                    self.assertNotIn(b"minimumAutoupdateVersion", raw)
+                    self.assertNotIn(b"<description", raw)
+                else:
+                    self.assertIn(b"<sparkle:minimumAutoupdateVersion>9</sparkle:minimumAutoupdateVersion>", raw)
+                    self.assertIn(b'<description sparkle:format="plain-text">', raw)
+                    self.assertIn(b"fresh profile", raw)
+                    self.assertIn(b"reinstall 0.1.0", raw)
+
     def test_reject_unsigned_and_bad_trailer(self):
         for raw in (b"<rss/>", b"<rss/><!-- sparkle-signatures:\n-->\n"):
             with self.assertRaisesRegex(ValueError, "signature"):
@@ -185,6 +201,22 @@ class SigningTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid host"):
             self.invoke("handoff", self.root / "bypass", "--stage", staged,
                         "--rehearsal-download", self.image, seed="", feed=feed, prefix=prefix)
+
+    def test_signed_feed_cannot_silently_drop_the_profile_notice(self):
+        # Re-sign with a disposable test key to exercise the strict metadata
+        # check independently from signature validation.
+        first = appcast.Update("0.2.0", 9, 8, "b" * 64, 19, "A" * 86 + "==")
+        raw = first.xml(self.options)
+        changed = raw.replace(b"fresh profile", b"shared profile")
+        for i, payload in enumerate((raw, changed, raw.replace(b"AutoupdateVersion>9<", b"AutoupdateVersion>8<"))):
+            path = self.root / f"offer-{i}.xml"
+            path.write_bytes(payload)
+            appcast.sign(self.bin / "sign_update", self.seed.encode(), path)
+            if i == 0:
+                self.assertEqual(appcast.verify_feed(path.read_bytes(), self.options), first)
+            else:
+                with self.assertRaisesRegex(ValueError, "metadata"):
+                    appcast.verify_feed(path.read_bytes(), self.options)
 
     def test_previous_build_and_bundle_binding(self):
         first = self.stage(self.root / "first")

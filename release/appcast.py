@@ -28,6 +28,10 @@ SIGN_UPDATE_SHA256 = "43c249771bafc3aa581228abae00731a012d324691b829286089663505
 MAX_FEED = 64 * 1024
 MAX_IMAGE = 2 * 1024**3
 
+# A single-item feed can take someone straight from 0.1.0 to any later
+# preview. Keep that upgrade interactive even when users skip a release.
+NEW_PROFILE_BUILD = 9
+
 
 def test_keys():
     """Return an ephemeral Sparkle seed and public key without using the keychain."""
@@ -110,6 +114,13 @@ class Update:
     def xml(self, args):
         # The URL validators restrict paths to unreserved ASCII. The previous
         # build is signed too, so an old candidate cannot replace a newer feed.
+        notice = ""
+        if self.build >= NEW_PROFILE_BUILD:
+            notice = f"""      <sparkle:minimumAutoupdateVersion>{NEW_PROFILE_BUILD}</sparkle:minimumAutoupdateVersion>
+      <description sparkle:format="plain-text">Upgrading from 0.1.0? This update starts a fresh profile. Reconnect your accounts and add your projects again.
+
+Your previous conversations and drafts stay on this Mac. To reopen them, quit Lil Code and reinstall 0.1.0 from code.lil.tech/mac-preview.</description>
+"""
         return f"""<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:sparkle="{SPARKLE}" xmlns:lil="{PREVIEW}">
   <channel>
@@ -122,7 +133,7 @@ class Update:
       <sparkle:shortVersionString>{self.version}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>{bundle.MINIMUM}</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-      <lil:previousBuild>{self.previous}</lil:previousBuild>
+{notice}      <lil:previousBuild>{self.previous}</lil:previousBuild>
       <enclosure url="{self.url(args)}" length="{self.size}" type="application/octet-stream"
                  sparkle:edSignature="{self.signature}" />
     </item>
