@@ -19,7 +19,23 @@ package struct ConnectedState {
     package var initialModel: String?
     package var projectBinding: String?
     package var projectAvailable = true
+    /// A window-local discriminator for the verified grant. No credentials
+    /// or server grant identifiers are required to isolate editor state.
+    package var authorizationID: UUID?
+    package var canRequestApproval = false
     var canChooseAccess: Bool { projectID != nil && projectAvailable && !locked }
+
+    struct EditorScope: Hashable {
+        let authorizationID: UUID?
+        let accountID: String
+        let projectID: String?
+        let projectBinding: String?
+    }
+    var editorScope: EditorScope {
+        EditorScope(
+            authorizationID: authorizationID, accountID: accountID, projectID: projectID,
+            projectBinding: projectBinding)
+    }
 
     package struct Project: Equatable, Identifiable {
         package let id: String

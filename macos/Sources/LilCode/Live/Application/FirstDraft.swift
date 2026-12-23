@@ -50,6 +50,7 @@ import LilCodeClient
         state.fresh = input
         state.freshIdentity = freshIdentity
         state.projectBinding = projectBinding
+        state.canRequestApproval = project != nil
         state.projectAvailable = project != nil && catalog.projects.contains(where: { $0 == project })
         state.connectingTo = pending?.provider.title
         state.locked = state.connecting || choosingProject

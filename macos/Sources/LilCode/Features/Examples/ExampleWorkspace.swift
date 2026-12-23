@@ -88,6 +88,7 @@ import Foundation
             projectPath: project?.path)
         if project != nil { state.branches = ["HEAD", "main", "release"] }
         state.canSend = !account.id.isEmpty
+        state.canRequestApproval = project != nil
         state.harnesses = Self.harnesses
         state.freshIdentity = UUID()
         return state
@@ -99,7 +100,7 @@ import Foundation
         switch intent {
         case .edit(let id, let input):
             // AppKit already displays the edit. Project it on the next snapshot.
-            drafts.edit(input, in: id, hasProject: state.projectID != nil, canApprove: true)
+            drafts.edit(input, in: id, hasProject: state.projectID != nil, canApprove: state.canRequestApproval)
             return
         case .addProject:
             guard

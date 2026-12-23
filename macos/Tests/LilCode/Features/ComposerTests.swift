@@ -65,6 +65,7 @@ struct ComposerTests {
                 project: "Sample", provider: "Codex", accountID: "a", accountName: "Codex",
                 subscription: subscription, projectID: "p", projectPath: "/work/Sample")
             state.canSend = true
+            state.canRequestApproval = true
             state.branches = ["HEAD", "main", "feature"]
             let live = ConnectedWindow(state: state)
             defer { live.window.close() }
@@ -166,6 +167,54 @@ struct ComposerTests {
         account.choose(add.id)
         root.composer.access.choose(Access.readOnly.rawValue)
         #expect(received == ["b", "add"])
+    }
+
+    @Test func canonicallyEquivalentReplacementStillDisplaysTheSavedBytes() throws {
+        _ = NSApplication.shared
+        var state = ConnectedState(project: "Sample", provider: "Codex", accountID: "a", accountName: "Work")
+        state.fresh.text = "caf\u{00E9}"
+        let window = ConnectedWindow(state: state)
+        defer { window.window.close() }
+        let root = try #require(window.window.contentView as? Content)
+        let editor = root.composer.editor
+        let firstUndo = try #require(editor.undoManager)
+        state.fresh.text = "cafe\u{0301}"
+        #expect(editor.string == state.fresh.text && !editor.string.utf8.elementsEqual(state.fresh.text.utf8))
+        window.render(state)
+        #expect(editor.string.utf8.elementsEqual(state.fresh.text.utf8))
+        #expect(editor.undoManager !== firstUndo)
+    }
+
+    @Test func replacementGrantIsolatesUndoAndUpdatesAvailableActionsInPlace() throws {
+        _ = NSApplication.shared
+        var state = ConnectedState(
+            project: "Same folder", provider: "Codex", accountID: "account", accountName: "Account",
+            projectID: "same-project")
+        state.authorizationID = UUID()
+        state.freshIdentity = UUID()
+        state.fresh.text = "Same text"
+        state.canRequestApproval = true
+        let window = ConnectedWindow(state: state)
+        defer { window.window.close() }
+        let root = try #require(window.window.contentView as? Content)
+        let editor = root.composer.editor
+        let firstUndo = try #require(editor.undoManager)
+        let selection = NSRange(location: 2, length: 3)
+        editor.setSelectedRange(selection)
+        window.render(state)
+        #expect(editor.undoManager === firstUndo && editor.selectedRange() == selection)
+        #expect(root.composer.access.options.contains { $0.id == Access.ask.rawValue })
+
+        state.authorizationID = UUID()
+        state.canRequestApproval = false
+        window.render(state)
+        #expect(editor === root.composer.editor && editor.string == "Same text")
+        #expect(editor.undoManager !== firstUndo && editor.selectedRange() != selection)
+        #expect(!root.composer.access.options.contains { $0.id == Access.ask.rawValue })
+        #expect(!root.paletteActions().contains { $0.title == Access.ask.rawValue })
+        window.onIntent = { _ in Issue.record("A restricted editor cannot request approval") }
+        root.model.perform(.access(.ask))
+        #expect(root.model.draft.access == .none)
     }
 
     @Test func editorHistoryIsolatedByAccountAndProjectID() throws {

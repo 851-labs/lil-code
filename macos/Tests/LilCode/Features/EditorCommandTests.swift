@@ -104,7 +104,8 @@ struct EditorCommandTests {
         try await eventually { local.current?.phase == .idle }
     }
 
-    @Test func connectedEffectsStayBoundToTheDisplayedScopeAndServerIDs() throws {
+    @Test(arguments: [true, false])
+    func connectedEffectsStayBoundToTheDisplayedScopeAndServerIDs(newGrant: Bool) throws {
         var state = ConnectedState(
             project: "Project", provider: "Codex", accountID: "account", accountName: "Account",
             projectID: "project")
@@ -122,7 +123,7 @@ struct EditorCommandTests {
             Issue.record("Missing approval")
             return
         }
-        state.projectBinding = "replacement"
+        if newGrant { state.authorizationID = UUID() } else { state.projectBinding = "replacement" }
         model.apply(state)
         let second = try #require(model.selected)
         #expect(first != second)

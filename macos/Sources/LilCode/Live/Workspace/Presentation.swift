@@ -28,6 +28,7 @@ extension WorkspaceAccess {
         state.selected = saved.selected
         state.locked = locked
         state.projectBinding = scope.projectBinding
+        state.canRequestApproval = hasApproval
         state.projectAvailable =
             snapshot.phase == .ready
             && snapshot.projects.contains {

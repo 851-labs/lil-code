@@ -107,6 +107,11 @@ enum Command {
     }
 
     var canChooseAccess: Bool { connection?.state.canChooseAccess ?? true }
+    var accessOptions: [Access] {
+        guard let state = connection?.state else { return Access.allCases }
+        guard state.projectID != nil else { return [.none] }
+        return state.canRequestApproval ? Access.allCases : [.none, .readOnly]
+    }
     var canChooseLocation: Bool {
         // The standalone picker can preview a branch without a project grant.
         selected == nil && canChooseAccess && (connection == nil || draft.access != .none)
@@ -199,7 +204,7 @@ enum Command {
             guard canChooseLocation else { return }
             draft.location = value
         case .access(let access):
-            guard canChooseAccess else { return }
+            guard canChooseAccess, accessOptions.contains(access) else { return }
             var next = draft
             next.access = access
             if access == .none && selected == nil {

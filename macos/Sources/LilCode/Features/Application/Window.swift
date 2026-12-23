@@ -112,9 +112,7 @@ final class Content: Surface {
         let key = Composer.DraftKey(model)
         let switched = key != previous
         let wasFresh = previous?.thread == nil
-        if previous?.scope != key.scope || previous?.accountID != key.accountID
-            || previous?.projectID != key.projectID || previous?.projectBinding != key.projectBinding
-        {
+        if previous?.scope != key.scope || previous?.connected != key.connected {
             history = NavigationHistory(key)
             changeSelection.fileByThread.removeAll()
         } else if switched {

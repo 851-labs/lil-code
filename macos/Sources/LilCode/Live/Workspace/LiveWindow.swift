@@ -19,6 +19,7 @@ import Observation
     private var navigation: UInt64 = 0
     private var notice: WindowNotice?
     private var freshIdentity: UUID
+    private var authorizationIDs: [DraftScope: UUID]
     private(set) var connectionNotice: WindowNotice? {
         didSet { blockedDestination = nil }
     }
@@ -73,10 +74,12 @@ import Observation
         self.access = access
         self.isPrimary = isPrimary
         self.freshIdentity = freshIdentity
+        authorizationIDs = [access.scope: UUID()]
         self.feed = feed
         drafts = WindowDrafts(saved, writer: store.writer(for: access.scope))
         display = access.presentation(
             snapshot: snapshot, saved: saved, mutation: false, locked: false, notice: nil)
+        display.authorizationID = authorizationIDs[access.scope]
         display.freshIdentity = freshIdentity
         if let initial {
             surface = initial
@@ -118,6 +121,7 @@ import Observation
         observeSaveProblem()
         navigation &+= 1
         access = next
+        if authorizationIDs[next.scope] == nil { authorizationIDs[next.scope] = UUID() }
         if !movingFreshDraft { freshIdentity = UUID() }
         connectionNotice = nil
         feed = nextFeed
@@ -169,6 +173,7 @@ import Observation
         let feedback = drafts.problem ? WindowNotice("Draft not saved · Try again", .refresh) : notice
         display = access.presentation(
             snapshot: snapshot, saved: drafts.value, mutation: busy, locked: locked, notice: feedback)
+        display.authorizationID = authorizationIDs[access.scope]
         display.freshIdentity = freshIdentity
         if let connectionNotice {
             display.notice = connectionNotice.text

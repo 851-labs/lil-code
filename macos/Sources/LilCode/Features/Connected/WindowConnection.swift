@@ -5,9 +5,7 @@ import Foundation
 @MainActor final class WindowConnection {
     var state: ConnectedState {
         didSet {
-            if oldValue.accountID != state.accountID || oldValue.projectID != state.projectID
-                || oldValue.projectBinding != state.projectBinding
-            {
+            if oldValue.editorScope != state.editorScope {
                 threadIDs.removeAll()
                 itemIDs.removeAll()
             }

@@ -37,17 +37,13 @@ final class Composer: Surface, NSTextViewDelegate {
         let project: String
         let thread: UUID?
         let scope: UpdateScope?
-        let accountID: String?
-        let projectID: String?
-        let projectBinding: String?
+        let connected: ConnectedState.EditorScope?
 
         @MainActor init(_ model: ConversationModel) {
             project = model.project
             thread = model.selected
             scope = model.updates?.scope
-            accountID = model.connection?.state.accountID
-            projectID = model.connection?.state.projectID
-            projectBinding = model.connection?.state.projectBinding
+            connected = model.connection?.state.editorScope
         }
     }
 
@@ -174,9 +170,8 @@ final class Composer: Surface, NSTextViewDelegate {
         }
 
         let project = live?.projectPath ?? model.project
-        let options = hasProject ? Access.allCases : [.none]
         access.update(
-            options.map { ComboOption($0.rawValue, $0.rawValue, symbol: $0.symbol) },
+            model.accessOptions.map { ComboOption($0.rawValue, $0.rawValue, symbol: $0.symbol) },
             selected: value.access.rawValue)
         access.isEnabled = model.canChooseAccess
         access.toolTip = value.access.help(for: project)
@@ -283,8 +278,10 @@ final class Composer: Surface, NSTextViewDelegate {
         // An intentional in-place change can retain the native text editor.
         // Equal text alone is never evidence that two drafts are the same.
         if let draftIdentity, draftIdentity == previousFreshIdentity, let pending = previousKey,
-            pending.thread == nil, key.thread == nil, pending != key, pending.projectID == key.projectID,
-            pending.projectBinding == key.projectBinding, editor.string.utf8.elementsEqual(value.text.utf8)
+            pending.thread == nil, key.thread == nil, pending.connected?.accountID != key.connected?.accountID,
+            pending.connected?.projectID == key.connected?.projectID,
+            pending.connected?.projectBinding == key.connected?.projectBinding,
+            editor.string.utf8.elementsEqual(value.text.utf8)
         {
             undoHistory[key] = undoHistory.removeValue(forKey: pending)
             previousKey = key
@@ -293,7 +290,7 @@ final class Composer: Surface, NSTextViewDelegate {
         if previousKey != key {
             for box in [access, identity, engine] { box.dismiss() }
         }
-        if previousKey != key || (!editor.hasMarkedText() && editor.string != value.text) {
+        if previousKey != key || (!editor.hasMarkedText() && !editor.string.utf8.elementsEqual(value.text.utf8)) {
             if let previousKey { selections[previousKey] = editor.selectedRange() }
             editor.breakUndoCoalescing()
             if previousKey == key { undoHistory.removeValue(forKey: key) }

@@ -81,7 +81,7 @@ extension Content {
                     model?.perform(.location(place))
                 })
         }
-        for access in Access.allCases where model.canChooseAccess && model.draft.access != access {
+        for access in model.accessOptions where model.canChooseAccess && model.draft.access != access {
             let title = access.rawValue
             items.append(
                 PaletteAction(title, icon: "checkmark.shield", hint: "Access") { [weak model] in
