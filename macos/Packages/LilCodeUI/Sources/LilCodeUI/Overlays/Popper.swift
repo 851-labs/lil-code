@@ -12,6 +12,11 @@ public final class Popper: NSView {
     public private(set) var isPresented = false
     private var presentation = 0
 
+    /// A permanent combo button can retain its menu's attached AppKit
+    /// hierarchy until the button leaves the window. Transient overlays
+    /// and scrolling anchors detach on dismissal as usual.
+    var keepsHierarchy = false
+
     private let measure: (CGSize) -> CGSize
     private weak var anchor: NSView?
     private weak var original: NSResponder?
@@ -41,16 +46,22 @@ public final class Popper: NSView {
         guard let window = trigger.window, let root = window.contentView,
             let rect = position(of: trigger, in: window, root: root)
         else { return false }
-        if superview != nil { dismiss(animated: false) }
-        for case let other as Popper in root.subviews { other.dismiss(animated: false) }
+        if superview != nil && (isPresented || superview !== root) { dismiss(animated: false) }
+        for case let other as Popper in root.subviews where other !== self && !other.isHidden {
+            other.dismiss(animated: false)
+        }
         presentation += 1
+        layer?.removeAnimation(forKey: "dismiss")
+        isHidden = false
         isPresented = true
         alphaValue = 1
         setAccessibilityChildren(nil)
         anchor = trigger
         original = focusOwner(in: window)
         frame = rect
-        root.addSubview(self, positioned: .above, relativeTo: nil)
+        if superview !== root {
+            root.addSubview(self, positioned: .above, relativeTo: nil)
+        }
         layoutSubtreeIfNeeded()
         OverlayHover.show(self)
 
@@ -192,7 +203,7 @@ public final class Popper: NSView {
     /// material finishes fading. Reopening supersedes any pending removal.
     func dismiss(animated: Bool) {
         guard isPresented else {
-            if !animated { removeFromSuperview() }
+            if !animated { putAway() }
             return
         }
         let restore = original
@@ -204,9 +215,19 @@ public final class Popper: NSView {
             setAccessibilityChildren([])
             fadeOut(layer)
         } else {
-            removeFromSuperview()
+            putAway()
         }
         onDismiss()
+    }
+
+    private func putAway() {
+        if keepsHierarchy {
+            isHidden = true
+            setAccessibilityChildren([])
+            layer?.removeAnimation(forKey: "dismiss")
+        } else {
+            removeFromSuperview()
+        }
     }
 
     private func fadeOut(_ layer: CALayer) {
@@ -223,7 +244,7 @@ public final class Popper: NSView {
         CATransaction.setCompletionBlock { [weak self] in
             Task { @MainActor in
                 guard let self, self.presentation == current, !self.isPresented else { return }
-                self.removeFromSuperview()
+                self.putAway()
             }
         }
         alphaValue = 0

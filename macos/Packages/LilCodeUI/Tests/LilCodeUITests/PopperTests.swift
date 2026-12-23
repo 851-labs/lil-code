@@ -253,6 +253,55 @@ struct PopperTests {
         #expect(text.receivesHover(at: location))
     }
 
+    @Test func persistentPickersReopenInPlaceAndLeaveWithTheirControls() async throws {
+        _ = NSApplication.shared
+        let root = Surface()
+        let host = window(with: root)
+        defer { host.close() }
+        let first = ComboBox("Project", placeholder: "Search…", keepsMenuInWindow: true)
+        let second = ComboBox("Branch", placeholder: "Search…", keepsMenuInWindow: true)
+        let editor = NSTextView()
+        root.add(editor, first, second)
+        editor.place(120, 350, 260, 80)
+        first.place(80, 70, 120, 26)
+        second.place(210, 70, 120, 26)
+        let options = [ComboOption("a", "First"), ComboOption("b", "Second")]
+        first.update(options, selected: "a")
+        second.update(options, selected: "b")
+        var calls: [String] = []
+        first.onSelect = { calls.append($0) }
+        host.makeFirstResponder(editor)
+
+        #expect(first.sendAction(first.action, to: first.target))
+        let menu = try #require(first.panel.superview as? Popper)
+        first.panel.query = "second"
+        menu.dismiss(animated: true)
+        #expect(host.firstResponder === editor)
+        #expect(second.sendAction(second.action, to: second.target))
+        #expect(menu.isHidden && !menu.isPresented && menu.superview === root)
+        #expect(menu.accessibilityChildren()?.isEmpty == true)
+        #expect(menu.hitTest(CGPoint(x: menu.frame.midX, y: menu.frame.midY)) == nil)
+        first.panel.onSelect("b")
+        #expect(calls.isEmpty)
+        first.setFrameOrigin(.init(x: 140, y: 60))
+        first.update(options, selected: "b")
+        #expect(first.sendAction(first.action, to: first.target))
+        #expect(!second.isAccessibilityExpanded() && second.panel.isHiddenOrHasHiddenAncestor)
+        #expect(!menu.isHidden && menu.isPresented && menu === first.panel.superview)
+        #expect(first.panel.field.currentEditor() === host.firstResponder)
+        #expect(first.panel.query.isEmpty && first.panel.list.selectedID == .option("b"))
+        #expect(menu.frame.minX == first.frame.minX && menu.alphaValue == 1)
+        try await Task.sleep(for: .milliseconds(320))
+        #expect(menu.isPresented && !menu.isHidden && menu.layer?.animation(forKey: "dismiss") == nil)
+        first.panel.onSelect("a")
+        #expect(calls == ["a"] && !first.isAccessibilityExpanded())
+        #expect(host.firstResponder === editor)
+        first.removeFromSuperview()
+        second.removeFromSuperview()
+        #expect(first.panel.window == nil && second.panel.window == nil)
+        #expect(root.subviews.compactMap { $0 as? Popper }.isEmpty)
+    }
+
     @Test func projectManagementReusesTheMenuAndKeepsFolderActionsSeparate() throws {
         _ = NSApplication.shared
         let root = Surface()

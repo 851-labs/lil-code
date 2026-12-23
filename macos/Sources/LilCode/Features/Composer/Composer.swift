@@ -7,18 +7,20 @@ final class Composer: Surface, NSTextViewDelegate {
     let material: NSView
     let controls = Surface()
     private let placeholder = NSTextField(labelWithString: "")
-    let access = ComboBox("Access", placeholder: "Search access levels…", placement: .init(side: .above))
+    let access = ComboBox(
+        "Access", placeholder: "Search access levels…", placement: .init(side: .above), keepsMenuInWindow: true)
     let noProject = label(Access.none.rawValue, 12, .secondaryLabelColor, .medium)
     private let lock = NSImageView()
     // Leave room for "New Chat with Claude Code" next to the billing
     // description. The popover still fits inside the available window.
     let identity = ComboBox(
         "Choose Harness", placeholder: "Search harnesses…", placement: .init(side: .above, alignment: .trailing),
-        maximumMenuWidth: 440)
+        maximumMenuWidth: 440, keepsMenuInWindow: true)
     let connecting = label("", 12, .secondaryLabelColor, .medium)
     private let progress = NSProgressIndicator()
     let engine = ComboBox(
-        "Model", placeholder: "Search models…", placement: .init(side: .above, alignment: .trailing))
+        "Model", placeholder: "Search models…", placement: .init(side: .above, alignment: .trailing),
+        keepsMenuInWindow: true)
     private let unavailable = ActionButton("exclamationmark.circle")
     private let submit = ActionButton.circular("arrow.up", tip: "Send")
     private let sendIcon = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: "Send")

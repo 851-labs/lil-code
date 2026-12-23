@@ -4,10 +4,14 @@ import LilCodeUI
 /// These choices belong to the unsent draft. A conversation keeps the
 /// account, device and checkout it was created with.
 final class ContextBar: Surface {
-    let host = ComboBox("Host", placeholder: "Search hosts…")
-    let project = ComboBox("Project", placeholder: "Search projects…", maximumMenuWidth: 420)
-    let location = ComboBox("Location", placeholder: "Search locations…", placement: .init(alignment: .trailing))
-    let branch = ComboBox("Branch", placeholder: "Search branches…", placement: .init(alignment: .trailing))
+    let host = ComboBox("Host", placeholder: "Search hosts…", keepsMenuInWindow: true)
+    let project = ComboBox(
+        "Project", placeholder: "Search projects…", maximumMenuWidth: 420, keepsMenuInWindow: true)
+    let location = ComboBox(
+        "Location", placeholder: "Search locations…", placement: .init(alignment: .trailing),
+        keepsMenuInWindow: true)
+    let branch = ComboBox(
+        "Branch", placeholder: "Search branches…", placement: .init(alignment: .trailing), keepsMenuInWindow: true)
     private let model: ConversationModel
     private let preferences: DisplayPreferences
     private var previousKey: Composer.DraftKey?

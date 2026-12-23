@@ -52,6 +52,7 @@ public final class ComboBox: ActionButton {
     private let label: String
     private let placeholder: String
     private let maximumMenuWidth: CGFloat
+    private let keepsMenuInWindow: Bool
     private var popper: Popper?
     private var contents: ComboPanel?
 
@@ -68,8 +69,9 @@ public final class ComboBox: ActionButton {
 
     public init(
         _ label: String, placeholder: String, placement: Popper.Placement = .init(),
-        maximumMenuWidth: CGFloat = 300
+        maximumMenuWidth: CGFloat = 300, keepsMenuInWindow: Bool = false
     ) {
+        self.keepsMenuInWindow = keepsMenuInWindow
         self.placement = placement
         self.maximumMenuWidth = maximumMenuWidth
         self.label = label
@@ -164,7 +166,11 @@ public final class ComboBox: ActionButton {
             panel.focusSearch()
             return
         }
-        let menu = Popper(content: panel, placement: placement, sizeThatFits: panel.sizeFitting)
+        let menu =
+            (panel.superview as? Popper)
+            ?? Popper(content: panel, placement: placement, sizeThatFits: panel.sizeFitting)
+        menu.keepsHierarchy = keepsMenuInWindow
+        menu.placement = placement
         let shadow = NSShadow()
         shadow.shadowOffset = CGSize(width: 0, height: -4)
         shadow.shadowBlurRadius = 12
@@ -198,7 +204,10 @@ public final class ComboBox: ActionButton {
     }
 
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if window !== newWindow { dismiss() }
+        if window !== newWindow {
+            popper?.dismiss(animated: false)
+            if let menu = contents?.superview as? Popper { menu.removeFromSuperview() }
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 }
