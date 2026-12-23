@@ -31,6 +31,7 @@ export const reference: Guide = {
     group('discovery', 'Discovery and access', ['server', 'api', 'client'], 'Check capabilities, [issue or revoke a token](/access) and [limit a reader to one account](/access#sidebar).'),
     group('agents', 'Agents and accounts', ['account', 'agent', 'preferences'], 'List [saved accounts](/accounts) and [check a sign-in](/accounts#checking-agent-readiness) on the computer running the turn. See [what syncs](/accounts#storage) before saving a key.'),
     group('projects', 'Projects and threads', ['project', 'thread', 'session'], 'Choose a [checkout](/projects-and-threads) or [import reviewed text](/turns#import-selected-native-sessions).'),
+    group('sidebar', 'Sidebar and sections', ['sidebar', 'section'], 'Use [shared ordering](/protocol#organize) with an unfiltered grant. Move individual conversations with [thread.update](/api#thread-update).'),
     group('turns', 'Turns and attachments', ['turn', 'attachment', 'interaction', 'approval', 'question'], 'See [Manage turns](/turns) for file limits, approvals, steering and questions.'),
     group('queue', 'Queues and delegation', ['queue', 'subagent'], 'Review [queued prompts](/turns#queue-and-steer) and [read-only child turns](/turns#delegate-a-read-only-turn) on the execution owner.'),
     group('files', 'Files and terminals', ['file', 'terminal'], 'Read [file access](/project-tools#work-with-project-files) and the [host shell warning](/terminal) before granting access.'),

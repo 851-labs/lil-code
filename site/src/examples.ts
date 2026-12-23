@@ -175,7 +175,16 @@ export const examples = {
     call('agent.list'),
     call('account.list'),
     call('project.list'),
-    call('thread.list'),
+    call('thread.list', { includeArchived: true }),
+    call('sidebar.read'),
+  ),
+  createSection: shell(
+    call('section.create', { requestId: 'create-review', name: 'Review' }),
+  ),
+  moveConversation: shell(
+    call('thread.update', { requestId: 'move-to-review', threadId: 't1', placement: { kind: 'section', sectionId: 's1' } }),
+    call('sidebar.group', { requestId: 'group-rest', groupBy: 'project' }),
+    call('sidebar.read'),
   ),
   testAccount: {
     language: 'Shell',

@@ -46,7 +46,7 @@ const syncTable: BehaviorTable & { rows: [string, Behavior][] } = {
     ['Theme, preferences and shortcuts', 'Synced'],
     ['Accounts and supported credentials', 'Synced, encrypted'],
     ['Default models and agent preferences', 'Synced'],
-    ['Projects, organization and pinned threads', 'Synced'],
+    ['Projects, sidebar grouping, sections and pinned threads', 'Synced'],
     ['Conversation history and tool results', 'Synced'],
     ['Saved patches', 'Synced'],
     ['Local checkout paths', 'Machine-specific'],
@@ -225,7 +225,7 @@ export const guides: Guide[] = [
         id: 'review',
         title: 'Review a change',
         blocks: [
-          'Use `project.update` to rename a project and `thread.update` with `pinned` or `archived` to organize threads. Archiving keeps history and files. To find an archived thread, call `thread.list` with the project ID and `includeArchived` set to `true`.',
+          'Use `project.update` to rename a project. A client with [organize access](/protocol#organize) can call `thread.update` with `pinned` or `archived`. Archiving keeps history and files. To find an archived thread, call `thread.list` with the project ID and `includeArchived` set to `true`.',
           'Open the thread to [review its saved patch](/project-tools#review-a-saved-patch). Check for preexisting edits and other changes made during the turn. If you switch computers, [check what syncs](/what-syncs) before looking for the files.',
         ],
       },
@@ -269,7 +269,7 @@ export const guides: Guide[] = [
           'Run these checks in your owner terminal. You can browse projects and threads before connecting a provider. These calls don’t send a prompt.',
           examples.sidebar,
           'On a fresh profile you’ll see the supported tools, but no accounts, projects or threads. `available` tells you which tools the server has configured. To [check a local sign-in](/accounts#checking-agent-readiness), use `agent.inspect`.',
-          'Try these calls again after the walkthrough. Both threads appear in the same list. If you’re building a client, [choose what it can read](/access#sidebar) before loading history.',
+          'Try these calls again after the walkthrough. Both threads appear in the same list. Join the ordered IDs in `sidebar.read` with the `thread.list` results. For a client with a [restricted grant](/access#sidebar), skip account and shared layout reads.',
         ],
       },
       {

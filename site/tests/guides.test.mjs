@@ -187,16 +187,35 @@ test('account discovery is read-only and checking a subscription requires the ow
 })
 
 test('the sidebar example reads the client grant and lists without running a turn', () => {
-  const methods = ['client.current', 'agent.list', 'account.list', 'project.list', 'thread.list']
+  const methods = ['client.current', 'agent.list', 'account.list', 'project.list', 'thread.list', 'sidebar.read']
   const code = examples.sidebar.code
   assert.deepEqual(Array.from(code.matchAll(/api call ([\w.]+)/g), m => m[1]), methods)
   for (const name of methods) {
     const input = payload(examples.sidebar, name)
-    assert.deepEqual(input, {})
+    assert.deepEqual(input, name === 'thread.list' ? { includeArchived: true } : {})
     const method = assertInput(name, input)
     assert.equal(method.grant, name === 'client.current' ? 'discover' : 'read')
     assert.equal(method.mutation, false)
   }
+})
+
+test('sidebar changes use organize and leave the execution context alone', () => {
+  const create = payload(examples.createSection, 'section.create')
+  const move = payload(examples.moveConversation, 'thread.update')
+  const grouping = payload(examples.moveConversation, 'sidebar.group')
+  assert.equal(create.name, 'Review')
+  assert.deepEqual(move.placement, { kind: 'section', sectionId: 's1' })
+  assert.deepEqual(Object.keys(move).sort(), ['placement', 'requestId', 'threadId'])
+  assert.equal(grouping.groupBy, 'project')
+  assert.equal(new Set([create.requestId, move.requestId, grouping.requestId]).size, 3)
+  for (const [method, input] of [['section.create', create], ['thread.update', move], ['sidebar.group', grouping]]) {
+    assert.equal(assertInput(method, input).grant, 'organize')
+  }
+  assert.deepEqual(payload(examples.moveConversation, 'sidebar.read'), {})
+  const section = guides.find(g => g.path === '/protocol').sections.find(s => s.id === 'organize')
+  assert.ok(section.blocks.includes(examples.moveConversation))
+  assert.ok(section.blocks.join(' ').includes('beforeThreadId'))
+  assert.ok(section.blocks.join(' ').includes('beforeSectionId'))
 })
 
 test('read-only examples restrict one account to chats or a single project without adding run', () => {

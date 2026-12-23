@@ -36,9 +36,25 @@ export const protocol: Guide = {
       title: 'Build a shared sidebar',
       blocks: [
         'Check `client.current` first. The [token’s filters](/access#sidebar) determine which conversations the server returns. A client can read projects and threads before anyone connects a harness.',
-        'Call `project.list` and `thread.list` with `{}`. Group threads by `projectId` and put those with a null `projectId` under Chats. Pinned threads come first. Within each group the most recently updated threads come first. Set `includeArchived` to `true` to include archived threads.',
+        'Call `project.list` with `{}` and `thread.list` with `{"includeArchived":true}`. Keep one list keyed by `threadId` across projects and accounts. A null `projectId` means the conversation has no project.',
         'A project can have a Codex conversation and a Claude Code conversation side by side. Open each with `thread.read` using its `threadId`. Display that thread’s agent and account. Choosing a different harness for a new draft leaves both conversations with their original providers.',
+        'With unfiltered `read`, fetch `sidebar.read` and match its IDs to the conversations you can see. Set archived rows aside. Show `pinnedThreadIds` first, then each section and its `threadIds` in the supplied order. Keep empty sections. Apply `groupBy` to the remaining rows and put archived rows last.',
+        'For `none`, leave the remaining conversations in one list. For `project`, use `projectId`. For `host`, use `ownerId`. Compare it to the `deviceId` from `server.hello` to identify this computer. Selecting a heading only expands or collapses it.',
+        'Skip `sidebar.read` with a filtered grant. Show only returned threads. Keep cached lists separate by server and grant, discard them on revocation and ignore late replies from a previous selection.',
         'With unrestricted read access, use `account.list` for names and billing methods. `agent.list` shows which tools are configured. Neither list proves a [sign-in is ready](/accounts#checking-agent-readiness). See the [CLI example](/cli#workspace) and [refresh on reconnect](/protocol#events).',
+      ],
+    },
+    {
+      id: 'organize',
+      title: 'Organize conversations',
+      blocks: [
+        'Suppose you want a **Review** section above the remaining projects. With an unfiltered `read` and `organize` token, run this example in a disposable profile. It changes the sidebar on paired machines. These grants alone cannot send prompts, approve actions or open project files.',
+        examples.createSection,
+        'Replace `s1` with the returned `sectionId` and `t1` with an active `threadId` from [your list](/cli#workspace). This moves one conversation into Review and groups the rest by project. Its folder, host, account and permissions stay the same.',
+        examples.moveConversation,
+        'Pinning or archiving hides the original section assignment. Undo the action to show it again. To remove the assignment, use `placement` with `kind` set to `default`. Deleting a section keeps its conversations.',
+        'Send `placement` on its own with `requestId` and `threadId`. A section or pin move can specify `beforeThreadId`. Use `beforeSectionId` with `section.move`. Omit the anchor to append. Retry a lost response with the identical body. If the server rejects a stale anchor, refresh and choose a new position with a new request ID.',
+        'With an account or project filter, a client with `read` and `organize` can change `title`, `pinned` or `archived` on visible rows. Shared grouping, sections and placement require an unfiltered organizer.',
       ],
     },
     {
@@ -90,7 +106,7 @@ export const protocol: Guide = {
           caption: 'What to refresh after a server-sent event',
           columns: ['Event', 'Client action'],
           rows: [
-            ['ready', 'Fetch project.list, thread.list and the selected thread.read. Repeat after every reconnect.'],
+            ['ready', 'Refresh project.list, thread.list, the selected thread.read and, for unfiltered readers, sidebar.read. Repeat on reconnect.'],
             ['changed with projectId', 'Reload that project and any open views that depend on it.'],
             ['changed with {}', 'Refresh all visible state. A slow subscriber can receive this after falling behind.'],
             ['Disconnect', 'Mark the view as stale. Reopen the stream and refresh on ready. No replay cursor is needed.'],
