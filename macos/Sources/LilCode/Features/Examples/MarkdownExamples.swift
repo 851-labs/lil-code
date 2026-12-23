@@ -94,11 +94,11 @@ struct MarkdownSample {
         .init(
             "Tables",
             """
-            | Stop   | Time  | Miles |
-            | ------ | ----- | ----- |
-            | Bridge | 07:10 | 1.4   |
-            | Meadow | 08:20 | 3.2   |
-            | Mill   | 09:00 | 4.5   |
+            | Stop                  | Time  | Miles |
+            | :-------------------- | :---: | ----: |
+            | Bridge                | 07:10 | 1.4   |
+            | Wildflower meadow     | 08:20 | 3.2   |
+            | Mill                  | 09:00 | 4.5   |
             """),
         .init(
             "Thematic break",

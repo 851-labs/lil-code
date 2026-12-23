@@ -164,7 +164,7 @@ final class ToolRow: Surface {
         let prefix = ("Read " as NSString).size(withAttributes: [.font: ReplyFont.body]).width
         let fileX = x + 24 + prefix
         let fileWidth = min(file.attributedTitle.size().width + 3, bounds.width - fileX - 18)
-        file.place(fileX, bounds.midY - 11, fileWidth, 22)
+        file.place(fileX, 0, fileWidth, bounds.height)
         header.linkWidth = file.isHidden ? 0 : fileWidth
         header.place(x, 0, bounds.width - x, bounds.height)
     }

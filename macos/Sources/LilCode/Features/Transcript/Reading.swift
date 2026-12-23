@@ -120,6 +120,27 @@ final class Reading: NSTextView, NSTextViewDelegate, HoverTracking {
         return range
     }
 
+    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        // Preserve tab-separated cells for plain text. AppKit writes the native
+        // table for rich text destinations and uses a legacy type for plain text.
+        if drawsMarkdown, type == .string || type.rawValue == "NSStringPboardType", let storage = textStorage {
+            var found = false
+            let parts = selectedRanges.map { selection in
+                let range = selection.rangeValue
+                let text = NSMutableString(string: storage.mutableString.substring(with: range))
+                storage.enumerateAttribute(MarkdownTable.separator, in: range) { value, span, _ in
+                    guard value != nil else { return }
+                    found = true
+                    let local = NSRange(location: span.location - range.location, length: span.length)
+                    text.replaceCharacters(in: local, with: String(repeating: "\t", count: span.length))
+                }
+                return text as String
+            }
+            if found { return board.setString(parts.joined(separator: "\n"), forType: type) }
+        }
+        return super.writeSelection(to: board, type: type)
+    }
+
     override func keyDown(with event: NSEvent) {
         // Let Tab traverse individual link spans in document order.
         if let storage = textStorage {

@@ -58,42 +58,55 @@ struct MarkdownText {
         let prose = NSMutableAttributedString()
         var inline = piece.inline
         var previous: MarkdownBlock?
-        for block in document.blocks[piece.blocks] {
+        var table = MarkdownTable()
+        func render(_ block: MarkdownBlock, _ range: NSRange) -> NSMutableAttributedString {
             let first = inline
             while inline < document.inlines.count,
-                document.inlines[inline].range.location < NSMaxRange(block.range)
+                document.inlines[inline].range.location < NSMaxRange(range)
             { inline += 1 }
-            let content = paragraph(
-                block, previous: previous, text: text,
+            return paragraph(
+                block, range: range, previous: previous, text: text,
                 spans: document.inlines[first..<inline])
-            if prose.length > 0 {
-                // A separator belongs to its preceding paragraph.
-                prose.append(
-                    NSAttributedString(
-                        string: "\n",
-                        attributes: prose.attributes(at: prose.length - 1, effectiveRange: nil)
-                            .filter { [.font, .paragraphStyle].contains($0.key) }))
+        }
+        for i in piece.blocks {
+            let block = document.blocks[i]
+            if case .tableRow(let header, let cells) = block.kind {
+                if header { table.flush(into: prose) }
+                table.add(cells) { render(block, $0) }
+            } else {
+                table.flush(into: prose)
+                let line = render(block, block.range)
+                prose.append(line)
+                if i + 1 < piece.blocks.upperBound, line.length > 0 {
+                    // A separator belongs to its preceding paragraph.
+                    let previous = line.attributes(at: line.length - 1, effectiveRange: nil)
+                    prose.append(
+                        NSAttributedString(
+                            string: "\n",
+                            attributes: previous.filter { [.font, .paragraphStyle].contains($0.key) }))
+                }
             }
-            prose.append(content)
             previous = block
         }
+        table.flush(into: prose, final: true)
         return .prose(prose)
     }
 
     private func paragraph(
-        _ block: MarkdownBlock, previous: MarkdownBlock?, text: NSString,
+        _ block: MarkdownBlock, range: NSRange, previous: MarkdownBlock?, text: NSString,
         spans: ArraySlice<MarkdownInline>
-    ) -> NSAttributedString {
+    ) -> NSMutableAttributedString {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = ReplyFont.lineSpacing
         style.paragraphSpacingBefore = previous == nil ? 0 : 10
         if let previous, case .heading = previous.kind { style.paragraphSpacingBefore = 6 }
-        let depth = min(4, block.quoteDepth)
+        let firstColumn = range.location == block.range.location
+        let depth = firstColumn ? min(4, block.quoteDepth) : 0
         let quote = CGFloat(depth) * Self.quoteIndent
         var prefix = ""
         style.firstLineHeadIndent = quote
         style.headIndent = quote
-        if block.listDepth > 0 {
+        if firstColumn && block.listDepth > 0 {
             let offset = quote + CGFloat(min(5, block.listDepth) - 1) * 28
             style.headIndent = offset + 28
             style.firstLineHeadIndent = style.headIndent
@@ -110,17 +123,18 @@ struct MarkdownText {
         }
         var font = ReplyFont.body
         var color = block.quoteDepth > 0 ? NSColor.secondaryLabelColor : .textColor
-        var value = text.substring(with: block.range)
+        var value = text.substring(with: range)
         switch block.kind {
         case .heading(let level):
             font = ReplyFont.heading(level)
             style.headerLevel = level
             if previous != nil { style.paragraphSpacingBefore = 16 }
         case .tableRow(let header, _):
-            if header { font = ReplyFont.tableHeading }
-            style.tabStops = []
-            style.defaultTabInterval = 100
-            if let previous, case .tableRow = previous.kind { style.paragraphSpacingBefore = 4 }
+            if header {
+                font = ReplyFont.tableHeading
+            } else {
+                style.paragraphSpacingBefore = 4
+            }
         case .thematicBreak:
             // Copy a valid Markdown delimiter and draw one system separator
             // across the available width, even in a narrow split view.
@@ -146,10 +160,10 @@ struct MarkdownText {
         }
         var icons = [(Int, String)]()
         for span in spans {
-            let intersection = NSIntersectionRange(block.range, span.range)
+            let intersection = NSIntersectionRange(range, span.range)
             guard intersection.length > 0 else { continue }
             let range = NSRange(
-                location: intersection.location - block.range.location, length: intersection.length)
+                location: intersection.location - range.location, length: intersection.length)
             switch span.kind {
             case .emphasis, .strong:
                 let trait: NSFontTraitMask = span.kind == .strong ? .boldFontMask : .italicFontMask
@@ -177,6 +191,10 @@ struct MarkdownText {
             icon.addAttributes(
                 [.link: destination, .paragraphStyle: style], range: NSRange(location: 0, length: icon.length))
             line.insert(icon, at: location)
+        }
+        if case .tableRow = block.kind {
+            // An empty cell still needs a paragraph to carry its table block.
+            line.append(NSAttributedString(string: "\n", attributes: attributes))
         }
         if !prefix.isEmpty {
             line.insert(NSAttributedString(string: prefix, attributes: attributes), at: 0)

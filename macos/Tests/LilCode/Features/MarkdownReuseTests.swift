@@ -91,7 +91,20 @@ struct MarkdownReuseTests {
                 let a = try #require((current as? BlockRow)?.body ?? current as? Reading)
                 let b = try #require((expected as? BlockRow)?.body ?? expected as? Reading)
                 #expect(a.string.utf8.elementsEqual(b.string.utf8))
-                #expect(a.attributedString().isEqual(to: b.attributedString()))
+                let expected = b.attributedString()
+                if expected.length > 0,
+                    let style = expected.attribute(.paragraphStyle, at: 0, effectiveRange: nil)
+                        as? NSParagraphStyle,
+                    style.textBlocks.first is NSTextTableBlock
+                {
+                    // Separate table objects compare by identity. Their rich text
+                    // must still carry the same cells, dimensions and formatting.
+                    let range = NSRange(location: 0, length: expected.length)
+                    let rtf = try #require(expected.rtf(from: range, documentAttributes: [:]))
+                    #expect(a.attributedString().rtf(from: range, documentAttributes: [:]) == rtf)
+                } else {
+                    #expect(a.attributedString().isEqual(to: expected))
+                }
             }
         }
     }
