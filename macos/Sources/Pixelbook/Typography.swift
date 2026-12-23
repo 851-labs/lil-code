@@ -65,7 +65,7 @@ struct TypeRow {
         [
             .init("Heading 1", ReplyFont.heading(1)), .init("Heading 2", ReplyFont.heading(2)),
             .init("Heading 3", ReplyFont.heading(3)), .init("Heading 4", ReplyFont.heading(4)),
-            .init("Heading 5", .headline, "headline"), .init("Heading 6", ReplyFont.heading(6)),
+            .init("Heading 5", ReplyFont.heading(5)), .init("Heading 6", ReplyFont.heading(6)),
             .init("Body and lists", .body, "body"), .init("Table heading", ReplyFont.tableHeading),
             .init("Code", ReplyFont.code), .init("Code header", ReplyFont.filename),
             .init("Composer", .body, "body"), .init("Turn footer", .headline, "headline"),

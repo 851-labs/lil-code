@@ -4,7 +4,7 @@ import LilCodeUI
 /// One native control for the entire disclosure. Keep the arrow next to its
 /// caption and reserve its width even when it disappears on mouse exit.
 final class DisclosureButton: ActionButton, HoverTracking {
-    let caption = label("", 14, .secondaryLabelColor)
+    let caption = NSTextField(labelWithString: "")
     var linkWidth: CGFloat = 0 { didSet { if oldValue != linkWidth { needsLayout = true } } }
     private let glyph = NSImageView()
     private let chevron = NSImageView()
@@ -21,8 +21,11 @@ final class DisclosureButton: ActionButton, HoverTracking {
             view.contentTintColor = .secondaryLabelColor
             view.setAccessibilityElement(false)
         }
-        glyph.symbolConfiguration = .init(pointSize: 13, weight: .regular)
+        glyph.symbolConfiguration = .init(pointSize: ReplyFont.body.pointSize, weight: .regular)
         chevron.symbolConfiguration = .init(pointSize: 10, weight: .medium)
+        caption.font = ReplyFont.body
+        caption.textColor = .secondaryLabelColor
+        caption.lineBreakMode = .byTruncatingTail
         caption.setAccessibilityElement(false)
         add(glyph, caption, chevron)
     }
@@ -144,7 +147,7 @@ final class ToolRow: Surface {
             file.attributedTitle = NSAttributedString(
                 string: name,
                 attributes: [
-                    .font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor,
+                    .font: ReplyFont.body, .foregroundColor: NSColor.secondaryLabelColor,
                     .underlineStyle: NSUnderlineStyle.single.union(.patternDot).rawValue,
                     .underlineColor: NSColor.tertiaryLabelColor,
                 ])
@@ -158,7 +161,7 @@ final class ToolRow: Surface {
     override func layout() {
         super.layout()
         let x: CGFloat = line?.child == true ? 24 : 0
-        let prefix = ("Read " as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width
+        let prefix = ("Read " as NSString).size(withAttributes: [.font: ReplyFont.body]).width
         let fileX = x + 24 + prefix
         let fileWidth = min(file.attributedTitle.size().width + 3, bounds.width - fileX - 18)
         file.place(fileX, bounds.midY - 11, fileWidth, 22)

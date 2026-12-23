@@ -126,6 +126,10 @@ struct CodexGuideTests {
             if target === mixed {
                 let file = try #require(mixed.views[group.node.children[1].id] as? ToolRow)
                 #expect(!file.file.isHidden && file.file.toolTip == "MapView.swift")
+                #expect(file.header.caption.font == ReplyFont.body)
+                #expect(
+                    file.file.attributedTitle.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+                        == ReplyFont.body)
                 let command = try #require(mixed.views[group.node.children[0].id] as? ToolRow)
                 let before = command.frame.minY - mixed.scroll.documentVisibleRect.minY
                 command.header.performClick(nil)

@@ -268,19 +268,17 @@ package enum ReplyFont {
     package static var filename: NSFont { .systemFont(ofSize: body.pointSize, weight: .medium) }
     static let lineSpacing: CGFloat = 3
 
-    /// Use the Mac text scale and emphasized weights for the six Markdown levels.
+    /// Keep the hierarchy relative to the surrounding reply, even at a larger body size.
     package static func heading(_ level: Int) -> NSFont {
-        let style: NSFont.TextStyle
+        let extra: CGFloat
         switch level {
-        case 1: style = .largeTitle
-        case 2: style = .title1
-        case 3: style = .title2
-        case 4: style = .title3
-        case 5: return .preferredFont(forTextStyle: .headline)
-        default: style = .callout
+        case 1: extra = 6
+        case 2: extra = 3
+        case 3: extra = 2
+        case 4: extra = 1
+        default: extra = 0
         }
-        let size = NSFont.preferredFont(forTextStyle: style).pointSize
-        return .systemFont(ofSize: size, weight: level <= 3 ? .bold : .semibold)
+        return .systemFont(ofSize: body.pointSize + extra, weight: level == 6 ? .medium : .semibold)
     }
 }
 

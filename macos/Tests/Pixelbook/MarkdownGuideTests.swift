@@ -61,11 +61,12 @@ struct MarkdownGuideTests {
         let headings = try rendered("Headings")
         let lines = headings.string.split(separator: "\n")
         try #require(lines.count == 6)
-        let levels: [NSFont.TextStyle] = [.largeTitle, .title1, .title2, .title3, .headline, .callout]
+        let offsets: [CGFloat] = [6, 3, 2, 1, 0, 0]
         for (i, title) in lines.enumerated() {
             let start = (headings.string as NSString).range(of: String(title)).location
             let font = try #require(headings.attribute(.font, at: start, effectiveRange: nil) as? NSFont)
-            #expect(font.pointSize == NSFont.preferredFont(forTextStyle: levels[i]).pointSize)
+            let size = NSFont.preferredFont(forTextStyle: .body).pointSize + offsets[i]
+            #expect(font == NSFont.systemFont(ofSize: size, weight: i == 5 ? .medium : .semibold))
             let style = try #require(
                 headings.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle)
             #expect(style.headerLevel == i + 1 && style.maximumLineHeight == 0)

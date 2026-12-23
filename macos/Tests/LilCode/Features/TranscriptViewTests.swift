@@ -182,6 +182,9 @@ struct TranscriptViewTests {
         #expect(prose.selectedRange() == NSRange(location: 2, length: 2))
         let child = try #require(view.views[view.rows[4].id] as? ToolRow)
         #expect(child.line?.symbol == "magnifyingglass")
+        for row in [workRow, summary, child] {
+            #expect(row.header.caption.font == ReplyFont.body)
+        }
         child.header.invoke()
         #expect(view.views[view.rows[5].id] is ToolDetail)
         host.makeFirstResponder(child.header)
