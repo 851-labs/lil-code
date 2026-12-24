@@ -1,0 +1,251 @@
+/// The rows of a transcript. Groups follow the structure of the events, never
+/// the words in them.
+namespace model
+
+/// Names a row across every redraw: the same entry can be in two turns, and
+/// one entry can have several rows.
+@derive(Eq, Hash) pub struct NodeId { pub turn: str, pub entry: str, pub part: NodePart = NodePart.Content }
+@derive(Eq, Hash) pub enum NodePart {
+    Content
+    Work
+    Group
+    Call
+    Detail
+    Images
+    Actions
+    /// A code block inside a reply, by its offset.
+    Fence { offset: u64 }
+}
+fn node_id(turn: str, entry: str, part: NodePart) -> NodeId { NodeId { turn: turn.clone(), entry: entry.clone(), part: part.clone() } }
+pub fn NodeId.fence(id: NodeId, offset: u64) -> NodeId { NodeId { part: .Fence(offset), ..id.clone() } }
+
+@derive(Eq) pub struct TranscriptLine {
+    pub title: str
+    pub symbol: str = ""
+    /// Indented under a group.
+    pub child: bool = false
+    /// The path to show an icon for, or empty.
+    pub file: str = ""
+}
+
+@derive(Eq) pub enum NodeBody {
+    Message(Block)
+    Line(TranscriptLine)
+    Detail { text: str, child: bool }
+    Images(Vec<ViewedImage>)
+    /// The buttons under an answer, with the text they copy.
+    Actions(str)
+}
+
+pub struct TranscriptNode {
+    pub id: NodeId
+    pub body: NodeBody
+    pub children: Vec<TranscriptNode> = []
+    pub initially_open: bool = false
+}
+
+/// One visible row.
+@derive(Eq) pub struct TranscriptRow {
+    pub id: NodeId
+    pub body: NodeBody
+    pub parent: Option<NodeId> = .None
+    /// Nothing when the row has nothing to disclose.
+    pub expanded: Option<bool> = .None
+}
+
+/// What this window opened, wrapped and scrolled. Two windows can read the
+/// same conversation at different depths.
+pub struct TranscriptChoices {
+    pub open: Map<NodeId, bool> = Map.new()
+    pub wrapped: Set<NodeId> = Set.new()
+    pub offsets: Map<NodeId, f64> = Map.new()
+}
+pub enum TranscriptAction {
+    Expand { id: NodeId, open: bool }
+    Wrap(NodeId)
+    Scroll { id: NodeId, offset: f64 }
+}
+pub fn TranscriptChoices.reduce(mut c: TranscriptChoices, move action: TranscriptAction) {
+    match move action {
+        .Expand { id, open } => c.open.insert(id, open)
+        .Wrap(id) => if !c.wrapped.remove(id) { let _ = c.wrapped.insert(id) }
+        .Scroll { id, offset } => c.offsets.insert(id, offset)
+    }
+}
+
+pub struct TranscriptPlan {
+    pub nodes: Vec<TranscriptNode> = []
+    /// Codex reports structured work, so its turns fold.
+    pub codex: bool = false
+    /// The opening entries of turns that a person stopped.
+    pub stopped_turns: Vec<str> = []
+}
+
+pub fn TranscriptPlan.of(c: Conversation) -> TranscriptPlan {
+    let plan = TranscriptPlan { codex: c.draft.identity.provider == "Codex" }
+    let start = Option<u64>.None
+    for i in 0..c.entries.len() {
+        let entry = c.entries[i]
+        if plan.codex && entry.starts_turn() {
+            if start is .Some(from) { plan.add_turn(c.entries.view_of()[from..i], .Idle) }
+            start = .Some(i)
+        }
+        if start.is_none() {
+            plan.nodes.push(TranscriptNode { id: node_id(entry.id, entry.id, .Content), body: .Message(entry.block.clone()) })
+        }
+    }
+    if start is .Some(from) { plan.add_turn(c.entries.view_of()[from..], c.phase) }
+    plan
+}
+
+/// Grows the last reply without touching any other row. False means that the
+/// plan has to be made again.
+pub fn TranscriptPlan.update_tail(mut plan: TranscriptPlan, entry: Entry) -> bool {
+    if plan.nodes.is_empty() || !(entry.block is .Reply(_)) { return false }
+    let last = plan.nodes.len() - 1
+    if plan.nodes[last].id.entry != entry.id || !(plan.nodes[last].body is .Message(.Reply(_))) { return false }
+    plan.nodes[last].body = .Message(entry.block.clone())
+    true
+}
+
+pub fn TranscriptPlan.rows(plan: TranscriptPlan, choices: TranscriptChoices) -> Vec<TranscriptRow> {
+    let rows: Vec<TranscriptRow> = []
+    for node in plan.nodes { node.add_rows(mut rows, .None, choices) }
+    rows
+}
+priv fn TranscriptNode.add_rows(node: TranscriptNode, mut rows: Vec<TranscriptRow>, parent: Option<NodeId>, choices: TranscriptChoices) {
+    let open = choices.open.get_cloned(node.id) ?? node.initially_open
+    let expanded: Option<bool> = if node.children.is_empty() { .None } else { .Some(open) }
+    rows.push(TranscriptRow { id: node.id.clone(), body: node.body.clone(), parent: parent.clone(), expanded })
+    if node.children.is_empty() || !open { return }
+    for child in node.children { child.add_rows(mut rows, .Some(node.id.clone()), choices) }
+}
+
+priv fn TranscriptPlan.add_turn(mut plan: TranscriptPlan, entries: [Entry], phase: Phase) {
+    let start = entries[0]
+    let turn = start.id.clone()
+    plan.nodes.push(TranscriptNode { id: node_id(turn, turn, .Content), body: .Message(start.block.clone()) })
+    let idle = phase is .Idle
+    let record = start.turn.clone() ?? TurnRecord { outcome: if idle { .Completed } else { .Running } }
+    let time = if record.elapsed is .Some(seconds) { duration(seconds) } else { "" }
+    let end = entries.len()
+    let stopped = false
+    if record.outcome is .Stopped { notice } {
+        stopped = true
+        plan.stopped_turns.push(turn.clone())
+        if end > 1 && entries[end - 1].id == notice { end -= 1 }
+        let title = if time.is_empty() { "You stopped" } else { "You stopped after $time" }
+        plan.nodes.push(TranscriptNode { id: node_id(turn, notice, .Content), body: .Line(TranscriptLine { title }) })
+    }
+
+    // The answer and the code that comes with it stay beside the work, never inside it.
+    let answer: u64 = 1
+    while answer < end && !entries[answer].is_answer() { answer += 1 }
+    let work = work_nodes(entries[1..answer], turn)
+    let completed = record.outcome == Outcome.Completed
+    if completed && !work.is_empty() && answer < end {
+        let title = if time.is_empty() { "Work details" } else { "Worked for $time" }
+        plan.nodes.push(TranscriptNode { id: node_id(turn, turn, .Work), body: .Line(TranscriptLine { title }), children: work })
+    } else {
+        plan.nodes.append_move(work)
+    }
+    plan.nodes.append_move(work_nodes(entries[answer..end], turn))
+    if record.outcome == Outcome.Failed && idle {
+        plan.nodes.push(TranscriptNode {
+            id: node_id(turn, turn, .Work)
+            body: .Line(TranscriptLine { title: "Turn failed", symbol: "exclamationmark.triangle" })
+        })
+    }
+    if !completed && !stopped { return }
+    let copied = answer_text(entries[answer..end])
+    if copied.is_empty() && stopped { copied = last_progress(entries[1..end]) }
+    if !copied.is_empty() { plan.nodes.push(TranscriptNode { id: node_id(turn, turn, .Actions), body: .Actions(copied) }) }
+}
+
+priv fn Entry.is_answer(e: Entry) -> bool { e.block is .Code { .. } || (e.block is .Reply(text) && !text.is_empty()) }
+
+/// The answer as Markdown.
+priv fn answer_text(entries: [Entry]) -> str {
+    let parts: Vec<str> = []
+    for entry in entries {
+        match entry.block {
+            .Reply(text) => parts.push(text.clone())
+            .Code { file, source } => parts.push("```$file\n$source\n```")
+            _ => {}
+        }
+    }
+    std.text.join(parts, "\n\n")
+}
+priv fn last_progress(entries: [Entry]) -> str {
+    let last = ""
+    for entry in entries { if entry.block is .Work(.Progress(text)) { last = text.clone() } }
+    last
+}
+
+/// Rows for a stretch of work. Neighboring tool calls fold into one.
+priv fn work_nodes(entries: [Entry], turn: str) -> Vec<TranscriptNode> {
+    let nodes: Vec<TranscriptNode> = []
+    let group = ToolGroup {}
+    for entry in entries {
+        if entry.block is .Work(.Call(call)) {
+            if !group.accepts(call) { nodes.append_move(group.nodes(turn)); group = ToolGroup {} }
+            group.members.push(ToolMember { id: entry.id.clone(), call: call.clone() })
+            continue
+        }
+        nodes.append_move(group.nodes(turn))
+        group = ToolGroup {}
+        if entry.node(turn) is .Some(node) { nodes.push(node.clone()) }
+    }
+    nodes.append_move(group.nodes(turn))
+    nodes
+}
+
+/// Nothing for a notice that was dismissed.
+priv fn Entry.node(entry: Entry, turn: str) -> Option<TranscriptNode> {
+    let id = node_id(turn, entry.id, .Content)
+    match entry.block {
+        .Work(.Compaction(phase)) => {
+            if phase == Compaction.Dismissed { return .None }
+            .Some(TranscriptNode { id, body: .Line(TranscriptLine { title: phase.label(), symbol: "doc.text" }) })
+        }
+        .Work(.Progress(text)) => .Some(TranscriptNode { id, body: .Message(.Reply(text.clone())) })
+        .Activity { summary, detail } => .Some(TranscriptNode {
+            id, body: .Line(TranscriptLine { title: summary.clone(), symbol: "wrench" }), children: detail_node(turn, entry.id, detail, false)
+        })
+        _ => .Some(TranscriptNode { id, body: .Message(entry.block.clone()) })
+    }
+}
+
+priv fn detail_node(turn: str, entry: str, text: str, child: bool) -> Vec<TranscriptNode> {
+    if text.is_empty() { return [] }
+    [TranscriptNode { id: node_id(turn, entry, .Detail), body: .Detail { text: text.clone(), child } }]
+}
+
+priv fn ToolGroup.nodes(g: ToolGroup, turn: str) -> Vec<TranscriptNode> {
+    if g.members.is_empty() { return [] }
+    let id = node_id(turn, g.members[0].id, .Group)
+    let images = g.images()
+    if !images.is_empty() {
+        let kind = ToolKind.Images(images.clone())
+        let strip = TranscriptNode { id: NodeId { part: .Images, ..id.clone() }, body: .Images(images) }
+        return [TranscriptNode {
+            id, body: .Line(TranscriptLine { title: kind.label(), symbol: kind.symbol() }), children: [strip], initially_open: true
+        }]
+    }
+    let several = g.members.len() > 1
+    let calls = [m.node(turn, several) for m in g.members]
+    if !several { return calls }
+    let summary = g.summary()
+    [TranscriptNode { id, body: .Line(TranscriptLine { title: summary.title.clone(), symbol: summary.symbol.clone() }), children: calls }]
+}
+
+priv fn ToolMember.node(m: ToolMember, turn: str, child: bool) -> TranscriptNode {
+    TranscriptNode {
+        id: node_id(turn, m.id, .Call)
+        body: .Line(TranscriptLine {
+            title: m.call.label(), symbol: m.call.kind.symbol(), child
+            file: if m.call.kind is .Read(path) { path.clone() } else { "" }
+        })
+        children: detail_node(turn, m.id, m.call.detail, child)
+    }
+}
