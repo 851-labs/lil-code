@@ -1,0 +1,220 @@
+/// The stress test: local streams, a long transcript and a real composer in one view.
+namespace pixelbook
+
+@derive(Copy) struct StressScene { view: mac.Obj }
+struct SceneState {
+    parts: SceneParts
+    agents: u64
+    source: StreamSource
+    running: bool = false
+    timer: Option<mac.Obj> = .None
+    last_status: f64 = 0.0
+}
+@derive(Copy) struct SceneParts {
+    canvas: StressCanvas
+    composer: Example
+    start: kit.ActionButton
+    restart: kit.ActionButton
+    places: mac.Obj
+    cache: mac.Obj
+    cache_title: mac.Obj
+    scrolling: mac.Obj
+    scrolling_title: mac.Obj
+    status: mac.Obj
+    rule: mac.Obj
+}
+const STREAM_COUNTS: [u64; 3] = [500, 5, 1]
+
+fn StressScene.new(agents: u64) -> StressScene needs { mac.UI } {
+    let view = kit.surface()
+    kit.set_fill(view, .Some(mac.NSColor.text_background_color()))
+    let secondary = mac.NSColor.secondary_label_color()
+    let p = SceneParts {
+        canvas: StressCanvas.new(), composer: composer_example(0), rule: kit.separator()
+        start: kit.ActionButton.new(kit.ButtonLook { text: "Start", role: .Primary })
+        restart: kit.ActionButton.new(kit.ButtonLook { text: "Reset" })
+        places: plain_segments(["History", "10k lines", "Latest"], "Jump to")
+        cache: scene_switch("Reuse unchanged blocks and visible line layouts", true)
+        scrolling: scene_switch("Automatically scroll with live output", false)
+        cache_title: kit.label("Cache", 12.0, secondary, mac.NSFontWeightRegular())
+        scrolling_title: kit.label("Auto Scroll", 12.0, secondary, mac.NSFontWeightRegular())
+        status: kit.label("Preparing transcript…", 12.0, secondary, mac.NSFontWeightRegular())
+    }
+    kit.add(view, [
+        p.canvas.view, p.rule, p.start.view, p.restart.view, p.places, p.cache, p.cache_title, p.status
+        p.scrolling_title, p.scrolling, p.composer.view
+    ])
+    let _ = view.put(SceneState { parts: p, agents, source: StreamSource.new(agents) })
+    let scene = StressScene { view }
+    kit.on_layout(view, mac.Do.object() { this => scene.arrange(this.bounds().size) })
+    scene.connect(p)
+    scene.load_image()
+    scene
+}
+priv fn scene_switch(name: str, on: bool) -> mac.Obj needs { mac.UI } {
+    let control = mac.make_view(mac.NSSwitch.class_())
+    control.set_control_size(mac.NSControlSizeSmall)
+    control.set_state(if on { mac.NSControlStateValueOn } else { mac.NSControlStateValueOff })
+    control.set_accessibility_label(name)
+    control
+}
+priv fn is_on(control: mac.Obj) -> bool needs { mac.UI } { control.state() == mac.NSControlStateValueOn }
+priv fn StressScene.connect(s: StressScene, p: SceneParts) needs { mac.UI } {
+    p.start.on_press(mac.Do.object() { _sender => s.toggle_run() })
+    p.restart.on_press(mac.Do.object() { _sender => s.reset() })
+    p.places.on_action(mac.Do.object() { sender => s.go(sender.selected_segment()) })
+    p.cache.on_action(mac.Do.object() { sender =>
+        let caching = is_on(sender)
+        p.canvas.change { r => r.caching = caching }
+    })
+    p.scrolling.on_action(mac.Do.object() { sender => if is_on(sender) { s.begin_scrolling() } else { s.end_scrolling() } })
+    p.canvas.on_manual(mac.Do.run() { => s.end_scrolling() })
+    p.canvas.on_prepare(mac.Do.run() { => s.show_status() })
+    p.composer.on_resize(mac.Do.run() { => s.view.set_needs_layout(true) })
+}
+priv fn StressScene.me(s: StressScene) -> mac.Ref<SceneState> needs { mac.UI } { s.view.me<SceneState>() }
+fn StressScene.parts(s: StressScene) -> SceneParts needs { mac.UI } { s.me().read { m => m.parts } }
+
+priv fn StressScene.arrange(s: StressScene, size: objc.CgSize) needs { mac.UI } {
+    let (w, h) = (size.width, size.height)
+    if w < 320.0 || h < 250.0 { return }
+    let p = s.parts()
+    kit.place(p.start.view, 12.0, 10.0, 77.0, 28.0)
+    kit.place(p.restart.view, 95.0, 10.0, 65.0, 28.0)
+    kit.place(p.places, 170.0, 10.0, (w - 278.0).min(260.0), 28.0)
+    kit.place(p.cache, w - 53.0, 13.0, 36.0, 22.0)
+    kit.place(p.cache_title, w - 98.0, 15.0, 44.0, 18.0)
+    kit.place(p.scrolling, w - 53.0, 40.0, 36.0, 22.0)
+    kit.place(p.scrolling_title, w - 128.0, 42.0, 72.0, 18.0)
+    kit.place(p.status, 18.0, 42.0, w - 155.0, 18.0)
+    kit.place(p.rule, 0.0, 66.0, w, 1.0)
+    let width = (w - 28.0).min(760.0)
+    let editor = p.composer.height(width, h - 120.0)
+    let top = h - 12.0 - editor
+    kit.place(p.composer.view, (w - width) / 2.0, top, width, editor)
+    kit.place(p.canvas.view, 0.0, 67.0, w, (top - 76.0).max(64.0))
+}
+
+/// The picture arrives after the first layout, as a real one would.
+priv fn StressScene.load_image(s: StressScene) needs { mac.UI } {
+    let canvas = s.parts().canvas
+    mac.after_keeping([s.view], 0.4, mac.Do.run() { =>
+        let image = mac.app().application_icon_image()
+        canvas.view.own(image)
+        canvas.me().edit { c => c.renderer.set_image(image) }
+        canvas.prepare()
+    })
+}
+fn StressScene.has_image(s: StressScene) -> bool needs { mac.UI } { s.parts().canvas.me().read { c => c.renderer.image.is_some() } }
+
+priv fn StressScene.toggle_run(s: StressScene) needs { mac.UI } {
+    let p = s.parts()
+    if s.me().read({ m => m.running }) {
+        s.pause()
+        p.start.caption("Resume")
+        s.show_status()
+        return
+    }
+    let now = mac.Kit.now()
+    s.me().edit { m =>
+        m.running = true
+        m.source.start(now)
+    }
+    p.start.caption("Stop")
+    let timer = mac.every(1.0 / STREAM_RATE, mac.Do.object() { _timer => s.tick() })
+    s.view.set_extra(c"timer", .Some(timer))
+}
+priv fn StressScene.tick(s: StressScene) needs { mac.UI } {
+    let now = mac.Kit.now()
+    if !s.me().edit({ m => m.source.tick(now) }) { return }
+    let (reply, finished) = s.me().read { m => (m.source.streams[0].log.clone(), m.source.is_finished()) }
+    if finished { s.finish() }
+    s.parts().canvas.change { r => r.set_reply(reply) }
+}
+priv fn StressScene.finish(s: StressScene) needs { mac.UI } {
+    s.pause()
+    let start = s.parts().start
+    start.caption("Start")
+    start.view.set_enabled(false)
+}
+priv fn StressScene.pause(s: StressScene) needs { mac.UI } {
+    if s.view.extra(c"timer") is .Some(timer) { timer.invalidate() }
+    s.view.set_extra(c"timer", .None)
+    s.me().edit { m => m.running = false }
+}
+
+priv fn StressScene.begin_scrolling(s: StressScene) needs { mac.UI } {
+    let canvas = s.parts().canvas
+    canvas.me().edit { c => c.renderer.layout.follow() }
+    canvas.set_automatic(true)
+}
+/// The reader takes over where the motion left the transcript.
+priv fn StressScene.end_scrolling(s: StressScene) needs { mac.UI } {
+    let p = s.parts()
+    p.scrolling.set_state(mac.NSControlStateValueOff)
+    if !p.canvas.is_automatic() { return }
+    let adjustment = p.canvas.top() - p.canvas.me().read { c => c.renderer.layout.top }
+    p.canvas.set_automatic(false)
+    p.canvas.scroll(adjustment)
+}
+priv fn StressScene.go(s: StressScene, place: i64) needs { mac.UI } {
+    let p = s.parts()
+    p.scrolling.set_state(mac.NSControlStateValueOff)
+    if p.canvas.is_automatic() { p.canvas.set_automatic(false) }
+    p.canvas.change { r => match place {
+        0 => r.layout.jump(StressPosition { id: "log/0", offset: 0 })
+        1 => r.layout.jump(middle_of_fence())
+        _ => r.layout.follow()
+    } }
+}
+
+/// Changes how many streams run. The typed draft stays.
+fn StressScene.set_agents(s: StressScene, agents: u64) needs { mac.UI } {
+    if s.me().read({ m => m.agents }) == agents { return }
+    s.me().edit { m => m.agents = agents }
+    s.reset()
+}
+/// Starts over with new streams and the first transcript. The typed draft stays.
+fn StressScene.reset(s: StressScene) needs { mac.UI } {
+    let p = s.parts()
+    s.pause()
+    p.scrolling.set_state(mac.NSControlStateValueOff)
+    s.me().edit { m =>
+        m.source = StreamSource.new(m.agents)
+        m.last_status = 0.0
+    }
+    p.start.view.set_enabled(true)
+    p.start.caption("Start")
+    let caching = is_on(p.cache)
+    p.canvas.me().edit { c =>
+        let image = c.renderer.image
+        c.renderer = StressRenderer.new()
+        c.renderer.image = image
+        c.renderer.caching = caching
+    }
+    p.canvas.set_automatic(false)
+}
+fn StressScene.stop(s: StressScene) needs { mac.UI } {
+    let p = s.parts()
+    s.pause()
+    p.canvas.stop()
+    p.composer.detach()
+}
+
+priv fn StressScene.show_status(s: StressScene) needs { mac.UI } {
+    let p = s.parts()
+    let summary = p.canvas.me().read { c => c.renderer.summary() }
+    p.places.set_selected_segment(summary.place)
+    let now = mac.Kit.now()
+    let (running, last, agents, revision) = s.me().read { m => (m.running, m.last_status, m.agents, m.source.revision()) }
+    // Text that changes with every update can't be read.
+    if running && now - last <= 0.25 { return }
+    s.me().edit { m => m.last_status = now }
+    let state = if running { "$revision updates" } else if revision == 0 { "Ready" } else { "Stopped at $revision" }
+    p.status.set_string_value(std.text.join([model.counted(agents, "local stream"), state, model.counted(summary.rows, "row"), "${summary.lines} lines", summary.colors], "   ·   "))
+}
+struct StressSummary { place: i64, rows: u64, lines: u64, colors: str }
+priv fn StressRenderer.summary(r: StressRenderer) -> StressSummary {
+    let place = if r.layout.following { 2 } else if r.frame.blocks.any({ b => b.id == FENCE_ID }) { 1 } else { 0 }
+    StressSummary { place, rows: r.frame.blocks.len(), lines: r.frame.lines.len(), colors: if r.frame.colored > 0 { "Syntax colors" } else { "Plain text" } }
+}

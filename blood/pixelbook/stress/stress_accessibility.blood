@@ -1,0 +1,72 @@
+/// What VoiceOver sees of the stress test's canvas: one element for each visible block.
+namespace pixelbook
+
+struct SpokenBlock { id: str, label: str, role: SpokenRole, open: bool, rect: objc.CgRect }
+@derive(Copy, Eq) enum SpokenRole { Text, Image, Tool }
+
+fn StressCanvas.spoken_blocks(c: StressCanvas) -> Vec<mac.Obj> needs { mac.UI } {
+    let top = c.top()
+    let height = c.view.bounds().size.height
+    let elements: Vec<mac.Obj> = []
+    for b in c.me().read({ s => s.renderer.spoken_blocks(top, height) }) { elements.push(c.spoken(b)) }
+    elements
+}
+priv fn StressRenderer.spoken_blocks(r: StressRenderer, top: f64, height: f64) -> Vec<SpokenBlock> {
+    let result: Vec<SpokenBlock> = []
+    for i in 0..r.frame.blocks.len() {
+        let place = r.frame.blocks[i].rect
+        let from = (place.origin.y - top).max(0.0)
+        let to = (place.origin.y + place.size.height - top).min(height)
+        if to <= from { continue }
+        let e = r.frame.blocks[i].entry
+        let (label, role) = match r.layout.leaves[e.leaf].rows[e.index].content {
+            .Text(t) => (r.visible_words(t, i, top, height), SpokenRole.Text)
+            .Tool(title) => (title.clone(), SpokenRole.Tool)
+            .Image(title) => (title.clone(), SpokenRole.Image)
+            .Checks(title) => (title.clone(), SpokenRole.Text)
+        }
+        result.push(SpokenBlock { id: r.frame.blocks[i].id.clone(), label, role, open: r.frame.blocks[i].expanded, rect: mac.rect(place.origin.x, from, place.size.width, to - from) })
+    }
+    result
+}
+/// A block can have 10,000 lines, so it only says the ones on screen.
+priv fn StressRenderer.visible_words(r: StressRenderer, t: StressText, block: u64, top: f64, height: f64) -> str {
+    let from = Option<u64>.None
+    let to: u64 = 0
+    for l in r.frame.lines {
+        if l.block != block || l.rect.origin.y + l.rect.size.height <= top || l.rect.origin.y >= top + height { continue }
+        if from.is_none() { from = .Some(l.start()) }
+        to = l.end()
+    }
+    let .Some(start) = from else { return "" }
+    let first = (Place { unit: 0, byte: 0 }).advanced(t.words, start)
+    t.words[first.byte..first.advanced(t.words, to).byte].clone()
+}
+priv fn StressCanvas.spoken(c: StressCanvas, b: SpokenBlock) -> mac.Obj needs { mac.UI } {
+    let element = mac.make(spoken_class())
+    let _ = element.put(b.id.clone())
+    element.set_accessibility_parent(.Some(c.view))
+    element.set_accessibility_label(b.label)
+    element.set_accessibility_role(match b.role {
+        .Text => mac.NSAccessibilityStaticTextRole()
+        .Image => mac.NSAccessibilityImageRole()
+        .Tool => mac.NSAccessibilityDisclosureTriangleRole()
+    })
+    if b.role == SpokenRole.Tool { element.set_accessibility_expanded(b.open) }
+    if c.view.window() is .Some(window) { element.set_accessibility_frame(window.convert_rect_to_screen(c.view.convert_rect_to_view(b.rect, .None))) }
+    element
+}
+/// The element's state is the ID of its block.
+priv fn spoken_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"PBStressBlock") is .Some(k) { return k }
+    let c = mac.define(c"PBStressBlock", mac.NSAccessibilityElement.class_())
+    c.on(c"accessibilityPerformPress", mac.On.ask() { this =>
+        let tool = this.accessibility_role() == mac.NSAccessibilityDisclosureTriangleRole()
+        if tool && this.accessibility_parent() is .Some(view) {
+            let id = this.me<str>().get()
+            StressCanvas { view }.change { r => r.layout.toggle(id) }
+        }
+        tool
+    })
+    c.done()
+}

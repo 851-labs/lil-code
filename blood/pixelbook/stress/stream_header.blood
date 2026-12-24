@@ -1,0 +1,42 @@
+/// Chooses how many local streams the stress test runs. It stands where other pages have their title.
+namespace pixelbook
+
+@derive(Copy) struct StreamHeader { label: mac.Obj, counts: mac.Obj }
+const STREAM_HEADER_HEIGHT: f64 = 48.0
+
+fn StreamHeader.new() -> StreamHeader needs { mac.UI } {
+    let counts = plain_segments(["$n" for n in STREAM_COUNTS], "Number of local streams")
+    counts.set_refuses_first_responder(true)
+    StreamHeader { label: kit.label("Local streams", 13.0, mac.NSColor.label_color(), mac.NSFontWeightMedium()), counts }
+}
+/// Segments in AppKit's regular size, without the look of tabs that `kit.SegmentPicker` has.
+fn plain_segments(labels: Vec<str>, name: str) -> mac.Obj needs { mac.UI } {
+    let view = mac.make_view(mac.NSSegmentedControl.class_())
+    view.set_tracking_mode(mac.NSSegmentSwitchTrackingSelectOne)
+    view.set_segment_count(labels.len().to_i64())
+    for i in 0..labels.len() { view.set_label_for_segment(labels[i], i.to_i64()) }
+    view.set_accessibility_label(name)
+    view
+}
+/// Shows the header for a variant of the stress test, or hides it for any other story.
+fn StreamHeader.show(h: StreamHeader, story: Story, variant: u64) needs { mac.UI } {
+    let hidden = story.id != STRESS_ID
+    h.label.set_hidden(hidden)
+    h.counts.set_hidden(hidden)
+    if hidden { return }
+    h.counts.set_selected_segment(variant.to_i64())
+    h.counts.set_tool_tip(story.help)
+}
+/// Runs the stress test with the count that the user picks. The scene and its draft stay.
+fn StreamHeader.control(h: StreamHeader, scene: StressScene) needs { mac.UI } {
+    h.counts.on_action(mac.Do.object() { sender =>
+        let picked = sender.selected_segment()
+        if picked >= 0 { scene.set_agents(STREAM_COUNTS[picked.to_u64()]) }
+    })
+}
+fn StreamHeader.arrange(h: StreamHeader, width: f64, reset: Option<kit.ActionButton>) needs { mac.UI } {
+    kit.place(h.label, 0.0, 13.0, 96.0, 20.0)
+    let size = h.counts.fitting_size()
+    kit.place(h.counts, 99.0, (46.0 - size.height) / 2.0, size.width, size.height)
+    if reset is .Some(button) { kit.place(button.view, width - 34.0, 6.0, 34.0, 34.0) }
+}

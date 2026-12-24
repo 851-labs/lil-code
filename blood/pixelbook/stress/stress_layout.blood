@@ -1,0 +1,228 @@
+/// Where every row of the stress test's transcript is, and which part of it the reader sees.
+namespace pixelbook
+
+@derive(Eq) struct StressPosition { id: str, offset: u64 }
+@derive(Eq) struct StressSelection { start: StressPosition, end: StressPosition }
+/// The text at the top of the viewport. Rows above it can change height without moving it.
+@derive(Eq) struct ReadingAnchor { position: StressPosition, delta: f64, ancestors: Vec<str> }
+
+/// One row. It knows its height but owns no text layout, so 20,000 of them are cheap.
+struct StressRow {
+    id: str
+    content: StressContent
+    has_children: bool
+    ancestors: Vec<str>
+    /// Empty for rows that aren't text.
+    parts: Vec<Fragment> = []
+    /// One height for each part, a guess until it is measured.
+    lines: HeightIndex = HeightIndex {}
+    height: f64
+}
+/// Parts of one document. Replacing the reply leaves the 10,000 rows before it alone.
+@derive(Copy, Eq) enum StressRegion { History, Reply, Continuation }
+priv fn StressRegion.index(r: StressRegion) -> u64 { match r { .History => 0, .Reply => 1, .Continuation => 2 } }
+struct StressLeaf {
+    roots: Vec<StressBlock> = []
+    rows: Vec<StressRow> = []
+    places: Map<str, u64> = Map.new()
+    heights: HeightIndex = HeightIndex {}
+}
+struct StressLayout {
+    leaves: Vec<StressLeaf> = [StressLeaf {}, StressLeaf {}, StressLeaf {}]
+    heights: HeightIndex = HeightIndex.new([0.0, 0.0, 0.0])
+    open: Set<str> = Set.new()
+    width: f64 = 0.0
+    viewport: f64 = 0.0
+    top: f64 = 0.0
+    /// Whether new text keeps the end in view.
+    following: bool = true
+}
+/// A row's place in the document.
+@derive(Copy) struct StressEntry { leaf: u64, index: u64, y: f64, height: f64, ordinal: u64 }
+fn StressEntry.end(e: StressEntry) -> f64 { e.y + e.height }
+
+fn StressRow.new(b: StressBlock, ancestors: Vec<str>) -> StressRow {
+    let row = StressRow {
+        id: b.id.clone(), content: b.content.clone(), has_children: !b.children.is_empty(), ancestors: ancestors.clone()
+        height: match b.content { .Image(_) => 48.0, .Checks(_) => 44.0, _ => 32.0 }
+    }
+    if b.content is .Text(t) {
+        row.parts = fragments(t.words)
+        row.reset_width()
+    }
+    row
+}
+/// Forgets the measured heights.
+priv fn StressRow.reset_width(mut r: StressRow) {
+    let (line, padding) = match r.content { .Text(t) => (t.line_height(), t.top() + t.bottom()), _ => return }
+    r.lines = HeightIndex.new([line for _p in r.parts])
+    r.height = r.lines.total() + padding
+}
+fn StressRow.inset(r: StressRow) -> f64 { 18.0 + std.num.min(r.ancestors.len(), 5).to_f64() * 15.0 }
+fn StressRow.available_width(r: StressRow, width: f64) -> f64 { (width - r.inset() - 18.0).max(60.0) }
+priv fn StressRow.y_of(r: StressRow, offset: u64) -> f64 {
+    let .Text(t) = r.content else { return 0.0 }
+    t.top() + r.lines.offset(r.part_at(offset))
+}
+/// The part that contains a UTF-16 offset.
+fn StressRow.part_at(r: StressRow, offset: u64) -> u64 {
+    let low: u64 = 0
+    let high = r.parts.len()
+    while low + 1 < high {
+        let middle = (low + high) / 2
+        if r.parts[middle].range.start <= offset { low = middle } else { high = middle }
+    }
+    low
+}
+priv fn StressRow.anchor(r: StressRow, y: f64) -> ReadingAnchor {
+    let offset = match r.content {
+        .Text(t) => r.parts[std.num.min(r.lines.at(y - t.top()), r.parts.len() - 1)].range.start
+        _ => 0
+    }
+    ReadingAnchor { position: StressPosition { id: r.id.clone(), offset }, delta: y - r.y_of(offset), ancestors: r.ancestors.clone() }
+}
+
+fn StressLayout.height(l: StressLayout) -> f64 { l.heights.total() }
+fn StressLayout.limit(l: StressLayout) -> f64 { (l.height() - l.viewport).max(0.0) }
+fn StressLayout.reply_start(l: StressLayout) -> f64 { l.heights.offset(1) }
+fn StressLayout.reply_end(l: StressLayout) -> f64 { l.heights.offset(2) }
+
+fn StressLayout.entry_at(l: StressLayout, leaf: u64, index: u64) -> StressEntry {
+    let ordinal = index
+    for i in 0..leaf { ordinal += l.leaves[i].rows.len() }
+    StressEntry { leaf, index, y: l.heights.offset(leaf) + l.leaves[leaf].heights.offset(index), height: l.leaves[leaf].rows[index].height, ordinal }
+}
+fn StressLayout.find(l: StressLayout, id: str) -> Option<StressEntry> {
+    for i in 0..l.leaves.len() {
+        if l.leaves[i].places.lookup(id) is .Some(index) { return .Some(l.entry_at(i, index)) }
+    }
+    .None
+}
+fn StressLayout.at(l: StressLayout, y: f64) -> Option<StressEntry> {
+    let leaf = l.heights.at(y)
+    if leaf >= l.leaves.len() { return .None }
+    let index = l.leaves[leaf].heights.at(y - l.heights.offset(leaf))
+    if index >= l.leaves[leaf].rows.len() { .None } else { .Some(l.entry_at(leaf, index)) }
+}
+
+/// Take this before a change, and give it to `restore` after it. None while following.
+fn StressLayout.anchor(l: StressLayout) -> Option<ReadingAnchor> {
+    if l.following { return .None }
+    let .Some(e) = l.at(l.top) else { return .None }
+    .Some(l.leaves[e.leaf].rows[e.index].anchor(l.top - e.y))
+}
+/// Puts the same text at the top again, or the closest parent that is still there.
+fn StressLayout.restore(mut l: StressLayout, saved: Option<ReadingAnchor>) {
+    if l.following {
+        l.top = l.limit()
+        return
+    }
+    l.top = l.clamped(match saved { .Some(a) => l.anchored_top(a), .None => l.top })
+}
+priv fn StressLayout.anchored_top(l: StressLayout, a: ReadingAnchor) -> f64 {
+    if l.find(a.position.id) is .Some(e) { return e.y + l.leaves[e.leaf].rows[e.index].y_of(a.position.offset) + a.delta }
+    for i in 0..a.ancestors.len() {
+        if l.find(a.ancestors[a.ancestors.len() - 1 - i]) is .Some(e) { return e.y }
+    }
+    l.top
+}
+priv fn StressLayout.clamped(l: StressLayout, y: f64) -> f64 { y.max(0.0).min(l.limit()) }
+
+fn StressLayout.set_size(mut l: StressLayout, width: f64, viewport: f64) {
+    if l.width == width && l.viewport == viewport { return }
+    let saved = l.anchor()
+    l.viewport = viewport
+    if l.width != width {
+        l.width = width
+        for i in 0..l.leaves.len() {
+            for j in 0..l.leaves[i].rows.len() { l.leaves[i].rows[j].reset_width() }
+            l.leaves[i].index_heights()
+            l.heights.set(i, l.leaves[i].heights.total())
+        }
+    }
+    l.restore(saved)
+}
+priv fn StressLeaf.index_heights(mut leaf: StressLeaf) { leaf.heights = HeightIndex.new([r.height for r in leaf.rows]) }
+
+fn StressLayout.replace(mut l: StressLayout, part: StressRegion, roots: Vec<StressBlock>) {
+    let saved = l.anchor()
+    l.rebuild(part.index(), roots)
+    l.restore(saved)
+}
+/// Replaces the reply after its first `kept` blocks. Those keep their measured heights.
+fn StressLayout.replace_reply_end(mut l: StressLayout, kept: u64, blocks: Vec<StressBlock>) {
+    let saved = l.anchor()
+    let rows: Vec<StressRow> = []
+    let none: Vec<str> = []
+    for b in blocks { rows.push(StressRow.new(b, none)) }
+    l.leaves[1].replace_end(kept, move rows)
+    l.heights.set(1, l.leaves[1].heights.total())
+    l.restore(saved)
+}
+priv fn StressLeaf.replace_end(mut leaf: StressLeaf, kept: u64, move rows: Vec<StressRow>) {
+    for i in kept..std.num.max(leaf.rows.len(), kept) { let _ = leaf.places.remove(leaf.rows[i].id) }
+    leaf.rows = leaf.rows.slice(0, kept)
+    for row in rows {
+        leaf.places.insert(row.id.clone(), leaf.rows.len())
+        leaf.rows.push(row.clone())
+    }
+    leaf.index_heights()
+}
+priv fn StressLayout.rebuild(mut l: StressLayout, i: u64, roots: Vec<StressBlock>) {
+    let next = StressLeaf { roots: roots.clone() }
+    let none: Vec<str> = []
+    next.add_rows(roots, none, l.leaves[i], l.open)
+    next.index_heights()
+    l.leaves[i] = move next
+    l.heights.set(i, l.leaves[i].heights.total())
+}
+/// Rows that didn't change keep their measured heights. Hidden children get no rows.
+priv fn StressLeaf.add_rows(mut leaf: StressLeaf, blocks: Vec<StressBlock>, ancestors: Vec<str>, old: StressLeaf, open: Set<str>) {
+    for b in blocks {
+        leaf.places.insert(b.id.clone(), leaf.rows.len())
+        leaf.rows.push(old.unchanged_row(b, ancestors) ?? StressRow.new(b, ancestors))
+        if b.children.is_empty() || !open.contains(b.id) { continue }
+        let path = ancestors.clone()
+        path.push(b.id.clone())
+        leaf.add_rows(b.children, path, old, open)
+    }
+}
+priv fn StressLeaf.unchanged_row(leaf: StressLeaf, b: StressBlock, ancestors: Vec<str>) -> Option<StressRow> {
+    let .Some(i) = leaf.places.lookup(b.id) else { return .None }
+    let same = leaf.rows[i].content == b.content && leaf.rows[i].has_children != b.children.is_empty() && leaf.rows[i].ancestors == ancestors
+    if same { .Some(leaf.rows[i].clone()) } else { .None }
+}
+
+/// Opens or closes a tool.
+fn StressLayout.toggle(mut l: StressLayout, id: str) {
+    let .Some(e) = l.find(id) else { return }
+    if !(l.leaves[e.leaf].rows[e.index].content is .Tool(_)) { return }
+    let saved = l.anchor()
+    if !l.open.remove(id) { let _ = l.open.insert(id.clone()) }
+    let roots = l.leaves[e.leaf].roots.clone()
+    l.rebuild(e.leaf, roots)
+    l.restore(saved)
+}
+/// Records a row's real height. The caller keeps the anchor.
+fn StressLayout.measured(mut l: StressLayout, e: StressEntry, height: f64) {
+    if l.leaves[e.leaf].rows[e.index].height == height { return }
+    l.leaves[e.leaf].rows[e.index].height = height
+    l.leaves[e.leaf].heights.set(e.index, height)
+    l.heights.set(e.leaf, l.leaves[e.leaf].heights.total())
+}
+/// Records the height of one part of a text row.
+fn StressLayout.measured_part(mut l: StressLayout, e: StressEntry, part: u64, height: f64) { l.leaves[e.leaf].rows[e.index].lines.set(part, height) }
+
+fn StressLayout.scroll(mut l: StressLayout, delta: f64) {
+    l.top = l.clamped(l.top + delta)
+    l.following = l.top == l.limit()
+}
+fn StressLayout.jump(mut l: StressLayout, p: StressPosition) {
+    let .Some(e) = l.find(p.id) else { return }
+    l.following = false
+    l.top = l.clamped(e.y + l.leaves[e.leaf].rows[e.index].y_of(p.offset))
+}
+fn StressLayout.follow(mut l: StressLayout) {
+    l.following = true
+    l.top = l.limit()
+}

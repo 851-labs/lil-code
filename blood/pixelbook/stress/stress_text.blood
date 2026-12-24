@@ -1,0 +1,101 @@
+/// Lays out one piece of the stress test's text.
+namespace pixelbook
+
+@derive(Copy) struct ShapedLine { line: mac.TextLine, range: mac.NSRange }
+/// The wrapped lines of one `Fragment`. Their ranges count from its start.
+struct ShapedPart { lines: Vec<ShapedLine> = [], colored: u64 = 0 }
+
+priv fn italic(font: mac.Obj) -> mac.Obj needs { mac.UI } { mac.NSFontManager.shared_font_manager().convert_font_to_have_trait(font, mac.NSItalicFontMask) }
+priv fn semibold(size: f64) -> mac.Obj needs { mac.UI } { kit.font(size, mac.NSFontWeightSemibold()) }
+priv fn regular(size: f64) -> mac.Obj needs { mac.UI } { kit.font(size, mac.NSFontWeightRegular()) }
+priv fn mono() -> mac.Obj needs { mac.UI } { mac.NSFont.monospaced_system_font_of_size_weight(12.5, mac.NSFontWeightRegular()) }
+
+priv fn StressText.font(t: StressText) -> mac.Obj needs { mac.UI } {
+    match t.kind {
+        .Code { .. } => mono()
+        .Heading { level } => semibold(if level <= 2 { 18.0 } else { 15.0 })
+        .Table { header } => if header { semibold(14.0) } else { regular(14.0) }
+        _ => regular(14.0)
+    }
+}
+
+fn StressText.shape(t: StressText, part: Fragment, width: f64, tokens: Vec<text.Highlight>) -> ShapedPart needs { mac.UI } {
+    let color = if t.quote_depth > 0 { mac.NSColor.secondary_label_color() } else { mac.NSColor.label_color() }
+    let words = attributed(t.words[part.first..part.end].clone(), t.font(), color)
+    for i in 0..t.styles.len() {
+        if shared(part.range, t.styles[i].range) is .Some(r) { t.add_style(words, i, r) }
+    }
+    let colored: u64 = 0
+    for i in first_token(tokens, part.range.start)..tokens.len() {
+        if tokens[i].range.start >= part.range.end() { break }
+        let .Some(r) = shared(part.range, tokens[i].range) else { continue }
+        let .Some(tint) = token_color(tokens[i].role) else { continue }
+        words.add_attribute_value_range(mac.NSForegroundColorAttributeName(), tint, r)
+        colored += 1
+    }
+    ShapedPart { lines: [ShapedLine { line: l.line, range: l.range } for l in mac.break_lines(words, width)], colored }
+}
+priv fn attributed(words: str, font: mac.Obj, color: mac.Obj) -> mac.Obj needs { mac.UI } {
+    let attributes = mac.dict([(mac.ns(mac.NSFontAttributeName()), font), (mac.ns(mac.NSForegroundColorAttributeName()), color)])
+    mac.NSMutableAttributedString.init_with_string_attributes(words, .Some(attributes))
+}
+/// The part of `b` inside `a`, counted from the start of `a`.
+priv fn shared(a: text.Range, b: text.Range) -> Option<mac.NSRange> {
+    let start = std.num.max(a.start, b.start)
+    let end = std.num.min(a.end(), b.end())
+    if start >= end { .None } else { .Some(mac.range(start - a.start, end - start)) }
+}
+priv fn StressText.add_style(t: StressText, words: mac.Obj, index: u64, r: mac.NSRange) needs { mac.UI } {
+    match t.styles[index].kind {
+        .Code => words.add_attribute_value_range(mac.NSFontAttributeName(), mono(), r)
+        .Link { .. } => words.add_attribute_value_range(mac.NSForegroundColorAttributeName(), mac.NSColor.link_color(), r)
+        .Strikethrough => ()
+        .Strong => words.add_attribute_value_range(mac.NSFontAttributeName(), if t.is_inside(index, .Emphasis) { italic(semibold(14.0)) } else { semibold(14.0) }, r)
+        .Emphasis => words.add_attribute_value_range(mac.NSFontAttributeName(), italic(if t.is_inside(index, .Strong) { semibold(14.0) } else { regular(14.0) }), r)
+    }
+}
+/// Whether a style that opened earlier covers this one. Nested styles add up.
+priv fn StressText.is_inside(t: StressText, index: u64, kind: text.InlineKind) -> bool {
+    for i in 0..index {
+        if t.styles[i].kind == kind && t.styles[i].range.end() >= t.styles[index].range.end() { return true }
+    }
+    false
+}
+/// Finds the first token that ends after `start` without visiting the lines before it.
+priv fn first_token(tokens: Vec<text.Highlight>, start: u64) -> u64 {
+    let low: u64 = 0
+    let high = tokens.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if tokens[middle].range.end() <= start { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+priv fn token_color(role: text.HighlightRole) -> Option<mac.Obj> needs { mac.UI } {
+    match role {
+        .Plain => .None
+        .Keyword => .Some(mac.NSColor.system_pink_color())
+        .String => .Some(mac.NSColor.system_red_color())
+        .Number => .Some(mac.NSColor.system_blue_color())
+        .Type => .Some(mac.NSColor.system_teal_color())
+        .Call => .Some(mac.NSColor.system_purple_color())
+        .Comment => .Some(mac.NSColor.secondary_label_color())
+    }
+}
+
+/// A short label in the middle of `r`'s height, cut off when it doesn't fit.
+fn draw_stress_label(words: str, r: objc.CgRect, color: mac.Obj, bold: bool) needs { mac.UI } {
+    if r.size.width <= 0.0 { return }
+    let font = if bold { semibold(12.0) } else { regular(12.0) }
+    let ellipsis = mac.TextLine.new(attributed("…", font, color))
+    mac.TextLine.new(attributed(words, font, color)).fitted(r.size.width, ellipsis).draw(r)
+}
+
+test "Styles and tokens are cut to their piece" {
+    let piece = text.Range { start: 10, length: 10 }
+    assert shared(piece, text.Range { start: 5, length: 8 }) == .Some(mac.range(0, 3))
+    assert shared(piece, text.Range { start: 18, length: 9 }) == .Some(mac.range(8, 2))
+    assert shared(piece, text.Range { start: 20, length: 4 }).is_none()
+    let tokens = [text.Highlight { range: text.Range { start: i * 4, length: 3 }, role: .Keyword } for i in 0..10u64]
+    assert first_token(tokens, 0) == 0 && first_token(tokens, 7) == 2 && first_token(tokens, 99) == 10
+}

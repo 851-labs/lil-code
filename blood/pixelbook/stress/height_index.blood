@@ -1,0 +1,67 @@
+/// Finds the row at a height among thousands, without adding them all up.
+namespace pixelbook
+
+/// Prefix sums with point updates. The same lookup finds a block in the document and a line in a block.
+struct HeightIndex { values: Vec<f64> = [], priv tree: Vec<f64> = [0.0] }
+
+/// How many items slot `i` of the tree adds up.
+priv fn lowest_bit(i: u64) -> u64 { i & (~i).wrapping_add(1) }
+
+fn HeightIndex.new(values: Vec<f64>) -> HeightIndex {
+    let tree: Vec<f64> = [0.0]
+    for v in values { tree.push(v) }
+    for i in 1..tree.len() {
+        let parent = i + lowest_bit(i)
+        if parent < tree.len() { tree[parent] = tree[parent] + tree[i] }
+    }
+    HeightIndex { values: values.clone(), tree }
+}
+fn HeightIndex.count(h: HeightIndex) -> u64 { h.values.len() }
+fn HeightIndex.total(h: HeightIndex) -> f64 { h.offset(h.count()) }
+fn HeightIndex.set(mut h: HeightIndex, index: u64, value: f64) {
+    let delta = value - h.values[index]
+    if delta == 0.0 { return }
+    h.values[index] = value
+    let i = index + 1
+    while i < h.tree.len() {
+        h.tree[i] = h.tree[i] + delta
+        i += lowest_bit(i)
+    }
+}
+/// Where item `index` starts.
+fn HeightIndex.offset(h: HeightIndex, index: u64) -> f64 {
+    let i = index
+    let sum = 0.0
+    while i > 0 {
+        sum += h.tree[i]
+        i -= lowest_bit(i)
+    }
+    sum
+}
+/// The item at `y`. Items without a height are never found. Past the end it is the count.
+fn HeightIndex.at(h: HeightIndex, y: f64) -> u64 {
+    if y < 0.0 { return 0 }
+    let bit: u64 = 1
+    while bit * 2 <= h.count() { bit *= 2 }
+    let i: u64 = 0
+    let rest = y
+    while bit > 0 {
+        let next = i + bit
+        if next <= h.count() && h.tree[next] <= rest {
+            rest -= h.tree[next]
+            i = next
+        }
+        bit /= 2
+    }
+    i
+}
+
+test "Lookup uses half-open ranges" {
+    let h = HeightIndex.new([0.0, 12.0, 16.0, 0.0, 8.0])
+    assert h.at(0.0) == 1 && h.at(12.0) == 2
+    assert h.at(28.0) == 4 && h.at(36.0) == 5
+    h.set(1, 20.0)
+    assert h.offset(2) == 20.0 && h.total() == 44.0
+    assert h.at(43.9) == 4
+    assert HeightIndex.new([]).at(0.0) == 0
+}

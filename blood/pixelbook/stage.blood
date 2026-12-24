@@ -8,6 +8,8 @@ struct StageState {
     column: mac.Obj
     title: mac.Obj
     introduction: mac.Obj
+    /// Replaces both on the page of the stress test, which keeps one live scene.
+    streams: StreamHeader
     /// The ID of the story on the page.
     story: str = ""
     sections: Vec<GuideSection> = []
@@ -26,8 +28,9 @@ fn Stage.new() -> Stage needs { mac.UI } {
     let scroll = kit.scroll_view(page, false)
     view.add_subview(scroll)
     page.add_subview(column)
-    kit.add(column, [title, introduction])
-    let _ = view.put(StageState { scroll, page, column, title, introduction })
+    let streams = StreamHeader.new()
+    kit.add(column, [title, introduction, streams.label, streams.counts])
+    let _ = view.put(StageState { scroll, page, column, title, introduction, streams })
     let stage = Stage { view }
     kit.on_layout(view, mac.Do.object() { _this => stage.arrange() })
     view.on_notification(mac.NSViewBoundsDidChangeNotification(), scroll.content_view(), mac.Do.object() { _note => stage.viewport_changed() })
@@ -56,11 +59,15 @@ fn Stage.mount(s: Stage, story: Story, section: u64) needs { mac.UI } {
     now.scroll.set_accessibility_label(story.title)
     now.title.set_string_value(story.title)
     now.introduction.set_string_value(story.help)
+    let stress = story.id == STRESS_ID
+    now.title.set_hidden(stress)
+    now.introduction.set_hidden(stress)
+    now.streams.show(story, section)
     s.me().edit { m => m.story = story.id.clone() }
-    for i in 0..story.variants.len() { s.add_section(story, i) }
+    if stress { s.add_stress(story, section) } else { for i in 0..story.variants.len() { s.add_section(story, i) } }
     s.view.set_needs_layout(true)
     s.view.layout_subtree_if_needed()
-    s.reveal(section)
+    s.reveal(if stress { 0 } else { section })
     s.start_visible_examples()
 }
 priv fn Stage.add_section(s: Stage, story: Story, variant: u64) needs { mac.UI } {
@@ -73,6 +80,21 @@ priv fn Stage.add_section(s: Stage, story: Story, variant: u64) needs { mac.UI }
     }
     s.me().edit { m => m.sections.push(section) }
     s.me().get().column.add_subview(section.view)
+}
+/// Reset keeps the scene here, because it also holds the user's draft.
+priv fn Stage.add_stress(s: Stage, story: Story, variant: u64) needs { mac.UI } {
+    let live = stress_example(variant)
+    let scene = StressScene { view: live.view }
+    let section = GuideSection.new("", live, preview_style(story.id), .None)
+    s.watch(live)
+    s.me().edit { m => m.sections.push(section) }
+    let now = s.me().get()
+    now.column.add_subview(section.view)
+    now.streams.control(scene)
+    if section.parts().reset is .Some(button) {
+        now.column.add_subview(button.view)
+        button.on_press(mac.Do.object() { _sender => scene.reset() })
+    }
 }
 priv fn Stage.watch(s: Stage, live: Example) needs { mac.UI } {
     live.on_resize(mac.Do.run() { => s.view.set_needs_layout(true) })
@@ -96,7 +118,11 @@ fn Stage.clear(s: Stage) needs { mac.UI } {
         m.sections.clear()
         m.waiting_for_display = false
     }
-    for section in old { section.stop() }
+    for section in old {
+        // The stress test's button is on the page, not in its section.
+        if section.parts().reset is .Some(button) { button.view.remove_from_superview() }
+        section.stop()
+    }
 }
 
 /// A keyboard reset always targets a single visible example.
@@ -200,6 +226,13 @@ priv fn Stage.arrange(s: Stage) needs { mac.UI } {
 }
 /// Stacks the title, introduction and sections. Returns the height of the page.
 priv fn Stage.arrange_column(_s: Stage, now: StageState, width: f64, viewport: f64) -> f64 needs { mac.UI } {
+    if now.story == STRESS_ID {
+        let reset = now.sections[0].parts().reset
+        now.streams.arrange(width, reset)
+        let height = now.sections[0].arrange(width, viewport - STREAM_HEADER_HEIGHT - 14.0)
+        kit.place(now.sections[0].view, 0.0, STREAM_HEADER_HEIGHT, width, height)
+        return viewport.max(STREAM_HEADER_HEIGHT + height + 14.0)
+    }
     kit.place(now.title, 0.0, 32.0, width, 36.0)
     let y = 75.0 + place_paragraph(now.introduction, 75.0, width) + 34.0
     let available = (viewport - 210.0).max(320.0).min(540.0)

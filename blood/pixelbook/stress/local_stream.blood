@@ -1,0 +1,94 @@
+/// Local text that arrives like replies from many agents. It reads no files and opens no sockets.
+namespace pixelbook
+
+const STREAM_CHUNK: u64 = 64
+const STREAM_RATE: f64 = 20.0
+/// A run ends here, so that an open gallery can't grow a log forever.
+const STREAM_LIMIT: u64 = 6000
+
+/// Every stream has its own text and log. The text is ASCII, so any cut is a character boundary.
+/// Cuts still fall inside markup and code.
+struct LocalStream { corpus: str, log: str = "", revision: u64 = 0 }
+
+priv const HEADINGS: [str; 4] = ["Index the visible rows", "Check the scroll position", "Group every update", "Restore the reading position"]
+
+fn LocalStream.new(id: u64) -> LocalStream {
+    let source = ""
+    for i in 0..4u64 {
+        // Rotate the languages so that every stream differs from its neighbors.
+        let slot = (i + id) % 4
+        let (language, code) = stream_code(slot, id)
+        source.push("### ${HEADINGS[slot]}\n\nStream ${id + 1} keeps **visible text** in order while the next batch arrives.\n\n")
+        source.push("~~~$language\n$code\n~~~\n\n")
+        source.push("- Keep the cursor on the same line.\n- Compare the newest revision with the saved text.\n\n")
+        source.push("> The reader can move independently of this reply.\n\n")
+    }
+    LocalStream { corpus: source }
+}
+priv fn stream_code(slot: u64, id: u64) -> (str, str) {
+    match slot {
+        0 => ("swift", "let samples = events.filter { $$0.isReady }\nlet count = samples.count + $id")
+        1 => ("typescript", "const ready = rows.filter(row => row.visible)\nconst name = 'trace-$id'")
+        2 => ("rust", "let visible = rows.iter().take(24);\nlet trace_id = $id; // stable key")
+        _ => ("python", "def collect(rows):\n    return [row for row in rows if row.visible]")
+    }
+}
+/// Appends the next chunk. The text starts over at its end.
+fn LocalStream.receive(mut s: LocalStream) {
+    let from = s.log.len() % s.corpus.len()
+    let length = std.num.min(STREAM_CHUNK, s.corpus.len() - from)
+    s.log.push(s.corpus[from..from + length])
+    if length < STREAM_CHUNK { s.log.push(s.corpus[0..STREAM_CHUNK - length]) }
+    s.revision += 1
+}
+
+/// One clock delivers to every stream at once.
+struct StreamSource { streams: Vec<LocalStream>, priv started: f64 = 0.0, priv first: u64 = 0 }
+
+fn StreamSource.new(agents: u64) -> StreamSource { StreamSource { streams: [LocalStream.new(i) for i in 0..agents] } }
+fn StreamSource.revision(s: StreamSource) -> u64 { s.streams[0].revision }
+fn StreamSource.start(mut s: StreamSource, time: f64) {
+    s.started = time
+    s.first = s.revision()
+}
+/// Delivers what is due at `time`. It never skips a chunk when the timer was late, and limits a
+/// burst so that Stop still gets through. Returns whether anything arrived.
+fn StreamSource.tick(mut s: StreamSource, time: f64) -> bool {
+    let due = s.first + ((time - s.started + 0.0005) * STREAM_RATE).floor().max(0.0).to_u64()
+    let before = s.revision()
+    let last = std.num.min(std.num.min(due, STREAM_LIMIT), before + 8)
+    for _i in before..std.num.max(last, before) {
+        for stream in mut s.streams { stream.receive() }
+    }
+    s.revision() > before
+}
+fn StreamSource.is_finished(s: StreamSource) -> bool { s.revision() >= STREAM_LIMIT }
+
+test "Every stream has its own complete text" {
+    let source = StreamSource.new(500)
+    let texts: Set<str> = Set.new()
+    for i in 0..500u64 { assert texts.insert(source.streams[i].corpus.clone()) }
+    source.start(10.0)
+    assert !source.tick(10.04)
+    assert source.tick(10.1) && source.revision() == 2
+    assert source.tick(20.0) && source.revision() == 10
+    for i in 0..500u64 {
+        assert source.streams[i].log.len() == 640
+        assert source.streams[i].log == source.streams[i].corpus[0..640]
+    }
+}
+test "A stream starts over at the end of its text" {
+    let s = LocalStream.new(3)
+    let chunks = s.corpus.len() / STREAM_CHUNK + 2
+    for _i in 0..chunks { s.receive() }
+    assert s.log.len() == chunks * STREAM_CHUNK
+    assert "${s.corpus}${s.corpus}".starts_with(s.log)
+}
+test "A stopped run continues where it was" {
+    let source = StreamSource.new(1)
+    source.start(0.0)
+    let _ = source.tick(0.26)
+    source.start(100.0)
+    assert !source.tick(100.01) && source.revision() == 5
+    assert source.tick(100.06) && source.revision() == 6
+}

@@ -1,0 +1,57 @@
+/// The stress test's history: 10,000 messages with 10,000 lines of code in the middle.
+namespace pixelbook
+
+const HISTORY_COUNT: u64 = 10000
+const FENCE_LINES: u64 = 10000
+/// The block with the 10,000 lines.
+const FENCE_ID: str = "fixture/1"
+/// Stands in for the reply until the streams start.
+const REPLY_PREVIEW: str = """
+    ## Keep the reader in place
+
+    Only **visible rows** need text layout. The rest keep their reading positions.
+
+    ~~~swift
+    let title = "Hello, 世界"
+    let visible = rows.filter { $$0.isVisible }
+    let updated = visible.count + 1
+    ~~~
+
+    > Scroll up while output arrives, then return to the latest line.
+    """
+priv const HISTORY_LINES: [str; 4] = [
+    "The next update keeps the same selection.", "Only the current reply needs syntax highlighting."
+    "A longer line wraps without replacing the editor.", "The last change arrived while you were reading."
+]
+
+fn mixed_history() -> Vec<StressBlock> {
+    let history: Vec<StressBlock> = []
+    for i in 0..HISTORY_COUNT {
+        if i == HISTORY_COUNT / 2 {
+            let code = std.text.join([fence_line(n) for n in 0..FENCE_LINES], "\n")
+            let d = text.MarkdownDocument.parse("## 10,000 lines of Swift\n\n~~~swift\n$code\n~~~")
+            for block in markdown_blocks("fixture", d, text.SharedPrefix { blocks: 0, spans: 0 }) { history.push(block.clone()) }
+        }
+        let n = i + 1
+        history.push(if i % 40 == 0 {
+            StressBlock.tool("log/$i", "Inspected $n changes", [StressBlock.paragraph("detail/$i", "The visible rows and the active selection are unchanged.")])
+        } else {
+            StressBlock.paragraph("log/$i", "$n   ${HISTORY_LINES[i % 4]}")
+        })
+    }
+    history
+}
+priv fn fence_line(i: u64) -> str { "let sample$i = $i // reading ${i + 1}" }
+/// Where the middle of the 10,000 lines starts.
+fn middle_of_fence() -> StressPosition {
+    let offset: u64 = 0
+    for i in 0..FENCE_LINES / 2 { offset += fence_line(i).len() + 1 }
+    StressPosition { id: FENCE_ID, offset }
+}
+/// Ordinary rows after the reply. They move with it as it grows.
+fn mixed_continuation() -> Vec<StressBlock> {
+    [StressBlock.tool("activity", "Reviewed 2 changes", [
+        StressBlock.tool("preview", "Read AppIcon.icns", [StressBlock { id: "icon", content: .Image("Pixelbook icon") }])
+        StressBlock { id: "checks", content: .Checks("3 checks passed") }
+    ])]
+}

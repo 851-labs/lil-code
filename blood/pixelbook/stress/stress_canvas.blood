@@ -1,0 +1,219 @@
+/// Shows the stress test's transcript. One view scrolls, selects and draws for every kind of block.
+namespace pixelbook
+
+@derive(Copy) struct StressCanvas { view: mac.Obj }
+struct CanvasState {
+    renderer: StressRenderer
+    bar: mac.Obj
+    motion: ScrollMotion = ScrollMotion {}
+    /// Where the motion shows the transcript. None while the reader scrolls.
+    rocking: Option<f64> = .None
+    drag_start: Option<StressPosition> = .None
+    drag_point: objc.CgPoint = mac.point(0.0, 0.0)
+    on_manual: mac.Call = mac.Call {}
+    on_prepare: mac.Call = mac.Call {}
+}
+/// Extra rows above and below the viewport. The motion moves inside them.
+priv const STILL_OVERSCAN: f64 = 108.0
+priv const MOVING_OVERSCAN: f64 = 264.0
+
+fn StressCanvas.new() -> StressCanvas needs { mac.UI } {
+    let view = kit.make_surface(canvas_class())
+    kit.set_fill(view, .Some(mac.NSColor.text_background_color()))
+    view.set_clips_to_bounds(true)
+    view.set_accessibility_element(true)
+    view.set_accessibility_role(mac.NSAccessibilityGroupRole())
+    view.set_accessibility_label("Transcript")
+    // AppKit picks the direction from the first frame.
+    let bar = mac.NSScroller.init_with_frame(mac.rect(0.0, 0.0, 12.0, 300.0))
+    bar.set_scroller_style(mac.NSScrollerStyleOverlay)
+    bar.set_accessibility_label("Transcript position")
+    view.add_subview(bar)
+    let _ = view.put(CanvasState { renderer: StressRenderer.new(), bar })
+    let canvas = StressCanvas { view }
+    let clock = kit.FrameClock.new(view, mac.Do.number() { time => canvas.rock(time) })
+    let _ = bar.put(clock)
+    bar.on_action(mac.Do.object() { _sender => canvas.bar_moved() })
+    kit.on_layout(view, mac.Do.object() { this =>
+        let size = this.bounds().size
+        let width = mac.NSScroller.scroller_width_for_control_size_scroller_style(mac.NSControlSizeRegular, mac.NSScrollerStyleOverlay)
+        kit.place(bar, size.width - width, 0.0, width, size.height)
+        canvas.prepare()
+    })
+    canvas
+}
+fn StressCanvas.me(c: StressCanvas) -> mac.Ref<CanvasState> needs { mac.UI } { c.view.me<CanvasState>() }
+priv fn StressCanvas.clock(c: StressCanvas) -> kit.FrameClock needs { mac.UI } { c.me().read({ s => s.bar }).me<kit.FrameClock>().get() }
+/// Runs when the reader scrolls or selects while the motion runs.
+fn StressCanvas.on_manual(c: StressCanvas, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = c.view.call(move b)
+    c.me().edit { s => s.on_manual = call }
+}
+/// Runs after each pass of the renderer.
+fn StressCanvas.on_prepare(c: StressCanvas, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = c.view.call(move b)
+    c.me().edit { s => s.on_prepare = call }
+}
+
+/// Changes the transcript and shows the result.
+fn StressCanvas.change(c: StressCanvas, change: (mut StressRenderer) -> () from { change }) needs { mac.UI } {
+    c.me().edit { s => change(mut s.renderer) }
+    c.prepare()
+}
+fn StressCanvas.prepare(c: StressCanvas) needs { mac.UI } {
+    let size = c.view.bounds().size
+    if size.width < 120.0 || size.height < 32.0 { return }
+    c.me().edit { s => s.renderer.prepare(size, if s.motion.epoch.is_some() { MOVING_OVERSCAN } else { STILL_OVERSCAN }) }
+    // The state only has the lines' addresses. This keeps them alive until the next pass.
+    let lines: Vec<mac.Obj> = c.me().read { s => [l.line for l in s.renderer.all_lines()] }
+    c.view.set_extra(c"lines", .Some(mac.array(lines)))
+    c.show_position()
+    c.me().read({ s => s.on_prepare }).run()
+}
+priv fn StressCanvas.show_position(c: StressCanvas) needs { mac.UI } {
+    let viewport = c.view.bounds().size.height
+    let (bar, top, height) = c.me().read { s => (s.bar, s.renderer.layout.top, s.renderer.layout.height()) }
+    bar.set_knob_proportion((viewport / height.max(1.0)).min(1.0))
+    bar.set_double_value(top / (height - viewport).max(1.0))
+    bar.set_enabled(height > viewport)
+    c.view.set_needs_display(true)
+}
+/// The document position at the top edge.
+fn StressCanvas.top(c: StressCanvas) -> f64 needs { mac.UI } { c.me().read { s => s.rocking ?? s.renderer.layout.top } }
+
+fn StressCanvas.set_automatic(c: StressCanvas, on: bool) needs { mac.UI } {
+    let epoch = if on { Option.Some(mac.Kit.now()) } else { Option<f64>.None }
+    c.me().edit { s =>
+        s.motion = ScrollMotion { epoch }
+        s.rocking = .None
+    }
+    if on && kit.FrameClock.can_animate(c.view) { c.clock().start() } else { c.clock().stop() }
+    c.prepare()
+}
+fn StressCanvas.is_automatic(c: StressCanvas) -> bool needs { mac.UI } { c.me().read { s => s.motion.epoch.is_some() } }
+priv fn StressCanvas.rock(c: StressCanvas, time: f64) needs { mac.UI } {
+    let viewport = c.view.bounds().size.height
+    c.me().edit { s =>
+        let room = s.renderer.scroll_room(viewport)
+        s.rocking = match room { .Some(r) => .Some(s.motion.position(r, time)), .None => .None }
+    }
+    c.view.set_needs_display(true)
+}
+/// None when the newest line isn't prepared, so there is nothing to rock.
+priv fn StressRenderer.scroll_room(r: StressRenderer, viewport: f64) -> Option<ScrollRoom> {
+    let .Some(ink) = r.frame.ink else { return .None }
+    if !r.layout.following { return .None }
+    .Some(ScrollRoom { origin: r.frame.origin, limit: r.frame.limit(viewport), top: r.layout.top, viewport, ink })
+}
+
+fn StressCanvas.scroll(c: StressCanvas, amount: f64) needs { mac.UI } {
+    if amount == 0.0 { return }
+    if c.is_automatic() { c.me().read({ s => s.on_manual }).run() }
+    c.change { r => r.layout.scroll(amount) }
+}
+priv fn StressCanvas.bar_moved(c: StressCanvas) needs { mac.UI } {
+    let viewport = c.view.bounds().size.height
+    let (bar, limit) = c.me().read { s => (s.bar, s.renderer.layout.limit()) }
+    let part = bar.hit_part()
+    c.scroll(if part == mac.NSScrollerDecrementPage {
+        -viewport * 0.9
+    } else if part == mac.NSScrollerIncrementPage {
+        viewport * 0.9
+    } else {
+        bar.double_value() * limit - c.top()
+    })
+}
+
+/// A click on a tool opens it. Anywhere else it starts a selection.
+priv fn StressCanvas.begin(c: StressCanvas, p: objc.CgPoint) needs { mac.UI } {
+    let at = mac.point(p.x, p.y + c.top())
+    if c.is_automatic() { c.me().read({ s => s.on_manual }).run() }
+    if c.me().read({ s => s.renderer.frame.tool_at(at) }) is .Some(id) {
+        c.change { r => r.layout.toggle(id) }
+        return
+    }
+    let start = c.me().read { s => s.renderer.frame.position(at) }
+    c.me().edit { s =>
+        s.drag_start = start.clone()
+        s.renderer.selection = .None
+    }
+    if start.is_some() && c.view.window() is .Some(window) { let _ = window.make_first_responder(.Some(c.view)) }
+    c.view.set_needs_display(true)
+}
+priv fn StressFrame.tool_at(f: StressFrame, p: objc.CgPoint) -> Option<str> {
+    for b in f.blocks {
+        let r = b.rect
+        let inside = p.x >= r.origin.x && p.x < r.origin.x + r.size.width && p.y >= r.origin.y && p.y < r.origin.y + r.size.height
+        if inside && b.expandable { return .Some(b.id.clone()) }
+    }
+    .None
+}
+priv fn StressCanvas.extend(c: StressCanvas, p: objc.CgPoint) needs { mac.UI } {
+    let at = mac.point(p.x, c.top() + p.y.max(0.0).min(c.view.bounds().size.height))
+    c.me().edit { s =>
+        s.drag_point = p
+        if s.drag_start is .Some(start) && s.renderer.frame.position(at) is .Some(end) {
+            s.renderer.selection = .Some(StressSelection { start: start.clone(), end })
+        }
+    }
+    c.view.set_needs_display(true)
+}
+/// Dragging past an edge keeps scrolling until the pointer comes back.
+priv fn StressCanvas.drag(c: StressCanvas, p: objc.CgPoint) needs { mac.UI } {
+    if c.me().read({ s => s.drag_start.is_none() }) { return }
+    c.extend(p)
+    if p.y >= 0.0 && p.y <= c.view.bounds().size.height { c.stop_drag_timer(); return }
+    if c.view.extra(c"drag").is_some() { return }
+    c.view.set_extra(c"drag", .Some(mac.every(1.0 / 60.0, mac.Do.object() { _timer => c.scroll_while_dragging() })))
+}
+priv fn StressCanvas.scroll_while_dragging(c: StressCanvas) needs { mac.UI } {
+    let p = c.me().read { s => s.drag_point }
+    let height = c.view.bounds().size.height
+    let past = if p.y > height { p.y - height } else { p.y }
+    c.scroll((past / 3.0).max(-30.0).min(30.0))
+    c.extend(p)
+}
+priv fn StressCanvas.stop_drag_timer(c: StressCanvas) needs { mac.UI } {
+    if c.view.extra(c"drag") is .Some(timer) { timer.invalidate() }
+    c.view.set_extra(c"drag", .None)
+}
+fn StressCanvas.stop(c: StressCanvas) needs { mac.UI } {
+    c.stop_drag_timer()
+    c.clock().stop()
+}
+priv fn StressCanvas.copy_selection(c: StressCanvas) needs { mac.UI } {
+    let words = c.me().read { s => s.renderer.selected_text() }
+    if words.is_empty() { return }
+    let board = mac.NSPasteboard.general_pasteboard()
+    let _ = board.clear_contents()
+    let _ = board.set_string_for_type(words, mac.NSPasteboardTypeString())
+}
+
+priv fn canvas_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"PBStressCanvas") is .Some(k) { return k }
+    let c = kit.surface_def(c"PBStressCanvas")
+    let own = c.own
+    c.on(c"drawRect:", mac.On.rect() { this, move dirty =>
+        mac.Super.draw_rect(this, own, dirty)
+        let canvas = StressCanvas { view: this }
+        let top = canvas.top()
+        let height = this.bounds().size.height
+        canvas.me().read { s => s.renderer.draw(top, height) }
+    })
+    c.on(c"acceptsFirstResponder", mac.On.ask() { _this => true })
+    c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
+    c.on(c"scrollWheel:", mac.On.object() { this, event =>
+        let step = if event.has_precise_scrolling_deltas() { 1.0 } else { 22.0 }
+        StressCanvas { view: this }.scroll(-event.scrolling_delta_y() * step)
+    })
+    c.on(c"mouseDown:", mac.On.object() { this, event => StressCanvas { view: this }.begin(this.convert_point_from_view(event.location_in_window(), .None)) })
+    c.on(c"mouseDragged:", mac.On.object() { this, event => StressCanvas { view: this }.drag(this.convert_point_from_view(event.location_in_window(), .None)) })
+    c.on(c"mouseUp:", mac.On.object() { this, _event =>
+        let canvas = StressCanvas { view: this }
+        canvas.stop_drag_timer()
+        canvas.me().edit { s => s.drag_start = .None }
+    })
+    c.on(c"copy:", mac.On.maybe() { this, _sender => StressCanvas { view: this }.copy_selection() })
+    c.on(c"accessibilityChildren", mac.On.get() { this => .Some(mac.array(StressCanvas { view: this }.spoken_blocks())) })
+    c.done()
+}

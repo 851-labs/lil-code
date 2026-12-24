@@ -1,0 +1,161 @@
+/// The content of the stress test's transcript.
+namespace pixelbook
+
+/// Identities belong to the transcript, never to what is visible. Children keep theirs while their parent is closed.
+@derive(Eq) struct StressBlock { id: str, content: StressContent, children: Vec<StressBlock> = [] }
+@derive(Eq) enum StressContent {
+    Text(StressText)
+    Tool(str)
+    Image(str)
+    /// A summary of passed checks, drawn by `draw_checks`.
+    Checks(str)
+}
+@derive(Eq) struct StressText {
+    words: str
+    kind: StressKind = StressKind.Body
+    styles: Vec<text.MarkdownInline> = []
+    quote_depth: u64 = 0
+    list_depth: u64 = 0
+    marker: str = ""
+}
+@derive(Eq) enum StressKind { Body, Heading { level: u64 }, Code { language: str }, Table { header: bool }, Rule }
+
+fn StressBlock.paragraph(id: str, words: str) -> StressBlock { StressBlock { id: id.clone(), content: .Text(StressText { words: words.clone() }) } }
+fn StressBlock.tool(id: str, title: str, move children: Vec<StressBlock>) -> StressBlock {
+    StressBlock { id: id.clone(), content: .Tool(title.clone()), children }
+}
+/// What the block says as plain text, for copying.
+fn StressBlock.plain(b: StressBlock) -> str {
+    match b.content {
+        .Text(t) => t.words.clone()
+        .Tool(title) => title.clone()
+        .Image(title) => title.clone()
+        .Checks(title) => title.clone()
+    }
+}
+
+fn StressText.is_code(t: StressText) -> bool { t.kind is .Code { .. } }
+fn StressText.line_height(t: StressText) -> f64 {
+    match t.kind {
+        .Heading { level } => if level <= 2 { 28.0 } else { 24.0 }
+        .Code { .. } => 19.0
+        .Rule => 1.0
+        _ => 21.0
+    }
+}
+fn StressText.leading(t: StressText) -> f64 {
+    std.num.min(t.quote_depth, 4).to_f64() * 14.0 + std.num.min(t.list_depth, 5).to_f64() * 18.0 + t.code_inset()
+}
+fn StressText.code_inset(t: StressText) -> f64 { if t.is_code() { 12.0 } else { 0.0 } }
+fn StressText.top(t: StressText) -> f64 { if t.is_code() { 12.0 } else { 4.0 } }
+fn StressText.bottom(t: StressText) -> f64 { if t.is_code() { 14.0 } else { 5.0 } }
+
+/// The blocks of a reply after the part it shares with the last snapshot.
+fn markdown_blocks(name: str, d: text.MarkdownDocument, shared: text.SharedPrefix) -> Vec<StressBlock> {
+    let result: Vec<StressBlock> = []
+    let at = Place { unit: 0, byte: 0 }
+    let span = shared.spans
+    for i in shared.blocks..d.blocks.len() {
+        let range = d.blocks[i].range
+        let start = at.advanced(d.text, range.start)
+        at = start.advanced(d.text, range.end())
+        let styles: Vec<text.MarkdownInline> = []
+        while span < d.inlines.len() && d.inlines[span].range.start < range.end() {
+            let run = d.inlines[span].clone()
+            span += 1
+            if run.range.start < range.start || run.range.end() > range.end() { continue }
+            styles.push(text.MarkdownInline { kind: run.kind.clone(), range: text.Range { start: run.range.start - range.start, length: run.range.length } })
+        }
+        let words = d.text[start.byte..at.byte].clone()
+        result.push(StressBlock { id: "$name/$i", content: .Text(markdown_text(d.blocks[i], words, styles)) })
+    }
+    result
+}
+priv fn markdown_text(b: text.MarkdownBlock, words: str, styles: Vec<text.MarkdownInline>) -> StressText {
+    StressText {
+        words: words.clone(), styles: styles.clone(), quote_depth: b.quote_depth, list_depth: b.list_depth
+        kind: match b.kind {
+            .Paragraph => .Body
+            .Heading { level } => .Heading { level }
+            .Code { language, .. } => .Code { language: language.clone() }
+            .TableRow { header, .. } => .Table { header }
+            .ThematicBreak => .Rule
+        }
+        marker: match b.task_checked { .Some(done) => if done { "☑" } else { "☐" }, .None => b.list_marker.clone() }
+    }
+}
+
+/// The same place counted in UTF-16 units and in bytes.
+@derive(Copy) struct Place { unit: u64, byte: u64 }
+fn Place.advanced(p: Place, source: str, unit: u64) -> Place {
+    let bytes: [u8] = source
+    let next = p
+    while next.byte < bytes.len() && (next.unit < unit || bytes[next.byte] & 0xc0 == 0x80) {
+        let b = bytes[next.byte]
+        next.byte += 1
+        if b & 0xc0 != 0x80 { next.unit += if b >= 0xf0 { 2 } else { 1 } }
+    }
+    next
+}
+
+/// A logical line, or a piece of a very long one. Layout never works on more text than this at once.
+@derive(Copy) struct Fragment { range: text.Range, first: u64, end: u64 }
+const FRAGMENT_LIMIT: u64 = 384
+
+fn fragments(source: str) -> Vec<Fragment> {
+    let parts: Vec<Fragment> = []
+    let bytes: [u8] = source
+    let start = Place { unit: 0, byte: 0 }
+    let space = Option<Place>.None
+    let unit: u64 = 0
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b & 0xc0 == 0x80 { continue }
+        let here = Place { unit, byte: i }
+        unit += if b >= 0xf0 { 2 } else { 1 }
+        if b == 10 {
+            parts.push(start.to(here))
+            start = Place { unit, byte: i + 1 }
+            space = .None
+            continue
+        }
+        if here.unit - start.unit >= FRAGMENT_LIMIT {
+            // Prefer the last space, unless that would leave a short piece.
+            let cut = match space { .Some(s) => if here.unit - s.unit <= 64 { s } else { here }, .None => here }
+            parts.push(start.to(cut))
+            start = cut
+            space = .None
+        }
+        if b == 32 { space = .Some(Place { unit, byte: i + 1 }) }
+    }
+    parts.push(start.to(Place { unit, byte: bytes.len() }))
+    parts
+}
+priv fn Place.to(a: Place, b: Place) -> Fragment { Fragment { range: text.Range { start: a.unit, length: b.unit - a.unit }, first: a.byte, end: b.byte } }
+
+test "Long lines split into pieces that join up again" {
+    let source = "${"日本語 🌊 words ".repeat(300)}\nshort\n"
+    let parts = fragments(source)
+    assert parts.len() > 5
+    let joined = ""
+    let end: u64 = 0
+    for p in parts {
+        assert p.range.length <= FRAGMENT_LIMIT + 1
+        assert p.range.length == text.utf16_length(std.bytes.of_str(source[p.first..p.end]))
+        assert p.range.start == end || p.range.start == end + 1
+        end = p.range.end()
+        joined.push(source[p.first..p.end])
+    }
+    assert joined == source.replace("\n", "")
+    assert parts[parts.len() - 1].range.length == 0
+}
+test "Markdown keeps its order, markers and styles" {
+    let d = text.MarkdownDocument.parse("## Über **uns**\n\n- one\n- two\n\n~~~swift\nlet a = 1\n~~~")
+    let blocks = markdown_blocks("live", d, text.SharedPrefix { blocks: 0, spans: 0 })
+    assert [b.id.clone() for b in blocks] == ["live/0", "live/1", "live/2", "live/3"]
+    assert [b.plain() for b in blocks] == ["Über uns", "one", "two", "let a = 1"]
+    let .Text(heading) = blocks[0].content else { return }
+    assert heading.styles.len() == 1 && heading.styles[0].range.start == 5
+    let .Text(item) = blocks[1].content else { return }
+    assert item.marker == "•" && item.list_depth == 1
+}

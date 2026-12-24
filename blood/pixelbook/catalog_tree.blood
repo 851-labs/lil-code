@@ -118,7 +118,7 @@ fn preview_style(id: str) -> PreviewStyle {
     }
 }
 /// Whether the table of contents has something to list.
-fn Story.has_contents(s: Story) -> bool { s.variants.len() > 1 && s.id != "transcript-stress" }
+fn Story.has_contents(s: Story) -> bool { s.variants.len() > 1 && s.id != STRESS_ID }
 fn story_called(id: str) -> Option<Story> {
     for s in leaves(catalog()) { if s.id == id { return .Some(s.clone()) } }
     .None
