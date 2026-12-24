@@ -125,7 +125,7 @@ fn Desk.arrive(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
     let (project, account) = match arrival { .Project(id) => (id, seat.account), .Account(id) => (seat.project, id) }
     if !listed || d.windows[i].goes_to(project, account) { return [] }
     d.windows[i].leave(app, project, account, "")
-    d.save_before_leaving(i, app)
+    d.save_before_leaving(seat.id, app)
 }
 
 /// Setting up shows only what the person can act on.

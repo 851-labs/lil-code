@@ -60,6 +60,10 @@ fn Seat.leave(mut s: Seat, app: model.App, project: str, account: str, thread: s
     s.moving = .Some(move next)
 }
 
+/// Whether what `Desk.show` returns can change with this action. Drafts are saved while someone
+/// types, and only trouble with that is worth drawing the window again.
+pub fn changes_view(action: model.Action, had_problem: bool) -> bool { had_problem || !(action is .Saved { ok } && ok) }
+
 /// What the window shows of the workspace, and what the link has to do for it.
 pub fn Desk.show(mut d: Desk, window: u64, app: model.App, now: u64) -> (model.ConnectedState, Vec<Errand>) {
     let .Some(i) = d.index(window) else { return (model.ConnectedState { locked: true }, []) }

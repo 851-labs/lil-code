@@ -22,6 +22,24 @@ priv fn an_answered_key_sheet_goes_away() -> bool needs { mac.UI } {
     }
     gone && panel.me().get().key_sheet.is_none()
 }
+/// Its button may still be handling the click when the editor takes over.
+priv fn a_welcome_window_goes_away() -> bool needs { mac.UI } {
+    let owner = mac.pooled { => mac.Kit.retain(mac.make(mac.NSObject.class_())) }
+    defer mac.Kit.release(owner)
+    goes_away() { =>
+        let panel = AccountSetupPanel.new_welcome()
+        let editor = mac.make(mac.NSWindow.class_())
+        owner.own(panel.host)
+        if panel.welcome() is .Some(view) {
+            view.on_get_started(mac.Do.run() { =>
+                panel.depart(editor, false)
+                owner.disown(panel.host)
+            })
+            view.start.view.perform_click(.None)
+        }
+        panel.host
+    }
+}
 /// A running turn keeps the model after the window has closed.
 priv fn a_model_outlives_its_view() -> bool needs { mac.UI } {
     let (conversations, draws) = (ConversationModel.new(model.App.sample(model.MockClient {})), mac.Ref.new(0i64))
@@ -36,4 +54,5 @@ priv fn a_model_outlives_its_view() -> bool needs { mac.UI } {
 }
 
 test "An answered key sheet goes away" { provide { std.Unsafe } { provide { mac.Live } { assert an_answered_key_sheet_goes_away() } } }
+test "A welcome window goes away once the person got started" { provide { std.Unsafe } { provide { mac.Live } { assert a_welcome_window_goes_away() } } }
 test "A model draws nothing once its view is gone" { provide { std.Unsafe } { provide { mac.Live } { assert a_model_outlives_its_view() } } }

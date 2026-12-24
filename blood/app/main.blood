@@ -8,24 +8,23 @@ priv fn review() needs { mac.UI } {
     let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
     client.review("build/review")
 }
-priv fn preferences() -> client.DisplayPreferences needs { mac.UI } {
-    client.DisplayPreferences.new(.Some(mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN)))
-}
+priv fn defaults() -> mac.Obj needs { mac.UI } { mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN) }
 priv fn simulate() needs { mac.UI } {
-    client.Application.new(preferences(), .None).run(client.ConversationModel.new(model.App.sample(model.MockClient {})), " · Simulation")
+    client.Application.new(client.DisplayPreferences.new(.Some(defaults())), .None).run(client.ConversationModel.new(model.App.sample(model.MockClient {})), " · Simulation")
 }
 priv fn connect() needs { mac.UI, mac.Ringer, std.sys.Host, std.tasks.Tasks } {
     let folder = data_folder()
     let helper = helper_path(mac.NSBundle.main_bundle().executable_path())
     let (link, line) = live.link()
-    let windows = LiveApplication.new(link, preferences())
+    let windows = LiveApplication.new(link, defaults())
     let bell = mac.bell(mac.Do.run() { => windows.hear() })
     provide { http.TlsNone, live.Helper.Program(helper), live.Secrets.Folder(std.path.join(folder, "secrets")), MainWake(bell) } {
         let setup = setup(folder)
+        let is_new = setup.files.is_new()
         scope {
             let work = fork { live.serve(line, setup) }
             defer std.tasks.Task.cancel(move work)
-            windows.run()
+            windows.run(is_new)
         }
     }
     link.close(move line)

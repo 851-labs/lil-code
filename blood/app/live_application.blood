@@ -8,18 +8,21 @@ struct LiveState {
     asks: client.WorkspaceLink
     desk: live.Desk
     application: client.Application
+    /// What this app remembers between launches, besides its files.
+    defaults: mac.Obj
     windows: Vec<OpenWindow> = []
     /// The accounts panel, while it is open.
     panel: Option<client.AccountSetupPanel> = .None
 }
 @derive(Copy) struct OpenWindow { id: u64, conversations: client.ConversationModel, shown: client.ConversationWindow }
 
-fn LiveApplication.new(link: live.Link, preferences: client.DisplayPreferences) -> LiveApplication needs { mac.UI } {
+fn LiveApplication.new(link: live.Link, defaults: mac.Obj) -> LiveApplication needs { mac.UI } {
     let asks = client.WorkspaceLink.new()
-    let application = client.Application.new(preferences, .Some(asks))
+    let application = client.Application.new(client.DisplayPreferences.new(.Some(defaults)), .Some(asks))
     let a = LiveApplication { host: mac.make(mac.NSObject.class_()) }
-    let _ = a.host.put(LiveState { link, asks, application, desk: live.Desk.new() })
+    let _ = a.host.put(LiveState { link, asks, application, defaults, desk: live.Desk.new() })
     a.host.own(application.delegate)
+    a.host.own(defaults)
     asks.on_ask(mac.Do.run() { => a.answer() })
     application.on_quit_request(mac.Do.ask() { => a.save_everything() })
     a
@@ -27,17 +30,23 @@ fn LiveApplication.new(link: live.Link, preferences: client.DisplayPreferences) 
 fn LiveApplication.me(a: LiveApplication) -> mac.Ref<LiveState> needs { mac.UI } { a.host.me<LiveState>() }
 fn LiveApplication.windows(a: LiveApplication) -> Vec<OpenWindow> needs { mac.UI } { a.me().read { s => s.windows.clone() } }
 
-/// Opens the first window and runs until the app quits.
-fn LiveApplication.run(a: LiveApplication) needs { mac.UI } {
+/// Runs until the app quits. It starts with a welcome when nothing was set up yet.
+fn LiveApplication.run(a: LiveApplication, is_new: bool) needs { mac.UI } {
     let application = a.application()
     let app = mac.app()
     let _ = app.set_activation_policy(mac.NSApplicationActivationPolicyRegular)
     app.set_delegate(.Some(application.delegate))
-    let first = a.add(a.me().edit { s => s.desk.open(0) })
     application.show_menus()
-    first.shown.show(.None)
+    if is_new && !a.did_get_started() { a.welcome() } else { let _ = a.start() }
     app.activate()
     app.run()
+}
+/// Connects, and opens the first window without waiting for that.
+fn LiveApplication.start(a: LiveApplication) -> OpenWindow needs { mac.UI } {
+    a.do_errands([.Connect])
+    let first = a.add(a.me().edit { s => s.desk.open(0) })
+    first.shown.show(.None)
+    first
 }
 fn LiveApplication.application(a: LiveApplication) -> client.Application needs { mac.UI } { a.me().read { s => s.application } }
 
@@ -63,9 +72,7 @@ fn LiveApplication.open(a: LiveApplication, id: u64) needs { mac.UI } {
 
 /// Saves without waiting for the pause in typing.
 fn LiveApplication.save(a: LiveApplication, window: OpenWindow) needs { mac.UI } {
-    let effects: Vec<model.Effect> = []
-    window.conversations.edit { app => effects.append_move(app.drafts.flush()) }
-    window.conversations.carry_out(move effects)
+    a.do_errands(window.conversations.read { app => a.me().edit { s => s.desk.save_before_leaving(window.id, app) } })
 }
 fn LiveApplication.close(a: LiveApplication, window: OpenWindow) needs { mac.UI } {
     let errands = window.conversations.read { app => a.me().edit { s => s.desk.close(window.id, app) } }
@@ -108,8 +115,9 @@ fn LiveApplication.deliver(a: LiveApplication, deliveries: Vec<live.Delivery>) n
                 .Panel(_) => ()
                 .Accounts { window: to, provider, api } => if to == window.id { a.open_accounts(window, provider, api) }
                 .Act { window: to, action } => if to == window.id {
+                    let had_problem = window.conversations.read { app => app.drafts.problem }
                     window.conversations.perform(action)
-                    a.show(window)
+                    if live.changes_view(action, had_problem) { a.show(window) }
                 }
                 .Notice { window: to, text } => if to == window.id { window.shown.show_notice(text) }
                 .Drafts { window: to, drafts } => if to == window.id {

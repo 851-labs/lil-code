@@ -27,6 +27,22 @@ test "a refused token or another instance ends the connection" {
     assert r.take(.Heard(.Moved), 0) is .Some(.Moved)
 }
 
+test "Reconnect looks for a server that is gone, and only reads again from one that is there" {
+    let r = reader()
+    assert r.take(.Connect, 0).is_none() && r.wants() && r.need.everything
+    let _ = r.take(.Heard(.Lost(.Offline)), 0)
+    // What refreshes by itself must not start a server that the person stopped.
+    assert r.take(.Refresh, 0).is_none() && r.take(.Connect, 0) is .Some(.Moved)
+}
+
+test "nothing stays on screen once access is refused" {
+    let r = reader()
+    r.view = Workspace { generation: 7, ..workspace()? }
+    r.deny()
+    assert r.view.threads.is_empty() && r.view.transcripts.is_empty() && r.view.accounts.is_empty() && r.view.device_id.is_empty()
+    assert r.view.phase is .Denied && r.view.generation == 7
+}
+
 /// Lets the test's thread wait for the background tasks.
 shareable service Bell { fn wait() }
 layer Doorbell: Wake, Bell {
@@ -53,6 +69,7 @@ fn Link.answer(l: Link) -> Answer needs { Bell } fails { Failure } {
 
 /// Starts a conversation, watches it finish, continues it and arranges it, all through the link.
 priv fn use_link(l: Link) needs { Bell } fails { Failure } {
+    l.connect()
     let first = l.until() { w => w.phase is .Ready }?
     assert first.threads.is_empty() && first.offers("thread.start")
     l.send(.Start { ticket: 1, id: "blood-1", start: ThreadStart { agent: "fake" }, access: .None, prompt: "hello" })
@@ -103,7 +120,7 @@ test "real server: a link connects, follows and commands without the UI thread w
     }
 }
 
-test "a link says why it can’t connect and tries again when asked" {
+test "a link connects only when asked, and says why it can’t" {
     provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks, Doorbell } {
         let folder = std.r#test.TempDir.with_prefix("lil-live")?
         defer std.r#test.TempDir.close_quiet(move folder)
@@ -113,11 +130,18 @@ test "a link says why it can’t connect and tries again when asked" {
             scope {
                 let work = fork { serve(line, setup) }
                 defer std.tasks.Task.cancel(move work)
-                let why = try near.until() { w => w.phase is .Failed }
-                assert why is .Ok(w) && w.failure == .Some(problem(.Helper))
                 near.refresh()
-                let again = try near.until() { w => w.phase is .Failed }
-                assert again is .Ok(w) && w.generation > 2
+                near.connect()
+                let why = try near.until() { w => w.phase is .Failed }
+                assert why is .Ok(w) && w.failure == .Some(problem(.Helper)) && w.generation == 2
+                // Neither this nor the message waits for a later connection.
+                near.refresh()
+                near.send(.Arrange { ticket: 9, edit: .Create { id: "temporary", name: "Work" } })
+                near.connect()
+                assert (try near.answer()) is .Ok(.Sidebar { ticket: 9, failure: .Some(.Offline), .. })
+                near.connect()
+                let again = try near.until() { w => w.phase is .Failed && w.generation > 4 }
+                assert again is .Ok(_)
             }
             near.close(move line)
         }

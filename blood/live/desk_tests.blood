@@ -238,3 +238,57 @@ test "a conversation without an account stays open" {
     let (state, _) = d.show(window, p.app, 0)
     assert state.selected == "t" && state.account_id.is_empty()
 }
+
+test "a window that goes away saves its last letters, even while an older save is running" {
+    let (d, window, p) = seated([])?
+    let _ = p.app.perform(.Write("first"))
+    let running = p.app.drafts.flush()
+    assert running.len() == 1
+    let _ = p.app.perform(.Write("first and last"))
+    // The model waits for the running save. The desk doesn't.
+    assert p.app.drafts.flush().is_empty()
+    let errands = d.save_before_leaving(window, p.app)
+    assert errands.len() == 1 && errands[0] is .Save { scope, window: w, .. } && scope == at("work") && w.fresh.text == "first and last"
+}
+
+test "a failed save is offered again, and a second press doesn’t repeat it" {
+    let (d, window, p) = seated([])?
+    let _ = p.app.perform(.Write("unsaved"))
+    let _ = p.app.drafts.flush()
+    let _ = p.app.perform(.Saved { ok: false })
+    let (state, _) = d.show(window, p.app, 0)
+    assert state.notice.starts_with("Draft not saved") && state.recovery == .Some(.Refresh)
+    let again = d.handle(window, mut p.app, .Send(.Recover(.Refresh)), 0)
+    assert again.effects.len() == 1 && again.effects[0] is .Save { .. } && again.errands.is_empty()
+    assert d.handle(window, mut p.app, .Send(.Recover(.Refresh)), 0).effects.is_empty()
+}
+
+test "only trouble with saving draws the window again" {
+    assert !changes_view(.Saved { ok: true }, false) && changes_view(.Saved { ok: true }, true)
+    assert changes_view(.Saved { ok: false }, false) && changes_view(.RetrySave, false)
+}
+
+test "Reconnect asks the link to connect" {
+    let (d, window, p) = seated([])?
+    let asked = d.handle(window, mut p.app, .Send(.Recover(.Reconnect)), 0)
+    assert asked.errands.len() == 1 && asked.errands[0] is .Connect
+}
+
+test "an answer goes to the server only for the exact request that was shown" {
+    let page = waiting(command("make test", ""))?
+    page.thread.account_id = .Some("work")
+    page.thread.project_id = .Some("p")
+    let w = Workspace {
+        phase: .Ready, device_id: "d", client_id: "c", commands: [APPROVE], threads: [page.thread.clone()], accounts: [account("work")]
+        projects: [ProjectRecord { project_id: "p", name: "code", path: .Some("/code"), trusted: true }]
+    }
+    w.transcripts.insert("t", page.clone())
+    let scope = WindowScope { project: "p", account: "work", selected: "t" }
+    let details = page.review(true, 1000).details
+    let request = model.ConversationRequest { thread: "t", action: .Decide { approval: "a", details: details.clone(), allow: true } }
+    assert (try w.job(1, request, scope, 1000)) is .Ok(.Decide { details: sent, allow: true, .. }) && sent == details
+    // Another command under the same ID.
+    page.pending[0].action = command("rm -rf .", "")
+    w.transcripts.insert("t", page.clone())
+    assert (try w.job(1, request, scope, 1000)) is .Err(.Changed)
+}

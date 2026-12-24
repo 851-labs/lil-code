@@ -43,7 +43,8 @@ fn Setup.arrange(s: Setup, jobs: std.sync.Channel<SetupNote>, notes: std.sync.Ch
             .Ok(done) => done.clone()
             .Err(f) => SetupAnswer.Failed { failure: f.clone(), stop: s.stoppable(f) }
         }
-        if answer is .Project(_) | .Connected(_) | .Stopped { let _ = notes.try_send(.Refresh) }
+        if answer is .Project(_) | .Connected(_) { let _ = notes.try_send(.Connect) }
+        if answer is .Stopped { let _ = notes.try_send(.Refresh) }
         post(inbox, .Setup { ticket: note.ticket, answer })
     }
 }

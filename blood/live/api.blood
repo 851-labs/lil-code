@@ -101,7 +101,8 @@ pub fn Api.send(a: Api, p: Prepared) -> str needs { Host } fails { Failure } {
     if !a.permits(p.method) { fail .Missing(p.method.name.clone()) }
     if p.issue != a.issue(p.authority) { fail .Superseded }
     let earlier = a.outbox.holds(p.request_id)
-    a.outbox.save(p)?
+    // Without room for another copy, a retry still has the first one.
+    if !earlier { a.outbox.save(p)? }
     let result = try a.attempt(p.method.name, p.authority, p.body)
     // A retry that never reached the command says nothing about the attempt before it.
     let open = result is .Err(f) && (f.uncertain() || earlier && !f.answers_command())

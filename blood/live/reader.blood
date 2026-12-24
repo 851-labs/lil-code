@@ -9,12 +9,14 @@ enum Note {
     Opened { shown: Shown }
     /// Someone scrolled to the beginning of what is loaded.
     Older { thread: str }
-    /// Read everything again now, and connect first if there is no connection.
+    /// Read everything again now.
     Refresh
+    /// The same, and look for the server or start it when it is gone.
+    Connect
 }
 
-/// Why a connection ended.
-@derive(Copy, Eq) enum Ending { Closed, Moved, Denied }
+/// Why a connection ended. After `Moved` the next one follows at once.
+@derive(Copy, Eq) enum Ending { Closed, Moved, Denied, Failed }
 
 /// A turn that streams sends many hints. Reads wait this long for more of them.
 const GATHER_MS: u64 = 35
@@ -59,7 +61,8 @@ fn Reader.take(mut r: Reader, note: Note, now: u64) -> Option<Ending> {
             for id in shown.projects { if !r.view.branches.contains(id) { r.need.branches = true } }
         }
         .Older(id) => { r.need.older.push(id.clone()) }
-        .Refresh => { r.need.everything = true }
+        .Connect if !r.listening && r.view.phase is .Retrying => return .Some(.Moved)
+        .Refresh | .Connect => { r.need.everything = true }
     }
     // A person is waiting for these. Hints can gather.
     if note is .Heard(_) { if idle { r.due = now + GATHER_MS } } else { r.due = now }
@@ -71,6 +74,9 @@ fn Reader.fell_behind(mut r: Reader, f: Failure) {
     r.view.phase = .Retrying
     r.view.failure = .Some(f.clone())
 }
+
+/// Without access, nothing that was read before stays on screen.
+fn Reader.deny(mut r: Reader) { r.view = Workspace { generation: r.view.generation, phase: .Denied } }
 
 /// Reads once. A failed read stays wanted and is tried again later.
 fn Reader.pass(mut r: Reader, a: Api) -> Option<Ending> needs { Host } {

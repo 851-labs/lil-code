@@ -41,6 +41,10 @@ pub fn LocalFiles.settings(f: LocalFiles) -> Option<LocalSettings> needs { std.s
     if !settings.is_valid() { fail setup(.Settings) }
     .Some(settings)
 }
+/// Whether nothing was ever set up. Settings that can't be read once held something.
+pub fn LocalFiles.is_new(f: LocalFiles) -> bool needs { std.sys.Fs } {
+    match try f.settings() { .Ok(.Some(s)) => s.projects.is_empty() && s.accounts.is_empty(), .Ok(.None) => true, .Err(_) => false }
+}
 /// The records for this server, empty at first. Another server's are never mixed in.
 fn LocalFiles.settings_for(f: LocalFiles, device: str) -> LocalSettings needs { std.sys.Fs } fails { Failure } {
     let settings = f.settings()? ?? LocalSettings { device: device.clone() }

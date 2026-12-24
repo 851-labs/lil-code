@@ -49,6 +49,21 @@ test "a command stays saved, unchanged, until a real answer" {
     }
 }
 
+test "a retry goes out from its saved copy when nothing new can be saved" {
+    provide { std.sys.Host, http.TlsNone, Helper.Flaky, Secrets.Memory } {
+        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let a = connected(folder.path())?
+        let p = a.prepare(steer(), "r1", STEER, "Steer")?
+        assert (try a.send(p)) is .Err(.Unconfirmed)
+        let place = std.path.join(folder.path(), "outbox/${sha256_hex("d/managed")}")
+        restrict("0500", place)?
+        defer { restrict("0700", place) ?? () }
+        // Refusing it here would take its request ID away, although it may have arrived.
+        assert (try a.send(p)) is .Err(f) && f.is_code("busy")
+    }
+}
+
 test "what the server can’t take is refused here" {
     provide { std.sys.Host, http.TlsNone, Helper.Flaky, Secrets.Memory } {
         let folder = std.r#test.TempDir.with_prefix("lil-live")?

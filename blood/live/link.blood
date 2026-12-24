@@ -88,9 +88,9 @@ pub fn link() -> (Link, std.sync.Channel<FarEnds>) {
     (near, move line)
 }
 
-/// Starts or finds the server and keeps the link up to date until the task is cancelled or the
-/// link is closed. It connects again when the server moved or the person asks for it. The
-/// server keeps running.
+/// Waits for `connect`, starts or finds the server and keeps the link up to date until the task is
+/// cancelled or the link is closed. It follows a server that moved by itself. The server keeps
+/// running.
 pub fn serve(line: std.sync.Channel<FarEnds>, setup: Setup) needs { Host, Wake, std.sys.Process, std.tasks.Tasks } {
     let ends = line.recv() ?? return
     let FarEnds { notes, jobs, drafts, setups, sign_ins, settled, inbox } = move ends
@@ -127,7 +127,9 @@ pub fn Link.close(l: Link, move line: std.sync.Channel<FarEnds>) {
 pub fn Link.open(l: Link, shown: Shown) { l.note(.Opened(shown.clone())) }
 /// Loads the page before what is shown of an open conversation.
 pub fn Link.older(l: Link, thread: str) { l.note(.Older(thread.clone())) }
-/// Reads everything again, or connects again after a failure.
+/// Connects. Nothing starts before the first call. With a connection it reads everything again.
+pub fn Link.connect(l: Link) { l.note(.Connect) }
+/// Reads everything again, if there is a connection. Only a person starts a server that stopped.
 pub fn Link.refresh(l: Link) { l.note(.Refresh) }
 /// Queues a command. The answer comes back as an `Update` with the job's ticket.
 pub fn Link.send(l: Link, move job: Job) {
@@ -228,21 +230,26 @@ priv fn keep_drafts(folder: str, drafts: std.sync.Channel<DraftNote>, settled: s
 
 priv fn keep(setup: Setup, notes: std.sync.Channel<Note>, jobs: std.sync.Channel<Job>, door: std.sync.Semaphore, inbox: Shared<Mutex<Vec<Update>>>) needs { Host, Wake, std.tasks.Tasks } {
     let r = Reader { view: Workspace {}, shown: Shown {} }
-    loop {
-        r = Reader { view: Workspace { phase: .Connecting, ..r.view.clone() }, shown: r.shown.clone() }
-        r.publish(inbox)
-        match try connection(setup, mut r, notes, jobs, door, inbox) {
-            .Ok(.Closed) => return
-            .Ok(.Moved) => continue
-            .Ok(.Denied) => { r.view.phase = .Denied }
-            .Err(f) => {
-                r.view.phase = .Failed
-                r.view.failure = .Some(f.clone())
+    while asked_to_connect(notes, mut r.shown) {
+        // What was asked for without a connection isn't sent later, when nobody expects it.
+        turn_away(jobs, inbox)
+        let ending = Ending.Moved
+        while ending is .Moved {
+            r = Reader { view: Workspace { phase: .Connecting, ..r.view.clone() }, shown: r.shown.clone() }
+            r.publish(inbox)
+            match try connection(setup, mut r, notes, jobs, door, inbox) {
+                .Ok(e) => ending = e
+                .Err(f) => {
+                    ending = .Failed
+                    r.view.phase = .Failed
+                    r.view.failure = .Some(f.clone())
+                }
             }
         }
+        if ending is .Closed { return }
+        if ending is .Denied { r.deny() }
         r.publish(inbox)
         turn_away(jobs, inbox)
-        if !asked_again(notes, mut r.shown) { return }
     }
 }
 
@@ -282,9 +289,9 @@ priv fn turn_away(jobs: std.sync.Channel<Job>, inbox: Shared<Mutex<Vec<Update>>>
 }
 
 /// Waits for the person. Windows may still open conversations meanwhile.
-priv fn asked_again(notes: std.sync.Channel<Note>, mut shown: Shown) -> bool {
+priv fn asked_to_connect(notes: std.sync.Channel<Note>, mut shown: Shown) -> bool {
     while (try notes.recv()) is .Ok(note) {
-        if note is .Refresh { return true }
+        if note is .Connect { return true }
         if note is .Opened(now) { shown = now.clone() }
     }
     false

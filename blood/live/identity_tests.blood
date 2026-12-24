@@ -47,6 +47,22 @@ test "another folder at the same path isn’t the project any more" {
     }
 }
 
+test "a new person is one who never set anything up" {
+    provide { std.sys.Host } {
+        let home = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move home)
+        let files = LocalFiles { folder: home.path() }
+        assert files.is_new()
+        files.save(LocalSettings { device: "d" })?
+        assert files.is_new()
+        files.save(LocalSettings { device: "d", accounts: [SavedAccount { id: "a", provider: "codex", key: false }] })?
+        assert !files.is_new()
+        // Whoever has settings that can't be read has been here before.
+        write_private(files.folder, "Accounts.json", "damaged")?
+        assert !files.is_new()
+    }
+}
+
 test "records that others could have written aren’t trusted" {
     provide { std.sys.Host } {
         let home = std.r#test.TempDir.with_prefix("lil-live")?

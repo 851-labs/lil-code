@@ -7,6 +7,8 @@ namespace live
 pub enum Errand {
     Open(Shown)
     Older(str)
+    /// Connects, or reads everything again if there is a connection.
+    Connect
     Refresh
     Send(Job)
     Load { ticket: u64, scope: DraftScope }
@@ -21,6 +23,7 @@ pub fn Link.run(l: Link, errands: Vec<Errand>) {
         match errand {
             .Open(shown) => l.open(shown)
             .Older(thread) => l.older(thread)
+            .Connect => l.connect()
             .Refresh => l.refresh()
             .Send(job) => l.send(job.clone())
             .Load { ticket, scope } => l.load_drafts(ticket, scope)
@@ -202,10 +205,10 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.Windo
         }
         .Organize(edit) => return d.organize(d.windows[i].id, edit)
         .LoadOlder(thread) => return Handled { errands: [.Older(thread.clone())] }
-        .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.drafts.flush() }
+        .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.perform(.RetrySave) }
         .Recover(.Refresh | .Reconnect) => {
             app.notice = .None
-            return Handled { deliveries: [.Everyone], errands: [.Refresh] }
+            return Handled { deliveries: [.Everyone], errands: [.Connect] }
         }
         .Select(thread) => {
             let (project, account) = d.home(d.windows[i], thread)
@@ -223,15 +226,17 @@ priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.Windo
         }
         other => return Handled { rest: .Some(.Send(other.clone())) }
     }
-    Handled { deliveries: [.Everyone], errands: d.save_before_leaving(i, app) }
+    Handled { deliveries: [.Everyone], errands: d.save_before_leaving(d.windows[i].id, app) }
 }
 
 /// Where a conversation belongs. A new one, or one that isn't in the list yet, stays here.
 priv fn Desk.home(d: Desk, seat: Seat, thread: str) -> (str, str) {
     if d.view.thread(thread) is .Some(t) { (t.project_id.clone() ?? "", t.account_id.clone() ?? "") } else { (seat.project.clone(), seat.account.clone()) }
 }
-/// The debounce that would have saved the last letters belongs to the old drafts, so save now.
-fn Desk.save_before_leaving(mut d: Desk, i: u64, app: model.App) -> Vec<Errand> {
+/// Saves a window's drafts at once, for when it leaves them. The model can't: it lets a running
+/// save finish first, and by then the window has other drafts, or is gone.
+pub fn Desk.save_before_leaving(mut d: Desk, window: u64, app: model.App) -> Vec<Errand> {
+    let i = d.index(window) ?? return []
     let .Some(scope) = d.windows[i].bound.clone() else { return [] }
     [.Save { ticket: d.next(), scope, window: app.drafts.value.clone() }]
 }

@@ -53,13 +53,6 @@ priv fn WelcomeView.leave(v: WelcomeView) needs { mac.UI } {
     v.artwork.connect(true, mac.reduces_motion())
 }
 
-pub fn WelcomeView.show_reconnect_notice(v: WelcomeView) needs { mac.UI } {
-    v.detail.set_uses_single_line_mode(false)
-    v.detail.set_line_break_mode(mac.NSLineBreakByWordWrapping)
-    v.detail.set_maximum_number_of_lines(2)
-    v.detail.set_string_value("Reconnect your accounts to use this new profile.\nYour chats and drafts are still available in Lil Code 0.1.0.")
-    v.view.set_needs_layout(true)
-}
 pub fn WelcomeView.animate_in(v: WelcomeView) needs { mac.UI } {
     v.view.layout_subtree_if_needed()
     v.artwork.animate_in(mac.reduces_motion())
@@ -68,13 +61,12 @@ pub fn WelcomeView.animate_in(v: WelcomeView) needs { mac.UI } {
 priv fn WelcomeView.arrange(v: WelcomeView) needs { mac.UI } {
     let size = v.view.bounds().size
     let top = (size.height - WELCOME_HEIGHT) / 2.0
-    let extra: f64 = if v.detail.maximum_number_of_lines() == 2 { 18.0 } else { 0.0 }
     let width = (size.width - 40.0).min(224.0)
     v.material.set_frame(v.view.bounds())
     kit.place(v.artwork.view, 0.0, top, size.width, 166.0)
-    kit.place(v.heading, 0.0, top + 161.0 - extra / 2.0, size.width, 39.0)
-    kit.place(v.detail, 0.0, top + 201.0 - extra / 2.0, size.width, 22.0 + extra)
-    kit.place(v.start.view, (size.width - width) / 2.0, top + 240.0 + extra / 2.0, width, 48.0)
+    kit.place(v.heading, 0.0, top + 161.0, size.width, 39.0)
+    kit.place(v.detail, 0.0, top + 201.0, size.width, 22.0)
+    kit.place(v.start.view, (size.width - width) / 2.0, top + 240.0, width, 48.0)
 }
 
 /// Takes the keyboard even when the system's keyboard navigation is off. Return, Space and Enter press it.
