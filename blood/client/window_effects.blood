@@ -19,6 +19,9 @@ namespace client
 /// | `Confirm { ticket, … }` | `ask.window.perform(.Confirmed { ticket, accepted })` |
 /// | `Save { window, flush }` | `ask.window.perform(.Saved { ok })` |
 ///
+/// An answer can come after its window has closed, so the link keeps each window's model until
+/// `forget`. Call that from `ConversationWindow.on_close`, or later while answers are on their way.
+///
 /// A snapshot may also arrive unasked. Give a window its model with
 /// `ConversationModel.new(model.App.connect(state, drafts))` and `Application.open(model)`.
 @derive(Copy, Eq) pub struct WorkspaceLink { host: mac.Obj }
@@ -38,9 +41,20 @@ pub fn WorkspaceLink.on_ask(l: WorkspaceLink, move b: objc.ObjcBlock<fn() -> ()>
 /// What the windows have asked for since the last time, oldest first.
 pub fn WorkspaceLink.take(l: WorkspaceLink) -> Vec<WorkspaceAsk> needs { mac.UI } { l.host.me<WaitingAsks>().edit { s => std.mem.take(mut s.asks) } }
 
+/// Lets go of a closed window's model. Nothing may answer it any more.
+pub fn WorkspaceLink.forget(l: WorkspaceLink, window: ConversationModel) needs { mac.UI } {
+    let left: Vec<WorkspaceAsk> = []
+    for ask in move l.take() { if ask.window != window { left.push(move ask) } }
+    l.host.me<WaitingAsks>().edit { s => s.asks = std.mem.take(mut left) }
+    l.host.disown(window.owner())
+}
+
 /// Carries out the model's effects from now on. Without a link, only a sample gets answers.
 pub fn ConversationModel.serve(m: ConversationModel, link: Option<WorkspaceLink>) needs { mac.UI } {
-    if link is .Some(l) { m.owner().own(l.host) }
+    if link is .Some(l) {
+        m.owner().own(l.host)
+        l.host.own(m.owner())
+    }
     m.on_effects(mac.Do.run() { => m.carry_out_effects(link) })
 }
 priv fn ConversationModel.carry_out_effects(m: ConversationModel, link: Option<WorkspaceLink>) needs { mac.UI } {

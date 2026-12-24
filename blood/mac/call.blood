@@ -6,6 +6,7 @@ pub extern service Do {
     @objc_block("repeatable") fn run(f: () -> ()) -> objc.ObjcBlock<fn() -> ()>
     @objc_block("repeatable") fn index(f: i64 -> ()) -> objc.ObjcBlock<fn(i64) -> ()>
     @objc_block("repeatable") fn flag(f: bool -> ()) -> objc.ObjcBlock<fn(bool) -> ()>
+    @objc_block("repeatable") fn ask(f: () -> bool) -> objc.ObjcBlock<fn() -> bool>
     @objc_block("repeatable") fn number(f: f64 -> ()) -> objc.ObjcBlock<fn(f64) -> ()>
     @objc_block("repeatable") fn object(f: Obj -> ()) -> objc.ObjcBlock<fn(Obj) -> ()>
     @objc_block("repeatable") fn object_index(f: (Obj, i64) -> ()) -> objc.ObjcBlock<fn(Obj, i64) -> ()>
@@ -19,6 +20,7 @@ extern service Fire {
     @indirect fn run(fp: u64, b: Obj)
     @indirect fn index(fp: u64, b: Obj, i: i64)
     @indirect fn flag(fp: u64, b: Obj, on: bool)
+    @indirect fn ask(fp: u64, b: Obj) -> bool
     @indirect fn number(fp: u64, b: Obj, n: f64)
     @indirect fn object(fp: u64, b: Obj, o: Obj)
     @indirect fn object_index(fp: u64, b: Obj, o: Obj, i: i64)
@@ -35,6 +37,8 @@ fn block_code(b: Obj) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(b.
 @derive(Copy, Eq) pub struct Call { pub block: Option<Obj> = .None }
 @derive(Copy, Eq) pub struct CallIndex { pub block: Option<Obj> = .None }
 @derive(Copy, Eq) pub struct CallFlag { pub block: Option<Obj> = .None }
+/// Answers yes or no.
+@derive(Copy, Eq) pub struct CallAsk { pub block: Option<Obj> = .None }
 @derive(Copy, Eq) pub struct CallNumber { pub block: Option<Obj> = .None }
 @derive(Copy, Eq) pub struct CallObject { pub block: Option<Obj> = .None }
 /// Runs with an object and a number.
@@ -58,6 +62,7 @@ priv fn owned<Sig>(o: Obj, move b: objc.ObjcBlock<Sig>) -> Option<Obj> needs { U
 pub fn Obj.call(o: Obj, move b: objc.ObjcBlock<fn() -> ()>) -> Call needs { UI } { Call { block: owned(o, move b) } }
 pub fn Obj.call_index(o: Obj, move b: objc.ObjcBlock<fn(i64) -> ()>) -> CallIndex needs { UI } { CallIndex { block: owned(o, move b) } }
 pub fn Obj.call_flag(o: Obj, move b: objc.ObjcBlock<fn(bool) -> ()>) -> CallFlag needs { UI } { CallFlag { block: owned(o, move b) } }
+pub fn Obj.call_ask(o: Obj, move b: objc.ObjcBlock<fn() -> bool>) -> CallAsk needs { UI } { CallAsk { block: owned(o, move b) } }
 pub fn Obj.call_number(o: Obj, move b: objc.ObjcBlock<fn(f64) -> ()>) -> CallNumber needs { UI } { CallNumber { block: owned(o, move b) } }
 /// Also the callback for text: pass `mac.ns(text)` and read it with `mac.text`.
 pub fn Obj.call_object(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> CallObject needs { UI } { CallObject { block: owned(o, move b) } }
@@ -83,6 +88,13 @@ pub fn CallGet.run(c: CallGet, o: Obj) -> Option<Obj> needs { UI } {
     let k = Kit.retain(b)
     defer Kit.release(k)
     Fire.get(block_code(k), k, o)
+}
+/// `otherwise` is the answer of an empty one.
+pub fn CallAsk.run(c: CallAsk, otherwise: bool) -> bool needs { UI } {
+    let .Some(b) = c.block else { return otherwise }
+    let k = Kit.retain(b)
+    defer Kit.release(k)
+    Fire.ask(block_code(k), k)
 }
 pub fn CallMeasure.run(c: CallMeasure, x: f64, y: f64) -> f64 needs { UI } {
     let .Some(b) = c.block else { return 0.0 }

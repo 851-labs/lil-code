@@ -1,7 +1,7 @@
 /// Starts the app. Until the live connection lands, every window works with samples.
 namespace app
 
-priv fn start(review: bool) needs { mac.UI } {
+priv fn start(review: bool, simulated: bool) needs { mac.UI } {
     if review {
         let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
         client.review("build/review")
@@ -9,9 +9,9 @@ priv fn start(review: bool) needs { mac.UI } {
     }
     let preferences = client.DisplayPreferences.new(.Some(mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN)))
     let conversations = client.ConversationModel.new(model.App.sample(model.MockClient {}))
-    client.Application.new(preferences, .None).run(conversations)
+    client.Application.new(preferences, .None).run(conversations, if simulated { " · Simulation" } else { "" })
 }
 pub fn main() needs { std.sys.Env } {
-    let review = std.os.args().contains("--review")
-    provide { std.Unsafe } { provide { mac.Live } { mac.pooled() { => start(review) } } }
+    let (review, simulated) = (std.os.args().contains("--review"), std.os.args().contains("--simulate"))
+    provide { std.Unsafe } { provide { mac.Live } { mac.pooled() { => start(review, simulated) } } }
 }

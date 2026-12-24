@@ -91,6 +91,11 @@ pub fn Content.navigate(c: Content, forward: bool) needs { mac.UI } {
     p.composer.focus()
 }
 
+/// Follows every title of the conversation, for a window that isn't what it seems.
+fn Content.set_note(c: Content, note: str) needs { mac.UI } {
+    c.me().edit { s => s.note = note.clone() }
+    c.refresh()
+}
 priv fn Content.show_titles(c: Content, p: ContentParts, next: WindowView) needs { mac.UI } {
     let title = if next.thread is .Some(t) { t.title.clone() } else { "" }
     p.titles.show(next.project, next.path, title, c.me().read({ s => s.note.clone() }))

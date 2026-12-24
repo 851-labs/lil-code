@@ -138,6 +138,7 @@ fn Application.allows(a: Application, command: WindowCommand, index: i64) -> boo
     if c.parts().palette.is_open() { return false }
     match command {
         .Inspector => !c.is_new()
+        .ReopenDraft => w.can_reopen_draft()
         .Back => c.can_go_back()
         .Forward => c.can_go_forward()
         .PreviousThread | .NextThread => !c.parts().sidebar.visible_threads().is_empty()
