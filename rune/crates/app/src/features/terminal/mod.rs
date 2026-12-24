@@ -47,8 +47,9 @@ const START: Size = Size {
 pub struct State {
     /// Survives `forget`, so timers from an earlier connection do nothing.
     run: u64,
-    /// Projects the person agreed to run shells in, for this connection only.
-    consent: HashSet<String>,
+    /// Projects the person agreed to run shells in, for this connection only,
+    /// and the folder each had then.
+    consent: HashMap<String, Option<String>>,
     /// The project and conversation the panel last loaded for.
     subject: Option<(String, Option<String>)>,
     gate: Gate,
@@ -59,8 +60,11 @@ pub struct State {
     numbers: HashMap<String, usize>,
     selected: Option<String>,
     sessions: HashMap<String, Session>,
-    opening: bool,
-    /// Why the last open or close didn't happen.
+    /// Projects a terminal is opening in.
+    opening: HashSet<String>,
+    /// The person just agreed, so open a shell if there turns out to be none.
+    first: bool,
+    /// Why the last open or close in this project didn't happen.
     refused: Option<Failure>,
     closing: HashSet<String>,
     /// The grid that fits the panel.
@@ -141,6 +145,7 @@ fn shown(app: &mut App) {
         if project(&state.subject) != project(&subject) {
             state.gate.reset();
             state.loaded = false;
+            state.first = false;
             state.shells.clear();
         }
         state.subject = subject;
@@ -157,31 +162,61 @@ fn shown(app: &mut App) {
 }
 
 /// Go on after a problem, because the person asked. The server ends a
-/// project's access when its folder or trust changes, so ask for it again.
+/// project's access when its folder or trust changes, so ask about shells there
+/// again before asking the server for access.
 fn resume(app: &mut App) {
+    let ended = renew(app);
     let state = &mut app.features.terminal;
-    let session = state
-        .selected
-        .as_ref()
-        .and_then(|id| state.sessions.get(id));
-    let ended = [&state.failure, &state.refused]
-        .into_iter()
-        .chain(session.iter().flat_map(|s| [&s.failure, &s.input_failure]))
-        .flatten()
-        .any(Failure::revoked);
+    let selected = state.selected.clone();
     if ended {
-        (state.failure, state.refused) = (None, None);
-        // The old list came with the access that ended.
-        state.loaded = false;
-        let selected = state.selected.clone();
-        if let Some(project) = project(app) {
-            app.renew_project(&project);
+        let subject = state.subject.as_ref();
+        if let Some(project) = subject.map(|subject| subject.0.clone()) {
+            state.consent.remove(&project);
         }
         if let Some(id) = selected {
             session::reload(app, &id);
         }
     }
     shown(app);
+}
+
+/// Whether the server ended this project's access.
+fn ended(state: &State) -> bool {
+    let session = state
+        .selected
+        .as_ref()
+        .and_then(|id| state.sessions.get(id));
+    [&state.failure, &state.refused]
+        .into_iter()
+        .chain(session.iter().flat_map(|s| [&s.failure, &s.input_failure]))
+        .flatten()
+        .any(Failure::revoked)
+}
+
+/// Ask for access from now on, if it ended. Only a person's press comes here.
+fn renew(app: &mut App) -> bool {
+    let state = &mut app.features.terminal;
+    let ended = ended(state);
+    if ended {
+        (state.failure, state.refused) = (None, None);
+        // The old list came with the access that ended.
+        state.loaded = false;
+        if let Some(project) = project(app) {
+            app.renew_project(&project);
+        }
+    }
+    ended
+}
+
+/// The project list changed. Agreeing to shells in a trusted folder says
+/// nothing about another folder, or about this one after trust was withdrawn.
+pub fn reconsider(app: &mut App) {
+    let projects = &app.shared.projects;
+    app.features.terminal.consent.retain(|id, path| {
+        projects
+            .iter()
+            .any(|project| project.project_id == *id && project.trusted && project.path == *path)
+    });
 }
 
 fn project(app: &App) -> Option<String> {
@@ -194,7 +229,7 @@ fn showing(app: &App, id: &str) -> bool {
     app.pane_visible(Pane::Terminal)
         && state.selected.as_deref() == Some(id)
         && project(app).is_some_and(|project| {
-            state.consent.contains(&project)
+            state.consent.contains_key(&project)
                 && state
                     .sessions
                     .get(id)
@@ -208,7 +243,9 @@ fn list(app: &mut App) {
     let Some(project) = project(app) else {
         return;
     };
-    if !app.allows(TERMINAL_LIST, Some(&project)) {
+    // Even listing takes a token that can open shells, so agree to that first.
+    let agreed = app.features.terminal.consent.contains_key(&project);
+    if !agreed || !app.allows(TERMINAL_LIST, Some(&project)) {
         return;
     }
     let Some(ticket) = app.features.terminal.gate.begin() else {
@@ -228,7 +265,7 @@ fn list(app: &mut App) {
             };
             match result {
                 Ok(shells) => listed(app, shells.terminals),
-                Err(failure) => state.failure = Some(failure),
+                Err(failure) => (state.failure, state.first) = (Some(failure), false),
             }
             if again {
                 list(app);
@@ -260,6 +297,10 @@ fn listed(app: &mut App, shells: Vec<Shell>) {
         app.notify(format!("{name} was closed elsewhere."));
     }
     choose(app);
+    let state = &mut app.features.terminal;
+    if std::mem::take(&mut state.first) && state.shells.is_empty() {
+        open(app);
+    }
 }
 
 fn number(state: &mut State, index: usize) {
@@ -351,19 +392,31 @@ fn folder(app: &App) -> Option<String> {
         .map(|thread| thread.thread_id.clone())
 }
 
-/// The person agreed to shells in this project. Open the first one.
+/// The person agreed to shells in this project. Show the ones it has, or open
+/// the first.
 fn agree(app: &mut App) {
-    let Some(project) = project(app) else {
+    let Some(id) = project(app) else {
         return;
     };
+    let path = app.project(&id).and_then(|project| project.path.clone());
+    renew(app);
     let state = &mut app.features.terminal;
-    state.consent.insert(project);
-    state.wants_focus = true;
-    if state.shells.is_empty() {
-        open(app);
-    } else if let Some(id) = state.selected.clone() {
-        session::wake(app, &id);
+    state.consent.insert(id, path);
+    (state.wants_focus, state.first, state.loaded) = (true, true, false);
+    state.gate.reset();
+    shown(app);
+}
+
+/// Say why something didn't happen, beside the project it was for.
+fn refuse(app: &mut App, owner: &str, action: &str, failure: Failure) {
+    if project(app).as_deref() == Some(owner) {
+        app.features.terminal.refused = Some(failure);
+        return;
     }
+    let name = app
+        .project(owner)
+        .map_or("another project".into(), |p| crate::ui::visible(&p.name));
+    app.notify(format!("{action} in {name}: {failure}"));
 }
 
 fn open(app: &mut App) {
@@ -371,8 +424,8 @@ fn open(app: &mut App) {
         return;
     };
     let state = &app.features.terminal;
-    let ready = state.consent.contains(&project)
-        && !state.opening
+    let ready = state.consent.contains_key(&project)
+        && !state.opening.contains(&project)
         && app.project(&project).is_some_and(|project| project.trusted)
         && app.allows(TERMINAL_OPEN, Some(&project));
     if !ready {
@@ -387,7 +440,7 @@ fn open(app: &mut App) {
         rows: size.rows,
     };
     let state = &mut app.features.terminal;
-    state.opening = true;
+    state.opening.insert(project.clone());
     state.refused = None;
     let owner = project.clone();
     app.send(
@@ -396,10 +449,10 @@ fn open(app: &mut App) {
         Some(&project),
         "Open a terminal",
         move |app, result: Result<Terminal, _>| {
-            app.features.terminal.opening = false;
+            app.features.terminal.opening.remove(&owner);
             match result {
                 Ok(terminal) => added(app, &owner, terminal),
-                Err(failure) => app.features.terminal.refused = Some(failure),
+                Err(failure) => refuse(app, &owner, "Open a terminal", failure),
             }
             // An unclear outcome shows itself here, before anyone opens another.
             list(app);
@@ -477,7 +530,7 @@ fn finish(app: &mut App, id: &str) {
         request_id: fresh_id(),
         terminal_id: id.into(),
     };
-    let id = id.to_owned();
+    let (id, owner, action) = (id.to_owned(), project.clone(), label.clone());
     app.send(
         TERMINAL_CLOSE,
         input,
@@ -488,7 +541,7 @@ fn finish(app: &mut App, id: &str) {
                 Ok(_) => true,
                 Err(failure) if failure.is("not_found") => true,
                 Err(failure) => {
-                    app.features.terminal.refused = Some(failure);
+                    refuse(app, &owner, &action, failure);
                     false
                 }
             };

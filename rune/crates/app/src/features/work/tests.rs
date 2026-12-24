@@ -3,7 +3,7 @@ use crate::{Pane, Route, Section, testing::Ui};
 use lil_rune_core::{
     connect_direct, fresh_id,
     model::{self, Activity, Open, Threads},
-    protocol::{Projects, Status},
+    protocol::{ConfigureTasks, Projects, Status, methods::TASK_CONFIGURE},
     testing::{LossyProxy, Server},
 };
 use serde::de::DeserializeOwned;
@@ -793,4 +793,68 @@ fn an_account_task_needs_a_key_and_a_refusal_keeps_the_draft() {
     assert!(ui.app().unresolved.is_empty());
     ui.audit();
     ui.snap("work-form-refused");
+}
+
+#[test]
+fn earlier_runs_arrive_even_when_a_new_one_appears() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let task = event_task(&ui, &project, "hello");
+    let run = |ui: &mut Ui, n: usize| {
+        ui.call(
+            "task.trigger",
+            json!({"requestId": fresh_id(), "taskId": task, "eventType": "build.done",
+                "eventId": format!("build-{n}")}),
+        );
+        latest(ui, &task, "completed");
+    };
+    for n in 1..=22 {
+        run(&mut ui, n);
+    }
+    open_tasks(&mut ui);
+    tap(&mut ui, "button", "Show runs: hello");
+    let shown = |app: &crate::App| {
+        let open = app.features.work.tasks.history.as_ref();
+        open.and_then(|open| open.page.as_ref())
+            .map_or(0, |page| page.runs.len())
+    };
+    ui.until("the first page", |app| shown(app) == 20);
+    ui.hold();
+    run(&mut ui, 23);
+    // The refresh lands before the answer to the press.
+    ui.rt().update(|app, _| super::tasks::load_history(app));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    ui.rt().update(|app, _| super::tasks::load_earlier(app));
+    ui.until("every run", |app| shown(app) == 23);
+}
+
+/// A confirmed "off" must not be undone by an old "on" that got no answer.
+#[test]
+fn a_newer_choice_replaces_an_unconfirmed_one() {
+    let mut ui = Ui::start();
+    let api = ui.app().api.clone().unwrap();
+    let choice = |enabled| ConfigureTasks {
+        request_id: fresh_id(),
+        enabled,
+    };
+    let item = api
+        .prepare(TASK_CONFIGURE, &choice(true), None, "Turn on tasks")
+        .unwrap();
+    ui.act(|app| {
+        app.unresolved.push(crate::app::Unresolved {
+            item,
+            failure: None,
+            retrying: false,
+        });
+        app.send(
+            TASK_CONFIGURE,
+            choice(false),
+            None,
+            "Turn off tasks",
+            |_, _| {},
+        );
+    });
+    ui.until("the newer choice", |app| app.unresolved.is_empty());
+    assert_eq!(ui.call("task.list", json!({}))["enabled"], false);
 }

@@ -110,17 +110,19 @@ fn body(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             )),
         );
     }
+    // With no output left to read, go straight back to the question.
+    if !state.consent.contains_key(&id) || (state.shells.is_empty() && super::ended(state)) {
+        return consent(app, k, &project.name);
+    }
     if !state.loaded {
         return match &state.failure {
             Some(failure) => trouble(k, ui::failure(k, failure), "term-reload", "Try again"),
             None => ui::loading(k, "Loading terminals"),
         };
     }
-    if !state.consent.contains(&id) {
-        return consent(app, k, &project.name);
-    }
     if state.shells.is_empty() {
-        let can = app.allows(TERMINAL_OPEN, Some(&id)) && !state.opening;
+        let opening = state.opening.contains(&id);
+        let can = app.allows(TERMINAL_OPEN, Some(&id)) && !opening;
         let failure = state.refused.as_ref().or(state.failure.as_ref());
         return message(
             k,
@@ -134,7 +136,7 @@ fn body(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                     .child(ui::button(
                         k,
                         "term-first",
-                        if state.opening {
+                        if opening {
                             "Opening…"
                         } else {
                             "New terminal"
@@ -235,7 +237,12 @@ fn consent(app: &App, k: &Kit, name: &str) -> El {
         .child(point(
             "This applies to this project until you disconnect or quit.".into(),
         ));
-    if count > 0 {
+    if super::ended(state) {
+        card = card.child(ui::note(
+            k,
+            "This app’s access to terminals here ended. That happens when a project’s folder or trust changes.",
+        ));
+    } else if count > 0 {
         card = card.child(ui::note(
             k,
             &match count {
@@ -314,7 +321,7 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         k,
         "term-new",
         &glyphs::PLUS,
-        if state.opening {
+        if project(app).is_some_and(|project| state.opening.contains(&project)) {
             "Opening terminal"
         } else {
             "New terminal"

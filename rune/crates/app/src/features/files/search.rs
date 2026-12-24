@@ -117,6 +117,9 @@ pub fn within(app: &mut App, folder: Option<String>) {
     let search = &mut app.features.files.search;
     if search.folder != folder {
         search.folder = folder;
+        // The old results came from somewhere else.
+        search.found = None;
+        search.hits.clear();
         run(app);
     }
 }
@@ -146,7 +149,9 @@ pub fn edited(app: &mut App) {
 /// The project changed, so a shown answer may be out of date.
 pub fn again(app: &mut App) {
     let search = &app.features.files.search;
-    if search.active() && search.edit.text.len() <= LONGEST && !search.busy() {
+    // A pause in typing ends in a search anyway. One that already runs may have
+    // read the old files, so `run` makes it search once more.
+    if search.active() && search.edit.text.len() <= LONGEST && search.timer.is_none() {
         run(app);
     }
 }
@@ -198,7 +203,11 @@ pub fn run(app: &mut App) {
                     search.hits.clear();
                     search.failure = Some(failure.clone());
                     halt(app, &failure);
+                    return;
                 }
+            }
+            if again {
+                run(app);
             }
         },
     );

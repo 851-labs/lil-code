@@ -1335,3 +1335,26 @@ fn a_search_can_stay_in_one_folder() {
     desk.press("option", "Everywhere");
     desk.until("both again", |app| count(app) == Some(2));
 }
+
+#[test]
+fn a_change_during_a_search_searches_again() {
+    let mut desk = Desk::with(Ui::start(), "sample", |root| {
+        fs::write(root.join("a.txt"), "needle\n").unwrap();
+    });
+    desk.until_shown("treeitem", "a.txt");
+    let count = |app: &App| app.features.files.search.found.as_ref().map(|f| f.count);
+    desk.fill("Search in files", "needle");
+    desk.until("one", |app| count(app) == Some(1));
+    let before = desk.calls("file.search");
+    desk.rt().update(|app, _| {
+        super::search::run(app);
+        super::search::again(app);
+        super::search::again(app);
+    });
+    desk.until("both searches", |app| !app.features.files.search.busy());
+    assert_eq!(desk.calls("file.search"), before + 2);
+    // Results from everywhere never stand under one folder's name.
+    desk.rt()
+        .update(|app, _| super::search::within(app, Some("src".into())));
+    assert_eq!(count(desk.app()), None);
+}

@@ -9,7 +9,11 @@ use crate::{App, Pane, shell, testing::Ui};
 use alacritty_terminal::term::TermMode;
 use lil_rune_core::{
     Api, connect_direct, fresh_id, model,
-    testing::{LossyProxy, Server},
+    protocol::{
+        Bind, Register,
+        methods::{PROJECT_BIND, PROJECT_REGISTER},
+    },
+    testing::{LossyProxy, Managed, Server},
 };
 use rune::{Color, Ime, Key, KeyEvent, Mods, Shape, WheelEvent};
 use rune_kit::shell::PaneState;
@@ -283,12 +287,18 @@ fn the_first_shell_needs_consent_for_this_project_and_connection() {
     ui.act(move |app| app.connected(api));
     until(&mut ui, "the refresh stream", |app| app.live);
     beside(&mut ui, Some(&first));
-    ui.until_shown("button", "Show terminals");
+    ui.until_shown("button", "Open terminal");
     let reads = attempts(&mut ui, "terminal.read");
+    let lists = attempts(&mut ui, "terminal.list");
     std::thread::sleep(Duration::from_millis(150));
     ui.settle();
     assert_eq!(attempts(&mut ui, "terminal.read"), reads);
-    ui.press("button", "Show terminals");
+    assert_eq!(
+        attempts(&mut ui, "terminal.list"),
+        lists,
+        "even listing takes a token that can open shells"
+    );
+    ui.press("button", "Open terminal");
     until(&mut ui, "the old prompt", |app| text(app).starts_with("$"));
     assert_eq!(terminals(&ui).len(), 1, "showing doesn't open another");
 }
@@ -1129,21 +1139,20 @@ fn unconfirmed_opens_and_closes_are_settled_by_the_list() {
     let (mut ui, proxy, _net) = through(server);
     let project = ui.project("app");
     beside(&mut ui, Some(&project));
-    ui.until_shown("button", "Open terminal");
-    proxy.lose_replies(true);
     ui.press("button", "Open terminal");
+    prompt(&mut ui);
+    proxy.lose_replies(true);
+    ui.press("button", "New terminal");
     until(&mut ui, "the lost reply", |app| {
-        !app.features.terminal.opening
+        app.features.terminal.opening.is_empty()
     });
     proxy.lose_replies(false);
     assert_eq!(ui.app().unresolved.len(), 1, "opening stays in recovery");
     ui.act(|app| app.refresh(&crate::Hint::Everything));
-    until(&mut ui, "the shell that opened", |app| {
-        text(app).starts_with("$")
-    });
-    assert_eq!(terminals(&ui).len(), 1);
+    ui.until_shown("tab", "Terminal 2");
+    assert_eq!(terminals(&ui).len(), 2);
 
-    ui.press("button", "Close Terminal 1");
+    ui.press("button", "Close Terminal 2");
     proxy.lose_replies(true);
     ui.press("button", "Close terminal");
     until(&mut ui, "the lost reply", |app| {
@@ -1151,10 +1160,10 @@ fn unconfirmed_opens_and_closes_are_settled_by_the_list() {
     });
     proxy.lose_replies(false);
     ui.act(|app| app.refresh(&crate::Hint::Everything));
-    until(&mut ui, "the empty panel", |app| {
-        app.features.terminal.shells.is_empty()
+    until(&mut ui, "the end of that shell", |app| {
+        app.features.terminal.shells.len() == 1
     });
-    assert!(terminals(&ui).is_empty());
+    assert_eq!(terminals(&ui).len(), 1);
 }
 
 // Fitting in
@@ -1351,88 +1360,201 @@ printf '▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉ ░▒▓ ▖▗▘▝▞
     audit(&mut ui);
 }
 
+/// A managed server with a trusted project per name, and another window of it.
+struct Pair {
+    ui: Ui,
+    managed: Arc<Managed>,
+    other: Arc<Api>,
+    projects: Vec<(String, String)>,
+}
+
+impl Pair {
+    fn new(names: &[&str]) -> Self {
+        let managed = Arc::new(Managed::new());
+        let service = managed.clone();
+        let mut ui = Ui::with(Server::start(), move |_| {
+            Box::pin(async move { service.connect().await })
+        });
+        let other = ui.tokio.block_on(managed.connect()).unwrap();
+        let mut projects = vec![];
+        for name in names {
+            let path = ui.server.repository(name).to_str().unwrap().to_owned();
+            let input = Register {
+                request_id: fresh_id(),
+                path: path.clone(),
+                name: Some((*name).into()),
+                trusted: true,
+            };
+            let item = other.prepare(PROJECT_REGISTER, &input, None, "").unwrap();
+            let made = ui.tokio.block_on(other.send(&item)).unwrap();
+            projects.push((made["projectId"].as_str().unwrap().to_owned(), path));
+        }
+        ui.until("the projects", |app| {
+            app.shared.projects.len() == names.len()
+        });
+        ui.act(|app| {
+            app.inspector = PaneState::new(600.0).range(320.0, 900.0);
+            app.pane = Pane::Terminal;
+            app.go(crate::Route::New);
+        });
+        Self {
+            ui,
+            managed,
+            other,
+            projects,
+        }
+    }
+
+    fn choose(&mut self, name: &str) {
+        self.ui.press("combobox", "Project");
+        self.ui.press("option", name);
+    }
+
+    /// Trust goes away and comes back, changed in the other window.
+    fn retrust(&self, at: usize) {
+        for trusted in [false, true] {
+            let (project_id, path) = self.projects[at].clone();
+            let input = Bind {
+                request_id: fresh_id(),
+                project_id,
+                path,
+                trusted,
+            };
+            let item = self.other.prepare(PROJECT_BIND, &input, None, "").unwrap();
+            self.ui.tokio.block_on(self.other.send(&item)).unwrap();
+        }
+    }
+
+    /// The server won't stop while a shell is open.
+    fn end(mut self) {
+        focus(&mut self.ui);
+        run(&mut self.ui, "exit");
+        until(&mut self.ui, "the end", |app| {
+            let shells = &app.features.terminal.shells;
+            shells.iter().all(|shell| !shell.running)
+        });
+        let api = self.ui.app().api.clone().unwrap();
+        let endpoint = api.endpoint().unwrap().clone();
+        self.ui.act(App::disconnect);
+        let stopped = self.managed.profile.stop(&endpoint);
+        self.ui.tokio.block_on(stopped).unwrap();
+    }
+}
+
+fn prompt(ui: &mut Ui) {
+    until(ui, "the prompt", |app| text(app).starts_with("$"));
+}
+
 #[test]
 fn a_changed_project_keeps_its_terminals_closed_until_the_person_continues() {
-    let managed = Arc::new(lil_rune_core::testing::Managed::new());
-    let service = managed.clone();
-    let mut ui = Ui::with(Server::start(), move |_| {
-        Box::pin(async move { service.connect().await })
-    });
-    let folder = ui.server.repository("app");
-    // Another window of the same profile makes the changes.
-    let other = ui.tokio.block_on(managed.connect()).unwrap();
-    let send = |ui: &Ui, method: &str, mut input: Value| {
-        use lil_rune_core::protocol::methods::{PROJECT_BIND, PROJECT_REGISTER, THREAD_START};
-        input["requestId"] = fresh_id().into();
-        let read = |input| serde_json::from_value(input).unwrap();
-        let item = match method {
-            "register" => other.prepare(PROJECT_REGISTER, &read(input), None, ""),
-            "bind" => other.prepare(
-                PROJECT_BIND,
-                &serde_json::from_value(input).unwrap(),
-                None,
-                "",
-            ),
-            _ => other.prepare(
-                THREAD_START,
-                &serde_json::from_value(input).unwrap(),
-                None,
-                "",
-            ),
-        };
-        ui.tokio.block_on(other.send(&item.unwrap())).unwrap()
-    };
-    let made = send(
-        &ui,
-        "register",
-        json!({"path": folder, "name": "app", "trusted": true}),
-    );
-    let project = made["projectId"].clone();
-    let started = send(
-        &ui,
-        "start",
-        json!({"projectId": project, "location": {"kind": "local"}, "agent": "fake",
-            "access": "none", "prompt": "hello"}),
-    );
-    let id = started["threadId"].as_str().unwrap().to_owned();
-    ui.until("the conversation", |app| {
-        app.shared.threads.len() == 1 && app.shared.projects.len() == 1
-    });
-    ui.act(move |app| {
-        app.inspector = PaneState::new(600.0).range(320.0, 900.0);
-        app.pane = Pane::Terminal;
-        app.open_thread(id);
-    });
-    ui.press("button", "Open terminal");
-    until(&mut ui, "the prompt", |app| text(app).starts_with("$"));
+    let mut pair = Pair::new(&["app"]);
+    pair.choose("app");
+    pair.ui.until_shown("button", "Open terminal");
+    assert_eq!(attempts(&mut pair.ui, "terminal.list"), 0);
+    pair.ui.press("button", "Open terminal");
+    prompt(&mut pair.ui);
+    let before = attempts(&mut pair.ui, "terminal.open");
 
-    for trusted in [false, true] {
-        let input = json!({"projectId": project, "path": folder, "trusted": trusted});
-        send(&ui, "bind", input);
-    }
-    ui.until_shown("button", "Continue");
-    ui.snap("terminal-access-ended");
-    let api = ui.app().api.clone().unwrap();
-    ui.press("button", "Continue");
-    ui.until("the list again", |app| {
+    pair.retrust(0);
+    // The app may see trust gone for a moment, which asks again at once.
+    pair.ui.until("the end of access", |app| {
         let state = &app.features.terminal;
-        state.loaded && state.failure.is_none() && state.refused.is_none()
+        super::ended(state) || state.consent.is_empty()
     });
-    assert!(!ui.shows("button", "Continue"));
-    // A new shell works with the new access.
-    if ui.app().features.terminal.shells.is_empty() {
-        ui.press("button", "New terminal");
+    pair.ui.snap("terminal-access-ended");
+    if pair.ui.shows("button", "Continue") {
+        pair.ui.press("button", "Continue");
     }
-    until(&mut ui, "a prompt", |app| text(app).starts_with("$"));
-    // The server won't stop while a shell is open.
-    run(&mut ui, "exit");
-    until(&mut ui, "the end", |app| {
-        let shells = &app.features.terminal.shells;
-        shells.iter().all(|shell| !shell.running)
+    assert_eq!(attempts(&mut pair.ui, "terminal.open"), before);
+    // What shells may do is asked again, and then a new one works.
+    pair.ui.settle();
+    let card = ["Show terminals", "Open terminal"]
+        .into_iter()
+        .find(|name| pair.ui.shows("button", name));
+    pair.ui.press("button", card.expect("the question"));
+    pair.ui.until("a shell", |app| {
+        let state = &app.features.terminal;
+        state.opening.is_empty() && !state.shells.is_empty()
     });
-    let endpoint = api.endpoint().unwrap().clone();
-    ui.act(App::disconnect);
-    ui.tokio.block_on(managed.profile.stop(&endpoint)).unwrap();
+    prompt(&mut pair.ui);
+    pair.end();
+}
+
+#[test]
+fn an_empty_panel_has_a_way_on_after_access_ends() {
+    let mut pair = Pair::new(&["app"]);
+    pair.choose("app");
+    pair.ui.press("button", "Open terminal");
+    prompt(&mut pair.ui);
+    pair.ui.press("button", "Close Terminal 1");
+    pair.ui.press("button", "Close terminal");
+    pair.ui.until_shown("button", "New terminal");
+    pair.ui.hold();
+    pair.retrust(0);
+    pair.ui.press("button", "New terminal");
+    pair.ui.until_shown("button", "Open terminal");
+    assert!(pair.ui.tree().contains("access to terminals here ended"));
+    audit(&mut pair.ui);
+    pair.ui.snap("terminal-access-ended-empty");
+    pair.ui.press("button", "Open terminal");
+    prompt(&mut pair.ui);
+    pair.end();
+}
+
+#[test]
+fn a_late_refusal_stays_with_the_project_it_was_for() {
+    let mut pair = Pair::new(&["one", "two"]);
+    pair.choose("one");
+    pair.ui.press("button", "Open terminal");
+    prompt(&mut pair.ui);
+    pair.ui.press("button", "Close Terminal 1");
+    pair.ui.press("button", "Close terminal");
+    pair.ui.until_shown("button", "New terminal");
+    pair.choose("two");
+    pair.ui.press("button", "Open terminal");
+    prompt(&mut pair.ui);
+    pair.choose("one");
+    pair.ui.until_shown("button", "New terminal");
+    pair.ui.hold();
+    pair.retrust(0);
+    // Open one's shell, then look at two before the answer arrives.
+    let two = pair.projects[1].0.clone();
+    pair.ui.rt().update(|app, _| {
+        super::open(app);
+        assert!(!app.features.terminal.opening.is_empty());
+        app.features.composer.drafts.new.start.project = Some(two);
+        super::opened(app);
+    });
+    pair.ui.until("the answer", |app| {
+        app.features.terminal.opening.is_empty() && app.features.terminal.loaded
+    });
+    assert!(pair.ui.app().features.terminal.refused.is_none());
+    assert!(!pair.ui.shows("button", "Continue"));
+    assert!(pair.ui.tree().contains("Open a terminal in one: "));
+    prompt(&mut pair.ui);
+    pair.end();
+}
+
+#[test]
+fn saving_the_same_folder_keeps_its_shells() {
+    let mut pair = Pair::new(&["app"]);
+    pair.choose("app");
+    pair.ui.press("button", "Open terminal");
+    prompt(&mut pair.ui);
+    let shell = id(&mut pair.ui);
+    let settings = crate::Route::Settings(crate::Section::Projects);
+    pair.ui.act(|app| app.go(settings));
+    pair.ui.press("button", "Change folder app");
+    let path = pair.projects[0].1.clone();
+    pair.ui.fill("Folder path", &path);
+    pair.ui.press("radio", "Trust this folder");
+    pair.ui.press("button", "Use this folder");
+    pair.ui.until_shown("button", "Change folder app");
+    pair.ui.act(|app| app.go(crate::Route::New));
+    prompt(&mut pair.ui);
+    assert_eq!(id(&mut pair.ui), shell);
+    assert!(!pair.ui.tree().contains("was closed elsewhere"));
+    pair.end();
 }
 
 #[test]

@@ -135,7 +135,7 @@ fn follow(app: &mut App, item: &str, url: &str, tx: &mut Tx) {
     }
     let chat = app.features.transcript.chat.as_ref();
     let source = chat.and_then(|chat| chat.items.iter().find(|i| i.item_id == item));
-    if source.is_some_and(|item| plain(&item.text, url)) {
+    if host(url).is_ascii() && source.is_some_and(|item| plain(&item.text, url)) {
         if tx.open_url(url).is_err() {
             app.notify("Couldn’t open that link.");
         }
@@ -146,10 +146,16 @@ fn follow(app: &mut App, item: &str, url: &str, tx: &mut Tx) {
     let skip = host.chars().count().saturating_sub(60);
     let end: String = host.chars().skip(skip).collect();
     let cut = if skip > 0 { "…" } else { "" };
+    let body = match exact(url) {
+        None => format!("It goes to {cut}{end}."),
+        Some(exact) => format!(
+            "It goes to {cut}{end}. Letters from other alphabets can imitate a site you know. The exact address is {exact}."
+        ),
+    };
     let url = url.to_owned();
     app.ask(Confirm {
         title: "Open this link?".into(),
-        body: format!("It goes to {cut}{end}."),
+        body,
         action: "Open link".into(),
         danger: false,
         run: Box::new(move |app| app.open_link = Some(url)),
@@ -162,6 +168,15 @@ fn host(url: &str) -> &str {
     let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
     let site = &rest[..end];
     site.rsplit_once('@').map_or(site, |(_, site)| site)
+}
+
+/// The address a browser looks up, when the written one uses letters beyond
+/// ASCII, which can look the same as others.
+fn exact(url: &str) -> Option<String> {
+    let host = host(url);
+    let site = host.split(':').next().unwrap_or(host);
+    let unknown = || "one that no browser can open".to_owned();
+    (!host.is_ascii()).then(|| idna::domain_to_ascii(site).unwrap_or_else(|_| unknown()))
 }
 
 /// Whether this link can only be a bare address, which shows where it goes. A

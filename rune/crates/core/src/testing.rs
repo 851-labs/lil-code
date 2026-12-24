@@ -252,6 +252,20 @@ impl Drop for Managed {
             });
         };
         std::thread::spawn(stop).join().ok();
+        // It refuses to stop while a shell is open, which a failed test leaves.
+        let database = self.dir.path().join("profile/state.sqlite");
+        let users = Command::new("/usr/sbin/lsof")
+            .arg("-t")
+            .arg(database)
+            .output();
+        for pid in users
+            .iter()
+            .flat_map(|found| found.stdout.split(|byte| *byte == b'\n'))
+            .filter_map(|line| std::str::from_utf8(line).ok()?.parse::<u32>().ok())
+            .filter(|pid| *pid != std::process::id())
+        {
+            Command::new("/bin/kill").arg(pid.to_string()).status().ok();
+        }
     }
 }
 

@@ -316,11 +316,13 @@ pub fn load_earlier(app: &mut App) {
                 // A refresh may have replaced the page meanwhile. Join only the
                 // page this one continues.
                 Ok(earlier) => {
-                    if let Some(page) = &mut open.page
-                        && page.before == Some(before)
-                    {
-                        page.runs.extend(earlier.runs);
-                        page.before = earlier.before;
+                    if let Some(page) = &mut open.page {
+                        if page.before == Some(before) {
+                            page.runs.extend(earlier.runs);
+                            page.before = earlier.before;
+                        } else {
+                            load_earlier(app);
+                        }
                     }
                 }
                 Err(failure) => open.failure = Some(failure),

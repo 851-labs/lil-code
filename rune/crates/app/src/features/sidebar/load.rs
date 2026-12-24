@@ -129,10 +129,12 @@ fn arrived(app: &mut App, ticket: u64) {
             loads.unreadable_projects = before - app.shared.projects.len();
             loads.projects_ready = true;
             loads.projects_failure = None;
+            crate::features::terminal::reconsider(app);
         }
         Some(Err(failure)) => loads.projects_failure = Some(failure),
         None => {}
     }
+    let loads = &mut app.features.sidebar.loads;
     match loads.sidebar.take() {
         Some(Ok(reply)) => {
             let before = reply.sections.len();

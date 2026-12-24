@@ -1473,3 +1473,22 @@ fn a_reply_with_too_many_lines_is_plain_text() {
     show(&mut ui, snapshot, None);
     assert!(ui.tree().contains("Too complex to format"));
 }
+
+#[test]
+fn a_look_alike_address_is_spelled_out() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    // The first “i” is Cyrillic.
+    let words = "[the code](https://g\u{456}thub.com/a)";
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "completed"),
+        "turns": [turn(1, "completed")], "pending": [], "before": null,
+        "items": [item(1, 1, "assistant", words)]});
+    show(&mut ui, snapshot, None);
+    ui.press("link", "the code");
+    assert!(
+        ui.tree()
+            .contains("The exact address is xn--gthub-n2e.com.")
+    );
+    assert!(ui.rt().take_url_requests().is_empty());
+    ui.audit();
+}

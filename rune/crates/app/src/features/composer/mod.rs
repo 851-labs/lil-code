@@ -47,7 +47,7 @@ pub const METHODS: &[&str] = &[
 
 #[derive(Default)]
 pub struct State {
-    drafts: Drafts,
+    pub(super) drafts: Drafts,
     open: Open,
     thread_gate: Gate,
     devices: Vec<Device>,

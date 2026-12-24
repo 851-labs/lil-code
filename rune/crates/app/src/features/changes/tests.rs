@@ -2045,3 +2045,26 @@ fn a_turn_says_its_access_and_why_nothing_can_be_restored() {
     until_text(&mut ui, "less access now, so files can’t be restored");
     assert!(!ui.shows("button", "Restore README.md"));
 }
+
+#[test]
+fn earlier_turns_arrive_even_during_a_refresh() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let (thread, _) = start(&ui, &project, local());
+    finish(&ui, &thread);
+    for n in 0..22 {
+        ui.call(
+            "turn.start",
+            json!({"requestId": id(), "threadId": thread, "prompt": format!("t{n}")}),
+        );
+        wait_for(&ui, &thread, "completed");
+    }
+    show(&mut ui, &thread);
+    ui.press("combobox", "Turn");
+    ui.until_shown("option", "Earlier turns…");
+    ui.rt().update(|app, _| super::turns::refresh(app, true));
+    ui.press("option", "Earlier turns…");
+    ui.hold();
+    ui.press("combobox", "Turn");
+    ui.until_shown("option", "Turn 1 · wait");
+}

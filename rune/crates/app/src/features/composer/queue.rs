@@ -185,7 +185,8 @@ fn change<I, O>(
     let project = head(app).and_then(|thread| thread.project_id.clone());
     let state = &mut app.features.composer.open.queue;
     if std::mem::replace(&mut state.busy, true) {
-        return;
+        return app
+            .notify("Another change to the queue is on its way, so nothing was done. Try again.");
     }
     state.change_failure = None;
     app.send(

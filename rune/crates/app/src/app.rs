@@ -529,6 +529,12 @@ impl App {
         };
         let epoch = self.epoch;
         let sent = item.clone();
+        let older: Vec<String> = self
+            .unresolved
+            .iter()
+            .filter(|entry| overtakes(&item, &entry.item))
+            .map(|entry| entry.item.request_id.clone())
+            .collect();
         let work = async move { api.command::<O>(&sent).await };
         self.link.run(work, move |app, result: Outcome<O>| {
             if app.epoch != epoch {
@@ -542,6 +548,13 @@ impl App {
                     failure: Some(failure.clone()),
                     retrying: false,
                 });
+            }
+            if result.is_ok() {
+                for id in &older {
+                    if app.unresolved_mut(id).is_some_and(|entry| !entry.retrying) {
+                        app.dismiss(id);
+                    }
+                }
             }
             done(app, result);
         });
@@ -635,6 +648,38 @@ impl App {
         self.asked += 1;
         self.confirm = Some(confirm);
     }
+}
+
+/// Whether a newer choice replaces an older one, so that repeating the older
+/// one would undo it. For example, turning tasks off after turning them on.
+fn overtakes(new: &Prepared, old: &Prepared) -> bool {
+    let subject = |method: &str| -> Option<(&'static str, &'static [&'static str])> {
+        Some(match method {
+            "extension.enable" | "extension.revoke" => ("extension", &["projectId", "path"]),
+            "preferences.set" => ("preference", &["key"]),
+            "project.bind" => ("folder", &["projectId"]),
+            "project.update" => ("project", &["projectId"]),
+            "section.rename" => ("section", &["sectionId"]),
+            "sidebar.group" => ("grouping", &[]),
+            "task.configure" => ("tasks", &[]),
+            "task.pause" => ("task", &["taskId"]),
+            "thread.update" => ("conversation", &["threadId"]),
+            _ => return None,
+        })
+    };
+    let Some((kind, names)) = subject(&new.method) else {
+        return false;
+    };
+    let (Ok(now), Ok(before)) = (new.value(), old.value()) else {
+        return false;
+    };
+    subject(&old.method).is_some_and(|(other, _)| other == kind)
+        && names.iter().all(|name| now[name] == before[name])
+        // An update can change one thing and leave another alone.
+        && (kind != "conversation"
+            || before
+                .as_object()
+                .is_some_and(|fields| fields.iter().all(|(name, value)| value.is_null() || !now[name].is_null())))
 }
 
 /// Input for the many methods that take none.

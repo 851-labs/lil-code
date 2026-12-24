@@ -94,6 +94,16 @@ impl std::fmt::Debug for Prepared {
 #[derive(Clone)]
 pub struct Outbox(Option<PathBuf>);
 
+/// An empty file that only this user can read.
+fn private(path: &Path) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+}
+
 impl Outbox {
     /// `scope` names the device and client. Another identity never sees these.
     pub fn open(root: &Path, scope: &str) -> Result<Self, Failure> {
@@ -118,13 +128,7 @@ impl Outbox {
         let failed = |_| Failure::Invalid("Can’t save this action, so it wasn’t sent.".into());
         let path = dir.join(hex(&item.request_id));
         let part = path.with_extension("part");
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&part)
-            .map_err(failed)?;
+        let mut file = private(&part).map_err(failed)?;
         file.write_all(&serde_json::to_vec(item).map_err(|e| failed(e.into()))?)
             .map_err(failed)?;
         file.sync_all().map_err(failed)?;
@@ -141,7 +145,9 @@ impl Outbox {
     pub(crate) fn save_renewals(&self, renewals: &HashMap<String, u32>) {
         if let (Some(dir), Ok(bytes)) = (&self.0, serde_json::to_vec(renewals)) {
             // Losing this only means asking for access once more.
-            fs::write(dir.join("renewals.json"), bytes).ok();
+            private(&dir.join("renewals.json"))
+                .and_then(|mut file| file.write_all(&bytes))
+                .ok();
         }
     }
 

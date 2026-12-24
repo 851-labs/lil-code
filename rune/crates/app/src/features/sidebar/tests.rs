@@ -886,6 +886,9 @@ fn a_project_is_added_with_an_explicit_trust_choice() {
     assert!(ui.rt().file_dialog().is_some());
     ui.rt().resolve_file_dialog(Some(path.clone())).unwrap();
     ui.settle();
+    // Trust was for the folder typed before, so the new one asks again.
+    ui.refuse("button", "Add project");
+    ui.press("radio", "Don’t trust it yet");
     ui.snap("sidebar-project-form");
     ui.press("button", "Add project");
     ui.until("the project", |app| app.shared.projects.len() == 1);

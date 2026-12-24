@@ -13,7 +13,7 @@ use lil_code_protocol::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -89,6 +89,9 @@ pub struct Api {
     projects: tokio::sync::Mutex<HashMap<ProjectToken, Arc<Client>>>,
     /// How often each project's tokens were replaced.
     renewals: Mutex<HashMap<String, u32>>,
+    /// Projects this app just moved or trusted. If the server ended their
+    /// access for it, the person already asked for what comes next.
+    moved: Mutex<HashSet<String>>,
     /// The managed server stopped answering. Check that it's still the one
     /// at this address before sending it a token again.
     doubted: AtomicBool,
@@ -128,6 +131,7 @@ impl Api {
             reader,
             projects: Default::default(),
             renewals: Mutex::new(outbox.renewals()),
+            moved: Default::default(),
             doubted: AtomicBool::new(false),
             hello: found.hello,
             catalog: found.catalog,
@@ -234,23 +238,30 @@ impl Api {
         self.permits(method, project)?;
         let input =
             serde_json::to_value(input).map_err(|_| Failure::Invalid("Unreadable input".into()))?;
-        self.attempt(
-            method.name(),
-            input,
-            &Authority::of(method, project),
-            &method.info().grant,
-        )
-        .await
-        // A read changes nothing, so a lost reply is only a lost connection.
-        // The server also calls these two reads, but they run a program.
-        .map_err(|failure| match failure {
-            Failure::Unconfirmed
-                if ![MCP_CALL.name(), MCP_DISCOVER.name()].contains(&method.name()) =>
-            {
-                Failure::Offline
+        let authority = Authority::of(method, project);
+        let grant = &method.info().grant;
+        let before = self.issue(&authority);
+        let mut result = self
+            .attempt(method.name(), input.clone(), &authority, grant)
+            .await;
+        // The refused read did nothing, so it can run again with new access.
+        if result.as_ref().is_err_and(Failure::revoked) {
+            self.renew_moved(&authority);
+            if self.issue(&authority) != before {
+                result = self.attempt(method.name(), input, &authority, grant).await;
             }
-            other => other,
-        })
+        }
+        result
+            // A read changes nothing, so a lost reply is only a lost connection.
+            // The server also calls these two reads, but they run a program.
+            .map_err(|failure| match failure {
+                Failure::Unconfirmed
+                    if ![MCP_CALL.name(), MCP_DISCOVER.name()].contains(&method.name()) =>
+                {
+                    Failure::Offline
+                }
+                other => other,
+            })
     }
 
     /// Freeze a command, with the narrowest authority that can run it.
@@ -293,8 +304,8 @@ impl Api {
     }
 
     /// Ask for new tokens for a project from now on. The server deletes the
-    /// old ones when its folder or trust changes. Otherwise only a person's
-    /// press may call this.
+    /// old ones when its folder or trust changes. Only a person's press may
+    /// lead here.
     pub fn renew_project(&self, project: &str) {
         if let (Host::Managed { .. }, Ok(mut all)) = (&self.host, self.renewals.lock()) {
             *all.entry(project.into()).or_default() += 1;
@@ -336,9 +347,22 @@ impl Api {
             && item.method == PROJECT_BIND.name()
             && let Some(project) = item.value()?.get("projectId").and_then(Value::as_str)
         {
-            self.renew_project(project);
+            // The server ends access only when something really changed. Asking
+            // for new tokens without that would hide the project's shells.
+            if let Ok(mut moved) = self.moved.lock() {
+                moved.insert(project.into());
+            }
         }
         result
+    }
+
+    /// Renew once after this app's own change ended a project's access.
+    fn renew_moved(&self, authority: &Authority) {
+        if let Authority::Project(project) = authority
+            && self.moved.lock().is_ok_and(|mut all| all.remove(project))
+        {
+            self.renew_project(project);
+        }
     }
 
     /// Send and decode. An unreadable success stays in the outbox.
@@ -408,6 +432,12 @@ impl Api {
                     }
                 };
                 let result = self.watched(client.call(method, &input).await);
+                if result.is_ok()
+                    && let Ok(mut moved) = self.moved.lock()
+                {
+                    // The change didn't end this access after all.
+                    moved.remove(project);
+                }
                 if result.as_ref().is_err_and(Failure::revoked) {
                     // It stays revoked until `renew_project`.
                     self.projects.lock().await.remove(&key);

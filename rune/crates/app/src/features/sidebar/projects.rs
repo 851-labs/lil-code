@@ -291,6 +291,10 @@ fn choose(app: &mut App, tx: &mut Tx) {
         match picked {
             Ok(Some(path)) => match path.to_str() {
                 Some(path) => {
+                    // Trust was given to the folder named before.
+                    if form.path.text != path {
+                        form.trusted = None;
+                    }
                     form.path = filled(path);
                     form.failure = None;
                 }

@@ -38,6 +38,8 @@ struct Saved {
 #[derive(Default)]
 pub(super) struct Turns {
     gate: Gate,
+    /// For earlier pages, which a refresh must not replace.
+    earlier: Gate,
     /// Newest first.
     turns: Vec<Turn>,
     before: Option<u64>,
@@ -59,10 +61,12 @@ impl Turns {
     pub fn next(&self) -> Self {
         let mut next = Self {
             gate: self.gate.clone(),
+            earlier: self.earlier.clone(),
             patch_gate: self.patch_gate.clone(),
             ..Self::default()
         };
         next.gate.reset();
+        next.earlier.reset();
         next.patch_gate.reset();
         next
     }
@@ -99,7 +103,13 @@ fn load(app: &mut App, before: Option<u64>) {
         return;
     };
     let (thread, project) = (thread.thread_id.clone(), thread.project_id.clone());
-    let Some(ticket) = turns(app).gate.begin() else {
+    let state = turns(app);
+    // A refresh must not swallow a request for earlier turns.
+    let gate = match before {
+        Some(_) => &mut state.earlier,
+        None => &mut state.gate,
+    };
+    let Some(ticket) = gate.begin() else {
         return;
     };
     let query = ThreadQuery {
@@ -113,10 +123,17 @@ fn load(app: &mut App, before: Option<u64>) {
         project.as_deref(),
         move |app, result| {
             let state = turns(app);
-            let Some(again) = state.gate.finish(ticket) else {
+            let gate = match before {
+                Some(_) => &mut state.earlier,
+                None => &mut state.gate,
+            };
+            let Some(again) = gate.finish(ticket) else {
                 return;
             };
             match result {
+                // The list may have started over meanwhile. Join only the page
+                // this one continues.
+                Ok(_) if before.is_some() && state.before != before => return,
                 Ok(page) => {
                     state.failure = None;
                     accept(state, page, before.is_some());
@@ -124,7 +141,7 @@ fn load(app: &mut App, before: Option<u64>) {
                 Err(failure) => state.failure = Some(failure),
             }
             state.loaded = true;
-            if again {
+            if again && before.is_none() {
                 load(app, None);
             } else {
                 load_patch(app);
@@ -160,11 +177,15 @@ fn accept(state: &mut Turns, page: Snapshot, earlier: bool) {
         state.turns.extend(turns);
         state.before = page.before;
     } else {
-        // Keep earlier pages the person already asked for.
+        // Keep earlier pages the person already asked for, unless so many turns
+        // came since that some between them would be missing.
         let kept = std::mem::take(&mut state.turns);
+        let joins = kept
+            .first()
+            .is_some_and(|newest| oldest.is_some_and(|oldest| newest.number + 1 >= oldest));
         let more = kept
             .into_iter()
-            .filter(|old| oldest.is_some_and(|oldest| old.number < oldest));
+            .filter(|old| joins && oldest.is_some_and(|oldest| old.number < oldest));
         turns.extend(more);
         if turns.last().map(|turn| turn.number) == oldest {
             state.before = page.before;
