@@ -217,7 +217,7 @@ pub fn editor(app: &App, k: &Kit, it: Editor) -> El {
             if hovering {
                 k.c.border_focus
             } else {
-                k.c.border_base
+                ui::edge(k)
             },
         )
         .child(

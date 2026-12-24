@@ -3,6 +3,7 @@
 use crate::App;
 use lil_rune_core::{Failure, Recovery, model::Open, protocol::Status};
 use rune::{Color, El, Icon, Tx, col, row, text};
+use rune_kit::headless::{FieldGroup, TextField};
 use rune_kit::{
     Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, Kit, Spinner,
 };
@@ -293,6 +294,82 @@ pub fn ago(then_ms: u64, now_ms: u64) -> String {
         3600..86_400 => format!("{}h", seconds / 3600),
         _ => format!("{}d", seconds / 86_400),
     }
+}
+
+/// A labelled control with a hint, or what's wrong in its place. Rune's own
+/// `Field` sets those lines too tight to wrap.
+#[derive(Default)]
+pub struct Field {
+    label: String,
+    hint: String,
+    error: Option<String>,
+    control: Option<El>,
+}
+
+impl Field {
+    pub fn new(label: &str, control: El) -> Self {
+        Self {
+            label: label.into(),
+            control: Some(control),
+            ..Self::default()
+        }
+    }
+
+    pub fn hint(mut self, words: &str) -> Self {
+        self.hint = words.into();
+        self
+    }
+
+    pub fn error(mut self, words: Option<&str>) -> Self {
+        self.error = words.map(Into::into);
+        self
+    }
+
+    pub fn build(self, k: &Kit) -> El {
+        let error = self.error.filter(|words| !words.trim().is_empty());
+        let hint = Some(self.hint).filter(|words| error.is_none() && !words.is_empty());
+        let mut control = self.control;
+        if let Some(words) = &error {
+            control = control.map(|el| FieldGroup::attach_error(el, words));
+        }
+        FieldGroup::new(col().w_full().gap(6.0).items_start())
+            .label(self.label.clone())
+            .description_opt(hint.as_deref())
+            .build()
+            .child(
+                text(self.label)
+                    .key("label")
+                    .font(k.ty.ui_medium)
+                    .color(k.c.text_base)
+                    .a11y_hidden(),
+            )
+            .children(control)
+            .children(hint.map(|words| {
+                text(words)
+                    .key("hint")
+                    .w_full()
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .wrap()
+                    .a11y_hidden()
+            }))
+            .children(error.map(|words| {
+                TextField::error_live_region(
+                    text(words)
+                        .key("error")
+                        .w_full()
+                        .font(k.ty.small_medium)
+                        .color(k.c.danger.fg)
+                        .wrap(),
+                )
+            }))
+    }
+}
+
+/// The edge of a field, easy to see on any page without shouting.
+pub fn edge(k: &Kit) -> Color {
+    let quiet = if k.dark { 0.5 } else { 0.12 };
+    k.c.text_muted.mix(k.c.bg_base, quiet)
 }
 
 #[cfg(test)]

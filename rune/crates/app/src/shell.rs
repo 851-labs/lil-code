@@ -10,7 +10,9 @@ use crate::{
     keychain::Keychain,
     ui,
 };
-use rune::{AppSpec, Cx, El, KeyEvent, LiveRegion, QuitResponse, Tx, Waker, col, row, text};
+use rune::{
+    AppSpec, Cx, El, KeyEvent, LiveRegion, QuitResponse, Shadow, Tx, Waker, col, row, text,
+};
 use rune_kit::{
     Button, ButtonVariant, Callout, CheckboxColors, ControlSize, Dialog, DialogMetrics, IconButton,
     IconButtonVariant, Kit, RadioLook, SegmentedControl, SwitchLook, Toast, ToastRegion,
@@ -86,6 +88,9 @@ fn setup(app: &mut App, waker: Waker) {
 pub fn pass_on(app: &mut App, tx: &mut Tx) {
     if let Some(key) = app.focus.take() {
         tx.focus_when_shown(key, true);
+    }
+    if let Some(key) = app.reveal.take() {
+        tx.scroll_into_view(key);
     }
     for words in std::mem::take(&mut app.say) {
         tx.announce(words, LiveRegion::Polite);
@@ -179,6 +184,15 @@ fn kit(dark: bool) -> Kit {
         track_border_off: k.c.text_muted,
         ..SwitchLook::kit(&k)
     });
+    // So do fields, which can sit on a page of their own color.
+    k.elevation = k.elevation.clone().with_input(vec![Shadow {
+        x: 0.0,
+        y: 0.0,
+        blur: 0.0,
+        spread: 1.0,
+        color: ui::edge(&k),
+        inset: false,
+    }]);
     // Small text also wraps, and its own lines are too tight for that.
     k.ty.small = k.ty.small.lh(15.0);
     k.ty.small_medium = k.ty.small_medium.lh(15.0);
@@ -549,6 +563,24 @@ mod tests {
         testing::{LossyProxy, Server},
     };
     use zeroize::Zeroizing;
+
+    #[test]
+    fn edges_and_quiet_words_are_easy_to_see_in_both_themes() {
+        // Colors are already linear.
+        let light = |c: rune::Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        for dark in [true, false] {
+            let k = super::kit(dark);
+            for page in [k.c.bg_base, k.c.layer_01] {
+                let ratio = |c| {
+                    let (a, b) = (light(c), light(page));
+                    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+                };
+                let (edge, words) = (ratio(crate::ui::edge(&k)), ratio(k.c.text_muted));
+                assert!(edge >= 3.0, "edge {edge} dark {dark}");
+                assert!(words >= 4.5, "words {words} dark {dark}");
+            }
+        }
+    }
 
     #[test]
     fn a_confirmation_runs_only_when_accepted() {

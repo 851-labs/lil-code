@@ -402,6 +402,7 @@ fn ask_remove(app: &mut App, entry: &Entry) {
         action: "Remove account".into(),
         danger: true,
         run: Box::new(move |app| {
+            app.focus = Some("add-account".into());
             app.features.accounts.busy.insert(id.clone(), "Removing…");
             let input = RemoveAccount {
                 request_id: fresh_id(),

@@ -223,6 +223,8 @@ fn a_subscription_account_is_added_connected_renamed_and_removed() {
     assert_eq!(attempts(&mut ui, "account.remove"), 0);
     ui.press("button", "Remove account");
     ui.until("removal", |app| app.shared.accounts.len() == 1);
+    // Its row is gone, so the keyboard is on something that stays.
+    assert_eq!(ui.focused(), "Add account");
     ui.until("the default to clear", |app| {
         app.shared
             .preferences

@@ -1,7 +1,7 @@
 //! Drive the composer against real servers by pressing its controls.
 
 use super::*;
-use crate::testing::Ui;
+use crate::{features::accounts, testing::Ui};
 use lil_rune_core::{
     Api, connect_direct,
     protocol::{
@@ -23,7 +23,10 @@ fn lists(ui: &mut Ui) {
         app.shared.accounts.clear();
         app.shared.preferences = None;
         app.read(AGENT_LIST, EMPTY, None, |app, list| {
-            app.shared.agents = list.map(|list| list.agents).unwrap_or_default();
+            // The app loads this too. Losing this reply must not undo that.
+            if let Ok(list) = list {
+                app.shared.agents = list.agents;
+            }
         });
     });
     ui.until("agents", |app| !app.shared.agents.is_empty());
@@ -592,6 +595,25 @@ fn lossy() -> (Ui, LossyProxy, tokio::runtime::Runtime) {
     lists(&mut ui);
     ui.until_shown("textbox", "Message");
     (ui, proxy, net)
+}
+
+#[test]
+fn agents_that_never_loaded_are_not_called_missing() {
+    let (mut ui, proxy, _net) = lossy();
+    proxy.lose_replies(true);
+    ui.act(|app| {
+        app.features.accounts.forget();
+        app.shared.agents.clear();
+        app.refresh(&crate::app::Hint::Everything);
+    });
+    ui.until_says("The list of agents didn’t load.");
+    ui.snap("composer-unread");
+    proxy.lose_replies(false);
+    ui.press("button", "Load agents again");
+    ui.until("agents", |app| {
+        !app.shared.agents.is_empty() && accounts::known(app) == Some(true)
+    });
+    assert!(!ui.shows("button", "Load agents again"));
 }
 
 #[test]

@@ -13,8 +13,8 @@ use lil_rune_core::{
 };
 use rune::{El, SecretInput, TextEdit, Tx, col, row};
 use rune_kit::{
-    ButtonVariant, Checkbox, Dialog, Field, Kit, SegmentedControl, Select, SelectAppearance,
-    SelectOption, SelectState, TextInput,
+    ButtonVariant, Checkbox, Dialog, Kit, SegmentedControl, Select, SelectAppearance, SelectOption,
+    SelectState, TextInput,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -281,22 +281,21 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) {
         ));
     } else {
         body = body.child(
-            Field::new()
-                .label("Name")
-                .error_opt(form.name_problem)
-                .control(
-                    TextInput::new(&form.name)
-                        .label("Name")
-                        .placeholder("Work")
-                        .width(None)
-                        .invalid(form.name_problem.is_some())
-                        .disabled(form.sending)
-                        .on_edit(|app: &mut App| &mut app.features.accounts.form.name)
-                        .on_submit(|app: &mut App, _: &mut Tx| submit(app))
-                        .build(k),
-                )
-                .build(k)
-                .key("form-name"),
+            ui::Field::new(
+                "Name",
+                TextInput::new(&form.name)
+                    .label("Name")
+                    .placeholder("Work")
+                    .width(None)
+                    .invalid(form.name_problem.is_some())
+                    .disabled(form.sending)
+                    .on_edit(|app: &mut App| &mut app.features.accounts.form.name)
+                    .on_submit(|app: &mut App, _: &mut Tx| submit(app))
+                    .build(k),
+            )
+            .error(form.name_problem)
+            .build(k)
+            .key("form-name"),
         );
     }
     if form.takes_key() {
@@ -425,11 +424,7 @@ fn key_fields(k: &Kit, form: &Form) -> El {
         .w_full()
         .gap(16.0)
         .child(
-            Field::new()
-                .label("API key")
-                .error_opt(form.key_problem)
-                .control(
-                    TextInput::new(form.key.as_secure_edit())
+            ui::Field::new("API key", TextInput::new(form.key.as_secure_edit())
                         .secure()
                         .label("API key")
                         .placeholder("Paste the key")
@@ -441,8 +436,7 @@ fn key_fields(k: &Kit, form: &Form) -> El {
                         })
                         .on_submit(|app: &mut App, _: &mut Tx| submit(app))
                         .build(k)
-                        .key("account-key"),
-                )
+                        .key("account-key")).error(form.key_problem)
                 .build(k),
         )
         .child(

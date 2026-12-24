@@ -354,7 +354,10 @@ fn ask_revoke(app: &mut App, server: String, name: &str, tool: Option<String>) {
         },
         action: "Revoke".into(),
         danger: true,
-        run: Box::new(move |app| revoke(app, server, tool, what)),
+        run: Box::new(move |app| {
+            app.focus = Some("mcp-add".into());
+            revoke(app, server, tool, what);
+        }),
     });
 }
 

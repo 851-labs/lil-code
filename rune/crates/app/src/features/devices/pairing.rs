@@ -298,7 +298,10 @@ fn join(app: &mut App) {
             state.joining = false;
             match result {
                 Ok(_) => app.notify("This device joined the group"),
-                Err(failure) => state.join_failure = Some(failure),
+                Err(failure) => {
+                    state.join_failure = Some(failure);
+                    app.reveal = Some("devices-join/failure".into());
+                }
             }
             load(app);
         },
@@ -314,7 +317,10 @@ fn ask_remove(app: &mut App, id: String) {
                with the same profile.", ui::visible(&id)),
         action: "Remove device".into(),
         danger: true,
-        run: Box::new(move |app| remove(app, id)),
+        run: Box::new(move |app| {
+            app.focus = Some("device-invite".into());
+            remove(app, id);
+        }),
     });
 }
 

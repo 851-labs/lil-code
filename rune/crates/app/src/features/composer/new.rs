@@ -6,7 +6,7 @@ use super::{
     parts::{self, Editor, Pick},
     send::{self, Act, Plan},
 };
-use crate::{App, ui};
+use crate::{App, app::Hint, features::accounts, ui};
 use lil_rune_core::protocol::{
     Access, Account, Location, ReasoningEffort, StartThread,
     methods::{DEVICE_LIST, REMOTE_THREAD_START, THREAD_START},
@@ -198,6 +198,15 @@ fn missing(app: &App, host: &str) -> String {
     }
 }
 
+/// Why agents or accounts may be missing here though the server has them.
+fn unread(app: &App) -> Option<&'static str> {
+    match accounts::known(app) {
+        Some(true) => None,
+        Some(false) => Some("The list of agents didn’t load."),
+        None => Some("Loading agents…"),
+    }
+}
+
 /// Why this can't start yet. Empty when there's simply nothing written.
 fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
     let project = draft.start.project.as_deref();
@@ -210,7 +219,11 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
         return Some("This connection can’t start conversations here.".into());
     }
     let Some(agent) = choice.agent.as_deref() else {
-        return Some("No agent is available yet. Add an account in Settings.".into());
+        return Some(
+            unread(app)
+                .unwrap_or("No agent is available yet. Add an account in Settings.")
+                .into(),
+        );
     };
     if let Some(words) = send::problem(draft, Some(agent), project) {
         return Some(words);
@@ -218,6 +231,9 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
     let name = parts::agent_name(agent);
     if choice.needs_account && choice.account.is_none() {
         let any = app.shared.accounts.iter().any(|a| a.agent == agent);
+        if let Some(words) = unread(app).filter(|_| !any) {
+            return Some(words.into());
+        }
         return Some(if any {
             format!("Choose an account for {name}.")
         } else {
@@ -338,6 +354,16 @@ pub fn page(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             .key("composer-note")
             .role("status"),
     );
+    if accounts::known(app) == Some(false) {
+        top = top.child(ui::button(
+            k,
+            "composer-reload",
+            "Load agents again",
+            ButtonVariant::Neutral,
+            true,
+            |app, _| app.refresh(&Hint::Everything),
+        ));
+    }
     body = body.child(top).child(setup(app, k, layer, draft, &choice));
     if project.is_some() {
         body = body.child(access(app, k, layer, draft, &choice));

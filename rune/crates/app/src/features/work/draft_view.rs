@@ -14,7 +14,7 @@ use crate::{
 use lil_rune_core::protocol::{Access, TaskTrigger, methods::TASK_CREATE};
 use rune::{Cx, El, Tx, col, row, text};
 use rune_kit::{
-    ButtonVariant, DateTimeField, DateValue, Field, HourCycle, Kit, RadioGroup, RadioItem,
+    ButtonVariant, DateTimeField, DateValue, HourCycle, Kit, RadioGroup, RadioItem,
     SegmentedControl, Select, SelectAppearance, SelectOption, SelectState, TextArea, TextInput,
 };
 
@@ -43,23 +43,22 @@ pub fn form(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                 .role("heading"),
         )
         .child(
-            Field::new()
-                .label("Prompt")
-                .suffix("Every run starts a new conversation with exactly these words.")
-                .error_opt(problems.prompt.as_deref())
-                .control(
-                    TextArea::new(&draft.prompt)
-                        .label("Prompt")
-                        .placeholder("Summarize what changed since yesterday")
-                        .auto_grow(3, 10)
-                        .return_inserts_newline(true)
-                        .invalid(problems.prompt.is_some())
-                        .width(None)
-                        .on_edit(|app: &mut App| &mut edit(app).prompt)
-                        .build(k)
-                        .key("task-prompt"),
-                )
-                .build(k),
+            ui::Field::new(
+                "Prompt",
+                TextArea::new(&draft.prompt)
+                    .label("Prompt")
+                    .placeholder("Summarize what changed since yesterday")
+                    .auto_grow(3, 10)
+                    .return_inserts_newline(true)
+                    .invalid(problems.prompt.is_some())
+                    .width(None)
+                    .on_edit(|app: &mut App| &mut edit(app).prompt)
+                    .build(k)
+                    .key("task-prompt"),
+            )
+            .hint("Every run starts a new conversation with exactly these words.")
+            .error(problems.prompt.as_deref())
+            .build(k),
         )
         .child(where_it_runs(app, k, layer, &problems))
         .child(access(draft, k))
@@ -164,10 +163,9 @@ fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -
             .iter()
             .map(|p| SelectOption::new(p.project_id.clone(), visible(&p.name)))
             .collect();
-        Field::new()
-            .label("Project")
-            .error_opt(problems.project.as_deref())
-            .control(menu(
+        ui::Field::new(
+            "Project",
+            menu(
                 k,
                 layer,
                 ("task-project", "Project", "Choose a project"),
@@ -175,15 +173,15 @@ fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -
                 draft.project.as_deref(),
                 (&draft.project_menu, |app| &mut edit(app).project_menu),
                 |app, id| edit(app).choose_project(id),
-            ))
-            .build(k)
+            ),
+        )
+        .error(problems.project.as_deref())
+        .build(k)
     };
     let agents = draft::agents(app);
-    let agent = Field::new()
-        .label("Agent")
-        .suffix("Only agents that can work without a sign-in window are listed.")
-        .error_opt(problems.agent.as_deref())
-        .control(menu(
+    let agent = ui::Field::new(
+        "Agent",
+        menu(
             k,
             layer,
             (
@@ -202,8 +200,11 @@ fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -
             draft.agent.as_deref(),
             (&draft.agent_menu, |app| &mut edit(app).agent_menu),
             |app, id| edit(app).choose_agent(id),
-        ))
-        .build(k);
+        ),
+    )
+    .hint("Only agents that can work without a sign-in window are listed.")
+    .error(problems.agent.as_deref())
+    .build(k);
     let mut fields = col().w_full().gap(18.0).child(project).child(agent);
     let Some(agent) = draft.agent.as_deref() else {
         return fields;
@@ -245,35 +246,30 @@ fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -
             |app, id| edit(app).account = (!id.is_empty()).then(|| id.into()),
         );
         fields = fields.child(
-            Field::new()
-                .label("Account")
-                .suffix("Runs are billed to this account. Changing your defaults later doesn’t change the task.")
-                .error_opt(problems.account.as_deref())
-                .control(control)
+            ui::Field::new("Account", control).hint("Runs are billed to this account. Changing your defaults later doesn’t change the task.").error(problems.account.as_deref())
                 .build(k),
         );
     }
     let opencode = agent == "opencode";
     fields.child(
-        Field::new()
-            .label("Model")
-            .suffix(if opencode {
-                "Required. It starts with openai/."
-            } else {
-                "Leave this empty to use the agent’s own default."
-            })
-            .error_opt(problems.model.as_deref())
-            .control(
-                TextInput::new(&draft.model)
-                    .label("Model")
-                    .placeholder(if opencode { "openai/…" } else { "Default" })
-                    .width(None)
-                    .invalid(problems.model.is_some())
-                    .on_edit(|app: &mut App| &mut edit(app).model)
-                    .build(k)
-                    .key("task-model"),
-            )
-            .build(k),
+        ui::Field::new(
+            "Model",
+            TextInput::new(&draft.model)
+                .label("Model")
+                .placeholder(if opencode { "openai/…" } else { "Default" })
+                .width(None)
+                .invalid(problems.model.is_some())
+                .on_edit(|app: &mut App| &mut edit(app).model)
+                .build(k)
+                .key("task-model"),
+        )
+        .hint(if opencode {
+            "Required. It starts with openai/."
+        } else {
+            "Leave this empty to use the agent’s own default."
+        })
+        .error(problems.model.as_deref())
+        .build(k),
     )
 }
 
@@ -356,22 +352,14 @@ fn when(
         .child(ui::field(k, "When it runs", row().child(kinds)));
     if draft.kind == Kind::Event {
         return part.child(
-            Field::new()
-                .label("Event name")
-                .suffix(
-                    "Press Run now, or call task.trigger with this name and the owner token. There’s no webhook.",
-                )
-                .error_opt(problems.event.as_deref())
-                .control(
-                    TextInput::new(&draft.event)
+            ui::Field::new("Event name", TextInput::new(&draft.event)
                         .label("Event name")
                         .placeholder("build.done")
                         .width(None)
                         .invalid(problems.event.is_some())
                         .on_edit(|app: &mut App| &mut edit(app).event)
                         .build(k)
-                        .key("task-event"),
-                )
+                        .key("task-event")).hint("Press Run now, or call task.trigger with this name and the owner token. There’s no webhook.").error(problems.event.as_deref())
                 .build(k).key("event-field"),
         );
     }
@@ -388,11 +376,9 @@ fn when(
     }
     part = part
         .child(
-            Field::new()
-                .label("First run")
-                .suffix("In this computer’s time zone.")
-                .error_opt(problems.start.as_deref())
-                .control(start.build_with_picker(k, layer))
+            ui::Field::new("First run", start.build_with_picker(k, layer))
+                .hint("In this computer’s time zone.")
+                .error(problems.start.as_deref())
                 .build(k)
                 .key("start-field"),
         )
@@ -444,37 +430,37 @@ fn repeat(draft: &Draft, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -> E
         .w_full()
         .gap(18.0)
         .child(
-            Field::new()
-                .label("Repeat every")
-                .suffix("A day is always 24 hours, so the local time shifts when clocks change.")
-                .error_opt(problems.every.as_deref())
-                .control(
-                    row()
-                        .gap(8.0)
-                        .child(number(
-                            &draft.every,
-                            "task-every",
-                            "Repeat every",
-                            problems.every.is_some(),
-                            |app| &mut edit(app).every,
-                        ))
-                        .child(unit),
-                )
-                .build(k),
+            ui::Field::new(
+                "Repeat every",
+                row()
+                    .gap(8.0)
+                    .child(number(
+                        &draft.every,
+                        "task-every",
+                        "Repeat every",
+                        problems.every.is_some(),
+                        |app| &mut edit(app).every,
+                    ))
+                    .child(unit),
+            )
+            .hint("A day is always 24 hours, so the local time shifts when clocks change.")
+            .error(problems.every.as_deref())
+            .build(k),
         )
         .child(
-            Field::new()
-                .label("Total runs")
-                .suffix("Every schedule ends. Runs that couldn’t start count too.")
-                .error_opt(problems.runs.as_deref())
-                .control(row().child(number(
+            ui::Field::new(
+                "Total runs",
+                row().child(number(
                     &draft.runs,
                     "task-runs",
                     "Total runs",
                     problems.runs.is_some(),
                     |app| &mut edit(app).runs,
-                )))
-                .build(k),
+                )),
+            )
+            .hint("Every schedule ends. Runs that couldn’t start count too.")
+            .error(problems.runs.as_deref())
+            .build(k),
         )
 }
 

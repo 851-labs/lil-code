@@ -170,6 +170,8 @@ pub struct App {
     pub asked: u64,
     /// Where keyboard focus goes next, for work that finishes without a press.
     pub focus: Option<String>,
+    /// A place to scroll to, for a result that may land out of view.
+    pub reveal: Option<String>,
     /// What a screen reader says next.
     pub say: Vec<String>,
     pub notices: Vec<Notice>,
@@ -228,6 +230,7 @@ impl App {
             confirm: None,
             asked: 0,
             focus: None,
+            reveal: None,
             say: vec![],
             notices: vec![],
             next_notice: 0,

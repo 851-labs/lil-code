@@ -234,6 +234,25 @@ fn sees_accounts(app: &App) -> bool {
         && app.allows(PREFERENCES_READ, None)
 }
 
+/// Whether agents and accounts were read, so that a missing one is really
+/// missing. `None` while the first answers are due.
+pub fn known(app: &App) -> Option<bool> {
+    let state = &app.features.accounts;
+    let mut waiting = false;
+    for (allowed, list) in [
+        (app.allows(AGENT_LIST, None), &state.agents),
+        (sees_accounts(app), &state.accounts),
+    ] {
+        if allowed && !list.loaded {
+            if list.failure.is_some() {
+                return Some(false);
+            }
+            waiting = true;
+        }
+    }
+    (!waiting).then_some(true)
+}
+
 fn load_agents(app: &mut App) {
     if !app.allows(AGENT_LIST, None) {
         return;

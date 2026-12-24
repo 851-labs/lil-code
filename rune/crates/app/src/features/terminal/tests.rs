@@ -821,6 +821,7 @@ fn a_conversation_with_its_own_checkout_gets_shells_there() {
     until(&mut ui, "the same shell", |app| {
         text(app).contains("basename")
     });
+    ui.rt().frame(1.0 / 60.0);
     assert!(ui.tree().contains("Another conversation’s folder"));
 }
 

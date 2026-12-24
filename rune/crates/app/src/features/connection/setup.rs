@@ -9,7 +9,7 @@ use super::{
 use crate::{App, ui};
 use lil_rune_core::ServiceState;
 use rune::{Cx, El, ScrollSpec, col, icon, row, text};
-use rune_kit::{ButtonVariant, Callout, Collapsible, Field, Kit, TextInput};
+use rune_kit::{ButtonVariant, Callout, Collapsible, Kit, TextInput};
 
 pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>) -> El {
     let setup = &app.features.connection.setup;
@@ -445,17 +445,14 @@ fn options(app: &App, running: bool, k: &Kit) -> El {
             ),
         )
         .child(
-            Field::new()
-                .label("Address for paired devices")
-                .control(input(
+            ui::Field::new("Address for paired devices", input(
                     k,
                     "peer",
                     "Address for paired devices",
                     "This computer only",
                     &fields.peer,
                     |app| &mut app.features.connection.setup.fields.peer,
-                ))
-                .suffix("For example 0.0.0.0:4433. Other computers on your network can then reach the pairing port.")
+                )).hint("For example 0.0.0.0:4433. Other computers on your network can then reach the pairing port.")
                 .build(k),
         );
     let title = match chosen {
@@ -527,38 +524,29 @@ fn address(app: &App, k: &Kit) -> El {
         ))
         .children(parts::problem(app, k))
         .child(
-            Field::new()
-                .label("Address")
-                .control(input(
+            ui::Field::new("Address", input(
                     k,
                     "url",
                     "Address",
                     "http://127.0.0.1:1234",
                     &fields.url,
                     |app| &mut app.features.connection.setup.fields.url,
-                ))
-                .suffix("The server prints this when it starts. Only addresses on this computer work.")
+                )).hint("The server prints this when it starts. Only addresses on this computer work.")
                 .build(k),
         )
         .child(
-            Field::new()
-                .label("Token")
-                .control(token)
-                .suffix("The app does only what this token allows. It’s kept in your keychain.")
+            ui::Field::new("Token", token).hint("The app does only what this token allows. It’s kept in your keychain.")
                 .build(k),
         )
         .child(
-            Field::new()
-                .label("Device ID (optional)")
-                .control(input(
+            ui::Field::new("Device ID (optional)", input(
                     k,
                     "device",
                     "Device ID",
                     "Any server at this address",
                     &fields.device,
                     |app| &mut app.features.connection.setup.fields.device,
-                ))
-                .suffix("Refuse to connect unless the server has this ID.")
+                )).hint("Refuse to connect unless the server has this ID.")
                 .build(k),
         )
         .child(actions)

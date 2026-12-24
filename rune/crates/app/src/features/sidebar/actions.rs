@@ -178,7 +178,10 @@ pub fn archive(app: &mut App, id: &str) {
         body: body.into(),
         action: "Archive".into(),
         danger: false,
-        run: Box::new(move |app| archived(app, &id, true)),
+        run: Box::new(move |app| {
+            app.focus = Some("sidebar-new".into());
+            archived(app, &id, true);
+        }),
     });
 }
 
@@ -293,6 +296,7 @@ pub fn delete_section(app: &mut App, id: &str) {
         action: "Delete section".into(),
         danger: true,
         run: Box::new(move |app| {
+            app.focus = Some("sidebar-new".into());
             let label = format!("Delete section {name}");
             app.send(SECTION_DELETE, input, None, label, |app, result| {
                 settle(app, result);
