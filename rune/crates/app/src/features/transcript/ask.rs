@@ -7,6 +7,7 @@ use super::{
     chat::Chat,
     load, message, turns,
 };
+use crate::ui::Says as _;
 use crate::{App, app::now_ms, ui};
 use lil_rune_core::{
     Failure, Gate, Prepared, fresh_id,
@@ -284,8 +285,10 @@ pub fn approval(app: &App, chat: &Chat, id: &str, k: &Kit, now: u64) -> El {
             Some(owner) => unreached(k, owner, true),
             None => Callout::warning()
                 .wrap_anywhere()
-                .title("Your answer wasn’t confirmed")
-                .description("The action may have run. Check before you rely on it.")
+                .says(
+                    "Your answer wasn’t confirmed",
+                    "The action may have run. Check before you rely on it.",
+                )
                 .build(k)
                 .role("alert"),
         });
@@ -677,8 +680,7 @@ fn unreached(k: &Kit, owner: &str, answered: bool) -> El {
     };
     Callout::warning()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .build(k)
         .role("alert")
 }
@@ -833,8 +835,10 @@ pub fn question(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
         return card.child(
             Callout::warning()
                 .wrap_anywhere()
-                .title("Your answer wasn’t confirmed")
-                .description("The agent may already have it.")
+                .says(
+                    "Your answer wasn’t confirmed",
+                    "The agent may already have it.",
+                )
                 .build(k)
                 .role("alert"),
         );

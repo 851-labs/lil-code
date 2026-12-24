@@ -1,5 +1,6 @@
 //! The window: sidebar, main area, side panel, dialogs and recovery.
 
+use crate::ui::Says as _;
 use crate::{
     App, Pane, Route, Section,
     app::Confirm,
@@ -145,6 +146,12 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         tx.scroll_into_view(key);
     }
     if let Some(key) = app.reveal.take() {
+        tx.scroll_into_view(key);
+    }
+    if let Some(part) = app.keep.take()
+        && tx.focus_within(part)
+        && let Some(key) = tx.focused().map(str::to_owned)
+    {
         tx.scroll_into_view(key);
     }
     for words in std::mem::take(&mut app.say) {
@@ -470,8 +477,8 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     let taken = match (&banner, &recovery) {
         (None, None) => 0.0,
         (Some(_), None) => BANNER,
-        (None, Some(_)) => NOTICE.max(height * 0.3),
-        (Some(_), Some(_)) => BANNER + NOTICE.max(height * 0.3),
+        (None, Some(_)) => room(app, height),
+        (Some(_), Some(_)) => BANNER + room(app, height),
     };
     let ask = (height - TITLE - taken - BOX).clamp(LOG, ASK);
     let (title, main) = match &app.route {
@@ -677,12 +684,18 @@ fn banner(app: &App, k: &Kit) -> Option<El> {
         Callout::warning()
             .wrap_anywhere()
             .banner()
-            .title(title)
-            .description(words)
+            .says(title, words)
             .build(k)
             .key("stale")
             .role("status"),
     )
+}
+
+/// The most that unconfirmed actions take. One alone shows its buttons, also
+/// next to the side panel.
+fn room(app: &App, height: f32) -> f32 {
+    let alone = app.unresolved.len() == 1 && app.live;
+    (height * if alone { 0.42 } else { 0.3 }).max(NOTICE)
 }
 
 /// Actions whose outcome isn't known, oldest first.
@@ -696,7 +709,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
         .padding(12.0)
         .gap(8.0)
         // Many of them mustn't push the page out of the window.
-        .max_h((height * 0.3).max(136.0))
+        .max_h(room(app, height))
         .scroll(rune::ScrollSpec::default())
         .label("Unconfirmed actions")
         .role("group");
@@ -777,16 +790,18 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
         list = list.child(
             Callout::warning()
                 .wrap_anywhere()
-                .title(format!(
-                    "{}: {}",
-                    if entry.item.confirmed {
-                        "Not shown yet"
-                    } else {
-                        "Not confirmed"
-                    },
-                    ui::visible(&entry.item.label)
-                ))
-                .description(format!("{words} {next}"))
+                .says(
+                    format!(
+                        "{}: {}",
+                        if entry.item.confirmed {
+                            "Not shown yet"
+                        } else {
+                            "Not confirmed"
+                        },
+                        ui::visible(&entry.item.label)
+                    ),
+                    format!("{words} {next}"),
+                )
                 .child(actions.key("actions"))
                 .wrap_anywhere()
                 .build(k)

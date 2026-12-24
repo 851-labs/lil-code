@@ -314,6 +314,24 @@ impl Ui {
     pub fn audit(&mut self) {
         let issues = self.rt().a11y_audit();
         assert!(issues.is_empty(), "accessibility: {issues:#?}");
+        self.audit_live();
+    }
+
+    /// Fail when something that speaks as it appears has no name. The Mac says
+    /// only the name.
+    #[track_caller]
+    pub fn audit_live(&mut self) {
+        let update = self.rt().accessibility_tree();
+        for (_, node) in &update.nodes {
+            let live = (node.live()).is_some_and(|live| format!("{live:?}") != "Off");
+            // Rune's own line for announcements waits empty.
+            let waits = node.bounds().is_none_or(|place| place.width() <= 1.0);
+            // Plain text is its own name.
+            let text = format!("{:?}", node.role()) == "Label";
+            let name = if text { node.value() } else { node.label() };
+            let named = name.is_some_and(|name| !name.is_empty());
+            assert!(!live || waits || named, "never said: {node:?}");
+        }
     }
 
     /// The name of what has keyboard focus.
@@ -457,6 +475,19 @@ impl Ui {
             }
         }
         assert!(hidden.is_empty(), "{hidden:#?}");
+    }
+
+    /// Wait until what has focus shows whole.
+    #[track_caller]
+    pub fn until_in_sight(&mut self) {
+        let start = Instant::now();
+        while self.in_sight() < 0.9 {
+            let (name, part) = (self.focused(), self.in_sight());
+            let waited = start.elapsed() > Duration::from_secs(5);
+            assert!(!waited, "“{name}” shows {part}");
+            self.settle();
+            self.rt().frame(1.0 / 60.0);
+        }
     }
 
     /// How much of what has focus shows, from none to all of its height.

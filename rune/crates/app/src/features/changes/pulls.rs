@@ -4,6 +4,7 @@
 //! the only next step is to look at GitHub.
 
 use super::{Place, access, at, place, tree, typed, words, writes};
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, Prepared, fresh_id,
@@ -533,6 +534,8 @@ fn publish(app: &mut App, plan: Plan) {
                         title: plan.title,
                         found: None,
                     });
+                    // The note about it pushes everything down.
+                    app.keep = Some("pull-create");
                     look(app);
                 }
                 failure => {
@@ -575,7 +578,7 @@ fn published(app: &mut App, sent: &CreatePull, made: PublishedPull) {
     state.list = None;
     open(app, made.pull.number);
     load(app);
-    app.follow = Some(("pull-back".into(), &["pull-create"]));
+    app.follow = Some(("pull-back".into(), &["pull-create", "recovery"]));
 }
 
 /// A publication that was lost went through.
@@ -930,8 +933,7 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
         page = page.child(
             Callout::warning()
                 .wrap_anywhere()
-                .title("Published at a different commit")
-                .description(words.clone())
+                .says("Published at a different commit", words.clone())
                 .build(k)
                 .role("alert"),
         );

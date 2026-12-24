@@ -232,6 +232,26 @@ pub fn icon_button(
         .key(key.to_owned())
 }
 
+/// A callout that a screen reader reads out whole when it appears. By itself
+/// one says only its title.
+pub trait Says {
+    fn says(self, title: impl Into<String>, words: impl Into<String>) -> Self;
+}
+
+impl Says for Callout {
+    fn says(self, title: impl Into<String>, words: impl Into<String>) -> Self {
+        let (title, words) = (title.into(), words.into());
+        let end = if title.ends_with(['.', '?', '!', '…']) {
+            ""
+        } else {
+            "."
+        };
+        self.label(format!("{title}{end} {words}"))
+            .title(title)
+            .description(words)
+    }
+}
+
 /// What went wrong and what to do next.
 pub fn failure(k: &Kit, failure: &Failure) -> El {
     // The server's words for these name its own methods, or leave out where.
@@ -261,8 +281,7 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
     if let Some((title, words)) = known {
         return Callout::danger()
             .wrap_anywhere()
-            .title(title)
-            .description(words)
+            .says(title, words)
             .build(k)
             .role("alert")
             .key("failure");
@@ -294,8 +313,7 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
     }
     Callout::danger()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .build(k)
         .role("alert")
         .key("failure")

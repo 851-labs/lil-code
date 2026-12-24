@@ -87,6 +87,9 @@ pub struct Agents {
     pub stopping: HashSet<String>,
     /// The last failed start or stop.
     pub problem: Option<Failure>,
+    /// The child whose button took focus when the form went away, until its
+    /// result is in.
+    landed: Option<String>,
     /// Children whose whole result is shown.
     pub expanded: HashSet<String>,
 }
@@ -218,9 +221,16 @@ pub fn load(app: &mut App) {
                 Ok(list) => {
                     agents.failure = None;
                     let last = list.children.last();
-                    let last = last.map(|child| format!("agent-open-{}", child.thread_id));
+                    let last = last.map(|child| child.thread_id.clone());
+                    // A result comes after focus went there, and pushes it away.
+                    let mut done = list.children.iter().filter(|c| c.result.is_some());
+                    let landed =
+                        (agents.landed).take_if(|id| done.any(|child| child.thread_id == *id));
                     agents.list = Some(list);
                     agents.applied += 1;
+                    if landed.is_some() {
+                        app.keep = Some("agents-scroll");
+                    }
                     let full = app
                         .thread()
                         .is_some_and(|thread| blocked(app, thread).is_some());
@@ -228,7 +238,9 @@ pub fn load(app: &mut App) {
                     let typing = app.features.work.agents.has_words(id);
                     if let Some(last) = last.filter(|_| full && !typing) {
                         // The form for another one goes away.
-                        app.leave.push((last, vec!["agents-start".into()]));
+                        let open = format!("agent-open-{last}");
+                        app.leave.push((open, vec!["agents-start".into()]));
+                        state(app).landed = Some(last);
                     }
                 }
                 Err(failure) => {

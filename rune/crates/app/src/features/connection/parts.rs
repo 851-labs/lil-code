@@ -4,6 +4,7 @@ use super::{
     connect,
     problem::{Advice, Doing, Fix, advice},
 };
+use crate::ui::Says as _;
 use crate::{App, Route, Section, app::Confirm, ui};
 use rune::{Color, El, FileDialogOptions, TextEdit, Tx, col, el, row, text};
 use rune_kit::{ButtonVariant, Callout, Checkbox, Kit, TextInput};
@@ -71,10 +72,10 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
     Some(
         Callout::warning()
             .wrap_anywhere()
-            .title(format!("Not connected: {title}"))
-            .description(format!(
-                "{words} What you see may be out of date. What you’ve typed is kept."
-            ))
+            .says(
+                format!("Not connected: {title}"),
+                format!("{words} What you see may be out of date. What you’ve typed is kept."),
+            )
             .child(actions.key("actions"))
             .build(k)
             .key("stale")

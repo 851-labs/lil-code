@@ -5,6 +5,7 @@ use super::{
     files::{File, Media, Progress},
     send,
 };
+use crate::ui::Says as _;
 use crate::{
     App,
     features::connection::{self, Missing},
@@ -426,12 +427,14 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
         all.push(
             Callout::warning()
                 .wrap_anywhere()
-                .title(if draft.refused.len() == 1 {
-                    "A file wasn’t attached"
-                } else {
-                    "Some files weren’t attached"
-                })
-                .description(draft.refused.join("\n"))
+                .says(
+                    if draft.refused.len() == 1 {
+                        "A file wasn’t attached"
+                    } else {
+                        "Some files weren’t attached"
+                    },
+                    draft.refused.join("\n"),
+                )
                 .child(row().child(ui::button(
                     k,
                     "composer-refused-close",
@@ -461,8 +464,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
         all.push(
             Callout::danger()
                 .wrap_anywhere()
-                .title(format!("“{}” wasn’t uploaded", file.name))
-                .description(format!(
+.says(format!("“{}” wasn’t uploaded", file.name), format!(
                     "{why} Your message wasn’t sent. Send again to retry this file, or remove it."
                 ))
                 .build(k)
@@ -476,10 +478,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
         Some(_) if unsure => {}
         Some(failure) if failure.is("stale_turn") => all.push(
             Callout::warning().wrap_anywhere()
-                .title("The conversation moved on")
-                .description(
-                    "Your message wasn’t sent and is still here. Read the latest turn, then send again.",
-                )
+.says("The conversation moved on", "Your message wasn’t sent and is still here. Read the latest turn, then send again.")
                 .build(k)
                 .key("composer-stale")
                 .role("alert"),
@@ -563,8 +562,7 @@ fn explain(app: &App, k: &Kit, failure: &Failure, draft: &Draft) -> El {
             );
             return Callout::danger()
                 .wrap_anywhere()
-                .title(title)
-                .description(setup)
+                .says(title, setup)
                 .build(k)
                 .key("composer-failure")
                 .role("alert");

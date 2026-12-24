@@ -7,6 +7,7 @@ use super::{
     tree::{self, Intent, tree},
     typed, words, writes,
 };
+use crate::ui::Says as _;
 use crate::{App, ui};
 use lil_rune_core::{
     fresh_id,
@@ -122,7 +123,10 @@ pub(super) fn commit(app: &mut App) {
 fn committed(app: &mut App, place: &super::Place, message: &str) {
     typed(app, place, |draft, _| draft.committed(message));
     if super::at(app, place) && tree(app).review.take().is_some() {
-        app.follow = Some(("tree-refresh".into(), &["commit-form", "review-body"]));
+        app.follow = Some((
+            "tree-refresh".into(),
+            &["commit-form", "review-body", "recovery"],
+        ));
     }
 }
 
@@ -216,8 +220,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
     if outdated {
         notes.push(
             Callout::warning().wrap_anywhere()
-                .title("This isn’t the latest")
-                .description(if stopped {
+.says("This isn’t the latest", if stopped {
                     "The checkout changed after you opened this, so nothing was committed. Your message is kept. Look at the latest changes, then commit again."
                 } else {
                     "The checkout changed after you opened this. Your message is kept. Look at the latest changes before committing."

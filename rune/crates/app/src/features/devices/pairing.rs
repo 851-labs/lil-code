@@ -2,6 +2,7 @@
 //! An invitation is a bearer secret, so it stays in memory, is masked on
 //! screen and is dropped once it's used, replaced, dismissed or expired.
 
+use crate::ui::Says as _;
 use crate::{
     App, Route, Section,
     app::{Confirm, EMPTY, Outcome, now_ms},
@@ -543,8 +544,7 @@ fn reach(app: &App, group: &Group, k: &Kit) -> Option<El> {
     Some(
         Callout::warning()
             .wrap_anywhere()
-            .title(title)
-            .description(words)
+            .says(title, words)
             .child(row().py(4.0).child(ui::button(
                 k,
                 "devices-connection",
@@ -912,8 +912,7 @@ fn refused(k: &Kit, failure: &Failure) -> El {
     };
     Callout::danger()
         .wrap_anywhere()
-        .title("Couldn’t join")
-        .description(words)
+        .says("Couldn’t join", words)
         .build(k)
         .role("alert")
         .key("failure")

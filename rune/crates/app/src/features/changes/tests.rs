@@ -2626,3 +2626,47 @@ fn a_branch_confirmed_later_closes_its_field() {
     loaded(&mut ui);
     assert!(unsaved(&mut ui).is_empty(), "{:?}", unsaved(&mut ui));
 }
+
+#[test]
+fn retrying_a_commit_by_keyboard_leads_back_to_the_changes() {
+    use crate::recovery::{LOSE_REPLY, PASS};
+    let (mut ui, relay) = relayed(Server::start());
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "one\n").unwrap();
+    git(&repo, &["add", "README.md"]);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Review and commit");
+    ui.fill("Commit message", "Only once");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    ready(&mut ui);
+    relay.set(LOSE_REPLY);
+    press(&mut ui, "Commit to main");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    ui.space("button", "Retry same request");
+    ui.until("the answer", |app| app.unresolved.is_empty());
+    ui.until_focused("Refresh");
+}
+
+#[test]
+fn a_lost_publication_keeps_focus_and_its_buttons_in_sight() {
+    for (width, height) in [(900.0, 540.0), (760.0, 480.0)] {
+        let github = GitHub::new();
+        let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+        github.ready(&mut ui);
+        ui.resize(width, height);
+        compose(&mut ui);
+        github.mode("ambiguous");
+        ui.space("button", "Publish…");
+        ui.space("button", "Publish");
+        until_text(&mut ui, "1 pull request open from feature/one");
+        ui.until_focused("Back to pull requests");
+        ui.until_in_sight();
+        ui.snap(&format!("changes-publish-lost-{width}"));
+    }
+}

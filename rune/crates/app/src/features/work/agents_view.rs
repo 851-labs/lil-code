@@ -318,6 +318,8 @@ fn card(
 
 /// A title with its status at the end of the line.
 fn named(k: &Kit, title: String, status: &Open<Status>) -> El {
+    let (word, _) = ui::status(k, status);
+    let spoken = format!("{title}: {}", visible(&word));
     row()
         .key("title")
         .w_full()
@@ -332,7 +334,12 @@ fn named(k: &Kit, title: String, status: &Open<Status>) -> El {
                 .shrink()
                 .min_w(0.0),
         )
-        .child(state(k, status, None).key("status").role("status"))
+        .child(
+            state(k, status, None)
+                .key("status")
+                .role("status")
+                .label(spoken),
+        )
 }
 
 /// The result preview. Only a completed turn's text is a finished answer.

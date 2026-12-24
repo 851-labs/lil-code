@@ -504,7 +504,9 @@ fn ask_remove(app: &mut App, entry: &Entry) {
             };
             let label = format!("Remove the account “{name}”");
             app.send(ACCOUNT_REMOVE, input, None, label, move |app, result| {
-                settled(app, &id, result);
+                if settled(app, &id, result).is_some() {
+                    app.notify(format!("“{name}” was removed"));
+                }
                 // Removing an account can clear the shared default.
                 app.features.accounts.preferences.gate.reset();
                 super::load_preferences(app);

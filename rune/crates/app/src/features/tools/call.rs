@@ -9,6 +9,7 @@ use super::{
     schema::{self, Errors, Kind, Node, Values, join},
     text, visible,
 };
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure,
@@ -908,14 +909,18 @@ fn result(k: &Kit, reply: &Reply) -> El {
         ),
         Some(true) => Callout::danger()
             .wrap_anywhere()
-            .title("The tool reported an error")
-            .description("It ran, and it may have done part of its work. Its own words are below.")
+            .says(
+                "The tool reported an error",
+                "It ran, and it may have done part of its work. Its own words are below.",
+            )
             .build(k)
             .role("alert"),
         None => Callout::warning()
             .wrap_anywhere()
-            .title("The result is unclear")
-            .description("The server didn’t say whether the tool worked.")
+            .says(
+                "The result is unclear",
+                "The server didn’t say whether the tool worked.",
+            )
             .build(k)
             .role("status"),
     });
@@ -998,8 +1003,7 @@ fn unanswered(k: &Kit, failure: &Failure) -> El {
     };
     Callout::warning()
         .wrap_anywhere()
-        .title(title)
-        .description(body)
+        .says(title, body)
         .children(failure.revoked().then(|| {
             row().child(ui::button(
                 k,

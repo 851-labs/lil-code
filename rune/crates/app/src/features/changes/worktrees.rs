@@ -2,6 +2,7 @@
 //! says it's clean and unused, and never by force.
 
 use super::{access, words, writes};
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
@@ -527,8 +528,7 @@ fn checked(app: &App, k: &Kit, lost: &Lost, reading: bool) -> El {
     let request = lost.request.clone();
     Callout::warning()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .child(row().pt(6.0).child(ui::button(
             k,
             "worktree-checked",

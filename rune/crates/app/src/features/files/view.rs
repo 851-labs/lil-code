@@ -8,6 +8,7 @@ use super::{
     place,
     search::{self, Hit},
 };
+use crate::ui::Says as _;
 use crate::{App, Section, ui};
 use lil_rune_core::Failure;
 use rune::{Align, Cx, El, Icon, KeyEvent, Tx, col, el, row, text};
@@ -267,8 +268,7 @@ fn halted(k: &Kit, failure: &Failure) -> El {
     );
     col().w_full().padding(10.0).child(
         Callout::danger().wrap_anywhere()
-            .title("File access ended")
-            .description(format!(
+.says("File access ended", format!(
                 "{failure}. The project’s folder or trust may have changed. Check it, then continue."
             ))
             .child(row().child(resume))

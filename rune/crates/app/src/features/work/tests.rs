@@ -1070,3 +1070,63 @@ fn changes_made_after_a_lost_reply_stay_in_the_form() {
     let mut notices = ui.app().notices.iter();
     assert!(notices.any(|notice| notice.text.contains("later changes are still in the form")));
 }
+
+#[test]
+fn a_refused_task_leaves_focus_by_the_reason() {
+    let mut ui = Ui::start();
+    ui.resize(900.0, 540.0);
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    ui.hold();
+    // The server doesn't know this account.
+    ui.act(|app| {
+        let mut codex = app.shared.agents[0].clone();
+        codex.agent = "codex".into();
+        codex.available = true;
+        app.shared.agents = vec![codex];
+        app.shared.accounts = read(json!([{
+            "accountId": fresh_id(), "name": "Work key", "agent": "codex",
+            "provider": "openai", "auth": "apiKey", "credentialStatus": "apiKey"
+        }]));
+    });
+    ui.space("button", "New task");
+    ui.fill("Prompt", "hello");
+    if ui.app().features.work.tasks.draft.agent.is_none() {
+        tap(&mut ui, "combobox", "Agent");
+        tap(&mut ui, "option", "Codex");
+    }
+    tap(&mut ui, "combobox", "Account");
+    tap(&mut ui, "option", "Work key");
+    ui.fill("Model", "some-model");
+    ui.space("button", "Create task");
+    ui.until("the refusal", |app| {
+        app.features.work.tasks.draft.failure.is_some()
+    });
+    ui.until_focused("Create task");
+    ui.until_in_sight();
+    ui.audit();
+}
+
+#[test]
+fn the_last_agents_result_doesnt_push_focus_away() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    let parent = start_thread(&ui, Some(&project), "read", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    ui.resize(900.0, 540.0);
+    for prompt in ["one", "two", "three"] {
+        delegate(&mut ui, prompt);
+    }
+    ui.fill("What should the agent do?", "crash");
+    ui.space("button", "Start agent");
+    ui.until("four results", |app| {
+        let list = app.features.work.agents.list.as_ref().unwrap();
+        let mut all = list.children.iter();
+        list.children.len() == 4 && all.all(|c| c.status.activity() == Activity::Finished)
+    });
+    ui.until_focused("Open conversation of agent 4");
+    ui.until_in_sight();
+    ui.audit();
+}

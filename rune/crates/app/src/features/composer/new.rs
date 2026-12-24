@@ -7,6 +7,7 @@ use super::{
     send::{self, Act, Plan},
 };
 use crate::features::connection::{self, Missing};
+use crate::ui::Says as _;
 use crate::{
     App,
     app::Hint,
@@ -795,11 +796,13 @@ fn access(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choic
         body = body.child(
             Callout::warning()
                 .wrap_anywhere()
-                .title("The agent can change files and run commands")
-                .description(format!(
-                    "{} Each edit and command waits for your approval.",
-                    place(app, draft, choice)
-                ))
+                .says(
+                    "The agent can change files and run commands",
+                    format!(
+                        "{} Each edit and command waits for your approval.",
+                        place(app, draft, choice)
+                    ),
+                )
                 .wrap_anywhere()
                 .build(k)
                 .key("new-access-warning")

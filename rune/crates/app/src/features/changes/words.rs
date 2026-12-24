@@ -1,6 +1,7 @@
 //! Plain words for the failures this panel can explain better than a code.
 
 use crate::ui;
+use crate::ui::Says as _;
 use lil_rune_core::Failure;
 use rune::{El, col, text};
 use rune_kit::{Callout, Kit};
@@ -105,8 +106,7 @@ pub(super) fn trouble(k: &Kit, failure: &Failure) -> El {
     match explain(failure) {
         Some((title, next)) => Callout::warning()
             .wrap_anywhere()
-            .title(title)
-            .description(next)
+            .says(title, next)
             .build(k)
             .role("alert"),
         None => ui::failure(k, failure),
@@ -164,8 +164,10 @@ pub(super) fn hidden(k: &Kit, what: &str, words: &str) -> Option<El> {
     Some(
         Callout::warning()
             .wrap_anywhere()
-            .title(format!("{what} has hidden characters"))
-            .description("They’ll be sent as they are. Spelled out, it reads:")
+            .says(
+                format!("{what} has hidden characters"),
+                "They’ll be sent as they are. Spelled out, it reads:",
+            )
             .child(
                 text(around)
                     .font(k.ty.mono)

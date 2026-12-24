@@ -6,6 +6,7 @@ use super::{
     saved::Client,
     server,
 };
+use crate::ui::Says as _;
 use crate::{
     App,
     app::{Confirm, Outcome, Unresolved, now_ms},
@@ -724,8 +725,7 @@ fn revoke_card(app: &App, api: &Api, k: &Kit) -> El {
     if let Some(failure) = &state.revoke_failure {
         card = card.child(if failure.is("not_found") {
             Callout::neutral().wrap_anywhere()
-                .title("No client has this ID")
-                .description("Check it against the ID shown when the token was issued. The owner’s own token can’t be revoked. It changes when the server restarts.")
+.says("No client has this ID", "Check it against the ID shown when the token was issued. The owner’s own token can’t be revoked. It changes when the server restarts.")
                 .build(k)
                 .role("alert")
         } else {

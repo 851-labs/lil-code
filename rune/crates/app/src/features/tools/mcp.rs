@@ -1,6 +1,7 @@
 //! Review a local MCP program, approve chosen tools and revoke them.
 
 use super::{blocked, call, no_access, part, problem, text, unread, visible};
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, Recovery, fresh_id,
@@ -919,8 +920,7 @@ fn discovery_problem(k: &Kit, failure: &Failure) -> El {
     };
     Callout::danger()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .build(k)
         .role("alert")
 }

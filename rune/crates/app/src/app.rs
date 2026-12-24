@@ -224,6 +224,9 @@ pub struct App {
     pub above: (usize, bool),
     /// A place to scroll to, for a result that may land out of view.
     pub reveal: Option<String>,
+    /// A part whose size just changed. If a control there has focus, it's
+    /// kept in view.
+    pub keep: Option<&'static str>,
     /// What a screen reader says next.
     pub say: Vec<String>,
     pub notices: Vec<Notice>,
@@ -308,6 +311,7 @@ impl App {
             tabbed: None,
             above: (0, false),
             reveal: None,
+            keep: None,
             say: vec![],
             notices: vec![],
             next_notice: 0,

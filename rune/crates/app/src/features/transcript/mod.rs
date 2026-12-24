@@ -341,6 +341,7 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
             Callout::info()
                 .wrap_anywhere()
                 .description(news)
+                .label(news)
                 .trailing(turns::quiet(
                     k,
                     "transcript-news-close",

@@ -217,6 +217,7 @@ fn submit(app: &mut App) {
         move |app, result: Outcome<Account>| match result {
             Ok(account) => {
                 close_sent(app, &request);
+                app.notify("Account saved");
                 settled(app, &account.account_id, Ok(()));
             }
             // The recovery bar holds the exact request. A second one from

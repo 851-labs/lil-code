@@ -5,6 +5,7 @@ use super::{
     session::{Gap, Session, Shell},
     shown,
 };
+use crate::ui::Says as _;
 use crate::{App, Section, ui};
 use alacritty_terminal::grid::Scroll;
 use lil_rune_core::{
@@ -501,8 +502,7 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
             ));
         list.push(
             Callout::warning().wrap_anywhere()
-                .title("Input may not have arrived")
-                .description(format!(
+.says("Input may not have arrived", format!(
                     "{detail} Typing is paused, because typing it again could run a command twice. Check the output below. Retrying is safe: the server won’t run the same input twice."
                 ))
                 .child(actions.key("actions"))
@@ -538,8 +538,10 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
         list.push(
             Callout::warning()
                 .wrap_anywhere()
-                .title("The size didn’t change")
-                .description("The program still draws for the old size.")
+                .says(
+                    "The size didn’t change",
+                    "The program still draws for the old size.",
+                )
                 .child(row().child(act(
                     "term-resize",
                     "Try again",
@@ -562,6 +564,7 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
             Callout::neutral()
                 .wrap_anywhere()
                 .description(words)
+                .label(words)
                 .trailing(ui::icon_button(
                     k,
                     "term-gap-hide",

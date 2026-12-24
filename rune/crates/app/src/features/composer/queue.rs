@@ -4,6 +4,7 @@ use super::{
     drafts::{self, Edit, Place, Steer},
     head, parts, send,
 };
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
@@ -869,8 +870,10 @@ fn orphans(app: &App, k: &Kit, thread: &Thread) -> Vec<El> {
         };
         Callout::info()
             .wrap_anywhere()
-            .title("That prompt left the queue")
-            .description(format!("{why} “{}”", first_line(&edit.edit.text)))
+            .says(
+                "That prompt left the queue",
+                format!("{why} “{}”", first_line(&edit.edit.text)),
+            )
             .child(choices(
                 k,
                 (
@@ -985,11 +988,13 @@ fn undelivered(app: &App, k: &Kit, thread: &Thread, steer: &Steer, title: &str) 
     };
     Callout::warning()
         .wrap_anywhere()
-        .title(title)
-        .description(format!(
-            "Check the conversation before repeating it: “{}”",
-            first_line(&steer.text)
-        ))
+        .says(
+            title,
+            format!(
+                "Check the conversation before repeating it: “{}”",
+                first_line(&steer.text)
+            ),
+        )
         .child(choices(
             k,
             (

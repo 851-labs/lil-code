@@ -2,6 +2,7 @@
 //! version with clients. It never runs anything.
 
 use super::{blocked, no_access, part, problem, text, unread, visible};
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, Recovery, fresh_id,
@@ -674,8 +675,10 @@ fn review(app: &App, k: &Kit) -> El {
         return view.child(
             Callout::warning()
                 .wrap_anywhere()
-                .title("This file changed")
-                .description("What’s above is an older version, so it can’t be enabled.")
+                .says(
+                    "This file changed",
+                    "What’s above is an older version, so it can’t be enabled.",
+                )
                 .action(ui::button(
                     k,
                     "ext-current",
@@ -731,8 +734,7 @@ fn inspect_problem(k: &Kit, failure: &Failure) -> El {
     };
     Callout::danger()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .build(k)
         .role("alert")
 }

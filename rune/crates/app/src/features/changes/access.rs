@@ -3,6 +3,7 @@
 //! asked again until the person has looked and says to continue.
 
 use super::Place;
+use crate::ui::Says as _;
 use crate::{App, ui};
 use lil_rune_core::{Failure, protocol::methods::Method};
 use rune::{El, col, row};
@@ -87,8 +88,7 @@ pub(super) fn view(app: &App, k: &Kit) -> Option<El> {
         col().w_full().px(12.0).pb(10.0).child(
             Callout::danger()
                 .wrap_anywhere()
-                .title("Git access ended")
-                .description(words)
+                .says("Git access ended", words)
                 .child(row().pt(6.0).child(resume))
                 .build(k)
                 .role("alert"),

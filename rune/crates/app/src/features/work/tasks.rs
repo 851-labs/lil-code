@@ -512,7 +512,9 @@ fn delete(app: &mut App, task: &Task) {
     };
     let label = format!("Delete “{}”", words::brief(&task.prompt));
     app.send(TASK_DELETE, input, None, label, move |app, result| {
-        end(app, &action, &id, result);
+        if end(app, &action, &id, result).is_some() {
+            app.notify("Task deleted");
+        }
     });
 }
 

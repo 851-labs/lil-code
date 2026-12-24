@@ -13,6 +13,7 @@ mod schema;
 mod tests;
 mod text;
 
+use crate::ui::Says as _;
 use crate::{App, Hint, Route, Section, ui};
 use lil_rune_core::{
     Failure,
@@ -137,8 +138,7 @@ fn problem(k: &Kit, failure: &Failure) -> El {
     };
     Callout::danger()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .build(k)
         .role("alert")
 }
@@ -152,8 +152,10 @@ fn unread(k: &Kit, key: &str, what: &str, failure: &Failure) -> El {
     let from = format!("{key}-again");
     Callout::warning()
         .wrap_anywhere()
-        .title(format!("Couldn’t load {what}"))
-        .description("The server’s reply was lost. Anything shown here may be out of date.")
+        .says(
+            format!("Couldn’t load {what}"),
+            "The server’s reply was lost. Anything shown here may be out of date.",
+        )
         .action(ui::button(
             k,
             &format!("{key}-again"),
@@ -242,8 +244,7 @@ fn untrusted(k: &Kit, project: &ProjectView) -> Option<El> {
     Some(
         Callout::warning()
             .wrap_anywhere()
-            .title(title)
-            .description(words)
+            .says(title, words)
             .action(ui::button(
                 k,
                 "tools-open-projects",
@@ -279,8 +280,10 @@ fn no_access(k: &Kit, failure: &Failure, scope: &str) -> El {
     };
     Callout::neutral()
         .wrap_anywhere()
-        .title("Not available with this connection")
-        .description(format!("{failure} {next}").trim().to_owned())
+        .says(
+            "Not available with this connection",
+            format!("{failure} {next}").trim().to_owned(),
+        )
         .build(k)
         .role("status")
 }

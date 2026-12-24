@@ -446,7 +446,7 @@ fn a_reviewed_codex_session_is_copied_once() {
     });
     assert!(demo.ui.tree().contains("won’t overwrite"));
     demo.ui
-        .until_shown("alert", "An earlier version is already imported");
+        .until_shown("alert", "An earlier version is already imported. The server won’t overwrite that conversation with newer text. Nothing changed. You can open the earlier copy above.");
     look(&mut demo.ui, "import-refused");
     assert_eq!(demo.threads().len(), 1);
     press(&mut demo.ui, "button", "Open it");
@@ -530,7 +530,7 @@ fn a_file_the_server_wont_read_is_explained() {
     assert!(demo.ui.app().features.devices.import.failure.is_none());
     press(&mut demo.ui, "button", "Preview");
     demo.ui
-        .until_shown("alert", "This session isn’t from that project");
+        .until_shown("alert", "This session isn’t from that project. Choose the project whose folder the session ran in. If you moved the folder, it can’t be matched.");
     look(&mut demo.ui, "import-mismatch");
 }
 
@@ -571,6 +571,7 @@ fn both_views_fit_the_smallest_window() {
     look(&mut a, "devices-small");
     let mut demo = Demo::new();
     demo.ui.resize(760.0, 480.0);
+    demo.ui.act(|app| app.notices.clear());
     demo.codex(&[]);
     demo.ui
         .until("the project", |app| !app.shared.projects.is_empty());
@@ -872,4 +873,61 @@ fn a_removal_from_elsewhere_puts_the_invitation_in_doubt() {
     a.until("the new code", |app| !app.features.devices.pairing.inviting);
     a.settle();
     assert!(!a.tree().contains("was removed elsewhere"));
+}
+
+#[test]
+fn a_long_preview_is_said_and_read_by_keyboard() {
+    let mut demo = Demo::new();
+    let long = "long words ".repeat(900);
+    let mut extra = vec![event("agent_message", &long)];
+    extra.extend((0..60).map(|n| event("user_message", &format!("line {n}"))));
+    extra.push(event("agent_message", &long));
+    demo.codex(&extra);
+    let ui = &mut demo.ui;
+    ui.resize(900.0, 540.0);
+    ui.fill("Session file", "nope.jsonl");
+    ui.space("button", "Preview");
+    ui.until("the refusal", |app| {
+        app.features.devices.import.failure.is_some()
+    });
+    ui.audit();
+    ui.act(|app| app.features.devices.import.path.clear());
+    ui.fill("Session file", "one.jsonl");
+    ui.said();
+    ui.space("button", "Preview");
+    ui.hears("Preview ready: 66 messages");
+    ui.space("button", "Show all of this message");
+    ui.until_focused("Show less of this message");
+    ui.until_in_sight();
+    ui.space("button", "Show less of this message");
+    ui.until_focused("Show all of this message");
+    ui.until_in_sight();
+    ui.space("button", "Next");
+    ui.hears("Messages 26 to 50 of 66");
+    ui.until_in_sight();
+    ui.space("button", "Next");
+    ui.hears("Messages 51 to 66 of 66");
+    ui.until_in_sight();
+}
+
+#[test]
+fn a_refused_import_keeps_its_button_in_sight() {
+    let mut demo = Demo::new();
+    demo.codex(&[]);
+    demo.preview("one.jsonl");
+    demo.approve();
+    demo.ui.until("the copy", |app| app.thread_id().is_some());
+    demo.codex(&[event("agent_message", "One more thing.")]);
+    visit(&mut demo.ui, Section::Import);
+    demo.ui.resize(760.0, 480.0);
+    demo.ui.act(|app| app.notices.clear());
+    demo.preview("one.jsonl");
+    let consent = "I’ve read this text and it’s fine to share";
+    press(&mut demo.ui, "checkbox", consent);
+    demo.ui.space("button", "Import history");
+    demo.ui.until("the refusal", |app| {
+        app.features.devices.import.failure.is_some()
+    });
+    demo.ui.until_focused("Import history");
+    demo.ui.until_in_sight();
 }

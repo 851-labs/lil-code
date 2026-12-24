@@ -5,6 +5,7 @@ use super::{
     filled, load, resumed,
     sent::{Sent, unconfirmed},
 };
+use crate::ui::Says as _;
 use crate::{
     App,
     app::Confirm,
@@ -761,8 +762,7 @@ fn trouble(k: &Kit, failure: &Failure) -> El {
     };
     Callout::danger()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .build(k)
         .role("alert")
         .key("failure")

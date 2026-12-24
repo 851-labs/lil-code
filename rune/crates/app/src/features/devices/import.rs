@@ -2,6 +2,7 @@
 //! reads the file, so the app only names it. An import must carry the digest
 //! of the exact text that was reviewed.
 
+use crate::ui::Says as _;
 use crate::{App, Route, Section, app::Outcome, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
@@ -191,9 +192,18 @@ fn review(app: &mut App, selection: PreviewSession) {
             if state.gate.finish(ticket).is_none() {
                 return;
             }
+            // It may land below what's in view.
             match result {
-                Ok(preview) => state.review = Some(Review { selection, preview }),
-                Err(failure) => state.failure = Some(failure),
+                Ok(preview) => {
+                    let messages = count(preview.messages.len(), "message", "messages");
+                    state.review = Some(Review { selection, preview });
+                    app.say.push(format!("Preview ready: {messages}"));
+                    app.reveal = Some("import-summary".into());
+                }
+                Err(failure) => {
+                    state.failure = Some(failure);
+                    app.reveal = Some("import-failure".into());
+                }
             }
         },
     );
@@ -247,7 +257,11 @@ fn import(app: &mut App) {
                     state.changed = true;
                     self::review(app, selection);
                 }
-                Err(failure) => state.failure = Some(failure),
+                Err(failure) => {
+                    state.failure = Some(failure);
+                    // It lands right above the button.
+                    app.keep = Some("import-approve");
+                }
             }
         },
     );
@@ -310,8 +324,10 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         page = page.child(
             Callout::warning()
                 .wrap_anywhere()
-                .title("The session changed since you reviewed it")
-                .description("Nothing was imported. Review the latest text, then import again.")
+                .says(
+                    "The session changed since you reviewed it",
+                    "Nothing was imported. Review the latest text, then import again.",
+                )
                 .build(k)
                 .key("import-changed")
                 .role("status"),
@@ -323,7 +339,9 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     if let Some(review) = &state.review {
         return page.child(reviewed(app, review, k));
     }
-    page.children(state.failure.as_ref().map(|f| refused(app, f, k)))
+    page.children(
+        (state.failure.as_ref()).map(|failure| refused(app, failure, k).key("import-failure")),
+    )
 }
 
 fn form(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
@@ -467,6 +485,7 @@ fn reviewed(app: &App, review: &Review, k: &Kit) -> El {
         .gap(12.0)
         .child(
             col()
+                .key("import-summary")
                 .w_full()
                 .gap(4.0)
                 .child(text("Preview").font(k.ty.body_medium).color(k.c.text_base))
@@ -567,7 +586,7 @@ fn transcript(state: &State, messages: &[Message], k: &Kit) -> El {
             ButtonVariant::Neutral,
             page > 0,
             move |app, _| {
-                self::state(app).page = page.saturating_sub(1);
+                turn(app, page.saturating_sub(1));
             },
         ))
         .child(ui::button(
@@ -577,10 +596,27 @@ fn transcript(state: &State, messages: &[Message], k: &Kit) -> El {
             ButtonVariant::Neutral,
             page + 1 < pages,
             move |app, _| {
-                self::state(app).page = page + 1;
+                turn(app, page + 1);
             },
         ));
+    let pager = pager.key("import-pager");
     col().w_full().gap(8.0).child(list).child(pager)
+}
+
+/// Show another page. Its messages may be longer or shorter, and the button
+/// that turns it stays in view.
+fn turn(app: &mut App, page: usize) {
+    let state = state(app);
+    state.page = page;
+    let total = state
+        .review
+        .as_ref()
+        .map_or(0, |r| r.preview.messages.len());
+    let first = page * PAGE;
+    let last = (first + PAGE).min(total);
+    app.say
+        .push(format!("Messages {} to {last} of {total}", first + 1));
+    app.keep = Some("import-pager");
 }
 
 fn line(state: &State, index: usize, message: &Message, k: &Kit) -> El {
@@ -624,15 +660,21 @@ fn line(state: &State, index: usize, message: &Message, k: &Kit) -> El {
                 .wrap_anywhere()
                 .selectable(true),
         );
-    if cut.is_some() {
+    let whole = state.whole == Some(index);
+    if cut.is_some() || whole {
         line = line.child(row().child(ui::button(
             k,
             &format!("import-whole-{index}"),
-            "Show all of this message",
+            if whole {
+                "Show less of this message"
+            } else {
+                "Show all of this message"
+            },
             ButtonVariant::Ghost,
             true,
             move |app, _| {
-                self::state(app).whole = Some(index);
+                self::state(app).whole = (!whole).then_some(index);
+                app.keep = Some("import-messages");
             },
         )));
     }
@@ -695,8 +737,7 @@ fn refused(app: &App, failure: &Failure, k: &Kit) -> El {
     }
     Callout::danger()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .build(k)
         .role("alert")
 }

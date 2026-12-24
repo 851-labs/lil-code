@@ -6,6 +6,7 @@ use super::{
     patch::{self, Files},
     words, writes,
 };
+use crate::ui::Says as _;
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, Prepared, fresh_id,
@@ -514,8 +515,7 @@ fn problem(k: &Kit, failure: &Failure) -> El {
     let warn = |title: &str, words: &str| {
         Callout::warning()
             .wrap_anywhere()
-            .title(title)
-            .description(words)
+            .says(title, words)
             .build(k)
             .role("alert")
     };
@@ -555,8 +555,7 @@ fn lost(k: &Kit, lost: &Lost, checking: bool) -> El {
     let request = lost.request.clone();
     Callout::warning()
         .wrap_anywhere()
-        .title(title)
-        .description(words)
+        .says(title, words)
         .child(row().pt(6.0).child(ui::button(
             k,
             "restore-checked",

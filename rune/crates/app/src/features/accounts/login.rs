@@ -5,6 +5,7 @@
 //! is never drawn, and is dropped as soon as sign-in stops waiting.
 
 use super::{Entry, agent_name};
+use crate::ui::Says as _;
 use crate::{
     App, Route, Section,
     app::{EMPTY, Outcome, now_ms},
@@ -616,8 +617,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
             Some(code) if code.starts_with("login_") || code == "owner_unavailable" => {
                 Callout::danger()
                     .wrap_anywhere()
-                    .title("Sign-in didn’t start")
-                    .description(explain(Some(code)))
+                    .says("Sign-in didn’t start", explain(Some(code)))
                     .build(k)
                     .role("alert")
             }

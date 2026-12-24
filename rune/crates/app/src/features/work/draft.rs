@@ -399,7 +399,10 @@ pub fn create(app: &mut App) {
                 app.follow = Some(("task-new".into(), &["task-form"]));
                 app.notify("Task created");
             }
-            Err(failure) => draft.failure = Some(failure),
+            Err(failure) => {
+                draft.failure = Some(failure);
+                app.follow = Some(("task-create".into(), &["task-form"]));
+            }
         }
         tasks::load(app);
     });
