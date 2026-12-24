@@ -29,7 +29,7 @@ pub extern service Kit {
     fn as_class(o: Obj) -> objc.ObjcClass = "objc_retain"
     fn class_method(c: Obj, s: objc.ObjcSel) -> u64 = "class_getInstanceMethod"
     fn method_types(m: u64) -> Option<std.ffi.CStr> = "method_getTypeEncoding"
-    fn class_add(c: Obj, s: objc.ObjcSel, imp: u64, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn class_set(c: Obj, s: objc.ObjcSel, imp: u64, types: std.ffi.CStr) -> u64 = "class_replaceMethod"
     fn class_adopt(c: Obj, p: Obj) -> bool = "class_addProtocol"
     fn protocol(name: std.ffi.CStr) -> Option<Obj> = "objc_getProtocol"
     fn imp_of(b: Obj) -> u64 = "imp_implementationWithBlock"
