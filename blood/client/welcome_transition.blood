@@ -9,15 +9,15 @@ pub fn reveal_after_welcome(view: mac.Obj) needs { mac.UI } {
     let .Some(layer) = view.layer_() else { return }
     let entrance = mac.CAAnimationGroup.make()
     entrance.set_animations(.Some(mac.array([
-        fade_between("transform.translation.y", if view.is_flipped() { 8.0 } else { -8.0 }, 0.0)
-        fade_between("opacity", 0.65, 1.0)
+        change_between("transform.translation.y", if view.is_flipped() { 8.0 } else { -8.0 }, 0.0)
+        change_between("opacity", 0.65, 1.0)
     ])))
     entrance.set_duration(0.22)
     entrance.set_timing_function(.Some(mac.CAMediaTimingFunction.function_with_control_points(0.15, 0.82, 0.24, 1.0)))
     layer.add_animation_for_key(entrance, "welcome")
 }
 /// An animation of one layer value.
-fn fade_between(key: str, from: f64, to: f64) -> mac.Obj needs { mac.UI } {
+fn change_between(key: str, from: f64, to: f64) -> mac.Obj needs { mac.UI } {
     let change = mac.CABasicAnimation.animation_with_key_path(key)
     change.set_from_value(.Some(mac.number(from)))
     change.set_to_value(.Some(mac.number(to)))

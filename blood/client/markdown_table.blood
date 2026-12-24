@@ -74,7 +74,7 @@ priv fn TableColumn.of(alignment: text.CellAlignment) -> TableColumn {
 /// spare width to descriptions.
 priv fn TableColumn.measure(mut c: TableColumn, text: mac.Obj, header: bool) needs { mac.UI } {
     let width = text.size().width.ceil() + 1.0
-    c.ideal = c.ideal.max(width.min(COLUMN_WIDTH))
+    c.ideal = c.ideal.max(width.min(TRANSCRIPT_WIDTH))
     if c.minimum >= 128.0 || c.minimum >= width { return }
     let short = width
     if !header && longest_word(text) is .Some(word) {

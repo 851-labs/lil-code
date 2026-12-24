@@ -205,21 +205,15 @@ priv fn MarkdownReply.mount(r: MarkdownReply, i: u64, width: f64) -> PieceView n
     }
     view
 }
-priv fn take_last<T: std.Copy>(mut spare: Vec<T>) -> Option<T> {
-    if spare.len() == 0 { return .None }
-    let last = spare[spare.len() - 1].clone()
-    spare.truncate(spare.len() - 1)
-    .Some(last)
-}
 priv fn MarkdownReply.new_prose(r: MarkdownReply) -> Reading needs { mac.UI } {
-    let reading = r.me().edit({ s => take_last(mut s.spare_prose) }) ?? Reading.new(true)
+    let reading = r.me().edit({ s => s.spare_prose.try_pop() }) ?? Reading.new(true)
     let owner = r.view
     reading.on_link(mac.Do.object() { link => if owner.extra(c"open") is .Some(k) { mac.run_object(k, link) } })
     if reading.view.superview().is_none() { owner.add_subview(reading.view) }
     reading
 }
 priv fn MarkdownReply.new_fence(r: MarkdownReply) -> BlockRow needs { mac.UI } {
-    let row = r.me().edit({ s => take_last(mut s.spare_fences) }) ?? BlockRow.new()
+    let row = r.me().edit({ s => s.spare_fences.try_pop() }) ?? BlockRow.new()
     // Everything in a listing stays inside it, so AppKit can skip its buttons while they are offscreen.
     row.view.set_clips_to_bounds(true)
     if row.view.superview().is_none() { r.view.add_subview(row.view) }

@@ -19,11 +19,6 @@ fn Thumbnail.new(image: model.ViewedImage, picture: Option<mac.Obj>, index: u64,
     Thumbnail { view }
 }
 
-/// Where a key moves the focus in a strip.
-const KEY_LEFT: u16 = 123
-const KEY_RIGHT: u16 = 124
-const KEY_HOME: u16 = 115
-const KEY_END: u16 = 119
 
 priv fn thumbnail_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCThumbnail") is .Some(k) { return k }
@@ -33,7 +28,7 @@ priv fn thumbnail_class() -> mac.Obj needs { mac.UI } {
         let key = event.key_code()
         if key == KEY_LEFT || key == KEY_RIGHT || key == KEY_HOME || key == KEY_END {
             mac.CallIndex { block: this.extra(c"move") }.run(key.to_i64())
-        } else if key == KEY_RETURN || key == KEY_ENTER {
+        } else if is_return(key) {
             this.perform_click(.None)
         } else {
             mac.Super.key_down(this, own, event)

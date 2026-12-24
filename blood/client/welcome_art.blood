@@ -149,9 +149,7 @@ priv fn open_surface(this: mac.Obj, renderer: HeroRenderer) needs { mac.UI } {
     let surface = HeroPresentation.new(this, renderer, window.backing_scale_factor())
     art_state(this).edit { s => s.surface = .Some(surface) }
     layer.add_sublayer(surface.layer)
-    let fade = mac.CABasicAnimation.animation_with_key_path("opacity")
-    fade.set_from_value(.Some(mac.number(0.0)))
-    fade.set_to_value(.Some(mac.number(1.0)))
+    let fade = change_between("opacity", 0.0, 1.0)
     fade.set_duration(0.1)
     surface.layer.add_animation_for_key(fade, "opening")
 }

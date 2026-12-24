@@ -10,12 +10,10 @@ pub const RULE: str = "LilCodeRule"
 /// Marks the line break after a table cell, which copies as a tab.
 pub const TABLE_SEPARATOR: str = "LilCodeTableSeparator"
 pub const QUOTE_INDENT: f64 = 14.0
-/// The widest a transcript column gets.
-pub const COLUMN_WIDTH: f64 = 736.0
 
 @derive(Copy) pub struct Reading { pub view: mac.Obj }
 struct ReadingState { markdown: bool, hovered: Option<mac.NSRange>, tables: Vec<TableLayout> }
-priv fn Reading.me(r: Reading) -> mac.Ref<ReadingState> needs { mac.UI } { r.view.me<ReadingState>() }
+fn Reading.me(r: Reading) -> mac.Ref<ReadingState> needs { mac.UI } { r.view.me<ReadingState>() }
 
 /// The TextKit objects behind a reading view.
 @derive(Copy) struct TextParts { storage: mac.Obj, manager: mac.Obj, container: mac.Obj }
@@ -56,6 +54,7 @@ priv fn track_links(view: mac.Obj) needs { mac.UI } {
     ])))
     let options = mac.NSTrackingActiveInKeyWindow | mac.NSTrackingInVisibleRect | mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingMouseMoved
     view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
+    kit.on_cancel_hover(view, mac.Do.object() { this => Reading { view: this }.cancel_hover() })
 }
 /// Runs `open` with the destination, as an `NSString`, when a link is clicked. Replaces an earlier one.
 pub fn Reading.on_link(r: Reading, move open: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
@@ -76,7 +75,7 @@ pub fn Reading.display(r: Reading, text: mac.Obj, move tables: Vec<TableLayout>)
     r.cancel_hover()
     let selection = r.view.selected_range()
     let now = r.view.frame().size.width
-    for table in tables { table.fit(if now > 0.0 { now } else { COLUMN_WIDTH }) }
+    for table in tables { table.fit(if now > 0.0 { now } else { TRANSCRIPT_WIDTH }) }
     r.me().edit { s => s.tables = tables.clone() }
     let same = shared_start(storage, text)
     let rest = text.attributed_substring_from_range(mac.range(same, length - same))

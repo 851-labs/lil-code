@@ -8,7 +8,7 @@ pub fn sidebar_actions(move search: objc.ObjcBlock<fn() -> ()>, move compose: ob
         kit.ToolbarSegment { icon: "magnifyingglass", help: Shortcut.Palette.help("Open command palette") }
         kit.ToolbarSegment { icon: "square.and.pencil", help: Shortcut.NewThread.help("New thread") }
     ], SIDEBAR_ACTIONS_WIDTH)
-    let (search, compose) = (actions.view.call(move search), actions.view.call(move compose))
-    actions.on_press(mac.Do.index() { index => if index == 0 { search.run() } else { compose.run() } })
+    let (first, second) = (actions.view.call(move search), actions.view.call(move compose))
+    actions.on_press(mac.Do.index() { index => if index == 0 { first.run() } else { second.run() } })
     actions
 }

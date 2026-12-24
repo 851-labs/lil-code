@@ -14,8 +14,7 @@
 ///
 /// Nothing here waits, draws or reads a clock. Set `app.now` before an action
 /// and a test can play a whole conversation at once. `App.sample` works alone
-/// with `MockClient`; `MockWorkspace` lets several such windows share their
-/// conversations. `App.connect` shows a workspace's snapshots, which arrive
+/// with `MockClient`. `App.connect` shows a workspace's snapshots, which arrive
 /// through `app.apply(state)`; the sample workspace and the live one are both
 /// clients of that kind.
 ///

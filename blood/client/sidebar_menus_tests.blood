@@ -2,9 +2,9 @@ namespace client
 
 fn sample_app() -> model.App { model.App.sample(model.MockClient {}) }
 /// The menu's titles in order, with - for a line and submenus in brackets.
-fn outline(entries: Vec<MenuEntry>) -> str {
+fn outline(menu: Vec<MenuEntry>) -> str {
     let names: Vec<str> = []
-    for e in entries {
+    for e in menu {
         names.push(match e {
             .Divider => "-"
             .Item(i) => if i.checked { "✓${i.title}" } else if i.enabled { i.title.clone() } else { "(${i.title})" }

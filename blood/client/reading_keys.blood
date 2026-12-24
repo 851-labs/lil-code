@@ -50,17 +50,12 @@ priv fn link_range(view: mac.Obj, point: objc.CgPoint) -> Option<mac.NSRange> ne
     if run.value.is_some() { .Some(run.range) } else { .None }
 }
 
-const KEY_RETURN: u16 = 36
-const KEY_ENTER: u16 = 76
-const KEY_TAB: u16 = 48
-const KEY_SPACE: u16 = 49
-
 /// Return opens the selected link. Tab moves through links in document order, then leaves the text.
 priv fn handle_key(view: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
     let storage = text_parts(view).storage
     let selection = view.selected_range()
     let key = event.key_code()
-    if (key == KEY_RETURN || key == KEY_ENTER) && selection.location < storage.length() {
+    if is_return(key) && selection.location < storage.length() {
         let .Some(link) = storage.attribute(mac.NSLinkAttributeName(), selection.location) else { return false }
         open_link(view, link)
         return true

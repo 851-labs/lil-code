@@ -1,0 +1,19 @@
+namespace client
+
+priv fn an_overlay_ends_hovering_below_it() -> bool needs { mac.UI } { mac.pooled { =>
+    let (window, root) = (mac.NSWindow.make(), kit.surface())
+    window.set_released_when_closed(false)
+    let (header, reading, overlay) = (DisclosureButton.new(), Reading.new(true), kit.surface())
+    header.show("Ran tests", "Ran tests", "terminal", .Some(false))
+    reading.display(mac.NSAttributedString.init_with_string("A link"), [])
+    kit.add(root, [header.view, reading.view, overlay])
+    window.set_content_size(mac.size(200.0, 100.0))
+    window.set_content_view(.Some(root))
+    for view in [header.view, reading.view, overlay] { view.set_frame(root.bounds()) }
+    header.set_hovered(true)
+    reading.me().edit { s => s.hovered = .Some(mac.range(0, 6)) }
+    let pointed = !header.me().get().chevron.is_hidden()
+    kit.show_overlay(overlay)
+    pointed && header.me().get().chevron.is_hidden() && reading.me().get().hovered.is_none()
+} }
+test "An overlay ends hovering over the links and lines below it" { provide { std.Unsafe } { provide { mac.Live } { assert an_overlay_ends_hovering_below_it() } } }

@@ -153,11 +153,11 @@ pub fn Sidebar.menu(s: Sidebar, key: str) -> mac.Obj needs { mac.UI } {
     s.native_menu(entries)
 }
 /// The menu keeps its commands, and each item's tag says which one is its own.
-priv fn Sidebar.native_menu(s: Sidebar, entries: Vec<MenuEntry>) -> mac.Obj needs { mac.UI } {
+priv fn Sidebar.native_menu(s: Sidebar, menu_entries: Vec<MenuEntry>) -> mac.Obj needs { mac.UI } {
     let menu = mac.NSMenu.make()
     menu.set_autoenables_items(false)
     let commands: Vec<SidebarCommand> = []
-    for e in entries {
+    for e in menu_entries {
         match e {
             .Divider => menu.add_item(mac.NSMenuItem.separator_item())
             .Submenu { title, symbol, entries } => add_entry(menu, title, symbol).set_submenu(.Some(s.native_menu(entries)))
