@@ -141,7 +141,9 @@ priv fn SegmentGroup.add_row(g: SegmentGroup, control: mac.Obj, title: str) need
 
 priv fn SegmentGroup.report(g: SegmentGroup, control: mac.Obj) needs { mac.UI } {
     if control.tracking_mode() == mac.NSSegmentSwitchTrackingMomentary {
-        let zoom = zoom_after(g.view.me<SegmentRows>().get().zoom, control.selected_segment())
+        let pressed = control.selected_segment()
+        if pressed < 0 { return }
+        let zoom = zoom_after(g.view.me<SegmentRows>().get().zoom, pressed)
         g.view.me<SegmentRows>().edit { s => s.zoom = zoom }
         g.example.changed("$zoom%")
         return
@@ -159,8 +161,7 @@ priv fn zoom_after(zoom: i64, segment: i64) -> i64 {
     match segment {
         0 => std.num.max(zoom - 25, 25)
         1 => 100
-        2 => std.num.min(zoom + 25, 400)
-        _ => zoom
+        _ => std.num.min(zoom + 25, 400)
     }
 }
 
@@ -186,4 +187,11 @@ priv fn arrange_segments(view: mac.Obj) needs { mac.UI } {
         row.control.set_frame_origin(mac.point(x + label_width, y + (height - own) / 2.0))
         y += height + SEGMENT_SPACING
     }
+}
+
+test "zoom stays between 25 and 400 percent" {
+    assert zoom_after(100, 2) == 125
+    assert zoom_after(400, 2) == 400
+    assert zoom_after(25, 0) == 25
+    assert zoom_after(325, 1) == 100
 }

@@ -117,9 +117,9 @@ priv fn reference_class() -> mac.Obj needs { mac.UI } {
     c.done()
 }
 priv fn reference_cell(view: mac.Obj, table: mac.Obj, column: Option<mac.Obj>, row: i64) -> Option<mac.Obj> needs { mac.UI } {
-    let .Some(column) = column else { return .None }
-    let .Some(index) = mac.list(table.table_columns()).find_index({ c => c == column }) else { return .None }
-    let size = mac.size(column.width(), table.row_height())
+    let .Some(own) = column else { return .None }
+    let .Some(index) = mac.list(table.table_columns()).find_index({ c => c == own }) else { return .None }
+    let size = mac.size(own.width(), table.row_height())
     let shown = ReferenceTable { view }.state().rows
     .Some(match shown {
         .Colors => color_cell(view, index, row.to_u64(), size)
