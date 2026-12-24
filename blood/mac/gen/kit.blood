@@ -59,7 +59,6 @@ pub extern service Kit {
     fn accessibility_post(o: Obj, name: Obj) = "NSAccessibilityPostNotification"
     fn sel_name(s: objc.ObjcSel) -> Obj = "NSStringFromSelector"
     @objc("setCompletionBlock:") fn completion_block(c: Obj, b: Obj)
-    fn post_accessibility(element: Obj, notification: Obj) = "NSAccessibilityPostNotification"
     @objc_class("CAAnimation") fn c_CAAnimation() -> Obj
     @objc_class("CAAnimationGroup") fn c_CAAnimationGroup() -> Obj
     @objc_class("CABasicAnimation") fn c_CABasicAnimation() -> Obj

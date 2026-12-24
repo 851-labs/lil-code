@@ -55,4 +55,3 @@
     fn accessibility_post(o: Obj, name: Obj) = "NSAccessibilityPostNotification"
     fn sel_name(s: objc.ObjcSel) -> Obj = "NSStringFromSelector"
     @objc("setCompletionBlock:") fn completion_block(c: Obj, b: Obj)
-    fn post_accessibility(element: Obj, notification: Obj) = "NSAccessibilityPostNotification"

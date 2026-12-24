@@ -15,6 +15,9 @@ pub const NAVIGATION_BY_KEYBOARD: i64 = 1
     document: mac.Obj
     /// Rows that aren't on screen, kept for reuse in an `NSMutableArray`.
     spare_rows: mac.Obj
+    /// Stand-ins for rows without a view, by ID, in an `NSMutableDictionary`.
+    entries: mac.Obj
+    clock: FrameClock
     keyboard_focus: bool
     animations: bool
     navigates_headings: bool = false
@@ -57,8 +60,11 @@ pub fn NavigationList.new(name: str, style: NavigationStyle) -> NavigationList n
     let list = NavigationList { view: mac.make_view(list_class()) }
     let document = make_surface(document_class())
     let spare_rows = mac.NSMutableArray.make()
+    let entries = mac.NSMutableDictionary.make()
     list.view.own(spare_rows)
-    let _ = list.view.put(NavigationState { options: NavigationOptions { style, document, spare_rows, keyboard_focus: !menu, animations: !menu } })
+    list.view.own(entries)
+    let clock = FrameClock.new(list.view, mac.Do.number() { time => list.advance(time, mac.reduces_motion()) })
+    let _ = list.view.put(NavigationState { options: NavigationOptions { style, document, spare_rows, entries, clock, keyboard_focus: !menu, animations: !menu } })
     if menu { list.view.set_horizontal_scroll_elasticity(mac.NSScrollElasticityNone) }
     list.view.set_draws_background(false)
     list.view.set_has_vertical_scroller(true)
@@ -147,31 +153,6 @@ fn NavigationState.selected_id(s: NavigationState) -> str { if s.positions.index
 /// The row that looks selected: the folder under the keyboard, or else the selection.
 fn NavigationState.active_id(s: NavigationState) -> str { if s.focus_group.len() > 0 { s.focus_group.clone() } else { s.selected_id() } }
 
-/// Shows `items` with one of them selected, and animates what changed.
-pub fn NavigationList.apply(l: NavigationList, items: Vec<NavigationItem>, selected: str) needs { mac.UI } {
-    l.apply_revealing(items, selected, "", true)
-}
-/// Also scrolls the row called `reveal` into view, unless it is "".
-pub fn NavigationList.apply_revealing(l: NavigationList, items: Vec<NavigationItem>, selected: str, reveal: str, _animated: bool) needs { mac.UI } {
-    for item in items {
-        // Items keep plain references to their colors.
-        if item.symbol_color is .Some(c) { l.view.own(c) }
-        if item.indicator_color is .Some(c) { l.view.own(c) }
-    }
-    l.me().edit { s =>
-        if s.selection != selected { s.focus_group = "" }
-        if s.items != items {
-            s.items = items.clone()
-            s.positions.set(items, false, 0.0, 0.0)
-        }
-        s.selection = selected.clone()
-        if !s.positions.index.contains(s.focus_group) { s.focus_group = "" }
-    }
-    if reveal.len() > 0 { l.request_reveal(reveal) }
-    l.display_rows(.Some(1.0), false)
-}
-pub fn NavigationList.finish(_l: NavigationList) needs { mac.UI } {}
-
 /// The mounted row for an ID. Rows far outside the viewport have none.
 pub fn NavigationList.row(l: NavigationList, id: str) -> Option<NavigationRow> needs { mac.UI } {
     l.me().read { s =>
@@ -244,7 +225,7 @@ fn NavigationList.display_rows(l: NavigationList, progress: Option<f64>, animate
     // Finish binding this frame before retiring its old hit targets.
     for key in l.me().read({ s => s.mounted.keys() }) { if !used.contains(key) { l.retire(key) } }
 }
-priv fn NavigationState.slots_between(s: NavigationState, top: f64, bottom: f64) -> Vec<NavigationSlot> {
+fn NavigationState.slots_between(s: NavigationState, top: f64, bottom: f64) -> Vec<NavigationSlot> {
     let out: Vec<NavigationSlot> = []
     let range = s.positions.visible(top, bottom)
     for i in range.start..range.end { if s.positions.slots[i].current.height > 0.0 { out.push(s.positions.slots[i].clone()) } }
@@ -309,6 +290,7 @@ priv fn NavigationList.retire(l: NavigationList, key: u64) needs { mac.UI } {
     if recycle { mac.Kit.array_add(o.spare_rows, row.view) }
 }
 fn NavigationList.lay_out(l: NavigationList) needs { mac.UI } {
+    if l.view.in_live_resize() { l.finish() }
     let height = l.view.content_size().height
     let pending = l.me().read { s => s.pending_reveal.clone() }
     let changed = l.me().read { s => s.viewport_height != height }
@@ -333,7 +315,7 @@ pub fn NavigationList.activate_by(l: NavigationList, id: str, input: i64) needs 
     }
     l.me().edit { s => s.focus_group = ""; s.selection = id.clone() }
     if input == NAVIGATION_BY_KEYBOARD { l.request_reveal(id) }
-    l.display_rows(l.progress(), false)
+    l.display_rows(l.progress(), l.options().animations && FrameClock.can_animate(l.view))
     l.options().select.run(mac.ns(id), input)
     l.post_selection()
 }
@@ -363,7 +345,7 @@ fn NavigationList.point_at(l: NavigationList, id: str) needs { mac.UI } {
     l.options().highlight.run(mac.ns(id))
 }
 fn NavigationList.post_selection(l: NavigationList) needs { mac.UI } {
-    mac.Kit.post_accessibility(l.view, mac.ns(mac.NSAccessibilitySelectedChildrenChangedNotification()))
+    mac.Kit.accessibility_post(l.view, mac.ns(mac.NSAccessibilitySelectedChildrenChangedNotification()))
 }
 
 priv fn document_class() -> mac.Obj needs { mac.UI } {
@@ -390,8 +372,28 @@ priv fn list_class() -> mac.Obj needs { mac.UI } {
     // `NSScrollView` normally passes focus to its document, which only positions rows here.
     c.on(c"acceptsFirstResponder", mac.On.ask() { this => NavigationList { view: this }.options().keyboard_focus })
     c.on(c"becomeFirstResponder", mac.On.ask() { this => NavigationList { view: this }.options().keyboard_focus })
+    c.on(c"resignFirstResponder", mac.On.ask() { this => leave_group(NavigationList { view: this }) })
+    c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, window =>
+        if window.is_none() && this.has_me() { NavigationList { view: this }.finish() }
+        mac.Super.view_will_move_to_window(this, own, window)
+    })
+    c.on(c"scrollWheel:", mac.On.object() { this, event =>
+        NavigationList { view: this }.me().edit { s => s.scroll = .None }
+        if !forward_scroll_if_content_fits(this, event) { mac.Super.scroll_wheel(this, own, event) }
+    })
+    c.on(c"keyDown:", mac.On.object() { this, event =>
+        if !(NavigationList { view: this }).handle_key(event) { mac.Super.key_down(this, own, event) }
+    })
+    add_list_accessibility(mut c)
     c.on(c"hitTest:", mac.On.hit() { this, move at => hit_list(NavigationList { view: this }, own, at) })
     c.done()
+}
+priv fn leave_group(l: NavigationList) -> bool needs { mac.UI } {
+    if l.me().read({ s => s.focus_group.len() > 0 }) {
+        l.me().edit { s => s.focus_group = "" }
+        l.display_rows(.None, false)
+    }
+    true
 }
 /// The part behind the title bar belongs to the title bar.
 priv fn hit_list(l: NavigationList, own: mac.Obj, at: objc.CgPoint) -> Option<mac.Obj> needs { mac.UI } {

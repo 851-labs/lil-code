@@ -27,6 +27,8 @@ struct RowState {
     selected: bool = false
     hovered: bool = false
     actions_enabled: bool = true
+    /// Counts the times the actions were set up, so that old ones can be told apart.
+    action_generation: u64 = 0
     retiring: bool = false
     animate: bool = false
     bottom_corner_radius: f64 = 0.0
@@ -179,9 +181,10 @@ priv fn NavigationRow.configure_actions(r: NavigationRow, item: NavigationItem) 
         }
     }
     r.me().edit { s => s.buttons = buttons.clone() }
+    r.me().edit { s => s.action_generation += 1 }
     r.publish_actions()
 }
-priv fn NavigationItem.disclosure_help(i: NavigationItem) -> str { if i.expanded ?? false { "Collapse ${i.title}" } else { "Expand ${i.title}" } }
+fn NavigationItem.disclosure_help(i: NavigationItem) -> str { if i.expanded ?? false { "Collapse ${i.title}" } else { "Expand ${i.title}" } }
 
 priv fn fade_change(view: mac.Obj) needs { mac.UI } {
     let .Some(layer) = view.layer_() else { return }
@@ -365,6 +368,7 @@ priv fn row_class() -> mac.Obj needs { mac.UI } {
     c.on(c"accessibilityChildren", mac.On.get() { _this => .Some(mac.array([])) })
     c.on(c"accessibilityPerformPress", mac.On.ask() { this => press_row(NavigationRow { view: this }) })
     c.on(c"accessibilityPerformShowMenu", mac.On.ask() { this => NavigationRow { view: this }.show_menu() })
+    add_row_actions(mut c)
     c.done()
 }
 priv fn hit_row(this: mac.Obj, own: mac.Obj, at: objc.CgPoint) -> Option<mac.Obj> needs { mac.UI } {

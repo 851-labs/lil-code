@@ -37,11 +37,13 @@ pub extern service On {
 pub struct ClassDef { pub own: Obj }
 
 /// Adds a method, or replaces the one the class has so far.
-pub fn ClassDef.on<Sig>(mut c: ClassDef, name: std.ffi.CStr, move body: objc.ObjcBlock<Sig>) needs { UI } {
+pub fn ClassDef.on<Sig>(mut c: ClassDef, name: std.ffi.CStr, move body: objc.ObjcBlock<Sig>) needs { UI } { c.on_typed(name, c"v@:@", move body) }
+/// `on` for a new method whose type encoding matters, because AppKit reads its result.
+pub fn ClassDef.on_typed<Sig>(mut c: ClassDef, name: std.ffi.CStr, encoding: std.ffi.CStr, move body: objc.ObjcBlock<Sig>) needs { UI } {
     let sel = objc.Runtime.sel_register(name)
     let types = Kit.method_types(Kit.class_method(c.own, sel))
     let block = Obj { raw: objc.block_into_raw<Sig>(move body) }
-    let _ = Kit.class_set(c.own, sel, Kit.imp_of(block), types ?? c"v@:@")
+    let _ = Kit.class_set(c.own, sel, Kit.imp_of(block), types ?? encoding)
     Kit.release(block)
 }
 pub fn ClassDef.adopt(mut c: ClassDef, protocol: std.ffi.CStr) needs { UI } {
