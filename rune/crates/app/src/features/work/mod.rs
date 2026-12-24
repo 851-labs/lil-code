@@ -42,7 +42,10 @@ pub struct State {
 }
 
 impl State {
-    pub fn settled(&mut self) {
+    pub fn settled(&mut self, method: &str) {
+        if method == TASK_CREATE.name() {
+            super::clear(&mut self.tasks.draft.failure);
+        }
         super::clear(&mut self.agents.problem);
         self.tasks
             .problem
@@ -126,9 +129,12 @@ pub fn settled(app: &mut App, item: &Prepared) {
         work.agents.sent(text("parentThreadId"), text("prompt"));
     } else if item.method == TASK_CREATE.name() {
         let draft = &mut work.tasks.draft;
-        if draft.sent.as_ref() == Some(&draft.choices()) {
+        // A late answer can be about an earlier task.
+        let sent = draft.sent.take_if(|(id, _)| *id == item.request_id);
+        let Some((_, choices)) = sent else { return };
+        if choices == draft.choices() {
             *draft = draft::Draft::default();
-        } else if draft.sent.take().is_some() && draft.open {
+        } else if draft.open {
             app.notify("The task was created as it was when you chose Create. Your later changes are still in the form and aren’t part of it.");
         }
     }

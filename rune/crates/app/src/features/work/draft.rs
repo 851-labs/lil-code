@@ -58,8 +58,8 @@ pub struct Draft {
     pub tried: bool,
     pub sending: bool,
     pub failure: Option<Failure>,
-    /// What was chosen when this was last sent.
-    pub sent: Option<String>,
+    /// The request last sent, and what was chosen then.
+    pub sent: Option<(String, String)>,
 }
 
 /// What's wrong with each part of a draft.
@@ -387,7 +387,7 @@ pub fn create(app: &mut App) {
         }
     };
     draft.sending = true;
-    draft.sent = Some(draft.choices());
+    draft.sent = Some((input.request_id.clone(), draft.choices()));
     draft.failure = None;
     let label = format!("Create the task “{}”", words::brief(&input.prompt));
     app.send(TASK_CREATE, input, None, label, |app, result| {

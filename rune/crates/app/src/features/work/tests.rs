@@ -1130,3 +1130,86 @@ fn the_last_agents_result_doesnt_push_focus_away() {
     ui.until_in_sight();
     ui.audit();
 }
+
+fn write_task(ui: &mut Ui, words: &str) {
+    tap(ui, "button", "New task");
+    ui.fill("Prompt", words);
+    tap(ui, "combobox", "Agent");
+    tap(ui, "option", "Test agent");
+}
+
+#[test]
+fn a_confirmed_task_is_no_longer_called_unconfirmed() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    write_task(&mut ui, "hello");
+    proxy.lose_replies(true);
+    tap(&mut ui, "button", "Create task");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    tap(&mut ui, "switch", "Create it paused");
+    tap(&mut ui, "button", "Retry same request");
+    ui.until("the receipt", |app| app.unresolved.is_empty());
+    ui.act(|app| app.notices.clear());
+    ui.settle();
+    let says = ui.tree().contains("It may already have happened");
+    assert!(!says, "a confirmed task is still called unconfirmed");
+}
+
+#[test]
+fn a_late_answer_never_clears_another_task() {
+    use crate::recovery::{Act, tapped};
+    let (mut ui, relay) = tapped(Server::start());
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    write_task(&mut ui, "first");
+    relay.set("first", Act::HoldReply);
+    tap(&mut ui, "button", "Create task");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    ui.settle();
+    let url = relay.url.clone();
+    let (token, dir) = (
+        ui.server.token.clone().into(),
+        ui.server.dir.path().to_owned(),
+    );
+    let api = ui
+        .tokio
+        .block_on(connect_direct(&url, token, None, Some(&dir)))
+        .unwrap();
+    ui.act(move |app| app.connected(api));
+    ui.until("the stream", |app| app.live);
+    open_tasks(&mut ui);
+    assert_eq!(ui.app().unresolved.len(), 1);
+    tap(&mut ui, "button", "I checked it");
+    ui.until("settled", |app| app.unresolved.is_empty());
+    // Other words now, in the same form, on their way.
+    ui.act(|app| {
+        app.features
+            .work
+            .tasks
+            .draft
+            .prompt
+            .replace_text("second, long instructions")
+    });
+    // Tasks were turned off elsewhere a moment ago, so this one is refused.
+    ui.call(
+        "task.configure",
+        json!({"requestId": "off", "enabled": false}),
+    );
+    ui.act(super::draft::create);
+    ui.until("the refusal", |app| {
+        app.features.work.tasks.draft.failure.is_some()
+    });
+    relay.pass();
+    ui.until("the late answer", |app| {
+        app.notices
+            .iter()
+            .any(|n| n.text.contains("Confirmed: Create"))
+    });
+    ui.settle();
+    let draft = &ui.app().features.work.tasks.draft;
+    assert_eq!(draft.prompt.text, "second, long instructions");
+}

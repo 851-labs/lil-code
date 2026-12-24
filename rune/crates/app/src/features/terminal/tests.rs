@@ -1820,6 +1820,8 @@ fn a_removed_project_never_moves_typing_into_the_message() {
     ui.rt().focus_by_role("textbox", "Search in files");
     ui.settle();
     ui.type_out("rm ");
+    // A list on its way would bring the project back.
+    ui.hold();
     let link = ui.app().link.clone();
     link.post(|app| app.shared.projects.clear());
     for _ in 0..20 {

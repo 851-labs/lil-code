@@ -808,10 +808,24 @@ impl App {
             Err(_) => {}
         }
         if known {
-            self.features.settled(&item.method);
+            self.settle(item);
             // One that's on its way again waits for that answer.
             self.unresolved
                 .retain(|entry| entry.retrying || entry.item.request_id != item.request_id);
+        }
+    }
+
+    /// What became of this is known, so pages stop calling it unconfirmed. They
+    /// don't say which action they mean, so another one like it that's still
+    /// open keeps their word.
+    fn settle(&mut self, item: &Prepared) {
+        let area = |method: &str| method.split('.').next().map(str::to_owned);
+        let mut rest = self.unresolved.iter().map(|entry| &entry.item);
+        let open = rest.any(|other| {
+            other.request_id != item.request_id && area(&other.method) == area(&item.method)
+        });
+        if !open {
+            self.features.settled(&item.method);
         }
     }
 
@@ -823,7 +837,7 @@ impl App {
             self.shown.insert(id.clone());
         }
         self.unresolved.retain(|entry| entry.item.request_id != *id);
-        self.features.settled(&item.method);
+        self.settle(item);
         self.choose(item);
         composer::settled(self, item, value);
         work::settled(self, item);
@@ -1032,7 +1046,7 @@ impl App {
                 }
                 Err(failure) if failure.answers_command() => {
                     app.unresolved.retain(|entry| entry.item.request_id != id);
-                    app.features.settled(&sent.method);
+                    app.settle(&sent);
                     app.notify(format!("{label}: {failure}"));
                 }
                 Err(failure) => {
@@ -1054,7 +1068,7 @@ impl App {
         if let Some(item) = entry.map(|entry| entry.item.clone()) {
             self.dismiss(request_id);
             self.choose(&item);
-            self.features.settled(&item.method);
+            self.settle(&item);
             devices::checked(self, &item);
         }
     }

@@ -1185,3 +1185,37 @@ fn reconnecting_drops_secrets_and_results() {
     });
     assert!(ui.tree().contains("so secrets were cleared"));
 }
+
+#[test]
+fn settling_something_else_keeps_an_unconfirmed_discovery() {
+    use crate::recovery::{Act, tapped};
+    let (mut ui, tap) = tapped(Server::start());
+    ui.project("Sample");
+    let path = program(&ui);
+    open(&mut ui, "Sample");
+    approve(&mut ui, &path, false, &["echo"]);
+    tap.set("mcp.revoke", Act::LoseReply);
+    press(&mut ui, "button", "Revoke peer");
+    press(&mut ui, "button", "Revoke");
+    ui.until("the lost revocation", |app| app.unresolved.len() == 1);
+    tap.set("mcp.discover", Act::LoseReply);
+    press(&mut ui, "button", "Add connection");
+    fill(&mut ui, "Program", path.to_str().unwrap());
+    press(&mut ui, "button", "Inspect tools");
+    press(&mut ui, "button", "Run and inspect");
+    let start = Instant::now();
+    while calls(&mut ui, "mcp.discover") < 2 {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(20));
+        ui.settle();
+    }
+    ui.until_shown("button", "Inspect tools");
+    let count = |ui: &mut Ui| ui.tree().matches("It may already have happened").count();
+    assert!(count(&mut ui) > 0);
+    tap.pass();
+    press(&mut ui, "button", "I checked it");
+    ui.until("settled", |app| app.unresolved.is_empty());
+    ui.settle();
+    let after = count(&mut ui);
+    assert!(after > 0, "nothing says that the program may have run");
+}

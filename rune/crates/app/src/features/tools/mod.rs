@@ -46,8 +46,8 @@ pub struct State {
 }
 
 impl State {
-    pub fn settled(&mut self) {
-        self.mcp.settled();
+    pub fn settled(&mut self, method: &str) {
+        self.mcp.settled(method);
         self.extensions.settled();
     }
 

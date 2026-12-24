@@ -84,9 +84,14 @@ pub struct State {
 }
 
 impl State {
-    pub fn settled(&mut self) {
-        crate::features::clear(&mut self.revoke_failure);
-        crate::features::clear(&mut self.review.failure);
+    /// Inspecting a program isn't listed with the unconfirmed actions, so only
+    /// its page says that the program may have run.
+    pub fn settled(&mut self, method: &str) {
+        if method == MCP_REVOKE.name() {
+            crate::features::clear(&mut self.revoke_failure);
+        } else if method == MCP_REGISTER.name() {
+            crate::features::clear(&mut self.review.failure);
+        }
     }
 
     pub fn reset(&mut self) {

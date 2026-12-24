@@ -49,6 +49,13 @@ pub(super) struct Login {
 }
 
 impl Login {
+    pub fn settled(&mut self) {
+        crate::features::clear(&mut self.failure);
+        if let Some(session) = &mut self.session {
+            crate::features::clear(&mut session.trouble);
+        }
+    }
+
     /// Keep the sign-in, which goes on without this connection, but not its
     /// link. The next look brings that back. A start or cancel on its way is
     /// answered through [`resumed`], or listed as unconfirmed.

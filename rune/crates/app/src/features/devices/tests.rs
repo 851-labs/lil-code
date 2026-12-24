@@ -931,3 +931,86 @@ fn a_refused_import_keeps_its_button_in_sight() {
     demo.ui.until_focused("Import history");
     demo.ui.until_in_sight();
 }
+
+#[test]
+fn a_retried_invitation_ended_elsewhere_is_in_doubt() {
+    use crate::recovery::{Act, tapped};
+    let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+    devices(&mut a);
+    let first = invite(&mut a);
+    let mut b = device();
+    devices(&mut b);
+    join(&mut b, &first);
+    a.until("the new device", |app| peers(app) == 2);
+    let peer = id(&mut b);
+    tap.set("device.invite", Act::LoseReply);
+    press(&mut a, "button", "Create invitation");
+    a.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    a.call(
+        "device.revoke",
+        json!({"requestId": "other-window", "deviceId": peer}),
+    );
+    a.until("the removal by sync", |app| peers(app) == 1);
+    press(&mut a, "button", "Retry same request");
+    a.until("the answer", |app| app.unresolved.is_empty());
+    a.settle();
+    assert!(code(a.app()).is_some());
+    assert!(a.tree().contains("A device was removed elsewhere"));
+}
+
+#[test]
+fn an_invitation_ends_with_the_address_it_names() {
+    let mut a = device();
+    devices(&mut a);
+    invite(&mut a);
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap().to_string();
+    drop(free);
+    a.server.reopen(&["--peer-bind", &address]);
+    let api = a.tokio.block_on(a.server.owner()).unwrap();
+    a.act(move |app| app.connected(api));
+    a.until("the stream", |app| app.live);
+    devices(&mut a);
+    a.settle();
+    a.until("the end", |app| code(app).is_none());
+    let mut notices = a.app().notices.iter();
+    assert!(notices.any(|notice| notice.text.contains("address changed")));
+}
+
+#[test]
+fn an_invitation_retried_from_another_page_is_in_doubt_after_a_removal() {
+    use crate::recovery::{Act, tapped};
+    let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+    devices(&mut a);
+    let first = invite(&mut a);
+    let mut b = device();
+    devices(&mut b);
+    join(&mut b, &first);
+    a.until("the new device", |app| peers(app) == 2);
+    let peer = id(&mut b);
+    tap.set("device.invite", Act::LoseReply);
+    press(&mut a, "button", "Create invitation");
+    a.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    let (url, token) = (tap.url.clone(), a.server.token.clone().into());
+    let dir = a.server.dir.path().to_owned();
+    let api = a
+        .tokio
+        .block_on(connect_direct(&url, token, None, Some(&dir)))
+        .unwrap();
+    a.act(move |app| app.connected(api));
+    a.until("the stream", |app| app.live);
+    assert!(a.app().route == Route::New);
+    press(&mut a, "button", "Retry same request");
+    a.until("the answer", |app| app.unresolved.is_empty());
+    devices(&mut a);
+    assert!(a.tree().contains("Invitation ready"));
+    a.call(
+        "device.revoke",
+        json!({"requestId": "other-window", "deviceId": peer}),
+    );
+    a.until("the removal by sync", |app| peers(app) == 1);
+    a.settle();
+    assert!(a.tree().contains("A device was removed elsewhere"));
+}

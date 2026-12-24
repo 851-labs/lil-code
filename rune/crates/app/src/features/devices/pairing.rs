@@ -87,8 +87,20 @@ pub(super) struct Shown {
     /// Who was in the group when it was made, to notice when it's used. None
     /// until the group is first read.
     members: Option<Vec<String>>,
-    /// Who had been removed by then, to notice another removal.
+    /// Who had been removed before it was asked for, to notice another
+    /// removal. None until the group is first read.
     revoked: Option<Vec<String>>,
+    /// This device's address then. Another one ends the invitation.
+    address: Option<String>,
+    /// It was made some time ago, and what happened since isn't known.
+    unsure: bool,
+}
+
+/// How things were when an invitation was asked for.
+struct Asked {
+    id: String,
+    revoked: Vec<String>,
+    address: Option<String>,
 }
 
 #[derive(Default)]
@@ -99,6 +111,7 @@ pub(super) struct State {
 
     pub invitation: Option<Shown>,
     pub inviting: bool,
+    asked: Option<Asked>,
     pub invite_failure: Option<Failure>,
 
     pub code: Code,
@@ -135,6 +148,7 @@ impl State {
         self.stop();
         *self = Self {
             invitation: self.invitation.take(),
+            asked: self.asked.take(),
             code: std::mem::take(&mut self.code),
             ..Self::default()
         };
@@ -195,14 +209,29 @@ pub(super) fn load(app: &mut App) {
 fn show(app: &mut App, group: Group) {
     let state = state(app);
     state.failure = None;
+    let address = group.own_address().map(str::to_owned);
+    let ended = state.invitation.take_if(|shown| {
+        let before = shown.address.take().or_else(|| address.clone());
+        shown.address.clone_from(&before);
+        address.is_some() && address != before
+    });
+    if let Some(shown) = &mut state.invitation {
+        shown.revoked.get_or_insert_with(|| group.revoked.clone());
+    }
     let joined = state.invitation.as_mut().and_then(|shown| {
         let known = shown.members.get_or_insert_with(|| group.ids());
         group.ids().into_iter().find(|id| !known.contains(id))
     });
     state.group = Some(group);
-    if let Some(id) = joined {
+    if joined.is_some() {
         // It works once, so there's nothing left to keep.
         state.invitation = None;
+    }
+    if ended.is_some() {
+        app.notify("The invitation ended, because this device’s address changed");
+        app.follow = Some(("device-invite".into(), &["devices-invitation"]));
+    }
+    if let Some(id) = joined {
         app.notify(format!("Device {} joined", short(&id)));
         app.follow = Some(("device-invite".into(), &["devices-invitation"]));
     }
@@ -250,6 +279,11 @@ pub(super) fn invite(app: &mut App) {
     state.invite_failure = None;
     let request_id = fresh_id();
     let id = request_id.clone();
+    state.asked = state.group.as_ref().map(|group| Asked {
+        id: id.clone(),
+        revoked: group.revoked.clone(),
+        address: group.own_address().map(str::to_owned),
+    });
     app.send(
         DEVICE_INVITE,
         Invite { request_id },
@@ -260,7 +294,7 @@ pub(super) fn invite(app: &mut App) {
             state.inviting = false;
             match result {
                 // The latest invitation replaces any earlier one.
-                Ok(made) => offer(app, id, made),
+                Ok(made) => offer(app, id, made, false),
                 Err(failure) => {
                     state.invite_failure = Some(failure);
                     if state.invitation.is_none() {
@@ -273,16 +307,19 @@ pub(super) fn invite(app: &mut App) {
     );
 }
 
-fn offer(app: &mut App, id: String, mut made: Invitation) {
+fn offer(app: &mut App, id: String, mut made: Invitation, late: bool) {
     made.qr_svg.zeroize();
     let state = state(app);
+    let asked = state.asked.take_if(|asked| asked.id == id);
     state.invitation = Some(Shown {
+        unsure: late && asked.is_none(),
+        address: asked.as_ref().and_then(|asked| asked.address.clone()),
+        revoked: asked.map(|asked| asked.revoked),
         id: id.clone(),
         code: Zeroizing::new(made.code),
         expires_at: made.expires_at,
         revealed: false,
         members: state.group.as_ref().map(Group::ids),
-        revoked: state.group.as_ref().map(|group| group.revoked.clone()),
     });
     tick(app, id);
 }
@@ -303,7 +340,9 @@ pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
             return;
         }
         state(app).invite_failure = None;
-        offer(app, item.request_id.clone(), made);
+        offer(app, item.request_id.clone(), made, true);
+        // The group may be out of date, or not read yet.
+        load(app);
         if app.route != Route::Settings(Section::Devices) {
             app.notify("The invitation is in Settings, under Devices");
         }
@@ -324,13 +363,26 @@ pub(super) fn checked(app: &mut App, item: &Prepared) {
     }
 }
 
-/// Whether a device was removed about when this was made, or since. A removal
-/// from elsewhere doesn't say which.
-fn doubtful(state: &State, shown: &Shown) -> bool {
-    let (Some(group), Some(before)) = (&state.group, &shown.revoked) else {
-        return false;
-    };
-    group.revoked.iter().any(|id| !before.contains(id))
+/// Why the code may not work, if so. A removal from elsewhere doesn't say
+/// whether it came before or after.
+fn doubt(state: &State, shown: &Shown) -> Option<&'static str> {
+    let before = shown.revoked.as_ref();
+    let removed = state
+        .group
+        .as_ref()
+        .zip(before)
+        .is_some_and(|(group, before)| group.revoked.iter().any(|id| !before.contains(id)));
+    if removed {
+        Some(
+            "A device was removed elsewhere. If that was after this code was made, the code no longer works. Replace it to be sure.",
+        )
+    } else if shown.unsure {
+        Some(
+            "This code was made a while ago. If a device was removed since, the code no longer works. Replace it to be sure.",
+        )
+    } else {
+        None
+    }
 }
 
 /// Count down once a second, then forget the code.
@@ -763,11 +815,8 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                 )
                 .build(k),
         )
-        .children(doubtful(state, shown).then(|| {
-            ui::note(
-                k,
-                "A device was removed elsewhere. If that was after this code was made, the code no longer works. Replace it to be sure.",
-            )
+        .children(doubt(state, shown).map(|words| {
+            ui::note(k, words)
             .key("invitation-doubt")
             .role("status")
         }))

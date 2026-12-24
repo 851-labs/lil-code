@@ -146,10 +146,11 @@ impl States {
         match area {
             "account" | "preferences" => self.accounts.settled(),
             "device" | "session" => self.devices.settled(),
-            "extension" | "mcp" => self.tools.settled(),
+            "extension" | "mcp" => self.tools.settled(method),
             "project" | "section" | "sidebar" | "thread" => self.sidebar.settled(),
+            "remote" if method.starts_with("remote.login") => self.accounts.settled(),
             "queue" | "remote" => self.composer.settled(),
-            "subagent" | "task" => self.work.settled(),
+            "subagent" | "task" => self.work.settled(method),
             "client" => self.connection.settled(),
             _ => {}
         }
