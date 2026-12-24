@@ -367,6 +367,62 @@ fn a_key_whose_reply_was_lost_is_never_saved_to_disk() {
 }
 
 #[test]
+fn a_late_reply_leaves_another_form_alone() {
+    let mut ui = accounts();
+    settings(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Check Codex");
+    ui.press("button", "Add account");
+    ui.press("radio", "Subscription");
+    ui.fill("Name", "First");
+    // Close it and open another before the reply can arrive.
+    ui.act(form::submit_and_open_another);
+    ui.fill("Name", "Second");
+    ui.until("the first account", |app| app.shared.accounts.len() == 1);
+    assert!(ui.app().features.accounts.form.open());
+    assert!(ui.shows("textbox", "Name"));
+    ui.press("radio", "Subscription");
+    ui.press("button", "Add");
+    ui.until("both accounts", |app| app.shared.accounts.len() == 2);
+
+    // A refusal of a form that's gone still reaches the person.
+    ui.press("button", "Add account");
+    ui.press("radio", "Subscription");
+    ui.fill("Name", "First");
+    ui.act(form::submit_and_open_another);
+    ui.until("the refusal", |app| {
+        let mut all = app.notices.iter();
+        all.any(|n| n.text.starts_with("The account wasn’t saved."))
+    });
+    assert!(ui.app().features.accounts.form.open());
+    assert!(!ui.tree().contains("already has an account"));
+}
+
+#[test]
+fn a_retried_sign_in_goes_on() {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    settings(&mut ui, Section::Accounts);
+    save(&ui, "codex", "subscription", "Work");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let _host = pair(&mut ui);
+    proxy.lose_replies(true);
+    reach(&mut ui, "login-start", "Start sign-in");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    assert!(ui.app().features.accounts.login.session.is_none());
+    ui.press("button", "Retry same request");
+    ui.until("the sign-in", |app| {
+        app.features.accounts.login.session.is_some()
+    });
+    assert!(ui.app().unresolved.is_empty());
+}
+
+#[test]
 fn unfamiliar_accounts_are_shown_but_not_changed() {
     let mut ui = accounts();
     ui.hold();

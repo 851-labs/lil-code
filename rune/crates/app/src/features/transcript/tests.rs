@@ -390,6 +390,11 @@ fn a_lost_fork_reply_waits_in_recovery_and_is_not_offered_again() {
     ui.rt().click(&format!("fork-{turn}"));
     ui.settle();
     assert!(ui.app().confirm.is_none());
+    // After a relaunch only the saved command says which turn it was for.
+    ui.act(|app| app.features.transcript.requests.clear());
+    ui.rt().click(&format!("fork-{turn}"));
+    ui.settle();
+    assert!(ui.app().confirm.is_none());
     ui.press("button", "Retry same request");
     ui.until("the receipt", |app| app.unresolved.is_empty());
     let list = ui.call("thread.list", json!({"includeArchived": true}));

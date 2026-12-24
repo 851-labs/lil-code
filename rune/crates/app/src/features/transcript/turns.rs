@@ -432,6 +432,17 @@ impl Branching {
     }
 }
 
+/// The turn in a key, when this method is the one behind it.
+pub fn subject<'a>(method: &str, key: &'a str) -> Option<&'a str> {
+    let prefix = match method {
+        m if m == TURN_RETRY.name() => "retry-turn-",
+        m if m == THREAD_FORK.name() => "fork-",
+        m if m == THREAD_REWIND.name() => "rewind-",
+        _ => return None,
+    };
+    key.strip_prefix(prefix)
+}
+
 /// Only finished turns of a conversation this device runs can start another.
 fn branchable(app: &App, chat: &Chat, turn: &Turn) -> bool {
     let thread = &chat.thread;

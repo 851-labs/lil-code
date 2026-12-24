@@ -11,7 +11,7 @@ use crate::{
     ui,
 };
 use lil_rune_core::{
-    Failure, Gate, fresh_id,
+    Failure, Gate, Prepared, fresh_id,
     model::Open,
     protocol::{
         AccountAuth, CancelLogin, Device, Devices, LoginId, LoginState, StartLogin,
@@ -24,6 +24,7 @@ use rune_kit::{
     SelectState,
 };
 use serde::Deserialize;
+use serde_json::Value;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -261,25 +262,49 @@ fn start(app: &mut App) {
             let login = &mut app.features.accounts.login;
             login.starting = false;
             match result {
-                Ok(LoginId { login_id }) => {
-                    login.session = Some(Session {
-                        login_id: login_id.clone(),
-                        owner_id,
-                        account_id,
-                        state: Open::Known(LoginState::Starting),
-                        address: Address::None,
-                        error: None,
-                        started: now_ms(),
-                        trouble: None,
-                        cancelling: false,
-                        stuck: false,
-                    });
-                    look(app, login_id);
-                }
+                Ok(LoginId { login_id }) => follow(app, login_id, owner_id, account_id),
                 Err(failure) => login.failure = Some(failure),
             }
         },
     );
+}
+
+fn follow(app: &mut App, login_id: String, owner_id: String, account_id: String) {
+    let login = &mut app.features.accounts.login;
+    login.failure = None;
+    login.session = Some(Session {
+        login_id: login_id.clone(),
+        owner_id,
+        account_id,
+        state: Open::Known(LoginState::Starting),
+        address: Address::None,
+        error: None,
+        started: now_ms(),
+        trouble: None,
+        cancelling: false,
+        stuck: false,
+    });
+    look(app, login_id);
+}
+
+/// A retry confirmed that a sign-in started. Go on with it.
+pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    let Ok(input) = item.value() else { return };
+    let login = &app.features.accounts.login;
+    if item.method != REMOTE_LOGIN_START.name()
+        || login.starting
+        || login.session.as_ref().is_some_and(Session::pending)
+    {
+        return;
+    }
+    let text = |from: &Value, name: &str| from[name].as_str().map(ToOwned::to_owned);
+    if let (Some(login_id), Some(owner), Some(account)) = (
+        text(value, "loginId"),
+        text(&input, "ownerId"),
+        text(&input, "accountId"),
+    ) {
+        follow(app, login_id, owner, account);
+    }
 }
 
 /// The session a late reply or timer is about, if it still matters.

@@ -26,6 +26,7 @@ use rune_kit::{
     diff::{DiffState, DiffView, FileDiff},
 };
 use serde::Deserialize;
+use serde_json::Value;
 use std::{collections::HashMap, time::SystemTime};
 
 /// The longest typed answer, in bytes.
@@ -533,25 +534,28 @@ pub fn unconfirmed(app: &App, key: &str) -> bool {
         .any(|open| request == Some(&open.item.request_id) || answers(&open.item, key))
 }
 
-/// Whether a saved command answers this request. It can be from an earlier
-/// launch.
+/// Whether a saved command is the one behind this key. It can be from an
+/// earlier launch.
 fn answers(item: &Prepared, key: &str) -> bool {
+    let Ok(input) = item.value() else {
+        return false;
+    };
+    let is = |input: &Value, name: &str, id: &str| input[name].as_str() == Some(id);
+    let method = item.method.as_str();
+    if let Some(turn) = turns::subject(method, key) {
+        return is(&input, "turnId", turn);
+    }
     let methods = [
         APPROVAL_RESPOND.name(),
         REMOTE_APPROVAL_RESPOND.name(),
         QUESTION_RESPOND.name(),
         QUESTION_DISMISS.name(),
     ];
-    if !methods.contains(&item.method.as_str()) {
-        return false;
-    }
-    let Ok(input) = item.value() else {
-        return false;
-    };
     let command = input.get("command").unwrap_or(&input);
-    ["approvalId", "questionId"]
-        .iter()
-        .any(|name| command.get(name).is_some_and(|id| id == key))
+    methods.contains(&method)
+        && ["approvalId", "questionId"]
+            .iter()
+            .any(|name| is(command, name, key))
 }
 
 fn settled(app: &mut App, key: &str, reply: Result<Ack, Failure>) {

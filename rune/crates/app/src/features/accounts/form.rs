@@ -39,6 +39,8 @@ pub(super) struct Form {
     /// The person agreed that every paired computer gets this key.
     sharing: bool,
     sending: bool,
+    /// The request this form is waiting for.
+    request: Option<String>,
     name_problem: Option<&'static str>,
     key_problem: Option<&'static str>,
     failure: Option<Failure>,
@@ -54,6 +56,13 @@ impl Form {
 /// Close the form and wipe what was typed.
 pub(super) fn close(app: &mut App) {
     app.features.accounts.form = Form::default();
+}
+
+/// Close the form this request came from. The person may have opened another.
+fn close_sent(app: &mut App, request: &str) {
+    if app.features.accounts.form.request.as_deref() == Some(request) {
+        close(app);
+    }
 }
 
 pub(super) fn add(app: &mut App) {
@@ -146,7 +155,9 @@ fn submit(app: &mut App) {
     }
     let credential = takes_key.then(|| form.key.take_secret().expose_secret(ToOwned::to_owned));
     form.key.clear_and_hide();
+    let request = fresh_id();
     form.sending = true;
+    form.request = Some(request.clone());
     form.failure = None;
     let label = match form.purpose {
         Purpose::Add => format!("Add the account “{name}”"),
@@ -154,7 +165,7 @@ fn submit(app: &mut App) {
         Purpose::Key => format!("Replace the key for “{name}”"),
     };
     let input = SaveAccount {
-        request_id: fresh_id(),
+        request_id: request.clone(),
         account_id: form.account_id.clone(),
         name,
         agent: form.agent.clone(),
@@ -168,21 +179,25 @@ fn submit(app: &mut App) {
         input,
         None,
         label,
-        |app, result: Outcome<Account>| match result {
+        move |app, result: Outcome<Account>| match result {
             Ok(account) => {
-                close(app);
+                close_sent(app, &request);
                 settled(app, &account.account_id, Ok(()));
             }
             // The recovery bar holds the exact request. A second one from
             // this form could make a second account.
             Err(failure) if failure.uncertain() => {
-                close(app);
+                close_sent(app, &request);
                 app.features.accounts.accounts.gate.reset();
                 super::load_accounts(app);
+            }
+            Err(failure) if app.features.accounts.form.request.as_ref() != Some(&request) => {
+                app.notify(format!("The account wasn’t saved. {failure}"));
             }
             Err(failure) => {
                 let form = &mut app.features.accounts.form;
                 form.sending = false;
+                form.request = None;
                 if failure.is("duplicate_account") {
                     form.name_problem = Some("This agent already has an account with that name.");
                 } else {
@@ -477,6 +492,13 @@ impl Form {
 #[cfg(test)]
 pub(super) fn submit_for_test(app: &mut App) {
     submit(app);
+}
+
+#[cfg(test)]
+pub(super) fn submit_and_open_another(app: &mut App) {
+    submit(app);
+    close(app);
+    add(app);
 }
 
 #[cfg(test)]

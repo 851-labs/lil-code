@@ -326,6 +326,10 @@ fn compare(state: &mut Tree) {
     };
     check.found = Some(match done {
         Some(words) => Found::Done(words),
+        // The status says nothing about other branches.
+        None if matches!(check.intent, Intent::Create(_)) && state.branches.is_none() => {
+            Found::Unclear
+        }
         None if now.state == check.state => Found::Untouched,
         None => Found::Unclear,
     });
@@ -1047,5 +1051,33 @@ impl Tree {
         self.branches
             .as_ref()
             .is_some_and(|list| list.branches.iter().any(|b| b.name == branch))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_branch_is_unclear_until_the_list_says() {
+        let status: GitStatus = serde_json::from_value(serde_json::json!({
+            "state": "s", "branch": "main", "head": "a", "files": [],
+            "stagedPatch": "", "truncated": false, "blocked": false
+        }))
+        .unwrap();
+        let mut state = Tree {
+            status: Some(status),
+            check: Some(Check {
+                request: "r".into(),
+                intent: Intent::Create("new".into()),
+                state: "s".into(),
+                head: None,
+                found: None,
+            }),
+            ..Tree::default()
+        };
+        compare(&mut state);
+        let found = state.check.unwrap().found;
+        assert!(matches!(found, Some(Found::Unclear)));
     }
 }

@@ -15,7 +15,7 @@ mod tests;
 
 use crate::{App, Hint, Route, Section, app::EMPTY, app::Outcome};
 use lil_rune_core::{
-    Failure, Gate, fresh_id,
+    Failure, Gate, Prepared, fresh_id,
     model::{self, Open},
     protocol::{
         Account, AccountAuth, Agent, CredentialStatus, Preferences, SetPreference,
@@ -402,6 +402,11 @@ fn send_next(app: &mut App) {
 }
 
 /// Run one command at a time per account and show its failure on the card.
+/// A retry confirmed this command.
+pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    login::resumed(app, item, value);
+}
+
 fn settled<T>(app: &mut App, account_id: &str, result: Outcome<T>) -> Option<T> {
     let state = &mut app.features.accounts;
     state.busy.remove(account_id);

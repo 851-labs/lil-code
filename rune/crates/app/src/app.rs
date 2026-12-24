@@ -3,7 +3,7 @@
 //! [`App::load`] and [`App::send`].
 
 use crate::{
-    features::{self, FEATURES, composer, connection, work},
+    features::{self, FEATURES, accounts, composer, connection, work},
     shell::{FRAME, MAIN_MIN, PANEL_MIN},
 };
 use lil_rune_core::{
@@ -539,6 +539,7 @@ impl App {
                     app.unresolved.retain(|entry| entry.item.request_id != id);
                     composer::settled(app, &id, &value);
                     work::settled(app, &sent);
+                    accounts::resumed(app, &sent, &value);
                     app.notify(format!("Confirmed: {label}"));
                 }
                 Err(failure) if failure.answers_command() => {

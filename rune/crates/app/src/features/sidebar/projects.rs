@@ -740,7 +740,8 @@ fn rename(app: &App, k: &Kit) -> El {
         .on_submit(|app: &mut App, _: &mut Tx| save_name(app))
         .on_key(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
             let close = key.key == Key::Escape;
-            if close {
+            // Its reply still needs it, so this waits as Cancel does.
+            if close && !self::state(app).naming.saving {
                 self::state(app).close_rename();
             }
             close

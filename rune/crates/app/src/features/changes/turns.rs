@@ -67,6 +67,11 @@ impl Turns {
         next
     }
 
+    /// The saved review, if it's this turn's.
+    fn review(&self, turn: &str) -> Option<&Saved> {
+        self.saved.as_ref().filter(|saved| saved.turn == turn)
+    }
+
     fn turn(&self) -> Option<&Turn> {
         match &self.picked {
             Some(id) => self.turns.iter().find(|turn| turn.id == *id),
@@ -183,12 +188,7 @@ fn load_patch(app: &mut App) {
     let Some(turn) = state.turn() else {
         return;
     };
-    if turn.status.activity() != Activity::Finished
-        || state
-            .saved
-            .as_ref()
-            .is_some_and(|saved| saved.turn == turn.id)
-    {
+    if turn.status.activity() != Activity::Finished || state.review(&turn.id).is_some() {
         return;
     }
     let id = turn.id.clone();
@@ -217,9 +217,9 @@ fn load_patch(app: &mut App) {
                     return;
                 }
                 let state = turns(app);
-                if state.patch_gate.finish(ticket).is_none() {
+                let Some(again) = state.patch_gate.finish(ticket) else {
                     return;
-                }
+                };
                 match result {
                     Ok((patch, files)) => {
                         state.files = Files::new(files);
@@ -231,6 +231,9 @@ fn load_patch(app: &mut App) {
                         });
                     }
                     Err(failure) => state.patch_failure = Some(failure),
+                }
+                if again {
+                    load_patch(app);
                 }
             });
         },
@@ -298,7 +301,7 @@ pub(super) fn view(app: &App, thread: &Thread, k: &Kit, layer: &mut Vec<El>) -> 
             "Status not recognized",
             "This app can’t tell whether the turn finished, so its changes aren’t shown. Update the app to see them.",
         ),
-        Activity::Finished => match (&state.saved, &state.patch_failure) {
+        Activity::Finished => match (state.review(&turn.id), &state.patch_failure) {
             (Some(saved), _) => finished(app, thread, state, saved, k),
             (None, Some(failure)) if failure.is("not_found") => ui::empty(
                 k,
@@ -477,5 +480,70 @@ impl Turns {
         for turn in &mut self.turns {
             turn.status = Open::Unknown(status.into());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Pane, testing::Ui};
+    use lil_rune_core::model;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn a_failed_read_never_shows_the_last_turns_files() {
+        let mut ui = Ui::start();
+        let project = ui.project("sample");
+        let made = ui.call(
+            "thread.start",
+            json!({"requestId": "a", "projectId": project, "agent": "fake", "access": "edit",
+                "prompt": "wait", "location": {"kind": "local"}}),
+        );
+        let thread = made["threadId"].as_str().unwrap().to_owned();
+        let wait = |ui: &Ui, status: &str| -> Value {
+            for _ in 0..500 {
+                let now = ui.call("thread.read", json!({"threadId": thread}));
+                let begun = now["items"].as_array().unwrap().len() > 1;
+                if now["thread"]["status"] == status && begun {
+                    return now;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            panic!("never {status}");
+        };
+        let now = wait(&ui, "running");
+        let path = std::path::Path::new(now["thread"]["path"].as_str().unwrap());
+        std::fs::write(path.join("first.txt"), "one\n").unwrap();
+        let turn = &now["thread"]["turnId"];
+        ui.call(
+            "turn.cancel",
+            json!({"requestId": "b", "threadId": thread, "turnId": turn}),
+        );
+        wait(&ui, "cancelled");
+        ui.until("the conversation", |app| app.shared.threads.len() == 1);
+        let id = thread.clone();
+        ui.act(move |app| {
+            app.open_thread(id);
+            app.show_pane(Pane::Changes);
+        });
+        ui.until_says("first.txt");
+        // The second turn finishes, and its review can't be read.
+        ui.hold();
+        ui.call(
+            "turn.start",
+            json!({"requestId": "c", "threadId": thread, "prompt": "talk"}),
+        );
+        let page = wait(&ui, "completed");
+        ui.act(move |app| {
+            accept(turns(app), model::read(&page).unwrap(), false);
+            let api = app.api.take();
+            load_patch(app);
+            app.api = api;
+        });
+        ui.until("the failure", |app| {
+            app.features.changes.turns.patch_failure.is_some()
+        });
+        assert!(!ui.tree().contains("first.txt"), "that was the first turn");
+        assert!(ui.shows("button", "Try again"));
     }
 }
