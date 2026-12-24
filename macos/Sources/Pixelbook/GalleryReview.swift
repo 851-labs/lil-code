@@ -19,7 +19,8 @@ import LilCodeClient
         for story in stories {
             // Capture the reference appearance even when the Mac is in dark mode.
             let captureStates = [
-                ComponentStory.transcript, .welcome, .composer, .sidebar, .sections, .location, .serverAccess,
+                ComponentStory.transcript, .welcome, .composer, .accounts, .sidebar, .sections, .location,
+                .serverAccess,
             ]
             .contains { $0.id == story.id }
             gallery.choose(story)
@@ -44,6 +45,7 @@ import LilCodeClient
                     switch story.id {
                     case ComponentStory.transcript.id: 5
                     case ComponentStory.sidebar.id: 2
+                    case ComponentStory.accounts.id: story.variants.count - 1
                     case ComponentStory.serverAccess.id: story.variants.count - 2
                     default: 0
                     }

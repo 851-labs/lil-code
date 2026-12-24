@@ -28,7 +28,7 @@ package enum Command {
 
     package private(set) lazy var conversations = ConversationFeature(editor: self)
     private let source: Source
-    package var connection: WindowConnection? {
+    var connection: WindowConnection? {
         guard case .connected(let connection) = source else { return nil }
         return connection
     }

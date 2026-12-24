@@ -44,27 +44,27 @@ package struct AccountSetupState: Sendable {
     var canChooseProvider: Bool { checkingTool || (progress == nil && !needsSignIn) }
     private enum SignIn { case ready, waiting, cancelling }
     private var signIn: SignIn?
-    package var needsSignIn: Bool { signIn != nil }
+    var needsSignIn: Bool { signIn != nil }
     var showsLoginHint: Bool { needsSignIn && error == nil && progress == nil }
-    package var signingIn: Bool { signIn == .waiting || signIn == .cancelling }
-    package var canCancelSignIn: Bool { signIn == .waiting }
-    package private(set) var provider: LocalProvider
-    package private(set) var usesAPI: Bool
-    package private(set) var accounts = [LocalKeyAccount]()
-    package private(set) var accountID: String?
-    package private(set) var model: String
-    package private(set) var allowsAPI = false
-    package private(set) var progress: String?
-    package private(set) var error: String? {
+    var signingIn: Bool { signIn == .waiting || signIn == .cancelling }
+    var canCancelSignIn: Bool { signIn == .waiting }
+    private(set) var provider: LocalProvider
+    private(set) var usesAPI: Bool
+    private(set) var accounts = [LocalKeyAccount]()
+    private(set) var accountID: String?
+    private(set) var model: String
+    private(set) var allowsAPI = false
+    private(set) var progress: String?
+    private(set) var error: String? {
         didSet {
             canStop = false
             notice = nil
         }
     }
-    package private(set) var canStop = false
-    package private(set) var notice: String?
+    private(set) var canStop = false
+    private(set) var notice: String?
 
-    package init(detected: [LocalProvider: URL], selection: AccountChoice?) {
+    init(detected: [LocalProvider: URL], selection: AccountChoice?) {
         self.detected = detected
         choices = detected
         // All tools are launch options. Keep a previous custom installation
@@ -75,10 +75,10 @@ package struct AccountSetupState: Sendable {
         model = selection?.model ?? ""
     }
 
-    package var executable: URL? { choices[provider] }
-    package var isDetected: Bool { executable != nil && executable == detected[provider] }
-    package var modelReady: Bool { provider != .opencode || LocalProvider.isOpenCodeModel(model) }
-    package var canConnect: Bool {
+    var executable: URL? { choices[provider] }
+    var isDetected: Bool { executable != nil && executable == detected[provider] }
+    var modelReady: Bool { provider != .opencode || LocalProvider.isOpenCodeModel(model) }
+    var canConnect: Bool {
         progress == nil && executable != nil && modelReady && (!usesAPI || (accountID != nil && allowsAPI))
     }
 
@@ -210,7 +210,7 @@ package struct AccountSetupState: Sendable {
             progress = "Looking for \(provider.title)…"
             return .detect(provider)
         case .loadAccounts, .addAccount:
-            guard usesAPI, provider.supportsKey, executable != nil else { return nil }
+            guard canLoadAccounts else { return nil }
             clearAccounts()
             loadingAccounts = true
             if case .addAccount = action {
@@ -229,7 +229,7 @@ package struct AccountSetupState: Sendable {
             model = value
             allowsAPI = false
         case .allow(let consent):
-            allowsAPI = consent && usesAPI && accountID != nil && modelReady
+            allowsAPI = consent && canAllowBilling
         }
         return nil
     }

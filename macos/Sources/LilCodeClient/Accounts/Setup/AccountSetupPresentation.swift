@@ -22,8 +22,8 @@ extension AccountSetupState {
     var subscriptionName: String { provider == .codex ? "ChatGPT" : "Claude" }
     var loginCommand: String { provider == .codex ? "codex login" : "claude auth login --claudeai" }
 
-    var canLoadAccounts: Bool { usesAPI && progress == nil && executable != nil }
-    var canAllowBilling: Bool { progress == nil && accountID != nil && modelReady }
+    var canLoadAccounts: Bool { usesAPI && provider.supportsKey && progress == nil && executable != nil }
+    var canAllowBilling: Bool { usesAPI && progress == nil && accountID != nil && modelReady }
     var offersInstallationGuide: Bool { executable == nil && !canStop }
     var connectTitle: String {
         needsSignIn || (error != nil && (!usesAPI || accountID != nil)) ? "Retry" : "Connect"

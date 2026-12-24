@@ -24,6 +24,7 @@ import LilCodeClient
         ConnectedState.Project(id: "chats", name: "Chats", path: "/Samples/Work/Chats"),
     ]
 
+    private let connection: WindowConnection
     private var organization: ConversationDirectory?
 
     private struct Scope: Hashable {
@@ -52,7 +53,7 @@ import LilCodeClient
         state.projects = project == nil ? [] : Array(Self.folders.prefix(2))
         state.fresh = input
         drafts = WindowDrafts(.init(fresh: SavedDraft(input)), writer: .memory)
-        let connection = WindowConnection(state)
+        connection = WindowConnection(state)
         model = ConversationModel(connection: connection)
         bindConversations()
         connection.send = { [weak self] in self?.receive($0) }
@@ -84,7 +85,7 @@ import LilCodeClient
     package func stop() {
         didChange = { _ in }
         model.changed = {}
-        model.connection?.send = { _ in }
+        connection.send = { _ in }
     }
 
     private static func start(_ account: ConnectedState.Account, _ project: ConnectedState.Project?)
@@ -103,7 +104,6 @@ import LilCodeClient
     }
 
     private func receive(_ intent: WindowIntent) {
-        guard let connection = model.connection else { return }
         var state = connection.state
         switch intent {
         case .organize(let edit):
@@ -288,7 +288,7 @@ import LilCodeClient
 
     private func bindConversations() {
         let feature = model.conversations
-        let client = ConversationClient(for: drafts) { [weak connection = model.connection] request in
+        let client = ConversationClient(for: drafts) { [weak connection] request in
             guard let state = connection?.state, state.selected == request.threadID else {
                 throw ConversationFailure.changed
             }
@@ -297,8 +297,8 @@ import LilCodeClient
         feature.bind(client, drafts: drafts)
         feature.selected = { [weak self] in self?.drafts.select($0) }
         feature.changed = { [weak self] in
-            guard let self, let state = model.connection?.state else { return }
-            show(state)
+            guard let self else { return }
+            show(connection.state)
         }
     }
 
