@@ -82,3 +82,32 @@ test "real server: a conversation is started, listed and read" {
         }
     }
 }
+
+test "real server: the stream says when to read again and when the server is gone" {
+    provide { std.sys.Host, http.TlsNone, std.tasks.PoolTasks } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = new_profile(folder)?
+            let e = p.ensure(Launch {})?
+            defer { p.stop(e) ?? () }
+            let a = Api.connect(p, e, 0, folder.path())?
+            let heard = std.sync.Channel.unbounded<Pulse>()
+            defer std.sync.Channel.release(move heard)
+            scope {
+                let feed = fork { a.follow() { pulse => { let _ = heard.try_send(pulse.clone()) } } }
+                defer std.tasks.Task.cancel(move feed)
+                assert heard.recv()? == .Ready
+                let _ = a.send(a.prepare(organize("section.create"), "s1", "{\"requestId\":\"s1\",\"name\":\"Work\"}", "")?)?
+                assert heard.recv()? == .Changed(.None)
+                p.stop(e)?
+                assert heard.recv()? == .Lost(.Offline)
+                let again = p.ensure(Launch {})?
+                while heard.recv()? != .Moved {}
+                p.stop(again)?
+            }
+        }
+    }
+}
