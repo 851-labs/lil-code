@@ -50,45 +50,36 @@ let package = Package(
             dependencies: [
                 ui, dependencies, .product(name: "MarkdownBlocks", package: "MarkdownBlocks"),
                 .product(name: "SourceHighlights", package: "SourceHighlights"),
-            ],
-            path: "Sources/LilCode/Features"),
+            ]),
         .target(
-            name: "LilCodeLive", dependencies: ["LilCodeClient", ui, sdk, dependencies],
-            path: "Sources/LilCode/Live"),
+            name: "LilCodeLive", dependencies: ["LilCodeClient", ui, sdk, dependencies]),
         .executableTarget(
             name: "LilCodeApp",
             dependencies: [
                 "LilCodeClient", "LilCodeLive", .product(name: "LilCodeUpdates", package: "LilCodeUpdates"),
             ],
-            path: "Sources/LilCode",
-            exclude: ["Features", "Live"],
             linkerSettings: appLinkerSettings + [
                 .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
             ]),
         .target(
-            name: "LilCodeFixtures", dependencies: ["LilCodeClient"],
-            path: "Sources/Pixelbook/Fixtures"),
+            name: "LilCodeFixtures", dependencies: ["LilCodeClient"]),
         .executableTarget(
             name: "Pixelbook", dependencies: ["LilCodeClient", "LilCodeFixtures", ui, transcript],
-            exclude: ["Fixtures"],
             linkerSettings: appLinkerSettings
         ),
         .testTarget(
             name: "LilCodeClientTests",
-            dependencies: ["LilCodeClient", "LilCodeFixtures", ui, dependencies, clocks, testSupport],
-            path: "Tests/LilCode/Features"),
+            dependencies: ["LilCodeClient", "LilCodeFixtures", ui, dependencies, clocks, testSupport]),
         .testTarget(
             name: "LilCodeLiveTests",
             dependencies: [
                 "LilCodeLive", "LilCodeClient", "LilCodeFixtures", ui, sdk, dependencies, clocks, testSupport,
-            ],
-            path: "Tests/LilCode/Live"),
+            ]),
         .testTarget(
             name: "PixelbookTests",
             dependencies: [
                 "Pixelbook", "LilCodeClient", "LilCodeFixtures", "LilCodeLive", ui, sdk, transcript,
                 dependencies, clocks, testSupport,
-            ],
-            path: "Tests/Pixelbook"),
+            ]),
     ]
 )

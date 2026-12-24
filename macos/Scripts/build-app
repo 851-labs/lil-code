@@ -200,10 +200,9 @@ PLIST
         examples=$(/usr/bin/shasum -a 256 \
             Sources/Pixelbook/Examples/{CodexExamples,WorkExamples,SampleImages}.swift \
             Sources/Pixelbook/TranscriptBenchmarks/PlaybackActions.swift \
-            Sources/LilCode/Features/Conversation/MockClient.swift |
+            Sources/LilCodeClient/Conversation/MockClient.swift |
             sed -e 's|Sources/Pixelbook/Examples/|Sources/LilCodeClient/Examples/|' \
-                -e 's|Sources/Pixelbook/TranscriptBenchmarks/|Sources/LilCodeClient/Examples/|' \
-                -e 's|Sources/LilCode/Features/|Sources/LilCodeClient/|' |
+                -e 's|Sources/Pixelbook/TranscriptBenchmarks/|Sources/LilCodeClient/Examples/|' |
             /usr/bin/shasum -a 256 | cut -d ' ' -f 1)
         /usr/bin/plutil -insert PixelbookExamples -string "$examples" "$app/Contents/Info.plist"
     fi

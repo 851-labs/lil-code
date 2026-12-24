@@ -311,48 +311,53 @@ runs, missing interactions and lost output always fail.
 
 ## Where the code lives
 
-[Sources](Sources/) has one folder per app. Both apps use the views in
+[Sources](Sources/) has one folder per Swift target. Both apps use the views in
 `LilCodeClient`. [Package.swift](Package.swift) connects Lil Code to
 `LilCodeLive` and gives Pixelbook and the tests an in-memory workspace
 through `LilCodeFixtures`.
 
 | Source | Swift target | What to change here |
 | --- | --- | --- |
-| [LilCode/main.swift](Sources/LilCode/main.swift) | `LilCodeApp` | Handle normal startup and the `--simulate` and `--review` flags. |
-| [LilCode/Features](Sources/LilCode/Features/) | `LilCodeClient` | Edit the [sidebar](Sources/LilCode/Features/Sidebar/), [composer](Sources/LilCode/Features/Composer/) or [settings](Sources/LilCode/Features/Settings/). |
-| [LilCode/Live](Sources/LilCode/Live/) | `LilCodeLive` | Connect to the [local server](Sources/LilCode/Live/Service/) or [save and restore drafts](Sources/LilCode/Live/Drafts/). |
+| [LilCodeApp/main.swift](Sources/LilCodeApp/main.swift) | `LilCodeApp` | Handle normal startup and the `--simulate` and `--review` flags. |
+| [LilCodeClient](Sources/LilCodeClient/) | `LilCodeClient` | Edit the [sidebar](Sources/LilCodeClient/Sidebar/), [composer](Sources/LilCodeClient/Conversation/Composer/) or [settings](Sources/LilCodeClient/Settings/). |
+| [LilCodeLive](Sources/LilCodeLive/) | `LilCodeLive` | Connect to the [local server](Sources/LilCodeLive/Service/) or [save and restore drafts](Sources/LilCodeLive/Drafts/). |
 | [Pixelbook](Sources/Pixelbook/) | `Pixelbook` | Edit [examples](Sources/Pixelbook/Examples/), the [catalog](Sources/Pixelbook/Catalog.swift) or the [transcript benchmarks](Sources/Pixelbook/TranscriptBenchmarks/). |
-| [Pixelbook/Fixtures](Sources/Pixelbook/Fixtures/) | `LilCodeFixtures` | Change the sample workspace shared by Pixelbook and tests. |
+| [LilCodeFixtures](Sources/LilCodeFixtures/) | `LilCodeFixtures` | Change the sample workspace shared by Pixelbook and tests. |
 
-Views in `LilCode/Features` can share the client’s internal types. Put
+The [composer](Sources/LilCodeClient/Conversation/Composer/) renders choices from
+[ConversationModel](Sources/LilCodeClient/Conversation/ConversationModel.swift).
+[Account setup](Sources/LilCodeClient/Accounts/Setup/) uses the same model and
+form with the [live client](Sources/LilCodeLive/Accounts/LiveAccountSetupClient.swift)
+and the [Pixelbook example](Sources/Pixelbook/Examples/AccountSetupExample.swift).
+The [tests](Tests/) mirror the Swift targets. Put
 libraries you can build and test independently in [Packages](Packages/).
 For example, [LilCodeUI](Packages/LilCodeUI/Sources/LilCodeUI/) provides
 [ToolbarHistoryButtons](Packages/LilCodeUI/Sources/LilCodeUI/Toolbar/ToolbarHistoryButtons.swift)
-for Back and Forward. [Settings](Sources/LilCode/Features/Settings/Settings.swift)
+for Back and Forward. [Settings](Sources/LilCodeClient/Settings/Settings.swift)
 decides which section to show when you click one.
 
 [SourceHighlights](Packages/SourceHighlights/) colors source code.
 Pixelbook’s [stress test](Sources/Pixelbook/Performance/) uses
 [LilCodeTranscript](Packages/LilCodeTranscript/) to lay out and draw replies.
 [MarkdownBlocks](Packages/MarkdownBlocks/) parses replies for the stress test
-and the [native transcript](Sources/LilCode/Features/Transcript/) shared by
+and the [native transcript](Sources/LilCodeClient/Conversation/Transcript/) shared by
 Lil Code and Pixelbook.
 
 Feature timers use [Swift Dependencies](https://github.com/pointfreeco/swift-dependencies)
 and [Clocks](https://github.com/pointfreeco/swift-clocks). Override
 `continuousClock` and `uuid` when constructing a feature to control delivery,
-save delays and request IDs in tests. [WindowDraftTimingTests](Tests/LilCode/Live/Workspace/WindowDraftTimingTests.swift)
+save delays and request IDs in tests. [WindowDraftTimingTests](Tests/LilCodeLiveTests/Workspace/WindowDraftTimingTests.swift)
 advances a test clock without waiting for real time. Tests that use the Rust
 helper keep a continuous clock and start a new request sequence per test.
 Keep credentials, grants and storage bound to the verified workspace.
 
 ### Who owns what
 
-- Each running app owns one [DisplayPreferences](Sources/LilCode/Features/Settings/DisplayPreferences.swift).
+- Each running app owns one [DisplayPreferences](Sources/LilCodeClient/Settings/DisplayPreferences.swift).
   Native Observation updates the open sidebars, inspectors and Settings switches.
   Only the app supplies its defaults domain. Pixelbook uses in-memory settings.
 - Windows on the same authorized account, project and device share one
-  [WorkspaceFeed](Sources/LilCode/Live/Feed/WorkspaceFeed.swift). A change of
+  [WorkspaceFeed](Sources/LilCodeLive/Workspace/Feed/WorkspaceFeed.swift). A change of
   grant or verified folder creates a different scope.
 - Each window owns its drafts, selected conversation and navigation history.
   AppKit keeps the editor, undo stack, marked text and scroll position.
@@ -360,24 +365,24 @@ Keep credentials, grants and storage bound to the verified workspace.
 
 ### Following an editor action
 
-1. Start in [ConversationModel](Sources/LilCode/Features/Editor/ConversationModel.swift).
+1. Start in [ConversationModel](Sources/LilCodeClient/Conversation/ConversationModel.swift).
    The composer, menu and command palette use its checks for sending, stopping,
    project access and approval. An accepted action can start a scripted turn or
-   go through [WindowConnection](Sources/LilCode/Features/Connected/WindowConnection.swift),
+   go through [WindowConnection](Sources/LilCodeClient/Window/Workspace/WindowConnection.swift),
    which maps between window IDs and server IDs. Changing the account, verified
    folder or grant invalidates the mapping and isolates undo history.
-2. [WindowDrafts](Sources/LilCode/Features/Editor/WindowDrafts.swift) owns
+2. [WindowDrafts](Sources/LilCodeClient/Conversation/Drafts/WindowDrafts.swift) owns
    edits, selection, request identity and acknowledgement for a connected
    editor. A retry keeps the original model and previous turn. A stale
    response leaves the text for review. A late receipt clears only the exact
    draft that was submitted, including its UTF-8 bytes. Views observe save
    failures and recovery without redrawing on each keystroke.
-3. [LiveWindow](Sources/LilCode/Live/Workspace/LiveWindow.swift) checks the
+3. [LiveWindow](Sources/LilCodeLive/Workspace/LiveWindow.swift) checks the
    active grant, prepares the SDK request and flushes the draft before sending.
-   Its [writer](Sources/LilCode/Live/Drafts/DraftStore.swift) is bound to one
+   Its [writer](Sources/LilCodeLive/Drafts/DraftStore.swift) is bound to one
    verified scope. Normal edits save after 250 ms. Sending, quitting and
    installing an update wait for any earlier save.
-4. [Pixelbook](Sources/Pixelbook/Fixtures/ExampleWorkspace.swift)
+4. [Pixelbook](Sources/LilCodeFixtures/ExampleWorkspace.swift)
    uses the same editor with an in-memory writer and scripted responses.
    Reopening a displaced draft swaps it into the example’s single window.
    The app can open a separate window. The standalone simulation also
@@ -387,7 +392,7 @@ Keep credentials, grants and storage bound to the verified workspace.
 
 Run `swift test --no-parallel --filter 'EditorCommandTests|WindowDraftsTests'`
 to check the shared decisions and inject a suspended or failing writer.
-Include the [live tests](Tests/LilCode/Live/Workspace/) when changing grants,
+Include the [live tests](Tests/LilCodeLiveTests/Workspace/) when changing grants,
 transport or persistence.
 
 ## Adding an example
@@ -444,7 +449,7 @@ the window.
 
 ## Shared mock updates
 
-[MockWorkspace](Sources/LilCode/Features/Updates/MockWorkspace.swift) owns the sample
+[MockWorkspace](Sources/LilCodeClient/Conversation/Updates/MockWorkspace.swift) owns the sample
 turns and shares one subscription per server, account and grant. The feed
 subscribes before reading, combines changes during a read and queues one
 delivery of the latest state on the main actor. Each window keeps its own
@@ -465,7 +470,7 @@ available**. Choose **Try update** to simulate replacing the local instance.
 Work in progress and pending approvals prevent an update. Resolving a request
 never starts an update by itself.
 
-[MockHelper](Sources/LilCode/Features/Compatibility/MockHelper.swift) models one
+[MockHelper](Sources/LilCodeClient/ServerAccess/MockHelper.swift) models one
 profile in memory. Discovery observes it. Ensure reuses a compatible local
 server and only simulates a start for a confirmed vacancy. Uncertain profiles
 wait for another check. Stop requires separate management authority and
@@ -477,7 +482,7 @@ After building Dev and Pixelbook without a helper, run
 signed products, stages inert markers at `Contents/Helpers/lil-code` in two
 temporary copies and verifies that each client resolves its own marker.
 Run this on default ad hoc builds before staging a development helper.
-The [local service controller](Sources/LilCode/Live/Service/) resolves the
+The [local service controller](Sources/LilCodeLive/Service/) resolves the
 bundled executable and checks the profile and service identity. It reuses
 the same request ID for each scope so a restart can recover the original
 grant without a separate Keychain item for each account and project.
