@@ -1,0 +1,39 @@
+namespace pixelbook
+
+fn surfaces_story() -> Story {
+    Story {
+        id: "surfaces", title: "Surfaces", symbol: "square.on.square"
+        help: "Compare AppKit materials in the current appearance."
+        variants: ["Behind window", "Within window"], keywords: []
+    }
+}
+fn surfaces_example(variant: u64) -> Example needs { mac.UI } {
+    let root = kit.surface()
+    let blending = if variant == 0 { mac.NSVisualEffectBlendingModeBehindWindow } else { mac.NSVisualEffectBlendingModeWithinWindow }
+    root.add_subview(material("Sidebar", mac.NSVisualEffectMaterialSidebar, blending))
+    root.add_subview(material("Window", mac.NSVisualEffectMaterialWindowBackground, blending))
+    root.add_subview(material("Popover", mac.NSVisualEffectMaterialPopover, blending))
+    kit.on_layout(root, mac.Do.object() { this => arrange_materials(this) })
+    Example.fixed(root, 132.0, ExampleInfo { min_width: 310.0 })
+}
+priv fn material(name: str, material: i64, blending: i64) -> mac.Obj needs { mac.UI } {
+    let surface = mac.make_view(mac.NSVisualEffectView.class_())
+    surface.set_material(material)
+    surface.set_blending_mode(blending)
+    let text = kit.label(name, 13.0, mac.NSColor.label_color(), mac.NSFontWeightMedium())
+    text.set_alignment(mac.NSTextAlignmentCenter)
+    surface.add_subview(text)
+    surface
+}
+/// Neighbors share each boundary, including at widths that don't divide evenly.
+priv fn arrange_materials(root: mac.Obj) needs { mac.UI } {
+    let size = root.bounds().size
+    let layers = mac.list(root.subviews())
+    let x = 0.0
+    for i in 0..layers.len() {
+        let edge = (size.width * (i + 1).to_f64() / layers.len().to_f64()).round()
+        kit.place(layers[i], x, 0.0, edge - x, size.height)
+        for text in mac.list(layers[i].subviews()) { kit.place(text, 0.0, (size.height - 18.0) / 2.0, edge - x, 18.0) }
+        x = edge
+    }
+}

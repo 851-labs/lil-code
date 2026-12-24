@@ -1,0 +1,46 @@
+namespace pixelbook
+
+fn tooltips_story() -> Story {
+    Story {
+        id: "tooltips", title: "Tooltips", symbol: "text.bubble"
+        help: "Rest the pointer on a button to see its tooltip. Click the button to read it immediately."
+        variants: ["Actions", "Shortcuts", "Long text"], keywords: []
+    }
+}
+struct TipSample { icon: str, label: str, shortcut: str, description: str }
+
+priv fn tip_samples() -> Vec<TipSample> {
+    [
+        TipSample { icon: "square.and.pencil", label: "New thread", shortcut: "⌘N", description: "Start a new conversation without a project" }
+        TipSample { icon: "sidebar.left", label: "Toggle sidebar", shortcut: "⌃⌘S", description: "Show or hide projects and pinned conversations" }
+        TipSample { icon: "command", label: "Command palette", shortcut: "⌘K", description: "Find a command or start a thread in another project" }
+        TipSample { icon: "sidebar.right", label: "Toggle inspector", shortcut: "⇧⌘D", description: "Review proposed file changes alongside the current conversation" }
+    ]
+}
+fn tooltips_example(variant: u64) -> Example needs { mac.UI } {
+    let root = kit.surface()
+    let note = match variant {
+        0 => "A short label names the action behind each icon."
+        1 => "The shortcut comes from the same command as the menu item."
+        _ => "A longer description explains what will change and where."
+    }
+    let result = Example.fixed(root, 36.0, ExampleInfo { min_width: 180.0, max_width: 226.0, note })
+    for sample in tip_samples() {
+        let tip = match variant {
+            0 => sample.label.clone()
+            1 => "${sample.label}  ${sample.shortcut}"
+            _ => sample.description.clone()
+        }
+        let button = kit.ActionButton.circular(sample.icon, tip, kit.ButtonStyle.Standard)
+        button.view.set_accessibility_label(sample.label)
+        button.set_icon_size(16.0)
+        button.on_press(mac.Do.object() { sender => result.changed(sender.tool_tip()) })
+        root.add_subview(button.view)
+    }
+    kit.on_layout(root, mac.Do.object() { this =>
+        let buttons = mac.list(this.subviews())
+        let x = (this.bounds().size.width - buttons.len().to_f64() * 44.0 + 10.0) / 2.0
+        for i in 0..buttons.len() { kit.place(buttons[i], x + 44.0 * i.to_f64(), 1.0, 34.0, 34.0) }
+    })
+    result
+}
