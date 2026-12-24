@@ -39,7 +39,7 @@ priv fn review_story(gallery: Gallery, story: Story) needs { mac.UI, std.sys.Std
     set_appearance(mac.NSAppearanceNameDarkAqua())
     gallery.stage().reveal(dark_state(story))
     save(gallery, "${story.id}-dark")
-    if story.id == "welcome" {
+    if story.id == "welcome" && story.variants.len() > 1 {
         gallery.stage().reveal(1)
         save(gallery, "welcome-first-thread-dark")
     }
