@@ -66,6 +66,9 @@ pub fn Obj.call_get(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) -> C
 pub fn Obj.call_measure(o: Obj, move b: objc.ObjcBlock<fn(f64, f64) -> f64>) -> CallMeasure needs { UI } { CallMeasure { block: owned(o, move b) } }
 pub fn Obj.call_size(o: Obj, move b: objc.ObjcBlock<fn(f64, f64) -> objc.CgSize>) -> CallSize needs { UI } { CallSize { block: owned(o, move b) } }
 
+/// A callback without an owner yet. Whoever wants it beyond this event has to `own` its block.
+pub fn new_call(move b: objc.ObjcBlock<fn() -> ()>) -> Call needs { UI } { Call { block: .Some(Kit.autorelease(block_object(move b))) } }
+
 /// Keeps the block while it runs, since the callback may drop its owner.
 pub fn Call.run(c: Call) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.run(block_code(k), k); Kit.release(k) } }
 pub fn CallIndex.run(c: CallIndex, i: i64) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.index(block_code(k), k, i); Kit.release(k) } }
