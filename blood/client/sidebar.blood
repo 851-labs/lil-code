@@ -27,6 +27,7 @@ struct SidebarState {
     /// Holds back redraws until a change has settled.
     organizing: bool = false
     notice: Option<mac.Obj> = .None
+    name_editor: Option<SidebarNameEditor> = .None
     focus_editor: mac.Call = mac.Call {}
     reveal_request: mac.Call = mac.Call {}
     timestamp_changed: mac.CallFlag = mac.CallFlag {}
@@ -69,6 +70,7 @@ priv fn Sidebar.listen(s: Sidebar, p: SidebarParts) needs { mac.UI } {
     p.list.on_select(mac.Do.object_index() { key, input => s.select(mac.text(key), input) })
     p.list.on_disclosure(mac.Do.object() { key => if model.SidebarItem.from_key(mac.text(key)) is .Some(.Group(group)) { s.toggle_group(group) } })
     p.list.on_action(mac.Do.object_index() { key, index => s.act(mac.text(key), index) })
+    p.list.on_menu(mac.Do.event() { key => .Some(s.menu(mac.text(key))) })
     p.new_thread.on_press(mac.Do.object() { _sender =>
         p.conversations.perform(.NewThread)
         s.focus_editor()
@@ -260,7 +262,9 @@ priv fn Sidebar.follow_workspace(s: Sidebar, p: SidebarParts) needs { mac.UI } {
             m.layout.collapsed = [.Archived]
             m.group = .None
         }
+        s.dismiss_name_editor()
     }
+    if !s.can_organize() { s.dismiss_name_editor() }
 }
 
 // Layout.
@@ -287,5 +291,6 @@ priv fn sidebar_class() -> mac.Obj needs { mac.UI } {
 priv fn header_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCSidebarHeader") is .Some(k) { return k }
     let c = kit.surface_def(c"LCSidebarHeader")
+    c.on(c"menuForEvent:", mac.On.get_for() { this, _event => .Some(this.me<HeaderState>().get().sidebar.menu("")) })
     c.done()
 }

@@ -11,7 +11,7 @@ pub fn valid_section_name(raw: str, among: Vec<ThreadSection>, except: str) -> O
 }
 
 /// An empty `before` or `section` means the end, or no section.
-pub enum ThreadOrganization {
+@derive(Eq) pub enum ThreadOrganization {
     Create { section: ThreadSection, moving: str }
     Rename { section: str, name: str }
     /// Up is false.
