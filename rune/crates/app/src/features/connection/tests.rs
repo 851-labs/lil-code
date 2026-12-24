@@ -1052,7 +1052,8 @@ fn a_restart_with_other_options_says_so_and_offers_a_way_back() {
         let work = lil_rune_core::connect_managed(running.0.clone(), launch, &data, 0);
         ui.tokio.block_on(work).unwrap().endpoint().unwrap().clone()
     };
-    ui.tokio.block_on(running.0.stop(&first)).unwrap();
+    // On a busy Mac the answer can come late. The gap shows it stopped.
+    ui.tokio.block_on(running.0.stop(&first)).ok();
     ui.until("the gap", |app| !app.live);
     let second = start(&mut ui, chosen.clone());
     ui.until("the new run", move |app| {
@@ -1080,4 +1081,34 @@ fn a_restart_with_other_options_says_so_and_offers_a_way_back() {
     ui.until("the way back", |app| app.live);
     ui.until_says("half a thought");
     ui.tokio.block_on(running.0.stop(&fourth)).unwrap();
+}
+
+struct Denied(MemorySecrets);
+
+impl SecretStore for Denied {
+    fn load(&self, key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Failure> {
+        self.0.load(key)
+    }
+    fn save(&self, _: &str, _: &[u8]) -> Result<(), Failure> {
+        Err(lil_rune_core::ServiceProblem::Credentials.into())
+    }
+    fn delete(&self, key: &str) -> Result<(), Failure> {
+        self.0.delete(key)
+    }
+}
+
+#[test]
+fn reconnecting_without_a_saved_token_says_what_to_do() {
+    let mut ui = Ui::unconnected(Server::start());
+    ui.act(|app| app.secrets = Arc::new(Denied(MemorySecrets::default())));
+    let (url, token) = (ui.server.url.clone(), ui.server.token.clone());
+    choose_address(&mut ui, &url, &token);
+    press(&mut ui, "button", "Connect");
+    ui.until("a live connection", |app| app.live);
+    ui.until("the refusal", |app| app.features.connection.keeping == 0);
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Reconnect…");
+    press(&mut ui, "button", "Reconnect");
+    ui.until_says("Disconnect, then connect again and enter it.");
+    ui.snap("connection-token-not-saved");
 }

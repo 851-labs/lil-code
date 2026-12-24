@@ -16,9 +16,10 @@ use crate::{App, Hint, ui};
 use activity::Recorded;
 use attachments::File;
 use chat::{Chat, Row};
-use lil_rune_core::{Failure, Gate, model::Activity};
+use lil_rune_core::{Failure, Gate, Prepared, model::Activity};
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, diff::DiffState};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 /// Every method this feature owns, each reachable from its views.
@@ -196,6 +197,11 @@ impl State {
             self.open.insert(key.to_owned());
         }
     }
+}
+
+/// A repeated command got its answer.
+pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    turns::resumed(app, item, value);
 }
 
 /// Something may have changed. Reload only what's visible or shared.

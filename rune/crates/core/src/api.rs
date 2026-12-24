@@ -331,6 +331,12 @@ impl Api {
         }
         let earlier = self.outbox.holds(&item.request_id);
         self.outbox.save(item)?;
+        let access = match item.value()?.get("projectId").and_then(Value::as_str) {
+            Some(project) if item.method == PROJECT_BIND.name() => {
+                self.access_to(project, earlier).await
+            }
+            _ => None,
+        };
         let result = self
             .attempt(&item.method, item.value()?, &item.authority, &info.grant)
             .await;
@@ -342,44 +348,53 @@ impl Api {
         if !open {
             self.outbox.resolve(&item.request_id);
         }
-        if result.is_ok()
-            && item.method == PROJECT_BIND.name()
-            && let Some(project) = item.value()?.get("projectId").and_then(Value::as_str)
-        {
-            self.renew_ended(project).await;
+        if let (Ok(_), Some((project, client))) = (&result, access) {
+            self.renew_ended(&project, &client).await;
         }
         result
     }
 
-    /// Renew a project's access if this app's own change just ended it. The
-    /// person already asked for what comes next. The server ends access only
-    /// when something really changed, and renewing without that would hide the
-    /// project's shells. Looking now means a later end is never excused.
-    async fn renew_ended(&self, project: &str) {
+    /// A project's token from just before this app changes its folder, to see
+    /// whether that change ends it. None if someone else ended access already,
+    /// which this app's change must not excuse. An earlier attempt at the same
+    /// change may have ended it, though.
+    async fn access_to(&self, project: &str, earlier: bool) -> Option<(String, Arc<Client>)> {
         let Host::Managed {
             profile, endpoint, ..
         } = &self.host
         else {
-            return;
+            return None;
         };
-        let mut tokens = self.projects.lock().await;
+        let tokens = self.projects.lock().await;
         let held = tokens.iter().find(|((id, ..), _)| id == project);
         let client = match held {
             Some((_, client)) => client.clone(),
             // An earlier run of this app may have used it.
             None => {
                 let number = self.issue(&Authority::Project(project.into()));
-                let scopes = FILE_READ;
-                match issue(profile, endpoint, &number, Some(project), scopes).await {
-                    Ok(client) => client,
-                    Err(_) => return,
-                }
+                issue(profile, endpoint, &number, Some(project), FILE_READ)
+                    .await
+                    .ok()?
             }
         };
+        drop(tokens);
+        (earlier || !self.ended(&client).await).then(|| (project.into(), client))
+    }
+
+    async fn ended(&self, client: &Client) -> bool {
         let seen = client
             .call(THREAD_LIST.name(), &serde_json::json!({}))
             .await;
-        if self.watched(seen).is_err_and(|failure| failure.revoked()) {
+        self.watched(seen).is_err_and(|failure| failure.revoked())
+    }
+
+    /// Renew a project's access if this app's own change just ended it. The
+    /// person already asked for what comes next. The server ends access only
+    /// when something really changed, and renewing without that would hide the
+    /// project's shells. Looking now means a later end is never excused.
+    async fn renew_ended(&self, project: &str, client: &Client) {
+        let mut tokens = self.projects.lock().await;
+        if self.ended(client).await {
             tokens.retain(|(id, ..), _| id != project);
             self.renew_project(project);
         }

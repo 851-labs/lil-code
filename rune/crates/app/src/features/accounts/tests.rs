@@ -15,6 +15,10 @@ use zeroize::Zeroizing;
 
 /// Never a real key. Long enough that finding it anywhere is a leak.
 const SECRET: &str = "sk-test-only-3f9c1d7a5b2e8064";
+const BILLING: &str =
+    "Using this key can cost money. It’s billed separately from any ChatGPT subscription.";
+const SHARING: &str =
+    "Share this key with all my paired computers, now and later, so Codex works there too.";
 const LINK: &str = "http://127.0.0.1:1455/login/4b0b7a52-6f0f-4d3e-9d0a-2f1c3e5a7b9d";
 
 fn settings(ui: &mut Ui, section: Section) {
@@ -252,14 +256,10 @@ fn a_key_needs_consent_and_leaves_no_trace() {
     // Nothing goes out without both kinds of consent.
     ui.act(form::submit_for_test);
     assert_eq!(attempts(&mut ui, "account.save"), 0);
-    let billing =
-        "Using this key can cost money. It’s billed separately from any ChatGPT subscription.";
-    let sharing =
-        "Share this key with all my paired computers, now and later, so Codex works there too.";
-    ui.press("checkbox", billing);
+    ui.press("checkbox", BILLING);
     ui.act(form::submit_for_test);
     assert_eq!(attempts(&mut ui, "account.save"), 0);
-    ui.press("checkbox", sharing);
+    ui.press("checkbox", SHARING);
     ui.audit();
     ui.snap("accounts-add-key");
     ui.press("button", "Add");
@@ -279,8 +279,8 @@ fn a_key_needs_consent_and_leaves_no_trace() {
     type_key(&mut ui, other);
     ui.act(form::submit_for_test);
     assert_eq!(attempts(&mut ui, "account.save"), 1);
-    ui.press("checkbox", billing);
-    ui.press("checkbox", sharing);
+    ui.press("checkbox", BILLING);
+    ui.press("checkbox", SHARING);
     ui.press("button", "Save key");
     ui.until("the form to close", |app| {
         !app.features.accounts.form.open()
@@ -1124,4 +1124,37 @@ fn a_check_before_connecting_names_the_next_step() {
     });
     ui.settle();
     ui.until_says("isn’t connected on this computer yet");
+}
+
+#[test]
+fn a_removed_key_stays_removed() {
+    use crate::recovery::{LOSE_REQUEST, PASS, through};
+    let (mut ui, relay) = through();
+    settings(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Check Codex");
+    ui.call(
+        "account.save",
+        json!({"requestId": "a", "agent": "codex", "auth": "apiKey", "name": "Metered", "credential": "sk-first"}),
+    );
+    ui.act(|app| app.refresh(&crate::Hint::Everything));
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    ui.press("button", "Replace key for Metered");
+    type_key(&mut ui, SECRET);
+    ui.press("checkbox", BILLING);
+    ui.press("checkbox", SHARING);
+    relay.set(LOSE_REQUEST);
+    ui.press("button", "Save key");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    // They change their mind and take the key away everywhere.
+    ui.act(|app| app.refresh(&crate::Hint::Everything));
+    ui.press("button", "Remove key for Metered");
+    ui.press("button", "Remove key");
+    ui.until("both to settle", |app| {
+        app.unresolved.is_empty()
+            && matches!(
+                app.shared.accounts[0].credential_status,
+                lil_rune_core::protocol::CredentialStatus::ReauthenticationRequired
+            )
+    });
 }

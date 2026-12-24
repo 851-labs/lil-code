@@ -125,7 +125,7 @@ fn reconcile(app: &mut App, thread: &str) {
     }
     // Its reply may be lost, but the queue shows it happened.
     for request in proven {
-        app.dismiss(&request);
+        app.checked(&request);
     }
     if changed {
         drafts::touch(app);
@@ -305,7 +305,7 @@ fn paused(reason: &str) -> String {
         "forbidden" => "The sender no longer has access.",
         "stale_queue" => "The conversation changed after this was added.",
         "busy" => "Something else is using this checkout.",
-        "checkout_unavailable" => "The project’s folder moved or was replaced.",
+        "checkout_unavailable" => "The folder this works in was moved, replaced or removed.",
         "agent_unavailable" => "The agent isn’t set up on the computer that runs this.",
         "resume_unavailable" => {
             "The agent has no session to go on from. Retry the last turn, or start a new conversation."

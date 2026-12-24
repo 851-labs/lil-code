@@ -828,6 +828,10 @@ fn place(app: &App, draft: &Draft, choice: &Choice) -> String {
         choice.host.id(),
         project.and_then(|p| p.path.as_deref().map(ui::visible)),
     ) {
+        (Some(host), _) if draft.start.worktree => format!(
+            "{who} works in a new worktree of {name} on {}. That device decides whether it’s trusted.",
+            parts::device_name(host)
+        ),
         (Some(host), _) => format!(
             "{who} works in {name}’s folder on {}. That device decides whether it’s trusted.",
             parts::device_name(host)

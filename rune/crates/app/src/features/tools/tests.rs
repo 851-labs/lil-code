@@ -992,3 +992,33 @@ fn a_running_tool_is_not_run_again() {
     ui.tokio.block_on(managed.profile.stop(&endpoint)).unwrap();
     assert_eq!(calls, 1, "the tool was run again without a press");
 }
+
+#[test]
+fn revoked_tools_stay_revoked() {
+    use crate::recovery::{LOSE_REQUEST, PASS, through};
+    let (mut ui, relay) = through();
+    ui.project("Sample");
+    let path = program(&ui);
+    open(&mut ui, "Sample");
+    discover(&mut ui, &path, false);
+    press(&mut ui, "checkbox", "echo");
+    relay.set(LOSE_REQUEST);
+    press(&mut ui, "button", "Approve 1 tool");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.settle();
+    // The program can be reviewed under another name too.
+    ui.fill("Connection name", "2");
+    press(&mut ui, "button", "Approve 1 tool");
+    ui.until_shown("button", "Revoke peer2");
+    assert!(ui.shows("button", "Retry same request"));
+    press(&mut ui, "button", "Revoke peer2");
+    press(&mut ui, "button", "Revoke");
+    ui.until_says("You made a newer choice about this");
+    assert!(!ui.shows("button", "Retry same request"));
+    let saved = ui.app().api.as_ref().unwrap().outbox.unresolved();
+    assert!(
+        saved.len() == 1 && saved[0].outdated,
+        "it isn't offered after a restart"
+    );
+}

@@ -248,6 +248,10 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
             "No room for another terminal",
             "The server has 16 open, counting every project. Close one, here or in another project, then try again.",
         )),
+        Some("checkout_unavailable") => Some((
+            "The folder isn’t available",
+            "It was moved, replaced or removed. If it’s the project’s folder, check it in Settings. If it was a worktree, start a new conversation.",
+        )),
         _ => None,
     };
     if let Some((title, words)) = known {

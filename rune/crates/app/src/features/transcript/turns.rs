@@ -3,7 +3,7 @@
 use super::{State, WIDTH, ask, chat::Chat, load};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
-    Failure, fresh_id,
+    Failure, Prepared, fresh_id,
     model::{Activity, Kept, Open, Turn},
     protocol::{
         Ack, BranchKind, Cancel, ForkThread, HistoryReceipt, RetryTurn, RewindThread,
@@ -13,6 +13,8 @@ use lil_rune_core::{
 };
 use rune::{El, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, CopyButton, Kit, Spinner, glyphs};
+use serde::Deserialize;
+use serde_json::Value;
 
 pub fn agent(name: &str) -> String {
     match name {
@@ -426,7 +428,7 @@ fn reason(name: &str, code: Option<&str>) -> String {
         Some("busy") => "Something else was using the project’s folder. Wait for it to finish, then retry.".into(),
         Some("agent_unavailable") => format!("{name} isn’t set up on the computer that runs this conversation."),
         Some("network_disabled") => "Agents can’t use the network on the computer that runs this conversation.".into(),
-        Some("checkout_unavailable") => "The project’s folder moved or was replaced. Check it in Settings, then retry.".into(),
+        Some("checkout_unavailable") => "The folder this works in was moved, replaced or removed. If it’s the project’s folder, check it in Settings. If it was a worktree, start a new conversation.".into(),
         Some("untrusted") => "The project isn’t trusted on the computer that runs this conversation.".into(),
         Some("worker_failed") | None => format!("{name} stopped unexpectedly. {check}"),
         Some(other) => format!("{name} stopped with the code “{other}”. {check}"),
@@ -582,6 +584,25 @@ fn start(app: &mut App, kind: Branching, target: Target) {
             };
             app.send(THREAD_REWIND, input, project, "Rewind a conversation", done);
         }
+    }
+}
+
+/// A repeated command got its answer. Its first reply was lost, so the person
+/// is still looking at the conversation it was about.
+pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    let kind = match item.method.as_str() {
+        m if m == TURN_RETRY.name() => Branching::Retry,
+        m if m == THREAD_FORK.name() => Branching::Fork,
+        m if m == THREAD_REWIND.name() => Branching::Rewind,
+        _ => return,
+    };
+    let (Ok(input), Ok(receipt)) = (item.value(), HistoryReceipt::deserialize(value)) else {
+        return;
+    };
+    if let (Some(source), Some(turn)) = (input["threadId"].as_str(), input["turnId"].as_str()) {
+        let key = kind.key(turn);
+        app.features.transcript.refused.remove(&key);
+        branched(app, source, key, Ok(receipt));
     }
 }
 

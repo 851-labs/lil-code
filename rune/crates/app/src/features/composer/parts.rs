@@ -543,6 +543,9 @@ fn explain(app: &App, k: &Kit, failure: &Failure, draft: &Draft) -> El {
                 .role("alert");
         }
         Some("queue_paused") => "Resume or remove the waiting prompts, then send again.",
+        Some("checkout_unavailable") => {
+            "To go on here without the files, choose No project access."
+        }
         Some("busy") => "Another turn is running. Wait for it, or add this to the queue.",
         Some("reauth_required" | "reauthentication_required") => {
             "Sign in to the account again on the device that runs this conversation."

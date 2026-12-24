@@ -8,7 +8,7 @@ use crate::{
     ui,
 };
 use lil_rune_core::{
-    Failure, Gate, fresh_id,
+    Failure, Gate, Prepared, fresh_id,
     protocol::{
         Ack, Invitation, Invite, Join, RemoveDevice,
         methods::{DEVICE_INVITE, DEVICE_JOIN, DEVICE_LIST, DEVICE_REVOKE},
@@ -17,6 +17,7 @@ use lil_rune_core::{
 use rune::{El, TextEdit, Tx, col, row, text};
 use rune_kit::{Badge, BadgeVariant, ButtonVariant, Callout, ControlSize, Kit, TextInput};
 use serde::Deserialize;
+use serde_json::Value;
 use std::{net::SocketAddr, time::Duration};
 use tokio::task::AbortHandle;
 use zeroize::{Zeroize, Zeroizing};
@@ -56,6 +57,10 @@ impl Group {
         !self.leads() || self.devices.len() > 1 || !self.revoked.is_empty()
     }
 
+    fn ids(&self) -> Vec<String> {
+        self.devices.iter().map(|d| d.device_id.clone()).collect()
+    }
+
     fn own_address(&self) -> Option<&str> {
         let own = self
             .devices
@@ -78,8 +83,9 @@ pub(super) struct Shown {
     pub code: Zeroizing<String>,
     pub expires_at: u64,
     revealed: bool,
-    /// Who was in the group when it was made, to notice when it's used.
-    members: Vec<String>,
+    /// Who was in the group when it was made, to notice when it's used. None
+    /// until the group is first read.
+    members: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -167,9 +173,9 @@ pub(super) fn load(app: &mut App) {
 fn show(app: &mut App, group: Group) {
     let state = state(app);
     state.failure = None;
-    let joined = state.invitation.as_ref().and_then(|shown| {
-        let mut ids = group.devices.iter().map(|d| &d.device_id);
-        ids.find(|id| !shown.members.contains(id)).cloned()
+    let joined = state.invitation.as_mut().and_then(|shown| {
+        let known = shown.members.get_or_insert_with(|| group.ids());
+        group.ids().into_iter().find(|id| !known.contains(id))
     });
     state.group = Some(group);
     if let Some(id) = joined {
@@ -210,22 +216,8 @@ fn invite(app: &mut App) {
             let state = self::state(app);
             state.inviting = false;
             match result {
-                Ok(mut made) => {
-                    made.qr_svg.zeroize();
-                    let group = state.group.as_ref();
-                    let members = group.map_or_else(Vec::new, |g| {
-                        g.devices.iter().map(|d| d.device_id.clone()).collect()
-                    });
-                    // The latest invitation replaces any earlier one.
-                    state.invitation = Some(Shown {
-                        id: id.clone(),
-                        code: Zeroizing::new(made.code),
-                        expires_at: made.expires_at,
-                        revealed: false,
-                        members,
-                    });
-                    tick(app, id);
-                }
+                // The latest invitation replaces any earlier one.
+                Ok(made) => offer(app, id, made),
                 Err(failure) => {
                     state.invite_failure = Some(failure);
                     if state.invitation.is_none() {
@@ -236,6 +228,34 @@ fn invite(app: &mut App) {
             }
         },
     );
+}
+
+fn offer(app: &mut App, id: String, mut made: Invitation) {
+    made.qr_svg.zeroize();
+    let state = state(app);
+    state.invitation = Some(Shown {
+        id: id.clone(),
+        code: Zeroizing::new(made.code),
+        expires_at: made.expires_at,
+        revealed: false,
+        members: state.group.as_ref().map(Group::ids),
+    });
+    tick(app, id);
+}
+
+/// An invitation whose first answer was lost. Unless there's a newer one, it's
+/// shown, since a code that works shouldn't exist out of sight.
+pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    if item.method != DEVICE_INVITE.name() || state(app).invitation.is_some() {
+        return;
+    }
+    if let Ok(made) = Invitation::deserialize(value) {
+        state(app).invite_failure = None;
+        offer(app, item.request_id.clone(), made);
+        if app.route != Route::Settings(Section::Devices) {
+            app.notify("The invitation is in Settings, under Devices");
+        }
+    }
 }
 
 /// Count down once a second, then forget the code.

@@ -545,7 +545,7 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
                 ButtonVariant::Ghost,
                 !entry.retrying,
                 move |app, _| {
-                    app.dismiss(&dismiss);
+                    app.checked(&dismiss);
                     app.after_notice();
                 },
             )

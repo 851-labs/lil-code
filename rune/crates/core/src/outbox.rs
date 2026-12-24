@@ -38,6 +38,9 @@ pub struct Prepared {
     /// When the person asked, in nanoseconds since 1970. Never the same twice,
     /// so of two choices about one thing it's clear which is newer.
     pub made: u64,
+    /// A newer choice was confirmed since, and repeating this could undo it.
+    #[serde(default)]
+    pub outdated: bool,
     #[serde(skip)]
     pub(crate) private: bool,
 }
@@ -76,12 +79,18 @@ impl Prepared {
             body: Zeroizing::new(body.to_string()),
             issue: String::new(),
             made: moment(),
+            outdated: false,
         })
     }
 
     pub fn value(&self) -> Result<Value, Failure> {
         serde_json::from_str(&self.body)
             .map_err(|_| Failure::Invalid("This saved action is damaged.".into()))
+    }
+
+    /// Whether it's only in memory, so nothing brings it back once forgotten.
+    pub fn unsaved(&self) -> bool {
+        self.private
     }
 
     /// The exact JSON that every attempt sends.
@@ -149,6 +158,14 @@ impl Outbox {
             .map_err(failed)?;
         file.sync_all().map_err(failed)?;
         fs::rename(part, path).map_err(failed)
+    }
+
+    /// Save what's now known about a command that's already here.
+    pub fn update(&self, item: &Prepared) {
+        if self.holds(&item.request_id) {
+            // The app remembers it too, until it reconnects.
+            self.save(item).ok();
+        }
     }
 
     /// How often each project's tokens were replaced.

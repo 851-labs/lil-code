@@ -416,9 +416,7 @@ pub fn connect_address(app: &mut App) {
                     // The keychain has nothing for this address after all.
                     app.features.connection.saved.token_kept = false;
                     save(app);
-                    if app.api.is_none() {
-                        return refuse(app, "token", "Enter the token for this server.");
-                    }
+                    return refuse(app, "token", "Enter the token for this server.");
                 }
                 app.follow = Some(("connect", &["cancel-connect"]));
                 setup(app).problem = Some((failure, Doing::Connecting(Way::Address)));
@@ -429,7 +427,15 @@ pub fn connect_address(app: &mut App) {
 
 /// Say what's missing beside its field, and go there.
 fn refuse(app: &mut App, field: &'static str, words: &'static str) {
+    let connected = app.api.is_some();
     let state = setup(app);
+    if connected {
+        // These pages have no fields.
+        let words = "The token isn’t saved here. Disconnect, then connect again and enter it.";
+        let failure = Failure::Invalid(words.into());
+        state.problem = Some((failure, Doing::Connecting(Way::Address)));
+        return;
+    }
     state.problem = None;
     state.missing = Some((field, words));
     app.focus = Some(field.into());

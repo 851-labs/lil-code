@@ -3,7 +3,7 @@
 //! [`App::load`] and [`App::send`].
 
 use crate::{
-    features::{self, FEATURES, accounts, composer, connection, work},
+    features::{self, FEATURES, accounts, composer, connection, devices, transcript, work},
     shell::{FRAME, MAIN_MIN, PANEL_MIN},
 };
 use lil_rune_core::{
@@ -272,9 +272,16 @@ impl App {
 
     /// Show a verified server and start following it.
     pub fn connected(&mut self, api: Arc<Api>) {
-        self.disconnect();
         let device = Some(api.device_id().to_owned());
-        if self.device != device {
+        let same = self.device == device;
+        // The rest are on disk.
+        let (kept, lost): (Vec<_>, _) = std::mem::take(&mut self.unresolved)
+            .into_iter()
+            .filter(|entry| entry.item.unsaved())
+            .partition(|entry| same && api.repeatable(&entry.item));
+        self.unresolved = lost;
+        self.disconnect();
+        if !same {
             self.features.leave();
             self.device = device;
         }
@@ -288,7 +295,12 @@ impl App {
                 failure: None,
                 retrying: false,
             })
+            .chain(kept.into_iter().map(|entry| Unresolved {
+                retrying: false,
+                ..entry
+            }))
             .collect();
+        self.unresolved.sort_by_key(|entry| entry.item.made);
         self.api = Some(api.clone());
         // Subscribe before loading, so nothing changes unseen in between.
         // The first `Ready` loads everything.
@@ -317,7 +329,11 @@ impl App {
         self.behind.clear();
         self.ahead.clear();
         self.shared = Shared::default();
-        self.unresolved.clear();
+        for entry in std::mem::take(&mut self.unresolved) {
+            if entry.item.unsaved() {
+                self.unconfirmed(&entry.item);
+            }
+        }
         self.chosen.clear();
         self.confirm = None;
         self.features.forget();
@@ -582,6 +598,14 @@ impl App {
         let work = async move { api.command::<O>(&sent).await };
         self.link.run(work, move |app, result: Outcome<O>| {
             if app.epoch != epoch {
+                // Nothing else remembers it. Terminals settle their own.
+                if item.unsaved() && !item.method.starts_with("terminal.") {
+                    match result {
+                        Ok(_) => app.notify(format!("Confirmed: {}", item.label)),
+                        Err(failure) if failure.uncertain() => app.unconfirmed(&item),
+                        Err(failure) => app.notify(format!("{}: {failure}", item.label)),
+                    }
+                }
                 return;
             }
             if result.is_ok() {
@@ -601,28 +625,44 @@ impl App {
         });
     }
 
-    /// A confirmed choice settles the older ones about the same thing.
+    /// A confirmed choice settles the older ones about the same thing, and
+    /// ends the offer to retry any that would undo part of it.
     fn choose(&mut self, item: &Prepared) {
-        let older: Vec<String> = self
-            .unresolved
-            .iter()
-            .filter(|entry| !entry.retrying && overtakes(item, &entry.item))
-            .map(|entry| entry.item.request_id.clone())
+        if choice(item).is_none() {
+            return;
+        }
+        for entry in &mut self.unresolved {
+            entry.item.outdated |= undoes(item, &entry.item);
+        }
+        let older = self.unresolved.iter().map(|entry| &entry.item);
+        let older: Vec<_> = older
+            .filter(|old| settles(item, old))
+            .map(|old| old.request_id.clone())
             .collect();
-        for id in &older {
-            self.dismiss(id);
+        // One that's on its way again says so until it's back.
+        self.unresolved
+            .retain(|entry| entry.retrying || !older.contains(&entry.item.request_id));
+        // It mustn't be offered after reconnecting either, when nothing
+        // remembers this choice. One still on its way isn't listed, but saved.
+        if let Some(api) = &self.api {
+            for mut old in api.outbox.unresolved() {
+                if settles(item, &old) {
+                    api.outbox.resolve(&old.request_id);
+                } else if undoes(item, &old) && !old.outdated {
+                    old.outdated = true;
+                    api.outbox.update(&old);
+                }
+            }
         }
-        if subject(&item.method).is_some() {
-            self.chosen.retain(|old| !overtakes(item, old));
-            self.chosen.push(item.clone());
-        }
+        self.chosen.retain(|old| !settles(item, old));
+        self.chosen.push(item.clone());
     }
 
     /// Whether a newer choice about the same thing was made, confirmed or not.
     /// Repeating this one could undo it.
     pub fn overtaken(&self, item: &Prepared) -> bool {
         let waiting = self.unresolved.iter().map(|entry| &entry.item);
-        waiting.chain(&self.chosen).any(|new| overtakes(new, item))
+        item.outdated || waiting.chain(&self.chosen).any(|new| undoes(new, item))
     }
 
     /// Resend the exact saved request. Only a person's press may call this.
@@ -660,6 +700,8 @@ impl App {
                     composer::settled(app, &id, &value);
                     work::settled(app, &sent);
                     accounts::resumed(app, &sent, &value);
+                    devices::resumed(app, &sent, &value);
+                    transcript::resumed(app, &sent, &value);
                     app.after_notice();
                     app.notify(format!("Confirmed: {label}"));
                 }
@@ -676,6 +718,25 @@ impl App {
             }
             app.refresh(&Hint::Everything);
         });
+    }
+
+    /// The person or the app looked at how things are now, so older choices
+    /// about the same thing are settled too.
+    pub fn checked(&mut self, request_id: &str) {
+        let mut entries = self.unresolved.iter();
+        let entry = entries.find(|entry| entry.item.request_id == request_id);
+        if let Some(item) = entry.map(|entry| entry.item.clone()) {
+            self.dismiss(request_id);
+            self.choose(&item);
+        }
+    }
+
+    /// Say that a command's outcome will never be known here.
+    fn unconfirmed(&mut self, item: &Prepared) {
+        self.notify(format!(
+            "Not confirmed: {}. Check what happened.",
+            item.label
+        ));
     }
 
     /// Stop tracking a command after checking what happened.
@@ -721,46 +782,128 @@ impl App {
     }
 }
 
-/// Whether a newer choice replaces an older one, so that repeating the older
-/// one would undo it. For example, turning tasks off after turning them on.
-fn overtakes(new: &Prepared, old: &Prepared) -> bool {
-    if new.made <= old.made {
-        return false;
-    }
-    let Some((kind, names)) = subject(&new.method) else {
-        return false;
-    };
-    let (Ok(now), Ok(before)) = (new.value(), old.value()) else {
-        return false;
-    };
-    // Pinning and moving both decide where a conversation is listed.
-    let changes = |name: &str| match name {
-        "pinned" | "placement" => !now["pinned"].is_null() || !now["placement"].is_null(),
-        _ => !now[name].is_null(),
-    };
-    subject(&old.method).is_some_and(|(other, _)| other == kind)
-        && names.iter().all(|name| now[name] == before[name])
-        // An update can change one thing and leave another alone.
-        && (kind != "conversation"
-            || before
-                .as_object()
-                .is_some_and(|fields| fields.iter().all(|(name, value)| value.is_null() || changes(name))))
+/// What a command decides about one thing.
+struct Choice {
+    thing: String,
+    /// What the person chose, for example an account's key.
+    decides: Vec<String>,
+    /// What the server writes, which can be more. A new key is sent along with
+    /// the account's name.
+    writes: Vec<String>,
 }
 
-/// What a command decides, and the inputs that name it. Repeating one of these
-/// late could undo a newer choice.
-fn subject(method: &str) -> Option<(&'static str, &'static [&'static str])> {
-    Some(match method {
-        "extension.enable" | "extension.revoke" => ("extension", &["projectId", "path"]),
-        "preferences.set" => ("preference", &["key"]),
-        "project.bind" => ("folder", &["projectId"]),
-        "project.update" => ("project", &["projectId"]),
-        "section.rename" => ("section", &["sectionId"]),
-        "sidebar.group" => ("grouping", &[]),
-        "task.configure" => ("tasks", &[]),
-        "task.pause" => ("task", &["taskId"]),
-        "thread.update" => ("conversation", &["threadId"]),
+/// Whether repeating the older command would undo the newer choice. For
+/// example, turning tasks on after turning them off.
+pub(crate) fn undoes(new: &Prepared, old: &Prepared) -> bool {
+    compare(new, old, |now, before| {
+        now.decides.iter().any(|part| before.writes.contains(part))
+    })
+}
+
+/// Whether the newer choice leaves nothing of the older one to wonder about.
+pub(crate) fn settles(new: &Prepared, old: &Prepared) -> bool {
+    compare(new, old, |now, before| {
+        before.decides.iter().all(|part| now.decides.contains(part))
+    })
+}
+
+fn compare(new: &Prepared, old: &Prepared, by: impl Fn(&Choice, &Choice) -> bool) -> bool {
+    new.made > old.made
+        && match (choice(new), choice(old)) {
+            (Some(now), Some(before)) => now.thing == before.thing && by(&now, &before),
+            _ => false,
+        }
+}
+
+/// Commands that repeat a decision a person can change later. The others
+/// happen once, or name the exact state they expect, so the server refuses
+/// them when it's gone.
+fn choice(item: &Prepared) -> Option<Choice> {
+    let input = item.value().ok()?;
+    let text = |name: &str| input[name].as_str();
+    let given = |name: &str| !input[name].is_null();
+    let all = |parts: &[&str]| parts.iter().map(|part| (*part).to_owned()).collect();
+    let mut also: Vec<String> = vec![];
+    let (thing, decides): (String, Vec<String>) = match item.method.as_str() {
+        "account.save" => {
+            // A new account has no ID yet, so nothing else can be about it.
+            let thing = format!("account {}", text("accountId")?);
+            let key = given("credential") || input["clearCredential"] == true;
+            also.push("name".into());
+            (thing, all(&[if key { "key" } else { "name" }]))
+        }
+        "account.bind" => (format!("account {}", text("accountId")?), all(&["login"])),
+        "account.remove" => {
+            let thing = format!("account {}", text("accountId")?);
+            (thing, all(&["name", "key", "login"]))
+        }
+        "extension.enable" | "extension.revoke" => {
+            let (project, path) = (text("projectId")?, text("path")?);
+            (format!("extension {project} {path}"), all(&["approval"]))
+        }
+        // An approval names its connection, and a revocation only the ID that
+        // came of it. So any revocation counts against an older approval. The
+        // other way around is harmless, since IDs are never used again.
+        "mcp.register" => {
+            also.push("approval".into());
+            let name = format!("name {}", text("name")?);
+            (format!("tools {}", text("projectId")?), vec![name])
+        }
+        "mcp.revoke" => {
+            let what = format!("{} {}", text("serverId")?, input["tool"]);
+            let choice = Choice {
+                thing: format!("tools {}", text("projectId")?),
+                decides: vec!["approval".into(), what],
+                writes: vec![],
+            };
+            return Some(choice);
+        }
+        "preferences.set" => (format!("preference {}", text("key")?), all(&["value"])),
+        "project.bind" => (format!("project {}", text("projectId")?), all(&["folder"])),
+        "project.update" => (format!("project {}", text("projectId")?), all(&["name"])),
+        "queue.update" => {
+            let mut parts = vec![];
+            if given("prompt") || given("attachmentIds") {
+                parts.push("prompt");
+            }
+            if given("position") {
+                parts.push("place");
+            }
+            (format!("prompt {}", text("queueId")?), all(&parts))
+        }
+        "queue.remove" => {
+            let thing = format!("prompt {}", text("queueId")?);
+            (thing, all(&["prompt", "place"]))
+        }
+        "section.rename" => (format!("section {}", text("sectionId")?), all(&["name"])),
+        "section.move" => (format!("section {}", text("sectionId")?), all(&["place"])),
+        "section.delete" => {
+            let thing = format!("section {}", text("sectionId")?);
+            (thing, all(&["name", "place"]))
+        }
+        "sidebar.group" => ("grouping".into(), all(&["value"])),
+        "task.configure" => ("tasks".into(), all(&["value"])),
+        "task.pause" | "task.delete" => (format!("task {}", text("taskId")?), all(&["paused"])),
+        "thread.update" => {
+            let mut parts = vec![];
+            // Pinning and moving both decide where a conversation is listed.
+            if given("pinned") || given("placement") {
+                parts.push("place");
+            }
+            for name in ["archived", "title"] {
+                if given(name) {
+                    parts.push(name);
+                }
+            }
+            (format!("conversation {}", text("threadId")?), all(&parts))
+        }
         _ => return None,
+    };
+    let writes = decides.iter().cloned().chain(also).collect();
+    Some(Choice {
+        thing,
+        decides,
+        writes,
     })
 }
 

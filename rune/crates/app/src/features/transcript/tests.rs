@@ -1521,3 +1521,26 @@ fn code_to_copy_shows_its_hidden_characters() {
     let copied = board.text().map(|w| w.to_string()).unwrap_or_default();
     assert!(copied.contains(code));
 }
+
+#[test]
+fn a_rewind_with_a_lost_reply_leads_on_once_its_known() {
+    use crate::recovery::{LOSE_REPLY, PASS, through};
+    let (mut ui, relay) = through();
+    let input =
+        serde_json::json!({"requestId": "f", "agent": "fake", "access": "none", "prompt": "hello"});
+    let id = ui.call("thread.start", input)["threadId"].clone();
+    let id = id.as_str().unwrap().to_owned();
+    let at = id.clone();
+    ui.act(move |app| app.open_thread(at));
+    ui.until_shown("button", "Rewind to here");
+    relay.set(LOSE_REPLY);
+    ui.press("button", "Rewind to here");
+    ui.press("button", "Rewind");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.press("button", "Retry same request");
+    ui.until("the new conversation", move |app| {
+        app.thread_id().is_some_and(|open| open != id)
+    });
+    assert!(ui.app().features.transcript.refused.is_empty());
+}

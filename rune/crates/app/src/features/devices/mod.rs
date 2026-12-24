@@ -6,8 +6,10 @@ mod pairing;
 mod tests;
 
 use crate::{App, Hint, Route, Section};
+use lil_rune_core::Prepared;
 use rune::{Cx, El};
 use rune_kit::Kit;
+use serde_json::Value;
 
 /// Every method this feature owns, each reachable from its views.
 pub const METHODS: &[&str] = &[
@@ -43,6 +45,11 @@ pub fn refresh(app: &mut App, hint: &Hint) {
     if shows(app, Section::Devices) && *hint == Hint::Everything {
         pairing::load(app);
     }
+}
+
+/// A repeated command got its answer.
+pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    pairing::resumed(app, item, value);
 }
 
 /// The route or panel changed.

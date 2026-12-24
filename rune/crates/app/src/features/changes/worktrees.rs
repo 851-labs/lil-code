@@ -398,7 +398,7 @@ fn card(
         ),
         "changed" => (
             "Has changes".to_owned(),
-            "It has edits or commits that aren’t elsewhere, so it stays.",
+            "It has edits or commits made since it was created, so this app won’t remove it.",
         ),
         "unavailable" => (
             "Can’t be checked".to_owned(),

@@ -2324,3 +2324,31 @@ fn a_finished_commit_leaves_the_person_where_they_are() {
     let after = ui.focused();
     assert_eq!(before, after, "focus was taken from the message box");
 }
+
+#[test]
+fn a_conversation_goes_on_after_its_worktree_went() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let place = json!({"kind": "newWorktree", "base": "HEAD"});
+    let (thread, at) = start(&ui, &project, place);
+    finish(&ui, &thread);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Worktrees);
+    press(&mut ui, "Remove the worktree of wait");
+    press(&mut ui, "Remove worktree");
+    ui.until_says("Worktree removed");
+    assert!(!at.exists());
+    ui.fill("Message", "go on please");
+    ui.press("combobox", "Access");
+    ui.press("option", "Edit and run");
+    ui.press("button", "Send");
+    ui.until_says("If it was a worktree, start a new conversation.");
+    ui.until_says("choose No project access");
+    ui.audit();
+    ui.snap("changes-worktree-gone");
+    // The advice works.
+    ui.press("combobox", "Access");
+    ui.press("option", "No project access");
+    ui.press("button", "Send");
+    wait_for(&ui, &thread, "completed");
+}

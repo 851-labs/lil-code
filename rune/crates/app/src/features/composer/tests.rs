@@ -1698,3 +1698,22 @@ fn files_can_be_taken_off_a_queued_prompt() {
     let left = ui.call("queue.list", json!({"threadId": thread}));
     assert_eq!(left["items"][0]["prompt"], "with a file");
 }
+
+#[test]
+fn a_worktree_on_another_device_is_named() {
+    let host = Server::start();
+    let mut ui = start();
+    let (there, _) = ui.pair(&host, "website");
+    lists(&mut ui);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the device", |app| {
+        !app.features.composer.devices.is_empty()
+    });
+    choose(&mut ui, "Project", "website");
+    let device = parts::device_name(&there);
+    choose(&mut ui, "Runs on", &device);
+    ui.press("radio", "Read only");
+    ui.until_says(&format!("works in website’s folder on {device}"));
+    choose(&mut ui, "Location", "New worktree");
+    ui.until_says(&format!("works in a new worktree of website on {device}"));
+}

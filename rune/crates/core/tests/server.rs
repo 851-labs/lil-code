@@ -396,3 +396,58 @@ async fn a_change_that_changed_nothing_never_excuses_a_later_end() {
     let answer = files(&api, &project).await;
     assert!(answer.is_err_and(|failure| failure.revoked()));
 }
+
+/// Git was used before the app was closed. Its first act now is a trust change.
+#[tokio::test]
+async fn an_own_change_after_a_relaunch_keeps_every_tool() {
+    for warm in [true, false] {
+        let managed = Managed::new();
+        let first = managed.connect().await.unwrap();
+        let (project, bind) = bound(&managed, &first).await;
+        let folder = managed.dir.path().canonicalize().unwrap().join("sample");
+        let git = std::process::Command::new("git")
+            .arg("init")
+            .arg("-q")
+            .current_dir(folder)
+            .status();
+        assert!(git.unwrap().success());
+        let query = || serde_json::from_value(serde_json::json!({"projectId": project})).unwrap();
+        let before = first.read_json(GIT_STATUS, &query(), Some(&project)).await;
+        assert!(before.is_ok(), "{before:?}");
+        if warm {
+            files(&first, &project).await.unwrap();
+        }
+        drop(first);
+        let next = managed.connect().await.unwrap();
+        for trusted in [false, true] {
+            let mut input = bind.clone();
+            input["requestId"] = fresh_id().into();
+            input["trusted"] = trusted.into();
+            let input = serde_json::from_value(input).unwrap();
+            let item = next.prepare(PROJECT_BIND, &input, None, "Change").unwrap();
+            next.send(&item).await.unwrap();
+        }
+        let after = next.read_json(GIT_STATUS, &query(), Some(&project)).await;
+        assert!(after.is_ok(), "files used before: {warm}, {after:?}");
+    }
+}
+
+/// Someone else ended access before this app's own change did.
+#[tokio::test]
+async fn an_own_change_never_excuses_an_earlier_end() {
+    let managed = Managed::new();
+    let api = managed.connect().await.unwrap();
+    let (project, bind) = bound(&managed, &api).await;
+    files(&api, &project).await.unwrap();
+    let other = managed.connect().await.unwrap();
+    for (from, trusted) in [(&other, false), (&other, true), (&api, false), (&api, true)] {
+        let mut input = bind.clone();
+        input["requestId"] = fresh_id().into();
+        input["trusted"] = trusted.into();
+        let input = serde_json::from_value(input).unwrap();
+        let item = from.prepare(PROJECT_BIND, &input, None, "Change").unwrap();
+        from.send(&item).await.unwrap();
+    }
+    let answer = files(&api, &project).await;
+    assert!(answer.is_err_and(|failure| failure.revoked()));
+}
