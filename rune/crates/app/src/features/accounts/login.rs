@@ -398,11 +398,9 @@ fn look(app: &mut App, login_id: String, looks: u64) {
     let Some(session) = session.filter(|session| !session.away && session.looks == looks) else {
         return;
     };
-    if now_ms().saturating_sub(session.started) > LIFETIME_MS {
-        session.end(LoginState::Expired);
-        over(app);
-        return;
-    }
+    // The server keeps how a sign-in ended, and its clock may have stopped
+    // while this device slept, so only its answer settles this.
+    let old = now_ms().saturating_sub(session.started) > LIFETIME_MS;
     let input = LoginId {
         login_id: login_id.clone(),
     };
@@ -423,6 +421,9 @@ fn look(app: &mut App, login_id: String, looks: u64) {
                 }
                 // The server forgets sign-ins when it restarts.
                 Err(failure) if failure.is("login_expired") || failure.is("not_found") => {
+                    session.end(LoginState::Expired);
+                }
+                Err(failure) if old && !matches!(failure, Failure::Offline) => {
                     session.end(LoginState::Expired);
                 }
                 Err(failure) => {
@@ -798,6 +799,14 @@ fn progress(app: &App, k: &Kit, session: &Session) -> El {
 
 #[cfg(test)]
 impl Login {
+    pub(super) fn session_id(&self) -> Option<&str> {
+        self.session.as_ref().map(|s| s.login_id.as_str())
+    }
+
+    pub(super) fn going(&self) -> bool {
+        self.session.as_ref().is_some_and(Session::pending)
+    }
+
     pub(super) fn starting(&self) -> bool {
         self.starting
     }

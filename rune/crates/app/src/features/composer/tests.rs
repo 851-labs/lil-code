@@ -2489,3 +2489,53 @@ fn a_long_newer_prompt_can_be_read_and_answered() {
         ui.press("button", "Cancel");
     }
 }
+
+/// A Gemini account may only be used by the owner on the device itself. A
+/// paired one is always refused, so the app shouldn't offer Start.
+#[test]
+fn gemini_on_another_device_is_refused_before_sending() {
+    let host = Server::start();
+    let mut ui = start();
+    let (there, _) = ui.pair(&host, "website");
+    let saved = ui.call(
+        "account.save",
+        json!({"requestId": "gem", "agent": "gemini", "auth": "apiKey", "name": "Gem",
+               "credential": "fixture-only-not-a-key"}),
+    );
+    let account = saved["accountId"].as_str().unwrap().to_owned();
+    let begun = std::time::Instant::now();
+    while !ui
+        .tokio
+        .block_on(host.call("account.list", json!({})))
+        .to_string()
+        .contains(&account)
+    {
+        assert!(begun.elapsed().as_secs() < 20, "never synced");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    lists(&mut ui);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the device", |app| {
+        !app.features.composer.devices.is_empty()
+    });
+    choose(&mut ui, "Runs on", &parts::device_name(&there));
+    choose(&mut ui, "Agent", "Gemini");
+    choose(&mut ui, "Account", "Gem");
+    ui.fill("Model", "gemini-2.5-flash");
+    ui.fill("Message", "hello");
+    ui.until_says("Gemini runs only on this device");
+    assert!(ui.disabled("button", "Start"));
+}
+
+#[test]
+fn the_newest_queued_prompts_stay_ours() {
+    let mut ui = start();
+    ui.act(|app| {
+        for n in (0..300).rev() {
+            drafts::queued(app, format!("{n:03}"));
+        }
+        let ours = &app.features.composer.drafts.queued;
+        assert_eq!(ours.len(), 256);
+        assert_eq!(ours.last().map(String::as_str), Some("000"));
+    });
+}

@@ -16,7 +16,7 @@ use lil_rune_core::{
 use rune::TextEdit;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     io::Write,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
@@ -309,7 +309,7 @@ struct Book {
     threads: BTreeMap<String, Saved>,
     /// Prompts this app queued. Only their sender or the owner may change
     /// them, and the server doesn't say who sent one.
-    queued: BTreeSet<String>,
+    queued: Vec<String>,
     /// By conversation, then by queued prompt.
     edits: BTreeMap<String, BTreeMap<String, String>>,
     /// The words each of those started from.
@@ -330,7 +330,7 @@ pub struct Drafts {
     pub loaded: bool,
     pub new: Draft,
     pub threads: BTreeMap<String, Draft>,
-    pub queued: BTreeSet<String>,
+    pub queued: Vec<String>,
     /// By conversation, then by queued prompt.
     pub edits: BTreeMap<String, BTreeMap<String, Edit>>,
     pub steers: BTreeMap<String, Vec<Steer>>,
@@ -649,9 +649,11 @@ fn queue(app: &mut App, job: impl FnOnce() + Send + 'static) {
 /// Remember a prompt this app queued.
 pub fn queued(app: &mut App, id: String) {
     let queued = &mut app.features.composer.drafts.queued;
-    queued.insert(id);
+    queued.retain(|known| *known != id);
+    queued.push(id);
+    // The oldest go first.
     while queued.len() > MAX_QUEUED {
-        queued.pop_first();
+        queued.remove(0);
     }
     touch(app);
 }

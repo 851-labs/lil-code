@@ -336,6 +336,10 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
     }
     let model = choice.model.as_deref();
     match agent {
+        // Another device takes these only from its own owner.
+        "gemini" | "antigravity" if matches!(choice.host, Host::Device(_)) => Some(format!(
+            "{name} runs only on this device. Choose it, or another agent."
+        )),
         "opencode" if !model.is_some_and(|model| model.starts_with("openai/")) => {
             Some("OpenCode needs a model that starts with “openai/”.".into())
         }

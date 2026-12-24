@@ -291,7 +291,7 @@ impl Ui {
     }
 
     /// Whether every matching control is disabled.
-    fn disabled(&mut self, role: &str, name: &str) -> bool {
+    pub fn disabled(&mut self, role: &str, name: &str) -> bool {
         let found = self.rt().find_all_by_role(role, name);
         found.iter().all(|control| control.disabled)
     }

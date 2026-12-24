@@ -1025,7 +1025,7 @@ fn the_sign_in_link_opens_only_on_a_press_and_is_never_shown() {
 
     ui.act(|app| login::arrange(app, "waiting", Some(LINK)));
     ui.act(|app| login::age(app, 6 * 60 * 1000));
-    assert!(ui.shows("status", "Sign-in: Expired"));
+    ui.until_shown("status", "Sign-in: Expired");
     assert!(!ui.shows("button", "Open sign-in page"));
 
     ui.act(|app| login::arrange(app, "somethingNew", Some(LINK)));
@@ -1402,4 +1402,72 @@ fn computers_that_cant_be_listed_arent_said_to_be_missing() {
     tap.pass();
     ui.act(|app| app.refresh(&Hint::Everything));
     ui.until_says("No other computers are paired");
+}
+
+/// The connection drops during a sign-in and comes back `later` ms after it
+/// began. The server has kept how it ended all along.
+fn told_after(later: u64) -> (Value, String) {
+    use crate::recovery::{Act, tapped};
+
+    let (mut ui, tap) = tapped(Server::start());
+    settings(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Check Codex");
+    save(&ui, "codex", "subscription", "Work");
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let _host = pair(&mut ui);
+    tap.set("remote.login.read", Act::LoseReply);
+    reach(&mut ui, "login-start", "Start sign-in");
+    ui.until("the sign-in", |app| {
+        app.features.accounts.login.session.is_some()
+    });
+    let id = ui
+        .app()
+        .features
+        .accounts
+        .login
+        .session_id()
+        .unwrap()
+        .to_owned();
+    let start = std::time::Instant::now();
+    let report = loop {
+        let report = ui.call("remote.login.read", json!({"loginId": id}));
+        if report["state"] == "failed" {
+            break report;
+        }
+        assert!(start.elapsed().as_secs() < 30, "{report}");
+        pause(&mut ui, 50);
+    };
+    // Away: nothing looks until the app is connected again.
+    ui.act(move |app| {
+        app.features.accounts.login.forget();
+        login::age(app, later);
+    });
+    ui.reconnect();
+    ui.until("the end", |app| !app.features.accounts.login.going());
+    // The server still knows.
+    assert_eq!(
+        ui.call("remote.login.read", json!({"loginId": id}))["state"],
+        "failed"
+    );
+    (report, ui.tree())
+}
+
+/// Looked at in time, the server's own reason is shown.
+#[test]
+fn a_sign_in_that_ended_while_away_is_told_as_it_ended() {
+    let (report, tree) = told_after(0);
+    assert!(tree.contains("Sign-in: Didn’t work"), "{report} {tree}");
+}
+
+/// Looked at six minutes after it began, the app decides by its own clock and
+/// never asks, though the server still has the answer.
+#[test]
+fn a_sign_in_that_ended_while_away_is_not_called_expired() {
+    let (report, tree) = told_after(6 * 60 * 1000);
+    assert!(
+        tree.contains("Sign-in: Didn’t work") && !tree.contains("Sign-in: Expired"),
+        "the server says {report}, the app says it expired: {}",
+        tree.contains("Sign-in: Expired")
+    );
 }
