@@ -409,7 +409,8 @@ fn found(app: &App, k: &Kit) -> El {
     if found.truncated {
         words += ". There may be more. Try more exact text";
     } else if found.count == 0 {
-        words += ". Search is case-sensitive and looks inside files";
+        words +=
+            ". Search is case-sensitive, looks inside files and skips private names such as .env";
     }
     let status = row()
         .w_full()

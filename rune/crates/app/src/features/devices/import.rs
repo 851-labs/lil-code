@@ -3,7 +3,7 @@
 //! of the exact text that was reviewed.
 
 use crate::ui::{Marked as _, Says as _};
-use crate::{App, Route, Section, app::Outcome, ui};
+use crate::{App, Route, Section, app::Outcome, features::sidebar, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
     model::Kept,
@@ -299,6 +299,9 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
          copies history only. It doesn’t resume the original session, and you can’t reply to or \
          branch from the copy.",
     ));
+    if let Some(unread) = sidebar::projects_unread(app, k) {
+        return page.child(unread);
+    }
     if choices(app).is_empty() {
         return page.child(
             Callout::info()

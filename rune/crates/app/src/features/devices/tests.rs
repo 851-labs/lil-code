@@ -557,7 +557,7 @@ fn a_long_session_is_read_page_by_page() {
 fn import_needs_a_trusted_project() {
     let mut ui = Ui::start();
     visit(&mut ui, Section::Import);
-    assert!(ui.tree().contains("Add a trusted project first"));
+    ui.until_says("Add a trusted project first");
     look(&mut ui, "import-no-project");
     press(&mut ui, "button", "Open projects");
     assert!(ui.app().route == Route::Settings(Section::Projects));

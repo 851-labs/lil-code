@@ -565,11 +565,12 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let groups = Groups::of(status);
     if status.files.is_empty() {
         let detail = match &status.head {
-            Some(_) => "Nothing has changed since the last commit.",
+            Some(_) => "Nothing listed here has changed since the last commit.",
             None => "Nothing to commit yet. Files you add show up here.",
         };
+        let detail = format!("{detail} {}", words::PRIVATE);
         return page.child(
-            ui::empty(k, "No changes", detail)
+            ui::empty(k, "No changes", &detail)
                 .key("empty")
                 .grow(1.0)
                 .shrink()
@@ -607,6 +608,15 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .wrap(),
         );
     }
+    lists = lists.child(
+        text(words::PRIVATE)
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .px(12.0)
+            .pt(8.0)
+            .w_full()
+            .wrap(),
+    );
     page = page.child(
         lists
             .key("tree-files")
@@ -866,7 +876,7 @@ pub(super) fn notes(
         } else {
             warn(
                 "Git actions are paused here",
-                "A merge, rebase or similar is unfinished, or a changed file is too large or unsupported. Finish in a terminal, then refresh.",
+                "A merge, rebase or similar is unfinished, a changed file is too large or unsupported, or a file with a private name, such as .env, is staged. Finish in a terminal, then refresh.",
             )
         });
     }

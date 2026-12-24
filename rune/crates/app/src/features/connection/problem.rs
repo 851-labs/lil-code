@@ -128,7 +128,7 @@ fn address(failure: &Failure) -> Step {
     match failure {
         Failure::Rejected { status: 401, .. } => (
             "The server didn’t accept this token",
-            "It may have been revoked or replaced. An owner token changes each time the server starts. Enter a current one.",
+            "It may have been revoked or replaced, or another server may be answering here. An owner token changes each time the server starts. Enter a current one, or check the address.",
             None,
         ),
         Failure::Offline => (

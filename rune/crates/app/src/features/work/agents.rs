@@ -87,9 +87,9 @@ pub struct Agents {
     pub stopping: HashSet<String>,
     /// The last failed start or stop.
     pub problem: Option<Failure>,
-    /// The child whose button took focus when the form went away, until its
-    /// result is in.
-    pub landed: Option<String>,
+    /// Focus went to the last child when the form went away. Until every result
+    /// is in, one can push it out of sight.
+    pub landed: bool,
     /// Children whose whole result is shown.
     pub expanded: HashSet<String>,
 }
@@ -225,15 +225,15 @@ pub fn load(app: &mut App) {
                 Ok(list) => {
                     agents.failure = None;
                     let last = list.children.last();
-                    let running = last.is_some_and(|child| child.result.is_none());
+                    let running = list.children.iter().any(|child| child.result.is_none());
                     let last = last.map(|child| child.thread_id.clone());
-                    // A result comes after focus went there, and pushes it away.
-                    let mut done = list.children.iter().filter(|c| c.result.is_some());
-                    let landed =
-                        (agents.landed).take_if(|id| done.any(|child| child.thread_id == *id));
+                    // Any agent's result can come after focus went there, and
+                    // pushes it away.
+                    let landed = agents.landed;
+                    agents.landed = landed && running;
                     agents.list = Some(list);
                     agents.applied += 1;
-                    if landed.is_some() {
+                    if landed {
                         app.keep = Some("agents-scroll");
                     }
                     let full = app
@@ -245,7 +245,7 @@ pub fn load(app: &mut App) {
                         // The form for another one goes away.
                         let open = format!("agent-open-{last}");
                         app.leave.push((open, vec!["agents-start".into()]));
-                        state(app).landed = running.then_some(last);
+                        state(app).landed = running;
                     }
                 }
                 Err(failure) => {

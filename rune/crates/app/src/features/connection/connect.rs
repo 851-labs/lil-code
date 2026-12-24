@@ -409,10 +409,13 @@ pub fn connect_address(app: &mut App) {
             }
             Err(failure) => {
                 if failure.revoked() {
-                    // It can't work again. Don't keep or resend it.
                     setup(app).fields.token.clear();
                     if !new {
-                        forget_token(app);
+                        // Another server may be answering here, so the token
+                        // stays until it's replaced or forgotten. It isn't sent
+                        // again without a press.
+                        app.features.connection.saved.reconnect = false;
+                        save(app);
                     }
                 }
                 if !new && matches!(failure, Failure::Invalid(_)) {

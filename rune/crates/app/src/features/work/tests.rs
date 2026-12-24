@@ -1278,6 +1278,6 @@ fn an_old_result_never_scrolls_the_agents_back() {
     for _ in 0..3 {
         ui.act(agents::load);
         ui.hold();
-        assert!(ui.app().features.work.agents.landed.is_none());
+        assert!(!ui.app().features.work.agents.landed);
     }
 }

@@ -84,13 +84,36 @@ enum Page {
     Create,
 }
 
+/// What GitHub has for a branch.
+struct Found {
+    pulls: Vec<Pull>,
+    /// There are others that weren't sent.
+    more: bool,
+}
+
+impl Found {
+    /// Anyone's fork can have a branch with the same name. Only this
+    /// repository's own can be what was published.
+    fn of(list: PullList, repository: &str) -> Self {
+        let sent = u32::try_from(list.pulls.len()).unwrap_or(u32::MAX);
+        let ours = |pull: &Pull| {
+            let from = pull.head_repository.as_deref();
+            from.is_some_and(|from| from.eq_ignore_ascii_case(repository))
+        };
+        Self {
+            more: list.truncated || list.total_count > sent,
+            pulls: list.pulls.into_iter().filter(ours).collect(),
+        }
+    }
+}
+
 /// What GitHub shows for a branch whose publication wasn't confirmed.
 struct Lost {
     request: String,
     repository: String,
     head: String,
     title: String,
-    found: Option<Result<Vec<Pull>, Failure>>,
+    found: Option<Result<Found, Failure>>,
 }
 
 #[derive(Default)]
@@ -651,7 +674,7 @@ fn look(app: &mut App) {
             if let Some(lost) = &mut pulls(app).lost
                 && lost.request == request
             {
-                lost.found = Some(result.map(|list| list.pulls));
+                lost.found = Some(result.map(|list| Found::of(list, &lost.repository)));
                 let words = found(lost);
                 app.say.push(words);
             }
@@ -820,7 +843,7 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
             "#{number} {}, {}, {} into {}",
             words::name(&pull.title),
             standing(pull),
-            words::name(&pull.head),
+            source(pull),
             words::name(&pull.base)
         ))
         .w_full()
@@ -849,7 +872,7 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
         .child(
             text(format!(
                 "#{number} · {} → {}",
-                words::name(&pull.head),
+                source(pull),
                 words::name(&pull.base)
             ))
             .font(k.ty.small)
@@ -877,6 +900,17 @@ fn standing(pull: &Pull) -> String {
     match (pull.state.as_str(), pull.draft) {
         ("OPEN" | "open", true) => "Draft".into(),
         (state, _) => plain(state),
+    }
+}
+
+/// The branch, and whose it is when it comes from a fork.
+fn source(pull: &Pull) -> String {
+    match &pull.head_repository {
+        Some(other) if !other.eq_ignore_ascii_case(&pull.repository) => {
+            words::name(&format!("{other}:{}", pull.head))
+        }
+        Some(_) => words::name(&pull.head),
+        None => format!("{} (its repository was deleted)", words::name(&pull.head)),
     }
 }
 
@@ -1073,16 +1107,10 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
 }
 
 fn origin(pull: &Pull) -> String {
-    let from = match &pull.head_repository {
-        Some(other) if !other.eq_ignore_ascii_case(&pull.repository) => {
-            words::name(&format!("{other}:{}", pull.head))
-        }
-        Some(_) => words::name(&pull.head),
-        None => format!("{} (its repository was deleted)", words::name(&pull.head)),
-    };
     format!(
-        "{} · {from} → {} · {}",
+        "{} · {} → {} · {}",
         words::name(&pull.repository),
+        source(pull),
         words::name(&pull.base),
         words::sha(&pull.head_oid)
     )
@@ -1313,9 +1341,14 @@ fn create(app: &App, k: &Kit) -> El {
             k,
             "Lil Code doesn’t push. Push the branch yourself first, so GitHub has this exact commit.",
         ));
-    if dirty {
-        page = page.child(small(k, "Uncommitted changes won’t be part of it."));
-    }
+    page = page.child(small(
+        k,
+        if dirty {
+            "Uncommitted changes won’t be part of it."
+        } else {
+            "Uncommitted changes won’t be part of it. Ones to files with private names, such as .env, are never listed here."
+        },
+    ));
     let publishing = writes::publication(app)
         .is_some_and(|waiting| waiting.sending && writes::from_here(app, &waiting.write));
     let ready = plan.is_ok() && !unsettled(app);
@@ -1361,12 +1394,15 @@ fn found(lost: &Lost) -> String {
             let place = words::name(&lost.repository);
             format!("{about} {why} Look at {place} on GitHub yourself.")
         }
-        Some(Ok(found)) if found.is_empty() => format!(
+        Some(Ok(found)) if found.more => format!(
+            "{about} GitHub has more pull requests from branches called {head} than can be listed here. Look there yourself."
+        ),
+        Some(Ok(found)) if found.pulls.is_empty() => format!(
             "{about} GitHub shows no open pull request from {head} right now. It can take a moment to appear."
         ),
         Some(Ok(found)) => format!(
             "{about} GitHub shows {} open from {head}.",
-            words::count(found.len(), "pull request", "pull requests"),
+            words::count(found.pulls.len(), "pull request", "pull requests"),
         ),
     }
 }
@@ -1375,7 +1411,8 @@ fn found(lost: &Lost) -> String {
 fn unknown(k: &Kit, lost: &Lost) -> El {
     let title = "Check GitHub before publishing again";
     let mut actions = row().w_full().pt(6.0).gap(6.0).flex_wrap();
-    for pull in lost.found.iter().flatten().flatten() {
+    let found_now = lost.found.iter().flatten();
+    for pull in found_now.flat_map(|found| &found.pulls) {
         let number = pull.number;
         actions = actions.child(ui::button(
             k,

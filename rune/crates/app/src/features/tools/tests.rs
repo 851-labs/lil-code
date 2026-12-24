@@ -170,7 +170,7 @@ fn until_text(ui: &mut Ui, words: &str) {
 fn only_reviewed_and_selected_tools_are_approved() {
     let mut ui = Ui::start();
     ui.act(|app| app.go(Route::Settings(Section::Tools)));
-    assert!(ui.tree().contains("no projects here yet"));
+    until_text(&mut ui, "no projects here yet");
     let project = ui.project("Sample");
     let path = program(&ui);
     open(&mut ui, "Sample");

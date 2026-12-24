@@ -10,6 +10,7 @@ use crate::ui::Marked as _;
 use crate::{
     App, Section,
     app::now_ms,
+    features::{accounts, sidebar},
     ui::{self, visible},
 };
 use lil_rune_core::protocol::{Access, TaskTrigger, methods::TASK_CREATE};
@@ -154,7 +155,9 @@ fn menu(
 fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -> El {
     let draft = &app.features.work.tasks.draft;
     let projects = draft::usable_projects(app);
-    let project = if projects.is_empty() {
+    let project = if let Some(unread) = sidebar::projects_unread(app, k) {
+        unread
+    } else if projects.is_empty() {
         missing(
             k,
             "Project",
@@ -191,7 +194,9 @@ fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -
             (
                 "task-agent",
                 "Agent",
-                if agents.is_empty() {
+                if agents.is_empty() && accounts::known(app) != Some(true) {
+                    "Agents didn’t load"
+                } else if agents.is_empty() {
                     "No agent can run tasks here"
                 } else {
                     "Choose an agent"

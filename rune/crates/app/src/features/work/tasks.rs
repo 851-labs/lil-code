@@ -100,6 +100,7 @@ pub struct Tasks {
     pub list: Option<TaskList>,
     pub failure: Option<Failure>,
     pub latest: HashMap<String, Run>,
+    pub latest_failed: HashSet<String>,
     /// Tasks whose latest run still needs a read, one at a time.
     pending: VecDeque<String>,
     latest_gate: Gate,
@@ -177,6 +178,7 @@ pub fn load(app: &mut App) {
 fn loaded(app: &mut App, list: TaskList) {
     let tasks = state(app);
     tasks.failure = None;
+    tasks.latest_failed.clear();
     let ids: HashSet<&String> = list.tasks.iter().map(|task| &task.task_id).collect();
     tasks.latest.retain(|id, _| ids.contains(id));
     if (tasks.history.as_ref()).is_some_and(|open| !ids.contains(&open.task_id)) {
@@ -218,10 +220,13 @@ fn load_latest(app: &mut App) {
         if state(app).latest_gate.finish(ticket).is_none() {
             return;
         }
-        if let Ok(RunPage { runs, .. }) = result
-            && let Some(run) = runs.into_iter().next()
-        {
-            state(app).latest.insert(id, run);
+        match result.map(|page: RunPage| page.runs.into_iter().next()) {
+            Ok(Some(run)) => {
+                state(app).latest.insert(id, run);
+            }
+            _ => {
+                state(app).latest_failed.insert(id);
+            }
         }
         load_latest(app);
     });

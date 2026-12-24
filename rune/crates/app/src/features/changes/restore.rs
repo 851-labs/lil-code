@@ -521,8 +521,8 @@ fn problem(k: &Kit, failure: &Failure) -> El {
     };
     match failure.code() {
         Some("stale_state") => warn(
-            "The file changed",
-            "It no longer matches what this turn left, so this can’t be undone safely from here. It may already be restored. Open the file to check.",
+            "The checkout changed",
+            "The file, what’s staged or the current commit isn’t what this turn left, so this can’t be undone safely from here. It may already be restored. Open the file to check.",
         ),
         _ => words::trouble(k, failure),
     }
@@ -548,8 +548,8 @@ fn lost(k: &Kit, lost: &Lost, checking: bool) -> El {
             "The file is still exactly as previewed. You can try again.",
         ),
         Outcome::Moved => (
-            "The file is different now",
-            "It was probably restored. Open it to be sure, and look beside it for hidden files that start with .lil-restore-.",
+            "The checkout is different now",
+            "The file was probably restored, but staging or committing can look the same. Open it to be sure, and look beside it for hidden files that start with .lil-restore-.",
         ),
     };
     let request = lost.request.clone();

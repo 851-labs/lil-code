@@ -681,6 +681,58 @@ fn agents_that_never_loaded_are_not_called_missing() {
 }
 
 #[test]
+fn projects_that_never_loaded_are_not_called_missing() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.project("shop");
+    proxy.lose_replies(true);
+    ui.act(|app| {
+        app.features.sidebar.forget();
+        app.shared.projects.clear();
+        app.refresh(&crate::app::Hint::Everything);
+        app.go(Route::Settings(crate::Section::Tools));
+    });
+    ui.until_shown("button", "Load projects again");
+    assert!(!ui.tree().contains("There are no projects here yet"));
+    ui.audit();
+    ui.act(|app| app.go(Route::Settings(crate::Section::Import)));
+    ui.until_shown("button", "Load projects again");
+    assert!(!ui.tree().contains("Add a trusted project first"));
+    ui.snap("import-unread");
+    proxy.lose_replies(false);
+    ui.press("button", "Load projects again");
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    assert!(!ui.shows("button", "Load projects again"));
+}
+
+#[test]
+fn a_chosen_agent_is_never_swapped_for_another() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.until("the lists", |app| accounts::known(app) == Some(true));
+    ui.act(|app| app.features.composer.drafts.new.start.agent = Some("opencode".into()));
+    ui.fill("Message", "for OpenCode only");
+    ui.until_says("Add a OpenCode account");
+    proxy.lose_replies(true);
+    ui.act(|app| {
+        app.features.accounts.forget();
+        app.shared.agents.clear();
+        app.refresh(&crate::app::Hint::Everything);
+    });
+    ui.until_says("The list of agents didn’t load.");
+    proxy.lose_replies(false);
+    ui.press("button", "Load agents again");
+    ui.until("agents", |app| accounts::known(app) == Some(true));
+    // One the server doesn't have at all is said, not replaced.
+    ui.act(|app| app.shared.agents.retain(|agent| agent.agent != "opencode"));
+    ui.until_says("OpenCode isn’t available. Choose another agent.");
+    ui.audit();
+    // Return is the other way to start.
+    ui.rt().focus_by_role("textbox", "Message");
+    ui.key(Key::Enter);
+    ui.settle();
+    assert_eq!(calls(&mut ui, "thread.start"), 0);
+}
+
+#[test]
 fn a_lost_reply_keeps_the_draft_through_a_relaunch() {
     let (mut ui, proxy, _net) = lossy();
     ui.fill("Message", "only once");

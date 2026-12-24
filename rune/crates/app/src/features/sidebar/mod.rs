@@ -10,13 +10,13 @@ mod sent;
 #[cfg(test)]
 mod tests;
 
-use crate::{App, Hint, Route, Section};
+use crate::{App, Hint, Route, Section, ui};
 use actions::{Edit, Mark, Subject};
 pub use column::listed;
 use lil_rune_core::Failure;
 use order::{Group, Row};
-use rune::{Cx, El, TextEdit};
-use rune_kit::Kit;
+use rune::{Cx, El, TextEdit, col, row};
+use rune_kit::{ButtonVariant, Kit};
 use std::collections::HashSet;
 
 /// Every method this feature owns, each reachable from its views.
@@ -62,6 +62,37 @@ pub struct State {
     /// The last action that didn't work.
     problem: Option<Failure>,
     projects: projects::State,
+}
+
+/// What to show in place of a list of projects that was never read, because an
+/// empty one says nothing then.
+pub fn projects_unread(app: &App, k: &Kit) -> Option<El> {
+    let loads = &app.features.sidebar.loads;
+    if loads.projects_ready {
+        return None;
+    }
+    let Some(failure) = &loads.projects_failure else {
+        return Some(ui::loading(k, "Loading projects"));
+    };
+    let again = ui::button(
+        k,
+        "projects-again",
+        "Load projects again",
+        ButtonVariant::Neutral,
+        true,
+        |app, _| {
+            let heir = app.page_key();
+            app.pass("projects-again", heir);
+            load::reload(app);
+        },
+    );
+    Some(
+        col()
+            .w_full()
+            .gap(8.0)
+            .child(ui::failure(k, failure))
+            .child(row().child(again)),
+    )
 }
 
 impl State {

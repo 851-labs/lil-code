@@ -89,10 +89,11 @@ fn choice<'a>(app: &'a App, draft: &'a Draft) -> Choice<'a> {
         Some(id) if devices.iter().any(|device| device.device_id == id) => Host::Device(id),
         Some(id) => Host::Missing(id),
     };
+    // A chosen agent is kept when it isn't listed, so another never takes its
+    // place unasked.
     let agent = start
         .agent
         .as_deref()
-        .filter(known)
         .or_else(|| preferred.filter(known))
         .map(str::to_owned)
         .or_else(|| {
@@ -279,6 +280,17 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
     };
     if let Some(words) = parts::outdated(app) {
         return Some(words);
+    }
+    if !agents(app).iter().any(|(name, ..)| name == agent) {
+        return Some(unread(app).map_or_else(
+            || {
+                format!(
+                    "{} isn’t available. Choose another agent.",
+                    parts::agent_name(agent)
+                )
+            },
+            Into::into,
+        ));
     }
     let known = models(app, Some(agent), choice.account);
     let model = known
@@ -544,7 +556,11 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
     let agent = Pick {
         key: "new-agent",
         label: "Agent",
-        placeholder: "No agents yet",
+        placeholder: if options.len() == 0 {
+            "No agents yet"
+        } else {
+            "Choose an agent"
+        },
         options: options.collect(),
         current: choice.agent.as_deref(),
         enabled,

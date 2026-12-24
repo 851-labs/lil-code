@@ -8,6 +8,7 @@ use super::{
 use crate::{
     App,
     app::now_ms,
+    features::accounts,
     ui::{self, visible},
 };
 use lil_rune_core::{
@@ -305,6 +306,37 @@ fn facts(app: &App, list: &TaskList, task: &Task, k: &Kit, h24: bool) -> El {
             &run.status,
             Some(&format!("{} ago", ui::ago(run.started_at, now_ms())).replace("now ago", "now")),
         ),
+        None if app
+            .features
+            .work
+            .tasks
+            .latest_failed
+            .contains(&task.task_id) =>
+        {
+            let id = task.task_id.clone();
+            let key = format!("task-latest-{id}");
+            row()
+                .items_center()
+                .gap(8.0)
+                .child(text("Didn’t load").font(k.ty.ui).color(k.c.text_muted))
+                .child(
+                    ui::button(
+                        k,
+                        &key.clone(),
+                        "Try again",
+                        ButtonVariant::Ghost,
+                        true,
+                        move |app, _| {
+                            app.pass(&key, format!("task-history-{id}"));
+                            tasks::load(app);
+                        },
+                    )
+                    .label(format!(
+                        "Try again to load the last run: {}",
+                        words::brief(&task.prompt)
+                    )),
+                )
+        }
         None => text(if task.run_count == 0 {
             "Never run"
         } else {
@@ -461,7 +493,13 @@ fn details(app: &App, task: &Task, k: &Kit) -> El {
             .iter()
             .find(|account| &account.account_id == id)
             .map_or_else(
-                || "an account that’s no longer listed".into(),
+                || {
+                    if accounts::known(app) == Some(true) {
+                        "an account that’s no longer listed".into()
+                    } else {
+                        "an account whose details didn’t load".into()
+                    }
+                },
                 |account| visible(&account.name),
             )
     });

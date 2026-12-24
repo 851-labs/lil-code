@@ -614,12 +614,15 @@ fn revocation_while_connected_clears_everything_and_offers_a_way_back() {
     // The dead token isn't offered again.
     assert!(!ui.shows("button", "Forget saved token"));
 
-    // The next launch finds that the saved token is dead and wipes it.
+    // The next launch finds that the server refuses the saved token. It's kept,
+    // because another server could be answering, until the person lets it go.
     relaunch(&mut ui);
     ui.until("the dead token", |app| {
         app.features.connection.setup.problem.is_some()
     });
     let secrets = ui.app().secrets.clone();
+    assert!(secrets.load(TOKEN).unwrap().is_some());
+    press(&mut ui, "button", "Forget saved token");
     ui.until("the wipe", move |_| secrets.load(TOKEN).unwrap().is_none());
     assert_private(&mut ui, &token);
     let owner = ui.server.token.clone();
@@ -964,7 +967,7 @@ fn a_new_server_says_how_to_turn_on_an_agent() {
     ui.until_says("choose the program for Codex");
     ui.act(|app| app.go(Route::New));
     ui.settle();
-    assert!(ui.tree().contains("choose the agent’s program"));
+    ui.until_says("choose the agent’s program");
     ui.audit();
     ui.snap("connection-new-agents-off");
 }
@@ -1369,4 +1372,59 @@ fn a_restart_never_takes_focus_from_elsewhere() {
     ui.until_focused("Folder path");
     ui.type_out("x");
     assert!(ui.tree().contains("/tmp/x"), "{}", ui.tree());
+}
+
+#[test]
+fn a_saved_token_survives_another_server_at_its_address() {
+    use std::io::{Read, Write};
+    let mut ui = Ui::unconnected(Server::start());
+    let (_, token) = issue_directly(&ui, &["read"]);
+    let other = Server::start();
+    let target = std::sync::Arc::new(std::sync::Mutex::new(ui.server.url.clone()));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let now = target.clone();
+    std::thread::spawn(move || {
+        for app in listener.incoming().flatten() {
+            let to = now.lock().unwrap().trim_start_matches("http://").to_owned();
+            let Ok(server) = std::net::TcpStream::connect(to) else {
+                continue;
+            };
+            for (mut a, mut b) in [
+                (app.try_clone().unwrap(), server.try_clone().unwrap()),
+                (server, app),
+            ] {
+                std::thread::spawn(move || {
+                    let mut buffer = [0; 65536];
+                    while let Ok(count @ 1..) = a.read(&mut buffer) {
+                        if b.write_all(&buffer[..count]).is_err() {
+                            break;
+                        }
+                    }
+                    b.shutdown(std::net::Shutdown::Both).ok();
+                });
+            }
+        }
+    });
+    choose_address(&mut ui, &url, &token);
+    press(&mut ui, "button", "Connect");
+    ui.until("a live connection", |app| app.live);
+    let secrets = ui.app().secrets.clone();
+    ui.until("kept", |app| app.features.connection.saved.token_kept);
+    *target.lock().unwrap() = other.url.clone();
+    relaunch(&mut ui);
+    assert!(refused(&mut ui).revoked());
+    assert!(ui.tree().contains("another server may be answering here"));
+    ui.until("the choice on disk", |app| {
+        app.features.connection.writer.idle()
+    });
+    assert!(secrets.load(TOKEN).unwrap().is_some());
+    // It isn't sent again without a press, even to the right server.
+    *target.lock().unwrap() = ui.server.url.clone();
+    relaunch(&mut ui);
+    ui.until_shown("button", "Forget saved token");
+    ui.settle();
+    assert!(ui.app().api.is_none());
+    press(&mut ui, "button", "Connect");
+    ui.until("the first server", |app| app.live);
 }

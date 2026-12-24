@@ -9,7 +9,7 @@ use super::{
     queue,
     send::{self, Act, Plan},
 };
-use crate::{App, ui};
+use crate::{App, features::accounts, ui};
 use lil_rune_core::{
     model::{Activity, Open, Thread},
     protocol::{
@@ -460,6 +460,9 @@ fn footer(app: &App, k: &Kit, thread: &Thread, action: Option<&str>) -> El {
     let mut facts = vec![];
     if let Some(id) = &thread.account_id {
         let account = app.shared.accounts.iter().find(|a| a.account_id == *id);
+        if account.is_none() && accounts::known(app) != Some(true) {
+            facts.push("Account details didn’t load".into());
+        }
         facts.extend(account.map(|account| ui::visible(&account.name)));
         if account.is_some_and(parts::billed) {
             facts.push("Billed to its API key".into());

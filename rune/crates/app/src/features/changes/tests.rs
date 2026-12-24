@@ -425,7 +425,7 @@ fn an_edit_between_preview_and_restore_wins() {
     press(&mut ui, "Restore file…");
     fs::write(&file, "fn main() { mine() }\n").unwrap();
     press(&mut ui, "Restore file");
-    until_text(&mut ui, "The file changed");
+    until_text(&mut ui, "The checkout changed");
     ui.snap("changes-restore-stale");
     ui.audit();
     assert_eq!(fs::read_to_string(&file).unwrap(), "fn main() { mine() }\n");
@@ -452,14 +452,14 @@ fn a_lost_restore_is_compared_before_anything_is_offered() {
     assert!(!enabled(&mut ui, "button", "Restore file…"));
     ui.until("the connection", |app| app.live);
     press(&mut ui, "Preview again");
-    until_text(&mut ui, "The file is different now");
+    until_text(&mut ui, "The checkout is different now");
     // Looking once more must not take the restored file for an untouched one.
     press(&mut ui, "Preview again");
     ui.until("the second look", |app| {
         let page = app.features.changes.turns.restore.as_ref();
         page.is_some_and(|page| !page.busy())
     });
-    until_text(&mut ui, "The file is different now");
+    until_text(&mut ui, "The checkout is different now");
     ui.audit();
     ui.snap("changes-restore-lost");
     assert_eq!(fs::read_to_string(&file).unwrap(), before);
@@ -1000,6 +1000,9 @@ if made.exists():
                          "2" * 40 if mode == "moved" else oid, saved.get("body") or ""))
 if mode == "odd":
     pulls = [pull(7, "Looks \u202efine", "greet\u2066ing", False, oid, "Says \u202ehello.")]
+if mode == "fork":
+    pulls = [pull(9, "Something unrelated", "feature/one", False, "3" * 40, "Mine.")]
+    pulls[0]["headRepository"] = {**repo, "nameWithOwner": "stranger/sample"}
 def respond(data):
     print(json.dumps({"data": data}))
     sys.exit(0)
@@ -1030,6 +1033,8 @@ if q.startswith("query LilCodeVerify"):
     repo["head"] = {"target": {"oid": "1" * 40 if mode == "stale" else oid}}
     respond({"repository": repo})
 assert q.startswith("mutation LilCodeCreate")
+if mode == "fork":
+    sys.exit(1)
 payload = v["input"]
 made.write_text(json.dumps(payload))
 if mode == "ambiguous":
@@ -1858,7 +1863,7 @@ fn an_unconfirmed_restore_stops_another_after_leaving_the_page() {
             press(&mut ui, "Back to changes");
         }
         press(&mut ui, "Restore src/main.rs");
-        until_text(&mut ui, "The file is different now");
+        until_text(&mut ui, "The checkout is different now");
         assert!(!enabled(&mut ui, "button", "Restore file…"));
     }
     ui.snap("changes-restore-earlier");
@@ -2007,7 +2012,7 @@ fn a_new_conversation_shows_its_projects_panel() {
     // Another project replaces everything shown.
     ui.press("combobox", "Project");
     ui.press("option", "other");
-    until_text(&mut ui, "Nothing has changed since the last commit.");
+    until_text(&mut ui, "Nothing listed here has changed");
     assert!(!has(&mut ui, "draft.txt"));
     ui.press("radio", "Files");
     ui.until_shown("treeitem", "README.md");
@@ -2478,7 +2483,7 @@ fn a_restore_confirmed_later_closes_its_page() {
     ui.until("the page to close", |app| {
         app.unresolved.is_empty() && app.features.changes.turns.restore.is_none()
     });
-    assert!(!ui.tree().contains("The file changed"));
+    assert!(!ui.tree().contains("The checkout changed"));
 }
 
 /// A refusal is said wherever the person is by then.
@@ -2740,4 +2745,75 @@ fn a_branch_name_the_server_cant_publish_is_named_early() {
     });
     compose(&mut ui);
     until_text(&mut ui, "The server can’t publish a branch with this name.");
+}
+
+/// The server leaves these files out of the status without a flag.
+#[test]
+fn changes_to_private_names_are_never_denied() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    fs::create_dir_all(repo.join("src/auth")).unwrap();
+    fs::write(repo.join("src/auth/login.rs"), "fn a() {}\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "auth"]);
+    git(&repo, &["branch", "other"]);
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("src/auth/login.rs"), "fn b() {}\n").unwrap();
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ready(&mut ui);
+    loaded(&mut ui);
+    until_text(&mut ui, "Nothing listed here has changed");
+    assert!(has(&mut ui, "Files with private names, such as .env"));
+    ui.audit();
+    ui.snap("changes-private");
+    git(&repo, &["add", "."]);
+    ui.act(|app| super::refresh(app, &Hint::Everything));
+    until_text(
+        &mut ui,
+        "a file with a private name, such as .env, is staged",
+    );
+    // The same goes for a turn that changed nothing else.
+    git(&repo, &["reset", "-q", "--hard"]);
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("src/auth/login.rs"), "fn c() {}\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    view(&mut ui, View::Conversation);
+    until_text(&mut ui, "when only files with private names did");
+}
+
+#[test]
+fn restore_doesnt_blame_the_file_for_what_was_staged() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("src/main.rs"), "fn main() {}\n").unwrap();
+    });
+    git(&repo, &["add", "src/main.rs"]);
+    show(&mut ui, &thread);
+    press(&mut ui, "Restore src/main.rs");
+    until_text(&mut ui, "The checkout changed");
+    assert!(has(&mut ui, "what’s staged or the current commit"));
+}
+
+#[test]
+fn a_strangers_fork_never_counts_as_the_publication() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    compose(&mut ui);
+    github.mode("fork");
+    press(&mut ui, "Publish…");
+    press(&mut ui, "Publish");
+    until_text(&mut ui, "Check GitHub before publishing again");
+    ui.hears("no open pull request from feature/one");
+    assert!(!github.path("made").exists());
+    assert!(!ui.shows("button", "See #9"));
+    press(&mut ui, "Back to pull requests");
+    press(&mut ui, "Show");
+    until_text(&mut ui, "stranger/sample:feature/one");
+    ui.audit();
 }

@@ -14,7 +14,7 @@ mod tests;
 mod text;
 
 use crate::ui::{Marked as _, Says as _};
-use crate::{App, Hint, Route, Section, ui};
+use crate::{App, Hint, Route, Section, features::sidebar, ui};
 use lil_rune_core::{
     Failure,
     protocol::{ProjectView, methods::Method},
@@ -180,6 +180,9 @@ pub fn section(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El
              Approvals stay on this device.",
         ))
         .child(picker(app, k, layer));
+    if let Some(unread) = sidebar::projects_unread(app, k) {
+        return page.child(unread);
+    }
     let state = &app.features.tools;
     let Some(project) = state.project.as_deref().and_then(|id| app.project(id)) else {
         return page.child(ui::note(

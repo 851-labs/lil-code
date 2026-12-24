@@ -6,6 +6,9 @@ use lil_rune_core::Failure;
 use rune::{El, col, text};
 use rune_kit::{Callout, Kit};
 
+/// The server leaves these out of a checkout's status without a flag.
+pub(super) const PRIVATE: &str = "Files with private names, such as .env or anything in a folder called auth, are never listed here. Check those in a terminal.";
+
 /// A title and what to do next, for the codes worth explaining here.
 pub(super) fn explain(failure: &Failure) -> Option<(&'static str, &'static str)> {
     Some(match failure.code()? {
@@ -31,7 +34,7 @@ pub(super) fn explain(failure: &Failure) -> Option<(&'static str, &'static str)>
         ),
         "dirty_checkout" => (
             "Commit your changes first",
-            "Switching could overwrite edits, so the checkout must be clean. Nothing was changed.",
+            "Switching could overwrite edits, so the checkout must be clean. Nothing was changed. If nothing is listed, a file with a private name, such as .env, has changes. Check in a terminal.",
         ),
         "switch_failed" => (
             "Couldn’t switch branch",
@@ -54,16 +57,16 @@ pub(super) fn explain(failure: &Failure) -> Option<(&'static str, &'static str)>
             "Its folder may have been moved, or its worktree removed.",
         ),
         "git_unavailable" => (
-            "Git isn’t available",
-            "The server couldn’t run Git. Check that it’s installed on this computer.",
+            "Git didn’t work here",
+            "Check that Git is installed on this computer. A checkout with thousands of changed files, or one that takes too long to read, needs a terminal instead.",
         ),
         "unsupported_git_config" => (
             "This repository isn’t supported",
             "Its Git settings would run other programs or use a layout the server avoids. Use a terminal instead.",
         ),
         "stale_state" => (
-            "The file changed",
-            "It no longer matches what was reviewed, so nothing was done.",
+            "The checkout changed",
+            "The file, what’s staged or the current commit isn’t what was reviewed, so nothing was done.",
         ),
         "restore_unavailable" => (
             "Can’t restore this",
