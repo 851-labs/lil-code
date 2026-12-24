@@ -40,6 +40,9 @@ pub(super) struct Entry {
     pub withheld: bool,
     /// The patch stops early.
     pub cut: bool,
+    /// What the server said about the patch, which on the last file can also
+    /// mean that more files follow.
+    truncated: bool,
     /// What became of its permissions or kind, which the lines don't show.
     pub mode: Option<String>,
     /// Some characters in it are spelled out.
@@ -271,6 +274,7 @@ impl Parsed {
             binary: parts.iter().any(|part| part.binary),
             withheld,
             cut: truncated && !withheld,
+            truncated,
             mode,
             spelled,
             long,
@@ -325,7 +329,7 @@ impl Files {
 
     /// Whether the server may have left more files out.
     pub fn shortened(&self) -> bool {
-        self.entries.len() >= LISTED
+        self.entries.len() >= LISTED || self.entries.last().is_some_and(|last| last.truncated)
     }
 }
 
@@ -658,9 +662,15 @@ fn cautions(files: &Files) -> Vec<String> {
             "Some lines are too long to draw and are cut short in {names}. Each has a button to show it all."
         ));
     }
-    if let Some(names) = named(&|entry| entry.cut) {
+    let last = files.entries.last().map(|entry| entry.first);
+    if let Some(names) = named(&|entry| entry.cut && Some(entry.first) != last) {
         notes.push(format!(
             "The server kept only the start of the patch for {names}."
+        ));
+    }
+    if let Some(name) = named(&|entry| entry.cut && Some(entry.first) == last) {
+        notes.push(format!(
+            "The server stopped at {name}. Its patch may be cut short, and files after it may be missing."
         ));
     }
     let modes = |entry: &Entry| Some(format!("{} is {}.", entry.name(), entry.mode.as_ref()?));

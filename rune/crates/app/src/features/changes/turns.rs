@@ -6,7 +6,11 @@ use super::{
     restore::{self, Restore},
     words,
 };
-use crate::{App, features::composer::access_name, ui};
+use crate::{
+    App,
+    features::composer::access_name,
+    ui::{self, Says as _},
+};
 use lil_rune_core::{
     Failure, Gate,
     model::{Activity, Open, Snapshot, Thread},
@@ -429,10 +433,20 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
         };
         return page.child(ui::empty(k, "No changes to show", detail).grow(1.0));
     }
-    let mut about = "What changed during this turn. Later edits aren’t included.".to_owned();
     if files.shortened() {
-        about.push_str(" There may be more files than the ones listed.");
+        page = page.child(
+            col().px(12.0).pb(8.0).child(
+                Callout::warning()
+                    .wrap_anywhere()
+                    .says(
+                        "There may be more changed files",
+                        "The server limits how much it lists for one turn. Check the working tree before you rely on this.",
+                    )
+                    .build(k),
+            ),
+        );
     }
+    let mut about = "What changed during this turn. Later edits aren’t included.".to_owned();
     if let Some(turn) = state.turn().filter(|turn| turn.id == saved.turn) {
         let access = match &turn.access {
             Open::Known(access) => access_name(*access).to_owned(),

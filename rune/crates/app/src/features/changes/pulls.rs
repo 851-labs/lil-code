@@ -379,6 +379,19 @@ enum Part {
     Body,
 }
 
+/// The branch names the server takes for a pull request.
+fn publishable(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_./".contains(&b);
+    let part = |s: &str| !s.is_empty() && !s.starts_with('.') && !s.ends_with(".lock");
+    (1..=250).contains(&name.len())
+        && name != "HEAD"
+        && !name.starts_with('-')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && name.bytes().all(plain)
+        && name.split('/').all(part)
+}
+
 /// What would be published, or what's missing.
 fn plan(app: &App) -> Result<Plan, (Part, &'static str)> {
     let place = place(app).ok_or((Part::Checkout, "The checkout hasn’t loaded yet."))?;
@@ -409,11 +422,16 @@ fn plan(app: &App) -> Result<Plan, (Part, &'static str)> {
             "Create a branch for your work first. It can’t merge into itself.",
         ));
     }
-    let ascii = |name: &str| name.is_ascii() && name.len() <= 250;
-    if !ascii(&base) || !ascii(&head) {
+    if !publishable(&head) {
+        return Err((
+            Part::Checkout,
+            "The server can’t publish a branch with this name. Rename the branch to use only plain letters, numbers and - _ . /",
+        ));
+    }
+    if !publishable(&base) {
         return Err((
             Part::Base,
-            "A pull request branch can only use plain letters, numbers and symbols.",
+            "The server can’t publish to a branch with this name. It takes only plain letters, numbers and - _ . /",
         ));
     }
     let title = draft.title.text.trim().to_owned();

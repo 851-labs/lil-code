@@ -1321,3 +1321,43 @@ fn pause(ui: &mut Ui, ms: u64) {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
+
+/// Only a list that was read can say that an account is gone.
+#[test]
+fn an_account_list_that_didnt_load_is_not_a_removed_account() {
+    use crate::recovery::{Act, tapped};
+    let (ui, tap) = tapped(Server::start());
+    let work = ui.call(
+        "account.save",
+        json!({"requestId": "a", "agent": "codex", "auth": "subscription", "name": "Work"}),
+    )["accountId"]
+        .clone();
+    for (id, key, value) in [
+        ("b", "defaultAgent", json!("codex")),
+        ("c", "defaultAccountId", work),
+    ] {
+        ui.call(
+            "preferences.set",
+            json!({"requestId": id, "key": key, "value": value}),
+        );
+    }
+    tap.set("account.list", Act::LoseReply);
+    let mut ui = general_on(ui);
+    ui.act(|app| {
+        app.features.accounts.accounts = Default::default();
+        app.features.accounts.entries.clear();
+        app.refresh(&crate::Hint::Everything);
+    });
+    ui.until("the failure", |app| {
+        app.features.accounts.accounts.failure.is_some()
+    });
+    ui.settle();
+    assert!(!ui.tree().contains("no longer exists"));
+    assert!(!ui.tree().contains("needs an account."));
+    assert!(!ui.shows("button", "Clear the account"));
+    ui.audit();
+    tap.pass();
+    ui.press("button", "Load accounts again");
+    ui.until_shown("combobox", "Default account");
+    assert!(!ui.tree().contains("no longer exists"));
+}

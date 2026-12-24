@@ -238,7 +238,24 @@ fn defaults(
         "New conversations",
         "What to start with. You can choose something else each time.",
     ));
-    if let Some((words, fix)) = mismatch(preferences, &state.entries) {
+    // An account that isn't listed is gone only once the list was read.
+    let listed = state.accounts.loaded;
+    if !listed && let Some(failure) = &state.accounts.failure {
+        card = card
+            .child(ui::failure(k, failure).key("accounts-failure"))
+            .child(row().key("accounts-again").child(ui::button(
+                k,
+                "accounts-retry",
+                "Load accounts again",
+                ButtonVariant::Neutral,
+                true,
+                |app, _| {
+                    app.pass("accounts-retry", "settings-tab-General");
+                    super::load_accounts(app);
+                },
+            )));
+    }
+    if let Some((words, fix)) = mismatch(preferences, &state.entries).filter(|_| listed) {
         let (label, changes) = match fix {
             Fix::ClearAccount => (
                 "Clear the account".to_owned(),
@@ -320,7 +337,7 @@ fn defaults(
         .agents
         .iter()
         .any(|item| item.agent == agent && item.requires_account);
-    if needs || !fitting.is_empty() {
+    if listed && (needs || !fitting.is_empty()) {
         let mut options = vec![SelectOption::new("", "No default")];
         options.extend(
             fitting
@@ -351,7 +368,9 @@ fn defaults(
             .key("account"),
         );
     }
-    if fitting.is_empty() && needs {
+    if !listed {
+        // Nothing to say about accounts yet.
+    } else if fitting.is_empty() && needs {
         card = card.child(
             ui::note(
                 k,

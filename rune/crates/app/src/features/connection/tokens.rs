@@ -431,7 +431,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         .child(title(k, "New client token"))
         .child(ui::note(
             k,
-            "Give another app only the access it needs. A token works on this computer until you revoke it. This server has no expiring tokens.",
+            "Give another app only the access it needs. A token works on this computer until you revoke it. One that can use files, Git, tools or terminals also ends when its project’s folder or trust changes. This server has no expiring tokens.",
         ));
     if !allowed {
         return card.child(

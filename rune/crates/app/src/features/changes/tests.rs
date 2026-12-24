@@ -2274,10 +2274,13 @@ fn an_agents_worktree_edits_reach_a_branch() {
     };
 
     // The older branch doesn't have the commit, so leaving it is a choice.
-    until_text(&mut ui, "Create a branch to keep it");
+    until_text(&mut ui, "create a branch to keep it");
     switch(&mut ui, "work");
     ui.until("the question", |app| app.confirm.is_some());
-    assert!(ui.tree().contains("Leave this commit without a branch?"));
+    assert!(
+        ui.tree()
+            .contains("Leave a commit that may have no branch?")
+    );
     ui.snap("changes-leave-commit");
     press(&mut ui, "Cancel");
     assert_eq!(git(&path, &["branch", "--show-current"]), "");
@@ -2700,4 +2703,39 @@ fn the_first_tab_after_a_form_closed_moves_focus() {
     ui.key(rune::Key::Tab);
     ui.settle();
     assert_ne!(ui.focused(), "");
+}
+
+/// The server marks the last file it lists when it left others out.
+#[test]
+fn a_shortened_review_says_that_files_may_be_missing() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |at| {
+        for n in 1..=8 {
+            let line = format!("let value_{n} = \"some ordinary generated line of code\";\n");
+            fs::write(at.join(format!("part{n}.rs")), line.repeat(1500)).unwrap();
+        }
+        fs::write(at.join("zz_last.rs"), "fn last() {}\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    until_text(&mut ui, "There may be more changed files");
+    until_text(&mut ui, "The server stopped at part");
+    assert!(!ui.tree().contains("zz_last"));
+    ui.snap("changes-shortened");
+    ui.audit();
+}
+
+#[test]
+fn a_branch_name_the_server_cant_publish_is_named_early() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    let (_, repo) = github.ready(&mut ui);
+    git(&repo, &["checkout", "-qb", "fix#12"]);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the branch", |app| {
+        let status = app.features.changes.tree.status.as_ref();
+        status.is_some_and(|status| status.branch.as_deref() == Some("fix#12"))
+    });
+    compose(&mut ui);
+    until_text(&mut ui, "The server can’t publish a branch with this name.");
 }

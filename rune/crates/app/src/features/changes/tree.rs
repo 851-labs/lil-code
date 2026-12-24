@@ -443,9 +443,9 @@ fn switch(app: &mut App, name: String) {
         return branch(app, name, false);
     };
     app.ask(Confirm {
-        title: "Leave this commit without a branch?".into(),
+        title: "Leave a commit that may have no branch?".into(),
         body: format!(
-            "No branch points at {}, the commit you’re on. Switching to {} doesn’t bring it along, and Git may delete it later.\n\nTo keep it, cancel and create a new branch first. The branch starts at this commit.",
+            "No branch ends at {}, the commit you’re on, and switching to {} doesn’t bring it along. If no branch contains it, Git may delete it later.\n\nIf you aren’t sure, cancel and create a new branch first. The branch starts at this commit.",
             words::sha(&head),
             words::name(&name),
         ),
@@ -874,7 +874,7 @@ pub(super) fn notes(
             if !status.files.is_empty() {
                 "To keep this work, commit it first. Then create a branch, which starts at that commit, and switch to it."
             } else if stranded(app).is_some() {
-                "No branch points at the commit you’re on. Create a branch to keep it, then switch to it."
+                "No branch ends at the commit you’re on. If none contains it, create a branch to keep it, then switch to it."
             } else {
                 "A commit made here won’t belong to any branch until you create one after it."
             },
