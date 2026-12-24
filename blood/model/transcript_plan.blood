@@ -16,7 +16,7 @@ namespace model
     /// A code block inside a reply, by its offset.
     Fence { offset: u64 }
 }
-fn node_id(turn: str, entry: str, part: NodePart) -> NodeId { NodeId { turn: turn.clone(), entry: entry.clone(), part: part.clone() } }
+fn node_id(turn: str, entry: str, part: NodePart) -> NodeId { NodeId { turn: turn.clone(), entry: entry.clone(), part } }
 pub fn NodeId.fence(id: NodeId, offset: u64) -> NodeId { NodeId { part: .Fence(offset), ..id.clone() } }
 
 @derive(Eq) pub struct TranscriptLine {

@@ -1,0 +1,91 @@
+namespace model
+
+/// A window and what it has seen.
+struct Seat { app: App, link: WindowLink }
+priv fn seat(window: str, grant: str) -> Seat { Seat { app: App { window: window.clone(), ..App.sample(MockClient {}) }, link: WindowLink { grant: grant.clone() } } }
+priv fn Seat.does(mut s: Seat, mut w: MockWorkspace, move action: Action) -> Vec<Effect> { w.perform(mut s.app, mut s.link, move action) }
+priv fn Seat.sends(mut s: Seat, mut w: MockWorkspace, text: str) -> Turn {
+    let _ = s.does(mut w, .Write(text.clone()))
+    started(s.does(mut w, .Send))
+}
+priv fn Seat.updates(mut s: Seat, w: MockWorkspace) -> Vec<Effect> { w.update(mut s.app, mut s.link) }
+priv fn play_shared(mut w: MockWorkspace, turn: Turn) {
+    for step in MockClient.run(turn) { w.hear(turn.thread, turn.run, step.event.clone(), 0) }
+}
+
+test "a request and its answer travel between windows, but drafts don't" {
+    let w = MockWorkspace {}
+    let sender = seat("1", "sample")
+    let reader = seat("2", "sample")
+    let restricted = seat("3", "other")
+    let _ = sender.does(mut w, .Access(.Ask))
+    let turn = sender.sends(mut w, "Sample request")
+    let id = turn.thread.clone()
+    let _ = sender.does(mut w, .Write("Private draft"))
+    play_shared(mut w, turn)
+    let _ = reader.updates(w)
+    assert reader.app.selected == "" && reader.app.threads[0].id == id && reader.app.threads[0].unread
+    let _ = reader.does(mut w, .Select(id.clone()))
+    assert reader.app.draft().text == ""
+    let _ = reader.does(mut w, .Write("Reader draft"))
+    let .Waiting(approval) = reader.app.phase() else { fail NotFound {} }
+    let answer = started(reader.does(mut w, .Respond { thread: id.clone(), approval: approval.clone(), allow: false }))
+    play_shared(mut w, answer)
+    let _ = sender.updates(w)
+    assert sender.app.phase() == Phase.Idle && last_reply(sender.app) == "I skipped the proposed edit. The project is unchanged."
+    assert sender.app.draft().text == "Private draft" && reader.app.draft().text == "Reader draft"
+    assert restricted.updates(w).is_empty() && restricted.app.index(id).is_none()
+}
+
+test "of two sends at once, the second keeps its text and loses its access" {
+    let w = MockWorkspace {}
+    let first = seat("1", "sample")
+    let second = seat("2", "sample")
+    let _ = first.does(mut w, .Select("composer"))
+    let _ = second.does(mut w, .Select("composer"))
+    let _ = second.does(mut w, .Access(.Ask))
+    let turn = first.sends(mut w, "First request")
+    assert second.sends(mut w, "Second request").thread == ""
+    assert second.app.draft().text == "Second request" && second.app.draft().access == Access.None
+    assert second.app.phase() == Phase.Streaming
+    play_shared(mut w, turn)
+    let _ = second.updates(w)
+    assert started(second.does(mut w, .Send)).input.text == "Second request"
+}
+
+test "only the window that sent a message can retry it" {
+    let w = MockWorkspace {}
+    let first = seat("1", "sample")
+    let second = seat("2", "sample")
+    let turn = first.sends(mut w, "From one")
+    w.hear(turn.thread, turn.run, .Finished, 0)
+    let _ = first.updates(w)
+    let _ = second.updates(w)
+    let _ = second.does(mut w, .Select(turn.thread.clone()))
+    let next = second.sends(mut w, "From two")
+    w.hear(turn.thread, turn.run, .Delta("late"), 0)
+    w.hear(next.thread, next.run, .Failed("Interrupted"), 0)
+    let _ = first.updates(w)
+    let _ = second.updates(w)
+    assert first.app.phase() == Phase.Failed("Interrupted") && !first.app.can_retry() && second.app.can_retry()
+    assert started(second.does(mut w, .Retry(next.thread.clone()))).input.text == "From two"
+}
+
+test "a window redraws only what changed, and only while its account is connected" {
+    let w = MockWorkspace {}
+    let sender = seat("1", "sample")
+    let reader = seat("2", "sample")
+    let turn = sender.sends(mut w, "Go")
+    let _ = reader.updates(w)
+    let _ = reader.does(mut w, .Select(turn.thread.clone()))
+    w.hear(turn.thread, turn.run, .Delta("One"), 0)
+    let effects = reader.updates(w)
+    assert effects.len() == 1 && effects[0] is .Output { .. }
+    assert reader.updates(w).is_empty()
+    let _ = reader.does(mut w, .Connection { account: "work", host: .Mac, enabled: false })
+    w.hear(turn.thread, turn.run, .Delta(" two"), 0)
+    assert reader.updates(w).is_empty()
+    let _ = reader.does(mut w, .Connection { account: "work", host: .Mac, enabled: true })
+    let _ = sender.does(mut w, .Write("unsent"))
+    assert reader.updates(w).len() == 1 && last_reply(reader.app) == "One two"
+}
