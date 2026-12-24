@@ -702,7 +702,7 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
         .shrink()
         .min_w(0.0)
         .gap(6.0)
-        .child(
+        .child(ui::area(
             TextArea::new(&edit.edit)
                 .auto_grow(1, 4)
                 .width(None)
@@ -745,9 +745,9 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                     },
                 )
                 .build(k)
-                .key(format!("queue-editor-{id}"))
                 .w_full(),
-        )
+            format!("queue-editor-{id}"),
+        ))
         .child(
             row()
                 .gap(6.0)

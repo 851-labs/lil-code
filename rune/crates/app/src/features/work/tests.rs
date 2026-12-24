@@ -967,3 +967,40 @@ fn return_in_the_agents_prompt_keeps_focus() {
         });
     }
 }
+
+#[test]
+fn every_field_of_a_task_is_in_sight_when_it_has_focus() {
+    let mut ui = Ui::start();
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    tap(&mut ui, "button", "New task");
+    for (width, height) in [(1240.0, 800.0), (900.0, 540.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.act(|app| app.notices.clear());
+        ui.tabs_in_sight();
+    }
+}
+
+#[test]
+fn the_prompt_for_an_agent_is_in_sight_when_it_has_focus() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    let parent = start_thread(&ui, Some(&project), "edit", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    for prompt in ["one", "two", "three"] {
+        delegate(&mut ui, prompt);
+    }
+    // An agent that finishes takes its Stop button with it.
+    ui.until("three finished agents", |app| {
+        let list = app.features.work.agents.list.as_ref().unwrap();
+        let mut statuses = list.children.iter().map(|child| child.status.activity());
+        statuses.all(|activity| activity == Activity::Finished)
+    });
+    for (width, height) in [(1240.0, 800.0), (900.0, 540.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.act(|app| app.notices.clear());
+        ui.tabs_in_sight();
+    }
+}

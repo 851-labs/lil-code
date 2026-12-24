@@ -229,7 +229,7 @@ fn start(app: &App, thread: &Thread, k: &Kit) -> El {
         .key("agents-start")
         .role("form")
         .label("Start an agent")
-        .child(
+        .child(ui::area(
             TextArea::new(agents.prompt(id).unwrap_or(&blank))
                 .label("What should the agent do?")
                 .placeholder("What should the agent do?")
@@ -237,9 +237,9 @@ fn start(app: &App, thread: &Thread, k: &Kit) -> El {
                 .width(None)
                 .on_edit(move |app: &mut App| agents::prompt_mut(app, &owner))
                 .on_submit(|app: &mut App, _: &mut Tx| agents::start(app))
-                .build(k)
-                .key("agents-prompt"),
-        )
+                .build(k),
+            "agents-prompt",
+        ))
         .child(
             col().w_full().gap(4.0).child(ui::note(k, &same)).child(ui::note(
                 k,

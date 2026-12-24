@@ -528,8 +528,10 @@ fn settings(app: &App, section: Section, k: &Kit, cx: &mut Cx<App>, layer: &mut 
         .role("navigation")
         .label("Settings")
         .w(136.0)
+        .h_full()
         .py(20.0)
-        .gap(2.0);
+        .gap(2.0)
+        .scroll(rune::ScrollSpec::default());
     for (item, name) in Section::ALL {
         let selected = item == section;
         nav = nav.child(
@@ -672,7 +674,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
             )
             .description(ui::visible(&entry.item.label))
         });
-        let actions = row().gap(8.0).children(retry).child(
+        let actions = row().w_full().flex_wrap().gap(8.0).children(retry).child(
             ui::button(
                 k,
                 &format!("dismiss-{id}"),
@@ -699,6 +701,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
                 ))
                 .description(format!("{words} {next}"))
                 .child(actions.key("actions"))
+                .wrap_anywhere()
                 .build(k)
                 .key(format!("unresolved-{id}"))
                 .role("alert"),

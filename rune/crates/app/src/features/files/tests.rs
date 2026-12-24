@@ -1428,3 +1428,31 @@ fn a_newer_comparison_leaves_the_keyboard_alone() {
     let words = crate::features::composer::words(desk.app(), &thread);
     assert_eq!(words, "please also fix the tests");
 }
+
+/// The panel gets less room than it was given in a large window.
+#[test]
+fn a_squeezed_panel_shows_one_column() {
+    let mut desk = Desk::new();
+    desk.resize(1400.0, 800.0);
+    desk.act(|app| app.inspector.set_width(700.0));
+    desk.open("README.md");
+    assert!(!desk.shows("button", "Back to files"), "{}", desk.tree());
+    desk.resize(900.0, 540.0);
+    assert!(desk.shows("button", "Back to files"), "{}", desk.tree());
+    desk.snap("files-squeezed");
+}
+
+/// Tab indents in the editor, so it says how to leave, and that works.
+#[test]
+fn the_editor_says_how_to_leave_it() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.rt().focus_by_role("textbox", "Contents of README.md");
+    desk.settle();
+    assert!(desk.described().contains("Escape, then Tab"));
+    let before = desk.text();
+    desk.key(Key::Escape);
+    desk.key(Key::Tab);
+    assert_ne!(desk.focused(), "Contents of README.md");
+    assert_eq!(desk.text(), before);
+}

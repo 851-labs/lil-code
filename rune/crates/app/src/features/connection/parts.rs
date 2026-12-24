@@ -43,6 +43,8 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
     }
     let Advice { title, words, .. } = advice(failure, *doing);
     let actions = row()
+        .w_full()
+        .flex_wrap()
         .gap(8.0)
         .child(ui::button(
             k,
@@ -61,7 +63,7 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
             "Connection settings",
             ButtonVariant::Ghost,
             app.route != Route::Settings(Section::Connection),
-            |app, _| app.go(Route::Settings(Section::Connection)),
+            |app, _| app.open_settings(Section::Connection),
         ));
     Some(
         Callout::warning()

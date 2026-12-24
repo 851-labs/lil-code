@@ -388,7 +388,7 @@ impl Ui {
         let mut hidden = vec![];
         for back in [false, true] {
             let mut first = None;
-            for _ in 0..120 {
+            for _ in 0..200 {
                 let event = || rune::KeyEvent {
                     key: rune::Key::Tab,
                     mods: rune::Mods {

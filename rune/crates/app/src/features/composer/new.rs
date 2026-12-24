@@ -799,6 +799,7 @@ fn access(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choic
                     "{} Each edit and command waits for your approval.",
                     place(app, draft, choice)
                 ))
+                .wrap_anywhere()
                 .build(k)
                 .key("new-access-warning")
                 .role("status"),

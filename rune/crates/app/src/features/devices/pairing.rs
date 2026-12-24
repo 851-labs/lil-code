@@ -477,7 +477,7 @@ fn reach(app: &App, group: &Group, k: &Kit) -> Option<El> {
                 "Connection settings",
                 ButtonVariant::Neutral,
                 true,
-                |app, _| app.go(Route::Settings(Section::Connection)),
+                |app, _| app.open_settings(Section::Connection),
             )))
             .build(k)
             .key("devices-reach")

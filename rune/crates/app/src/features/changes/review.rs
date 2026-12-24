@@ -296,20 +296,22 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
         .gap(8.0)
         .child(told(
             Part::Message,
-            TextArea::new(&draft.message)
-                .label("Commit message")
-                .placeholder("Commit message")
-                .width(None)
-                .auto_grow(2, 6)
-                .return_inserts_newline(true)
-                .on_edit(|app: &mut App| &mut tree(app).draft.message)
-                .on_submit(move |app: &mut App, _: &mut Tx| {
-                    if ready {
-                        commit(app);
-                    }
-                })
-                .build(k)
-                .key("commit-message"),
+            ui::area(
+                TextArea::new(&draft.message)
+                    .label("Commit message")
+                    .placeholder("Commit message")
+                    .width(None)
+                    .auto_grow(2, 6)
+                    .return_inserts_newline(true)
+                    .on_edit(|app: &mut App| &mut tree(app).draft.message)
+                    .on_submit(move |app: &mut App, _: &mut Tx| {
+                        if ready {
+                            commit(app);
+                        }
+                    })
+                    .build(k),
+                "commit-message",
+            ),
         ))
         .child(
             row()

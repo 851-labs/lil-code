@@ -1170,3 +1170,36 @@ fn a_restart_leaves_the_person_in_their_conversation() {
     assert_eq!(words, "Do not delete the backups");
     ui.tokio.block_on(running.0.stop(&second)).ok();
 }
+
+#[test]
+fn every_method_is_in_sight_when_it_has_focus() {
+    let mut ui = Ui::start();
+    settings(&mut ui, "API");
+    ui.until("the live list", |app| {
+        app.features.connection.server.methods.is_some()
+    });
+    for (width, height) in [(900.0, 540.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.act(|app| app.notices.clear());
+        ui.tabs_in_sight();
+    }
+    // The details open beside the row, which stays put.
+    for name in ["account.list", "project.list", "thread.list"] {
+        press(&mut ui, "button", name);
+        ui.until("the schema", |app| {
+            app.features.connection.inspector.described()
+        });
+        ui.rt().focus_by_role("button", name);
+        ui.settle();
+        assert!(ui.in_sight() > 0.9, "{name}");
+    }
+    ui.snap("connection-api-open-small");
+}
+
+#[test]
+fn a_link_to_the_connection_page_lands_on_it() {
+    let mut ui = Ui::start();
+    ui.act(|app| app.go(Route::Settings(Section::Devices)));
+    ui.press("button", "Connection settings");
+    ui.until_focused("Connection");
+}

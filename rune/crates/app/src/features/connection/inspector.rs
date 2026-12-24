@@ -106,6 +106,16 @@ pub fn methods(app: &App, api: &Api, k: &Kit) -> El {
     let mut list = col().w_full().role("list").label("Methods".to_owned());
     for info in &found {
         list = list.child(method(api, info, state.chosen.as_ref(), k));
+        // Beside its row, as the whole list is long.
+        if state.chosen.as_ref() == Some(&info.name) {
+            list = list.child(
+                col()
+                    .key("method-about")
+                    .w_full()
+                    .padding(12.0)
+                    .child(detail(api, state, info, k)),
+            );
+        }
     }
     if found.is_empty() {
         list = list.child(ui::empty(
@@ -114,7 +124,7 @@ pub fn methods(app: &App, api: &Api, k: &Kit) -> El {
             "Try part of a name, such as thread.",
         ));
     }
-    let mut page = col()
+    col()
         .key("methods")
         .w_full()
         .gap(16.0)
@@ -129,26 +139,12 @@ pub fn methods(app: &App, api: &Api, k: &Kit) -> El {
             col()
                 .key("method-list")
                 .w_full()
-                // Leave room for the schema once a method is chosen.
-                .max_h(if state.chosen.is_some() { 296.0 } else { 540.0 })
                 .radius(k.radius.md)
                 .border(1.0, k.c.border_weak)
                 .fill(k.c.layer_01)
-                .child(
-                    col()
-                        .key("method-scroll")
-                        .w_full()
-                        .shrink()
-                        .min_h(0.0)
-                        .scroll(ScrollSpec::default())
-                        .child(list),
-                ),
-        );
-    if let Some(name) = &state.chosen {
-        let info = catalog.iter().find(|info| info.name == *name);
-        page = page.child(detail(api, state, name, info, k));
-    }
-    page
+                // The page scrolls. A list that also did would hide its rows.
+                .child(list),
+        )
 }
 
 fn permission(api: &Api, info: &Info) -> (&'static str, BadgeVariant) {
@@ -191,7 +187,11 @@ fn method(api: &Api, info: &Info, chosen: Option<&String>, k: &Kit) -> El {
         .focus_ring(2.0, -2.0, k.c.border_focus)
         .on_press({
             let name = name.clone();
-            move |app: &mut App| describe(app, name.clone())
+            move |app: &mut App, tx: &mut Tx| {
+                describe(app, name.clone());
+                // The one that was open above may have closed.
+                tx.scroll_into_view(format!("method-{name}"));
+            }
         })
         .child(
             col()
@@ -227,27 +227,23 @@ fn method(api: &Api, info: &Info, chosen: Option<&String>, k: &Kit) -> El {
     line
 }
 
-fn detail(api: &Api, state: &Inspector, name: &str, info: Option<&Info>, k: &Kit) -> El {
-    let mut card = ui::card(k).key("method-detail").child(
-        text(name.to_owned())
-            .font(k.ty.mono)
-            .color(k.c.text_base)
-            .w_full()
-            .truncate(),
-    );
-    if let Some(info) = info {
-        let (words, _) = permission(api, info);
-        let (label, _) = parts::scope(&info.grant);
-        let effect = if info.mutation {
-            "Changes something, so each request needs its own ID."
-        } else {
-            "Only reads."
-        };
-        card = card.child(ui::note(
+fn detail(api: &Api, state: &Inspector, info: &Info, k: &Kit) -> El {
+    let name = &info.name;
+    let (words, _) = permission(api, info);
+    let (label, _) = parts::scope(&info.grant);
+    let effect = if info.mutation {
+        "Changes something, so each request needs its own ID."
+    } else {
+        "Only reads."
+    };
+    let card = ui::card(k)
+        .key("method-detail")
+        .role("group")
+        .label(format!("About {name}"))
+        .child(ui::note(
             k,
             &format!("{}. {effect} Needs {label}. {words}.", info.summary),
         ));
-    }
     let described = match &state.described {
         None => return card.child(ui::loading(k, "Loading schema")),
         Some(Err(failure)) => return card.child(ui::failure(k, failure)),

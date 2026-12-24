@@ -458,8 +458,8 @@ fn json_editor(draft: &Draft, raw: &TextEdit, off: bool, k: &Kit) -> El {
                 draft.errors.clear();
             }
         })
-        .build(&code(k))
-        .key("mcp-raw");
+        .build(&code(k));
+    let editor = ui::area(editor, "mcp-raw");
     let schema = text::pretty(&draft.node.schema);
     let mut view = col()
         .w_full()
@@ -594,18 +594,20 @@ impl Form<'_> {
         let blank = TextEdit::default();
         let edit = values.text.get(path).unwrap_or(&blank);
         match &node.kind {
-            Kind::Text { secret: false } => TextArea::new(edit)
-                .label(said.to_owned())
-                .width(None)
-                .auto_grow(1, 8)
-                .return_inserts_newline(true)
-                .indent_with_tab(false)
-                .invalid(wrong)
-                .read_only(off)
-                .on_edit_opt(entered(path))
-                .on_change(corrected(at))
-                .build(k)
-                .key(key),
+            Kind::Text { secret: false } => ui::area(
+                TextArea::new(edit)
+                    .label(said.to_owned())
+                    .width(None)
+                    .auto_grow(1, 8)
+                    .return_inserts_newline(true)
+                    .indent_with_tab(false)
+                    .invalid(wrong)
+                    .read_only(off)
+                    .on_edit_opt(entered(path))
+                    .on_change(corrected(at))
+                    .build(k),
+                key,
+            ),
             Kind::Text { secret: true } | Kind::Number { secret: true, .. } => TextInput::new(edit)
                 .label(said.to_owned())
                 .placeholder("Cleared after each run")
@@ -637,19 +639,21 @@ impl Form<'_> {
                 .on_change(corrected(at))
                 .build(k)
                 .key(key),
-            Kind::Json { secret: false } => TextArea::new(edit)
-                .label(format!("{said} as JSON"))
-                .placeholder("JSON")
-                .width(None)
-                .auto_grow(2, 10)
-                .return_inserts_newline(true)
-                .indent_with_tab(false)
-                .invalid(wrong)
-                .read_only(off)
-                .on_edit_opt(entered(path))
-                .on_change(corrected(at))
-                .build(&code(k))
-                .key(key),
+            Kind::Json { secret: false } => ui::area(
+                TextArea::new(edit)
+                    .label(format!("{said} as JSON"))
+                    .placeholder("JSON")
+                    .width(None)
+                    .auto_grow(2, 10)
+                    .return_inserts_newline(true)
+                    .indent_with_tab(false)
+                    .invalid(wrong)
+                    .read_only(off)
+                    .on_edit_opt(entered(path))
+                    .on_change(corrected(at))
+                    .build(&code(k)),
+                key,
+            ),
             Kind::Flag => self.flag(required, path, at, said, key),
             Kind::Choice(options) => self.choice(options, required, path, at, said, layer),
             Kind::List(item) => self.list(item, path, at, said, layer),

@@ -8,7 +8,7 @@ use super::{
     place,
     search::{self, Hit},
 };
-use crate::{App, Route, Section, ui};
+use crate::{App, Section, ui};
 use lil_rune_core::Failure;
 use rune::{Align, Cx, El, Icon, KeyEvent, Tx, col, el, row, text};
 use rune_kit::{
@@ -44,7 +44,7 @@ pub fn pane(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     let state = &app.features.files;
     let body = if state.checkout.as_ref() != Some(&checkout) {
         ui::loading(k, "Loading files")
-    } else if app.inspector.shown_width() >= WIDE {
+    } else if app.panel_width() >= WIDE {
         let file = match &state.doc {
             Some(doc) => file(app, doc, true, k),
             None => ui::empty(k, "No file open", "Choose a file to read or edit it."),
@@ -87,7 +87,7 @@ fn blocked(app: &App, k: &Kit, block: &Block) -> El {
             label,
             ButtonVariant::Neutral,
             true,
-            |app, _| app.go(Route::Settings(Section::Projects)),
+            |app, _| app.open_settings(Section::Projects),
         )
     };
     let (title, detail, action) = match block {
@@ -176,7 +176,7 @@ fn line(k: &Kit, words: &str) -> El {
 
 /// When a file takes the list's place, the way back is the first thing there.
 fn follow(app: &App, tx: &mut Tx) {
-    if app.inspector.shown_width() < WIDE && app.features.files.doc.is_some() {
+    if app.panel_width() < WIDE && app.features.files.doc.is_some() {
         tx.focus_when_shown("files-close", tx.by_keys());
     }
 }
@@ -568,6 +568,7 @@ fn editor(doc: &Doc, room: f32, writable: bool, k: &Kit) -> El {
         .key(doc.editor())
         .language_opt(doc.language.map(str::to_owned))
         .label(format!("Contents of {}", doc.title()))
+        .description(LEAVING)
         .plain()
         .height(room.max(120.0))
         .scroll_bar(true)
@@ -593,6 +594,9 @@ fn editor(doc: &Doc, room: f32, writable: bool, k: &Kit) -> El {
         .child(editor)
         .on_layout(|app: &mut App, rect| app.features.files.room = rect[3])
 }
+
+/// Tab indents, so say how to go on by keyboard.
+const LEAVING: &str = "Press Escape, then Tab to leave the text";
 
 fn footer(app: &App, doc: &Doc, writable: bool, k: &Kit) -> El {
     let words = if !writable {
@@ -640,6 +644,8 @@ fn footer(app: &App, doc: &Doc, writable: bool, k: &Kit) -> El {
         .role("status")
         .children(hidden)
         .child(line(words.into()).key("files-state"))
+        // The field says this too.
+        .children(writable.then(|| line(LEAVING.into()).key("files-leave").a11y_hidden()))
 }
 
 /// What the person has to know before saving, most serious first.

@@ -45,16 +45,18 @@ pub fn form(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         .child(
             ui::Field::new(
                 "Prompt",
-                TextArea::new(&draft.prompt)
-                    .label("Prompt")
-                    .placeholder("Summarize what changed since yesterday")
-                    .auto_grow(3, 10)
-                    .return_inserts_newline(true)
-                    .invalid(problems.prompt.is_some())
-                    .width(None)
-                    .on_edit(|app: &mut App| &mut edit(app).prompt)
-                    .build(k)
-                    .key("task-prompt"),
+                ui::area(
+                    TextArea::new(&draft.prompt)
+                        .label("Prompt")
+                        .placeholder("Summarize what changed since yesterday")
+                        .auto_grow(3, 10)
+                        .return_inserts_newline(true)
+                        .invalid(problems.prompt.is_some())
+                        .width(None)
+                        .on_edit(|app: &mut App| &mut edit(app).prompt)
+                        .build(k),
+                    "task-prompt",
+                ),
             )
             .hint("Every run starts a new conversation with exactly these words.")
             .error(problems.prompt.as_deref())

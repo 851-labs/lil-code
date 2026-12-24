@@ -453,6 +453,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                 .child(
                     Checkbox::new(state.host_shell)
                         .label("Let this client run any command as me")
+                        .wrap()
                         .on_toggle(|app: &mut App| {
                             let state = tokens(app);
                             state.host_shell = !state.host_shell;

@@ -2219,3 +2219,42 @@ fn a_queue_change_on_its_way_is_remembered() {
         app.features.composer.open.queue.waiting() == 0
     });
 }
+
+#[test]
+fn a_queued_prompt_being_edited_is_in_sight_when_it_has_focus() {
+    let (mut ui, _relay, _id) = crowded("question");
+    ui.press("button", "Edit prompt 1");
+    for (width, height) in [(1240.0, 800.0), (900.0, 540.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.act(|app| app.notices.clear());
+        ui.tabs_in_sight();
+    }
+}
+
+/// Connection matters most when something went wrong, and it's the last one.
+#[test]
+fn every_page_of_the_settings_is_in_reach_in_a_small_window() {
+    let (mut ui, relay, _) = crowded("ask");
+    relay.set(crate::recovery::LOSE_REPLY);
+    for n in 0..3 {
+        let input: lil_rune_core::protocol::CreateSection =
+            serde_json::from_value(json!({"requestId": format!("n{n}"), "name": format!("S{n}")}))
+                .unwrap();
+        ui.act(move |app| {
+            app.send(
+                lil_rune_core::protocol::methods::SECTION_CREATE,
+                input,
+                None,
+                "Create a section",
+                |_, _| {},
+            );
+        });
+    }
+    ui.until("the losses", |app| app.unresolved.len() == 3);
+    ui.act(|app| app.go(crate::Route::Settings(crate::Section::General)));
+    for (width, height) in [(900.0, 540.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.act(|app| app.notices.clear());
+        ui.tabs_in_sight();
+    }
+}

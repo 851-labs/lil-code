@@ -5,7 +5,7 @@ use super::{
     session::{Gap, Session, Shell},
     shown,
 };
-use crate::{App, Route, Section, ui};
+use crate::{App, Section, ui};
 use alacritty_terminal::grid::Scroll;
 use lil_rune_core::{
     Failure,
@@ -106,7 +106,7 @@ fn body(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                 "Open project settings",
                 ButtonVariant::Neutral,
                 true,
-                |app, _| app.go(Route::Settings(Section::Projects)),
+                |app, _| app.open_settings(Section::Projects),
             )),
         );
     }

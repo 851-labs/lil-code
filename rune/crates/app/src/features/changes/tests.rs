@@ -2534,3 +2534,20 @@ fn a_restore_refused_later_is_said_elsewhere() {
     let kept = fs::read_to_string(&file).unwrap();
     assert_eq!(kept, "fn main() { mine() }\n");
 }
+
+#[test]
+fn every_field_of_a_pull_request_is_in_sight_when_it_has_focus() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    compose(&mut ui);
+    github.mode("ambiguous");
+    press(&mut ui, "Publish…");
+    press(&mut ui, "Publish");
+    until_text(&mut ui, "Check GitHub before publishing again");
+    for (width, height) in [(1240.0, 800.0), (900.0, 540.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.act(|app| app.notices.clear());
+        ui.tabs_in_sight();
+    }
+}

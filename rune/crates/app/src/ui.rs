@@ -170,7 +170,7 @@ pub fn note(k: &Kit, words: &str) -> El {
         .font(k.ty.ui)
         .color(k.c.text_muted)
         .w_full()
-        .wrap()
+        .wrap_anywhere()
 }
 
 /// A labelled control in a settings form.
@@ -407,6 +407,19 @@ pub fn land(tx: &mut Tx, key: impl Into<String>, ring: bool) {
     let key = key.into();
     tx.focus_when_shown(key.clone(), ring);
     tx.scroll_into_view(key);
+}
+
+/// Give a field of many lines its key. It scrolls by itself, so the page has to
+/// be told to show it when focus arrives.
+pub fn area(field: El, key: impl Into<String>) -> El {
+    let key = key.into();
+    field
+        .key(key.clone())
+        .on_focus_within_change(move |_: &mut App, within, tx: &mut Tx| {
+            if within {
+                tx.scroll_into_view(key.clone());
+            }
+        })
 }
 
 /// The edge of a field, easy to see on any page without shouting.

@@ -1106,3 +1106,19 @@ fn removing_an_item_goes_to_adding_one() {
     ui.space("button", "Add item to tags");
     ui.leads("Remove tags 1", "Add item to tags");
 }
+
+#[test]
+fn every_field_of_a_tool_is_in_sight_when_it_has_focus() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let path = program(&ui);
+    open(&mut ui, "Sample");
+    approve(&mut ui, &path, false, &["echo", "fail"]);
+    press(&mut ui, "button", "Use echo");
+    press(&mut ui, "button", "Add item to tags");
+    for (width, height) in [(1240.0, 800.0), (900.0, 540.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.act(|app| app.notices.clear());
+        ui.tabs_in_sight();
+    }
+}

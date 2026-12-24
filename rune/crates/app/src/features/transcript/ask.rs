@@ -949,7 +949,7 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
         } else {
             format!("Your answer to: {}", ui::visible(&field.question))
         };
-        body = body.child(
+        body = body.child(ui::area(
             TextArea::new(&given.words)
                 .label(label)
                 .placeholder("Type an answer")
@@ -966,9 +966,9 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
                     let fields = &mut app.features.transcript.draft.fields;
                     fields.get_mut(at).map(|given| &mut given.words)
                 })
-                .build(k)
-                .key(format!("answer-{at}")),
-        );
+                .build(k),
+            format!("answer-{at}"),
+        ));
         if given.words.text.trim().len() > ANSWER {
             body = body.child(ui::note(k, "This is too long. Keep it under 4,096 bytes."));
         }

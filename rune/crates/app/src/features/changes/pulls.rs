@@ -1230,14 +1230,13 @@ fn create(app: &App, k: &Kit) -> El {
                 .key("pull-title")),
         ))
         .child(field(k, "body-field", "Description",
-            told(Part::Body, TextArea::new(&draft.body)
+            told(Part::Body, ui::area(TextArea::new(&draft.body)
                 .label("Description")
                 .width(None)
                 .auto_grow(4, 12)
                 .return_inserts_newline(true)
                 .on_edit(|app: &mut App| &mut pulls(app).draft.body)
-                .build(k)
-                .key("pull-body")),
+                .build(k), "pull-body")),
         ))
         .child(
             Checkbox::new(draft.draft)
