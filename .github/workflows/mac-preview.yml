@@ -69,7 +69,6 @@ jobs:
           export SPARKLE_BIN="$RUNNER_TEMP/sparkle/bin" LIL_CODE_TEST_DMG=1
           python3 -B -m unittest discover -s release -v
       - name: Build and smoke-test an unconfigured ad hoc package
-        if: inputs.mode == 'rehearse'
         shell: bash
         run: |
           set -euo pipefail
@@ -77,7 +76,6 @@ jobs:
             --version "$PREVIEW_VERSION" --build "$PREVIEW_BUILD" \
             --previous-build "$PREVIOUS_BUILD" --output "$RUNNER_TEMP/rehearsal"
       - name: Test the live Mac client against the packaged helper and check update safeguards
-        if: inputs.mode == 'rehearse'
         shell: bash
         run: |
           set -euo pipefail
