@@ -55,10 +55,6 @@ pub struct Loads {
     /// Why the last conversation read failed. What was loaded before stays.
     pub failure: Option<Failure>,
     pub projects_ready: bool,
-    /// They were read since the live updates began, so no change was missed.
-    pub projects_fresh: bool,
-    /// The same goes for the read in flight.
-    pub current: bool,
     pub projects_failure: Option<Failure>,
     pub sidebar_failure: Option<Failure>,
     /// Conversations, projects and sections this build can't read.
@@ -79,7 +75,6 @@ pub fn reload(app: &mut App) {
     let Some(ticket) = loads.gate.begin() else {
         return;
     };
-    loads.current = true;
     // Pins and sections cover every conversation, so a filtered reader is
     // refused. It gets a plain list instead of an error.
     let organized = api.unfiltered() && api.allows(SIDEBAR_READ, None);
@@ -133,7 +128,6 @@ fn arrived(app: &mut App, ticket: u64) {
             app.shared.projects = known(reply.projects);
             loads.unreadable_projects = before - app.shared.projects.len();
             loads.projects_ready = true;
-            loads.projects_fresh |= loads.current;
             loads.projects_failure = None;
             crate::features::terminal::reconsider(app);
         }

@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod elsewhere;
 mod late;
 
 use crate::{App, Hint, Route, Section, testing::Ui};
@@ -15,7 +16,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU8, Ordering},
     },
     time::Duration,
@@ -99,6 +100,102 @@ async fn carry(mut app: TcpStream, mut server: TcpStream, mode: &AtomicU8) {
             return;
         }
     }
+}
+
+/// What happens to the requests a [`Tap`] looks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Act {
+    Pass,
+    HoldRequest,
+    HoldReply,
+    LoseRequest,
+    LoseReply,
+}
+
+/// A relay that interferes only with requests that contain a word, so
+/// everything else goes on as usual.
+pub(crate) struct Tap {
+    pub(crate) url: String,
+    rule: Arc<Mutex<(&'static str, Act)>>,
+    _net: tokio::runtime::Runtime,
+}
+
+impl Tap {
+    pub(crate) fn new(target: &str) -> Self {
+        let net = tokio::runtime::Runtime::new().unwrap();
+        let target = target.trim_start_matches("http://").to_owned();
+        let listener = net.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let rule = Arc::new(Mutex::new(("", Act::Pass)));
+        let now = rule.clone();
+        net.spawn(async move {
+            while let Ok((app, _)) = listener.accept().await {
+                let (target, now) = (target.clone(), now.clone());
+                tokio::spawn(async move {
+                    if let Ok(server) = TcpStream::connect(target).await {
+                        tap(app, server, &now).await;
+                    }
+                });
+            }
+        });
+        Self {
+            url,
+            rule,
+            _net: net,
+        }
+    }
+
+    pub(crate) fn set(&self, word: &'static str, act: Act) {
+        *self.rule.lock().unwrap() = (word, act);
+    }
+
+    pub(crate) fn pass(&self) {
+        self.set("", Act::Pass);
+    }
+}
+
+async fn tap(mut app: TcpStream, mut server: TcpStream, rule: &Mutex<(&'static str, Act)>) {
+    let (mut asked, mut told) = (vec![0; 1 << 20], vec![0; 65536]);
+    let mut request = Vec::<u8>::new();
+    let act = |request: &[u8]| {
+        let (word, act) = *rule.lock().unwrap();
+        let found = !word.is_empty() && String::from_utf8_lossy(request).contains(word);
+        if found { act } else { Act::Pass }
+    };
+    loop {
+        let (to, bytes, hold, lose) = tokio::select! {
+            n = app.read(&mut asked) => {
+                let bytes = &asked[..n.unwrap_or(0)];
+                if bytes.starts_with(b"POST") || bytes.starts_with(b"GET") {
+                    request.clear();
+                }
+                request.extend_from_slice(bytes);
+                (&mut server, bytes, Act::HoldRequest, Act::LoseRequest)
+            }
+            n = server.read(&mut told) => {
+                (&mut app, &told[..n.unwrap_or(0)], Act::HoldReply, Act::LoseReply)
+            }
+        };
+        while act(&request) == hold {
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+        if bytes.is_empty() || act(&request) == lose || to.write_all(bytes).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// An app connected through a [`Tap`], to a server started with these flags.
+pub(crate) fn tapped(server: Server) -> (Ui, Tap) {
+    let tap = Tap::new(&server.url);
+    let url = tap.url.clone();
+    let ui = Ui::with(server, move |server| {
+        Box::pin(async move {
+            let token = server.token.clone().into();
+            connect_direct(&url, token, None, Some(server.dir.path())).await
+        })
+    });
+    (ui, tap)
 }
 
 pub(crate) fn through() -> (Ui, Relay) {

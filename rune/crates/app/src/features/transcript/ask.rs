@@ -515,7 +515,10 @@ fn respond(app: &mut App, approval: &Approval, owner: Option<String>, decision: 
     let key = approval.approval_id.clone();
     begin(app, &key, &input.request_id);
     let project = project(app);
-    let done = move |app: &mut App, reply: Result<Ack, Failure>| settled(app, &key, reply);
+    let from = app.features.transcript.thread_id.clone();
+    let done = move |app: &mut App, reply: Result<Ack, Failure>| {
+        settled(app, from.as_deref(), &key, reply);
+    };
     match owner {
         Some(owner_id) => {
             let input = To {
@@ -578,9 +581,19 @@ fn answers(item: &Prepared, key: &str) -> bool {
             .any(|name| is(command, name, key))
 }
 
-fn settled(app: &mut App, key: &str, reply: Result<Ack, Failure>) {
+/// `from` is the conversation that was open when this was sent.
+fn settled(app: &mut App, from: Option<&str>, key: &str, reply: Result<Ack, Failure>) {
     let state = &mut app.features.transcript;
     state.sending.remove(key);
+    if state.thread_id.as_deref() != from {
+        if reply.is_ok() {
+            state.answered.insert(key.to_owned());
+        }
+        if let Err(failure) = reply {
+            app.missed("Your answer wasn’t used", &failure);
+        }
+        return;
+    }
     if reply.is_ok() {
         state.answered.insert(key.to_owned());
     }
@@ -983,12 +996,13 @@ fn respond_question(app: &mut App, question: &Question) {
     let key = question.question_id.clone();
     begin(app, &key, &input.request_id);
     let project = project(app);
+    let from = app.features.transcript.thread_id.clone();
     app.send(
         QUESTION_RESPOND,
         input,
         project.as_deref(),
         "Answer a question",
-        move |app, reply| settled(app, &key, reply),
+        move |app, reply| settled(app, from.as_deref(), &key, reply),
     );
 }
 
@@ -1002,11 +1016,12 @@ fn dismiss(app: &mut App, question: &Question) {
     let key = question.question_id.clone();
     begin(app, &key, &input.request_id);
     let project = project(app);
+    let from = app.features.transcript.thread_id.clone();
     app.send(
         QUESTION_DISMISS,
         input,
         project.as_deref(),
         "Skip a question",
-        move |app, reply| settled(app, &key, reply),
+        move |app, reply| settled(app, from.as_deref(), &key, reply),
     );
 }

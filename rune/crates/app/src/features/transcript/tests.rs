@@ -1742,3 +1742,11 @@ fn reading_again_keeps_focus_near() {
     });
     ui.leads("Try again", "Message");
 }
+
+/// Browsers find a host behind an extra slash. The app doesn't guess.
+#[test]
+fn a_link_without_a_host_never_opens() {
+    assert!(!super::message::web("https:///evil.example"));
+    assert!(!super::message::web("https://@/x"));
+    assert!(super::message::web("https://example.com"));
+}

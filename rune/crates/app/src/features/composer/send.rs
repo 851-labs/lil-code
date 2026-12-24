@@ -94,7 +94,7 @@ pub fn problem(
 pub fn press(app: &mut App, plan: Plan) {
     let draft = app.features.composer.drafts.at(&plan.place);
     if draft.sending.is_some() {
-        return;
+        return app.notify("The last message is still being sent. Yours stays here until then.");
     }
     let Some(first) = draft.pending.as_ref().map(|p| p.request_id.clone()) else {
         return begin(app, plan);
@@ -198,12 +198,15 @@ fn step(app: &mut App, plan: Plan) {
                     } else {
                         None
                     };
-                    file.progress = Progress::Failed(failure);
+                    file.progress = Progress::Failed(failure.clone());
                     draft.stop();
                     if let Some(request) = earlier {
                         app.dismiss(&request);
                     }
                     drafts::touch(app);
+                    if !here(app, &plan.place) {
+                        app.missed(&plan.label, &failure);
+                    }
                 }
             }
         },
@@ -336,6 +339,24 @@ fn deliver(app: &mut App, plan: Plan) {
     }
 }
 
+fn here(app: &App, place: &Place) -> bool {
+    match place {
+        Place::New => app.route == Route::New,
+        Place::Thread(id) => app.thread_id() == Some(id),
+    }
+}
+
+/// Spending on a key is chosen again for each conversation.
+pub fn spent(app: &mut App) {
+    let start = &mut app.features.composer.drafts.new.start;
+    let mut accounts = app.shared.accounts.iter();
+    // One that isn't known yet could be such a key.
+    let known = accounts.find(|account| Some(&account.account_id) == start.account.as_ref());
+    if known.is_none_or(parts::billed) {
+        start.account = None;
+    }
+}
+
 /// Clear the draft on success and keep it otherwise.
 fn finish<T>(app: &mut App, plan: &Plan, result: Result<T, Failure>) -> Option<T> {
     let draft = app.features.composer.drafts.at(&plan.place);
@@ -344,26 +365,26 @@ fn finish<T>(app: &mut App, plan: &Plan, result: Result<T, Failure>) -> Option<T
             let sending = draft.sending.take();
             if let Some(message) = &sending.and_then(|sending| sending.message) {
                 draft.sent(message);
-                // Spending on a key is chosen again for each conversation.
-                let billed = |id: &String| {
-                    let mut accounts = app.shared.accounts.iter();
-                    accounts.any(|a| a.account_id == *id && parts::billed(a))
-                };
-                if plan.place == Place::New && draft.start.account.as_ref().is_some_and(billed) {
-                    draft.start.account = None;
+                if plan.place == Place::New {
+                    spent(app);
                 }
             }
             Some(value)
         }
         Err(failure) => {
             let sending = draft.stop();
-            if failure.uncertain() {
-                draft.pending = sending.map(|sent| Pending {
+            if failure.uncertain()
+                && let Some(sent) = sending
+            {
+                draft.doubt(Pending {
                     tracked: true,
                     ..sent
                 });
             }
-            draft.failure = Some(failure);
+            draft.failure = Some(failure.clone());
+            if !here(app, &plan.place) {
+                app.missed(&plan.label, &failure);
+            }
             None
         }
     };
@@ -411,6 +432,9 @@ pub fn stop(app: &mut App, owner_id: String, thread_id: String, turn_id: String)
         move |app, result: Result<Ack, _>| {
             let open = &mut app.features.composer.open;
             if open.id.as_ref() != Some(&thread_id) {
+                if let Err(failure) = result {
+                    app.missed("Stop the turn on the other device", &failure);
+                }
                 return;
             }
             if let Err(failure) = result {

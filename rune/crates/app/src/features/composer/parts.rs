@@ -243,7 +243,14 @@ pub fn editor(app: &App, k: &Kit, it: Editor) -> El {
                 .px(4.0)
                 .pt(4.0)
                 .pb(2.0)
-                .child(area.grow(1.0).shrink().min_w(0.0)),
+                .child(area.grow(1.0).shrink().min_w(0.0))
+                // The field scrolls by itself, so focus alone wouldn't bring
+                // it into a small window.
+                .on_focus_within_change(|_: &mut App, within, tx: &mut Tx| {
+                    if within {
+                        tx.scroll_into_view("composer-area");
+                    }
+                }),
         );
     if !it.draft.files.is_empty() {
         let mut list = row()

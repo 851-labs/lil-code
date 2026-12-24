@@ -96,23 +96,23 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         transcript::enter(app, branch, near);
     }
     if let Some(key) = app.focus.take() {
-        tx.focus_when_shown(key, true);
+        ui::land(tx, key, true);
     }
     if let Some((key, parts)) = app.follow.take()
         && (tx.focused().is_none() || parts.iter().any(|part| tx.focus_within(part)))
     {
-        tx.focus_when_shown(key, true);
+        ui::land(tx, key, true);
     }
     for (key, from) in std::mem::take(&mut app.leave) {
         if from.iter().any(|part| tx.focus_within(part)) {
-            tx.focus_when_shown(key, true);
+            ui::land(tx, key, true);
         }
     }
     if let Some((from, to)) = &app.heir
         && !tx.focus_within(from.as_str())
     {
         if tx.focused().is_none() {
-            tx.focus_when_shown(to.clone(), true);
+            ui::land(tx, to.clone(), true);
         }
         app.heir = None;
     }
@@ -139,6 +139,12 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
 /// The least of a conversation that stays in view, and of one that asks.
 const LOG: f32 = 96.0;
 const ASK: f32 = 244.0;
+/// The least of the message box and the queue.
+const BOX: f32 = 96.0;
+/// About what the title, the banner and one unconfirmed action take.
+const TITLE: f32 = 60.0;
+const BANNER: f32 = 72.0;
+const NOTICE: f32 = 146.0;
 
 /// How long a Tab may take to land before it goes on elsewhere.
 const TAB: Duration = Duration::from_millis(50);
@@ -373,6 +379,16 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
 }
 
 fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
+    let banner = banner(app, k);
+    let height = cx.window_height();
+    let recovery = recovery(app, k, height);
+    let taken = match (&banner, &recovery) {
+        (None, None) => 0.0,
+        (Some(_), None) => BANNER,
+        (None, Some(_)) => NOTICE.max(height * 0.3),
+        (Some(_), Some(_)) => BANNER + NOTICE.max(height * 0.3),
+    };
+    let ask = (height - TITLE - taken - BOX).clamp(LOG, ASK);
     let (title, main) = match &app.route {
         Route::New => ("New conversation", composer::new_thread(app, k, cx, layer)),
         Route::Thread(_) => (
@@ -384,8 +400,9 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                     transcript::view(app, k, cx, layer)
                         .grow(1.0)
                         .shrink()
-                        // What waits for an answer has to be seen first.
-                        .min_h(if transcript::asks(app) { ASK } else { LOG }),
+                        // What waits for an answer has to be seen first, as far
+                        // as that leaves the message box in the window.
+                        .min_h(if transcript::asks(app) { ask } else { LOG }),
                 )
                 .child(
                     col()
@@ -402,8 +419,8 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     let main = col()
         .w_full()
         .h_full()
-        .children(banner(app, k))
-        .children(recovery(app, k, cx.window_height()))
+        .children(banner)
+        .children(recovery)
         .child(main.grow(1.0).shrink().min_h(0.0));
     // Settings remembers its list and its page apart.
     let main = match app.route {
@@ -629,7 +646,14 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
         } else if overtaken && !moved {
             "You made a newer choice about this, and retrying could undo it. Check what happened."
         } else if moved {
-            "The project’s folder changed since, so it can’t be retried. Check what happened."
+            match entry.item.place {
+                lil_rune_core::Place::Unknown => {
+                    "The app can’t tell which folder this was for, so it can’t be retried. Check what happened."
+                }
+                _ => {
+                    "The project’s folder changed since, so it can’t be retried. Check what happened."
+                }
+            }
         } else {
             "Access was renewed since, so it can’t be retried safely. Check what happened."
         };
@@ -643,7 +667,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
                     (false, false) => "Retry same request",
                 },
                 ButtonVariant::Neutral,
-                !entry.retrying && app.placed(&entry.item),
+                !entry.retrying,
                 move |app, _| app.retry(&retry),
             )
             .description(ui::visible(&entry.item.label))

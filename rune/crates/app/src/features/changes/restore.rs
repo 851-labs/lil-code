@@ -315,6 +315,7 @@ fn send(app: &mut App, turn: String, path: String, state: String) {
         expected_state: state,
     };
     let label = format!("Restore {}", words::name(&path));
+    let what = label.clone();
     writes::send(
         app,
         methods::CHANGES_RESTORE,
@@ -326,6 +327,9 @@ fn send(app: &mut App, turn: String, path: String, state: String) {
                 app.notify(format!("Restored {}", words::name(&path)));
             }
             let Some(page) = same(app, &turn, &path) else {
+                if let Err(failure) = result {
+                    writes::missed(app, &what, &failure);
+                }
                 return;
             };
             page.sending = false;

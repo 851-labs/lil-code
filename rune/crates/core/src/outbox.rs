@@ -45,12 +45,23 @@ pub struct Prepared {
     /// came of it. Sending it again only returns the same answer.
     #[serde(default)]
     pub confirmed: bool,
-    /// The project's folder when it was made, for work that would go wherever
-    /// the project points by the time it's sent again.
     #[serde(default)]
-    pub folder: Option<String>,
+    pub place: Place,
     #[serde(skip)]
     pub(crate) private: bool,
+}
+
+/// Where a command acts. A project's work goes wherever the project points by
+/// the time it's sent again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Place {
+    /// It doesn't depend on a folder.
+    #[default]
+    Any,
+    /// It does, and the app couldn't tell on which.
+    Unknown,
+    /// The project, and its folder at the time.
+    At(String, Option<String>),
 }
 
 /// Commands whose input is a secret or raw keystrokes. They're retried from
@@ -89,7 +100,7 @@ impl Prepared {
             made: moment(),
             outdated: false,
             confirmed: false,
-            folder: None,
+            place: Place::Any,
         })
     }
 

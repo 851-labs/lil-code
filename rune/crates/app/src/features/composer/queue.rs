@@ -22,8 +22,6 @@ pub struct State {
     pub view: Option<View>,
     gate: Gate,
     failure: Option<Failure>,
-    /// One change at a time, since each depends on the order before it.
-    busy: bool,
     change_failure: Option<Failure>,
 }
 
@@ -150,11 +148,6 @@ pub fn steered(app: &mut App, thread: String, id: String, text: String) {
 }
 
 impl State {
-    #[cfg(test)]
-    pub fn is_busy(&self) -> bool {
-        self.busy
-    }
-
     /// Forget what the queue said, and let nothing replace it.
     #[cfg(test)]
     pub fn stall(&mut self) {
@@ -166,6 +159,13 @@ impl State {
     pub fn waiting(&self) -> usize {
         self.view.as_ref().map_or(0, |view| view.items.len())
     }
+}
+
+/// Whether a change to the open conversation's queue is on its way. There's one
+/// at a time, since each depends on the order before it.
+pub fn busy(app: &App) -> bool {
+    let queueing = &app.features.composer.queueing;
+    app.thread_id().is_some_and(|id| queueing.contains(id))
 }
 
 /// Make one change to the queue, then read it again whatever happened. `done`
@@ -184,12 +184,14 @@ fn change<I, O>(
         return;
     };
     let project = head(app).and_then(|thread| thread.project_id.clone());
-    let state = &mut app.features.composer.open.queue;
-    if std::mem::replace(&mut state.busy, true) {
+    let state = &mut app.features.composer;
+    if !state.queueing.insert(id.clone()) {
         return app
             .notify("Another change to the queue is on its way, so nothing was done. Try again.");
     }
-    state.change_failure = None;
+    state.open.queue.change_failure = None;
+    let label: String = label.into();
+    let what = label.clone();
     app.send(
         method,
         input,
@@ -197,11 +199,14 @@ fn change<I, O>(
         label,
         move |app, result: Result<O, Failure>| {
             done(app, result.as_ref().err());
+            app.features.composer.queueing.remove(&id);
             let open = &mut app.features.composer.open;
             if open.id != Some(id) {
+                if let Err(failure) = result {
+                    app.missed(&what, &failure);
+                }
                 return;
             }
-            open.queue.busy = false;
             open.queue.change_failure = result.err();
             super::load(app);
         },
@@ -230,7 +235,7 @@ fn drop_edit(app: &mut App, thread: &str, item: &str) -> Option<Edit> {
 
 fn save_edit(app: &mut App, thread: &str, item: &str) {
     let state = &mut app.features.composer;
-    if state.open.queue.busy {
+    if state.queueing.contains(thread) {
         return;
     }
     let Some(edit) = state.drafts.edit(thread, item) else {
@@ -339,7 +344,7 @@ fn about_a_turn(reason: &str) -> bool {
     )
 }
 
-pub fn view(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
+pub fn view(app: &App, k: &Kit, thread: &Thread, tall: bool) -> Option<El> {
     let state = &app.features.composer.open.queue;
     let mut all = col().key("queue").w_full().gap(8.0);
     let mut any = false;
@@ -348,7 +353,7 @@ pub fn view(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
         any = true;
     }
     if let Some(view) = state.view.as_ref().filter(|view| !view.items.is_empty()) {
-        all = all.child(list(app, k, thread, view));
+        all = all.child(list(app, k, thread, view, tall));
         any = true;
     }
     for orphan in orphans(app, k, thread) {
@@ -366,7 +371,7 @@ pub fn view(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
     any.then_some(all)
 }
 
-fn list(app: &App, k: &Kit, thread: &Thread, view: &View) -> El {
+fn list(app: &App, k: &Kit, thread: &Thread, view: &View, tall: bool) -> El {
     let count = view.items.len();
     let mut head = row().w_full().items_center().gap(8.0).child(
         text(if count == 1 {
@@ -417,12 +422,18 @@ fn list(app: &App, k: &Kit, thread: &Thread, view: &View) -> El {
             .role("status"),
         );
     }
-    card.child(
-        rows.max_h(176.0)
-            .px(1.0)
-            .scroll(rune::ScrollSpec::default())
-            .label("Queued prompts"),
-    )
+    let rows = rows.px(1.0).label("Queued prompts");
+    if !tall {
+        // It scrolls with the message box. Focus reveals what it lands on only
+        // in the nearest scroller.
+        return card.child(rows);
+    }
+    card.child(rows.max_h(176.0).scroll(rune::ScrollSpec::default()))
+        .on_focus_within_change(|_: &mut App, within, tx: &mut rune::Tx| {
+            if within {
+                tx.scroll_into_view("queue-card");
+            }
+        })
 }
 
 /// The sender of a queued prompt or the owner may change it.
@@ -431,12 +442,11 @@ fn may_change(app: &App, item: &QueueItem) -> bool {
 }
 
 fn resume(app: &App, k: &Kit, thread: &Thread, view: &View) -> El {
-    let state = &app.features.composer.open.queue;
     let first = view.items.first();
     let ready = first.is_some_and(|item| may_change(app, item))
         && thread.status.activity() == Activity::Finished
         && view.turn_id == thread.turn_id
-        && !state.busy
+        && !busy(app)
         && app.allows(QUEUE_RESUME, thread.project_id.as_deref());
     let input = first.map(|item| {
         (
@@ -477,7 +487,6 @@ fn resume(app: &App, k: &Kit, thread: &Thread, view: &View) -> El {
 }
 
 fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> El {
-    let state = &app.features.composer.open.queue;
     let id = item.queue_id.clone();
     let key = |name: &str| format!("queue-{name}-{id}");
     let position = item.position;
@@ -501,7 +510,7 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
     // Not while busy, but these stay enabled then so they keep keyboard focus.
     // Only one change is ever sent at a time.
     let edit = mine && app.allows(QUEUE_UPDATE, project);
-    let remove = mine && !state.busy && app.allows(QUEUE_REMOVE, project);
+    let remove = mine && !busy(app) && app.allows(QUEUE_REMOVE, project);
     let mut words = col().grow(1.0).shrink().min_w(0.0).gap(1.0).child(
         text(first_line(&item.prompt))
             .font(k.ty.ui)
@@ -672,9 +681,8 @@ fn ask_files(app: &mut App, thread_id: String, queue_id: String) {
 }
 
 fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) -> El {
-    let state = &app.features.composer.open.queue;
     let position = item.position;
-    let ready = !state.busy
+    let ready = !busy(app)
         && !edit.edit.text.trim().is_empty()
         && may_change(app, item)
         && app.allows(QUEUE_UPDATE, thread.project_id.as_deref());
@@ -699,7 +707,7 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                 .auto_grow(1, 4)
                 .width(None)
                 .label(format!("Queued prompt {position}"))
-                .read_only(state.busy)
+                .read_only(busy(app))
                 .on_edit_opt(move |app: &mut App| {
                     let edit = app.features.composer.drafts.edit(&typing.0, &typing.1)?;
                     Some(&mut edit.edit)
@@ -721,7 +729,7 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                         if key.key != rune::Key::Escape {
                             return false;
                         }
-                        if app.features.composer.open.queue.busy {
+                        if busy(app) {
                             return true;
                         }
                         let edit = app.features.composer.drafts.edit(&escape.0, &escape.1);
@@ -760,7 +768,7 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                         &format!("queue-cancel-{id}"),
                         "Cancel",
                         ButtonVariant::Ghost,
-                        !state.busy,
+                        !busy(app),
                         move |app, tx| {
                             drop_edit(app, &cancel.0, &cancel.1);
                             back(tx, &cancel.1);

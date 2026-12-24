@@ -9,12 +9,12 @@ use crate::{
     shell::{FRAME, MAIN_MIN, PANEL_MIN},
 };
 use lil_rune_core::{
-    Api, Failure, Inbox, Link, Prepared, Pulse, SecretStore, follow, link,
+    Api, Failure, Inbox, Link, Place, Prepared, Pulse, SecretStore, follow, link,
     model::{self, Thread},
     protocol::{
         Account, Agent, Empty, Preferences, ProjectView, Sidebar,
         methods::{
-            CLIENT_ISSUE, DEVICE_INVITE, Method, QUEUE_ADD, REMOTE_LOGIN_START,
+            CLIENT_ISSUE, DEVICE_INVITE, Method, PROJECT_LIST, QUEUE_ADD, REMOTE_LOGIN_START,
             REMOTE_THREAD_START, REMOTE_TURN_START, SUBAGENT_START, TASK_CREATE, THREAD_FORK,
             THREAD_REWIND, THREAD_START, TURN_RETRY, TURN_START, TURN_STEER,
         },
@@ -394,7 +394,6 @@ impl App {
             Pulse::Ready => {
                 self.live = true;
                 self.stream_failure = None;
-                self.features.sidebar.stale();
                 self.refresh(&Hint::Everything);
             }
             Pulse::Changed(hint) => {
@@ -675,7 +674,7 @@ impl App {
             Ok(item) => item,
             Err(failure) => return done(self, Err(failure)),
         };
-        item.folder = self.place(&item).flatten();
+        item.place = self.place(&item);
         self.sending.push(item.clone());
         let epoch = self.epoch;
         let (sent, then) = (item.clone(), api.clone());
@@ -743,7 +742,7 @@ impl App {
                 }
                 if shared && !quiet {
                     self.notify(format!("Confirmed: {}", item.label));
-                    if composer::settled(self, id, &value) {
+                    if composer::settled(self, item, &value) {
                         return;
                     }
                 }
@@ -762,7 +761,7 @@ impl App {
                 }
             }
             Err(failure) if known && !quiet => {
-                composer::declined(self, then.device_id(), id);
+                composer::declined(self, id);
                 self.notify(format!("{}: {failure}", item.label));
             }
             Err(_) if first && item.unsaved() && !quiet => {
@@ -790,14 +789,17 @@ impl App {
         }
         self.unresolved.retain(|entry| entry.item.request_id != *id);
         self.choose(item);
-        composer::settled(self, id, value);
+        composer::settled(self, item, value);
         work::settled(self, item);
         accounts::resumed(self, item, value);
         connection::resumed(self, item, value);
         devices::resumed(self, item, value);
         transcript::resumed(self, item, value);
         changes::resumed(self, item, value);
-        self.notify(format!("Confirmed: {}", item.label));
+        // A token says so by being shown, and this would cover its buttons.
+        if item.method != CLIENT_ISSUE.name() {
+            self.notify(format!("Confirmed: {}", item.label));
+        }
     }
 
     /// The server did this, but nobody saw what came of it. List it until a
@@ -858,41 +860,49 @@ impl App {
         item.outdated || made.into_iter().any(|new| undoes(new, item))
     }
 
-    /// The project's folder now, for work that goes wherever that is. `None`
-    /// for anything else.
-    fn place(&self, item: &Prepared) -> Option<Option<String>> {
-        let input = item.value().ok()?;
+    /// Where this command acts now.
+    fn place(&self, item: &Prepared) -> Place {
+        let Ok(input) = item.value() else {
+            return Place::Unknown;
+        };
         let project = match item.method.as_str() {
             // These are about the project itself, or go to another device.
-            method if method.starts_with("project.") => return None,
-            method if method.starts_with("remote.") => return None,
-            method if method == CLIENT_ISSUE.name() && !tied(&input) => return None,
+            method if method.starts_with("project.") || method.starts_with("remote.") => None,
+            method if method == CLIENT_ISSUE.name() && !tied(&input) => None,
             // A conversation's first turn with access settles where it works.
             method if method == TURN_START.name() => {
                 let id = input["threadId"].as_str();
-                let id = id.filter(|_| input["access"] != "none")?;
-                let mut threads = self.shared.threads.iter();
-                let thread = threads.find(|thread| thread.thread_id == id)?;
-                thread.project_id.as_deref()?
+                match id.filter(|_| input["access"] != "none") {
+                    None => None,
+                    Some(id) => match composer::project_of(self, id) {
+                        Some(project) => project,
+                        None => return Place::Unknown,
+                    },
+                }
             }
-            _ => input["projectId"].as_str()?,
+            _ => input["projectId"].as_str().map(str::to_owned),
         };
-        Some(self.project(project).and_then(|p| p.path.clone()))
+        match project {
+            None => Place::Any,
+            Some(id) => match self.project(&id) {
+                Some(project) => Place::At(id, project.path.clone()),
+                None => Place::Unknown,
+            },
+        }
     }
 
-    /// Whether repeating this would act in a different folder than the one it
-    /// was made for.
+    /// Whether repeating this would, or could, act in a different folder than
+    /// the one it was made for. A press on Retry asks the server again.
     pub fn moved(&self, item: &Prepared) -> bool {
-        let tied = item.folder.is_some() && !item.confirmed;
-        let place = self.place(item).filter(|_| tied && self.placed(item));
-        place.is_some_and(|place| place != item.folder)
-    }
-
-    /// Whether it's known now where repeating this would act.
-    pub fn placed(&self, item: &Prepared) -> bool {
-        item.folder.is_none()
-            || item.confirmed
-            || self.live && self.features.sidebar.projects_fresh() && self.place(item).is_some()
+        match &item.place {
+            _ if item.confirmed => false,
+            Place::Any => false,
+            Place::Unknown => true,
+            Place::At(id, path) => {
+                let now = self.project(id).map(|project| &project.path);
+                now.is_some_and(|now| now != path)
+            }
+        }
     }
 
     /// Resend the exact saved request. Only a person's press may call this.
@@ -901,7 +911,7 @@ impl App {
         let entry = entries.find(|entry| entry.item.request_id == request_id);
         if entry.is_none_or(|entry| {
             let item = &entry.item;
-            self.overtaken(item) || self.moved(item) || !self.placed(item)
+            self.overtaken(item) || self.moved(item)
         }) {
             return;
         }
@@ -920,7 +930,55 @@ impl App {
             return;
         }
         let (item, epoch) = (entry.item.clone(), self.epoch);
-        let (id, sent, then) = (request_id.to_owned(), item.clone(), api.clone());
+        let Place::At(project, _) = item.place.clone() else {
+            return self.resend(api, item);
+        };
+        if item.confirmed {
+            return self.resend(api, item);
+        }
+        // The folder may have changed a moment ago.
+        let id = request_id.to_owned();
+        let look = api.clone();
+        let work = async move { look.read_json(PROJECT_LIST, &Empty {}, None).await };
+        self.link.run(work, move |app, list: Outcome<Value>| {
+            if app.epoch != epoch {
+                return;
+            }
+            let folder = list.map(|list| {
+                let mut all = list["projects"].as_array().into_iter().flatten();
+                let found = all.find(|found| found["projectId"] == *project);
+                found.map(|found| found["path"].as_str().map(str::to_owned))
+            });
+            let Some(entry) = app.unresolved_mut(&id) else {
+                return;
+            };
+            entry.retrying = false;
+            match folder {
+                Ok(Some(now)) => {
+                    let mut all = app.shared.projects.iter_mut();
+                    if let Some(project) = all.find(|known| known.project_id == project) {
+                        project.path.clone_from(&now);
+                    }
+                    let entry = app.unresolved.iter().find(|e| e.item.request_id == id);
+                    let same = |place: &Place| matches!(place, Place::At(_, then) if *then == now);
+                    if entry.is_some_and(|e| same(&e.item.place) && !app.overtaken(&e.item)) {
+                        if let Some(entry) = app.unresolved_mut(&id) {
+                            entry.retrying = true;
+                        }
+                        app.resend(api, item);
+                    }
+                }
+                Ok(None) => {
+                    entry.item.place = Place::Unknown;
+                }
+                Err(failure) => entry.failure = Some(failure),
+            }
+        });
+    }
+
+    fn resend(&mut self, api: Arc<Api>, item: Prepared) {
+        let epoch = self.epoch;
+        let (id, sent, then) = (item.request_id.clone(), item.clone(), api.clone());
         let work = async move { api.send(&item).await };
         self.link.run(work, move |app, result: Outcome<Value>| {
             if app.epoch != epoch {
@@ -959,6 +1017,13 @@ impl App {
         if let Some(item) = entry.map(|entry| entry.item.clone()) {
             self.dismiss(request_id);
             self.choose(&item);
+        }
+    }
+
+    /// The server refused something, and the page that would say so is gone.
+    pub fn missed(&mut self, what: &str, failure: &Failure) {
+        if !failure.uncertain() {
+            self.notify(format!("{what}: {failure}"));
         }
     }
 

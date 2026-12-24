@@ -492,6 +492,7 @@ fn publish(app: &mut App, plan: Plan) {
     );
     let project = place.project.clone();
     let sent = input.clone();
+    let what = label.clone();
     writes::send(
         app,
         methods::PULL_CREATE,
@@ -504,7 +505,7 @@ fn publish(app: &mut App, plan: Plan) {
                 Err(failure) => failure,
             };
             if !at(app, &place) {
-                return;
+                return writes::missed(app, &what, &result);
             }
             let state = pulls(app);
             match result {

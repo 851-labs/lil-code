@@ -34,7 +34,7 @@ pub use feed::{Pulse, follow};
 pub use gate::Gate;
 pub use lil_code_protocol as protocol;
 pub use link::{Inbox, Job, Link, link};
-pub use outbox::{Outbox, Prepared, fresh_id};
+pub use outbox::{Outbox, Place, Prepared, fresh_id};
 pub use reply::decode;
 pub use secrets::{MemorySecrets, SecretStore};
 pub use service::{

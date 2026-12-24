@@ -699,6 +699,7 @@ fn a_narrow_token_is_shown_once_works_and_is_revoked() {
     assert!(ui.sent("client.issue") && ui.sent("client.revoke"));
 
     // An unknown ID is explained, and a pasted token is never sent.
+    press(&mut ui, "button", "Close notice");
     ui.fill("Client ID", "no-such-client");
     press(&mut ui, "button", "Revoke client…");
     press(&mut ui, "button", "Revoke");

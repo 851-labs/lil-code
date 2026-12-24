@@ -307,6 +307,7 @@ fn register(app: &mut App) {
     review.saving = true;
     review.failure = None;
     let label = format!("Approve “{name}”");
+    let action = label.clone();
     app.send(
         MCP_REGISTER,
         input,
@@ -314,6 +315,9 @@ fn register(app: &mut App) {
         label,
         move |app, result| {
             if !is_current(app, &project) {
+                if let Err(failure) = result {
+                    app.missed(&action, &failure);
+                }
                 return;
             }
             let state = self::state(app);
@@ -379,6 +383,7 @@ fn revoke(app: &mut App, server: String, tool: Option<String>, what: String) {
         tool,
     };
     let label = format!("Revoke “{what}”");
+    let action = label.clone();
     app.send(
         MCP_REVOKE,
         input,
@@ -386,6 +391,9 @@ fn revoke(app: &mut App, server: String, tool: Option<String>, what: String) {
         label,
         move |app, result| {
             if !is_current(app, &project) {
+                if let Err(failure) = result {
+                    app.missed(&action, &failure);
+                }
                 return;
             }
             let state = self::state(app);
@@ -455,7 +463,8 @@ pub fn view(app: &App, project: &ProjectView, k: &Kit, layer: &mut Vec<El>) -> E
         usable && blocked(app, MCP_DISCOVER, &project.project_id).is_none(),
         |app, tx| {
             self::state(app).adding = true;
-            tx.focus_when_shown("mcp-program", false);
+            let ring = false;
+            ui::land(tx, "mcp-program", ring);
         },
     )))
 }
@@ -867,7 +876,8 @@ fn decision(state: &State, cancel: El, k: &Kit) -> El {
                     !review.saving,
                     |app, tx| {
                         self::state(app).discard_review();
-                        tx.focus_when_shown("mcp-program", tx.by_keys());
+                        let ring = tx.by_keys();
+                        ui::land(tx, "mcp-program", ring);
                     },
                 ))
                 .child(cancel),

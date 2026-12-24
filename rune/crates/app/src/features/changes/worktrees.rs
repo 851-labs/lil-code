@@ -268,6 +268,7 @@ fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
     };
     let label = format!("Remove the worktree of “{name}”");
     let scope = project_id.clone();
+    let what = label.clone();
     writes::send(
         app,
         methods::WORKTREE_REMOVE,
@@ -279,6 +280,9 @@ fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
                 app.notify("Worktree removed");
             }
             if project(app).as_ref() != Some(&project_id) || access::ended(app, &project_id) {
+                if let Err(failure) = result {
+                    writes::missed(app, &what, &failure);
+                }
                 return;
             }
             let state = state(app);

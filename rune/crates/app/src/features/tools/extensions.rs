@@ -241,6 +241,7 @@ fn enable(app: &mut App) {
     state.saving = true;
     state.change_failure = None;
     let label = format!("Enable “{name}”");
+    let action = label.clone();
     app.send(
         EXTENSION_ENABLE,
         input,
@@ -248,6 +249,9 @@ fn enable(app: &mut App) {
         label,
         move |app, result| {
             if !is_current(app, &project) {
+                if let Err(failure) = result {
+                    app.missed(&action, &failure);
+                }
                 return;
             }
             let state = self::state(app);
@@ -300,6 +304,7 @@ fn revoke(app: &mut App, path: String, name: String) {
         path,
     };
     let label = format!("Revoke “{name}”");
+    let action = label.clone();
     app.send(
         EXTENSION_REVOKE,
         input,
@@ -307,6 +312,9 @@ fn revoke(app: &mut App, path: String, name: String) {
         label,
         move |app, result| {
             if !is_current(app, &project) {
+                if let Err(failure) = result {
+                    app.missed(&action, &failure);
+                }
                 return;
             }
             let state = self::state(app);

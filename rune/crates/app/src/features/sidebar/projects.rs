@@ -252,7 +252,7 @@ fn open(app: &mut App, editing: Editing, tx: &mut Tx) {
         }
         state.editing = Some(editing);
     }
-    tx.focus_when_shown("project-path", false);
+    ui::land(tx, "project-path", false);
 }
 
 fn open_rename(app: &mut App, id: &str, name: &str, tx: &mut Tx) {
@@ -274,7 +274,7 @@ fn open_rename(app: &mut App, id: &str, name: &str, tx: &mut Tx) {
         state.naming.before = name.to_owned();
         state.renaming = Some(id.to_owned());
     }
-    tx.focus_when_shown("project-name", false);
+    ui::land(tx, "project-name", false);
 }
 
 fn choose(app: &mut App, tx: &mut Tx) {

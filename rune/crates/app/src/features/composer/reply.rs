@@ -35,7 +35,7 @@ struct Offer {
     note: Option<String>,
 }
 
-pub fn view(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
+pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     let Some(id) = app.thread_id() else {
         return col();
     };
@@ -63,7 +63,7 @@ pub fn view(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     }
     let mut body = col().w_full().gap(8.0);
     body = body
-        .children(queue::view(app, k, thread))
+        .children(queue::view(app, k, thread, cx.window_height() >= 640.0))
         .children(parts::problems(app, k, &place, draft));
     if let Some(failure) = &app.features.composer.open.stop_failure {
         body = body.child(ui::failure(k, failure).key("composer-stop-failed"));

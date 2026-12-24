@@ -2472,3 +2472,65 @@ fn a_restore_confirmed_later_closes_its_page() {
     });
     assert!(!ui.tree().contains("The file changed"));
 }
+
+/// A refusal is said wherever the person is by then.
+#[test]
+fn a_pull_request_refused_later_is_said_elsewhere() {
+    use crate::recovery::{HOLD_REPLY, PASS, RELEASE};
+    let github = GitHub::new();
+    let (mut ui, relay) = relayed(github.server());
+    github.ready(&mut ui);
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": "other", "agent": "fake", "access": "none", "prompt": "hello"}),
+    );
+    let other = made["threadId"].as_str().unwrap().to_owned();
+    sync(&mut ui);
+    compose(&mut ui);
+    github.mode("stale");
+    press(&mut ui, "Publish…");
+    relay.set(HOLD_REPLY);
+    press(&mut ui, "Publish");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    ui.act(move |app| app.open_thread(other));
+    ui.act(|app| app.notices.clear());
+    relay.set(RELEASE);
+    ui.until("the refusal", |app| {
+        let mut notices = app.notices.iter();
+        notices.any(|notice| {
+            let text = &notice.text;
+            text.starts_with("Publish “") && text.contains("GitHub has a different commit")
+        })
+    });
+    relay.set(PASS);
+    assert!(ui.app().unresolved.is_empty());
+    assert_eq!(github.created(), 0);
+}
+
+#[test]
+fn a_restore_refused_later_is_said_elsewhere() {
+    use crate::recovery::{HOLD_REPLY, PASS, RELEASE};
+    let (mut ui, relay) = relayed(Server::start());
+    let project = ui.project("sample");
+    let file = root(&ui, "sample").join("src/main.rs");
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("src/main.rs"), "fn main() {}\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    press(&mut ui, "Restore src/main.rs");
+    press(&mut ui, "Restore file…");
+    fs::write(&file, "fn main() { mine() }\n").unwrap();
+    relay.set(HOLD_REPLY);
+    press(&mut ui, "Restore file");
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    press(&mut ui, "Back to changes");
+    ui.act(|app| app.notices.clear());
+    relay.set(RELEASE);
+    ui.until("the refusal", |app| {
+        let mut notices = app.notices.iter();
+        notices.any(|notice| notice.text.starts_with("Restore "))
+    });
+    relay.set(PASS);
+    let kept = fs::read_to_string(&file).unwrap();
+    assert_eq!(kept, "fn main() { mine() }\n");
+}

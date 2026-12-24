@@ -4,13 +4,13 @@ use super::*;
 use crate::features::connection::shown_client;
 use lil_rune_core::fresh_id;
 
-fn threads(ui: &Ui) -> Vec<serde_json::Value> {
+pub(super) fn threads(ui: &Ui) -> Vec<serde_json::Value> {
     ui.call("thread.list", json!({}))["threads"]
         .as_array()
         .unwrap()
         .clone()
 }
-fn idle(ui: &Ui) {
+pub(super) fn idle(ui: &Ui) {
     wait("idle", || {
         threads(ui).iter().all(|t| t["status"] != "running")
     });
@@ -18,7 +18,7 @@ fn idle(ui: &Ui) {
 fn notices(ui: &mut Ui) -> Vec<String> {
     ui.app().notices.iter().map(|n| n.text.clone()).collect()
 }
-fn rebind(ui: &mut Ui, project: &str, seen: bool) {
+pub(super) fn rebind(ui: &mut Ui, project: &str, seen: bool) {
     let to = ui.server.repository("private");
     ui.call(
         "project.bind",
@@ -545,8 +545,12 @@ fn nothing_is_retried_while_projects_may_be_out_of_date() {
     rebind(&mut ui, &project, false);
     ui.until("the stream's end", |app| !app.live);
     let id = ui.app().unresolved[0].item.request_id.clone();
+    // The folder can't be read, so nothing is sent.
     ui.act(move |app| app.retry(&id));
-    assert!(!ui.app().unresolved[0].retrying);
+    ui.until("the failed look", |app| {
+        let entry = &app.unresolved[0];
+        !entry.retrying && entry.failure.is_some()
+    });
     relay.set(PASS);
     ui.until_says("The project’s folder changed since");
     assert!(threads(&ui).is_empty());

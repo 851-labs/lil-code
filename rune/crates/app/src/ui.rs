@@ -402,6 +402,13 @@ impl Field {
     }
 }
 
+/// Give this focus once it's there, and scroll the page to it.
+pub fn land(tx: &mut Tx, key: impl Into<String>, ring: bool) {
+    let key = key.into();
+    tx.focus_when_shown(key.clone(), ring);
+    tx.scroll_into_view(key);
+}
+
 /// The edge of a field, easy to see on any page without shouting.
 pub fn edge(k: &Kit) -> Color {
     let quiet = if k.dark { 0.5 } else { 0.12 };

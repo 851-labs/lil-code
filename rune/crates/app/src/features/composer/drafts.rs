@@ -109,7 +109,8 @@ impl Draft {
 
     /// Take the words out of the box to send them.
     pub fn begin(&mut self) {
-        let text = self.edit.text.clone();
+        let text = &self.edit.text;
+        let text = text.strip_suffix(GAP).unwrap_or(text).to_owned();
         self.edit.replace_text("");
         self.sending = Some(Sending {
             step: "Sending…".into(),
@@ -123,24 +124,63 @@ impl Draft {
     pub fn stop(&mut self) -> Option<Pending> {
         let whole = self.whole();
         let sending = self.sending.take()?;
-        self.edit.replace_text(whole);
-        self.edit.set_caret(self.edit.text.len());
+        self.rewrite(whole);
         sending.message
     }
 
-    /// The server has a message whose words are still in the box. What was
-    /// written after them stays.
-    pub fn confirmed(&mut self, message: &Pending) {
-        if self.edit.text == message.text {
-            self.edit.replace_text("");
-        } else if let Some(since) = self.edit.text.strip_prefix(&message.text)
-            && let Some(since) = since.strip_prefix(GAP)
-        {
-            let since = since.to_owned();
-            self.edit.replace_text(since);
+    /// Change what comes before the newest words. Whoever is typing goes on at
+    /// the same place in them.
+    fn rewrite(&mut self, text: String) {
+        let back = |at: usize| self.edit.text.len().saturating_sub(at);
+        let (anchor, focus) = (back(self.edit.anchor), back(self.edit.focus));
+        let end = text.len();
+        self.edit.replace_text(text);
+        self.edit
+            .set_selection(end.saturating_sub(anchor), end.saturating_sub(focus));
+    }
+
+    /// This message may have been sent, and its words are in the box. Start
+    /// what's written next on a line of its own, to tell the two apart.
+    pub fn doubt(&mut self, message: Pending) {
+        if self.edit.text == message.text && !message.text.is_empty() {
+            self.edit.replace_text(format!("{}{GAP}", message.text));
             self.edit.set_caret(self.edit.text.len());
         }
+        self.pending = Some(message);
+    }
+
+    /// The message was refused, or a person checked it. Its words are an
+    /// ordinary draft again.
+    pub fn settle(&mut self) {
+        self.failure = None;
+        if let Some(message) = self.pending.take()
+            && self.since(&message) == Some("")
+        {
+            self.edit.replace_text(message.text);
+            self.edit.set_caret(self.edit.text.len());
+        }
+    }
+
+    /// What was written after this message, if the box still begins with it.
+    pub fn since(&self, message: &Pending) -> Option<&str> {
+        let rest = self.edit.text.strip_prefix(&message.text)?;
+        if rest.is_empty() || message.text.is_empty() {
+            return Some(rest);
+        }
+        rest.strip_prefix(GAP)
+    }
+
+    /// The server has a message whose words may still be in the box. What was
+    /// written after them stays. Returns false when the box holds something
+    /// else by now.
+    pub fn confirmed(&mut self, message: &Pending) -> bool {
+        let since = self.since(message).map(str::to_owned);
+        let ours = since.is_some();
+        if let Some(since) = since {
+            self.rewrite(since);
+        }
         self.sent(message);
+        ours
     }
 
     /// The server has this message. Keep the choices, and return access to
@@ -183,8 +223,9 @@ impl Draft {
         }
     }
 
-    fn restore(saved: Saved) -> Self {
-        Self {
+    fn restore(mut saved: Saved) -> Self {
+        let pending = saved.pending.take();
+        let mut draft = Self {
             edit: TextEdit::new(saved.text),
             files: saved.files,
             access: saved.access,
@@ -198,9 +239,12 @@ impl Draft {
                 model: TextEdit::new(saved.model.unwrap_or_default()),
                 effort: saved.effort,
             },
-            pending: saved.pending,
             ..Self::default()
+        };
+        if let Some(pending) = pending {
+            draft.doubt(pending);
         }
+        draft
     }
 }
 
@@ -343,7 +387,7 @@ impl Drafts {
                 file.progress = super::files::Progress::Idle;
             }
             if let Some(message) = draft.stop() {
-                draft.pending = Some(message);
+                draft.doubt(message);
             }
             if let Some(pending) = &mut draft.pending {
                 pending.tracked = false;

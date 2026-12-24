@@ -3,7 +3,7 @@
 //! That holds after leaving the page, reconnecting or restarting, because the
 //! app keeps unconfirmed requests exactly as they were sent.
 
-use super::{Place, access};
+use super::{Place, access, words};
 use crate::App;
 use lil_rune_core::{
     Failure,
@@ -181,6 +181,14 @@ pub(super) fn unconfirmed(app: &App, request: &str) -> bool {
 /// Something else got there while the question was open.
 pub(super) fn refused(app: &mut App) {
     app.notify("Nothing was done. An earlier action isn’t confirmed yet.");
+}
+
+/// The server refused a write whose page is gone, so say it here.
+pub(super) fn missed(app: &mut App, what: &str, failure: &Failure) {
+    match words::explain(failure) {
+        Some((title, _)) if !failure.uncertain() => app.notify(format!("{what}: {title}.")),
+        _ => app.missed(what, failure),
+    }
 }
 
 #[cfg(test)]

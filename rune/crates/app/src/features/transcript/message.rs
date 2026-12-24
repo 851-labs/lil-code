@@ -143,6 +143,7 @@ pub fn web(url: &str) -> bool {
     let scheme = url.split_once("://").map(|(scheme, _)| scheme);
     scheme.is_some_and(|s| s.eq_ignore_ascii_case("https") || s.eq_ignore_ascii_case("http"))
         && !url.chars().any(char::is_control)
+        && !host(url).is_empty()
 }
 
 fn follow(app: &mut App, item: &str, url: &str, tx: &mut Tx) {

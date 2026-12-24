@@ -27,6 +27,7 @@ use lil_rune_core::{
 use rune::{Cx, El};
 use rune_kit::{Kit, SelectState};
 use serde_json::Value;
+use std::collections::HashSet;
 
 pub use parts::access_name;
 
@@ -59,6 +60,11 @@ pub struct State {
     menus: Menus,
     /// Files are being dragged over the composer.
     dropping: bool,
+    /// Conversations with a change to their queue on its way. It can outlive a
+    /// visit.
+    queueing: HashSet<String>,
+    /// Messages a server refused. A draft may still wait for one of them.
+    declined: HashSet<String>,
 }
 
 /// The conversation on screen.
@@ -95,6 +101,7 @@ impl State {
         drafts.interrupt();
         *self = Self {
             drafts,
+            declined: std::mem::take(&mut self.declined),
             ..Self::default()
         };
     }
@@ -106,6 +113,7 @@ impl State {
         drafts.leave();
         *self = Self {
             drafts,
+            declined: std::mem::take(&mut self.declined),
             ..Self::default()
         };
     }
@@ -246,14 +254,15 @@ pub fn project(app: &App) -> Option<&str> {
 
 /// The recovery list confirmed this request. Clear the draft it came from, and
 /// open the conversation if it began one. Returns whether there was one.
-pub fn settled(app: &mut App, request_id: &str, value: &Value) -> bool {
+pub fn settled(app: &mut App, item: &Prepared, value: &Value) -> bool {
+    let request_id = &item.request_id;
     if drafts::current(app).is_none() {
         return false;
     }
     let drafts = &mut app.features.composer.drafts;
     let ours = |draft: &Draft| {
         let pending = draft.pending.as_ref();
-        pending.is_some_and(|pending| pending.request_id == request_id)
+        pending.is_some_and(|pending| pending.request_id == *request_id)
     };
     let place = if ours(&drafts.new) {
         Place::New
@@ -266,12 +275,21 @@ pub fn settled(app: &mut App, request_id: &str, value: &Value) -> bool {
     let Some(message) = draft.pending.take() else {
         return false;
     };
-    draft.confirmed(&message);
+    // Someone who chose another project or device writes about something else.
+    let input = item.value().unwrap_or_default();
+    let command = input.get("command").unwrap_or(&input);
+    let same = command["projectId"].as_str() == draft.start.project.as_deref()
+        && input["ownerId"].as_str() == draft.start.host.as_deref();
+    let goes_on = draft.confirmed(&message) && same;
+    if place == Place::New {
+        send::spent(app);
+    }
     drafts::touch(app);
     let id = |name: &str| value.get(name).and_then(Value::as_str).map(str::to_owned);
     match place {
         Place::New => {
-            if let Some(thread) = id("threadId").filter(|_| app.route == Route::New) {
+            let here = goes_on && app.route == Route::New;
+            if let Some(thread) = id("threadId").filter(|_| here) {
                 carry(app, &Place::New, &thread);
                 app.open_thread(thread);
             }
@@ -287,20 +305,24 @@ pub fn settled(app: &mut App, request_id: &str, value: &Value) -> bool {
     true
 }
 
-/// Move what was typed to another conversation, unless it has a draft.
+/// Move what was typed and attached to another conversation, unless it has a
+/// draft.
 pub fn carry(app: &mut App, from: &Place, to: &str) {
     let drafts = &mut app.features.composer.drafts;
     let draft = drafts.at(from);
-    if draft.edit.text.is_empty() || draft.pending.is_some() || draft.sending.is_some() {
+    let empty = draft.edit.text.is_empty() && draft.files.is_empty();
+    if empty || draft.pending.is_some() || draft.sending.is_some() {
         return;
     }
     let edit = std::mem::take(&mut draft.edit);
+    let files = std::mem::take(&mut draft.files);
     let place = Place::Thread(to.to_owned());
     let next = drafts.at(&place);
-    if next.edit.text.is_empty() {
-        next.edit = edit;
+    if next.is_empty() {
+        (next.edit, next.files) = (edit, files);
     } else {
-        drafts.at(from).edit = edit;
+        let draft = drafts.at(from);
+        (draft.edit, draft.files) = (edit, files);
     }
     drafts::touch(app);
 }
@@ -321,8 +343,9 @@ fn adopt(app: &mut App) -> bool {
                 None => continue,
             },
         };
-        if draft.pending.is_none() && draft.sending.is_none() && draft.edit.text == message.text {
-            draft.pending = Some(message);
+        let ours = !message.text.is_empty() && draft.since(&message).is_some();
+        if draft.pending.is_none() && draft.sending.is_none() && ours {
+            draft.doubt(message);
             changed = true;
         }
     }
@@ -369,6 +392,11 @@ fn settle(app: &mut App) {
         let Some(pending) = &mut draft.pending else {
             continue;
         };
+        if app.features.composer.declined.contains(&pending.request_id) {
+            draft.settle();
+            changed = true;
+            continue;
+        }
         let waiting = app
             .unresolved
             .iter()
@@ -376,8 +404,7 @@ fn settle(app: &mut App) {
         if waiting {
             pending.tracked = true;
         } else if pending.tracked {
-            draft.pending = None;
-            draft.failure = None;
+            draft.settle();
             changed = true;
         }
     }
@@ -387,18 +414,21 @@ fn settle(app: &mut App) {
 }
 
 /// The server refused this message, so it can be sent again.
-pub fn declined(app: &mut App, device: &str, request_id: &str) {
-    let drafts = &mut app.features.composer.drafts;
-    if !drafts.loaded || drafts.server.as_deref() != Some(device) {
-        return;
-    }
-    for draft in std::iter::once(&mut drafts.new).chain(drafts.threads.values_mut()) {
-        let ours = |pending: &mut Pending| pending.request_id == request_id;
-        if draft.pending.take_if(ours).is_some() {
-            draft.failure = None;
-        }
-    }
-    drafts::touch(app);
+pub fn declined(app: &mut App, request_id: &str) {
+    // Its draft may not be read yet, or belong to another server.
+    let declined = &mut app.features.composer.declined;
+    declined.insert(request_id.to_owned());
+    settle(app);
+}
+
+/// The project of a conversation, as far as the app knows. The inner value is
+/// none for one without a project.
+pub fn project_of(app: &App, thread_id: &str) -> Option<Option<String>> {
+    let own = app.features.composer.open.head.as_ref();
+    let own = own.filter(|head| head.thread_id == thread_id);
+    let mut all = app.shared.threads.iter();
+    let thread = own.or_else(|| all.find(|thread| thread.thread_id == thread_id))?;
+    Some(thread.project_id.clone())
 }
 
 /// Whether the connected server's drafts are read.
@@ -410,6 +440,12 @@ pub fn ready(app: &App) -> bool {
 pub fn words(app: &App, thread_id: &str) -> String {
     let draft = app.features.composer.drafts.threads.get(thread_id);
     draft.map_or_else(String::new, |draft| draft.edit.text.clone())
+}
+
+/// The words typed for a new conversation.
+#[cfg(test)]
+pub fn new_words(app: &App) -> &str {
+    &app.features.composer.drafts.new.edit.text
 }
 
 /// The page for starting a conversation.

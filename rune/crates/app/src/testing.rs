@@ -382,6 +382,59 @@ impl Ui {
         })
     }
 
+    /// Tab through the whole window. Fails on a stop that isn't in sight.
+    #[track_caller]
+    pub fn tabs_in_sight(&mut self) {
+        let mut hidden = vec![];
+        for back in [false, true] {
+            let mut first = None;
+            for _ in 0..120 {
+                let event = || rune::KeyEvent {
+                    key: rune::Key::Tab,
+                    mods: rune::Mods {
+                        shift: back,
+                        ..rune::Mods::default()
+                    },
+                };
+                self.rt().key(event());
+                self.rt().frame(1.0 / 60.0);
+                self.rt().key_up(event());
+                self.settle();
+                for _ in 0..30 {
+                    self.rt().frame(1.0 / 60.0);
+                }
+                let mut at = String::new();
+                self.rt().update(|_, tx| {
+                    at = tx.focused().map(|key| key.to_string()).unwrap_or_default();
+                });
+                if first.as_ref() == Some(&at) {
+                    break;
+                }
+                first.get_or_insert(at);
+                let part = self.in_sight();
+                if part < 0.9 {
+                    hidden.push(format!("{}: {part}", self.focused()));
+                }
+            }
+        }
+        assert!(hidden.is_empty(), "{hidden:#?}");
+    }
+
+    /// How much of what has focus shows, from none to all of its height.
+    pub fn in_sight(&mut self) -> f64 {
+        let tree: Value = serde_json::from_str(&self.tree()).unwrap();
+        let window = tree["bounds"].clone();
+        let mut clips = vec![serde_json::from_value(window).unwrap()];
+        let Some([_, y, _, high]) = focus(&tree, &mut clips) else {
+            return 0.0;
+        };
+        let top = clips.iter().fold(y, |top, clip| top.max(clip[1]));
+        let end = clips
+            .iter()
+            .fold(y + high, |end, clip| end.min(clip[1] + clip[3]));
+        (end - top).max(0.0) / high
+    }
+
     /// What's read after the name of the control in focus.
     pub fn described(&mut self) -> String {
         let update = self.rt().accessibility_tree();
@@ -445,4 +498,26 @@ impl Ui {
     pub fn project(&self, name: &str) -> String {
         self.tokio.block_on(self.server.project(name))
     }
+}
+
+/// Where the control in focus is. Leaves the areas that cut it off in `clips`.
+fn focus(node: &Value, clips: &mut Vec<[f64; 4]>) -> Option<[f64; 4]> {
+    let at = || serde_json::from_value(node["bounds"].clone()).ok();
+    let is = |name: &str| {
+        let mut states = node["states"].as_array().into_iter().flatten();
+        states.any(|state| state == name)
+    };
+    if is("focused") {
+        return at();
+    }
+    let clip = is("clips") || node["key"] == "main";
+    if clip {
+        clips.push(at()?);
+    }
+    let mut children = node["children"].as_array().into_iter().flatten();
+    let found = children.find_map(|child| focus(child, clips));
+    if clip && found.is_none() {
+        clips.pop();
+    }
+    found
 }

@@ -46,8 +46,6 @@ const CLIPBOARD: Duration = Duration::from_secs(90);
 /// A new token while its one-time dialog is open.
 struct Shown {
     request: String,
-    /// It was copied or made visible.
-    seen: bool,
     client_id: String,
     token: SecretInput,
     copied: bool,
@@ -202,7 +200,6 @@ fn issued(app: &mut App, id: &str, scopes: Vec<String>, result: Outcome<Issued>)
 fn show(app: &mut App, id: &str, made: Issued, late: bool) {
     tokens(app).shown = Some(Shown {
         request: id.to_owned(),
-        seen: false,
         client_id: made.client_id,
         token: SecretInput::new(made.token),
         copied: false,
@@ -549,14 +546,15 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                         "recover-token",
                         "Get that token",
                         ButtonVariant::Neutral,
-                        !entry.retrying && !state.issuing && app.placed(&entry.item),
+                        !entry.retrying && !state.issuing,
                         move |app, _| app.retry(&id),
                     )
                 })))
                 .build(k)
                 .key("lost-token"),
         );
-    } else if let Some(failure) = &state.issue_failure {
+    }
+    if let Some(failure) = &state.issue_failure {
         card = card.child(ui::failure(k, failure).key("issue-failure"));
     }
     let missing = state.missing(trusted(app));
@@ -720,10 +718,11 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
     };
     let close = |app: &mut App| {
         // One that nobody copied or looked at can still be fetched.
-        if let Some(shown) = tokens(app).shown.take()
-            && shown.seen
-        {
-            app.seen(&shown.request);
+        if let Some(shown) = tokens(app).shown.take() {
+            let mut held = app.unresolved.iter();
+            let held = held.any(|entry| entry.item.request_id == shown.request);
+            let next = if held { "recover-token" } else { "issue-token" };
+            app.focus = Some(next.into());
         }
     };
     let visible = shown.token.is_revealed();
@@ -764,7 +763,8 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
                     |app, _| {
                         if let Some(shown) = &mut tokens(app).shown {
                             shown.token.toggle_visibility();
-                            shown.seen = true;
+                            let request = shown.request.clone();
+                            app.seen(&request);
                         }
                     },
                 )),
@@ -796,7 +796,9 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
                         .token
                         .expose_secret(|token| drop(tx.copy_secret(token, CLIPBOARD)));
                     shown.copied = true;
-                    shown.seen = true;
+                    let request = shown.request.clone();
+                    app.say.push("Copied.".into());
+                    app.seen(&request);
                 }
             },
         ));

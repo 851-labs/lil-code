@@ -303,6 +303,7 @@ fn stop(app: &mut App) {
         turn_id: thread.turn_id.clone(),
     };
     ask::begin(app, &key, &input.request_id);
+    let from = app.features.transcript.thread_id.clone();
     app.send(
         TURN_CANCEL,
         input,
@@ -312,6 +313,12 @@ fn stop(app: &mut App) {
             let state = &mut app.features.transcript;
             state.sending.remove(&key);
             match reply {
+                Err(failure) if state.thread_id != from => {
+                    if !failure.is("stale_turn") {
+                        app.missed("Stop the agent", &failure);
+                    }
+                    return;
+                }
                 Err(failure) if failure.is("stale_turn") => {
                     state.news = Some("That turn had already ended.");
                 }
