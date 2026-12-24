@@ -842,8 +842,13 @@ pub(super) fn notes(
     if let Some(failure) = state.failure.as_ref().or(state.branch_failure.as_ref()) {
         notes.push(words::trouble(k, failure));
     }
-    let warn =
-        |title: &str, words: &str| Callout::warning().title(title).description(words).build(k);
+    let warn = |title: &str, words: &str| {
+        Callout::warning()
+            .wrap_anywhere()
+            .title(title)
+            .description(words)
+            .build(k)
+    };
     if status.blocked {
         let conflicts = status.files.iter().any(conflicted);
         notes.push(if conflicts {
@@ -920,6 +925,7 @@ fn checked(k: &Kit, state: &Tree, check: &Check, now: &GitStatus) -> El {
     };
     let request = check.request.clone();
     Callout::warning()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .child(row().pt(6.0).child(ui::button(

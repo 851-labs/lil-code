@@ -425,6 +425,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
         let place = place.clone();
         all.push(
             Callout::warning()
+                .wrap_anywhere()
                 .title(if draft.refused.len() == 1 {
                     "A file wasn’t attached"
                 } else {
@@ -459,6 +460,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
         };
         all.push(
             Callout::danger()
+                .wrap_anywhere()
                 .title(format!("“{}” wasn’t uploaded", file.name))
                 .description(format!(
                     "{why} Your message wasn’t sent. Send again to retry this file, or remove it."
@@ -473,7 +475,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
     match &draft.failure {
         Some(_) if unsure => {}
         Some(failure) if failure.is("stale_turn") => all.push(
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title("The conversation moved on")
                 .description(
                     "Your message wasn’t sent and is still here. Read the latest turn, then send again.",
@@ -502,7 +504,10 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
                 "The server didn’t confirm it. Your message is still here. Check the conversation before sending it again.",
             )
         };
-        let mut callout = Callout::warning().title(title).description(words);
+        let mut callout = Callout::warning()
+            .wrap_anywhere()
+            .title(title)
+            .description(words);
         if listed.is_none() {
             // The recovery list has its own buttons for the ones it holds.
             let place = place.clone();
@@ -557,6 +562,7 @@ fn explain(app: &App, k: &Kit, failure: &Failure, draft: &Draft) -> El {
                 connection::how_to_add(app, option)
             );
             return Callout::danger()
+                .wrap_anywhere()
                 .title(title)
                 .description(setup)
                 .build(k)

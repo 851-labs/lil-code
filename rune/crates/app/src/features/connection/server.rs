@@ -294,7 +294,7 @@ fn access(app: &App, api: &Arc<Api>, k: &Kit) -> El {
     let mut card = ui::card(k).key("access").child(title(k, "Access"));
     let Some(grant) = grant else {
         return card.child(
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title("The server can’t report this token’s access")
                 .description(
                     "Actions stay off because the app can’t confirm they’re allowed. Update the server to use them.",

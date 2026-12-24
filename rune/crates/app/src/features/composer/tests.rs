@@ -2285,3 +2285,17 @@ fn a_growing_queue_keeps_the_message_box_in_sight() {
         }
     }
 }
+
+/// The button goes away while the prompt is on its way.
+#[test]
+fn queueing_by_keyboard_goes_back_to_the_message() {
+    let mut ui = Ui::start();
+    converse(&mut ui, "wait");
+    until_status(&mut ui, "running");
+    ui.fill("Message", "one");
+    ui.leads("Add to queue", "Message");
+    ui.until_shown("button", "Edit prompt 1");
+    ui.type_out("two");
+    let id = ui.app().thread_id().unwrap().to_owned();
+    assert_eq!(super::words(ui.app(), &id), "two");
+}

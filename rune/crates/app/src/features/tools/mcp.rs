@@ -913,6 +913,7 @@ fn discovery_problem(k: &Kit, failure: &Failure) -> El {
         _ => return problem(k, failure),
     };
     Callout::danger()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .build(k)

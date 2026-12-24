@@ -288,6 +288,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     if choices(app).is_empty() {
         return page.child(
             Callout::info()
+                .wrap_anywhere()
                 .title("Add a trusted project first")
                 .description(
                     "A session belongs to the project folder it ran in. Add that folder as a \
@@ -308,6 +309,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     if state.changed {
         page = page.child(
             Callout::warning()
+                .wrap_anywhere()
                 .title("The session changed since you reviewed it")
                 .description("Nothing was imported. Review the latest text, then import again.")
                 .build(k)
@@ -490,6 +492,7 @@ fn reviewed(app: &App, review: &Review, k: &Kit) -> El {
         };
         page = page.child(
             Callout::info()
+                .wrap_anywhere()
                 .title(title)
                 .description(words)
                 .child(row().py(4.0).child(ui::button(
@@ -512,6 +515,7 @@ fn reviewed(app: &App, review: &Review, k: &Kit) -> El {
         };
         page = page.child(
             Callout::warning()
+                .wrap_anywhere()
                 .title(words)
                 .description("The check can miss things. Read the rest before you import.")
                 .build(k)
@@ -690,6 +694,7 @@ fn refused(app: &App, failure: &Failure, k: &Kit) -> El {
         words.push_str(" You can open the earlier copy above.");
     }
     Callout::danger()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .build(k)

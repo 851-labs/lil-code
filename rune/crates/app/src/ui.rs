@@ -252,10 +252,15 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
             "The folder isn’t available",
             "It was moved, replaced or removed. If it’s the project’s folder, check it in Settings. If it was a worktree, start a new conversation.",
         )),
+        _ if failure.revoked() => Some((
+            "Access ended",
+            "The server stopped accepting this app’s access here. That happens when a project’s folder or trust changes, or when access is revoked.",
+        )),
         _ => None,
     };
     if let Some((title, words)) = known {
         return Callout::danger()
+            .wrap_anywhere()
             .title(title)
             .description(words)
             .build(k)
@@ -288,6 +293,7 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
         words = format!("{words} {next}");
     }
     Callout::danger()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .build(k)

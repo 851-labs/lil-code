@@ -251,6 +251,7 @@ fn defaults(
         };
         card = card.child(
             Callout::warning()
+                .wrap_anywhere()
                 .title("These defaults don’t work together")
                 .description(words)
                 .child(row().child(ui::button(

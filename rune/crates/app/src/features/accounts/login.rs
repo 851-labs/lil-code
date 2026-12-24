@@ -615,6 +615,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
             // These have a plainer explanation than the server's message.
             Some(code) if code.starts_with("login_") || code == "owner_unavailable" => {
                 Callout::danger()
+                    .wrap_anywhere()
                     .title("Sign-in didn’t start")
                     .description(explain(Some(code)))
                     .build(k)

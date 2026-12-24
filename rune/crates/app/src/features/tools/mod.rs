@@ -131,6 +131,7 @@ fn problem(k: &Kit, failure: &Failure) -> El {
         _ => return ui::failure(k, failure),
     };
     Callout::danger()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .build(k)
@@ -145,6 +146,7 @@ fn unread(k: &Kit, key: &str, what: &str, failure: &Failure) -> El {
     }
     let from = format!("{key}-again");
     Callout::warning()
+        .wrap_anywhere()
         .title(format!("Couldn’t load {what}"))
         .description("The server’s reply was lost. Anything shown here may be out of date.")
         .action(ui::button(
@@ -234,6 +236,7 @@ fn untrusted(k: &Kit, project: &ProjectView) -> Option<El> {
     };
     Some(
         Callout::warning()
+            .wrap_anywhere()
             .title(title)
             .description(words)
             .action(ui::button(
@@ -270,6 +273,7 @@ fn no_access(k: &Kit, failure: &Failure, scope: &str) -> El {
         _ => String::new(),
     };
     Callout::neutral()
+        .wrap_anywhere()
         .title("Not available with this connection")
         .description(format!("{failure} {next}").trim().to_owned())
         .build(k)

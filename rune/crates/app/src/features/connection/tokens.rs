@@ -430,6 +430,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     if !allowed {
         return card.child(
             Callout::neutral()
+                .wrap_anywhere()
                 .title("Only the owner can issue tokens")
                 .description("Connect with the owner token, or use this Mac’s own server.")
                 .build(k),
@@ -463,7 +464,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
     if state.scopes().contains(&Scope::Terminal) {
         card = card.child(
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title("Terminal access isn’t limited to the project")
                 .description("The client can run any command with your account, read your files and use your network.")
                 .child(
@@ -546,7 +547,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         let id = entry.item.request_id.clone();
         let moved = app.moved(&entry.item);
         card = card.child(
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title(if entry.item.confirmed {
                     "A token is waiting"
                 } else {
@@ -708,6 +709,7 @@ fn revoke_card(app: &App, api: &Api, k: &Kit) -> El {
     if own.is_some_and(|own| own == typed) {
         card = card.child(
             Callout::warning()
+                .wrap_anywhere()
                 .title("This is the access you’re using")
                 .description("Revoking it disconnects this app.")
                 .build(k)
@@ -716,7 +718,7 @@ fn revoke_card(app: &App, api: &Api, k: &Kit) -> El {
     }
     if let Some(failure) = &state.revoke_failure {
         card = card.child(if failure.is("not_found") {
-            Callout::neutral()
+            Callout::neutral().wrap_anywhere()
                 .title("No client has this ID")
                 .description("Check it against the ID shown when the token was issued. The owner’s own token can’t be revoked. It changes when the server restarts.")
                 .build(k)

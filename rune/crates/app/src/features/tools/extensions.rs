@@ -669,6 +669,7 @@ fn review(app: &App, k: &Kit) -> El {
         let again = review.path.clone();
         return view.child(
             Callout::warning()
+                .wrap_anywhere()
                 .title("This file changed")
                 .description("What’s above is an older version, so it can’t be enabled.")
                 .action(ui::button(
@@ -725,6 +726,7 @@ fn inspect_problem(k: &Kit, failure: &Failure) -> El {
         _ => return problem(k, failure),
     };
     Callout::danger()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .build(k)

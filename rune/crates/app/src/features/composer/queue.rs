@@ -868,6 +868,7 @@ fn orphans(app: &App, k: &Kit, thread: &Thread) -> Vec<El> {
             "Your edit wasn’t saved:"
         };
         Callout::info()
+            .wrap_anywhere()
             .title("That prompt left the queue")
             .description(format!("{why} “{}”", first_line(&edit.edit.text)))
             .child(choices(
@@ -983,6 +984,7 @@ fn undelivered(app: &App, k: &Kit, thread: &Thread, steer: &Steer, title: &str) 
         had
     };
     Callout::warning()
+        .wrap_anywhere()
         .title(title)
         .description(format!(
             "Check the conversation before repeating it: “{}”",

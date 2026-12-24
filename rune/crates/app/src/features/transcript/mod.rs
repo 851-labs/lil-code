@@ -339,6 +339,7 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
         page = page.child(strip(
             "transcript-news",
             Callout::info()
+                .wrap_anywhere()
                 .description(news)
                 .trailing(turns::quiet(
                     k,

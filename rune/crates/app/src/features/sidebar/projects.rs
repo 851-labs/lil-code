@@ -760,6 +760,7 @@ fn trouble(k: &Kit, failure: &Failure) -> El {
         _ => return ui::failure(k, failure),
     };
     Callout::danger()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .build(k)

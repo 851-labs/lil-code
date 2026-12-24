@@ -215,7 +215,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
     }
     if outdated {
         notes.push(
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title("This isn’t the latest")
                 .description(if stopped {
                     "The checkout changed after you opened this, so nothing was committed. Your message is kept. Look at the latest changes, then commit again."
@@ -247,7 +247,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
     }
     if review.status.truncated {
         notes.push(
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title("Too much to show")
                 .description("This isn’t the whole patch, so it can’t be committed here. Unstage some files, or commit in a terminal.")
                 .build(k),

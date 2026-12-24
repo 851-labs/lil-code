@@ -161,7 +161,7 @@ fn address(failure: &Failure) -> Step {
             "Update whichever is older.",
             None,
         ),
-        Failure::Invalid(_) => ("Check what you entered", "", None),
+        Failure::Invalid(_) => ("Can’t connect yet", "", None),
         Failure::Service(_)
         | Failure::Rejected { .. }
         | Failure::NotPermitted(_)

@@ -1301,6 +1301,21 @@ fn a_restart_goes_back_to_what_opens_a_closed_part() {
         ui.until_focused(name);
         ui.until("the stream", |app| app.live);
     }
+    // These sit deeper in the page, and one of them below what's in sight.
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": fresh_id(), "agent": "fake", "access": "none",
+            "projectId": project, "prompt": "hello"}),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    ui.act(move |app| app.open_thread(id));
+    ui.until_shown("button", "Copy answer");
+    ui.until_shown("combobox", "Access");
+    ui.space("combobox", "Access");
+    ui.settle();
+    ui.come_back();
+    ui.until_focused("Access");
+    ui.until("the stream", |app| app.live);
     ui.act(|app| app.go(Route::Settings(Section::Projects)));
     ui.space("button", "Stop trusting shop");
     ui.until("the question", |app| app.confirm.is_some());
@@ -1308,6 +1323,27 @@ fn a_restart_goes_back_to_what_opens_a_closed_part() {
     assert!(ui.app().confirm.is_none());
     let mut notices = ui.app().notices.iter();
     assert!(notices.any(|notice| notice.text.ends_with("Nothing was done.")));
+}
+
+#[test]
+fn a_restart_keeps_what_has_focus_in_sight() {
+    let mut ui = Ui::start();
+    ui.project("shop");
+    ui.act(|app| app.go(Route::Settings(Section::Tasks)));
+    ui.space("switch", "Run tasks on this computer");
+    ui.press("button", "Turn on tasks");
+    ui.resize(900.0, 540.0);
+    ui.press("button", "New task");
+    ui.until_shown("button", "Create task");
+    ui.rt().focus_by_role("spinbutton", "Hour");
+    ui.settle();
+    ui.come_back();
+    ui.until_focused("Hour");
+    for _ in 0..60 {
+        ui.settle();
+        ui.rt().frame(1.0 / 60.0);
+    }
+    assert!(ui.in_sight() > 0.9, "{}", ui.in_sight());
 }
 
 /// Someone who went on elsewhere stays there.

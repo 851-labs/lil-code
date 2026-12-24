@@ -266,7 +266,7 @@ fn halted(k: &Kit, failure: &Failure) -> El {
         |app, _| super::resume(app),
     );
     col().w_full().padding(10.0).child(
-        Callout::danger()
+        Callout::danger().wrap_anywhere()
             .title("File access ended")
             .description(format!(
                 "{failure}. The project’s folder or trust may have changed. Check it, then continue."
@@ -686,6 +686,7 @@ fn banner(app: &App, doc: &Doc, writable: bool, k: &Kit) -> Option<El> {
             doc::checked,
         ));
         Callout::warning()
+            .wrap_anywhere()
             .title("This save wasn’t confirmed")
             .description(format!("{state} {backup} You can save again after that."))
     } else if doc.compare.is_some() {
@@ -710,7 +711,7 @@ fn banner(app: &App, doc: &Doc, writable: bool, k: &Kit) -> Option<El> {
             true,
             doc::keep_editing,
         ));
-        Callout::info().title("Compare with the disk").description(
+        Callout::info().wrap_anywhere().title("Compare with the disk").description(
             "Removed lines (red) are on disk now. Added lines (green) are yours. Saving replaces the disk version.",
         )
     } else {
@@ -723,19 +724,20 @@ fn banner(app: &App, doc: &Doc, writable: bool, k: &Kit) -> Option<El> {
                     true,
                     doc::revert,
                 ));
-                Callout::warning().title("Changed on disk").description(
+                Callout::warning().wrap_anywhere().title("Changed on disk").description(
                     "Something else changed this file. Your edits are still here. Compare them before you save.",
                 )
             }
             Some(Disk::Deleted) => {
                 actions.push(copy(k));
-                Callout::warning().title("Deleted on disk").description(
+                Callout::warning().wrap_anywhere().title("Deleted on disk").description(
                     "Your text is still here, but Lil Code can’t create files. Copy it if you want to keep it.",
                 )
             }
             Some(Disk::Unreadable(failure)) => {
                 actions.push(copy(k));
                 Callout::warning()
+                    .wrap_anywhere()
                     .title("Can’t read the file on disk")
                     .description(format!("{failure}. Your text is still here."))
             }
@@ -776,7 +778,10 @@ fn failed(doc: &Doc, k: &Kit) -> Option<El> {
             return Some(col().w_full().padding(10.0).child(ui::failure(k, failure)));
         }
     };
-    let callout = Callout::warning().title(words.0).description(words.1);
+    let callout = Callout::warning()
+        .wrap_anywhere()
+        .title(words.0)
+        .description(words.1);
     Some(
         col()
             .w_full()

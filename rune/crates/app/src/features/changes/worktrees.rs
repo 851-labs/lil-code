@@ -526,6 +526,7 @@ fn checked(app: &App, k: &Kit, lost: &Lost, reading: bool) -> El {
     };
     let request = lost.request.clone();
     Callout::warning()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .child(row().pt(6.0).child(ui::button(

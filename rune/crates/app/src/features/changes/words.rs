@@ -104,6 +104,7 @@ pub(super) fn explain(failure: &Failure) -> Option<(&'static str, &'static str)>
 pub(super) fn trouble(k: &Kit, failure: &Failure) -> El {
     match explain(failure) {
         Some((title, next)) => Callout::warning()
+            .wrap_anywhere()
             .title(title)
             .description(next)
             .build(k)
@@ -162,6 +163,7 @@ pub(super) fn hidden(k: &Kit, what: &str, words: &str) -> Option<El> {
         .collect();
     Some(
         Callout::warning()
+            .wrap_anywhere()
             .title(format!("{what} has hidden characters"))
             .description("They’ll be sent as they are. Spelled out, it reads:")
             .child(

@@ -500,7 +500,7 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
                 session::discard,
             ));
         list.push(
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title("Input may not have arrived")
                 .description(format!(
                     "{detail} Typing is paused, because typing it again could run a command twice. Check the output below. Retrying is safe: the server won’t run the same input twice."
@@ -537,6 +537,7 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
     if session.resize_failed() {
         list.push(
             Callout::warning()
+                .wrap_anywhere()
                 .title("The size didn’t change")
                 .description("The program still draws for the old size.")
                 .child(row().child(act(
@@ -559,6 +560,7 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
         let id = id.to_owned();
         list.push(
             Callout::neutral()
+                .wrap_anywhere()
                 .description(words)
                 .trailing(ui::icon_button(
                     k,

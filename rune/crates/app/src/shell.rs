@@ -200,6 +200,7 @@ fn come_back(app: &mut App, tx: &mut Tx) {
             // Keys repeat, so ask for the one in the same place.
             let place = path.rsplit_once('/').map_or("", |(place, _)| place);
             tx.focus_in_path(place, key.clone(), true);
+            tx.scroll_into_view(key);
         }
     }
     tx.wake_after(TAB);
@@ -213,7 +214,7 @@ fn opener(app: &App, path: &str) -> Option<String> {
         return Some("sidebar-organize".into());
     }
     if let Some(select) = layer.strip_suffix("-content") {
-        return Some(select.into());
+        return Some(format!("{select}-trigger"));
     }
     // An edit nobody changed isn't kept.
     let prompt = parts.find_map(|part| part.strip_prefix("queue-editor-"))?;
@@ -674,6 +675,7 @@ fn banner(app: &App, k: &Kit) -> Option<El> {
     };
     Some(
         Callout::warning()
+            .wrap_anywhere()
             .banner()
             .title(title)
             .description(words)
@@ -774,6 +776,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
         );
         list = list.child(
             Callout::warning()
+                .wrap_anywhere()
                 .title(format!(
                     "{}: {}",
                     if entry.item.confirmed {
@@ -875,14 +878,21 @@ fn notices(app: &App, k: &Kit, layer: &mut Vec<El>) {
     let mut region = ToastRegion::new();
     for notice in &app.notices {
         let id = notice.id;
+        // A toast's own title can't break a long name.
+        let words = text(notice.text.clone())
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
+            .w_full()
+            .wrap_anywhere()
+            .a11y_hidden();
         region = region.toast(
-            Toast::new(format!("notice-{id}"), notice.text.clone())
-                .wrap_title(true)
+            Toast::custom(format!("notice-{id}"), words)
                 // The toast's own close button is smaller than a comfortable target.
                 .action(k, "Close notice", false, move |app: &mut App, _| {
                     app.notices.retain(|n| n.id != id);
                 })
                 .build(k)
+                .label(notice.text.clone())
                 // Without this, a click reaches whatever the notice covers.
                 .on_press(|_: &mut App| {}),
         );

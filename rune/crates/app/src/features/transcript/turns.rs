@@ -427,9 +427,9 @@ fn outcome(chat: &Chat, turn: &Turn, k: &Kit) -> Option<El> {
         _ => return None,
     };
     let callout = if *status == Status::Failed {
-        Callout::danger()
+        Callout::danger().wrap_anywhere()
     } else {
-        Callout::warning()
+        Callout::warning().wrap_anywhere()
     };
     Some(
         callout

@@ -907,11 +907,13 @@ fn result(k: &Kit, reply: &Reply) -> El {
             "The tool wrote this. Check it before using it.",
         ),
         Some(true) => Callout::danger()
+            .wrap_anywhere()
             .title("The tool reported an error")
             .description("It ran, and it may have done part of its work. Its own words are below.")
             .build(k)
             .role("alert"),
         None => Callout::warning()
+            .wrap_anywhere()
             .title("The result is unclear")
             .description("The server didn’t say whether the tool worked.")
             .build(k)
@@ -995,6 +997,7 @@ fn unanswered(k: &Kit, failure: &Failure) -> El {
         _ => ("Not confirmed", format!("{failure} {maybe}")),
     };
     Callout::warning()
+        .wrap_anywhere()
         .title(title)
         .description(body)
         .children(failure.revoked().then(|| {

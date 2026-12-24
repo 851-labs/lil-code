@@ -86,6 +86,7 @@ pub(super) fn view(app: &App, k: &Kit) -> Option<El> {
     Some(
         col().w_full().px(12.0).pb(10.0).child(
             Callout::danger()
+                .wrap_anywhere()
                 .title("Git access ended")
                 .description(words)
                 .child(row().pt(6.0).child(resume))

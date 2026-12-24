@@ -394,6 +394,14 @@ fn picker(state: &Turns, k: &Kit, layer: &mut Vec<El>) -> El {
 }
 
 fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -> El {
+    let turn = state.turns.iter().find(|turn| turn.id == saved.turn);
+    if !saved.available && turn.is_some_and(|turn| turn.access == Open::Known(Access::None)) {
+        return ui::empty(
+            k,
+            "No changes to compare",
+            "The agent had no access to project files in this turn, so the server didn’t look for changes.",
+        );
+    }
     if !saved.available {
         return ui::empty(
             k,
@@ -406,7 +414,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
     if saved.omitted {
         page = page.child(
             col().px(12.0).pb(8.0).child(
-                Callout::warning()
+                Callout::warning().wrap_anywhere()
                     .title("Some changes aren’t listed")
                     .description("Private or unsupported files changed too. Their names are left out on purpose.")
                     .build(k),

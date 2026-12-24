@@ -315,6 +315,7 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
         if let (Some(twin), Some(mine)) = (twin, mine) {
             list = list.child(
                 Callout::warning()
+                    .wrap_anywhere()
                     .title(format!("{} does two things", mine.menu_display()))
                     .description(format!(
                         "“{}” and “{}” share it, so only the first works. Change one of them.",

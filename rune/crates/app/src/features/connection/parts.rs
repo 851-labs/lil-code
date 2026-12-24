@@ -13,7 +13,10 @@ use std::path::PathBuf;
 pub fn problem(app: &App, k: &Kit) -> Option<El> {
     let (failure, doing) = app.features.connection.setup.problem.as_ref()?;
     let Advice { title, words, fix } = advice(failure, *doing);
-    let mut callout = Callout::danger().title(title).description(words);
+    let mut callout = Callout::danger()
+        .wrap_anywhere()
+        .title(title)
+        .description(words);
     if let Some(fix) = fix {
         callout = callout.child(row().child(ui::button(
             k,
@@ -67,6 +70,7 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
         ));
     Some(
         Callout::warning()
+            .wrap_anywhere()
             .title(format!("Not connected: {title}"))
             .description(format!(
                 "{words} What you see may be out of date. What you’ve typed is kept."

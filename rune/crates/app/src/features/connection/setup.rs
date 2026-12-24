@@ -54,7 +54,9 @@ fn revoked(app: &App, k: &Kit) -> Option<El> {
     if !app.revoked || setup.busy == Some(Busy::Connecting) || setup.problem.is_some() {
         return None;
     }
-    let mut callout = Callout::warning().title("Access was removed");
+    let mut callout = Callout::warning()
+        .wrap_anywhere()
+        .title("Access was removed");
     callout = match app.features.connection.saved.way {
         Some(Way::Mac) => callout
             .description("The server stopped accepting this app’s token, so everything it had loaded was cleared. Renew access to reconnect.")
@@ -388,6 +390,7 @@ fn installed(app: &App, running: bool, k: &Kit) -> Option<El> {
     };
     Some(
         Callout::info()
+            .wrap_anywhere()
             .title(format!("Found {}", words(&names)))
             .description(format!(
                 "{are} off until you add {them} to the server’s options.\n{}",

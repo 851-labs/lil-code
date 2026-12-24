@@ -779,7 +779,7 @@ fn conversations_without_a_checkout_here_explain_why() {
     let thread = made["threadId"].as_str().unwrap().to_owned();
     wait_for(&ui, &thread, "completed");
     show(&mut ui, &thread);
-    until_text(&mut ui, "Changes weren’t recorded");
+    until_text(&mut ui, "No changes to compare");
     for each in [View::Tree, View::Worktrees, View::Pulls] {
         view(&mut ui, each);
         until_text(&mut ui, "No project");

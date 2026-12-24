@@ -1273,6 +1273,7 @@ fn a_sign_in_that_starts_over_a_reconnection_goes_on() {
             tap.set("remote.login.start", Act::LoseReply);
             ui.until("the loss", |app| app.unresolved.len() == 1);
             tap.pass();
+            ui.until_shown("button", "Retry same request");
             ui.press("button", "Retry same request");
         } else {
             tap.pass();
@@ -1280,8 +1281,11 @@ fn a_sign_in_that_starts_over_a_reconnection_goes_on() {
         ui.until("the sign-in", |app| {
             app.unresolved.is_empty() && app.features.accounts.login.session.is_some()
         });
-        pause(&mut ui, 300);
-        assert!(attempts(&mut ui, "remote.login.read") > 0);
+        let start = std::time::Instant::now();
+        while attempts(&mut ui, "remote.login.read") == 0 {
+            assert!(start.elapsed().as_secs() < 10, "nothing looked at it");
+            pause(&mut ui, 50);
+        }
     }
 }
 

@@ -417,7 +417,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
         }
         Some((action, None)) => {
             head = head.child(
-                Callout::warning()
+                Callout::warning().wrap_anywhere()
                     .title("This build can’t do this restore")
                     .description(format!(
                         "The server described it as “{}”, which this app doesn’t know. Update the app first.",
@@ -513,6 +513,7 @@ fn shown_mut(app: &mut App) -> &mut Files {
 fn problem(k: &Kit, failure: &Failure) -> El {
     let warn = |title: &str, words: &str| {
         Callout::warning()
+            .wrap_anywhere()
             .title(title)
             .description(words)
             .build(k)
@@ -553,6 +554,7 @@ fn lost(k: &Kit, lost: &Lost, checking: bool) -> El {
     };
     let request = lost.request.clone();
     Callout::warning()
+        .wrap_anywhere()
         .title(title)
         .description(words)
         .child(row().pt(6.0).child(ui::button(

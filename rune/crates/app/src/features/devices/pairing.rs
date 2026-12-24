@@ -506,6 +506,7 @@ fn reach(app: &App, group: &Group, k: &Kit) -> Option<El> {
     };
     Some(
         Callout::warning()
+            .wrap_anywhere()
             .title(title)
             .description(words)
             .child(row().py(4.0).child(ui::button(
@@ -718,7 +719,7 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                 ),
         )
         .child(
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title("Anyone with this code can join")
                 .description(
                     "They’d get your accounts, API keys and history. Send it privately and keep it \
@@ -866,6 +867,7 @@ fn refused(k: &Kit, failure: &Failure) -> El {
         _ => return ui::failure(k, failure),
     };
     Callout::danger()
+        .wrap_anywhere()
         .title("Couldn’t join")
         .description(words)
         .build(k)

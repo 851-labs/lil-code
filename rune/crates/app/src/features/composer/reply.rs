@@ -285,6 +285,8 @@ fn reply(
             go.is_some(),
             move |app, _| {
                 if let Some(go) = &go {
+                    // It goes away while the message is on its way.
+                    app.pass("composer-other", "composer-text");
                     go(app);
                 }
             },

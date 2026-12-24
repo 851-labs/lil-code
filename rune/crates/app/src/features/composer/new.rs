@@ -794,6 +794,7 @@ fn access(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choic
     if draft.access == Access::Edit {
         body = body.child(
             Callout::warning()
+                .wrap_anywhere()
                 .title("The agent can change files and run commands")
                 .description(format!(
                     "{} Each edit and command waits for your approval.",

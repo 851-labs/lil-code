@@ -929,6 +929,7 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
     if let Some(words) = &state.moved {
         page = page.child(
             Callout::warning()
+                .wrap_anywhere()
                 .title("Published at a different commit")
                 .description(words.clone())
                 .build(k)
@@ -1002,6 +1003,7 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
     if details.truncated {
         page = page.child(
             Callout::neutral()
+                .wrap_anywhere()
                 .title("Shortened")
                 .description("This is only part of it. See the rest on GitHub.")
                 .build(k),
@@ -1189,7 +1191,7 @@ fn create(app: &App, k: &Kit) -> El {
         let elsewhere = !writes::from_here(app, &waiting.write);
         let title = "Another pull request isn’t confirmed";
         page = page.children((elsewhere || !waiting.sending).then(|| {
-            Callout::warning()
+            Callout::warning().wrap_anywhere()
                 .title(if waiting.sending { "Another pull request is being published" } else { title })
                 .description(if waiting.sending {
                     "Wait for it to finish before publishing this one."
@@ -1306,7 +1308,9 @@ fn create(app: &App, k: &Kit) -> El {
 
 /// A publication that wasn't confirmed, next to what GitHub shows now.
 fn unknown(k: &Kit, lost: &Lost) -> El {
-    let mut note = Callout::warning().title("Check GitHub before publishing again");
+    let mut note = Callout::warning()
+        .wrap_anywhere()
+        .title("Check GitHub before publishing again");
     let about = format!("“{}” may already be public.", words::brief(&lost.title, 60));
     let mut actions = row().w_full().pt(6.0).gap(6.0).flex_wrap();
     note = match &lost.found {
