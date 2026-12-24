@@ -240,25 +240,35 @@ fn run(app: &mut App, target: Target, arguments: BTreeMap<String, Value>) {
         arguments,
     };
     let project = target.project.clone();
-    app.load(MCP_CALL, input, Some(&project), move |app, outcome| {
-        let state = self::state(app);
-        let Some(run) = state.run.as_mut().filter(|run| run.id == id) else {
-            return;
-        };
-        let failed = outcome.is_err();
-        run.outcome = Some(outcome);
-        let seen = state.draft.as_ref().is_some_and(|d| d.target == target);
-        if !(seen && visible(app)) {
-            app.notify(format!(
-                "“{}” finished. Open it in Settings › Tools to see the result.",
-                target.tool
-            ));
-        }
-        // The approval may have been changed or withdrawn meanwhile.
-        if failed && visible(app) {
-            mcp::load(app);
-        }
-    });
+    app.load(
+        MCP_CALL,
+        input,
+        Some(&project),
+        move |app, outcome: Result<Reply, Failure>| {
+            let state = self::state(app);
+            let Some(run) = state.run.as_mut().filter(|run| run.id == id) else {
+                return;
+            };
+            let failed = outcome.is_err();
+            let worked = matches!(&outcome, Ok(reply) if reply.is_error == Some(false));
+            run.outcome = Some(outcome);
+            let seen = state.draft.as_ref().is_some_and(|d| d.target == target);
+            if !(seen && visible(app)) {
+                app.notify(format!(
+                    "“{}” finished. Open it in Settings › Tools to see the result.",
+                    target.tool
+                ));
+            } else if worked {
+                // A result that isn't a problem has no alert of its own.
+                app.say
+                    .push(format!("{} finished", text::line(&target.tool, 60)));
+            }
+            // The approval may have been changed or withdrawn meanwhile.
+            if failed && visible(app) {
+                mcp::load(app);
+            }
+        },
+    );
 }
 
 fn use_json(app: &mut App, on: bool) {
@@ -749,7 +759,7 @@ impl Form<'_> {
         }
         let list = path.to_owned();
         view.child(
-            row().child(
+            row().key("add").child(
                 ui::button(
                     k,
                     &text::key("mcp-add", path),

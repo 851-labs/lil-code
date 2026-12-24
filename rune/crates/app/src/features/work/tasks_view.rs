@@ -578,15 +578,17 @@ fn run_row(app: &App, task: &Task, run: &Run, k: &Kit, h24: bool) -> El {
             || run.status == Open::Known(Status::Stopping);
         let copy = task.clone();
         line = line.child(
-            ui::button(
-                k,
-                &format!("run-stop-{number}"),
-                if stopping { "Stopping…" } else { "Stop" },
-                ButtonVariant::Neutral,
-                !stopping && app.allows(TASK_CANCEL, None),
-                move |app, _| tasks::cancel_run(app, &copy, number),
-            )
-            .label(format!("Stop run {number}")),
+            row().key("run-stop").child(
+                ui::button(
+                    k,
+                    &format!("run-stop-{number}"),
+                    if stopping { "Stopping…" } else { "Stop" },
+                    ButtonVariant::Neutral,
+                    !stopping && app.allows(TASK_CANCEL, None),
+                    move |app, _| tasks::cancel_run(app, &copy, number),
+                )
+                .label(format!("Stop run {number}")),
+            ),
         );
     }
     if let Some(thread) = run.thread_id.clone() {

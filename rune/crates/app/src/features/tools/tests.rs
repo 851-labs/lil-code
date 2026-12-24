@@ -1022,3 +1022,46 @@ fn revoked_tools_stay_revoked() {
         "it isn't offered after a restart"
     );
 }
+
+#[test]
+fn focus_follows_a_review_and_a_tools_form() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let path = program(&ui);
+    open(&mut ui, "Sample");
+    press(&mut ui, "button", "Add connection");
+    fill(&mut ui, "Program", path.to_str().unwrap());
+    ui.space("button", "Inspect tools");
+    ui.space("button", "Run and inspect");
+    ui.until_focused("Connection name");
+    ui.space("button", "Start over");
+    ui.until_focused("Program");
+    ui.space("button", "Inspect tools");
+    ui.space("button", "Run and inspect");
+    ui.until_focused("Connection name");
+    press(&mut ui, "checkbox", "echo");
+    press(&mut ui, "checkbox", "fail");
+    ui.space("button", "Approve 2 tools");
+    ui.until_focused("Add connection");
+
+    ui.until_shown("button", "Use echo");
+    ui.space("button", "Use echo");
+    // Opening another tool closes the first one's form above it.
+    ui.space("button", "Use fail");
+    ui.until_focused("Close fail");
+    ui.space("button", "Use echo");
+    fill(&mut ui, "message", "Hi");
+    fill(&mut ui, "count", "2");
+    ui.space("button", "Add item to tags");
+    assert_eq!(ui.focused(), "Add item to tags");
+    fill(&mut ui, "tags 1", "one");
+    ui.said();
+    ui.space("button", "Run…");
+    ui.space("button", "Run tool");
+    ui.until_shown("group", "Result");
+    let said = ui.said();
+    assert!(
+        said.iter().any(|words| words == "echo finished"),
+        "{said:?}"
+    );
+}

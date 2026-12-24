@@ -943,7 +943,8 @@ fn answering(draft: &Draft, at: usize, field: &QuestionField, ready: bool, k: &K
                 .auto_grow(2, 6)
                 .width(None)
                 .return_inserts_newline(true)
-                .disabled(!ready)
+                // Still there to read and copy once the question ends.
+                .read_only(!ready)
                 .on_edit_opt(move |app: &mut App| {
                     let fields = &mut app.features.transcript.draft.fields;
                     fields.get_mut(at).map(|given| &mut given.words)

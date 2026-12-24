@@ -2352,3 +2352,29 @@ fn a_conversation_goes_on_after_its_worktree_went() {
     ui.press("button", "Send");
     wait_for(&ui, &thread, "completed");
 }
+
+#[test]
+fn a_published_pull_request_takes_focus() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    compose(&mut ui);
+    ui.space("button", "Publish…");
+    ui.space("button", "Publish");
+    ui.until_shown("heading", "Pull request #8");
+    ui.until_focused("Back to pull requests");
+}
+
+#[test]
+fn a_pull_request_found_after_a_lost_reply_takes_focus() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    compose(&mut ui);
+    github.mode("ambiguous");
+    ui.space("button", "Publish…");
+    ui.space("button", "Publish");
+    until_text(&mut ui, "1 pull request open from feature/one");
+    ui.space("button", "See #8");
+    ui.until_focused("Back to pull requests");
+}

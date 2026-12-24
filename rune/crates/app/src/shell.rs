@@ -11,7 +11,7 @@ use crate::{
     ui,
 };
 use rune::{
-    AppSpec, Cx, El, KeyEvent, LiveRegion, QuitResponse, Shadow, Tx, Waker, col, row, text,
+    AppSpec, Cx, El, Key, KeyEvent, LiveRegion, QuitResponse, Shadow, Tx, Waker, col, row, text,
 };
 use rune_kit::{
     Button, ButtonVariant, Callout, CheckboxColors, ControlSize, Dialog, DialogMetrics, IconButton,
@@ -118,9 +118,33 @@ pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
+/// Remember which part of the window has keyboard focus.
+fn part(el: El, key: String) -> El {
+    let name = key.clone();
+    el.key(key)
+        .on_focus_within_change(move |app: &mut App, within, _: &mut Tx| {
+            if within {
+                app.part = Some(name.clone());
+            }
+        })
+}
+
 fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
     if app.api.is_none() || app.confirm.is_some() {
         return false;
+    }
+    // Nothing has focus, so go on where it was instead of from the top.
+    if key.key == Key::Tab
+        && tx.focused().is_none()
+        && !(key.mods.ctrl || key.mods.alt || key.mods.cmd)
+        && let Some(part) = app.part.take()
+    {
+        if key.mods.shift {
+            tx.focus_previous_in(part, true);
+        } else {
+            tx.focus_next_in(part, true);
+        }
+        return true;
     }
     let action = accounts::command(app, key);
     if action.is_none() {
@@ -273,6 +297,9 @@ fn kit(dark: bool) -> Kit {
 
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     app.window.set(cx.window_width());
+    // When a control goes away, whatever comes next must not get the press
+    // meant for it. Work that ends says where focus goes, through `follow`.
+    cx.no_focus_rescue();
     let dark = match app.shared.preferences.as_ref().map(|p| p.theme.as_str()) {
         Some("dark") => true,
         Some("light") => false,
@@ -313,12 +340,16 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         Route::Settings(section) => ("Settings", settings(app, *section, k, cx, layer)),
     };
     let main = col()
-        .key("main")
         .w_full()
         .h_full()
         .children(banner(app, k))
         .children(recovery(app, k))
         .child(main.grow(1.0).shrink().min_h(0.0));
+    // Settings remembers its list and its page apart.
+    let main = match app.route {
+        Route::Settings(_) => main.key("main"),
+        _ => part(main, "main".into()),
+    };
     let mut toolbar = Toolbar::new().title(title);
     let open = app.inspector.is_open();
     let paneled = app.paneled();
@@ -339,7 +370,13 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                 .key("panel-toggle"),
         );
     }
-    let side = sidebar::view(app, k, cx, layer);
+    let side = part(
+        col()
+            .w_full()
+            .h_full()
+            .child(sidebar::view(app, k, cx, layer)),
+        "side".into(),
+    );
     let mut sidebar_pane = app.sidebar_pane;
     if app.crowded() {
         sidebar_pane.set_open(false);
@@ -387,8 +424,7 @@ fn panel(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             Pane::Agents => work::pane(app, k, cx, layer),
         }
     };
-    col()
-        .key("panel")
+    part(col(), "panel".into())
         .w_full()
         .h_full()
         .child(
@@ -411,8 +447,7 @@ fn panel(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
 }
 
 fn settings(app: &App, section: Section, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
-    let mut nav = col()
-        .key("settings-nav")
+    let mut nav = part(col(), "settings-nav".into())
         .role("navigation")
         .label("Settings")
         .w(136.0)
@@ -441,8 +476,7 @@ fn settings(app: &App, section: Section, k: &Kit, cx: &mut Cx<App>, layer: &mut 
     };
     let page = col().w_full().max_w(720.0).padding(24.0).child(body);
     row().w_full().h_full().pl(12.0).child(nav).child(
-        col()
-            .key(format!("settings-{section:?}"))
+        part(col(), format!("settings-{section:?}"))
             .h_full()
             .items_center()
             .child(page)

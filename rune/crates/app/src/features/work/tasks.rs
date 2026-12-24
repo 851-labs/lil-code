@@ -318,8 +318,13 @@ pub fn load_earlier(app: &mut App) {
                 Ok(earlier) => {
                     if let Some(page) = &mut open.page {
                         if page.before == Some(before) {
+                            let next = earlier.runs.first().map(|run| run.run_number);
                             page.runs.extend(earlier.runs);
                             page.before = earlier.before;
+                            // The button goes away with the last page.
+                            if let (None, Some(next)) = (page.before, next) {
+                                app.follow = Some((format!("run-open-{next}"), &["runs-earlier"]));
+                            }
                         } else {
                             load_earlier(app);
                         }
@@ -524,6 +529,9 @@ pub fn cancel_run(app: &mut App, task: &Task, run_number: u64) {
     };
     let label = format!("Stop run {run_number} of “{}”", words::brief(&task.prompt));
     app.send(TASK_CANCEL, input, None, label, move |app, result| {
-        end(app, &action, &id, result);
+        if end(app, &action, &id, result).is_some() {
+            app.say.push(format!("Run {run_number} stopped"));
+            app.follow = Some((format!("task-history-{id}"), &["run-stop"]));
+        }
     });
 }

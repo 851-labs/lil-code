@@ -377,6 +377,7 @@ fn started(app: &mut App, thread: String, remote: bool) {
     }
     if app.route == Route::New {
         app.open_thread(thread);
+        app.follow = Some(("composer-text".into(), &["main"]));
     } else if !remote {
         app.notify("The conversation started.");
     }

@@ -182,6 +182,7 @@ fn show(app: &mut App, group: Group) {
         // It works once, so there's nothing left to keep.
         state.invitation = None;
         app.notify(format!("Device {} joined", short(&id)));
+        app.follow = Some(("device-invite".into(), &["devices-invitation"]));
     }
 }
 
@@ -221,7 +222,7 @@ fn invite(app: &mut App) {
                 Err(failure) => {
                     state.invite_failure = Some(failure);
                     if state.invitation.is_none() {
-                        app.follow = Some(("device-invite", &["devices-invite"]));
+                        app.follow = Some(("device-invite".into(), &["devices-invite"]));
                     }
                     load(app);
                 }
@@ -267,6 +268,7 @@ fn tick(app: &mut App, id: String) {
     if shown.expires_at <= now_ms() {
         state.invitation = None;
         app.notify("The invitation expired");
+        app.follow = Some(("device-invite".into(), &["devices-invitation"]));
         return;
     }
     let wait = async { tokio::time::sleep(Duration::from_secs(1)).await };
@@ -326,7 +328,8 @@ fn join(app: &mut App) {
             match result {
                 Ok(_) => {
                     app.notify("This device joined the group");
-                    app.follow = Some(("device-invite", &["devices-join"]));
+                    // Only the founder can invite, and that isn't this device.
+                    app.follow = Some(("settings-tab-Devices".into(), &["devices-join"]));
                 }
                 Err(failure) => {
                     state.join_failure = Some(failure);

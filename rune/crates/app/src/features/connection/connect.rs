@@ -308,7 +308,7 @@ pub fn connect_mac(app: &mut App) {
                     state.service = service;
                 }
                 state.problem = Some((failure, Doing::Connecting(Way::Mac)));
-                app.follow = Some(("start-server", &["cancel-connect"]));
+                app.follow = Some(("start-server".into(), &["cancel-connect"]));
             }
         },
     );
@@ -418,7 +418,7 @@ pub fn connect_address(app: &mut App) {
                     save(app);
                     return refuse(app, "token", "Enter the token for this server.");
                 }
-                app.follow = Some(("connect", &["cancel-connect"]));
+                app.follow = Some(("connect".into(), &["cancel-connect"]));
                 setup(app).problem = Some((failure, Doing::Connecting(Way::Address)));
             }
         }
@@ -511,7 +511,7 @@ fn arrived(app: &mut App, api: Arc<Api>, way: Way) {
     // Reconnecting from Settings should leave the person there.
     let route = app.route.clone();
     app.connected(api);
-    app.follow = Some(("composer-text", &["cancel-connect"]));
+    app.follow = Some(("composer-text".into(), &["cancel-connect"]));
     if route == Route::Settings(Section::Connection) {
         app.go(route);
     }

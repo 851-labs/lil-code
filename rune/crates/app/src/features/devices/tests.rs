@@ -597,3 +597,26 @@ fn an_invitation_is_made_and_replaced_by_keyboard() {
     ui.space("button", "Dismiss");
     ui.until_focused("Create invitation");
 }
+
+#[test]
+fn pairing_keeps_focus_near_what_changed() {
+    let (mut a, mut b) = (device(), device());
+    devices(&mut a);
+    devices(&mut b);
+    invite(&mut a);
+    a.space("button", "Copy code");
+    a.act(|app| {
+        let shown = app.features.devices.pairing.invitation.as_mut();
+        shown.unwrap().expires_at = now_ms();
+    });
+    a.until_focused("Create invitation");
+    let code = invite(&mut a);
+    a.space("button", "Copy code");
+    paste(&mut b, &code);
+    b.space("button", "Join…");
+    b.space("button", "Join group");
+    b.until("both devices", |app| peers(app) == 2);
+    b.until_focused("Devices");
+    a.until("the new device", |app| peers(app) == 2);
+    a.until_focused("Create invitation");
+}

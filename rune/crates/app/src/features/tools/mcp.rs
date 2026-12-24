@@ -238,6 +238,7 @@ fn discover(app: &mut App, project: String, executable: String, access: McpAcces
                     access,
                     catalog,
                 });
+                app.follow = Some(("mcp-name".into(), &["mcp-review"]));
             }
             Err(failure) => review.failure = Some(failure),
         }
@@ -325,7 +326,7 @@ fn register(app: &mut App) {
                         gate: state.review.gate.clone(),
                         ..Review::default()
                     };
-                    app.follow = Some(("mcp-add", &["mcp-review"]));
+                    app.follow = Some(("mcp-add".into(), &["mcp-findings"]));
                     app.notify(format!("Approved “{name}”"));
                 }
                 // Keep the whole review. The list shows whether it worked.
@@ -499,7 +500,11 @@ fn connection(app: &App, item: &Connection, usable: bool, k: &Kit, layer: &mut V
         ));
     }
     for (index, tool) in item.tools.iter().enumerate() {
-        card = card.child(rune_kit::Divider::horizontal().build(k));
+        card = card.child(
+            rune_kit::Divider::horizontal()
+                .build(k)
+                .key(format!("rule-{index}")),
+        );
         let Some(tool) = tool.known() else {
             card = card.child(ui::note(
                 k,
@@ -536,6 +541,7 @@ fn connection(app: &App, item: &Connection, usable: bool, k: &Kit, layer: &mut V
         }
         card = card.child(
             row()
+                .key(format!("tool-{index}"))
                 .w_full()
                 .items_start()
                 .gap(12.0)
@@ -859,7 +865,10 @@ fn decision(state: &State, cancel: El, k: &Kit) -> El {
                     "Start over",
                     ButtonVariant::Ghost,
                     !review.saving,
-                    |app, _| self::state(app).discard_review(),
+                    |app, tx| {
+                        self::state(app).discard_review();
+                        tx.focus_when_shown("mcp-program", tx.by_keys());
+                    },
                 ))
                 .child(cancel),
         )

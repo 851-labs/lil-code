@@ -106,7 +106,7 @@ pub(super) fn commit(app: &mut App) {
                 app.notify(format!("Committed {}", words::sha(&made.commit)));
                 typed(app, &place, |draft, _| draft.committed(&message));
                 if super::at(app, &place) && tree(app).review.take().is_some() {
-                    app.follow = Some(("tree-refresh", &["commit-form", "review-body"]));
+                    app.follow = Some(("tree-refresh".into(), &["commit-form", "review-body"]));
                 }
             }
             tree::wrote(

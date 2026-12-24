@@ -612,7 +612,7 @@ fn branched(app: &mut App, source: &str, key: String, reply: Result<HistoryRecei
     match reply {
         Ok(receipt) if here => {
             app.open_thread(receipt.thread_id);
-            app.follow = Some(("composer-text", &["main"]));
+            app.follow = Some(("composer-text".into(), &["main"]));
         }
         // Don't pull the person away from where they've gone since.
         Ok(_) => app.notify("Your new conversation is ready in the sidebar."),

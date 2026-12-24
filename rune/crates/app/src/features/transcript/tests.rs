@@ -1544,3 +1544,43 @@ fn a_rewind_with_a_lost_reply_leads_on_once_its_known() {
     });
     assert!(ui.app().features.transcript.refused.is_empty());
 }
+
+#[test]
+fn a_question_that_expires_never_hands_the_next_key_to_stop() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let until = now() + 1_500;
+    let mut snapshot = waiting(&owner, command(), until);
+    snapshot["pending"] = json!([]);
+    let activity = json!({"seq": 1, "ownerId": owner, "threadId": "t", "turnId": "u1",
+        "events": [], "pending": {"questionId": "q1", "threadId": "t", "turnId": "u1",
+        "agent": "codex", "expiresAt": until, "fields": [{"fieldId": "f", "header": "Name",
+        "question": "What should it be called?", "options": [], "allowText": true}]}});
+    show(&mut ui, snapshot, Some(activity));
+    let name = "What should it be called?";
+    ui.until_shown("textbox", name);
+    ui.rt().focus_by_role("textbox", name);
+    ui.settle();
+    ui.rt().paste("my");
+    ui.until_says("This question expired");
+    // The words can still be read and copied, and nothing else has focus.
+    assert_eq!(ui.focused(), name);
+    assert!(ui.tree().contains("\"my\""), "{}", ui.tree());
+    ui.key(rune::Key::Text(" ".into()));
+    assert!(!attempted(&mut ui, "turn.cancel"));
+}
+
+#[test]
+fn an_approval_that_expires_never_hands_the_next_key_to_stop() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    show(&mut ui, waiting(&owner, command(), now() + 1_500), None);
+    ui.until_shown("button", "Deny");
+    ui.rt().focus_by_role("button", "Deny");
+    ui.settle();
+    assert_eq!(ui.focused(), "Deny");
+    ui.until_says("This request expired");
+    assert_eq!(ui.focused(), "");
+    ui.key(rune::Key::Text(" ".into()));
+    assert!(!attempted(&mut ui, "turn.cancel"));
+}

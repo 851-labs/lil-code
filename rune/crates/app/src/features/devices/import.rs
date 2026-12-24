@@ -651,10 +651,7 @@ fn approve(app: &App, k: &Kit) -> El {
             },
             ButtonVariant::Contrast,
             state.confirmed && !state.importing,
-            |app, tx| {
-                import(app);
-                tx.focus_when_shown("composer-text", tx.by_keys());
-            },
+            |app, _| import(app),
         )))
 }
 

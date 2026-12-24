@@ -392,7 +392,9 @@ fn submit(app: &mut App) {
 fn finished<T>(app: &mut App, result: Result<T, Failure>, done: &str) {
     match result {
         Ok(_) => {
+            let opener = opener(state(app));
             state(app).close();
+            app.follow = Some((opener, &["project-form"]));
             app.notify(done);
         }
         Err(failure) => {
@@ -430,7 +432,7 @@ fn save_name(app: &mut App) {
         return;
     }
     if app.project(&id).is_some_and(|p| p.name == name) {
-        self::state(app).close_rename();
+        renamed(app);
         return;
     }
     let label = format!("Rename project {}", title(app, &id));
@@ -450,7 +452,7 @@ fn save_name(app: &mut App) {
     };
     app.send(PROJECT_UPDATE, input, None, label, |app, result| {
         match result {
-            Ok(_) => self::state(app).close_rename(),
+            Ok(_) => renamed(app),
             Err(failure) => {
                 let naming = &mut self::state(app).naming;
                 naming.saving = false;
@@ -786,13 +788,14 @@ fn rename(app: &App, k: &Kit) -> El {
             let close = key.key == Key::Escape;
             // Its reply still needs it, so this waits as Cancel does.
             if close && !self::state(app).naming.saving {
-                self::state(app).close_rename();
+                renamed(app);
             }
             close
         })
         .build(k)
         .key("project-name");
     row()
+        .key("project-renaming")
         .w_full()
         .gap(8.0)
         .center_y()
@@ -815,24 +818,32 @@ fn rename(app: &App, k: &Kit) -> El {
             "Cancel",
             ButtonVariant::Ghost,
             !state.naming.saving,
-            |app, _| {
-                let state = self::state(app);
-                let opener = state
-                    .renaming
-                    .as_ref()
-                    .map(|id| format!("project-rename-{id}"));
-                state.close_rename();
-                app.focus = opener;
-            },
+            |app, _| renamed(app),
         ))
+}
+
+/// Close the name field and go back to the button that opened it.
+fn renamed(app: &mut App) {
+    let state = state(app);
+    let opener = state.renaming.as_ref();
+    let opener = opener.map(|id| format!("project-rename-{id}"));
+    state.close_rename();
+    if let Some(opener) = opener {
+        app.follow = Some((opener, &["project-renaming"]));
+    }
+}
+
+/// The button that opened the form.
+fn opener(state: &State) -> String {
+    match &state.editing {
+        Some(Editing::Move(id)) => format!("project-move-{id}"),
+        _ => "project-add".into(),
+    }
 }
 
 fn cancel(app: &mut App) {
     let state = state(app);
-    let opener = match &state.editing {
-        Some(Editing::Move(id)) => format!("project-move-{id}"),
-        _ => "project-add".into(),
-    };
+    let opener = opener(state);
     state.close();
     app.focus = Some(opener);
 }

@@ -301,7 +301,7 @@ fn revoke(app: &mut App, path: String, name: String) {
                 Ok(_) => {
                     app.notify(format!("Revoked “{name}”"));
                     // The button that was pressed goes away.
-                    app.follow = Some(("ext-refresh", &["extensions"]));
+                    app.follow = Some(("ext-refresh".into(), &["extensions"]));
                 }
                 Err(failure) => state.change_failure = Some(failure),
             }

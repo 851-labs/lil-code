@@ -316,7 +316,7 @@ fn send(app: &mut App, turn: String, path: String, state: String) {
             match result {
                 Ok(_) => {
                     app.features.changes.turns.restore = None;
-                    app.follow = Some(("turn-files", &["restore-back", "restore-body"]));
+                    app.follow = Some(("turn-files".into(), &["restore-back", "restore-body"]));
                 }
                 Err(failure) if failure.uncertain() => {
                     page.lost = Some(Lost {

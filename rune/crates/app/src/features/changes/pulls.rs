@@ -520,6 +520,7 @@ fn publish(app: &mut App, plan: Plan) {
                     state.list = None;
                     open(app, made.pull.number);
                     load(app);
+                    app.follow = Some(("pull-back".into(), &["pull-create"]));
                 }
                 Err(failure) if failure.uncertain() => {
                     state.lost = Some(Lost {
@@ -767,7 +768,7 @@ fn pull_row(k: &Kit, pull: &Pull) -> El {
         .on_press(move |app: &mut App, tx: &mut Tx| {
             pulls(app).moved = None;
             open(app, number);
-            tx.focus_when_shown("pulls-back", tx.by_keys());
+            tx.focus_when_shown("pull-back", tx.by_keys());
         })
 }
 
@@ -820,14 +821,15 @@ fn github_button(k: &Kit, key: &str, url: &str) -> El {
     )
 }
 
-fn back(k: &Kit, title: &str) -> El {
+/// Each page has its own key, or moving focus from one to the other does nothing.
+fn back(k: &Kit, key: &str, title: &str) -> El {
     row()
         .w_full()
         .gap(6.0)
         .items_center()
         .child(ui::icon_button(
             k,
-            "pulls-back",
+            key,
             &rune_kit::glyphs::CHEVRON_LEFT,
             "Back to pull requests",
             |app: &mut App, tx: &mut Tx| {
@@ -875,7 +877,7 @@ fn subhead(k: &Kit, words: &str) -> El {
 
 fn details(app: &App, number: u32, k: &Kit) -> El {
     let state = &app.features.changes.pulls;
-    let mut page = col().child(back(k, &format!("Pull request #{number}")));
+    let mut page = col().child(back(k, "pull-back", &format!("Pull request #{number}")));
     if let Some(words) = &state.moved {
         page = page.child(
             Callout::warning()
@@ -1129,7 +1131,7 @@ fn create(app: &App, k: &Kit) -> El {
         Some((where_, words)) if where_ == part => control.append_control_description(words),
         _ => control,
     };
-    let mut page = col().child(back(k, "New pull request"));
+    let mut page = col().child(back(k, "pulls-back", "New pull request"));
     if let Some(lost) = &state.lost {
         page = page.child(unknown(k, lost).key("lost"));
     } else if let Some(waiting) = writes::publication(app) {
@@ -1280,7 +1282,8 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
                     &format!("See #{number}"),
                     ButtonVariant::Neutral,
                     true,
-                    move |app, _| {
+                    move |app, tx| {
+                        tx.focus_when_shown("pull-back", tx.by_keys());
                         let state = pulls(app);
                         if let Some(lost) = &state.lost {
                             state.asked = Some((lost.repository.clone(), None));

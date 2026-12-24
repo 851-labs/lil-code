@@ -281,7 +281,7 @@ pub fn editor(app: &App, k: &Kit, it: Editor) -> El {
                 } else {
                     "Attach text, PNG or JPEG"
                 })
-                .disabled(!files || frozen)
+                .aria_disabled(!files || frozen)
                 .on_press(move |_: &mut App, tx: &mut Tx| choose_files(attach.clone(), tx))
                 .build(k)
                 .key("composer-attach"),
@@ -584,7 +584,7 @@ pub fn primary(
     Button::new(label.to_owned())
         .variant(variant)
         .control_size(ControlSize::Regular)
-        .disabled(press.is_none() || draft.sending.is_some())
+        .aria_disabled(press.is_none() || draft.sending.is_some())
         .on_press(move |app: &mut App, _: &mut Tx| {
             if let Some(press) = &press {
                 press(app);

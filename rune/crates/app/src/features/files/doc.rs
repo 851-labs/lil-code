@@ -768,6 +768,7 @@ pub fn checked(app: &mut App) {
     if let Some(id) = doc.unsure.take() {
         app.dismiss(&id);
     }
+    app.focus = app.features.files.doc.as_ref().map(Doc::editor);
     read(app);
 }
 

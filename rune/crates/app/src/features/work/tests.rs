@@ -859,3 +859,43 @@ fn a_newer_choice_replaces_an_unconfirmed_one() {
     ui.until("the newer choice", |app| app.unresolved.is_empty());
     assert_eq!(ui.call("task.list", json!({}))["enabled"], false);
 }
+
+#[test]
+fn stopping_a_run_is_announced_and_never_opens_it() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    event_task(&ui, &project, "wait");
+    open_tasks(&mut ui);
+    ui.space("button", "Run now: wait");
+    ui.space("button", "Show runs: wait");
+    ui.until_shown("button", "Stop run 1");
+    ui.said();
+    ui.space("button", "Stop run 1");
+    ui.until_focused("Hide runs: wait");
+    let said = ui.said();
+    assert!(
+        said.iter().any(|words| words == "Run 1 stopped"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn the_last_earlier_runs_take_focus_from_their_button() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let task = event_task(&ui, &project, "hello");
+    for n in 1..=22 {
+        ui.call(
+            "task.trigger",
+            json!({"requestId": fresh_id(), "taskId": task, "eventType": "build.done",
+                "eventId": format!("build-{n}")}),
+        );
+        latest(&mut ui, &task, "completed");
+    }
+    open_tasks(&mut ui);
+    ui.space("button", "Show runs: hello");
+    ui.space("button", "Show earlier runs");
+    ui.until_focused("Open the conversation from run 2");
+}

@@ -1158,3 +1158,20 @@ fn a_removed_key_stays_removed() {
             )
     });
 }
+
+#[test]
+fn a_remote_sign_in_keeps_focus_with_its_buttons() {
+    let mut ui = accounts();
+    save(&ui, "codex", "subscription", "Work");
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    let mut host = pair(&mut ui);
+    let address = ui.app().features.accounts.login.address().to_owned();
+    host.stop();
+    let address = address.rsplit('/').next().unwrap().to_owned();
+    let _silent = std::net::TcpListener::bind(address).unwrap();
+    ui.space("button", "Start sign-in");
+    ui.until_focused("Cancel sign-in");
+    ui.space("button", "Cancel sign-in");
+    ui.until_shown("status", "Sign-in: Canceled");
+    ui.until_focused("Start sign-in");
+}

@@ -373,7 +373,7 @@ pub fn create(app: &mut App) {
         match result {
             Ok(_) => {
                 *draft = Draft::default();
-                app.follow = Some(("task-new", &["task-form"]));
+                app.follow = Some(("task-new".into(), &["task-form"]));
                 app.notify("Task created");
             }
             Err(failure) => draft.failure = Some(failure),

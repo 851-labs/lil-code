@@ -6,7 +6,7 @@
 
 use super::{Entry, agent_name};
 use crate::{
-    App,
+    App, Route, Section,
     app::{EMPTY, Outcome, now_ms},
     ui,
 };
@@ -288,7 +288,22 @@ fn follow(app: &mut App, login_id: String, owner_id: String, account_id: String)
         cancelling: false,
         stuck: false,
     });
+    if showing(app) {
+        app.follow = Some(("login-cancel".into(), &["login-actions"]));
+    }
     look(app, login_id);
+}
+
+/// Replies come in behind other screens too, and those keep their focus.
+fn showing(app: &App) -> bool {
+    app.route == Route::Settings(Section::Accounts)
+}
+
+/// Whatever was pressed for this sign-in is gone. Another can start.
+fn over(app: &mut App) {
+    if showing(app) {
+        app.follow = Some(("login-start".into(), &["login-buttons"]));
+    }
 }
 
 /// A retry confirmed that a sign-in started. Go on with it.
@@ -329,6 +344,7 @@ fn look(app: &mut App, login_id: String) {
     };
     if now_ms().saturating_sub(session.started) > LIFETIME_MS {
         session.end(LoginState::Expired);
+        over(app);
         return;
     }
     let input = LoginId {
@@ -359,7 +375,9 @@ fn look(app: &mut App, login_id: String) {
                     session.trouble = Some(failure);
                 }
             }
-            if current(app, &login_id).is_some() {
+            if current(app, &login_id).is_none() {
+                over(app);
+            } else {
                 let link = app.link.clone();
                 // The timer needs the runtime, so it's made on it.
                 let wait = async { tokio::time::sleep(POLL).await };
@@ -393,7 +411,10 @@ fn cancel(app: &mut App) {
             };
             session.cancelling = false;
             match result {
-                Ok(_) => session.end(LoginState::Cancelled),
+                Ok(_) => {
+                    session.end(LoginState::Cancelled);
+                    over(app);
+                }
                 // Too late to cancel. The next look says how it went.
                 Err(failure) if failure.is("login_closed") => {}
                 Err(failure) => session.trouble = Some(failure),

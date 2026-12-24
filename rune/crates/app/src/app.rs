@@ -184,7 +184,10 @@ pub struct App {
     pub focus: Option<String>,
     /// The same for a reply: the control, and the parts of the page that end
     /// with it. Focus moves only from there, never from someone who moved on.
-    pub follow: Option<(&'static str, &'static [&'static str])>,
+    pub follow: Option<(String, &'static [&'static str])>,
+    /// The part of the window that had keyboard focus last. When the control
+    /// that had it goes away, Tab goes on from there.
+    pub part: Option<String>,
     /// A place to scroll to, for a result that may land out of view.
     pub reveal: Option<String>,
     /// What a screen reader says next.
@@ -249,6 +252,7 @@ impl App {
             asked: 0,
             focus: None,
             follow: None,
+            part: None,
             reveal: None,
             say: vec![],
             notices: vec![],

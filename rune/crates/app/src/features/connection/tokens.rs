@@ -320,7 +320,7 @@ fn revoke(app: &mut App, id: String) {
                     }
                     app.notify("Client revoked");
                     // Its row, and the button that was pressed, go away.
-                    app.follow = Some(("client-id", &["revoke"]));
+                    app.follow = Some(("client-id".into(), &["revoke"]));
                     server::load(app);
                 }
                 Err(failure) => tokens(app).revoke_failure = Some(failure),

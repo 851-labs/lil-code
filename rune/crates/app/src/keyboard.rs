@@ -340,3 +340,59 @@ fn things_that_share_a_name_are_told_apart() {
     ui.until_shown("button", "Remove Work, Codex, Subscription");
     ui.until_shown("button", "Remove Work, Claude Code, Subscription");
 }
+
+#[test]
+fn starting_a_conversation_leaves_focus_where_the_reply_goes() {
+    let mut ui = Ui::start();
+    ui.until_shown("textbox", "Message");
+    ui.fill("Message", "hello");
+    ui.space("button", "Start");
+    ui.until("the conversation", |app| app.thread().is_some());
+    ui.until_focused("Message");
+}
+
+/// Nothing gets a press meant for a control that just went away.
+#[test]
+fn focus_is_let_go_and_tab_goes_on_nearby() {
+    let mut ui = Ui::start();
+    ui.project("shop");
+    section(&mut ui, Section::Projects);
+    ui.until_shown("button", "Add project");
+    ui.space("button", "Add project");
+    focused(&mut ui, "Folder path");
+    // The project list comes back without the form, as after a reconnect.
+    ui.act(|app| {
+        app.features.sidebar = Default::default();
+    });
+    assert_eq!(ui.focused(), "");
+    ui.key(Key::Text(" ".into()));
+    assert!(
+        !ui.shows("textbox", "Folder path"),
+        "a space opened it again"
+    );
+    ui.key(Key::Tab);
+    assert_eq!(ui.focused(), "Add project");
+}
+
+#[test]
+fn a_saved_name_or_folder_gives_focus_back() {
+    let mut ui = Ui::start();
+    ui.project("shop");
+    section(&mut ui, Section::Projects);
+    ui.until_shown("button", "Rename shop");
+    for key in [Key::Enter, Key::Escape] {
+        ui.space("button", "Rename shop");
+        focused(&mut ui, "Project name");
+        ui.key(key);
+        ui.until_focused("Rename shop");
+    }
+    let folder = ui.server.dir.path().canonicalize().unwrap().join("till");
+    std::fs::create_dir(&folder).unwrap();
+    ui.space("button", "Add project");
+    focused(&mut ui, "Folder path");
+    ui.fill("Folder path", folder.to_str().unwrap());
+    ui.press("radio", "Don’t trust it yet");
+    ui.space("button", "Add project");
+    ui.until_shown("button", "Rename till");
+    ui.until_focused("Add project");
+}
