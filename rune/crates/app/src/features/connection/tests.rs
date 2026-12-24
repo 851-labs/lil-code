@@ -419,7 +419,7 @@ fn removed_managed_access_needs_a_confirmed_renewal() {
     let mut ui = Ui::unconnected(Server::start());
     let _running = start_mac(&mut ui);
     let own = ui.app().api.as_ref().unwrap().grant.clone().unwrap();
-    settings(&mut ui, "Client tokens");
+    settings(&mut ui, "Tokens");
     ui.fill("Client ID", &own.client_id);
     assert!(ui.tree().contains("This is the access you’re using"));
     press(&mut ui, "button", "Revoke client…");
@@ -571,7 +571,7 @@ fn revocation_while_connected_clears_everything_and_offers_a_way_back() {
     choose_address(&mut ui, &url, &token);
     press(&mut ui, "button", "Connect");
     ui.until("a live connection", |app| app.live);
-    settings(&mut ui, "Client tokens");
+    settings(&mut ui, "Tokens");
     assert!(ui.tree().contains("Only the owner can issue tokens"));
     ui.snap("connection-tokens-denied");
 
@@ -627,7 +627,7 @@ fn a_narrow_token_is_shown_once_works_and_is_revoked() {
     let mut ui = Ui::start();
     let project = ui.project("A project with quite a long name to fit");
     share(&mut ui);
-    settings(&mut ui, "Client tokens");
+    settings(&mut ui, "Tokens");
     ui.snap("connection-tokens");
     ui.audit();
     assert!(ui.tree().contains("Choose at least one permission"));
@@ -708,7 +708,7 @@ fn an_account_token_keeps_to_that_account() {
         json!({"requestId": fresh_id(), "name": "Work", "agent": "fake"}),
     );
     share(&mut ui);
-    settings(&mut ui, "Client tokens");
+    settings(&mut ui, "Tokens");
     press(&mut ui, "checkbox", "Read");
     press(&mut ui, "combobox", "Account");
     ui.press("option", "Work");
@@ -732,7 +732,7 @@ fn a_token_lost_in_transit_is_recovered_with_the_same_request() {
     let mut ui = Ui::with(server, move |server| {
         Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
     });
-    settings(&mut ui, "Client tokens");
+    settings(&mut ui, "Tokens");
     press(&mut ui, "checkbox", "Read");
     proxy.lose_replies(true);
     press(&mut ui, "button", "Issue token");
@@ -797,7 +797,7 @@ fn a_narrow_token_sees_what_it_cannot_call() {
     press(&mut ui, "radio", "Server");
     let tree = ui.tree();
     assert!(tree.contains("See conversations") && !tree.contains("Do everything"));
-    press(&mut ui, "radio", "Client tokens");
+    press(&mut ui, "radio", "Tokens");
     assert!(!ui.shows("button", "Issue token") && !ui.shows("button", "Revoke client…"));
 }
 

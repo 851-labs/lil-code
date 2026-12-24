@@ -393,7 +393,12 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         Some((id, session)) => page
             .children(alerts(k, id, session))
             .child(screen(app, k, cx, layer, id, session))
-            .child(footer(k, session, thread)),
+            .child(footer(
+                k,
+                session,
+                thread,
+                state.focused && cx.window_focused(),
+            )),
         None => page.child(ui::loading(k, "Loading terminal")),
     }
 }
@@ -426,7 +431,7 @@ fn whereabouts(shell: &Shell, thread: Option<&str>) -> &'static str {
     }
 }
 
-fn footer(k: &Kit, session: &Session, thread: Option<&str>) -> El {
+fn footer(k: &Kit, session: &Session, thread: Option<&str>, typing: bool) -> El {
     let shell = &session.shell;
     let size = session.screen.size();
     let part = |words: String| text(words).font(k.ty.small).color(k.c.text_muted);
@@ -443,8 +448,11 @@ fn footer(k: &Kit, session: &Session, thread: Option<&str>) -> El {
             part(whereabouts(shell, thread).into())
                 .grow(1.0)
                 .shrink()
-                .min_w(0.0),
+                .min_w(0.0)
+                .truncate(),
         )
+        // Tab goes to the shell, so say how to get out while it does.
+        .children(typing.then(|| part("Control-Tab leaves".into()).key("term-leave")))
         .child(part(format!("{}×{}", size.columns, size.rows)))
 }
 

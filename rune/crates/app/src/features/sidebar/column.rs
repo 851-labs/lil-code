@@ -420,7 +420,7 @@ fn conversation(
         .height(ROW)
         .subtitle(subtitle)
         .selected(selected)
-        .trailing(trail(k, thread, group, &ago, actions));
+        .trailing(trail(k, thread, group, &ago, actions, selected));
     if thread.status == Open::Known(Status::Waiting) {
         line = line.subtitle_color(color);
     }
@@ -460,7 +460,7 @@ fn conversation(
 
 /// The time, which gives way to the menu button under the pointer, and a mark
 /// for anything that isn't finished.
-fn trail(k: &Kit, thread: &Thread, group: &Group, ago: &str, actions: bool) -> El {
+fn trail(k: &Kit, thread: &Thread, group: &Group, ago: &str, actions: bool, selected: bool) -> El {
     let dot = |color| el().size(7.0, 7.0).radius(3.5).fill(color);
     let mark = match (&thread.status, thread.status.activity()) {
         (Open::Known(Status::Waiting), _) => Some(dot(k.c.bg_accent)),
@@ -484,6 +484,12 @@ fn trail(k: &Kit, thread: &Thread, group: &Group, ago: &str, actions: bool) -> E
         return end.child(shown);
     }
     let target = Target::Thread(thread.thread_id.clone(), group.clone());
+    // The open conversation always shows its button, and Tab reaches it. Macs
+    // have no menu key.
+    if selected {
+        let label = format!("Actions for {}", visible(&thread.title));
+        return end.child(more(k, &label, target).focusable(true));
+    }
     end = end.child(shown.group_opacity(1.0, 0.0)).child(
         more(
             k,
@@ -496,7 +502,7 @@ fn trail(k: &Kit, thread: &Thread, group: &Group, ago: &str, actions: bool) -> E
     end
 }
 
-/// Pointer only. The menu key and a secondary press open the same menu, and
+/// Pointer only, unless its row is open. The menu key and a secondary press open the same menu, and
 /// the arrow keys step through rows without stopping here.
 fn more(k: &Kit, label: &str, target: Target) -> El {
     IconButton::new(&MORE)

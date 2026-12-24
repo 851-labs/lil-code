@@ -85,3 +85,5 @@ Rune is pinned to the parent of `02cee232`. That commit rewrote node storage and
 - A program in the terminal can turn off the warning for pasting several lines, as in other terminals.
 - Freed memory can hold a typed key until something reuses it.
 - The server has no device names, token list or token expiry, can't create a file through `file.write`, and searches file contents only.
+- VoiceOver, the real Keychain, native file dialogs and native input methods were never tried. Tests use Rune's accessibility tree and an in-memory store.
+- Rune's Markdown parser takes seconds on thousands of unclosed brackets, so such a message is shown as plain text.
