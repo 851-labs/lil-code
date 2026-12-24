@@ -34,6 +34,31 @@ priv fn history_returns_to_conversations() -> bool needs { mac.UI } {
     a.run_command(.Forward, 0)
     w.selected() == second && !a.allows(.Forward, 0)
 }
+priv fn an_answer_is_for_the_request_on_show() -> bool needs { mac.UI } {
+    let a = window_app()
+    let w = a.open_sample()
+    a.run_command(.SelectThread, 2)
+    let footer = w.content.parts().transcript.footer
+    let .Some(shown) = footer.approval() else { return false }
+    // The conversation moves on to another command under the same name, before the window draws it.
+    w.conversations.edit { app => for c in mut app.threads { if c.phase is .Waiting(_) { c.phase = .Waiting(model.Approval { action: "rm -rf build", ..shown.clone() }) } } }
+    footer.primary().perform_click(.None)
+    if !w.conversations.read({ app => app.phase() is .Waiting(_) }) { return false }
+    w.content.refresh()
+    footer.primary().perform_click(.None)
+    !w.conversations.read({ app => app.phase() is .Waiting(_) })
+}
+priv fn a_failed_turn_runs_again() -> bool needs { mac.UI } {
+    let a = window_app()
+    let w = a.open_sample()
+    a.run_command(.SelectThread, 0)
+    let open = w.selected()
+    w.conversations.edit { app => for c in mut app.threads { if c.id == open { c.phase = .Failed("The connection closed."); c.submitted = .Some(c.draft.clone()) } } }
+    w.content.refresh()
+    if !w.conversations.read({ app => app.can_retry() }) { return false }
+    w.content.parts().transcript.footer.primary().perform_click(.None)
+    w.conversations.read { app => app.phase() is .Streaming }
+}
 /// Rows go from one conversation to the next, and nothing but the transcript keeps them meanwhile.
 priv fn rows_outlive_a_change_of_conversation() -> bool needs { mac.UI } {
     let a = window_app()
@@ -83,6 +108,8 @@ priv fn a_workspace_gets_what_its_windows_ask() -> bool needs { mac.UI } {
 
 test "Commands follow the conversation in front" { provide { std.Unsafe } { provide { mac.Live } { assert commands_follow_the_conversation() } } }
 test "Back and Forward return to conversations" { provide { std.Unsafe } { provide { mac.Live } { assert history_returns_to_conversations() } } }
+test "An answer is only for the request on show" { provide { std.Unsafe } { provide { mac.Live } { assert an_answer_is_for_the_request_on_show() } } }
+test "Retry runs a failed turn again" { provide { std.Unsafe } { provide { mac.Live } { assert a_failed_turn_runs_again() } } }
 test "Rows outlive a change of conversation" { provide { std.Unsafe } { provide { mac.Live } { assert rows_outlive_a_change_of_conversation() } } }
 test "A closed window goes away and the other one takes over" { provide { std.Unsafe } { provide { mac.Live } { assert a_closed_window_goes_away() } } }
 test "A workspace gets what its windows ask" { provide { std.Unsafe } { provide { mac.Live } { assert a_workspace_gets_what_its_windows_ask() } } }

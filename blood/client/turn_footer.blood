@@ -63,12 +63,10 @@ pub fn TurnFooter.on_retry(f: TurnFooter, move b: objc.ObjcBlock<fn() -> ()>) ne
     let call = f.view.call(move b)
     f.me().edit { s => s.retry = call }
 }
+/// What the buttons are about right now.
+fn TurnFooter.phase(f: TurnFooter) -> model.Phase needs { mac.UI } { f.me().read { s => s.phase.clone() } }
 pub fn TurnFooter.approval(f: TurnFooter) -> Option<model.Approval> needs { mac.UI } {
     f.me().read { s => if s.phase is .Waiting(request) { Option.Some(request.clone()) } else { Option.None } }
-}
-/// The ID of the approval or question that `on_decision` is about.
-pub fn TurnFooter.request(f: TurnFooter) -> str needs { mac.UI } {
-    match f.me().get().phase { .Waiting(request) => request.id.clone(), .Asking(question) => question.id.clone(), _ => "" }
 }
 priv fn TurnFooter.accept(f: TurnFooter) needs { mac.UI } {
     let s = f.me().get()

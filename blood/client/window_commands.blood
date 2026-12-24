@@ -86,29 +86,22 @@ priv fn Content.history_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteA
 
 /// Moves the keyboard to the request that waits for an answer.
 pub fn Content.review_request(c: Content) needs { mac.UI } { c.parts().transcript.focus_review() }
-/// Answers the request that the person saw. By now the conversation may wait for another one.
-fn Content.decide(c: Content, request: str, allow: bool) needs { mac.UI } {
+/// Answers the request on show, word for word. The model may wait for another one by now, and
+/// then it ignores this answer.
+fn Content.decide(c: Content, allow: bool) needs { mac.UI } {
     let p = c.parts()
-    if p.conversations.read({ app => app.phase() is .Asking(_) }) {
-        c.answer_question(p.conversations, request)
-        return
+    let thread = p.transcript.thread()
+    match p.transcript.footer.phase() {
+        .Waiting(approval) => {
+            p.conversations.perform(.Respond { thread, approval, allow })
+            p.composer.focus()
+        }
+        .Asking(question) => if c.view.window() is .Some(window) { answer_question(p.conversations, window, thread, question) }
+        _ => {}
     }
-    let answer = p.conversations.read { app =>
-        if app.phase() is .Waiting(approval) && approval.id == request {
-            Option.Some(model.Action.Respond { thread: app.selected.clone(), approval: approval.clone(), allow })
-        } else { Option.None }
-    }
-    if answer is .Some(action) { p.conversations.perform(action.clone()) }
-    p.composer.focus()
-}
-priv fn Content.answer_question(c: Content, m: ConversationModel, request: str) needs { mac.UI } {
-    let .Some(window) = c.view.window() else { return }
-    let thread = m.read({ app => app.selected.clone() }).clone()
-    let phase = m.read({ app => app.phase() }).clone()
-    if phase is .Asking(question) && question.id == request { answer_question(m, window, thread, question) }
 }
 fn Content.retry(c: Content) needs { mac.UI } {
     let p = c.parts()
-    p.conversations.perform(.Retry(c.command_thread()))
+    p.conversations.perform(.Retry(p.transcript.thread()))
     p.composer.focus()
 }

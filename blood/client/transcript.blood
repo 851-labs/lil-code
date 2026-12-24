@@ -11,7 +11,8 @@ pub const TRANSCRIPT_WIDTH: f64 = 736.0
     pub scroll: mac.Obj
     canvas: mac.Obj
     latest: TranscriptButton
-    footer: TurnFooter
+    /// Asks for approvals and retries. It speaks for the conversation in `thread`.
+    pub footer: TurnFooter
 }
 /// Keeps a visible row in place when the rows above it change height.
 pub struct TranscriptAnchor { pub id: model.NodeId, pub offset: f64, pub piece: Option<Bookmark> = .None }
@@ -63,7 +64,6 @@ struct TranscriptState {
     toolbar_height: f64 = 0.0
     assets: TranscriptAssets = TranscriptAssets {}
     spare: SpareRows = SpareRows {}
-    decide: mac.CallObjectIndex = mac.CallObjectIndex {}
 }
 fn Transcript.me(t: Transcript) -> mac.Ref<TranscriptState> needs { mac.UI } { t.view.me<TranscriptState>() }
 
@@ -79,10 +79,6 @@ pub fn Transcript.new() -> Transcript needs { mac.UI } {
     canvas.add_subview(footer.view)
     latest.view.set_hidden(true)
     latest.view.on_action(mac.Do.object() { _sender => t.to_latest() })
-    footer.on_decision(mac.Do.flag() { allow =>
-        let request = footer.request()
-        if !request.is_empty() { t.me().read({ s => s.decide }).run(mac.ns(request), if allow { 1 } else { 0 }) }
-    })
     if scroll.content_view() is .Some(clip) {
         clip.set_posts_bounds_changed_notifications(true)
         view.on_notification(mac.NSViewBoundsDidChangeNotification(), .Some(clip), mac.Do.object() { _note => t.scrolled() })
@@ -90,13 +86,6 @@ pub fn Transcript.new() -> Transcript needs { mac.UI } {
     kit.on_layout(view, mac.Do.object() { _view => t.resize() })
     t
 }
-/// Runs with the ID of an approval, as an `NSString`, and 1 to allow it or 0 to decline. For a
-/// question it always runs with 1, to answer it.
-pub fn Transcript.on_decision(t: Transcript, move b: objc.ObjcBlock<fn(mac.Obj, i64) -> ()>) needs { mac.UI } {
-    let call = t.view.call_object_index(move b)
-    t.me().edit { s => s.decide = call }
-}
-pub fn Transcript.on_retry(t: Transcript, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } { t.footer.on_retry(move b) }
 /// Allows the approval on show, or tries a failed turn again.
 pub fn Transcript.press_primary(t: Transcript) needs { mac.UI } { t.footer.primary().perform_click(.None) }
 /// Declines the approval on show.
@@ -128,6 +117,8 @@ pub fn Transcript.set_empty(t: Transcript, empty: bool) needs { mac.UI } {
     t.scroll.set_accessibility_element(!empty)
 }
 
+/// The conversation on show, or empty.
+pub fn Transcript.thread(t: Transcript) -> str needs { mac.UI } { t.me().read { s => s.thread.clone() } }
 pub fn Transcript.plan(t: Transcript) -> model.TranscriptPlan needs { mac.UI } { t.me().read { s => s.plan.clone() } }
 pub fn Transcript.follows(t: Transcript) -> bool needs { mac.UI } { t.me().read { s => s.follow } }
 
@@ -208,7 +199,10 @@ fn Transcript.set_aside(t: Transcript, rows: Vec<RowView>) needs { mac.UI } {
 
 /// Starts at a row with a given set of choices, for previews. Without a row it starts at the end.
 pub fn Transcript.start(t: Transcript, choices: model.TranscriptChoices, at: Option<model.NodeId>) needs { mac.UI } {
-    t.me().edit { s => s.choices = choices.clone() }
+    t.me().edit { s =>
+        s.choices = choices.clone()
+        for slot in mut s.slots { slot.is_current = false }
+    }
     t.rebuild(if at is .Some(id) { Option.Some(TranscriptAnchor { id: id.clone(), offset: -TRANSCRIPT_TOP }) } else { Option.None })
 }
 /// Scrolls to the end, and follows it.

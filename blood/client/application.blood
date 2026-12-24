@@ -63,12 +63,13 @@ pub fn Application.show_menus(a: Application) needs { mac.UI } {
     mac.app().set_windows_menu(.Some(menus.windows))
 }
 
-/// Runs the app until it quits, with one window for `conversations`. `note` follows its titles.
+/// Runs the app until it quits, with one window for a new thread. `note` follows its titles.
 pub fn Application.run(a: Application, conversations: ConversationModel, note: str) needs { mac.UI } {
     let app = mac.app()
     let _ = app.set_activation_policy(mac.NSApplicationActivationPolicyRegular)
     app.set_delegate(.Some(a.delegate))
     let size = window_size()
+    conversations.perform(.NewThread)
     let first = a.open(conversations, size.width, size.height)
     first.content.set_note(note)
     a.show_menus()
