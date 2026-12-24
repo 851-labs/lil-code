@@ -203,16 +203,42 @@ impl Ui {
     #[track_caller]
     pub fn press(&mut self, role: &str, name: &str) {
         self.until_shown(role, name);
+        // Something that loads meanwhile can push it away again, so go on
+        // until scrolling no longer moves it.
+        for _ in 0..10 {
+            // A smooth scroll takes a few frames.
+            self.scroll_to(role, name, 40);
+            let place = self.places(name);
+            self.scroll_to(role, name, 3);
+            if self.places(name) == place {
+                break;
+            }
+        }
+        self.rt().click_by_role(role, name);
+        self.settle();
+    }
+
+    fn scroll_to(&mut self, role: &str, name: &str, frames: usize) {
         let scroll = rune::a11y::Action::ScrollIntoView;
         self.rt()
             .accessibility_action_by_role(role, name, scroll, None)
             .ok();
-        // A smooth scroll takes a few frames.
-        for _ in 0..40 {
+        for _ in 0..frames {
             self.rt().frame(1.0 / 60.0);
         }
-        self.rt().click_by_role(role, name);
-        self.settle();
+    }
+
+    /// Where everything with this name is drawn.
+    fn places(&mut self, name: &str) -> Vec<rune::rune_json::Value> {
+        let mut left = vec![self.rt().accessibility_json()];
+        let mut places = vec![];
+        while let Some(node) = left.pop() {
+            if node["name"] == name {
+                places.push(node["bounds"].clone());
+            }
+            left.extend(node["children"].as_array().into_iter().flatten().cloned());
+        }
+        places
     }
 
     /// Focus a text field by name and paste into it.

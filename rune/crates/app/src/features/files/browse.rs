@@ -131,6 +131,17 @@ impl Browse {
         self.folders.get(ROOT).is_some_and(|root| root.loaded)
     }
 
+    /// Every folder seen so far, in order.
+    pub fn known(&self) -> Vec<&str> {
+        let entries = self.folders.values().flat_map(|folder| &folder.entries);
+        let mut dirs: Vec<_> = entries
+            .filter(|entry| entry.kind == Open::Known(EntryKind::Directory))
+            .map(|entry| entry.path.as_str())
+            .collect();
+        dirs.sort_unstable();
+        dirs
+    }
+
     fn request(&mut self, dir: &str, first: bool) {
         self.queue.retain(|queued| queued != dir);
         if first {

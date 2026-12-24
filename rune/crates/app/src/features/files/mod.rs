@@ -133,7 +133,7 @@ pub fn unsaved(app: &App) -> Vec<String> {
 /// Something may have changed. Reload only what's visible or shared.
 pub fn refresh(app: &mut App, hint: &Hint) {
     doc::track(app);
-    let project = app.thread().and_then(|thread| thread.project_id.as_deref());
+    let project = app.on_project();
     if !app.pane_visible(Pane::Files) || !hint.touches(project) {
         return;
     }
@@ -159,10 +159,9 @@ pub fn pane(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     view::pane(app, k, cx, layer)
 }
 
-/// Which checkout the open conversation uses, or why there isn't one.
+/// Which checkout is on screen, or why there isn't one.
 fn place(app: &App) -> Result<Checkout, Block> {
-    let thread = app.thread().ok_or(Block::NoProject)?;
-    let project = thread.project_id.clone().ok_or(Block::NoProject)?;
+    let project = app.on_project().ok_or(Block::NoProject)?.to_owned();
     let api = app.api.as_ref().ok_or(Block::Denied(Failure::Offline))?;
     api.permits(FILE_LIST, Some(&project))
         .map_err(Block::Denied)?;
@@ -175,6 +174,13 @@ fn place(app: &App) -> Result<Checkout, Block> {
             return Err(Block::Untrusted);
         }
     }
+    // A new conversation has no copy of its own yet.
+    let Some(thread) = app.thread() else {
+        return Ok(Checkout {
+            project,
+            thread: None,
+        });
+    };
     let worktree = match thread.location.kind.as_str() {
         "local" => None,
         "newWorktree" if !app.owns(thread) => return Err(Block::Elsewhere),

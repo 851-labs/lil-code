@@ -2,14 +2,14 @@
 //! case-sensitive, on one line, up to 256 bytes. The server doesn't search
 //! by name.
 
-use super::{Timer, arm, browse::name, halt, ready};
+use super::{Timer, arm, halt, ready};
 use crate::{App, ui::visible};
 use lil_rune_core::{
     Failure, Gate,
     protocol::{SearchFiles, methods::FILE_SEARCH},
 };
 use rune::TextEdit;
-use rune_kit::TreeModel;
+use rune_kit::{SelectState, TreeModel};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -46,6 +46,7 @@ pub struct Spot {
 
 /// A file with matches, or one of its lines.
 pub struct Hit {
+    /// For a file, its name and then its folder.
     pub label: String,
     pub path: String,
     pub spot: Option<Spot>,
@@ -66,6 +67,9 @@ pub struct Found {
 
 pub struct Search {
     pub edit: TextEdit,
+    /// Where to look. The whole checkout when it's not set.
+    pub folder: Option<String>,
+    pub menu: SelectState,
     gate: Gate,
     timer: Option<Timer>,
     pub found: Option<Found>,
@@ -77,6 +81,8 @@ impl Default for Search {
     fn default() -> Self {
         Self {
             edit: TextEdit::new(""),
+            folder: None,
+            menu: SelectState::default(),
             gate: Gate::default(),
             timer: None,
             found: None,
@@ -103,6 +109,15 @@ impl Search {
 
     pub fn busy(&self) -> bool {
         self.timer.is_some() || self.gate.busy()
+    }
+}
+
+/// Look only in this folder, or everywhere.
+pub fn within(app: &mut App, folder: Option<String>) {
+    let search = &mut app.features.files.search;
+    if search.folder != folder {
+        search.folder = folder;
+        run(app);
     }
 }
 
@@ -149,10 +164,11 @@ pub fn run(app: &mut App) {
         return;
     };
     let query = state.search.edit.text.clone();
+    let folder = state.search.folder.clone();
     let input = SearchFiles {
         project_id: checkout.project.clone(),
         thread_id: checkout.thread,
-        path: None,
+        path: folder.clone(),
         query: query.clone(),
         limit: Some(LIMIT),
     };
@@ -165,7 +181,7 @@ pub fn run(app: &mut App) {
             let Some(again) = search.gate.finish(ticket) else {
                 return;
             };
-            if search.edit.text != query {
+            if search.edit.text != query || search.folder != folder {
                 // A late answer to an older question.
                 if again && search.active() && search.edit.text.len() <= LONGEST {
                     run(app);
@@ -198,7 +214,10 @@ impl Search {
                 None,
                 found.path.as_str(),
                 Hit {
-                    label: visible(name(&found.path)),
+                    label: match found.path.rsplit_once('/') {
+                        Some((folder, name)) => visible(&format!("{name} · {folder}")),
+                        None => visible(&found.path),
+                    },
                     path: found.path.clone(),
                     spot: None,
                 },

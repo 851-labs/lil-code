@@ -24,7 +24,11 @@ const PREVIEW: usize = 6;
 
 pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>) -> El {
     let Some(thread) = app.thread() else {
-        return ui::empty(k, "No conversation open", "");
+        return ui::empty(
+            k,
+            "No conversation open",
+            "Work a conversation hands to other agents appears here.",
+        );
     };
     let body = match agents::parent(thread) {
         Some(link) => delegated(app, link, k),

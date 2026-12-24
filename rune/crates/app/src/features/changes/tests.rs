@@ -1985,3 +1985,63 @@ fn a_late_worktree_check_never_replaces_another_question() {
     ui.until("the check", checked);
     assert!(ui.app().confirm.is_none() && at.exists());
 }
+
+/// Files, Git and shells need only a project, so a new conversation has them.
+#[test]
+fn a_new_conversation_shows_its_projects_panel() {
+    let mut ui = Ui::start();
+    ui.project("sample");
+    ui.project("other");
+    fs::write(root(&ui, "sample").join("draft.txt"), "not saved\n").unwrap();
+    ui.act(|app| app.go(crate::Route::New));
+    assert!(!ui.shows("button", "Show panel"), "no project, no panel");
+    ui.press("combobox", "Project");
+    ui.press("option", "sample");
+    ui.press("button", "Show panel");
+    until_text(&mut ui, "No changes yet");
+    view(&mut ui, View::Tree);
+    until_text(&mut ui, "draft.txt");
+    ui.audit();
+    ui.snap("changes-new-conversation");
+    // Another project replaces everything shown.
+    ui.press("combobox", "Project");
+    ui.press("option", "other");
+    until_text(&mut ui, "Nothing has changed since the last commit.");
+    assert!(!has(&mut ui, "draft.txt"));
+    ui.press("radio", "Files");
+    ui.until_shown("treeitem", "README.md");
+    ui.press("combobox", "Project");
+    ui.press("option", "sample");
+    ui.until_shown("treeitem", "draft.txt");
+    ui.snap("files-new-conversation");
+    ui.press("radio", "Terminal");
+    ui.press("button", "Open terminal");
+    ui.until_shown("button", "New terminal");
+    ui.snap("terminal-new-conversation");
+    ui.press("radio", "Agents");
+    until_text(&mut ui, "No conversation open");
+    ui.audit();
+}
+
+#[test]
+fn a_turn_says_its_access_and_why_nothing_can_be_restored() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("README.md"), "# Changed\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    until_text(&mut ui, "The agent’s access was Edit and run.");
+    assert!(ui.shows("button", "Restore README.md"));
+    ui.call(
+        "turn.start",
+        json!({"requestId": id(), "threadId": thread, "prompt": "just talk", "access": "read"}),
+    );
+    wait_for(&ui, &thread, "completed");
+    sync(&mut ui);
+    until_text(&mut ui, "This turn didn’t change any files.");
+    ui.press("combobox", "Turn");
+    ui.press("option", "Turn 1 · wait");
+    until_text(&mut ui, "less access now, so files can’t be restored");
+    assert!(!ui.shows("button", "Restore README.md"));
+}

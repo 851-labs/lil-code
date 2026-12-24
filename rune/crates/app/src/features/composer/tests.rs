@@ -1659,3 +1659,42 @@ fn a_retry_after_that_crash_clears_the_draft() {
     ui.until("the receipt", |app| app.unresolved.is_empty());
     assert_eq!(words(&mut ui), "");
 }
+
+#[test]
+fn files_can_be_taken_off_a_queued_prompt() {
+    let mut ui = start();
+    let project = ui.project("sample");
+    let started = ui.call(
+        "thread.start",
+        json!({"requestId": "s", "agent": "fake", "prompt": "wait", "projectId": project}),
+    );
+    let thread = started["threadId"].as_str().unwrap().to_owned();
+    server_until(&ui, &thread, "running");
+    let file = ui.call(
+        "attachment.upload",
+        json!({"requestId": "u", "projectId": project, "name": "a.txt", "mediaType": "text/plain",
+            "dataBase64": "aGk="}),
+    );
+    ui.call(
+        "queue.add",
+        json!({"requestId": "q", "threadId": thread, "turnId": started["turnId"], "prompt": "with a file",
+            "attachmentIds": [file["attachmentId"]]}),
+    );
+    ui.act(|app| app.open_thread(thread.clone()));
+    ui.until_shown("button", "Remove files from prompt 1");
+    ui.audit();
+    ui.snap("composer-queue-files");
+    ui.press("button", "Remove files from prompt 1");
+    ui.press("button", "Remove files");
+    ui.until("the change", |app| {
+        let queue = &app.features.composer.open.queue;
+        !queue.is_busy()
+            && queue
+                .view
+                .as_ref()
+                .is_some_and(|view| view.items.iter().all(|item| item.attachment_ids.is_empty()))
+    });
+    assert!(!ui.shows("button", "Remove files from prompt 1"));
+    let left = ui.call("queue.list", json!({"threadId": thread}));
+    assert_eq!(left["items"][0]["prompt"], "with a file");
+}

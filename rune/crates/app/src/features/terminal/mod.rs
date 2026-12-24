@@ -50,7 +50,7 @@ pub struct State {
     /// Projects the person agreed to run shells in, for this connection only.
     consent: HashSet<String>,
     /// The project and conversation the panel last loaded for.
-    subject: Option<(String, String)>,
+    subject: Option<(String, Option<String>)>,
     gate: Gate,
     loaded: bool,
     failure: Option<Failure>,
@@ -116,7 +116,7 @@ impl State {
 
 /// Something may have changed. Reload only what's visible or shared.
 pub fn refresh(app: &mut App, hint: &Hint) {
-    let project = app.thread().and_then(|thread| thread.project_id.clone());
+    let project = app.on_project().map(str::to_owned);
     if app.pane_visible(Pane::Terminal) && hint.touches(project.as_deref()) {
         shown(app);
     }
@@ -132,12 +132,12 @@ pub fn opened(app: &mut App) {
 
 /// The panel is on screen. Load its list and pick up reading again.
 fn shown(app: &mut App) {
-    let subject = app
-        .thread()
-        .and_then(|thread| Some((thread.project_id.clone()?, thread.thread_id.clone())));
+    let thread = app.thread_id().map(str::to_owned);
+    let subject = project(app).map(|project| (project, thread));
     let state = &mut app.features.terminal;
     if state.subject != subject {
-        let project = |subject: &Option<(String, String)>| subject.as_ref().map(|s| s.0.clone());
+        let project =
+            |subject: &Option<(String, Option<String>)>| subject.as_ref().map(|s| s.0.clone());
         if project(&state.subject) != project(&subject) {
             state.gate.reset();
             state.loaded = false;
@@ -185,7 +185,7 @@ fn resume(app: &mut App) {
 }
 
 fn project(app: &App) -> Option<String> {
-    app.thread()?.project_id.clone()
+    app.on_project().map(str::to_owned)
 }
 
 /// Whether this terminal is the one on screen.

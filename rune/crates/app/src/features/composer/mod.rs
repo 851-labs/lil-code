@@ -27,6 +27,8 @@ use rune::{Cx, El};
 use rune_kit::{Kit, SelectState};
 use serde_json::Value;
 
+pub use parts::access_name;
+
 /// Every method this feature owns, each reachable from its views.
 pub const METHODS: &[&str] = &[
     "thread.start",
@@ -232,6 +234,13 @@ fn load_devices(app: &mut App) {
             load_devices(app);
         }
     });
+}
+
+/// The project chosen for a new conversation, when it runs on this device.
+pub fn project(app: &App) -> Option<&str> {
+    let start = &app.features.composer.drafts.new.start;
+    let id = start.project.as_deref().filter(|_| start.host.is_none())?;
+    app.project(id).map(|project| project.project_id.as_str())
 }
 
 /// The recovery list confirmed this request. Clear the draft it came from, and

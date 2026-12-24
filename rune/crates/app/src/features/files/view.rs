@@ -12,8 +12,8 @@ use crate::{App, Route, Section, ui};
 use lil_rune_core::Failure;
 use rune::{Align, Cx, El, Icon, KeyEvent, Tx, col, el, row, text};
 use rune_kit::{
-    ButtonVariant, Callout, CodeEditor, Divider, Kit, Spinner, TextInput, Tree, TreeItem,
-    diff::DiffView, file_icon,
+    ButtonVariant, Callout, CodeEditor, Divider, Kit, Select, SelectAppearance, SelectOption,
+    Spinner, TextInput, Tree, TreeItem, diff::DiffView, file_icon,
 };
 
 /// From this width the tree stays beside the file.
@@ -36,7 +36,7 @@ static REVERT: Icon = Icon {
     body: r#"<path d="M5.5 3.5L2.5 6.5L5.5 9.5M2.8 6.5H9.5A3.5 3.5 0 0 1 9.5 13H6.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
-pub fn pane(app: &App, k: &Kit, _: &mut Cx<App>, _: &mut Vec<El>) -> El {
+pub fn pane(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     let checkout = match place(app) {
         Ok(checkout) => checkout,
         Err(block) => return blocked(app, k, &block),
@@ -53,13 +53,13 @@ pub fn pane(app: &App, k: &Kit, _: &mut Cx<App>, _: &mut Vec<El>) -> El {
             .w_full()
             .h_full()
             .items_stretch()
-            .child(browser(app, k).w(TREE).shrink_by(0.0))
+            .child(browser(app, k, layer).w(TREE).shrink_by(0.0))
             .child(el().w(1.0).h_full().fill(k.c.border_weak))
             .child(file.grow(1.0).shrink().min_w(0.0))
     } else {
         match &state.doc {
             Some(doc) => file(app, doc, false, k),
-            None => browser(app, k),
+            None => browser(app, k, layer),
         }
     };
     // The panel can appear, or its conversation arrive, without the shell
@@ -176,7 +176,7 @@ fn line(k: &Kit, words: &str) -> El {
 
 // Browsing
 
-fn browser(app: &App, k: &Kit) -> El {
+fn browser(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     let state = &app.features.files;
     let mut field = TextInput::new(&state.search.edit)
         .placeholder("Search in files")
@@ -208,7 +208,7 @@ fn browser(app: &App, k: &Kit) -> El {
     let body = if let Some(failure) = &state.halted {
         halted(k, failure)
     } else if state.search.active() {
-        results(app, k)
+        results(app, k, layer)
     } else {
         folders(app, k)
     };
@@ -224,7 +224,7 @@ fn browser(app: &App, k: &Kit) -> El {
 
 /// Which folder this is.
 fn whereabouts(app: &App, k: &Kit) -> El {
-    let project = app.thread().and_then(|t| t.project_id.as_deref());
+    let project = app.on_project();
     let name = project
         .and_then(|id| app.project(id))
         .map_or("Project".into(), |p| ui::visible(&p.name));
@@ -339,7 +339,46 @@ fn folders(app: &App, k: &Kit) -> El {
         .child(tree.grow(1.0).shrink().min_h(0.0))
 }
 
-fn results(app: &App, k: &Kit) -> El {
+fn results(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let search = &app.features.files.search;
+    let mut page = col().w_full().gap(6.0);
+    let mut folders = app.features.files.browse.known();
+    // One that was removed meanwhile is still where the search looks.
+    folders.extend(
+        search
+            .folder
+            .as_deref()
+            .filter(|now| !folders.contains(now)),
+    );
+    if !folders.is_empty() {
+        let mut options = vec![SelectOption::new("", "Everywhere")];
+        options.extend(
+            folders
+                .iter()
+                .map(|path| SelectOption::new(*path, ui::visible(path))),
+        );
+        page = page.child(
+            row().w_full().px(10.0).child(
+                Select::options("files-within", options)
+                    .label("Look in")
+                    .appearance(SelectAppearance::Field)
+                    .fill()
+                    .max_height(320.0)
+                    .current(Some(search.folder.as_deref().unwrap_or_default()))
+                    .open_state(&search.menu, |app: &mut App| {
+                        &mut app.features.files.search.menu
+                    })
+                    .on_choose(|app: &mut App, id: &str, _: &mut Tx| {
+                        search::within(app, (!id.is_empty()).then(|| id.to_owned()));
+                    })
+                    .build(k, layer),
+            ),
+        );
+    }
+    page.child(found(app, k).grow(1.0).shrink().min_h(0.0))
+}
+
+fn found(app: &App, k: &Kit) -> El {
     let search = &app.features.files.search;
     if let Some(failure) = &search.failure {
         return col().w_full().padding(12.0).child(ui::failure(k, failure));
@@ -374,7 +413,6 @@ fn results(app: &App, k: &Kit) -> El {
         .role("status");
     let query = found.query.clone();
     let c = k.c;
-    let mono = k.ty.small;
     let tree = Tree::new(
         |app: &App| &app.features.files.search.hits,
         |app: &mut App| &mut app.features.files.search.hits,
@@ -382,18 +420,7 @@ fn results(app: &App, k: &Kit) -> El {
     )
     .name("Search results")
     .row(move |hit: &Hit, _| match hit.spot {
-        None => {
-            let folder = hit.path.rsplit_once('/').map_or("", |(dir, _)| dir);
-            TreeItem::new(hit.label.clone())
-                .icon(file_icon(&hit.label))
-                .trailing(
-                    text(ui::visible(folder))
-                        .font(mono)
-                        .color(c.text_muted)
-                        .max_w(140.0)
-                        .truncate_head(),
-                )
-        }
+        None => TreeItem::new(hit.label.clone()).icon(file_icon(browse::name(&hit.path))),
         Some(spot) => TreeItem::new(hit.label.clone())
             .highlight(query.clone())
             .label_color(c.text_muted)

@@ -375,7 +375,7 @@ impl App {
     /// The panel stays and the sidebar steps aside, so opening either works.
     pub fn crowded(&self) -> bool {
         let needed = self.sidebar_pane.width() + PANEL_MIN + MAIN_MIN;
-        self.thread().is_some()
+        self.paneled()
             && self.inspector.is_open()
             && self.sidebar_pane.is_open()
             && self.window.get() < needed
@@ -392,9 +392,24 @@ impl App {
         self.inspector.width().min(room)
     }
 
-    /// Whether this panel is visible beside an open conversation.
+    /// The project on screen: the open conversation's, or the one chosen for a
+    /// new conversation on this device.
+    pub fn on_project(&self) -> Option<&str> {
+        match self.route {
+            Route::New => composer::project(self),
+            Route::Thread(_) => self.thread()?.project_id.as_deref(),
+            Route::Settings(_) => None,
+        }
+    }
+
+    /// Whether there's anything for the side panel to show.
+    pub fn paneled(&self) -> bool {
+        self.thread().is_some() || (self.route == Route::New && self.on_project().is_some())
+    }
+
+    /// Whether this panel is on screen.
     pub fn pane_visible(&self, pane: Pane) -> bool {
-        self.pane == pane && self.inspector.is_open() && self.thread().is_some()
+        self.pane == pane && self.inspector.is_open() && self.paneled()
     }
 
     pub fn thread_id(&self) -> Option<&str> {

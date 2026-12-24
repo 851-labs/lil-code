@@ -1238,7 +1238,7 @@ fn names_and_text_from_the_repository_show_what_they_hide() {
         assert!(read.contains(words), "{words}\n{read}");
     };
     desk.fill("Search in files", "needle");
-    desk.until_shown("treeitem", seen);
+    desk.until_shown("treeitem", &format!("{seen} · do\\u{{200B}}cs"));
     desk.until_shown("treeitem", "needle\\u{2066}");
     shows(&mut desk, "do\\u{200B}cs");
     desk.press("button", "Clear");
@@ -1312,4 +1312,26 @@ fn a_wide_panel_shows_the_tree_beside_the_file() {
     desk.act(|app| app.inspector.set_width(320.0));
     desk.audit();
     desk.snap("files-narrow");
+}
+
+#[test]
+fn a_search_can_stay_in_one_folder() {
+    let mut desk = Desk::with(Ui::start(), "sample", |root| {
+        for dir in ["docs", "src"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("a.txt"), "needle here\n").unwrap();
+        }
+    });
+    desk.until_shown("treeitem", "docs");
+    desk.fill("Search in files", "needle");
+    let count = |app: &App| app.features.files.search.found.as_ref().map(|f| f.count);
+    desk.until("both", |app| count(app) == Some(2));
+    desk.press("combobox", "Look in");
+    desk.press("option", "docs");
+    desk.until("one", |app| count(app) == Some(1));
+    desk.audit();
+    desk.snap("files-search-folder");
+    desk.press("combobox", "Look in");
+    desk.press("option", "Everywhere");
+    desk.until("both again", |app| count(app) == Some(2));
 }

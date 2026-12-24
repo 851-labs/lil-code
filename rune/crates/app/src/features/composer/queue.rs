@@ -499,6 +499,8 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
     let (start_thread, start_id) = (thread.thread_id.clone(), id.clone());
     let start_text = item.prompt.clone();
     let (remove_thread, remove_id) = (thread.thread_id.clone(), id.clone());
+    let (files_thread, files_id) = (thread.thread_id.clone(), id.clone());
+    let files = !item.attachment_ids.is_empty();
     let mut actions = row().items_center().gap(2.0);
     if count > 1 {
         actions = actions
@@ -531,6 +533,16 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
                 tx.focus_when_shown(format!("queue-editor-{start_id}"), true);
             },
         ))
+        .children(files.then(|| {
+            parts::tool(
+                k,
+                &key("remove-files"),
+                &parts::UNCLIP,
+                &format!("Remove files from prompt {position}"),
+                edit,
+                move |app, _| ask_files(app, files_thread.clone(), files_id.clone()),
+            )
+        }))
         .child(parts::tool(
             k,
             &key("remove"),
@@ -574,6 +586,34 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
         .child(number)
         .child(words)
         .child(actions)
+}
+
+/// The words stay in the queue without what was attached to them.
+fn ask_files(app: &mut App, thread_id: String, queue_id: String) {
+    app.ask(Confirm {
+        title: "Remove the files from this prompt?".into(),
+        body: "The prompt stays in the queue and runs without them. To attach them again, write the prompt again.".into(),
+        action: "Remove files".into(),
+        danger: true,
+        run: Box::new(move |app| {
+            app.focus = Some("composer-text".into());
+            let input = QueueUpdate {
+                request_id: fresh_id(),
+                thread_id,
+                queue_id,
+                prompt: None,
+                attachment_ids: Some(vec![]),
+                position: None,
+            };
+            change::<_, Ack>(
+                app,
+                QUEUE_UPDATE,
+                input,
+                "Remove files from a queued prompt",
+                |_, _| {},
+            );
+        }),
+    });
 }
 
 fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) -> El {

@@ -1067,7 +1067,7 @@ fn unconfirmed_input_pauses_typing_and_never_runs_twice() {
     assert!(!tree.contains("Send terminal input"));
     audit(&mut ui);
     ui.snap("terminal-unconfirmed");
-    assert_eq!(lines(), 1);
+    until(&mut ui, "the first run", |_| lines() == 1);
 
     ui.press("button", "Retry same input");
     until(&mut ui, "the receipt", |app| {
@@ -1452,7 +1452,8 @@ fn a_retry_that_never_arrives_keeps_the_question() {
     proxy.lose_replies(true);
     key(&mut ui, Key::Enter, NONE);
     until(&mut ui, "the lost reply", held);
-    assert_eq!(lines(), 1);
+    // The server took the input. The shell runs it a moment later.
+    until(&mut ui, "the first run", |_| lines() == 1);
     // The way to the server is gone for a moment, as when a tunnel drops.
     let port = proxy.url.trim_start_matches("http://").to_owned();
     net.shutdown_background();

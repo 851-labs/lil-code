@@ -257,8 +257,8 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         .child(main.grow(1.0).shrink().min_h(0.0));
     let mut toolbar = Toolbar::new().title(title);
     let open = app.inspector.is_open();
-    let threaded = app.thread().is_some();
-    if threaded {
+    let paneled = app.paneled();
+    if paneled {
         toolbar = toolbar.trailing(
             IconButton::new(&shell::INSPECTOR)
                 .variant(IconButtonVariant::GhostMuted)
@@ -297,7 +297,7 @@ fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                 .in_header(),
         )
         .reduced_motion(cx.is_reduced_motion());
-    if threaded {
+    if paneled {
         let panel = panel(app, k, cx, layer);
         let shown = app.inspector.with_width(app.panel_width());
         split = split.inspector(&shown, |app: &mut App| &mut app.inspector, panel);
@@ -327,6 +327,21 @@ fn panel(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         .key("panel")
         .w_full()
         .h_full()
+        .child(
+            // Choosing another project for a new conversation is a new subject.
+            col()
+                .key(match app.route {
+                    Route::New => format!("about-{}", app.on_project().unwrap_or_default()),
+                    _ => "about".into(),
+                })
+                .h(0.0)
+                .a11y_hidden()
+                .on_mount(|app: &mut App, _: &mut Tx| {
+                    if app.route == Route::New && app.inspector.is_open() {
+                        app.show_pane(app.pane);
+                    }
+                }),
+        )
         .child(row().key("panel-head").w_full().padding(10.0).child(tabs))
         .child(body.w_full().grow(1.0).shrink().min_h(0.0))
 }

@@ -32,6 +32,13 @@ static CLIP: Icon = Icon {
     body: r#"<path d="M11.5 5.5V10.75C11.5 12.8 9.9 14 8 14C6.1 14 4.5 12.8 4.5 10.75V4.75C4.5 3.3 5.5 2.25 7 2.25C8.5 2.25 9.5 3.3 9.5 4.75V10.5C9.5 11.4 8.9 12 8 12C7.1 12 6.5 11.4 6.5 10.5V5.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 
+/// The same paperclip, struck out.
+pub static UNCLIP: Icon = Icon {
+    name: "composer-unclip",
+    view: 16.0,
+    body: r#"<path d="M11.5 5.5V10.75C11.5 12.8 9.9 14 8 14C6.1 14 4.5 12.8 4.5 10.75V4.75C4.5 3.3 5.5 2.25 7 2.25C8.5 2.25 9.5 3.3 9.5 4.75V10.5C9.5 11.4 8.9 12 8 12C7.1 12 6.5 11.4 6.5 10.5V5.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#,
+};
+
 /// A press that sends the draft, as drawn.
 pub type Press = Rc<dyn Fn(&mut App)>;
 

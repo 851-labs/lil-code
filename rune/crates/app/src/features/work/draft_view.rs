@@ -251,6 +251,27 @@ fn where_it_runs(app: &App, k: &Kit, layer: &mut Vec<El>, problems: &Problems) -
         );
     }
     let opencode = agent == "opencode";
+    // Only what a check in Settings listed. Any other name can be typed.
+    let listed = app
+        .features
+        .accounts
+        .models(agent, draft.account.as_deref());
+    if !listed.is_empty() {
+        let options = listed
+            .iter()
+            .map(|found| SelectOption::new(found.id.clone(), visible(&found.id)))
+            .collect();
+        let control = menu(
+            k,
+            layer,
+            ("task-models", "Listed models", "Choose from the last check"),
+            options,
+            Some(draft.model.text.trim()).filter(|id| listed.iter().any(|found| found.id == *id)),
+            (&draft.model_menu, |app| &mut edit(app).model_menu),
+            |app, id| edit(app).model = rune::TextEdit::new(id),
+        );
+        fields = fields.child(ui::field(k, "Listed models", control));
+    }
     fields.child(
         ui::Field::new(
             "Model",

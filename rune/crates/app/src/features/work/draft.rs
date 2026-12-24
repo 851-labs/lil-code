@@ -52,6 +52,7 @@ pub struct Draft {
     pub project_menu: SelectState,
     pub agent_menu: SelectState,
     pub account_menu: SelectState,
+    pub model_menu: SelectState,
     pub unit_menu: SelectState,
     /// Show what's missing only after the first try.
     pub tried: bool,
@@ -178,6 +179,7 @@ impl Draft {
             &mut self.project_menu,
             &mut self.agent_menu,
             &mut self.account_menu,
+            &mut self.model_menu,
             &mut self.unit_menu,
         ] {
             *menu = SelectState::default();

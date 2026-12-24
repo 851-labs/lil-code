@@ -282,9 +282,9 @@ fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
     );
 }
 
-pub(super) fn view(app: &App, thread: &Thread, k: &Kit) -> El {
+pub(super) fn view(app: &App, thread: Option<&Thread>, k: &Kit) -> El {
     let state = &app.features.changes.worktrees;
-    let Some(project) = thread.project_id.as_deref() else {
+    let Some(project) = app.on_project() else {
         return ui::empty(
             k,
             "No project",
@@ -360,7 +360,7 @@ pub(super) fn view(app: &App, thread: &Thread, k: &Kit) -> El {
 fn card(
     app: &App,
     state: &Worktrees,
-    open: &Thread,
+    open: Option<&Thread>,
     tree: &ManagedTree,
     free: bool,
     k: &Kit,
@@ -404,7 +404,7 @@ fn card(
         .threads
         .iter()
         .any(|thread| thread.thread_id == tree.thread_id);
-    let here = tree.affected_thread_ids.contains(&open.thread_id);
+    let here = open.is_some_and(|open| tree.affected_thread_ids.contains(&open.thread_id));
     let mut actions = row().w_full().gap(6.0).items_center();
     if here {
         actions = actions.child(
@@ -426,7 +426,7 @@ fn card(
     actions = actions.child(row().grow(1.0));
     if safe(tree) {
         let id = tree.thread_id.clone();
-        let ready = free && app.allows(methods::WORKTREE_REMOVE, open.project_id.as_deref());
+        let ready = free && app.allows(methods::WORKTREE_REMOVE, app.on_project());
         actions = actions.child(
             rune_kit::Button::new(if working { "Checking…" } else { "Remove…" })
                 .variant(ButtonVariant::Neutral)

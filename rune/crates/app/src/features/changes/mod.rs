@@ -75,14 +75,15 @@ pub(super) struct Place {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Subject {
-    thread: String,
+    /// None while a new conversation is being written.
+    thread: Option<String>,
     place: Option<Place>,
 }
 
 impl Subject {
     fn of(thread: &Thread) -> Self {
         Self {
-            thread: thread.thread_id.clone(),
+            thread: Some(thread.thread_id.clone()),
             place: thread.project_id.clone().map(|project| Place {
                 project,
                 // Only the project's own folder is addressed without a thread.
@@ -90,6 +91,21 @@ impl Subject {
                 thread: (thread.location.kind != "local").then(|| thread.thread_id.clone()),
             }),
         }
+    }
+
+    /// What's on screen: a conversation, or the project chosen for a new one.
+    fn current(app: &App) -> Option<Self> {
+        if let Some(thread) = app.thread() {
+            return Some(Self::of(thread));
+        }
+        let project = app.on_project()?.to_owned();
+        Some(Self {
+            thread: None,
+            place: Some(Place {
+                project,
+                thread: None,
+            }),
+        })
     }
 }
 
@@ -168,7 +184,7 @@ fn at(app: &App, place: &Place) -> bool {
 
 /// Follow the open conversation. Late replies about the last one are dropped.
 fn follow(app: &mut App) -> bool {
-    let next = app.thread().map(Subject::of);
+    let next = Subject::current(app);
     let state = &mut app.features.changes;
     if next.is_none() || state.subject == next {
         return next.is_some();
@@ -203,7 +219,7 @@ pub fn refresh(app: &mut App, hint: &Hint) {
     if !app.pane_visible(Pane::Changes) || !follow(app) {
         return;
     }
-    let project = app.thread().and_then(|thread| thread.project_id.clone());
+    let project = app.on_project().map(str::to_owned);
     if !hint.touches(project.as_deref()) {
         return;
     }
@@ -240,13 +256,14 @@ fn choose(app: &mut App, index: usize) {
 }
 
 pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
-    let Some(thread) = app.thread() else {
+    let thread = app.thread();
+    if !app.paneled() {
         return ui::empty(
             k,
             "No conversation",
             "Open a conversation to see its changes.",
         );
-    };
+    }
     let state = &app.features.changes;
     let selected = View::ALL.iter().position(|(view, _)| *view == state.view);
     let names = View::ALL.map(|(_, name)| name);
@@ -275,11 +292,18 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             .build(k, layer)
     };
     let mut ended = access::view(app, k);
-    let body = if state.subject.as_ref().map(|s| &s.thread) != Some(&thread.thread_id) {
+    let body = if state.subject != Subject::current(app) {
         ui::loading(k, "Loading changes")
     } else {
         match state.view {
-            View::Conversation => turns::view(app, thread, k, layer),
+            View::Conversation => match thread {
+                Some(thread) => turns::view(app, thread, k, layer),
+                None => ui::empty(
+                    k,
+                    "No changes yet",
+                    "They appear here after the first turn. Working tree shows what’s in the folder now.",
+                ),
+            },
             View::Tree => match unavailable(app, thread) {
                 Some((title, detail)) => ui::empty(k, title, detail),
                 None if ended.is_some() => col(),
@@ -293,13 +317,18 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             },
         }
     };
-    if thread.imported.is_some() || !app.owns(thread) {
+    if thread.is_some_and(|thread| thread.imported.is_some() || !app.owns(thread)) {
         ended = None;
     }
     // The conversation list belongs to another feature and can arrive or move
     // on after this panel opened. A new key mounts again and reloads.
-    let status = ui::status(k, &thread.status).0;
-    let watch = format!("{}/{}/{status}", thread.thread_id, thread.turn_id);
+    let watch = thread.map_or_else(
+        || format!("new/{}", app.on_project().unwrap_or_default()),
+        |thread| {
+            let status = ui::status(k, &thread.status).0;
+            format!("{}/{}/{status}", thread.thread_id, thread.turn_id)
+        },
+    );
     col()
         .key("changes")
         .w_full()
@@ -324,20 +353,20 @@ pub fn pane(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
 }
 
 /// Why this conversation has no checkout to work in from here.
-fn unavailable(app: &App, thread: &Thread) -> Option<(&'static str, &'static str)> {
-    let Some(project) = thread.project_id.as_deref() else {
+fn unavailable(app: &App, thread: Option<&Thread>) -> Option<(&'static str, &'static str)> {
+    let Some(project) = app.on_project() else {
         return Some((
             "No project",
             "This conversation isn’t in a project, so there are no files or branches to show.",
         ));
     };
-    if thread.imported.is_some() {
+    if thread.is_some_and(|thread| thread.imported.is_some()) {
         return Some((
             "Imported conversation",
             "Only its messages were imported. Start a conversation in the project to work with its files.",
         ));
     }
-    if !app.owns(thread) {
+    if thread.is_some_and(|thread| !app.owns(thread)) {
         return Some((
             "On another computer",
             "This conversation runs on another computer. Open Lil Code there to work with its files.",

@@ -6,7 +6,7 @@ use super::{
     restore::{self, Restore},
     words,
 };
-use crate::{App, ui};
+use crate::{App, features::composer::access_name, ui};
 use lil_rune_core::{
     Failure, Gate,
     model::{Activity, Open, Snapshot, Thread},
@@ -399,6 +399,23 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
     let mut about = "What changed during this turn. Later edits aren’t included.".to_owned();
     if files.shortened() {
         about.push_str(" There may be more files than the ones listed.");
+    }
+    if let Some(turn) = state.turn().filter(|turn| turn.id == saved.turn) {
+        let access = match &turn.access {
+            Open::Known(access) => access_name(*access).to_owned(),
+            Open::Unknown(other) => {
+                format!("“{}”, which this app doesn’t know", ui::visible(other))
+            }
+        };
+        about.push_str(&format!(" The agent’s access was {access}."));
+        // Say why files that could be put back here before can't be now.
+        if turn.access == Open::Known(Access::Edit)
+            && matches!(thread.access, Open::Known(Access::None | Access::Read))
+            && thread.imported.is_none()
+            && app.owns(thread)
+        {
+            about.push_str(" The conversation has less access now, so files can’t be restored. Reply once with “Edit and run” to allow it again.");
+        }
     }
     page = page.child(
         text(about)
