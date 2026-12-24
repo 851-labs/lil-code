@@ -144,6 +144,6 @@ pub fn Key.display(k: Key) -> str {
 /// Whether a key press is this shortcut.
 pub fn Key.matches(k: Key, event: mac.Obj) -> bool needs { mac.UI } {
     if event.modifier_flags() & (CMD | OPTION | CTRL | SHIFT) != k.modifiers { return false }
-    if k.key == "\t" { return event.key_code() == KEY_TAB }
+    if k.key == "\t" { return event.key_code() == mac.KEY_TAB }
     std.text.lower(event.characters_ignoring_modifiers()) == k.menu_equivalent()
 }

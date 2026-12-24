@@ -207,11 +207,9 @@ priv fn row_at(list: kit.NavigationList, rows: Vec<model.SidebarRow>, y: f64) ->
 priv fn Sidebar.start_scrolling(s: Sidebar) needs { mac.UI } {
     let now = mac.Kit.now()
     s.me().edit { m => m.drag.last_frame = now }
-    let window = s.view.window()
-    let rate = if window is .Some(w) && w.screen() is .Some(screen) { screen.maximum_frames_per_second().to_f64().max(60.0) } else { 60.0 }
-    s.scroll_by(1.0 / rate)
+    s.scroll_by(kit.FrameClock.frame_seconds(s.view))
     let drag = s.drag()
-    let visible = window is .Some(w) && w.is_visible()
+    let visible = s.view.window() is .Some(window) && window.is_visible()
     if drag.velocity != 0.0 && visible && drag.clock is .Some(clock) { clock.start() }
 }
 priv fn Sidebar.stop_scrolling(s: Sidebar) needs { mac.UI } {

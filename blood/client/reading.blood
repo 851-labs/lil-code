@@ -52,8 +52,7 @@ priv fn track_links(view: mac.Obj) needs { mac.UI } {
         (mac.ns(mac.NSForegroundColorAttributeName()), mac.NSColor.link_color()),
         (mac.ns(mac.NSCursorAttributeName()), mac.NSCursor.pointing_hand_cursor()),
     ])))
-    let options = mac.NSTrackingActiveInKeyWindow | mac.NSTrackingInVisibleRect | mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingMouseMoved
-    view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
+    kit.track_pointer(view, mac.NSTrackingActiveInKeyWindow | mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingMouseMoved)
     kit.on_cancel_hover(view, mac.Do.object() { this => Reading { view: this }.cancel_hover() })
 }
 /// Runs `open` with the destination, as an `NSString`, when a link is clicked. Replaces an earlier one.

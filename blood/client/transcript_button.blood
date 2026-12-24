@@ -51,7 +51,7 @@ priv fn button_class() -> mac.Obj needs { mac.UI } {
         mac.Super.draw_rect(this, own, dirty)
     })
     c.on(c"keyDown:", mac.On.object() { this, event =>
-        if is_return(event.key_code()) { this.perform_click(.None) } else { mac.Super.key_down(this, own, event) }
+        if event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER { this.perform_click(.None) } else { mac.Super.key_down(this, own, event) }
     })
     c.done()
 }

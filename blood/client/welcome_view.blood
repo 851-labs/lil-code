@@ -85,8 +85,7 @@ priv fn welcome_button_class() -> mac.Obj needs { mac.UI } {
     c.on(c"acceptsFirstResponder", mac.On.ask() { this => this.is_enabled() })
     c.on(c"keyDown:", mac.On.object() { this, event =>
         let held = event.modifier_flags() & (mac.NSEventModifierFlagCommand | mac.NSEventModifierFlagOption | mac.NSEventModifierFlagControl)
-        let key = event.key_code()
-        if held == 0 && (is_return(key) || key == KEY_SPACE) {
+        if held == 0 && event.key_code() is mac.KEY_RETURN | mac.KEY_ENTER | mac.KEY_SPACE {
             if !event.is_a_repeat() { this.perform_click(.None) }
         } else {
             mac.Super.key_down(this, own, event)

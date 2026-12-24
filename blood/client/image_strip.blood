@@ -123,7 +123,7 @@ priv fn ImageStrip.connect(s: ImageStrip, tile: Thumbnail, index: i64, total: i6
     tile.view.on_action(mac.Do.object() { _sender => mac.CallIndex { block: s.view.extra(c"preview") }.run(index) })
     tile.view.set_extra(c"move", .Some(mac.keep(mac.Do.index() { key =>
         let pressed = key.to_u16()
-        s.focus(if pressed == KEY_HOME { 0 } else if pressed == KEY_END { total - 1 } else if pressed == KEY_LEFT { index - 1 } else { index + 1 })
+        s.focus(if pressed == mac.KEY_HOME { 0 } else if pressed == mac.KEY_END { total - 1 } else if pressed == mac.KEY_LEFT { index - 1 } else { index + 1 })
     })))
 }
 
