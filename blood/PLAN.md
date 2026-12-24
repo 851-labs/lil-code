@@ -51,6 +51,11 @@ A component is a small `Copy` struct with `pub view: mac.Obj` and, if it helps, 
 - A closure must be written directly in the call that takes it. A block (`On.…`, `Do.…`) can't be made inside another closure's body: move that body into a named function.
 - Blocks capture copyable values: `Obj`, `Ref`, `Call…`, numbers, `str` with care. If the compiler reports "invalid BIR (rule 4)", put the text in a `Ref`.
 - Blocks that take a struct write `move`: `mac.On.rect() { this, move dirty => … }`.
+- A block doesn't retain the objects it captures. That is fine for a callback that dies with the view. For `mac.after`, `mac.later` and other delayed work, pass what it needs to `mac.after_keeping`.
+- AppKit calls overrides while a view is being made, before `put`. Guard with `has_me()`.
+- `[a, b]` is a fixed array. Write `let items: Vec<T> = [a, b]` to push to it or pass it on. `.Some(…)` and `.None` in a branch often need a declared type too.
+- A string constant from a framework is a copy. Core Foundation compares some of them by address, such as the common run loop mode, and then nothing happens. Those need a binding of their own.
+- A generated getter that returns a plain `Obj` traps on nil. Give it an `Option` in `hand.txt` if Apple's header is wrong.
 - A struct with a `Ref<T>` field is `Copy` only when `T` is. Keep the state behind `view.me<T>()` instead.
 - Pipe `check` through `head` with care: a failed build leaves the old program in `build/`.
 - `./b guide`, `./b map --sig 'std.text.*'` and `./b show NAME` answer most questions. The longer reference is in `.toolchain/0.0.21/share/skill`.
