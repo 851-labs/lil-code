@@ -1441,8 +1441,18 @@ impl Pair {
         let api = self.ui.app().api.clone().unwrap();
         let endpoint = api.endpoint().unwrap().clone();
         self.ui.act(App::disconnect);
-        let stopped = self.managed.profile.stop(&endpoint);
-        self.ui.tokio.block_on(stopped).unwrap();
+        // The server notices the end of the shell a moment later.
+        let start = std::time::Instant::now();
+        loop {
+            let stopped = self.managed.profile.stop(&endpoint);
+            match self.ui.tokio.block_on(stopped) {
+                Ok(_) => return,
+                Err(_) if start.elapsed().as_secs() < 5 => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(failure) => panic!("{failure}"),
+            }
+        }
     }
 }
 
