@@ -1,0 +1,25 @@
+namespace model
+
+priv fn key(thread: str) -> DraftKey { DraftKey { project: "lil-code", thread: thread.clone() } }
+
+test "going somewhere new forgets the way forward" {
+    let h = NavigationHistory.new(key(""))
+    h.visit(key("a"))
+    h.visit(key("a"))
+    h.visit(key("b"))
+    assert h.back() == Option.Some(key("a")) && h.back() == Option.Some(key(""))
+    assert h.back().is_none() && h.can_go_forward()
+    assert h.forward() == Option.Some(key("a"))
+    h.visit(key("c"))
+    assert !h.can_go_forward() && h.entries.len() == 3
+    h.replace_current(key("d"))
+    assert h.current() == key("d")
+}
+
+test "undo follows a draft to another account but not to a new grant" {
+    let home = DraftKey { project: "Notes", scope: EditorScope { account_id: "home", authorization_id: "1" } }
+    let work = DraftKey { project: "Notes", scope: EditorScope { account_id: "work", authorization_id: "2" } }
+    let renewed = DraftKey { project: "Notes", scope: EditorScope { account_id: "home", authorization_id: "3" } }
+    assert work.continues_draft(home) && !renewed.continues_draft(home)
+    assert !DraftKey { thread: "a", ..work.clone() }.continues_draft(home)
+}
