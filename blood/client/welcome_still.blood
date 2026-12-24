@@ -1,0 +1,55 @@
+/// The first picture of the welcome film, drawn by AppKit.
+namespace client
+
+priv const DARK_PRISM: [u64; 16] = [
+    0x0D0E23, 0x22263F, 0x181B31, 0x2A3A6B, 0x546FC6, 0x6080EC, 0x609CFF, 0xFFFFFF, 0xFFFFFF
+    0xEE85DB, 0xBC5EB3, 0xA15398, 0x522A51, 0x1D182F, 0x21263E, 0x0F0E23
+]
+priv const LIGHT_PRISM: [u64; 16] = [
+    0xC7C7E5, 0xD3D5F7, 0xCBCAE8, 0xCCC9EA, 0xE6E1FF, 0xF0E9FF, 0xA6C9FF, 0xFFFFFF, 0xFFFFFF
+    0xFFBFFF, 0xFFE3FF, 0xEFDDFF, 0xC9C9EC, 0xC9CAE9, 0xD2D4F7, 0xC8C7E6
+]
+priv const PRISM_STOPS: [f64; 16] = [0.0, 0.2, 0.3, 0.38, 0.43, 0.464, 0.484, 0.494, 0.506, 0.516, 0.536, 0.57, 0.62, 0.7, 0.8, 1.0]
+
+priv fn hex_color(hex: u64) -> mac.Obj needs { mac.UI } { srgb(hex >> 16, (hex >> 8) & 255, hex & 255) }
+priv fn srgb(red: u64, green: u64, blue: u64) -> mac.Obj needs { mac.UI } {
+    mac.NSColor.color_with_srgb_red_green_blue_alpha(red.to_f64() / 255.0, green.to_f64() / 255.0, blue.to_f64() / 255.0, 1.0)
+}
+
+/// Approximates the closed prism at the start of the film. It is there on the first draw, before
+/// the Metal device or its compiler has responded.
+fn draw_opening(bounds: objc.CgRect, dark: bool, caret: f64) needs { mac.UI } {
+    let background = if dark { srgb(30, 30, 30) } else { srgb(255, 255, 255) }
+    if caret < 1.0 { draw_prism(bounds, dark, background) }
+    if caret <= 0.0 { return }
+    background.color_with_alpha_component(caret).set_fill()
+    mac.NSBezierPath.fill_rect(bounds)
+    draw_caret(bounds.size, caret)
+}
+priv fn draw_prism(bounds: objc.CgRect, dark: bool, background: mac.Obj) needs { mac.UI } {
+    let colors: Vec<mac.Obj> = []
+    for hex in if dark { DARK_PRISM } else { LIGHT_PRISM } { colors.push(hex_color(hex)) }
+    let size = bounds.size
+    let x = size.width / 2.0
+    let y = size.height * 0.482
+    let span = size.width * 0.464
+    if mac.Kit.init_gradient(mac.Kit.alloc(mac.NSGradient.class_()), mac.array(colors), PRISM_STOPS, mac.NSColorSpace.s_rgb_color_space()) is .Some(prism) {
+        let everywhere = mac.NSGradientDrawsBeforeStartingLocation | mac.NSGradientDrawsAfterEndingLocation
+        prism.draw_from_point_to_point_options(mac.point(x - span, y + span * 0.28), mac.point(x + span, y - span * 0.28), everywhere)
+        mac.Kit.release(prism)
+    }
+    let fade = mac.NSGradient.init_with_starting_color_ending_color(background, background.color_with_alpha_component(0.0))
+    fade.draw_from_point_to_point_options(mac.point(0.0, 0.0), mac.point(0.0, size.height * 0.246), mac.NSGradientDrawsBeforeStartingLocation)
+}
+/// The slash straightens as it becomes the caret.
+priv fn draw_caret(size: objc.CgSize, caret: f64) needs { mac.UI } {
+    let height = size.height * (0.22 - 0.131 * caret)
+    let tilt = height * 0.28 * (1.0 - caret)
+    let path = mac.NSBezierPath.make()
+    path.move_to_point(mac.point(size.width / 2.0 - tilt, size.height / 2.0 - height))
+    path.line_to_point(mac.point(size.width / 2.0 + tilt, size.height / 2.0 + height))
+    path.set_line_cap_style(mac.NSLineCapStyleRound)
+    path.set_line_width(1.55)
+    mac.NSColor.color_with_srgb_red_green_blue_alpha(0.56, 0.36, 1.0, caret).set_stroke()
+    path.stroke()
+}

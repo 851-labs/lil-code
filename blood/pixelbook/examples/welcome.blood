@@ -1,0 +1,28 @@
+namespace pixelbook
+
+fn welcome_story() -> Story {
+    Story {
+        id: "welcome", title: "Welcome", symbol: "chevron.left.forwardslash.chevron.right"
+        help: "Open a new chat and start typing. You can try the harness picker with sample accounts."
+        variants: ["Get Started"]
+        keywords: ["onboarding", "first run", "subscription", "Codex", "ChatGPT", "Claude", "sign in"]
+    }
+}
+fn welcome_example(_variant: u64) -> Example needs { mac.UI } { first_launch() }
+
+priv fn first_launch() -> Example needs { mac.UI } {
+    let welcome = client.WelcomeView.new()
+    welcome.view.add_subview(example_window_lights(false))
+    let info = ExampleInfo { min_width: client.WELCOME_WIDTH, max_width: client.WELCOME_WIDTH, resettable: true }
+    let result = Example.fixed(welcome.view, client.WELCOME_HEIGHT, move info)
+    welcome.on_get_started(mac.Do.run() { => result.changed("Started") })
+    let begin = welcome.view.call(mac.Do.run() { => play_when_shown(welcome) })
+    result.info().edit { i => i.on_first_display = begin }
+    result
+}
+/// The first page is built just before the window opens. An offscreen drawing keeps the finished picture.
+priv fn play_when_shown(welcome: client.WelcomeView) needs { mac.UI } {
+    mac.later(mac.Do.run() { =>
+        if welcome.view.window() is .Some(window) { if window.is_visible() { welcome.animate_in() } }
+    })
+}

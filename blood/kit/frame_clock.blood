@@ -35,6 +35,10 @@ pub fn FrameClock.start(c: FrameClock) needs { mac.UI } {
     c.host.set_extra(c"link", .Some(link))
     c.host.me<ClockState>().edit { s => s.link = .Some(link) }
 }
+/// The rates to ask the display for while the clock runs.
+pub fn FrameClock.set_rate(c: FrameClock, rate: mac.CAFrameRateRange) needs { mac.UI } {
+    if c.host.me<ClockState>().get().link is .Some(link) { link.set_preferred_frame_rate_range(rate) }
+}
 pub fn FrameClock.stop(c: FrameClock) needs { mac.UI } { stop_clock(c.host) }
 
 priv fn stop_clock(host: mac.Obj) needs { mac.UI } {

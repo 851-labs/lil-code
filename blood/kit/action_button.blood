@@ -23,8 +23,10 @@ pub struct ActionButton { pub view: mac.Obj }
 struct ButtonState { icon: str, role: ButtonRole }
 priv fn ActionButton.me(b: ActionButton) -> mac.Ref<ButtonState> needs { mac.UI } { b.view.me<ButtonState>() }
 
-pub fn ActionButton.new(look: ButtonLook) -> ActionButton needs { mac.UI } {
-    let view = mac.make_view(mac.NSButton.class_())
+pub fn ActionButton.new(look: ButtonLook) -> ActionButton needs { mac.UI } { ActionButton.of_class(mac.NSButton.class_(), look) }
+/// An action button of your own `NSButton` class.
+pub fn ActionButton.of_class(class: mac.Obj, look: ButtonLook) -> ActionButton needs { mac.UI } {
+    let view = mac.make_view(class)
     let _ = view.put(ButtonState { icon: look.icon.clone(), role: look.role })
     view.set_title(look.text)
     view.set_control_size(look.size)

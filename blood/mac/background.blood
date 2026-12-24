@@ -1,0 +1,30 @@
+/// Work away from the main thread, on libdispatch queues.
+///
+/// A block that runs there may use objects, numbers and text. View state (`Ref`) belongs to the
+/// main thread, so hand results back with `later`. A block doesn't retain what it captures.
+namespace mac
+
+pub extern service Background {
+    fn queue(label: std.ffi.CStr, kind: u64) -> Obj = "dispatch_queue_create"
+    fn shared_queue(quality: i64, flags: u64) -> Obj = "dispatch_get_global_queue"
+    fn semaphore(value: i64) -> Obj = "dispatch_semaphore_create"
+    fn wait(semaphore: Obj, until: u64) -> i64 = "dispatch_semaphore_wait"
+    fn signal(semaphore: Obj) -> i64 = "dispatch_semaphore_signal"
+}
+
+/// A queue that runs one block at a time, in order.
+pub fn serial_queue(label: std.ffi.CStr) -> Obj needs { UI } { Kit.autorelease(Background.queue(label, 0)) }
+/// The system's queue for work that the user is waiting for.
+pub fn user_queue() -> Obj needs { UI } { Background.shared_queue(0x19, 0) }
+/// Runs `b` on `queue`, on another thread.
+pub fn run_on(queue: Obj, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move b)
+    Kit.dispatch_async(queue.address(), block)
+    Kit.release(block)
+}
+
+/// How many jobs may be in flight. Give a slot back from any thread.
+pub fn slots(count: i64) -> Obj needs { UI } { Kit.autorelease(Background.semaphore(count)) }
+/// Takes a slot if one is free, without waiting.
+pub fn take_slot(slots: Obj) -> bool needs { UI } { Background.wait(slots, 0) == 0 }
+pub fn give_slot(slots: Obj) needs { UI } { let _ = Background.signal(slots) }

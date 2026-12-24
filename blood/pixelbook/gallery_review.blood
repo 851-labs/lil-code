@@ -10,8 +10,16 @@ fn review(ids: Vec<str>) needs { mac.UI, std.sys.Stdio } {
     let stories = leaves(catalog()).filter { s => ids.is_empty() || ids.contains(s.id) }
     if stories.is_empty() { std.sys.Stdio.eprintln("no such component"); return }
     let gallery = GalleryWindow.new(mac.size(1420.0, 870.0), stories[0]).gallery
+    if stories.any({ s => s.id == "welcome" }) { prepare_welcome() }
     for story in stories { mac.pooled() { => review_story(gallery, story) } }
     gallery.stage().clear()
+}
+/// Only a drawing waits for the welcome picture. The live view never does, and a Mac without
+/// Metal keeps the plain one.
+priv fn prepare_welcome() needs { mac.UI } {
+    client.prepare_hero()
+    let deadline = mac.Kit.now() + 8.0
+    while !client.hero_is_settled() && mac.Kit.now() < deadline { mac.pump(0.01) }
 }
 priv fn set_appearance(name: str) needs { mac.UI } { mac.app().set_appearance(mac.NSAppearance.appearance_named(name)) }
 

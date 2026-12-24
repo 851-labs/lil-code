@@ -12,3 +12,4 @@ cellSizeForBounds: titleRectForBounds: noteHeightOfRowsWithIndexesChanged: setBo
 writeSelectionToPasteboard:type:
 drawViewBackgroundInRect:
 viewDidHide continueTracking:at:inView: stopTracking:at:inView:mouseIsUp: setEnabled:forSegment:
+viewDidUnhide

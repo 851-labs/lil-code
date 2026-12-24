@@ -4,6 +4,6 @@ Package {
     deps: [Dep { name: "objc", allow_ffi: true }]
     ffi: Ffi {
         symbols: ["*", "@indirect"]
-        macos: Link { frameworks: ["AppKit", "QuartzCore", "CoreText", "UniformTypeIdentifiers", "AVFAudio"] }
+        macos: Link { frameworks: ["AppKit", "QuartzCore", "CoreText", "Metal", "UniformTypeIdentifiers", "AVFAudio"] }
     }
 }

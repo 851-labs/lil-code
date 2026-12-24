@@ -1,0 +1,54 @@
+/// Shows the film on screen, in a Metal layer.
+namespace client
+
+/// The main thread installs and sizes the layer. Only the queue asks for a drawable, which can
+/// wait for the display server. At most two frames are under way, and stale ones are never queued.
+@derive(Copy) struct HeroPresentation { layer: mac.Obj, renderer: HeroRenderer, queue: mac.Obj, slots: mac.Obj }
+
+/// `owner` keeps the parts until `HeroPresentation.remove`.
+fn HeroPresentation.new(owner: mac.Obj, renderer: HeroRenderer, scale: f64) -> HeroPresentation needs { mac.UI } {
+    let bounds = owner.bounds()
+    let layer = mac.CAMetalLayer.make()
+    layer.set_device(.Some(renderer.device))
+    layer.set_colorspace(mac.NSColorSpace.s_rgb_color_space().cg_color_space())
+    layer.set_pixel_format(mac.MTLPixelFormatBGRA8Unorm)
+    layer.set_frame(bounds)
+    layer.set_contents_scale(scale)
+    layer.set_drawable_size(mac.size((bounds.size.width * scale).ceil(), (bounds.size.height * scale).ceil()))
+    layer.set_opaque(false)
+    layer.set_framebuffer_only(true)
+    layer.set_display_sync_enabled(true)
+    layer.set_maximum_drawable_count(3)
+    let p = HeroPresentation { layer, renderer, queue: mac.serial_queue(c"lil-code.welcome"), slots: mac.slots(2) }
+    owner.set_extra(c"presentation", .Some(mac.array([layer, p.queue, p.slots])))
+    p
+}
+fn HeroPresentation.remove(p: HeroPresentation, owner: mac.Obj) needs { mac.UI } {
+    p.layer.remove_from_superlayer()
+    owner.set_extra(c"presentation", .None)
+}
+
+/// Draws a frame on the queue. False when both slots are taken, so the caller tries the next one.
+fn HeroPresentation.submit(p: HeroPresentation, frame: HeroFrame) -> bool needs { mac.UI } {
+    if !mac.take_slot(p.slots) { return false }
+    // The view can go away before the frame is on screen.
+    let _ = mac.Kit.retain(p.layer)
+    let _ = mac.Kit.retain(p.slots)
+    mac.run_on(p.queue, mac.Do.run() { =>
+        mac.pooled() { => if !show_frame(p, frame) { finish_frame(p.slots) } }
+        mac.Kit.release(p.layer)
+    })
+    true
+}
+priv fn show_frame(p: HeroPresentation, frame: HeroFrame) -> bool needs { mac.UI } {
+    let .Some(drawable) = p.layer.next_drawable() else { return false }
+    let .Some(command) = p.renderer.encode(frame, mac.Metal.drawable_texture(drawable)) else { return false }
+    mac.after_command(command, mac.Do.object() { _command => finish_frame(p.slots) })
+    mac.Metal.present(command, drawable)
+    mac.Metal.commit(command)
+    true
+}
+priv fn finish_frame(slots: mac.Obj) needs { mac.UI } {
+    mac.give_slot(slots)
+    mac.Kit.release(slots)
+}

@@ -65,6 +65,10 @@ pub extern service Kit {
     @objc("speechUtteranceWithString:") fn utterance(c: Obj, words: Obj) -> Obj
     @objc("speakUtterance:") fn speak(o: Obj, utterance: Obj)
     @objc("stopSpeakingAtBoundary:") fn stop_speaking(o: Obj, boundary: i64) -> bool
+    @objc("mutableBytes") fn mutable_bytes(data: Obj) -> u64
+    fn data_provider(data: Obj) -> Option<Obj> = "CGDataProviderCreateWithCFData"
+    fn image_create(width: u64, height: u64, bits: u64, pixel_bits: u64, row_bytes: u64, space: Obj, format: u32, provider: Obj, decode: u64, interpolate: bool, intent: i32) -> Option<Obj> = "CGImageCreate"
+    @objc("initWithColors:atLocations:colorSpace:") fn init_gradient(o: Obj, colors: Obj, @ptr locations: [f64], space: Obj) -> Option<Obj>
     @objc_class("CAAnimation") fn c_CAAnimation() -> Obj
     @objc_class("CAAnimationGroup") fn c_CAAnimationGroup() -> Obj
     @objc_class("CABasicAnimation") fn c_CABasicAnimation() -> Obj
@@ -8407,4 +8411,5 @@ pub extern service Super {
     @objc_super("continueTracking:at:inView:") fn continue_tracking_at_in_view(o: Obj, own: Obj, move a0: objc.CgPoint, move a1: objc.CgPoint, a2: Obj) -> bool
     @objc_super("stopTracking:at:inView:mouseIsUp:") fn stop_tracking_at_in_view_mouse_is_up(o: Obj, own: Obj, move a0: objc.CgPoint, move a1: objc.CgPoint, a2: Obj, a3: bool)
     @objc_super("setEnabled:forSegment:") fn set_enabled_for_segment(o: Obj, own: Obj, a0: bool, a1: i64)
+    @objc_super("viewDidUnhide") fn view_did_unhide(o: Obj, own: Obj)
 }

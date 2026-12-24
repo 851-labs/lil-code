@@ -1,0 +1,55 @@
+/// The renderer and the two finished stills, made once for the whole app.
+namespace client
+
+@derive(Copy) struct HeroArtwork { renderer: HeroRenderer, light: mac.Obj, dark: mac.Obj }
+@derive(Copy) enum HeroPreparation { Waiting, Running, Unavailable, Ready(HeroArtwork) }
+
+/// Sent on the main thread once the artwork is ready, or turns out to be unavailable.
+const HERO_PREPARED: str = "LilCodeHeroPrepared"
+
+/// The app object keeps the artwork, since every welcome view shares it.
+priv fn hero_state() -> mac.Ref<HeroPreparation> needs { mac.UI } {
+    if mac.app().extra(c"heroArtwork") is .Some(host) { return host.me<HeroPreparation>() }
+    let host = mac.make(mac.NSObject.class_())
+    mac.app().set_extra(c"heroArtwork", .Some(host))
+    host.put(HeroPreparation.Waiting)
+}
+fn hero_artwork() -> Option<HeroArtwork> needs { mac.UI } {
+    if hero_state().get() is .Ready(artwork) { .Some(artwork) } else { .None }
+}
+
+/// Starts to compile the shader and draw the stills, unless that has begun already.
+/// None of it runs on AppKit's thread. `HERO_PREPARED` follows.
+pub fn prepare_hero() needs { mac.UI } {
+    if !(hero_state().get() is .Waiting) { return }
+    hero_state().set(HeroPreparation.Running)
+    mac.run_on(mac.user_queue(), mac.Do.run() { => mac.pooled() { => make_hero() } })
+}
+/// Whether there is nothing left to wait for.
+pub fn hero_is_settled() -> bool needs { mac.UI } { hero_state().get() is .Ready(_) | .Unavailable }
+
+/// Runs in the background. The parts travel to the main thread in an array that stays retained.
+priv fn make_hero() needs { mac.UI } {
+    let parts = mac.Kit.retain(mac.array(hero_parts()))
+    mac.later(mac.Do.run() { =>
+        receive_hero(parts)
+        mac.Kit.release(parts)
+    })
+}
+priv fn hero_parts() -> Vec<mac.Obj> needs { mac.UI } {
+    let .Some(renderer) = HeroRenderer.make() else { return [] }
+    let .Some(light) = hero_poster(renderer, false) else { return [] }
+    let .Some(dark) = hero_poster(renderer, true) else { return [] }
+    [renderer.device, renderer.commands, renderer.pipeline, light, dark]
+}
+priv fn hero_poster(renderer: HeroRenderer, dark: bool) -> Option<mac.Obj> needs { mac.UI } {
+    renderer.image(1000, 332, HeroFrame { seconds: HERO_DURATION, dark })
+}
+priv fn receive_hero(parts: mac.Obj) needs { mac.UI } {
+    let p = mac.list(parts)
+    mac.app().own(parts)
+    hero_state().set(if p.len() < 5 { HeroPreparation.Unavailable } else {
+        HeroPreparation.Ready(HeroArtwork { renderer: HeroRenderer { device: p[0], commands: p[1], pipeline: p[2] }, light: p[3], dark: p[4] })
+    })
+    mac.NSNotificationCenter.default_center().post_notification_name_object(HERO_PREPARED, .None)
+}
