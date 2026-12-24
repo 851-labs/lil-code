@@ -68,6 +68,46 @@ struct ComposerControlTests {
         #expect(button.isEnabled && button.accessibilityLabel() == "Send")
     }
 
+    /// Opt in on a keyboard layout where Option-E starts an acute accent.
+    /// Route Quartz events directly to this editor, never the user's focused app.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LIL_CODE_TEST_DEAD_KEY"] == "1"))
+    func nativeDeadKeySurvivesRefreshAndOnlyTheCommittedTextCanSend() throws {
+        _ = NSApplication.shared
+        let client = ControlledClient()
+        let model = ConversationModel(client: client)
+        let root = Content(model: model)
+        let window = makeWindow(content: root, size: CGSize(width: 840, height: 600))
+        defer {
+            for stream in client.streams { stream.finish() }
+            window.close()
+        }
+        let editor = root.composer.editor
+        try #require(window.makeFirstResponder(editor))
+        let context = try #require(editor.inputContext)
+        context.activate()
+        defer { context.deactivate() }
+        func pressE(_ flags: CGEventFlags) throws {
+            let quartz = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 14, keyDown: true))
+            quartz.flags = flags
+            let event = try #require(NSEvent(cgEvent: quartz))
+            try #require(context.handleEvent(event))
+        }
+        try pressE(.maskAlternate)
+        try #require(editor.hasMarkedText())
+        let marked = editor.markedRange()
+        model.perform(.access(.readOnly))
+        root.composer.send()
+        #expect(editor.hasMarkedText() && editor.markedRange() == marked)
+        #expect(client.calls.isEmpty)
+        try pressE([])
+        try #require(!editor.hasMarkedText() && editor.string == "é")
+        try #require(model.draft.text == "é")
+        root.composer.send()
+        #expect(client.calls.count == 1)
+        #expect(model.current?.submitted?.text == "é")
+        #expect(editor.string.isEmpty)
+    }
+
     @Test func recoveryIsRecheckedWhenAWindowBecomesLocked() throws {
         var state = ConnectedState(project: "Example", provider: "Sample", accountID: "a", accountName: "Local")
         state.notice = "Refresh"
