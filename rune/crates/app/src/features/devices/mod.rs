@@ -1,26 +1,66 @@
-//! Not built yet.
+//! Paired devices and importing earlier sessions.
 
-use crate::{App, Hint};
-use rune::{Cx, El, col};
+mod import;
+mod pairing;
+#[cfg(test)]
+mod tests;
+
+use crate::{App, Hint, Route, Section};
+use rune::{Cx, El};
 use rune_kit::Kit;
 
-pub const METHODS: &[&str] = &[];
+/// Every method this feature owns, each reachable from its views.
+pub const METHODS: &[&str] = &[
+    "device.invite",
+    "device.join",
+    "device.list",
+    "device.revoke",
+    "session.preview",
+    "session.import",
+];
 
 #[derive(Default)]
-pub struct State;
+pub struct State {
+    pairing: pairing::State,
+    import: import::State,
+}
 
 impl State {
-    pub fn forget(&mut self) {}
+    /// Drop everything loaded from a server.
+    pub fn forget(&mut self) {
+        self.pairing.stop();
+        *self = Self::default();
+    }
 }
 
-pub fn refresh(_app: &mut App, _hint: &Hint) {}
-
-pub fn opened(_app: &mut App) {}
-
-pub fn section(_app: &App, _k: &Kit, _cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
-    col()
+fn shows(app: &App, section: Section) -> bool {
+    app.route == Route::Settings(section)
 }
 
-pub fn import(_app: &App, _k: &Kit, _cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
-    col()
+/// Something may have changed. Reload only what's visible or shared.
+pub fn refresh(app: &mut App, hint: &Hint) {
+    // Membership isn't tied to a project, so project hints can't touch it.
+    if shows(app, Section::Devices) && *hint == Hint::Everything {
+        pairing::load(app);
+    }
+}
+
+/// The route or panel changed.
+pub fn opened(app: &mut App) {
+    if shows(app, Section::Devices) {
+        pairing::load(app);
+        pairing::watch(app);
+    } else {
+        app.features.devices.pairing.stop();
+    }
+}
+
+/// Settings › Devices.
+pub fn section(app: &App, k: &Kit, _cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
+    pairing::view(app, k)
+}
+
+/// Settings › Import.
+pub fn import(app: &App, k: &Kit, _cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
+    import::view(app, k, layer)
 }
