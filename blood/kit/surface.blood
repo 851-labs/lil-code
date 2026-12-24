@@ -25,9 +25,10 @@ pub fn place(view: mac.Obj, x: f64, y: f64, w: f64, h: f64) needs { mac.UI } {
     }
 }
 
+/// A system symbol or a harness mark at a point size.
 pub fn symbol(name: str, size: f64) -> Option<mac.Obj> needs { mac.UI } {
     if name.len() == 0 { return .None }
-    let .Some(image) = mac.NSImage.image_with_system_symbol_name_accessibility_description(name, "") else { return .None }
+    let .Some(image) = symbol_image(name) else { return .None }
     image.image_with_symbol_configuration(mac.NSImageSymbolConfiguration.configuration_with_point_size_weight(size, mac.NSFontWeightRegular()))
 }
 

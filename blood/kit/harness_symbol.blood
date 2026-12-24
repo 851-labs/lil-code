@@ -1,0 +1,83 @@
+/// Artwork available to the app and Pixelbook, independent of which harnesses can run.
+/// Use the same image configuration as system symbols for weight, scale and tint.
+namespace kit
+
+@derive(Copy, Eq)
+pub enum HarnessSymbol {
+    Codex, ClaudeCode, OpenCode, Acp, Cursor, Grok, Antigravity, Gemini, GitHubCopilot, Kiro
+    Fx, Muse, Pi, PiAgent, OpenAI, ClaudeAI, Anthropic, Ollama, OpenRouter, OpenRouterWeb
+}
+/// What a mark is called: by people, by the asset catalog, and by the services that report it.
+pub struct HarnessNames { pub title: str, pub resource: str, pub aliases: Vec<str> }
+
+pub fn HarnessSymbol.all() -> Vec<HarnessSymbol> {
+    [
+        .Codex, .ClaudeCode, .OpenCode, .Acp, .Cursor, .Grok, .Antigravity, .Gemini, .GitHubCopilot, .Kiro
+        .Fx, .Muse, .Pi, .PiAgent, .OpenAI, .ClaudeAI, .Anthropic, .Ollama, .OpenRouter, .OpenRouterWeb
+    ]
+}
+priv fn named(title: str, resource: str, move aliases: Vec<str>) -> HarnessNames {
+    HarnessNames { title: title.clone(), resource: resource.clone(), aliases: move aliases }
+}
+/// Keep the app's Codex and Claude Code marks. T3's provider picker also
+/// uses the OpenAI knot and the Claude star, available separately here.
+pub fn HarnessSymbol.names(s: HarnessSymbol) -> HarnessNames {
+    match s {
+        .Codex => named("Codex", "HarnessCodex", ["codex-acp"])
+        .ClaudeCode => named("Claude Code", "HarnessClaudeCode", ["Claude", "claude-acp"])
+        .OpenCode => named("OpenCode", "HarnessOpenCode", ["opencode-v2"])
+        .Acp => named("ACP Registry", "HarnessACP", ["ACP"])
+        .Cursor => named("Cursor / Grok Build", "HarnessCursor", ["Cursor", "Grok Build"])
+        .Grok => named("Grok", "HarnessGrok", [])
+        .Antigravity => named("Antigravity", "HarnessAntigravity", ["antigravity-acp"])
+        .Gemini => named("Gemini CLI", "HarnessGemini", ["Gemini"])
+        .GitHubCopilot => named("GitHub Copilot", "HarnessGitHubCopilot", ["Copilot"])
+        .Kiro => named("Kiro", "HarnessKiro", [])
+        .Fx => named("fx", "HarnessFX", [])
+        .Muse => named("Muse Code", "HarnessMuse", ["Muse"])
+        .Pi => named("Pi", "HarnessPi", ["pi-acp"])
+        .PiAgent => named("Pi Agent", "HarnessPiAgent", [])
+        .OpenAI => named("OpenAI", "HarnessOpenAI", [])
+        .ClaudeAI => named("Claude AI", "HarnessClaudeAI", ["claudeAgent"])
+        .Anthropic => named("Anthropic", "HarnessAnthropic", [])
+        .Ollama => named("Ollama", "HarnessOllama", [])
+        .OpenRouter => named("OpenRouter", "HarnessOpenRouter", [])
+        .OpenRouterWeb => named("OpenRouter (web)", "HarnessOpenRouterWeb", ["openRouterWeb"])
+    }
+}
+pub fn HarnessSymbol.title(s: HarnessSymbol) -> str { s.names().title }
+/// The name to pass to `symbol` and `symbol_image`.
+pub fn HarnessSymbol.resource(s: HarnessSymbol) -> str { s.names().resource }
+
+/// The mark of a provider, whatever case, spaces and dashes its name comes with.
+pub fn HarnessSymbol.for_provider(name: str) -> Option<HarnessSymbol> {
+    let wanted = provider_key(name)
+    for s in HarnessSymbol.all() {
+        let names = s.names()
+        if provider_key(names.title) == wanted { return .Some(s) }
+        for alias in names.aliases { if provider_key(alias) == wanted { return .Some(s) } }
+    }
+    .None
+}
+priv fn provider_key(name: str) -> str { std.text.lower(name).replace(" ", "").replace("-", "").replace("_", "") }
+
+/// A system symbol or one of our marks.
+pub fn symbol_image(name: str) -> Option<mac.Obj> needs { mac.UI } {
+    if !name.starts_with("Harness") { return mac.NSImage.image_with_system_symbol_name_accessibility_description(name, "") }
+    let .Some(artwork) = mac.NSBundle.bundle_with_path("${mac.NSBundle.main_bundle().resource_path()}/Harness.bundle") else { return .None }
+    artwork.image_for_resource(name)
+}
+
+test "HarnessSymbol resolves provider names" {
+    assert HarnessSymbol.for_provider("Claude") == .Some(HarnessSymbol.ClaudeCode)
+    assert HarnessSymbol.for_provider("claudeAgent") == .Some(HarnessSymbol.ClaudeAI)
+    assert HarnessSymbol.for_provider("acpRegistry") == .Some(HarnessSymbol.Acp)
+    assert HarnessSymbol.for_provider("grok-build") == .Some(HarnessSymbol.Cursor)
+    assert HarnessSymbol.for_provider("openRouterWeb") == .Some(HarnessSymbol.OpenRouterWeb)
+    assert HarnessSymbol.for_provider("Other") == .None
+    for s in HarnessSymbol.all() {
+        let names = s.names()
+        assert HarnessSymbol.for_provider(std.text.upper(names.title)) == .Some(s)
+        for alias in names.aliases { assert HarnessSymbol.for_provider(std.text.upper(alias)) == .Some(s) }
+    }
+}

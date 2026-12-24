@@ -10,6 +10,7 @@ case "${1:-}" in
 app | pixelbook)
     name=$1; shift
     mkdir -p build
+    sh "$root/scripts/artwork.sh"
     "$blood" build "$name.main" -o "build/$name" ${BLOOD_FLAGS:-}
     exec "build/$name" "$@"
     ;;
