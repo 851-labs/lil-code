@@ -120,8 +120,10 @@ pub fn Obj.begin_sheet(o: Obj, window: Obj, sheet: Obj, move done: objc.ObjcBloc
     Kit.release(block)
 }
 /// Like `begin_sheet`, for an alert or a file panel. The response is one such as `NSModalResponseOK`.
+/// The panel stays alive until `done` has run, so `done` may read what the person chose in it.
 pub fn Obj.begin_panel(o: Obj, window: Obj, panel: Obj, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
     let block = guarded_index(o, block_object(move done))
+    block.own(panel)
     Kit.begin_sheet_for(panel, window, block)
     Kit.release(block)
 }

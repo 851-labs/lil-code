@@ -57,5 +57,7 @@ A component is a small `Copy` struct with `pub view: mac.Obj` and, if it helps, 
 - A string constant from a framework is a copy. Core Foundation compares some of them by address, such as the common run loop mode, and then nothing happens. Those need a binding of their own.
 - A generated getter that returns a plain `Obj` traps on nil. Give it an `Option` in `hand.txt` if Apple's header is wrong.
 - A struct with a `Ref<T>` field is `Copy` only when `T` is. Keep the state behind `view.me<T>()` instead.
+- `build` can say only "the request is invalid" for code that `check` accepts. The function was too long: split it.
+- A `match` guard can't bind: `.Waiting if x is .Some(y)` doesn't know `y`. Test it before or after the match.
 - Pipe `check` through `head` with care: a failed build leaves the old program in `build/`.
 - `./b guide`, `./b map --sig 'std.text.*'` and `./b show NAME` answer most questions. The longer reference is in `.toolchain/0.0.21/share/skill`.

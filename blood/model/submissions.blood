@@ -28,6 +28,7 @@ fn App.submit(mut app: App, move intent: TurnIntent, input: Draft) -> Vec<Effect
             action: .Decide { approval: approval.server_id.clone(), details: approval.details.clone(), allow }
             approval: .Some(approval), allow
         }
+        .Answer { question, answers } => Asked { action: .Answer { question, answers } }
         .RetryFailed => return []
         .Send | .RetryPending => {
             let .Some(draft) = app.message(thread, input, retries) else { return [] }

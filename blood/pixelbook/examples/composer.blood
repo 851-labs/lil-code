@@ -120,6 +120,7 @@ priv fn ComposerExample.refresh(e: ComposerExample, example: Example) needs { ma
         example.changed(match phase {
             .Streaming => "Sending…"
             .Waiting(_) => "Waiting for approval"
+        .Asking(_) => "Waiting for an answer"
             .Failed(_) => "Failed"
             .Idle => "Turn ended"
         })

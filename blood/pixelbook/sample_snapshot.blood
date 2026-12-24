@@ -83,6 +83,12 @@ fn SampleWorkspace.reply(mut w: SampleWorkspace, request: model.ConversationRequ
             }
             .Err(.Changed)
         }
+        .Answer { question, answers } => {
+            if existing is .Some(row) && row.status is .Question(shown) && shown.id == question {
+                return .Ok(w.settled(row, if answers.is_empty() { "Question skipped" } else { "Answered" }))
+            }
+            .Err(.Changed)
+        }
     }
 }
 priv fn SampleWorkspace.submit(mut w: SampleWorkspace, draft: model.SavedDraft, existing: Option<model.ConversationRow>, state: model.ConnectedState) -> Result<model.ConversationReceipt, model.ConversationFailure> {

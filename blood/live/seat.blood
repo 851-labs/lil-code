@@ -154,6 +154,7 @@ pub fn Desk.bind(mut d: Desk, window: u64, mut app: model.App, loaded: LoadedDra
         value.selected = next.thread.clone()
     }
     d.windows[i].bound = .Some(loaded.scope.clone())
+    d.windows[i].selected = value.selected.clone()
     d.windows[i].moving = .None
     errands.append_move(d.remember(loaded.scope))
     app.bind(loaded.editor(move value))

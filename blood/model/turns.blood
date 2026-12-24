@@ -7,10 +7,14 @@ pub enum TurnIntent {
     RetryFailed
     Stop
     Respond { approval: Approval, allow: bool }
+    Answer { question: str, answers: Vec<str> }
 }
 
 fn App.start(mut app: App, move intent: TurnIntent, move input: Draft) -> Vec<Effect> {
-    if app.connected { app.submit(move intent, input) } else { app.start_sample(move intent, move input) }
+    if app.connected { return app.submit(move intent, input) }
+    // No sample asks anything.
+    if intent is .Answer { .. } { return [] }
+    app.start_sample(move intent, move input)
 }
 
 /// The sample writes its own receipt and then plays the turn.
@@ -68,6 +72,7 @@ priv fn Conversation.begin(mut c: Conversation, move intent: TurnIntent, input: 
             let _ = c.add(.Status("$result · ${approval.action}"))
             decision = .Some(Decision { approval, allow })
         }
+        .Answer { .. } => ()
         .Stop => {
             c.finish_turn(.Stopped { notice: "entry-${c.entries.len() + 1}" }, now)
             let _ = c.add(.Status("Stopped"))

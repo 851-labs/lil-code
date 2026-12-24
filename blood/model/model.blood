@@ -88,6 +88,8 @@ pub enum Action {
     /// Runs a failed turn again.
     Retry(str)
     Respond { thread: str, approval: Approval, allow: bool }
+    /// One answer for each field, or none to let the turn go on without them.
+    Answer { thread: str, question: Question, answers: Vec<str> }
     RetrySave
 
     /// Answers `Run`, once for each event.
@@ -189,6 +191,9 @@ pub fn App.can_retry(app: App) -> bool {
 pub fn App.can_respond(app: App, allow: bool) -> bool {
     if app.browsing() || app.busy() || !(app.phase() is .Waiting(_)) { return false }
     if app.connected { !app.state.locked && app.state.can_decide } else { !allow || app.available() }
+}
+pub fn App.can_answer(app: App) -> bool {
+    app.connected && !app.browsing() && !app.busy() && app.phase() is .Asking(_) && !app.state.locked && app.state.can_decide
 }
 /// Whether events of this run still count.
 pub fn App.is_running(app: App, thread: str, run: u64) -> bool { app.runs.get_view(thread) is .Some(latest) && latest == run }

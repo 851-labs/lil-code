@@ -80,7 +80,8 @@ pub fn Transcript.new() -> Transcript needs { mac.UI } {
     latest.view.set_hidden(true)
     latest.view.on_action(mac.Do.object() { _sender => t.to_latest() })
     footer.on_decision(mac.Do.flag() { allow =>
-        if footer.approval() is .Some(request) { t.me().read({ s => s.decide }).run(mac.ns(request.id), if allow { 1 } else { 0 }) }
+        let request = footer.request()
+        if !request.is_empty() { t.me().read({ s => s.decide }).run(mac.ns(request), if allow { 1 } else { 0 }) }
     })
     if scroll.content_view() is .Some(clip) {
         clip.set_posts_bounds_changed_notifications(true)
@@ -89,7 +90,8 @@ pub fn Transcript.new() -> Transcript needs { mac.UI } {
     kit.on_layout(view, mac.Do.object() { _view => t.resize() })
     t
 }
-/// Runs with the ID of an approval, as an `NSString`, and 1 to allow it or 0 to decline.
+/// Runs with the ID of an approval, as an `NSString`, and 1 to allow it or 0 to decline. For a
+/// question it always runs with 1, to answer it.
 pub fn Transcript.on_decision(t: Transcript, move b: objc.ObjcBlock<fn(mac.Obj, i64) -> ()>) needs { mac.UI } {
     let call = t.view.call_object_index(move b)
     t.me().edit { s => s.decide = call }
@@ -142,8 +144,8 @@ priv fn Transcript.show_snapshot(t: Transcript, next: model.Conversation, agent:
     let switched = t.me().read { s => s.thread != next.id }
     if switched {
         restore = t.switch_to(next.id, restore)
-        // A waiting approval is more urgent than the old place.
-        if next.phase is .Waiting(_) { restore = .None }
+        // What waits for the person is more urgent than the old place.
+        if next.phase.needs_person() { restore = .None }
         kit.fade_in(t.view)
     }
     let live = t.me().edit { s =>

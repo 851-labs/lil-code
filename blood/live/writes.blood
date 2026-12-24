@@ -95,6 +95,28 @@ pub fn Api.decide(a: Api, id: str, shown: ApprovalRecord, allow: bool) -> Prepar
     }, if allow { "Allow once" } else { "Decline" })?
 }
 
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct AnswerBody { request_id: str, thread_id: str, turn_id: str, question_id: str, answers: Vec<FieldAnswer> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct FieldAnswer { field_id: str, value: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct SkipBody { request_id: str, thread_id: str, turn_id: str, question_id: str }
+
+/// Answers every field of a question, or lets the turn go on without an answer.
+pub fn Api.respond(a: Api, id: str, asked: QuestionRecord, answers: Vec<str>) -> Prepared fails { Failure } {
+    let (thread_id, turn_id, question_id) = (asked.thread_id.clone(), asked.turn_id.clone(), asked.question_id.clone())
+    if answers.is_empty() {
+        return a.prepare(run_turns(SKIP), id, std.json.encode(SkipBody { request_id: id.clone(), thread_id, turn_id, question_id }), "Skip question")?
+    }
+    if !asked.shown().accepts(answers) { fail .Invalid("Answer every question.") }
+    let given: Vec<FieldAnswer> = []
+    for i in 0..answers.len() { given.push(FieldAnswer { field_id: asked.fields[i].field_id.clone(), value: answers[i].clone() }) }
+    a.prepare(run_turns(ANSWER), id, std.json.encode(AnswerBody { request_id: id.clone(), thread_id, turn_id, question_id, answers: move given }), "Answer question")?
+}
+
 /// One change to the sidebar. `thread.update` takes a placement only on its own.
 pub fn Api.arrange(a: Api, id: str, edit: model.SidebarEdit) -> Prepared fails { Failure } {
     let body = Body { request_id: id.clone() }

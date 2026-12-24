@@ -28,6 +28,7 @@ pub enum RowStatus {
     Idle
     Working
     Approval { id: str, summary: str, folder: str, details: str }
+    Question(Question)
 }
 
 pub enum Message {
@@ -90,6 +91,7 @@ pub struct ConnectedState {
     pub branches: Vec<str> = []
     pub can_send: bool = false
     pub can_stop: bool = false
+    /// Also whether a question can be answered.
     pub can_decide: bool = false
     pub has_older: bool = false
     /// The provider being verified. Until it is, only the unsent draft can change.

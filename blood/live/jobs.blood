@@ -7,6 +7,8 @@ pub enum Job {
     Reply { ticket: u64, id: str, project: str, thread: str, head: str, access: model.Access, prompt: str }
     Stop { ticket: u64, turn: Receipt }
     Decide { ticket: u64, thread: str, details: str, allow: bool, subscription: bool }
+    /// Without answers the question is skipped.
+    Answer { ticket: u64, thread: str, question: str, answers: Vec<str> }
     Arrange { ticket: u64, edit: model.SidebarEdit }
 }
 
@@ -32,6 +34,11 @@ pub fn Workspace.job(w: Workspace, ticket: u64, request: model.ConversationReque
             let review = page.review(shown.subscription, now)
             if !review.still_shows(details, now) || !(review.approval is .Some(a) && a.approval_id == approval) { fail .Changed }
             .Decide { ticket, thread: request.thread.clone(), details: details.clone(), allow, subscription: shown.subscription }
+        }
+        .Answer { question, answers } => {
+            if !shown.can_decide { fail .Denied }
+            if !(w.questions.get_view(request.thread) is .Some(q) && q.question_id == question && q.expires_at > now) { fail .Changed }
+            .Answer { ticket, thread: request.thread.clone(), question: question.clone(), answers: answers.clone() }
         }
     }
 }
@@ -66,6 +73,7 @@ fn Api.perform(a: Api, job: Job) -> Answer needs { Host } {
         .Reply { ticket, id, project, thread, head, access, prompt } => answer(ticket, try a.deliver(id, project, try a.reply(id, thread, head, access, prompt)))
         .Stop { ticket, turn } => answer(ticket, try a.stop_now(turn))
         .Decide { ticket, thread, details, allow, subscription } => answer(ticket, try a.decide_now(thread, details, allow, subscription))
+        .Answer { ticket, thread, question, answers } => answer(ticket, try a.answer_now(thread, question, answers))
         .Arrange { ticket, edit } => match try a.arrange_now(edit) {
             .Ok(section) => .Sidebar { ticket, section: section.clone() }
             .Err(f) => .Sidebar { ticket, failure: .Some(f.clone()) }
@@ -76,7 +84,7 @@ fn Api.perform(a: Api, job: Job) -> Answer needs { Host } {
 /// The answer to a job that never left this app.
 fn Job.unsent(job: Job) -> Answer {
     match job {
-        .Start { ticket, .. } | .Reply { ticket, .. } | .Stop { ticket, .. } | .Decide { ticket, .. } => answer(ticket, .Err(.Offline))
+        .Start { ticket, .. } | .Reply { ticket, .. } | .Stop { ticket, .. } | .Decide { ticket, .. } | .Answer { ticket, .. } => answer(ticket, .Err(.Offline))
         .Arrange { ticket, .. } => .Sidebar { ticket, failure: .Some(.Offline) }
     }
 }
@@ -117,6 +125,15 @@ priv fn Api.decide_now(a: Api, thread: str, details: str, allow: bool, subscript
     if !review.still_shows(details, now) { fail problem(.Changed) }
     let _ = a.settle(a.decide(fresh_id()?, shown, allow)?)?
     Receipt { thread_id: shown.thread_id.clone(), turn_id: shown.turn_id.clone() }
+}
+
+/// Reads the question once more, and answers only if the turn still waits for exactly that one.
+priv fn Api.answer_now(a: Api, thread: str, question: str, answers: Vec<str>) -> Receipt needs { Host } fails { Failure } {
+    let page = a.transcript(thread, .None)?
+    let .Some(asked) = a.question(thread, page.thread.turn_id)? else { fail problem(.Changed) }
+    if asked.question_id != question || !asked.belongs_to(page.thread) || asked.expires_at <= unix_millis() { fail problem(.Changed) }
+    let _ = a.settle(a.respond(fresh_id()?, asked, answers)?)?
+    Receipt { thread_id: thread.clone(), turn_id: asked.turn_id.clone() }
 }
 
 /// The ID of a new section, or nothing. A lost reply is asked for once more with the same ID.

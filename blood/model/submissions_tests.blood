@@ -125,3 +125,19 @@ test "an unconfirmed message keeps its request for a retry" {
     assert app.drafts.value.fresh == draft && app.notice.is_none()
     assert app.perform(.Send).is_empty()
 }
+
+test "an answer goes only to the question on show" {
+    let question = sample_question()
+    let asking = ConnectedState { can_send: false, can_decide: true, selected: "t", threads: [ConversationRow { id: "t", title: "T", model: "", status: .Question(question.clone()) }], ..page("") }
+    let app = App.connect(asking.clone(), WindowDrafts.new(SavedWindow { selected: "t" }, false))
+    assert app.can_answer() && !app.can_send("x") && !app.can_respond(true)
+    assert app.perform(.Answer { thread: "t", question: question.clone(), answers: ["Brief"] }).is_empty()
+    let effects = app.perform(.Answer { thread: "t", question: question.clone(), answers: ["Brief", "Me"] })
+    assert effects.view_of().any({ e => e is .Request { request, .. } && request.action is .Answer { question: "sample", answers } && answers.len() == 2 }) && app.busy()
+
+    let other = App.connect(asking, WindowDrafts.new(SavedWindow { selected: "t" }, false))
+    let late = other.perform(.Answer { thread: "t", question: Question { id: "earlier", ..question.clone() }, answers: [] })
+    assert late.len() == 1 && !other.busy() && other.notice is .Some(n) && n.text.starts_with("That question already ended")
+    // Skipping needs no answers.
+    assert other.perform(.Answer { thread: "t", question, answers: [] }).view_of().any({ e => e is .Request { .. } })
+}

@@ -12,6 +12,8 @@ pub enum RequestAction {
     Stop
     /// The details are the exact bytes that were shown.
     Decide { approval: str, details: str, allow: bool }
+    /// Without answers the question is skipped.
+    Answer { question: str, answers: Vec<str> }
 }
 
 /// The server took the request. The row, when there is one, is already up to

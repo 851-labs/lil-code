@@ -39,12 +39,13 @@ pub fn SidebarGroup.is_section(g: SidebarGroup) -> bool { !(g is .Project(_) || 
 
 @derive(Eq, Hash) pub enum SidebarItem { Group(SidebarGroup), Thread(str) }
 
-@derive(Copy, Eq) pub enum RowState { Normal, Streaming, Approval, Failure, Draft, Unread }
+@derive(Copy, Eq) pub enum RowState { Normal, Streaming, Approval, Question, Failure, Draft, Unread }
 pub fn RowState.name(s: RowState) -> str {
     match s {
         .Normal => ""
         .Streaming => "Working"
         .Approval => "Needs approval"
+        .Question => "Asks a question"
         .Failure => "Failed"
         .Draft => "Draft"
         .Unread => "Unread"

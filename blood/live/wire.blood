@@ -64,6 +64,16 @@ pub struct Transcript {
     pub before: Option<u64>
 }
 
+/// What the agent wants to know. Only the device that runs the turn has it.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct QuestionRecord { pub thread_id: str, pub turn_id: str, pub question_id: str, pub fields: Vec<FieldRecord>, pub expires_at: u64 }
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct FieldRecord { pub field_id: str, pub header: str, pub question: str, pub options: Vec<OptionRecord>, pub allow_text: bool }
+@derive(std.Json, Eq)
+pub struct OptionRecord { pub label: str, pub description: str }
+
 /// The files a turn changed, as the server saved them when it ended.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")

@@ -72,7 +72,7 @@ pub fn Api.permits(a: Api, m: Method) -> bool { a.methods.contains(m) }
 /// The commands of this client that the server offers.
 fn Api.commands(a: Api) -> Vec<Method> {
     let approve = Method { grant: "approve", ..run_turns(APPROVE) }
-    [m.clone() for m in [run_turns("thread.start"), run_turns("turn.start"), run_turns("turn.steer"), run_turns("turn.cancel"), approve] if a.permits(m)]
+    [m.clone() for m in [run_turns("thread.start"), run_turns("turn.start"), run_turns("turn.steer"), run_turns("turn.cancel"), run_turns(ANSWER), run_turns(SKIP), approve] if a.permits(m)]
 }
 
 /// Reads with the narrowest authority. A read changes nothing, so a lost reply is only a lost

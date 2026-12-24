@@ -14,6 +14,8 @@ pub struct WindowScope {
 }
 
 const APPROVE: str = "approval.respond"
+const ANSWER: str = "question.respond"
+const SKIP: str = "question.dismiss"
 
 /// `now` is in Unix milliseconds.
 pub fn Workspace.show(w: Workspace, scope: WindowScope, now: u64) -> model.ConnectedState {
@@ -125,6 +127,7 @@ priv fn Workspace.row(w: Workspace, t: ThreadRecord, selected: str, subscription
         }
         _ => ()
     }
+    if t.state() is .Waiting && w.questions.get_cloned(t.thread_id) is .Some(q) { row.status = .Question(q.shown()) }
     if selected == t.thread_id && page is .Some(p) { row.messages = p.messages() }
     row.show_changes(w.changes.get_cloned(t.thread_id))
     row
@@ -195,6 +198,12 @@ priv fn Workspace.permit_open(w: Workspace, mut s: model.ConnectedState, id: str
         .Unknown => return ("Unrecognized server state", .Some(.Refresh))
         .Waiting => {
             s.can_stop = w.offers("turn.cancel")
+            if w.questions.get_cloned(id) is .Some(q) {
+                let refusal = q.refusal(page.thread, now)
+                if !refusal.is_empty() { return (refusal, .Some(.Refresh)) }
+                s.can_decide = w.offers(ANSWER) && w.offers(SKIP)
+                return ("", .None)
+            }
             let shown = page.review(s.subscription, now)
             if !shown.refusal.is_empty() { return (shown.refusal.clone(), .Some(.Refresh)) }
             s.can_decide = s.can_request_approval

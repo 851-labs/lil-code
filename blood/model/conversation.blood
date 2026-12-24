@@ -57,8 +57,11 @@ pub fn Entry.starts_turn(e: Entry) -> bool { e.block is .Prompt(_) || e.turn is 
     Idle
     Streaming
     Waiting(Approval)
+    Asking(Question)
     Failed(str)
 }
+/// The turn goes on only once the person has decided or answered.
+pub fn Phase.needs_person(p: Phase) -> bool { p is .Waiting(_) || p is .Asking(_) }
 pub fn Phase.can_send(p: Phase) -> bool { p is .Idle || p is .Failed(_) }
 
 pub struct Conversation {

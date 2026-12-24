@@ -34,6 +34,8 @@ pub struct Workspace {
     pub transcripts: Map<str, Transcript> = Map.new()
     /// The changed files of those that have a review.
     pub changes: Map<str, PatchRecord> = Map.new()
+    /// What those that wait want to know.
+    pub questions: Map<str, QuestionRecord> = Map.new()
     /// The branches of each project that a window shows.
     pub branches: Map<str, Vec<str>> = Map.new()
 }
@@ -81,13 +83,18 @@ fn Workspace.read(w: Workspace, a: Api, shown: Shown, need: Need) -> Workspace n
     }
     next.transcripts = Map.new()
     next.changes = Map.new()
+    next.questions = Map.new()
     for id in shown.threads {
         let old = w.transcripts.get_cloned(id)
         let project: Option<str> = if next.thread(id) is .Some(t) { t.project_id.clone() } else { .None }
-        let page: Option<Transcript> = if old is .None || need.covers(id, project) { a.open_transcript(id, old, need.older.contains(id))? } else { old }
+        let again = old is .None || need.covers(id, project)
+        let page: Option<Transcript> = if again { a.open_transcript(id, old, need.older.contains(id))? } else { old }
         let .Some(p) = page else { continue }
         next.transcripts.insert(id.clone(), p.clone())
-        if a.review(p, w.changes.get_cloned(id)) is .Some(patch) { next.changes.insert(id.clone(), patch) }
+        let patch = if again { a.review(p, w.changes.get_cloned(id)) } else { w.changes.get_cloned(id) }
+        if patch is .Some(found) { next.changes.insert(id.clone(), found) }
+        let question = if !again { w.questions.get_cloned(id) } else if p.asks() { a.question(id, p.thread.turn_id)? } else { Option<QuestionRecord>.None }
+        if question is .Some(q) { next.questions.insert(id.clone(), q) }
     }
     next.branches = Map.new()
     for id in shown.projects {

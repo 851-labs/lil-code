@@ -152,7 +152,7 @@ priv fn model.App.allows(app: model.App, command: WindowCommand) -> bool {
         .Allow => app.can_respond(true)
         .Decline => app.can_respond(false)
         .Stop => app.can_stop()
-        .Review => app.phase() is .Waiting(_)
+        .Review => app.phase().needs_person()
         .LoadOlder => app.state.has_older
         _ => true
     }

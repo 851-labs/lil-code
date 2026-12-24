@@ -111,7 +111,7 @@ priv fn Sidebar.select(s: Sidebar, key: str, input: i64) needs { mac.UI } {
     }
     let .Some(.Thread(id)) = model.SidebarItem.from_key(key) else { return }
     p.conversations.perform(.Select(id))
-    if p.conversations.read({ app => app.phase() is .Waiting(_) }) { s.me().read({ m => m.reveal_request }).run() }
+    if p.conversations.read({ app => app.phase().needs_person() }) { s.me().read({ m => m.reveal_request }).run() }
     if input == kit.NAVIGATION_BY_KEYBOARD && s.view.window() is .Some(window) {
         let _ = window.make_first_responder(.Some(p.list.view))
     } else {

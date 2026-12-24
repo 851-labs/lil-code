@@ -113,6 +113,7 @@ priv fn RowStatus.phase(s: RowStatus) -> Phase {
     match s {
         .Idle => .Idle
         .Working => .Streaming
+        .Question(q) => .Asking(q.clone())
         .Approval { id, summary, folder, details } => .Waiting(Approval {
             id: "approval/$id", action: summary.clone(), folder: folder.clone(), server_id: id.clone(), details: details.clone()
         })

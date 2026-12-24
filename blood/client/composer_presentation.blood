@@ -54,7 +54,7 @@ fn composer_editor(app: model.App) -> ComposerEditor {
 fn primary_button(app: model.App, text: str) -> ComposerPrimary {
     match app.phase() {
         .Streaming => .Stop { enabled: app.can_stop() }
-        .Waiting(_) => .WaitingForApproval
+        .Waiting(_) | .Asking(_) => .WaitingForApproval
         .Idle | .Failed(_) => .Send { enabled: app.can_send(text) }
     }
 }

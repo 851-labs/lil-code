@@ -50,7 +50,7 @@ priv fn model.SidebarRow.navigation_item(row: model.SidebarRow, parent: str, mar
 priv fn status_color(status: model.RowState) -> Option<mac.Obj> needs { mac.UI } {
     match status {
         .Streaming | .Unread => .Some(mac.NSColor.control_accent_color())
-        .Approval => .Some(mac.NSColor.system_orange_color())
+        .Approval | .Question => .Some(mac.NSColor.system_orange_color())
         .Failure => .Some(mac.NSColor.system_red_color())
         _ => .None
     }

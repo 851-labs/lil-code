@@ -27,11 +27,11 @@ priv fn Content.turn_actions(c: Content, p: ContentParts) -> Vec<kit.PaletteActi
     let thread = mac.ns(m.read({ app => app.selected.clone() }).clone())
     if thread.length() == 0 { return [] }
     c.view.set_extra(c"commandThread", .Some(thread))
-    let (stops, retries, waits) = m.read { app => (app.can_stop(), app.can_retry(), app.phase() is .Waiting(_)) }
+    let (stops, retries, waits) = m.read { app => (app.can_stop(), app.can_retry(), app.phase().needs_person()) }
     let actions: Vec<kit.PaletteAction> = []
     if stops { actions.push(command("stop.circle", "Stop current turn", Shortcut.Stop.hint(), "", mac.new_call(mac.Do.run() { => c.stop_shown_thread() }))) }
     if retries { actions.push(command("arrow.clockwise", "Retry failed turn", "", "", mac.new_call(mac.Do.run() { => m.perform(.Retry(c.command_thread())) }))) }
-    if waits { actions.push(command("checkmark.shield", "Review approval", Shortcut.Review.hint(), "", mac.new_call(mac.Do.run() { => c.review_request() }))) }
+    if waits { actions.push(command("checkmark.shield", "Review request", Shortcut.Review.hint(), "", mac.new_call(mac.Do.run() { => c.review_request() }))) }
     let title = if c.panes().reviewing { "Hide inspector" } else { "Show inspector" }
     actions.push(command("sidebar.right", title, Shortcut.Inspector.hint(), "review changes diff files patch", mac.new_call(mac.Do.run() { => c.toggle_changes() })))
     actions
@@ -89,6 +89,10 @@ pub fn Content.review_request(c: Content) needs { mac.UI } { c.parts().transcrip
 /// Answers the request that the person saw. By now the conversation may wait for another one.
 fn Content.decide(c: Content, request: str, allow: bool) needs { mac.UI } {
     let p = c.parts()
+    if p.conversations.read({ app => app.phase() is .Asking(_) }) {
+        c.answer_question(p.conversations, request)
+        return
+    }
     let answer = p.conversations.read { app =>
         if app.phase() is .Waiting(approval) && approval.id == request {
             Option.Some(model.Action.Respond { thread: app.selected.clone(), approval: approval.clone(), allow })
@@ -96,6 +100,12 @@ fn Content.decide(c: Content, request: str, allow: bool) needs { mac.UI } {
     }
     if answer is .Some(action) { p.conversations.perform(action.clone()) }
     p.composer.focus()
+}
+priv fn Content.answer_question(c: Content, m: ConversationModel, request: str) needs { mac.UI } {
+    let .Some(window) = c.view.window() else { return }
+    let thread = m.read({ app => app.selected.clone() }).clone()
+    let phase = m.read({ app => app.phase() }).clone()
+    if phase is .Asking(question) && question.id == request { answer_question(m, window, thread, question) }
 }
 fn Content.retry(c: Content) needs { mac.UI } {
     let p = c.parts()

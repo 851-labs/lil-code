@@ -96,11 +96,12 @@ priv fn App.folder_title(app: App, id: str, name: str, namesakes: Vec<str>) -> s
 }
 
 fn Conversation.host_name(c: Conversation) -> str { if c.directory_entry is .Some(e) { e.host.clone() } else { c.draft.identity.host.name() } }
-fn Conversation.needs_approval(c: Conversation) -> bool { c.needs_review || c.phase is .Waiting(_) }
+fn Conversation.needs_approval(c: Conversation) -> bool { c.needs_review || c.phase.needs_person() }
 priv fn Conversation.row_state(c: Conversation) -> RowState {
     match c.phase {
         .Streaming => .Streaming
         .Waiting(_) => .Approval
+        .Asking(_) => .Question
         .Failed(_) => .Failure
         .Idle => if c.needs_review { .Approval } else if !c.draft.text.is_empty() { .Draft } else if c.unread { .Unread } else { .Normal }
     }
@@ -110,6 +111,7 @@ priv fn RowState.symbol(s: RowState) -> str {
         .Normal => ""
         .Streaming => "waveform"
         .Approval => "exclamationmark.bubble"
+        .Question => "questionmark.bubble"
         .Failure => "exclamationmark.triangle"
         .Draft => "pencil"
         .Unread => "circle.fill"

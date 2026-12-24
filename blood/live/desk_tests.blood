@@ -226,3 +226,15 @@ test "the first window opens where a window went last, and later moves are remem
     d.play(window, mut p, [])
     assert p.errands.view_of().any({ e => e is .Arrange { job: .Remember { place, .. }, .. } && place == Place { account: "home" } })
 }
+
+test "a conversation without an account stays open" {
+    let (d, window, p) = seated([])?
+    let w = workspace()?
+    w.threads[0].account_id = .None
+    let _ = d.hear(.Snapshot(w))
+    let _ = d.handle(window, mut p.app, .Send(.Select("t")), 0)
+    // Its drafts arrive before the window is drawn again.
+    d.play(window, mut p, [])
+    let (state, _) = d.show(window, p.app, 0)
+    assert state.selected == "t" && state.account_id.is_empty()
+}

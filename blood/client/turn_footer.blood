@@ -1,4 +1,4 @@
-/// What the running turn waits for: the agent, an approval, or another try.
+/// What the running turn waits for: the agent, an approval, an answer, or another try.
 namespace client
 
 /// A transient action belongs to the live phase, separate from the immutable transcript.
@@ -54,7 +54,7 @@ priv fn make_footer_parts() -> FooterParts needs { mac.UI } {
     let secondary = kit.ActionButton.new(kit.ButtonLook { text: "Decline", role: kit.ButtonRole.Destructive, size: mac.NSControlSizeLarge })
     FooterParts { group, spinner, symbol, heading: kit.text_label(""), detail: kit.text_label(""), folder, primary, secondary }
 }
-/// Runs with the answer to the approval on show: true allows it.
+/// Runs with the answer to the approval on show: true allows it. For a question, true opens it.
 pub fn TurnFooter.on_decision(f: TurnFooter, move b: objc.ObjcBlock<fn(bool) -> ()>) needs { mac.UI } {
     let call = f.view.call_flag(move b)
     f.me().edit { s => s.decide = call }
@@ -63,13 +63,16 @@ pub fn TurnFooter.on_retry(f: TurnFooter, move b: objc.ObjcBlock<fn() -> ()>) ne
     let call = f.view.call(move b)
     f.me().edit { s => s.retry = call }
 }
-/// The request that `on_decision` answers.
 pub fn TurnFooter.approval(f: TurnFooter) -> Option<model.Approval> needs { mac.UI } {
     f.me().read { s => if s.phase is .Waiting(request) { Option.Some(request.clone()) } else { Option.None } }
 }
+/// The ID of the approval or question that `on_decision` is about.
+pub fn TurnFooter.request(f: TurnFooter) -> str needs { mac.UI } {
+    match f.me().get().phase { .Waiting(request) => request.id.clone(), .Asking(question) => question.id.clone(), _ => "" }
+}
 priv fn TurnFooter.accept(f: TurnFooter) needs { mac.UI } {
     let s = f.me().get()
-    if s.phase is .Waiting(_) { s.decide.run(true) }
+    if s.phase.needs_person() { s.decide.run(true) }
     if s.phase is .Failed(_) { s.retry.run() }
 }
 priv fn TurnFooter.decline(f: TurnFooter) needs { mac.UI } {
@@ -103,6 +106,7 @@ pub fn TurnFooter.show(f: TurnFooter, phase: model.Phase, agent: str, available:
         .Idle => {}
         .Streaming => p.heading.set_string_value("$agent is working…")
         .Waiting(request) => p.show_request(request, agent, available)
+        .Asking(question) => p.show_question(question, agent, available)
         .Failed(message) => p.show_failure(message, available)
     }
     for v in [p.heading, p.detail, p.folder] { v.set_tool_tip(v.string_value()) }
@@ -123,6 +127,13 @@ priv fn FooterParts.show_request(p: FooterParts, request: model.Approval, agent:
     p.primary.caption(if reviews { "Review and Allow…" } else { "Allow once" })
     p.secondary.caption(if reviews { "Review and Decline…" } else { "Decline" })
     for b in [p.primary.view, p.secondary.view] { b.set_tool_tip(if b.is_enabled() { b.title() } else { "Connect the account first" }) }
+}
+priv fn FooterParts.show_question(p: FooterParts, question: model.Question, agent: str, available: bool) needs { mac.UI } {
+    p.symbol.set_image(mac.NSImage.image_with_system_symbol_name_accessibility_description("questionmark.bubble", ""))
+    p.heading.set_string_value("$agent has a question")
+    p.detail.set_string_value(if question.fields.get_view(0) is .Some(first) { first.text.clone() } else { "" })
+    p.primary.caption("Answer…")
+    p.primary.view.set_tool_tip(if available { "Answer or skip this question" } else { "Connect the account first" })
 }
 priv fn FooterParts.show_failure(p: FooterParts, message: str, available: bool) needs { mac.UI } {
     p.symbol.set_image(mac.NSImage.image_with_system_symbol_name_accessibility_description("exclamationmark.triangle", ""))
@@ -150,7 +161,7 @@ pub fn TurnFooter.height(f: TurnFooter, width: f64) -> f64 needs { mac.UI } {
             let b = s.parts.buttons(width)
             144.0 + (if b.stacked { b.height + 8.0 } else { 0.0 })
         }
-        .Failed(_) => 118.0
+        .Asking(_) | .Failed(_) => 118.0
     }
 }
 priv fn arrange_footer(f: TurnFooter) needs { mac.UI } {
