@@ -1,0 +1,35 @@
+namespace live
+
+priv fn rejected(status: u16, code: str) -> Failure { .Rejected { status, code: code.clone(), message: "m" } }
+priv fn next_step(status: u16, code: str) -> Recovery { rejected(status, code).recovery() }
+
+test "recovery follows the protocol guide" {
+    assert next_step(400, "invalid_params") == .Edit
+    assert next_step(413, "request_too_large") == .Edit
+    assert next_step(401, "unauthorized") == .Access
+    assert next_step(403, "forbidden") == .Access
+    assert next_step(404, "method_not_found") == .Rediscover
+    assert next_step(404, "not_found") == .Refresh
+    assert next_step(409, "stale_turn") == .Refresh
+    assert next_step(409, "stale_group") == .Confirm
+    assert next_step(409, "request_conflict") == .Refresh
+    assert next_step(409, "git_uncertain") == .Inspect
+    assert next_step(409, "publication_unknown") == .Inspect
+    assert next_step(500, "internal") == .Confirm
+    assert next_step(503, "owner_unavailable") == .Confirm
+}
+
+test "only a real answer settles an earlier attempt" {
+    assert !rejected(409, "busy").answers_command()
+    assert !rejected(409, "stopping").answers_command()
+    assert !rejected(409, "stale_group").answers_command()
+    assert !rejected(401, "unauthorized").answers_command()
+    assert !rejected(500, "internal").answers_command()
+    assert rejected(409, "stale_turn").answers_command()
+    assert !Failure.Offline.answers_command()
+}
+
+test "a lost or unreadable reply is uncertain, a refused connection is not" {
+    assert Failure.Unconfirmed.uncertain() && Failure.Unreadable.uncertain()
+    assert !Failure.Offline.uncertain() && !rejected(409, "stale_turn").uncertain()
+}

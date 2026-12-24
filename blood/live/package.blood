@@ -1,2 +1,9 @@
 /// The local service: finding it, asking it and following its events.
-Package { name: "live", deps: [Dep { name: "model" }] }
+Package {
+    name: "live"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "model" }
+    ]
+}

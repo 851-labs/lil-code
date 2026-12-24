@@ -1,0 +1,24 @@
+/// Tests against a real server. `scripts/test-live.sh` names the program to run in `LIL_CODE_BIN`.
+/// Without it they pass without checking anything. Every profile is new and disposable.
+namespace live
+
+priv fn server_program() -> str needs { std.sys.Env } { std.sys.Env.var("LIL_CODE_BIN") ?? "" }
+
+test "real server: a private profile starts, answers its owner and stops" {
+    provide { std.sys.Host } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = Profile.new("${std.sys.Fs.resolve(folder.path())?}/profile")?
+            assert p.discover()? == .Vacant
+            let e = p.ensure(Launch {})?
+            defer { p.stop(e) ?? () }
+            assert e.started && p.running(e)?
+            assert !p.ensure(Launch {})?.started
+            assert p.call(e, "thread.list", "{}")? == "{\"threads\":[]}\n"
+            assert (try p.call(e, "turn.cancel", "{\"requestId\":\"r\",\"threadId\":\"t\",\"turnId\":\"u\"}")) is .Err(f) && f.is_code("not_found")
+        }
+    }
+}
