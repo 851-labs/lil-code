@@ -1,0 +1,120 @@
+namespace pixelbook
+
+fn composer_story() -> Story {
+    Story {
+        id: "composer", title: "Composer", symbol: "square.and.pencil"
+        help: "Switch sample accounts or change access for a project. Return sends a sample turn. Shift-Return adds a line."
+        variants: [
+            "No project", "Draft", "Multiline", "Disconnected", "Read only", "Ask before edits and commands"
+            "API billing", "Choose Harness", "Send and Stop"
+        ]
+        keywords: ["permissions", "access", "account", "subscription", "harness", "picker"]
+    }
+}
+const MULTILINE_DRAFT: str = """
+    Review the latest draft.
+
+    • Preserve the cursor position
+    • Keep the active project visible
+    • Check undo after switching tabs
+    """
+
+fn composer_example(variant: u64) -> Example needs { mac.UI } {
+    if variant == 8 { return primary_actions() }
+    if variant == 3 { return disconnected_composer() }
+    let work: Option<model.Project> = .Some(fieldbook())
+    let workspace = ExampleWorkspace.new(match variant {
+        1 => WorkspaceStart { project: work, input: model.Input { text: "Test the new sidebar shortcuts." } }
+        2 => WorkspaceStart { project: work, input: model.Input { text: MULTILINE_DRAFT.trim() } }
+        4 => WorkspaceStart { account: claude_account(), project: work, input: model.Input { text: "How does the map choose colors?", access: .ReadOnly } }
+        5 => WorkspaceStart { project: work, input: model.Input { text: "Run the tests.", access: .Ask } }
+        6 => WorkspaceStart { account: api_account() }
+        7 => WorkspaceStart { first_run: true }
+        _ => WorkspaceStart {}
+    })
+    let example = present_composer(workspace.model)
+    workspace.attach(example)
+    example.info().edit { i => i.note = match variant {
+        5 => "Send to preview a request to run swift test in the sample folder."
+        7 => "Type before choosing a harness. These sample accounts never contact a provider."
+        _ => ""
+    } }
+    example
+}
+/// The simulated client, on a host where its account isn't connected.
+priv fn disconnected_composer() -> Example needs { mac.UI } {
+    let conversations = client.ConversationModel.new(model.App.sample(model.MockClient {}))
+    conversations.simulate()
+    conversations.perform(.Host(.Mini))
+    conversations.perform(.Write("Review my changes."))
+    let example = present_composer(conversations)
+    let stop = example.view.call(mac.Do.run() { =>
+        conversations.on_change(mac.Do.run() { => () })
+        conversations.perform(.Stop)
+    })
+    example.info().edit { i => i.stop = stop }
+    example
+}
+
+@derive(Copy) struct ComposerExample { view: mac.Obj, composer: client.Composer, model: client.ConversationModel }
+
+priv fn present_composer(conversations: client.ConversationModel) -> Example needs { mac.UI } {
+    let view = kit.surface()
+    let e = ComposerExample { view, composer: client.Composer.new(conversations), model: conversations }
+    view.add_subview(e.composer.view)
+    let example = Example.new(view, ExampleInfo { min_width: 440.0, max_width: 760.0, resettable: true })
+    example.measured(mac.Do.measure() { _w, _h => e.composer.height() })
+    kit.on_layout(view, mac.Do.object() { this => e.arrange(this.bounds().size) })
+    e.composer.on_height_change(mac.Do.run() { => example.resized() })
+    conversations.on_change(mac.Do.run() { => e.refresh(example) })
+    e.refresh(example)
+    example
+}
+priv fn ComposerExample.arrange(e: ComposerExample, size: objc.CgSize) needs { mac.UI } {
+    let height = e.composer.height()
+    kit.place(e.composer.view, 0.0, size.height - height, size.width, height)
+}
+priv fn ComposerExample.refresh(e: ComposerExample, example: Example) needs { mac.UI } {
+    e.composer.refresh()
+    let (open, phase) = e.model.read { app => (!app.selected.is_empty(), app.phase()) }
+    if open {
+        example.changed(match phase {
+            .Streaming => "Sending…"
+            .Waiting(_) => "Waiting for approval"
+            .Failed(_) => "Failed"
+            .Idle => "Turn ended"
+        })
+    }
+    example.resized()
+}
+
+/// Exercise the production controls without starting a conversation.
+priv fn primary_actions() -> Example needs { mac.UI } {
+    let view = kit.surface()
+    let example = Example.fixed(view, 59.0, ExampleInfo { min_width: 280.0, max_width: 480.0 })
+    example.info().edit { i => i.note = "Try Send and Stop. The other three buttons show when those actions are unavailable." }
+    let states: Vec<(str, client.ComposerPrimary)> = [
+        ("Empty", .Send { enabled: false }), ("Ready", .Send { enabled: true })
+        ("Sending", .Stop { enabled: true }), ("Stopping", .Stop { enabled: false }), ("Approval", .WaitingForApproval)
+    ]
+    for (title, state) in states {
+        let caption = kit.label(title, 11.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
+        caption.set_alignment(mac.NSTextAlignmentCenter)
+        let button = kit.ActionButton.circular("arrow.up", "Send", .Standard)
+        client.render_primary(button, state)
+        button.on_press(mac.Do.object() { sender => example.changed(sender.accessibility_label()) })
+        kit.add(view, [button.view, caption])
+    }
+    kit.on_layout(view, mac.Do.object() { this => arrange_actions(this) })
+    example
+}
+/// Buttons and their captions take turns in the view.
+priv fn arrange_actions(view: mac.Obj) needs { mac.UI } {
+    let views = mac.list(view.subviews())
+    let width = view.bounds().size.width / (views.len() / 2).to_f64()
+    for i in 0..views.len() / 2 {
+        let x = width * i.to_f64()
+        kit.place(views[2 * i], x + (width - 30.0) / 2.0, 2.0, 30.0, 30.0)
+        kit.place(views[2 * i + 1], x, 38.0, width, 17.0)
+    }
+}

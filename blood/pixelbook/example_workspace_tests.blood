@@ -1,0 +1,110 @@
+namespace pixelbook
+
+/// A window on a sample workspace, without views.
+struct SampleWindow { app: model.App, sample: SampleWorkspace }
+
+priv fn SampleWindow.new(start: WorkspaceStart) -> SampleWindow {
+    let sample = SampleWorkspace {}
+    let window = model.SavedWindow { fresh: model.SavedDraft.from_input(start.input) }
+    let state = sample.open(start, mut window)
+    let app = model.App.connect(sample.snapshot(state, window), model.WindowDrafts.new(window, false))
+    SampleWindow { app: move app, sample: move sample }
+}
+priv fn SampleWindow.perform(mut w: SampleWindow, move action: model.Action) { w.serve(w.app.perform(move action)) }
+priv fn SampleWindow.serve(mut w: SampleWindow, move effects: Vec<model.Effect>) {
+    for effect in move effects {
+        match move effect {
+            .Send(intent) => w.receive(intent)
+            .Request { ticket, request } => {
+                let result = w.sample.reply(request, w.app.state)
+                w.serve(w.app.perform(.Reply { ticket, result: move result }))
+                w.show(w.app.state.clone())
+            }
+            _ => ()
+        }
+    }
+}
+fn SampleWindow.receive(mut w: SampleWindow, intent: model.WindowIntent) {
+    match w.sample.receive(intent, w.app.state, w.app.drafts.value) {
+        .Nothing | .Said(_) => ()
+        .Show { state, .. } => w.show(state)
+        .Open { state, thread } => {
+            w.app.drafts.select(thread)
+            w.show(state)
+        }
+        .Move { state, window } => {
+            w.app.bind(model.WindowDrafts.new(window.clone(), false))
+            w.show(state)
+        }
+    }
+}
+priv fn SampleWindow.show(mut w: SampleWindow, state: model.ConnectedState) {
+    let next = w.sample.snapshot(state, w.app.drafts.value)
+    let _ = w.app.apply(move next)
+}
+
+test "Sample folders keep their IDs, and permissions never move with a draft" {
+    let w = SampleWindow.new(WorkspaceStart { input: model.Input { text: "A question" } })
+    w.perform(.AddProject)
+    assert w.app.state.project_id == "work" && w.app.draft().text == "A question"
+    w.perform(.Access(.Ask))
+    w.perform(.Location(.Worktree))
+    assert w.app.draft().access == model.Access.Ask && w.app.draft().location == model.Location.Worktree
+    w.perform(.AddProject)
+    assert w.app.state.project_id == "home" && w.app.draft().text == "A question"
+    assert w.app.draft().access == model.Access.None && w.app.draft().location == model.Location.Local
+    w.perform(.Access(.ReadOnly))
+    w.perform(.ChooseProject("work"))
+    assert w.app.draft().access == model.Access.None && w.app.draft().text == "A question"
+    w.perform(.AddProject)
+    assert w.app.project == "Chats"
+    w.perform(.NewThread)
+    assert w.app.state.project_id == "" && w.app.draft().text == ""
+}
+
+test "A sample message asks once, and only for the turn that allowed it" {
+    let w = SampleWindow.new(WorkspaceStart { project: .Some(fieldbook()), input: model.Input { text: "Run the tests.", access: .Ask } })
+    w.perform(.Send)
+    let thread = w.app.selected.clone()
+    let .Waiting(approval) = w.app.phase() else { assert false }
+    assert approval.details == "swift test" && w.app.draft().access == model.Access.None && w.app.can_respond(true)
+    w.perform(.Respond { thread: thread.clone(), approval, allow: false })
+    assert w.app.phase() == model.Phase.Idle && w.app.available()
+    w.perform(.Write("Thanks"))
+    w.perform(.Send)
+    assert w.app.selected == thread && w.app.phase() == model.Phase.Idle && w.app.draft().text == ""
+    assert w.app.state.threads.len() == 1 && w.app.state.threads[0].messages.len() == 4
+}
+
+test "Changing the harness keeps the draft" {
+    let w = SampleWindow.new(WorkspaceStart { first_run: true, input: model.Input { text: "Hello" } })
+    assert !w.app.can_send("Hello")
+    w.receive(.ChooseHarness("codex"))
+    assert w.app.can_send("Hello") && w.app.draft().text == "Hello" && w.app.state.provider == "Codex"
+    w.perform(.AddAccount)
+    w.perform(.Account("claude"))
+    assert w.app.state.provider == "Claude Code" && w.app.draft().text == "Hello"
+}
+
+test "Shared history opens with its original harness" {
+    let w = SampleWindow.new(WorkspaceStart { sample_history: true })
+    assert w.app.selected == "map" && w.app.threads.len() == 2
+    w.perform(.Select("keys"))
+    assert w.app.selected == "keys" && w.app.state.account_id == "claude" && w.app.threads.len() == 2
+    w.perform(.Select("map"))
+    assert w.app.state.account_id == "codex" && w.app.threads[0].entries.len() == 2
+}
+
+test "Text that another draft pushes out can be reopened" {
+    let w = SampleWindow.new(WorkspaceStart { project: .Some(fieldbook()), input: model.Input { text: "First" } })
+    w.perform(.Account("claude"))
+    w.perform(.Account("codex"))
+    assert w.app.state.notice == "" && w.app.draft().text == "First"
+    w.perform(.ChooseProject("home"))
+    w.perform(.Write(""))
+    w.perform(.ChooseProject("work"))
+    w.perform(.Write("Second"))
+    w.perform(.ChooseProject("home"))
+    w.perform(.ChooseProject("work"))
+    assert w.app.draft().text == "Second"
+}
