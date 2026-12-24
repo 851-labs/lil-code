@@ -1,0 +1,31 @@
+namespace pixelbook
+
+priv fn sample(id: str, title: str, variants: Vec<str>, keywords: Vec<str>) -> Story {
+    Story { id: id.clone(), title: title.clone(), symbol: "", help: "", variants: variants.clone(), keywords: keywords.clone() }
+}
+priv fn samples() -> Vec<CatalogItem> {
+    arrange_catalog([
+        sample("transcript", "Transcript", ["Work open", "Stopped"], ["codex"])
+        sample("code", "Code Block", ["Default"], [])
+        sample("combobox", "Combobox", ["Host", "Branch"], ["combo box", "combo-box"])
+        sample("buttons", "Buttons", ["Ghost", "Icon buttons"], ["delete"])
+    ])
+}
+
+test "The outline orders stories and drops empty sections" {
+    let items = samples()
+    assert items.len() == 2
+    assert items[0].title == "Conversation"
+    assert leaves(items).len() == 4
+    assert leaves(items)[2].id == "buttons"
+}
+test "A path names every parent" {
+    let path = catalog_path("code", samples())
+    assert path.len() == 3
+    assert path[1].id() == "transcript"
+    assert catalog_path("missing", samples()).is_empty()
+}
+test "Every story is in the outline once" {
+    let all = stories()
+    assert leaves(arrange_catalog(all)).len() == all.len()
+}

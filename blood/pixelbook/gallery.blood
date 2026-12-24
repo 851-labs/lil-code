@@ -1,0 +1,33 @@
+/// The gallery's window content: the navigator, the page and its table of contents.
+namespace pixelbook
+
+@derive(Copy) struct Gallery { view: mac.Obj }
+struct GalleryState { stage: Stage, story: Option<Story> = .None }
+
+fn Gallery.new() -> Gallery needs { mac.UI } {
+    let view = kit.surface()
+    let stage = Stage.new()
+    kit.set_fill(view, .Some(mac.NSColor.text_background_color()))
+    kit.add(view, [stage.view])
+    let _ = view.put(GalleryState { stage })
+    let gallery = Gallery { view }
+    kit.on_layout(view, mac.Do.object() { _this => gallery.arrange() })
+    gallery
+}
+priv fn Gallery.me(g: Gallery) -> mac.Ref<GalleryState> needs { mac.UI } { g.view.me<GalleryState>() }
+fn Gallery.stage(g: Gallery) -> Stage needs { mac.UI } { g.me().read { m => m.stage } }
+
+fn Gallery.choose(g: Gallery, story: Story, section: u64) needs { mac.UI } {
+    g.me().edit { m => m.story = .Some(story.clone()) }
+    g.view.set_needs_layout(true)
+    g.view.layout_subtree_if_needed()
+    g.stage().mount(story, section)
+}
+priv fn Gallery.arrange(g: Gallery) needs { mac.UI } {
+    let now = g.me().get()
+    let size = g.view.bounds().size
+    let left = 255.0
+    let right = match now.story { .Some(s) => if s.has_contents() { 260.0 } else { 0.0 }, .None => 0.0 }
+    now.stage.set_toolbar_height(52.0)
+    kit.place(now.stage.view, left, 0.0, size.width - left - right, size.height)
+}

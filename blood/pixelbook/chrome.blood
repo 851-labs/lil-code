@@ -1,0 +1,17 @@
+/// Text and lines that the gallery's own pages share.
+namespace pixelbook
+
+/// Secondary text that wraps.
+fn paragraph(text: str, size: f64) -> mac.Obj needs { mac.UI } {
+    let field = mac.NSTextField.wrapping_label_with_string(text)
+    field.set_font(.Some(mac.NSFont.system_font_of_size(size)))
+    field.set_text_color(.Some(mac.NSColor.secondary_label_color()))
+    field
+}
+/// Lays a paragraph out at `y` and returns its height.
+fn place_paragraph(field: mac.Obj, y: f64, width: f64) -> f64 needs { mac.UI } {
+    field.set_preferred_max_layout_width(width)
+    let height = field.fitting_size().height.ceil()
+    kit.place(field, 0.0, y, width, height)
+    height
+}

@@ -1,0 +1,52 @@
+/// Exercises the real controls offscreen, without activating the app or reading the user's screen.
+namespace pixelbook
+
+const REVIEW_FOLDER: str = "build/pixelbook-review"
+
+/// Draws the stories called `ids`, or all of them.
+fn review(ids: Vec<str>) needs { mac.UI, std.sys.Stdio } {
+    let _ = mac.NSFileManager.default_manager().create_directory_at_path(REVIEW_FOLDER)
+    set_appearance(mac.NSAppearanceNameAqua())
+    let window = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, 1420.0, 870.0), mac.NSWindowStyleMaskBorderless, mac.NSBackingStoreBuffered, false)
+    let gallery = Gallery.new()
+    window.set_content_view(.Some(gallery.view))
+    for story in leaves(catalog()) {
+        if ids.is_empty() || ids.contains(story.id) { mac.pooled() { => review_story(gallery, story) } }
+    }
+    gallery.stage().clear()
+}
+priv fn set_appearance(name: str) needs { mac.UI } { mac.app().set_appearance(mac.NSAppearance.appearance_named(name)) }
+
+priv fn review_story(gallery: Gallery, story: Story) needs { mac.UI, std.sys.Stdio } {
+    gallery.choose(story, 0)
+    save(gallery, story.id)
+    if !captures_states(story.id) { return }
+    for i in 0..story.variants.len() {
+        gallery.stage().reveal(i)
+        save(gallery, "${story.id}-${slug(story.variants[i])}")
+    }
+    set_appearance(mac.NSAppearanceNameDarkAqua())
+    gallery.stage().reveal(dark_state(story))
+    save(gallery, "${story.id}-dark")
+    set_appearance(mac.NSAppearanceNameAqua())
+}
+priv fn save(gallery: Gallery, name: str) needs { mac.UI, std.sys.Stdio } {
+    if !mac.capture(gallery.view, "$REVIEW_FOLDER/$name.png") { std.sys.Stdio.eprintln("could not draw $name") }
+}
+/// Stories whose every state is drawn, not only the top of the page.
+priv fn captures_states(id: str) -> bool {
+    id is "transcript" | "welcome" | "composer" | "accounts" | "sidebar" | "sections" | "context" | "server-access"
+}
+/// The variant that says most about the dark appearance.
+priv fn dark_state(story: Story) -> u64 {
+    match story.id {
+        "transcript" => 5
+        "sidebar" => 2
+        "accounts" => story.variants.len() - 1
+        "server-access" => story.variants.len() - 2
+        _ => 0
+    }
+}
+priv fn slug(name: str) -> str { std.text.lower(name).replace(" ", "-") }
+
+test "A drawing is named after its variant" { assert slug("Ask before edits") == "ask-before-edits" }

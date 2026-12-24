@@ -1,0 +1,216 @@
+/// Component guides have one reading position: a title, an introduction and one section per variant.
+namespace pixelbook
+
+@derive(Copy) struct Stage { view: mac.Obj }
+struct StageState {
+    scroll: mac.Obj
+    page: mac.Obj
+    column: mac.Obj
+    title: mac.Obj
+    introduction: mac.Obj
+    /// The ID of the story on the page.
+    story: str = ""
+    sections: Vec<GuideSection> = []
+    toolbar_height: f64 = 0.0
+    on_section_change: mac.CallIndex = mac.CallIndex {}
+    waiting_for_display: bool = false
+}
+const HEADING_INSET: f64 = 20.0
+
+fn Stage.new() -> Stage needs { mac.UI } {
+    let view = kit.surface()
+    let page = kit.surface()
+    let column = kit.surface()
+    let title = kit.label("", 27.0, mac.NSColor.label_color(), mac.NSFontWeightBold())
+    let introduction = paragraph("", 14.0)
+    let scroll = kit.scroll_view(page, false)
+    view.add_subview(scroll)
+    page.add_subview(column)
+    kit.add(column, [title, introduction])
+    let _ = view.put(StageState { scroll, page, column, title, introduction })
+    let stage = Stage { view }
+    kit.on_layout(view, mac.Do.object() { _this => stage.arrange() })
+    view.on_notification(mac.NSViewBoundsDidChangeNotification(), scroll.content_view(), mac.Do.object() { _note => stage.viewport_changed() })
+    stage
+}
+priv fn Stage.me(s: Stage) -> mac.Ref<StageState> needs { mac.UI } { s.view.me<StageState>() }
+fn Stage.scroll(s: Stage) -> mac.Obj needs { mac.UI } { s.me().read { m => m.scroll } }
+fn Stage.sections(s: Stage) -> Vec<GuideSection> needs { mac.UI } { s.me().read { m => m.sections.clone() } }
+/// Runs with the index of the section at the top as the page scrolls.
+fn Stage.on_section_change(s: Stage, move b: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } {
+    let call = s.view.call_index(move b)
+    s.me().edit { m => m.on_section_change = call }
+}
+fn Stage.set_toolbar_height(s: Stage, height: f64) needs { mac.UI } {
+    let now = s.me().get()
+    if now.toolbar_height == height { return }
+    s.me().edit { m => m.toolbar_height = height }
+    now.scroll.set_scroller_insets(mac.NSEdgeInsets { top: height, left: 0.0, bottom: 0.0, right: 0.0 })
+    s.view.set_needs_layout(true)
+}
+
+/// Replaces the page with a story and reveals one of its sections.
+fn Stage.mount(s: Stage, story: Story, section: u64) needs { mac.UI } {
+    s.clear()
+    let now = s.me().get()
+    now.scroll.set_accessibility_label(story.title)
+    now.title.set_string_value(story.title)
+    now.introduction.set_string_value(story.help)
+    s.me().edit { m => m.story = story.id.clone() }
+    for i in 0..story.variants.len() { s.add_section(story, i) }
+    s.view.set_needs_layout(true)
+    s.view.layout_subtree_if_needed()
+    s.reveal(section)
+    s.start_visible_examples()
+}
+priv fn Stage.add_section(s: Stage, story: Story, variant: u64) needs { mac.UI } {
+    let .Some(live) = example(story.id, variant) else { return }
+    let name = if story.variants[variant] == "Default" { "" } else { story.variants[variant].clone() }
+    let section = GuideSection.new(name, live, preview_style(story.id))
+    s.watch(live)
+    if section.parts().reset is .Some(button) {
+        button.on_press(mac.Do.object() { _sender => s.reset(section, variant) })
+    }
+    s.me().edit { m => m.sections.push(section) }
+    s.me().get().column.add_subview(section.view)
+}
+priv fn Stage.watch(s: Stage, live: Example) needs { mac.UI } {
+    live.on_resize(mac.Do.run() { => s.view.set_needs_layout(true) })
+    if live.info().get().on_first_display.is_set() { s.me().edit { m => m.waiting_for_display = true } }
+}
+/// Rebuilds one example and keeps the page where it is.
+priv fn Stage.reset(s: Stage, section: GuideSection, variant: u64) needs { mac.UI } {
+    let now = s.me().get()
+    let .Some(fresh) = example(now.story, variant) else { return }
+    let y = now.scroll.document_visible_rect().origin.y
+    s.watch(fresh)
+    section.replace(fresh)
+    s.view.set_needs_layout(true)
+    s.view.layout_subtree_if_needed()
+    s.move_to(y)
+    s.start_visible_examples()
+}
+fn Stage.clear(s: Stage) needs { mac.UI } {
+    let old = s.sections()
+    s.me().edit { m =>
+        m.sections.clear()
+        m.waiting_for_display = false
+    }
+    for section in old { section.stop() }
+}
+
+/// A keyboard reset always targets a single visible example.
+fn Stage.reset_target(s: Stage) -> Option<kit.ActionButton> needs { mac.UI } {
+    let focus = focused_view(s.view.window())
+    let best = Option<kit.ActionButton>.None
+    let height = 0.0
+    for section in s.sections() {
+        // Choose a section before checking whether it can reset. A static
+        // example must never pass the shortcut to one of its neighbors.
+        let visible = s.visible_height(section.view)
+        if visible <= 0.0 { continue }
+        let reset = section.parts().reset
+        if focus is .Some(view) && view.is_descendant_of(section.view) { return reset }
+        if visible > height {
+            best = reset
+            height = visible
+        }
+    }
+    best
+}
+/// The view with the keyboard. The window shares one field editor, so use the control it edits.
+priv fn focused_view(window: Option<mac.Obj>) -> Option<mac.Obj> needs { mac.UI } {
+    let .Some(w) = window else { return .None }
+    let .Some(responder) = w.first_responder() else { return .None }
+    if responder.is_a(mac.NSTextView.class_()) && responder.is_field_editor() { return responder.delegate() }
+    if responder.is_a(mac.NSView.class_()) { .Some(responder) } else { .None }
+}
+
+/// The last section whose heading has reached the top.
+priv fn Stage.current_section(s: Stage) -> Option<u64> needs { mac.UI } {
+    let now = s.me().get()
+    let top = now.scroll.document_visible_rect().origin.y + HEADING_INSET
+    let found = Option<u64>.None
+    for i in 0..now.sections.len() { if now.sections[i].view.frame().origin.y <= top { found = .Some(i) } }
+    found
+}
+fn Stage.reveal(s: Stage, index: u64) needs { mac.UI } {
+    let sections = s.sections()
+    if index >= sections.len() { return }
+    s.move_to(if index == 0 { 0.0 } else { sections[index].view.frame().origin.y - HEADING_INSET })
+}
+priv fn Stage.move_to(s: Stage, y: f64) needs { mac.UI } {
+    let now = s.me().get()
+    let limit = (now.page.bounds().size.height - now.scroll.content_size().height).max(0.0)
+    let clip = now.scroll.content_view() ?? now.scroll
+    clip.scroll_to_point(mac.point(0.0, y.max(0.0).min(limit)))
+    now.scroll.reflect_scrolled_clip_view(clip)
+}
+/// How much of `view` shows below the toolbar.
+priv fn Stage.visible_height(s: Stage, view: mac.Obj) -> f64 needs { mac.UI } {
+    let seen = view.convert_rect_to_view(view.visible_rect(), .Some(s.view))
+    let top = seen.origin.y.max(s.me().get().toolbar_height)
+    let bottom = (seen.origin.y + seen.size.height).min(s.view.bounds().size.height)
+    if seen.size.width <= 0.0 { 0.0 } else { (bottom - top).max(0.0) }
+}
+priv fn Stage.viewport_changed(s: Stage) needs { mac.UI } {
+    let now = s.me().get()
+    if now.sections.len() > 1 { now.on_section_change.run((s.current_section() ?? 0).to_i64()) }
+    s.start_visible_examples()
+}
+/// Starts the examples that wait to be seen, such as a streaming reply.
+priv fn Stage.start_visible_examples(s: Stage) needs { mac.UI } {
+    if !s.me().get().waiting_for_display { return }
+    let left = false
+    for section in s.sections() {
+        let live = section.parts().example
+        let begin = live.info().get().on_first_display
+        if !begin.is_set() { continue }
+        let height = live.view.bounds().size.height
+        // A sliver of the next example often peeks above the bottom edge.
+        if height > 0.0 && s.visible_height(live.view) >= (height / 3.0).min(140.0) {
+            live.info().edit { i => i.on_first_display = mac.Call {} }
+            begin.run()
+        } else {
+            left = true
+        }
+    }
+    s.me().edit { m => m.waiting_for_display = left }
+}
+
+priv fn Stage.arrange(s: Stage) needs { mac.UI } {
+    let now = s.me().get()
+    let size = s.view.bounds().size
+    // Keep the same heading at the same offset when the panes slide
+    // or the window resizes and the examples above it reflow.
+    let old = now.scroll.frame().size
+    let anchor = if old.width == size.width && old.height == size.height { Option<u64>.None } else { s.current_section() }
+    let offset = match anchor { .Some(i) => now.scroll.document_visible_rect().origin.y - now.sections[i].view.frame().origin.y, .None => 0.0 }
+    now.scroll.set_frame(s.view.bounds())
+    let viewport = now.scroll.content_size()
+    let seen = viewport.height - now.toolbar_height
+    if viewport.width <= 0.0 || seen <= 0.0 || now.sections.is_empty() { return }
+    let margin = (viewport.width * 0.045).floor().max(22.0).min(44.0)
+    let width = (viewport.width - 2.0 * margin).floor().max(1.0).min(COLUMN_WIDTH)
+    let height = s.arrange_column(now, width, seen)
+    kit.place(now.page, 0.0, 0.0, viewport.width, height + now.toolbar_height)
+    kit.place(now.column, ((viewport.width - width) / 2.0).floor(), now.toolbar_height, width, height)
+    if anchor is .Some(i) { s.move_to(now.sections[i].view.frame().origin.y + offset) }
+    s.viewport_changed()
+}
+/// Stacks the title, introduction and sections. Returns the height of the page.
+priv fn Stage.arrange_column(_s: Stage, now: StageState, width: f64, viewport: f64) -> f64 needs { mac.UI } {
+    kit.place(now.title, 0.0, 32.0, width, 36.0)
+    let y = 75.0 + place_paragraph(now.introduction, 75.0, width) + 34.0
+    let available = (viewport - 210.0).max(320.0).min(540.0)
+    let last = 0.0
+    for section in now.sections {
+        let height = section.arrange(width, available)
+        kit.place(section.view, 0.0, y, width, height)
+        last = y
+        y += height + 32.0
+    }
+    // Give the last section the same landing position as the others.
+    let end = if now.sections.len() > 1 { last + viewport - HEADING_INSET } else { 0.0 }
+    viewport.max(end).max(y + 19.0)
+}

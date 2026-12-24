@@ -1,15 +1,25 @@
 /// One live example of a real component.
 namespace pixelbook
 
+/// The page keeps this width as the user moves between stories. An example can
+/// cap its own width inside the column, or fill it like a reference table.
 pub const COLUMN_WIDTH: f64 = 820.0
 
-/// What the gallery needs to know about an example. Change it with `Example.edit`.
+/// Code that the gallery shows under an example.
+pub struct ExampleSource {
+    pub code: str
+    pub language: str = "Blood"
+    pub collapsible: bool = true
+}
+/// What the gallery needs to know about an example. Change it with `Example.info(e).edit`.
 pub struct ExampleInfo {
     pub min_width: f64 = 280.0
     pub max_width: f64 = COLUMN_WIDTH
     /// Set when rebuilding the example restores something the user can change.
     pub resettable: bool = false
     pub note: str = ""
+    /// Leave it out to use the story's excerpt from `control_source`.
+    pub source: Option<ExampleSource> = .None
     /// Height for a width and the available height.
     pub measure: mac.CallMeasure = mac.CallMeasure {}
     /// The gallery listens here for a line of feedback, as an `NSString`.
@@ -40,3 +50,26 @@ pub fn Example.info(e: Example) -> mac.Ref<ExampleInfo> needs { mac.UI } { e.hos
 pub fn Example.height(e: Example, width: f64, available: f64) -> f64 needs { mac.UI } { e.info().get().measure.run(width, available).ceil() }
 /// Shows a line of feedback under the example.
 pub fn Example.changed(e: Example, message: str) needs { mac.UI } { e.info().get().did_change.run(mac.ns(message)) }
+/// Asks the page to measure the example again.
+pub fn Example.resized(e: Example) needs { mac.UI } { e.info().get().needs_measurement.run() }
+
+/// For the page: runs with each line of feedback.
+fn Example.on_change(e: Example, move b: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+    let call = e.host.call_object(move b)
+    e.info().edit { i => i.did_change = call }
+}
+/// For the page: runs when the example's height may have changed.
+fn Example.on_resize(e: Example, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = e.host.call(move b)
+    e.info().edit { i => i.needs_measurement = call }
+}
+/// Stops the example's work before its view goes away.
+fn Example.detach(e: Example) needs { mac.UI } {
+    let stop = e.info().get().stop
+    e.info().edit { i =>
+        i.did_change = mac.CallObject {}
+        i.needs_measurement = mac.Call {}
+        i.on_first_display = mac.Call {}
+    }
+    stop.run()
+}
