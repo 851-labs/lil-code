@@ -14,22 +14,7 @@ package final class ContextBar: Surface {
         "Branch", placeholder: "Search branches…", placement: .init(alignment: .trailing), keepsMenuInWindow: true)
     private let model: ConversationModel
     private let preferences: DisplayPreferences
-    private var previousKey: DraftKey?
-    private struct Choices: Equatable {
-        let folders: [ConnectedState.Project]?
-        let samples: [String]
-        let project: String
-        let id: String?
-        let path: String?
-        let hidden: Set<String>
-        let locked: Bool
-        let host: Host
-        let canChooseLocation: Bool
-        let location: Location
-        let branch: String
-        let branches: [String]
-    }
-    private var choices: Choices?
+    private var choices: ContextChoices?
     private var widths = [Composer.PickerWidth](repeating: .init(), count: 4)
     var focusEditor: () -> Void = {}
 
@@ -62,156 +47,70 @@ package final class ContextBar: Surface {
     }
 
     private func chooseProject(_ id: String) {
-        guard model.selected == nil, model.connection?.state.locked != true else { return }
-        switch id {
-        case "add": model.perform(.addProject)
-        case "none": model.perform(.chooseProject(nil))
-        default:
-            guard id.hasPrefix("folder:") else { return }
-            model.perform(.chooseProject(String(id.dropFirst("folder:".count))))
-        }
+        guard let choices else { return }
+        model.chooseProjectItem(id, from: choices, preferences: preferences)
         focusEditor()
     }
 
     private func managementMenu() -> ComboBox.Submenu? {
-        guard model.selected == nil, let live = model.connection?.state, !live.locked else { return nil }
+        guard let choices, !choices.locked, let options = choices.project.management else { return nil }
         return ComboBox.Submenu(
             title: "Manage Projects",
             help: "Hiding a project only removes it from the picker. Its chats and permissions stay the same.",
-            options: managementOptions(live)
+            options: options
         ) { [weak self] id in
-            guard let self, let state = model.connection?.state, model.selected == nil, !state.locked else {
-                return
-            }
+            guard let self else { return }
             if id == "add" {
                 project.dismiss()
                 chooseProject(id)
-                return
+            } else {
+                model.toggleProjectVisibility(id, from: choices, preferences: preferences)
+                refresh()
             }
-            guard let folder = state.projects.first(where: { "folder:" + $0.id == id }) else { return }
-            if !preferences.hiddenProjects.insert(folder.id).inserted {
-                preferences.hiddenProjects.remove(folder.id)
-            }
-            refresh()
         }
     }
 
-    private func managementOptions(_ state: ConnectedState) -> [ComboOption] {
-        var options = state.projects.map { folder in
-            let hidden = preferences.hiddenProjects.contains(folder.id)
-            return ComboOption(
-                "folder:" + folder.id, (hidden ? "Show " : "Hide ") + folder.name,
-                symbol: hidden ? "eye" : "eye.slash", detail: folder.path,
-                section: "Show or hide in the project picker")
-        }
-        options.append(Self.addFolder)
-        return options
-    }
-
-    private static let addFolder = ComboOption("add", "Add Project…", symbol: "folder.badge.plus")
-
-    private func updateProject(_ live: ConnectedState?) {
-        var options = [ComboOption("none", "No Project", symbol: "minus.circle")]
-        var selection = "none"
-        if let live {
-            var folders = live.projects
-            // A registered scope can arrive before the next catalog snapshot.
-            if let id = live.projectID, !folders.contains(where: { $0.id == id }) {
-                folders.append(.init(id: id, name: live.project, path: live.projectPath ?? live.project))
-            }
-            let groups = Dictionary(grouping: folders, by: { $0.name.lowercased() })
-            for folder in folders
-            where folder.id == live.projectID || !preferences.hiddenProjects.contains(folder.id) {
-                let peers = groups[folder.name.lowercased(), default: []]
-                let detail = peers.count > 1 ? Self.parent(of: folder.path, among: peers.map(\.path)) : ""
-                options.append(
-                    ComboOption(
-                        "folder:" + folder.id, folder.name, symbol: "folder", detail: detail, keywords: folder.path
-                    ))
-            }
-            if let id = live.projectID { selection = "folder:" + id }
-            options.append(Self.addFolder)
-            options.append(ComboOption("manage", "Manage Projects…", symbol: "slider.horizontal.3"))
-        } else {
-            for name in model.projects {
-                options.append(ComboOption("folder:" + name, name, symbol: "folder"))
-            }
-            if model.hasProject { selection = "folder:" + model.project }
-        }
+    private func renderProject(_ menu: ProjectMenu) {
+        let options = menu.options
+        let selection = menu.selection
         project.update(options, selected: selection)
         if let selected = options.first(where: { $0.id == selection }), !selected.detail.isEmpty {
             project.title = selected.detail + "/" + selected.title
         }
-        project.toolTip = live?.projectPath ?? "Choose a project"
-        project.setAccessibilityValue(live?.projectPath ?? project.title)
-    }
-
-    // Show enough of the parent path to distinguish same-named folders.
-    private static func parent(of path: String, among paths: [String]) -> String {
-        let parent = (path as NSString).deletingLastPathComponent
-        let others = paths.filter { $0 != path }.map { ($0 as NSString).deletingLastPathComponent }
-        let components = parent.split(separator: "/")
-        for depth in components.indices {
-            let suffix = components.suffix(depth + 1).joined(separator: "/")
-            if !others.contains(where: { $0.hasSuffix("/" + suffix) }) { return suffix }
-        }
-        return parent
+        project.toolTip = menu.path ?? "Choose a project"
+        project.setAccessibilityValue(menu.path ?? project.title)
     }
 
     package func refresh() {
-        let live = model.connection?.state
-        let key = model.draftKey
-        let hidden = model.selected != nil || live?.browsing == true
-        if hidden && isHidden { return }
-        if isHidden != hidden { isHidden = hidden }
-        if hidden || previousKey != key || live?.locked == true {
+        let next = model.contextChoices(hiddenProjects: preferences.hiddenProjects)
+        let previous = choices
+        if isHidden != (next == nil) { isHidden = next == nil }
+        guard previous != next else { return }
+        choices = next
+        if next?.key != previous?.key || next?.locked == true {
             for box in [project, branch, location, host] { box.dismiss() }
         }
-        previousKey = key
-        guard !isHidden else { return }
-        let draft = model.draft
-        let next = Choices(
-            folders: live?.projects, samples: live == nil ? model.projects : [], project: model.project,
-            id: live?.projectID, path: live?.projectPath, hidden: preferences.hiddenProjects,
-            locked: live?.locked == true,
-            host: draft.identity.host, canChooseLocation: model.canChooseLocation, location: draft.location,
-            branch: draft.branch, branches: model.branches)
-        guard choices != next else { return }
-        let previous = choices
-        choices = next
-        let hosts = live == nil ? Host.allCases : [.mac]
+        guard let next else { return }
         if previous?.host != next.host {
-            host.update(
-                hosts.map { ComboOption($0.rawValue, $0.rawValue, symbol: $0.symbol) },
-                selected: live == nil ? draft.identity.host.rawValue : Host.mac.rawValue)
+            host.update(next.hosts, selected: next.host.rawValue)
+            host.toolTip = next.hostHelp
         }
-        host.toolTip = live == nil ? "Choose a sample host" : "New threads run on this Mac."
-        host.isEnabled = live?.locked != true
-        if previous?.folders != next.folders || previous?.samples != next.samples
-            || previous?.hidden != next.hidden || previous?.project != next.project || previous?.id != next.id
-            || previous?.path != next.path
-        {
-            updateProject(live)
-        }
+        host.isEnabled = !next.locked
+        if previous?.project != next.project { renderProject(next.project) }
         project.isEnabled = !next.locked
-        location.isHidden = !model.hasProject
-        location.isEnabled = model.canChooseLocation
+        location.isHidden = next.project.id == nil
+        location.isEnabled = next.canChooseLocation
         if previous?.location != next.location {
-            location.update(
-                Location.allCases.map { value in
-                    let name = value == .local && live != nil ? "Project folder" : value.rawValue
-                    return ComboOption(
-                        value.rawValue, name, symbol: value == .local ? "folder" : "square.stack.3d.up")
-                }, selected: draft.location.rawValue)
+            location.update(next.locations, selected: next.location.rawValue)
         }
-        location.toolTip = location.isEnabled ? "Choose a location" : "Choose project access to start a worktree"
-        location.setAccessibilityHelp(location.toolTip)
-        branch.isHidden = location.isHidden || draft.location != .worktree
-        branch.isEnabled = !branch.isHidden && location.isEnabled && next.branches.count > 1
+        location.toolTip = next.locationHelp
+        location.setAccessibilityHelp(next.locationHelp)
+        branch.isHidden = !next.showsBranch
+        branch.isEnabled = next.canChooseBranch
         if previous?.branches != next.branches || previous?.branch != next.branch {
-            branch.update(Self.branchChoices(next.branches), selected: draft.branch)
+            branch.update(Self.branchChoices(next.branches), selected: next.branch)
         }
-        branch.toolTip = "Base revision — \(draft.branch)"
+        branch.toolTip = "Base revision — \(next.branch)"
         needsLayout = true
     }
 

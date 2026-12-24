@@ -119,6 +119,8 @@ package enum Command {
         }
     }
 
+    package var projectLabel: String { connection?.state.projectPath ?? project }
+
     var hasProject: Bool {
         if let connection { return connection.state.projectID != nil }
         return project != "No Project"
@@ -244,7 +246,10 @@ package enum Command {
         case .account(let id):
             if let connection {
                 let state = connection.state
-                guard id != state.accountID, state.accounts.contains(where: { $0.id == id }) else { return }
+                guard !state.browsing, !state.connecting,
+                    let account = state.accounts.first(where: { $0.id == id }),
+                    id != state.accountID || account.needsConnection || state.recovery != nil
+                else { return }
                 connection.send(.chooseAccount(id))
                 return
             }
@@ -256,7 +261,7 @@ package enum Command {
                     accountID: id, provider: choice.provider, host: draft.identity.host, model: first)
             }
         case .model(let name):
-            guard connection == nil, account?.models.contains(name) == true else { return }
+            guard connection == nil, !browsing, account?.models.contains(name) == true else { return }
             draft.identity.model = name
         case .branch(let value):
             guard canChooseLocation, branches.contains(value) else { return }

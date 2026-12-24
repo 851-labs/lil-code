@@ -29,28 +29,7 @@ package final class Composer: Surface, NSTextViewDelegate {
     private var previousKey: DraftKey?
     private var previousFreshIdentity: UUID?
 
-    // Options only depend on the available accounts and their billing, the
-    // current selection and whether a new chat is needed. Live replies and
-    // transcript selection do not invalidate the menus.
-    private struct HarnessMenu: Equatable {
-        let accounts: [ConnectedState.Account]
-        let harnesses: [ConnectedState.Harness]
-        let pinned: Bool
-    }
-    private var harnessMenu: HarnessMenu?
-    private var harnessChoices: [ComboOption] = []
-    private struct HarnessLabel: Equatable {
-        let name: String
-        let provider: String
-        let id: String
-        let subscription: Bool
-        let model: String
-        let connecting: String?
-    }
-    private var harnessLabel: HarnessLabel?
-    private var accessChoices: [Access] = []
-    private var previewIdentity: Identity?
-    private var previewAccounts: [Account] = []
+    private var renderedChoices: ComposerChoices?
 
     // A resize changes the space available to each picker, not its
     // unconstrained width. Avoid building an AppKit fitting engine on each
@@ -81,9 +60,6 @@ package final class Composer: Surface, NSTextViewDelegate {
     private var modelWidth = PickerWidth()
     private var accessWidth = PickerWidth()
 
-    private static func harnessSymbol(_ provider: String) -> String {
-        HarnessSymbol(provider: provider)?.rawValue ?? "person.crop.circle"
-    }
     private var selections: [DraftKey: NSRange] = [:]
     private var undoHistory: [DraftKey: UndoManager] = [:]
     package var openAccounts: () -> Void = {}
@@ -135,7 +111,10 @@ package final class Composer: Surface, NSTextViewDelegate {
         access.onSelect = { [weak model] value in
             if let item = Access(rawValue: value) { model?.perform(.access(item)) }
         }
-        identity.onSelect = { [weak self] in self?.chooseAccount($0) }
+        identity.onSelect = { [weak self] id in
+            guard let self, let menu = renderedChoices?.harness, previousKey == self.model.draftKey else { return }
+            self.model.chooseHarness(id, from: menu, openAccounts: openAccounts)
+        }
         identity.lineBreakMode = .byTruncatingMiddle
         connecting.toolTip = "You can type now. Send when the account is ready."
         connecting.setAccessibilityHelp(connecting.toolTip)
@@ -159,177 +138,49 @@ package final class Composer: Surface, NSTextViewDelegate {
     }
     required init?(coder: NSCoder) { nil }
 
-    private static let manageID = "action:manage"
-
-    private func chooseAccount(_ id: String) {
-        if let state = model.connection?.state {
-            guard !state.locked else { return }
-            if id == Self.manageID {
-                model.perform(.addAccount)
-            } else if let harness = state.harnesses.first(where: { "harness:" + $0.id == id }) {
-                model.connection?.send(.chooseHarness(harness.id))
-            } else if id != state.accountID {
-                model.perform(.account(id))
-            } else if state.recovery != nil
-                || state.accounts.contains(where: { $0.id == id && $0.needsConnection })
-            {
-                model.connection?.send(.chooseAccount(id))
+    private func renderChoices(_ next: ComposerChoices) {
+        let previous = renderedChoices
+        renderedChoices = next
+        if previous == nil || previous?.access != next.access {
+            access.isHidden = next.access == nil
+            access.isEnabled = next.access?.enabled == true
+            lock.isHidden = next.access != nil
+            noProject.isHidden = next.access != nil
+            if let value = next.access {
+                if previous?.access?.levels != value.levels || access.selectedID != value.selected.rawValue {
+                    access.update(value.options, selected: value.selected.rawValue)
+                }
+                access.toolTip = value.help
+                access.setAccessibilityHelp(value.help)
+            } else {
+                access.dismiss()
             }
-        } else if model.selected == nil {
-            if id == Self.manageID { openAccounts() } else { model.perform(.account(id)) }
         }
-    }
+        if previous == nil || previous?.engine != next.engine {
+            engine.isHidden = next.engine == nil
+            engine.isEnabled = next.engine?.enabled == true
+            if let value = next.engine {
+                engine.update(value.options, selected: value.selected)
+                engine.toolTip = value.help
+            }
+        }
 
-    private func refreshChoices(_ value: Draft) {
-        let live = model.connection?.state
-        let hasProject = model.hasProject
-        access.isHidden = !hasProject
-        lock.isHidden = hasProject
-        noProject.isHidden = hasProject
-        engine.isHidden = live != nil
-        engine.isEnabled = live == nil && !model.browsing
-        let pending = live?.connecting == true
-        identity.isHidden = pending
-        connecting.isHidden = !pending
-        if pending && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        let harness = next.harness
+        if harness.connectingTo != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             progress.startAnimation(nil)
         } else {
             progress.stopAnimation(nil)
         }
-        if let live {
-            refreshAccounts(live, modelName: value.identity.model)
-        } else {
-            let canSelect = model.selected == nil
-            let changed = previewIdentity != value.identity || previewAccounts != model.accounts
-            if changed {
-                refreshPreviewChoices(value)
-                previewIdentity = value.identity
-                previewAccounts = model.accounts
-            }
-            if changed || identity.isEnabled != canSelect {
-                identity.isEnabled = canSelect
-                identity.toolTip = canSelect ? "Choose account" : "This thread uses \(identity.title)"
-            }
-        }
-
-        let project = live?.projectPath ?? model.project
-        let levels = model.accessOptions
-        if accessChoices != levels || access.selectedID != value.access.rawValue {
-            accessChoices = levels
-            access.update(
-                levels.map { ComboOption($0.rawValue, $0.rawValue, symbol: $0.symbol) },
-                selected: value.access.rawValue)
-        }
-        if access.isEnabled != model.canChooseAccess { access.isEnabled = model.canChooseAccess }
-        let help = value.access.help(for: project)
-        if access.toolTip != help {
-            access.toolTip = help
-            access.setAccessibilityHelp(help)
-        }
-    }
-
-    private func refreshAccounts(_ live: ConnectedState, modelName: String) {
-        func title(_ name: String, subscription: Bool) -> String {
-            subscription ? "\(name) · Subscription" : "\(name) · API billing"
-        }
-        let menu = HarnessMenu(accounts: live.accounts, harnesses: live.harnesses, pinned: live.selected != nil)
-        let label = HarnessLabel(
-            name: live.accountName, provider: live.provider, id: live.accountID,
-            subscription: live.subscription, model: modelName, connecting: live.connectingTo)
-        let enabled = !live.locked && !live.browsing && !live.connecting
-        if identity.isEnabled != enabled { identity.isEnabled = enabled }
-        guard menu != harnessMenu || label != harnessLabel else { return }
-        let sameProvider = harnessLabel?.provider == label.provider && harnessLabel?.id == label.id
-        harnessLabel = label
-        if let provider = live.connectingTo {
-            identity.isEnabled = false
+        guard previous?.harness != harness else { return }
+        identity.isEnabled = harness.enabled
+        identity.isHidden = harness.connectingTo != nil
+        connecting.isHidden = harness.connectingTo == nil
+        if let provider = harness.connectingTo {
             identity.dismiss()
             connecting.stringValue = "Connecting to \(provider)…"
-            return
-        }
-        let pinned = live.selected != nil
-        if menu != harnessMenu || identity.selectedID != (live.hasAccount ? live.accountID : nil) {
-            let saved = live.accounts.map { account in
-                let current = account.id == live.accountID
-                let billing = account.subscription ? "Subscription" : "API billing"
-                let label = account.subscription ? account.provider : account.name
-                let name = pinned && !current ? "New Chat with " + label : label
-                let info = account.needsConnection ? "Reconnect · " + billing : billing
-                return ComboOption(
-                    account.id, name, symbol: Self.harnessSymbol(account.provider), detail: info,
-                    section: "Accounts", keywords: account.provider + " " + account.name)
-            }
-            let tools = live.harnesses.compactMap { item -> ComboOption? in
-                guard
-                    !live.accounts.contains(where: {
-                        $0.provider == item.name && ($0.subscription || item.setup == .key)
-                    })
-                else { return nil }
-                let detail: String
-                switch item.setup {
-                case .subscription: detail = "Connect subscription"
-                case .key: detail = "Set up API billing"
-                case .install: detail = "Install…"
-                }
-                let name = pinned && item.setup == .subscription ? "New Chat with " + item.name : item.name
-                return ComboOption(
-                    "harness:" + item.id, name, symbol: Self.harnessSymbol(item.name),
-                    detail: detail, section: "Harnesses", keywords: "sign in " + item.id)
-            }
-            let manage = ComboOption(
-                Self.manageID, "Manage Accounts…", symbol: "person.crop.circle",
-                keywords: "settings connect sign in add key")
-            harnessMenu = menu
-            harnessChoices = saved + tools + [manage]
-        }
-        let choices = harnessChoices
-        // A refresh must never change which billing source Return will select.
-        let selectedID = live.hasAccount ? live.accountID : nil
-        let changed = identity.options != choices
-        if changed { identity.dismiss() }
-        if changed || identity.selectedID != selectedID { identity.update(choices, selected: selectedID) }
-        let help =
-            pinned
-            ? "This conversation keeps its harness. Choose another to start a new chat."
-            : "Choose a harness or manage accounts."
-        if live.hasAccount {
-            let name = live.subscription ? live.provider : live.accountName
-            let current = title(name, subscription: live.subscription)
-            if identity.title != current { identity.title = current }
-            if !sameProvider || changed {
-                identity.image = symbolImage(named: Self.harnessSymbol(live.provider))
-            }
-            let provider = live.accountName == live.provider ? "" : live.provider + " · "
-            let model = modelName == "Default" ? "" : " · " + modelName
-            let description = provider + title(live.accountName, subscription: live.subscription) + model
-            identity.toolTip = description + "\n" + help
-            identity.setAccessibilityValue(description)
         } else {
-            identity.image = symbolImage(named: "chevron.up.chevron.down")
-            identity.toolTip = help
-            identity.setAccessibilityValue("No harness selected")
+            identity.renderHarness(harness)
         }
-        identity.setAccessibilityHelp(help)
-    }
-
-    private func refreshPreviewChoices(_ value: Draft) {
-        let host = value.identity.host
-        let accounts = model.accounts.map { account in
-            let info = account.provider + (account.connected.contains(host) ? "" : " · Disconnected")
-            return ComboOption(
-                account.id, account.name,
-                symbol: HarnessSymbol(provider: account.provider)?.rawValue ?? "person.crop.circle", detail: info,
-                section: "Accounts", keywords: host.rawValue)
-        }
-        let manage = ComboOption(
-            Self.manageID, "Manage Accounts…", symbol: "person.crop.circle", keywords: "settings connections")
-        identity.update(accounts + [manage], selected: value.identity.accountID)
-        identity.image = nil
-        let provider = value.identity.provider
-        let icon = HarnessSymbol(provider: provider)?.rawValue ?? "cpu"
-        let options = (model.account?.models ?? []).map { ComboOption($0, $0, symbol: icon, section: provider) }
-        engine.update(options, selected: value.identity.model)
-        engine.toolTip = "Choose a \(provider) model"
     }
 
     package func refresh() {
@@ -373,7 +224,7 @@ package final class Composer: Surface, NSTextViewDelegate {
             placeholder.stringValue = prompt
             editor.setAccessibilityPlaceholderValue(prompt)
         }
-        refreshChoices(model.draft)
+        renderChoices(model.composerChoices)
         // Assigning isEditable can synchronously update the system input
         // context, even when switching between two editable conversations.
         if editor.isEditable != value.editable { editor.isEditable = value.editable }
@@ -470,26 +321,24 @@ package final class Composer: Surface, NSTextViewDelegate {
             let size = unavailable.fittingSize
             unavailable.place(12, h - 70, min(w - 24, size.width), size.height)
         }
-        let value = model.draft
         let compact = w < 490
         let center = h - 26
         submit.place(w - 42, center - 15, 30, 30)
         let gap: CGFloat = compact ? 3 : 8
         let leading: CGFloat
-        if access.isHidden {
-            lock.place(16, center - 8, 16, 16)
-            noProject.place(36, center - 8, ceil(noProject.fittingSize.width), 17)
-            leading = noProject.frame.maxX + gap
-        } else {
-            let short = value.access == .ask && (compact || !engine.isHidden && w < 560)
-            let title = short ? "Ask to edit or run" : value.access.rawValue
+        if let menu = renderedChoices?.access {
+            let title = menu.title(compact: compact || !engine.isHidden && w < 560)
             if access.title != title { access.title = title }
             access.place(12, center - 13, accessWidth.measure(access), 26)
             leading = access.frame.maxX + gap
+        } else {
+            lock.place(16, center - 8, 16, 16)
+            noProject.place(36, center - 8, ceil(noProject.fittingSize.width), 17)
+            leading = noProject.frame.maxX + gap
         }
         var trailing = submit.frame.minX - gap
-        if !engine.isHidden {
-            let title = compact ? value.identity.model : "\(value.identity.provider) · \(value.identity.model)"
+        if let menu = renderedChoices?.engine {
+            let title = menu.title(compact: compact)
             if engine.title != title { engine.title = title }
             let reserved = min(harnessWidth.measure(identity), w * 0.25)
             let width = min(modelWidth.measure(engine), max(0, trailing - leading - reserved - gap))
@@ -509,20 +358,18 @@ package final class Composer: Surface, NSTextViewDelegate {
     }
 }
 
-extension Access {
-    fileprivate var symbol: String {
-        switch self {
-        case .none: "lock"
-        case .readOnly: "eye"
-        case .ask: "checkmark.shield"
+extension ComboBox {
+    func renderHarness(_ menu: HarnessMenu) {
+        let choices = menu.items.map(\.option)
+        // Never change which billing source Return will select in an open menu.
+        if options != choices { dismiss() }
+        if options != choices || selectedID != menu.selected {
+            update(choices, selected: menu.selected)
         }
-    }
-
-    fileprivate func help(for project: String) -> String {
-        switch self {
-        case .none: "No file access or commands in \(project)."
-        case .readOnly: "Read files in \(project). No edits or commands."
-        case .ask: "Read files in \(project). Ask before each edit or command."
-        }
+        if let value = menu.title, title != value { title = value }
+        image = menu.icon.flatMap { symbolImage(named: $0) }
+        toolTip = menu.toolTip
+        setAccessibilityValue(menu.description)
+        setAccessibilityHelp(menu.help)
     }
 }

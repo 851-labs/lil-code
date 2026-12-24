@@ -106,9 +106,10 @@ extension ComponentStory {
     static let composer = ComponentStory(
         "composer", "Composer", "square.and.pencil",
         "Switch sample accounts or change access for a project. Return sends a sample turn. Shift-Return adds a line.",
-        variants: ComposerSample.allCases.map(\.rawValue),
+        variants: ComposerSample.allCases.map(\.rawValue) + ["Send and Stop"],
         keywords: ["permissions", "access", "account", "subscription", "harness", "picker"]
     ) { index in
+        guard index < ComposerSample.allCases.count else { return primaryActions() }
         let sample = ComposerSample.allCases[index]
         if let workspace = sample.workspace {
             let example = composerExample(model: workspace.model, workspace: workspace).sample
@@ -123,6 +124,37 @@ extension ComponentStory {
         model.perform(.host(.mini))
         model.draft.text = "Review my changes."
         return composerExample(model: model).sample
+    }
+
+    /// Exercise the production controls without starting a conversation.
+    private static func primaryActions() -> ComponentExample {
+        let group = ExampleGroup()
+        let sample = ComponentExample(group, widths: 280...480) { _, _ in 59 }
+        let states: [(String, ComposerPrimary)] = [
+            ("Empty", .send(enabled: false)), ("Ready", .send(enabled: true)),
+            ("Sending", .stop(enabled: true)), ("Stopping", .stop(enabled: false)),
+            ("Approval", .waitingForApproval),
+        ]
+        let controls = states.map { title, state in
+            let caption = label(title, 11, .secondaryLabelColor)
+            caption.alignment = .center
+            let button = ActionButton.circular("arrow.up", tip: "Send")
+            button.renderPrimary(
+                state, send: { [weak sample] in sample?.didChange("Send") },
+                stop: { [weak sample] in sample?.didChange("Stop") })
+            group.add(button, caption)
+            return (button, caption)
+        }
+        group.arrange = { size in
+            let width = size.width / CGFloat(controls.count)
+            for (index, pair) in controls.enumerated() {
+                let x = width * CGFloat(index)
+                pair.0.place(x + (width - 30) / 2, 2, 30, 30)
+                pair.1.place(x, 38, width, 17)
+            }
+        }
+        sample.note = "Try Send and Stop. The other three buttons show when those actions are unavailable."
+        return sample
     }
 
     /// Keep the stress scene's local client independent of window snapshots.

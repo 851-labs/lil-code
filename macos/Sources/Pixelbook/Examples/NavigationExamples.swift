@@ -83,7 +83,7 @@ extension ComponentStory {
         model.changed = { [weak model, weak result, weak sidebar] in
             guard let model else { return }
             sidebar?.update()
-            result?.didChange(model.current?.title ?? model.connection?.state.projectPath ?? model.project)
+            result?.didChange(model.current?.title ?? model.projectLabel)
         }
         sidebar.update()
         return result

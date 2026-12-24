@@ -1,35 +1,28 @@
 import AppKit
-import LilCodeClient
-import LilCodeUI
 import Testing
 
 @testable import Pixelbook
 
-/// A component example should only need the same access that Pixelbook has.
-/// Neither control receives a model, a connection or a fixture workspace.
+/// Use the catalog example exactly as the gallery constructs it.
 @MainActor
 struct ComposerRenderingTests {
     @Test func twoExamplesCanRenderDifferentStatesAndHandleTheirOwnClicks() throws {
         _ = NSApplication.shared
-        func example(_ value: ComposerPrimary) -> ComponentExample {
-            let button = ActionButton.circular("arrow.up", tip: "Send")
-            let sample = ComponentExample(button) { _, _ in 44 }
-            button.renderPrimary(
-                value, send: { [weak sample] in sample?.didChange("Send") },
-                stop: { [weak sample] in sample?.didChange("Stop") })
-            return sample
-        }
-        let left = example(.send(enabled: true))
-        let right = example(.stop(enabled: true))
-        let waiting = example(.waitingForApproval)
+        let story = ComponentStory.composer
+        let index = try #require(story.variants.firstIndex(of: "Send and Stop"))
+        let left = story.make(index)
+        let right = story.make(index)
         var clicks: [String] = []
         left.didChange = { clicks.append("Left " + $0) }
         right.didChange = { clicks.append("Right " + $0) }
-        waiting.didChange = { _ in Issue.record("Waiting must not submit") }
-        let buttons = [left, right, waiting].compactMap { $0.view as? NSButton }
-        try #require(buttons.count == 3)
-        for button in buttons { button.performClick(nil) }
+        for (example, action) in [(left, "Send"), (right, "Stop")] {
+            let buttons = example.view.subviews.compactMap { $0 as? NSButton }
+            try #require(buttons.count == 5)
+            #expect(buttons.map(\.isEnabled) == [false, true, true, false, false])
+            for button in buttons where !button.isEnabled || button.accessibilityLabel() == action {
+                button.performClick(nil)
+            }
+        }
         #expect(clicks == ["Left Send", "Right Stop"])
-        #expect(!buttons[2].isEnabled)
     }
 }
