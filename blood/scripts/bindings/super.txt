@@ -11,3 +11,4 @@ prepareForReuse draggingEntered: draggingUpdated: draggingExited: performDragOpe
 cellSizeForBounds: titleRectForBounds: noteHeightOfRowsWithIndexesChanged: setBoundsOrigin: setBoundsSize: touchesBeganWithEvent: magnifyWithEvent: swipeWithEvent: accessibilityFrame
 writeSelectionToPasteboard:type:
 drawViewBackgroundInRect:
+viewDidHide continueTracking:at:inView: stopTracking:at:inView:mouseIsUp: setEnabled:forSegment:

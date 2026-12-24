@@ -1,0 +1,40 @@
+/// The scroll edge of a sidebar inside a gallery preview, where no real window toolbar draws one.
+/// It stays behind the toolbar controls and out of mouse and keyboard navigation.
+namespace kit
+
+@derive(Copy) pub struct SidebarEdge { pub view: mac.Obj }
+
+pub fn SidebarEdge.new() -> SidebarEdge needs { mac.UI } {
+    let view = mac.make_view(sidebar_edge_class())
+    view.set_blending_mode(mac.NSVisualEffectBlendingModeWithinWindow)
+    view.set_material(mac.NSVisualEffectMaterialHeaderView)
+    view.set_state(mac.NSVisualEffectStateActive)
+    view.set_wants_layer(true)
+    let gradient = mac.CAGradientLayer.make()
+    let black = mac.NSColor.black_color().cg_color()
+    gradient.set_colors(.Some(mac.array([black, black, mac.NSColor.clear_color().cg_color()])))
+    gradient.set_locations(.Some(mac.array([mac.number(0.0), mac.number(0.56), mac.number(1.0)])))
+    view.set_extra(c"gradient", .Some(gradient))
+    if view.layer_() is .Some(layer) { layer.set_mask(.Some(gradient)) }
+    view.set_accessibility_element(false)
+    SidebarEdge { view }
+}
+priv fn sidebar_edge_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCSidebarEdge") is .Some(k) { return k }
+    let c = mac.define(c"LCSidebarEdge", mac.NSVisualEffectView.class_())
+    let own = c.own
+    c.on(c"isFlipped", mac.On.ask() { _this => true })
+    c.on(c"hitTest:", mac.On.hit() { _this, move _point => .None })
+    c.on(c"layout", mac.On.run() { this =>
+        mac.Super.layout(this, own)
+        if this.extra(c"gradient") is .Some(gradient) { without_actions() { => gradient.set_frame(this.bounds()) } }
+    })
+    c.done()
+}
+/// Changes layers without their implicit animations.
+pub fn without_actions(change: () -> () from { change }) needs { mac.UI } {
+    mac.CATransaction.begin()
+    mac.CATransaction.set_disable_actions(true)
+    change()
+    mac.CATransaction.commit()
+}

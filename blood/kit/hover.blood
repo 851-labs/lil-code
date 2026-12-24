@@ -1,0 +1,19 @@
+/// Whether the pointer really is over a view, and not over something that covers it.
+namespace kit
+
+/// `point` is in window coordinates.
+pub fn receives_hover(view: mac.Obj, point: objc.CgPoint) -> bool needs { mac.UI } {
+    let .Some(window) = view.window() else { return false }
+    let .Some(content) = window.content_view() else { return false }
+    let .Some(frame) = content.superview() else { return false }
+    let .Some(target) = frame.hit_test(frame.convert_point_from_view(point, .None)) else { return false }
+    target.is_descendant_of(view)
+}
+/// Whether a view currently draws in the dark appearance.
+pub fn is_dark(view: mac.Obj) -> bool needs { mac.UI } {
+    let names = mac.array([mac.ns(mac.NSAppearanceNameDarkAqua()), mac.ns(mac.NSAppearanceNameAqua())])
+    view.effective_appearance().best_match_from_appearances_with_names(names) == mac.NSAppearanceNameDarkAqua()
+}
+pub fn contains(r: objc.CgRect, p: objc.CgPoint) -> bool {
+    p.x >= r.origin.x && p.y >= r.origin.y && p.x < r.origin.x + r.size.width && p.y < r.origin.y + r.size.height
+}

@@ -1,0 +1,52 @@
+/// A hairline between panes: one backing pixel, drawn inside the pane. The splitter's larger mouse target stays intact.
+namespace kit
+
+@derive(Copy) pub struct WindowSeparator { pub view: mac.Obj }
+struct SeparatorState { vertical: bool, ends_at_splitter: bool }
+
+pub fn WindowSeparator.vertical() -> WindowSeparator needs { mac.UI } { new_separator(true, split_color()) }
+pub fn WindowSeparator.horizontal() -> WindowSeparator needs { mac.UI } { new_separator(false, mac.NSColor.separator_color()) }
+
+priv fn new_separator(vertical: bool, color: mac.Obj) -> WindowSeparator needs { mac.UI } {
+    let view = make_surface(separator_class())
+    let _ = view.put(SeparatorState { vertical, ends_at_splitter: false })
+    set_fill(view, .Some(color))
+    view.set_accessibility_element(false)
+    WindowSeparator { view }
+}
+priv fn split_color() -> mac.Obj needs { mac.UI } {
+    let split = mac.NSSplitView.make()
+    split.set_divider_style(mac.NSSplitViewDividerStyleThin)
+    split.divider_color()
+}
+/// The splitter owns the intersection, so that two translucent rules never stack.
+pub fn WindowSeparator.set_ends_at_splitter(s: WindowSeparator, ends: bool) needs { mac.UI } {
+    if s.view.me<SeparatorState>().get().ends_at_splitter == ends { return }
+    s.view.me<SeparatorState>().edit { state => state.ends_at_splitter = ends }
+    s.view.set_needs_display(true)
+}
+/// The rule's rectangle for a pane of this size, with `pixel` the size of a backing pixel in points.
+fn separator_stroke(size: objc.CgSize, vertical: bool, ends_at_splitter: bool, pixel: f64) -> objc.CgRect {
+    if vertical { return mac.rect(size.width - pixel, 0.0, pixel, size.height) }
+    mac.rect(0.0, 0.0, (size.width - if ends_at_splitter { pixel } else { 0.0 }).max(0.0), pixel)
+}
+
+priv fn separator_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCWindowSeparator") is .Some(k) { return k }
+    let c = surface_def(c"LCWindowSeparator")
+    let own = c.own
+    c.on(c"hitTest:", mac.On.hit() { _this, move _point => .None })
+    c.on(c"viewDidChangeBackingProperties", mac.On.run() { this =>
+        mac.Super.view_did_change_backing_properties(this, own)
+        this.set_needs_display(true)
+    })
+    c.on(c"drawRect:", mac.On.rect() { this, move _dirty => draw_separator(this) })
+    c.done()
+}
+priv fn draw_separator(this: mac.Obj) needs { mac.UI } {
+    let .Some(color) = this.extra(c"fill") else { return }
+    let state = this.me<SeparatorState>().get()
+    let scale = if this.window() is .Some(w) { w.backing_scale_factor() } else { 1.0 }
+    color.set_fill()
+    mac.Kit.fill_rect(separator_stroke(this.bounds().size, state.vertical, state.ends_at_splitter, 1.0 / scale))
+}

@@ -58,6 +58,7 @@ pub extern service Kit {
     @objc("colorWithName:dynamicProvider:") fn dynamic_color(c: Obj, name: Option<Obj>, b: Obj) -> Obj
     fn accessibility_post(o: Obj, name: Obj) = "NSAccessibilityPostNotification"
     fn sel_name(s: objc.ObjcSel) -> Obj = "NSStringFromSelector"
+    @objc("setCompletionBlock:") fn completion_block(c: Obj, b: Obj)
     @objc_class("CAAnimation") fn c_CAAnimation() -> Obj
     @objc_class("CAAnimationGroup") fn c_CAAnimationGroup() -> Obj
     @objc_class("CABasicAnimation") fn c_CABasicAnimation() -> Obj
@@ -76,6 +77,7 @@ pub extern service Kit {
     @objc_class("CATextLayer") fn c_CATextLayer() -> Obj
     @objc_class("CATransaction") fn c_CATransaction() -> Obj
     @objc_class("CATransition") fn c_CATransition() -> Obj
+    @objc_class("CIFilter") fn c_CIFilter() -> Obj
     @objc_class("NSAccessibilityCustomAction") fn c_NSAccessibilityCustomAction() -> Obj
     @objc_class("NSAccessibilityElement") fn c_NSAccessibilityElement() -> Obj
     @objc_class("NSActionCell") fn c_NSActionCell() -> Obj
@@ -162,6 +164,7 @@ pub extern service Kit {
     @objc_class("NSRunLoop") fn c_NSRunLoop() -> Obj
     @objc_class("NSSavePanel") fn c_NSSavePanel() -> Obj
     @objc_class("NSScreen") fn c_NSScreen() -> Obj
+    @objc_class("NSScrollEdgeEffectStyle") fn c_NSScrollEdgeEffectStyle() -> Obj
     @objc_class("NSScrollView") fn c_NSScrollView() -> Obj
     @objc_class("NSScroller") fn c_NSScroller() -> Obj
     @objc_class("NSSearchField") fn c_NSSearchField() -> Obj
@@ -4699,6 +4702,11 @@ pub extern service Kit {
     @objc("setTextSelections:") fn m_77ba7d1411(o: Obj, a0: Obj)
     @objc("textSelectionNavigation") fn m_93af0537b2(o: Obj) -> Obj
     @objc("setTextSelectionNavigation:") fn m_da035bacee(o: Obj, a0: Obj)
+    @objc("setDefaults") fn m_791e991583(o: Obj)
+    @objc("apply:arguments:options:") fn m_ea9d6e4708(o: Obj, a0: Obj, a1: Option<Obj>, a2: Option<Obj>) -> Option<Obj>
+    @objc("outputImage") fn m_3d2a1f54f3(o: Obj) -> Obj
+    @objc("inputKeys") fn m_e3ff4a7a91(o: Obj) -> Obj
+    @objc("outputKeys") fn m_f9614ce847(o: Obj) -> Obj
     @objc("provideImageToMTLTexture:commandBuffer:originx:originy:width:height:userInfo:") fn m_48f497e90a(o: Obj, a0: Obj, a1: Obj, a2: u64, a3: u64, a4: u64, a5: u64, a6: Option<Obj>)
     @objc("isRemovedOnCompletion") fn m_85e894120c(o: Obj) -> bool
     @objc("setRemovedOnCompletion:") fn m_d16a84f933(o: Obj, a0: bool)
@@ -4912,6 +4920,19 @@ pub extern service Kit {
     @objc("setAnimationTimingFunction:") fn m_cce8b812d7(o: Obj, a0: Option<Obj>)
     @objc("disableActions") fn m_b2c0c0a8d0(o: Obj) -> bool
     @objc("setDisableActions:") fn m_c96a760c35(o: Obj, a0: bool)
+    @objc("filterWithName:") fn m_f25eacab8d(o: Obj, a0: Obj) -> Option<Obj>
+    @objc("filterWithName:withInputParameters:") fn m_4b77cc74ad(o: Obj, a0: Obj, a1: Option<Obj>) -> Option<Obj>
+    @objc("filterNamesInCategory:") fn m_7c22a15f01(o: Obj, a0: Option<Obj>) -> Obj
+    @objc("filterNamesInCategories:") fn m_3423ea7241(o: Obj, a0: Option<Obj>) -> Obj
+    @objc("registerFilterName:constructor:classAttributes:") fn m_28ec9e7410(o: Obj, a0: Obj, a1: Obj, a2: Obj)
+    @objc("localizedNameForFilterName:") fn m_7a5cbf898c(o: Obj, a0: Obj) -> Option<Obj>
+    @objc("localizedNameForCategory:") fn m_f658cef12c(o: Obj, a0: Obj) -> Obj
+    @objc("localizedDescriptionForFilterName:") fn m_ce00e5d9cd(o: Obj, a0: Obj) -> Option<Obj>
+    @objc("localizedReferenceDocumentationForFilterName:") fn m_cd6fdcd653(o: Obj, a0: Obj) -> Option<Obj>
+    @objc("serializedXMPFromFilters:inputImageExtent:") fn m_04543fa10b(o: Obj, a0: Obj, move a1: objc.CgRect) -> Option<Obj>
+    @objc("filterWithImageURL:options:") fn m_32fb6d0b18(o: Obj, a0: Obj, a1: Obj) -> Obj
+    @objc("filterWithImageData:options:") fn m_01bc00f8a7(o: Obj, a0: Obj, a1: Obj) -> Obj
+    @objc("supportedRawCameraModels") fn m_fbeba640ba(o: Obj) -> Obj
     @objc("initWithName:target:selector:") fn m_394a18be39(o: Obj, a0: Obj, a1: Obj, a2: objc.ObjcSel) -> Obj
     @objc("accessibilityElementWithRole:frame:label:parent:") fn m_a3cdffc934(o: Obj, a0: Obj, move a1: objc.CgRect, a2: Option<Obj>, a3: Option<Obj>) -> Obj
     @objc("initTextCell:") fn m_da47201a84(o: Obj, a0: Obj) -> Obj
@@ -5467,6 +5488,9 @@ pub extern service Kit {
     @objc("screens") fn m_27cd18bc8a(o: Obj) -> Obj
     @objc("mainScreen") fn m_f7fa6cbe64(o: Obj) -> Option<Obj>
     @objc("screensHaveSeparateSpaces") fn m_ba00bf8a96(o: Obj) -> bool
+    @objc("automaticStyle") fn m_a4d7b7cc52(o: Obj) -> Obj
+    @objc("softStyle") fn m_e39bbd2006(o: Obj) -> Obj
+    @objc("hardStyle") fn m_9589194d08(o: Obj) -> Obj
     @objc("frameSizeForContentSize:hasHorizontalScroller:hasVerticalScroller:borderType:") fn m_72f218bd89(o: Obj, move a0: objc.CgSize, a1: bool, a2: bool, a3: u64) -> objc.CgSize
     @objc("contentSizeForFrameSize:hasHorizontalScroller:hasVerticalScroller:borderType:") fn m_12c99a1d8f(o: Obj, move a0: objc.CgSize, a1: bool, a2: bool, a3: u64) -> objc.CgSize
     @objc("rulerViewClass") fn m_74c77cb35d(o: Obj) -> Obj
@@ -8353,4 +8377,8 @@ pub extern service Super {
     @objc_super("accessibilityFrame") fn accessibility_frame(o: Obj, own: Obj) -> objc.CgRect
     @objc_super("writeSelectionToPasteboard:type:") fn write_selection_to_pasteboard_type(o: Obj, own: Obj, a0: Obj, a1: Obj) -> bool
     @objc_super("drawViewBackgroundInRect:") fn draw_view_background_in_rect(o: Obj, own: Obj, move a0: objc.CgRect)
+    @objc_super("viewDidHide") fn view_did_hide(o: Obj, own: Obj)
+    @objc_super("continueTracking:at:inView:") fn continue_tracking_at_in_view(o: Obj, own: Obj, move a0: objc.CgPoint, move a1: objc.CgPoint, a2: Obj) -> bool
+    @objc_super("stopTracking:at:inView:mouseIsUp:") fn stop_tracking_at_in_view_mouse_is_up(o: Obj, own: Obj, move a0: objc.CgPoint, move a1: objc.CgPoint, a2: Obj, a3: bool)
+    @objc_super("setEnabled:forSegment:") fn set_enabled_for_segment(o: Obj, own: Obj, a0: bool, a1: i64)
 }

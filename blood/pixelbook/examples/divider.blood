@@ -1,0 +1,48 @@
+namespace pixelbook
+
+/// The sidebar's width until someone drags it.
+const SIDEBAR_WIDTH: f64 = 254.0
+
+fn divider_story() -> Story {
+    Story {
+        id: "divider", title: "Split Divider", symbol: "rectangle.split.2x1"
+        help: "Drag the divider or double-click to restore the default width."
+        variants: ["Default"], keywords: []
+    }
+}
+fn divider_example(_variant: u64) -> Example needs { mac.UI } {
+    let root = kit.surface()
+    kit.set_fill(root, .Some(mac.NSColor.window_background_color()))
+    let left = kit.MaterialPane.new(kit.PaneRole.Sidebar)
+    let divider = kit.PanelDivider.new(kit.PanelEdge.Leading)
+    let a = width_label()
+    let b = width_label()
+    left.content.add_subview(a)
+    kit.add(root, [left.view, b, divider.view])
+    let result = Example.fixed(root, 232.0, ExampleInfo { min_width: 360.0, resettable: true })
+    let split = mac.Ref.new(SIDEBAR_WIDTH)
+    root.hold(split)
+    kit.on_layout(root, mac.Do.object() { this =>
+        let size = this.bounds().size
+        let w = split.get().min(size.width - 84.0)
+        kit.place(left.view, 0.0, 0.0, w, size.height)
+        kit.place(divider.view, w - 4.0, 0.0, 8.0, size.height)
+        kit.place(a, 0.0, size.height / 2.0 - 9.0, w, 18.0)
+        kit.place(b, w, size.height / 2.0 - 9.0, size.width - w, 18.0)
+        a.set_string_value("${w.to_i64()} pt")
+        b.set_string_value("${(size.width - w).to_i64()} pt")
+    })
+    divider.on_reset(mac.Do.run() { => divider.resize(SIDEBAR_WIDTH) })
+    divider.on_resize(mac.Do.number() { width =>
+        let next = width.round().max(84.0).min(root.bounds().size.width - 84.0)
+        split.set(next)
+        root.set_needs_layout(true)
+        result.changed("Left pane ${next.to_i64()} pt")
+    })
+    result
+}
+priv fn width_label() -> mac.Obj needs { mac.UI } {
+    let label = kit.label("", 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
+    label.set_alignment(mac.NSTextAlignmentCenter)
+    label
+}

@@ -112,3 +112,5 @@ priv fn keeper_class() -> Obj needs { UI } {
 /// Keeps one named object on `o`, or clears it. Use it for a class that has no state of its own.
 pub fn Obj.set_extra(o: Obj, name: std.ffi.CStr, value: Option<Obj>) needs { UI } { Kit.associate_maybe(o, objc.Runtime.sel_register(name), value, 1) }
 pub fn Obj.extra(o: Obj, name: std.ffi.CStr) -> Option<Obj> needs { UI } { Kit.associated_named(o, objc.Runtime.sel_register(name)) }
+/// A boxed number, for layer animations and gradients.
+pub fn number(n: f64) -> Obj needs { Kit } { NSNumber.number_with_double(n) }

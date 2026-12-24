@@ -1,0 +1,10 @@
+namespace kit
+
+test "a separator keeps to one backing pixel inside its pane" {
+    assert separator_stroke(mac.size(8.0, 100.0), true, false, 0.5) == mac.rect(7.5, 0.0, 0.5, 100.0)
+    assert separator_stroke(mac.size(200.0, 1.0), false, false, 0.5) == mac.rect(0.0, 0.0, 200.0, 0.5)
+}
+test "a rule leaves the intersection to the splitter" {
+    assert separator_stroke(mac.size(200.0, 1.0), false, true, 0.5) == mac.rect(0.0, 0.0, 199.5, 0.5)
+    assert separator_stroke(mac.size(0.0, 1.0), false, true, 0.5) == mac.rect(0.0, 0.0, 0.0, 0.5)
+}

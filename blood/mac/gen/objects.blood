@@ -4480,6 +4480,11 @@ pub fn Obj.text_selections(o: Obj) -> Obj needs { Kit } { Kit.m_ba1c116730(o) }
 pub fn Obj.set_text_selections(o: Obj, text_selections: Obj) needs { Kit } { Kit.m_77ba7d1411(o, text_selections) }
 pub fn Obj.text_selection_navigation(o: Obj) -> Obj needs { Kit } { Kit.m_93af0537b2(o) }
 pub fn Obj.set_text_selection_navigation(o: Obj, text_selection_navigation: Obj) needs { Kit } { Kit.m_da035bacee(o, text_selection_navigation) }
+pub fn Obj.set_defaults(o: Obj) needs { Kit } { Kit.m_791e991583(o) }
+pub fn Obj.apply_arguments_options(o: Obj, k: Obj, args: Option<Obj>, dict: Option<Obj>) -> Option<Obj> needs { Kit } { Kit.m_ea9d6e4708(o, k, args, dict) }
+pub fn Obj.output_image(o: Obj) -> Obj needs { Kit } { Kit.m_3d2a1f54f3(o) }
+pub fn Obj.input_keys(o: Obj) -> Obj needs { Kit } { Kit.m_e3ff4a7a91(o) }
+pub fn Obj.output_keys(o: Obj) -> Obj needs { Kit } { Kit.m_f9614ce847(o) }
 pub fn Obj.provide_image_to_mtl_texture_command_buffer_originx_originy_width_height_user_info(o: Obj, texture: Obj, command_buffer: Obj, originx: u64, originy: u64, width: u64, height: u64, info: Option<Obj>) needs { Kit } { Kit.m_48f497e90a(o, texture, command_buffer, originx, originy, width, height, info) }
 pub fn Obj.is_removed_on_completion(o: Obj) -> bool needs { Kit } { Kit.m_85e894120c(o) }
 pub fn Obj.set_removed_on_completion(o: Obj, removed_on_completion: bool) needs { Kit } { Kit.m_d16a84f933(o, removed_on_completion) }
@@ -4833,6 +4838,23 @@ pub fn CATransition.class_() -> Obj needs { Kit } { Kit.c_CATransition() }
 pub fn CATransition.make() -> Obj needs { Kit } { Kit.autorelease(Kit.init(Kit.alloc(Kit.c_CATransition()))) }
 pub fn CATransition.animation() -> Obj needs { Kit } { Kit.m_380423afb7(Kit.c_CATransition()) }
 pub fn CATransition.default_value_for_key(key: str) -> Option<Obj> needs { Kit } { Kit.m_3b4baa6331(Kit.c_CATransition(), ns(key)) }
+/// `CIFilter` : `NSObject`
+pub struct CIFilter {}
+pub fn CIFilter.class_() -> Obj needs { Kit } { Kit.c_CIFilter() }
+pub fn CIFilter.make() -> Obj needs { Kit } { Kit.autorelease(Kit.init(Kit.alloc(Kit.c_CIFilter()))) }
+pub fn CIFilter.filter_with_name(name: str) -> Option<Obj> needs { Kit } { Kit.m_f25eacab8d(Kit.c_CIFilter(), ns(name)) }
+pub fn CIFilter.filter_with_name_with_input_parameters(name: str, params: Option<Obj>) -> Option<Obj> needs { Kit } { Kit.m_4b77cc74ad(Kit.c_CIFilter(), ns(name), params) }
+pub fn CIFilter.filter_names_in_category(category: str) -> Obj needs { Kit } { Kit.m_7c22a15f01(Kit.c_CIFilter(), .Some(ns(category))) }
+pub fn CIFilter.filter_names_in_categories(categories: Option<Obj>) -> Obj needs { Kit } { Kit.m_3423ea7241(Kit.c_CIFilter(), categories) }
+pub fn CIFilter.register_filter_name_constructor_class_attributes(name: str, an_object: Obj, attributes: Obj) needs { Kit } { Kit.m_28ec9e7410(Kit.c_CIFilter(), ns(name), an_object, attributes) }
+pub fn CIFilter.localized_name_for_filter_name(filter_name: str) -> str needs { Kit } { text_maybe(Kit.m_7a5cbf898c(Kit.c_CIFilter(), ns(filter_name))) }
+pub fn CIFilter.localized_name_for_category(category: str) -> str needs { Kit } { text(Kit.m_f658cef12c(Kit.c_CIFilter(), ns(category))) }
+pub fn CIFilter.localized_description_for_filter_name(filter_name: str) -> str needs { Kit } { text_maybe(Kit.m_ce00e5d9cd(Kit.c_CIFilter(), ns(filter_name))) }
+pub fn CIFilter.localized_reference_documentation_for_filter_name(filter_name: str) -> Option<Obj> needs { Kit } { Kit.m_cd6fdcd653(Kit.c_CIFilter(), ns(filter_name)) }
+pub fn CIFilter.serialized_xmp_from_filters_input_image_extent(filters: Obj, extent: objc.CgRect) -> Option<Obj> needs { Kit } { Kit.m_04543fa10b(Kit.c_CIFilter(), filters, extent) }
+pub fn CIFilter.filter_with_image_url_options(url: Obj, options: Obj) -> Obj needs { Kit } { Kit.m_32fb6d0b18(Kit.c_CIFilter(), url, options) }
+pub fn CIFilter.filter_with_image_data_options(data: Obj, options: Obj) -> Obj needs { Kit } { Kit.m_01bc00f8a7(Kit.c_CIFilter(), data, options) }
+pub fn CIFilter.supported_raw_camera_models() -> Obj needs { Kit } { Kit.m_fbeba640ba(Kit.c_CIFilter()) }
 /// `NSAccessibilityCustomAction` : `NSObject`
 pub struct NSAccessibilityCustomAction {}
 pub fn NSAccessibilityCustomAction.class_() -> Obj needs { Kit } { Kit.c_NSAccessibilityCustomAction() }
@@ -6011,6 +6033,13 @@ pub fn NSScreen.screens() -> Obj needs { Kit } { Kit.m_27cd18bc8a(Kit.c_NSScreen
 pub fn NSScreen.main_screen() -> Option<Obj> needs { Kit } { Kit.m_f7fa6cbe64(Kit.c_NSScreen()) }
 pub fn NSScreen.deepest_screen() -> Option<Obj> needs { Kit } { Kit.m_d8fe453ec1(Kit.c_NSScreen()) }
 pub fn NSScreen.screens_have_separate_spaces() -> bool needs { Kit } { Kit.m_ba00bf8a96(Kit.c_NSScreen()) }
+/// `NSScrollEdgeEffectStyle` : `NSObject`
+pub struct NSScrollEdgeEffectStyle {}
+pub fn NSScrollEdgeEffectStyle.class_() -> Obj needs { Kit } { Kit.c_NSScrollEdgeEffectStyle() }
+pub fn NSScrollEdgeEffectStyle.make() -> Obj needs { Kit } { Kit.autorelease(Kit.init(Kit.alloc(Kit.c_NSScrollEdgeEffectStyle()))) }
+pub fn NSScrollEdgeEffectStyle.automatic_style() -> Obj needs { Kit } { Kit.m_a4d7b7cc52(Kit.c_NSScrollEdgeEffectStyle()) }
+pub fn NSScrollEdgeEffectStyle.soft_style() -> Obj needs { Kit } { Kit.m_e39bbd2006(Kit.c_NSScrollEdgeEffectStyle()) }
+pub fn NSScrollEdgeEffectStyle.hard_style() -> Obj needs { Kit } { Kit.m_9589194d08(Kit.c_NSScrollEdgeEffectStyle()) }
 /// `NSScrollView` : `NSView`
 pub struct NSScrollView {}
 pub fn NSScrollView.class_() -> Obj needs { Kit } { Kit.c_NSScrollView() }
