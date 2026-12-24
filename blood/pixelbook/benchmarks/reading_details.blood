@@ -1,0 +1,161 @@
+/// Says in words what a run measured for one conversation.
+namespace pixelbook
+
+const PART_SEPARATOR: str = "   ·   "
+
+struct ReadingDetails { scenario: ReadingCase, kind: VisitKind, run: ReadingArchive, history: Vec<ReadingArchive>, pinned: str }
+
+fn ReadingDetails.rows(d: ReadingDetails) -> Vec<ReadingRecord> { d.run.samples(d.scenario, d.kind, 0) }
+/// The numbers that matter most, or all of them.
+fn ReadingDetails.describe(d: ReadingDetails, expanded: bool) -> str {
+    if d.rows().is_empty() { return d.scenario.note() }
+    let all = expanded || !d.scenario.scrolls() || d.kind != .Primary
+    let parts = DetailParts { details: d.clone(), all }
+    match d.kind {
+        .Primary => parts.add_reading()
+        .Verify => parts.add_checks()
+        .Retention => {
+            parts.add("emptyMiB", "Empty window", " MiB")
+            parts.add("growthMiB", "Growth after ten cycles", " MiB")
+        }
+        _ => {}
+    }
+    let lines = [std.text.join(p, PART_SEPARATOR) for p in [d.problems(), parts.found.clone()] if !p.is_empty()]
+    if lines.is_empty() { d.scenario.note() } else { std.text.join(lines, "\n") }
+}
+
+/// Collects the sentence, number by number.
+struct DetailParts { details: ReadingDetails, all: bool, found: Vec<str> = [] }
+
+fn DetailParts.metric(p: DetailParts, key: str, kind: VisitKind) -> Option<f64> { p.details.run.metric(key, p.details.scenario, kind, 0) }
+fn DetailParts.add(mut p: DetailParts, key: str, label: str, unit: str) { p.add_visit(p.details.kind, key, label, unit) }
+fn DetailParts.add_visit(mut p: DetailParts, kind: VisitKind, key: str, label: str, unit: str) {
+    if !p.all && !(key is "readingFPS" | "fastFPS" | "scrubGapP99") { return }
+    if p.metric(key, kind) is .Some(value) { p.found.push("$label ${decimal(value, 1)}$unit") }
+}
+/// The visits that can be trusted.
+fn DetailParts.trusted(p: DetailParts) -> Vec<ReadingResult> {
+    let found: Vec<ReadingResult> = []
+    for r in p.details.rows() { if r.result.invalid.is_empty() { found.push(r.result.clone()) } }
+    found
+}
+fn total(results: Vec<ReadingResult>, key: str) -> u64 {
+    let sum: f64 = 0.0
+    for r in results { sum += r.amount(key) }
+    sum.to_u64()
+}
+
+fn DetailParts.add_reading(mut p: DetailParts) {
+    let visits = p.trusted()
+    p.add_visit(.Delayed200, "firstGapMax", "At +200 ms", " ms")
+    p.add_visit(.Delayed1000, "firstGapMax", "At +1 s", " ms")
+    p.add("wheelFPS", "Wheel from end", " fps")
+    if p.all && p.metric("wheelTravel", .Primary) is .Some(moved) && p.metric("wheelRequested", .Primary) is .Some(asked) {
+        if moved < asked * 0.85 { p.found.push("Moved ${decimal(moved, 0)} of ${decimal(asked, 0)} pt from the end") }
+    }
+    p.add("readingFPS", "Reading", " fps")
+    p.add("fastFPS", "Fast", " fps")
+    p.add("scrubGapP99", "Scrub p99", " ms")
+    p.add_scrubbing(visits)
+    p.add("resizeWorkP95", "Resize work p95", " ms")
+    if p.all { p.add_resizing(visits) }
+    p.add("jumpMiddle", "Jump", " ms")
+    p.add_visit(.Reopen, "select1", "Select", " ms")
+    p.add_visit(.Reopen, "warm1", "Return", " ms")
+    if p.metric("selectedLine1", .Reopen) is .Some(before) && p.metric("returnedLine1", .Reopen) is .Some(after) {
+        p.found.push("Line ${before.to_u64()} → ${after.to_u64()} on return")
+    }
+    p.add("updateP95", "Stream p95", " ms")
+    p.add("typingP95", "Typing p95", " ms")
+    p.add("controlSignalP95", "Stationary signal p95", " ms")
+    p.add("controlSteadyFPS", "Stationary cadence", " fps")
+    if total(visits, "edits") > 0 { p.found.push("${total(visits, "edits")} edits, ${total(visits, "packets")} updates") }
+    p.add("catchUpMax", "Catch up", " ms")
+    p.add("maxDrift", "Drift", " pt")
+    p.add("work", "Open work", " ms")
+    p.add("type", "Edit", " ms")
+    p.add("images48", "Images", " ms")
+    p.add("wrap", "Wrap", " ms")
+    p.add("peakMiB", "Peak", " MiB")
+}
+priv fn DetailParts.add_scrubbing(mut p: DetailParts, visits: Vec<ReadingResult>) {
+    if total(visits, "scrubSent") > 0 {
+        p.found.push("${total(visits, "scrubBlank")} blank, ${total(visits, "scrubWrong")} wrong in ${total(visits, "scrubSent")} checks")
+        if p.all && total(visits, "scrubMissing") > 0 { p.found.push("${total(visits, "scrubMissing")} missing signals") }
+        if !visits.any({ v => v.amount("scrubGapCount") >= 1000.0 }) { p.found.push("Too few gaps per visit for a p99") }
+    }
+    let worst: Option<ReadingResult> = .None
+    for v in visits {
+        let larger = if worst is .Some(w) { v.amount("scrubGapMax") > w.amount("scrubGapMax") } else { true }
+        if larger { worst = .Some(v.clone()) }
+    }
+    let .Some(w) = worst else { return }
+    if w.value("scrubGapMax") is .Some(gap) && w.value("scrubWorstAt") is .Some(at) { p.found.push("Worst gap ${decimal(gap, 1)} ms at ${decimal(at / 1000.0, 2)} s") }
+}
+priv fn DetailParts.add_resizing(mut p: DetailParts, visits: Vec<ReadingResult>) {
+    if total(visits, "resizeSent") == 0 { return }
+    p.found.push("${total(visits, "resizeSkipped")} resize requests skipped")
+    if p.metric("resizeLatencyP95", .Primary).is_some() { return }
+    let worst: f64 = 0.0
+    for v in visits { worst = worst.max(v.amount("resizeLatencyMax")) }
+    if worst > 0.0 { p.found.push("Under 100 changes per visit, worst ${decimal(worst, 1)} ms") }
+}
+fn DetailParts.add_checks(mut p: DetailParts) {
+    p.add("checkedReplies", "Checked replies", "")
+    p.add("accessibleTextViews", "Accessible text views", "")
+    for r in p.details.rows() { if !r.result.warnings.is_empty() { p.found.push(r.result.warnings[0].clone()); return } }
+}
+
+/// Every reason once, from all visits, with how often it happened.
+priv fn ReadingDetails.problems(d: ReadingDetails) -> Vec<str> {
+    let visits = d.run.records.filter { r => r.result.scenario == d.scenario }
+    let seen: Set<str> = Set.new<str>()
+    let found: Vec<str> = []
+    for visit in visits {
+        let reasons = visit.result.failures.clone()
+        for reason in visit.result.invalid { reasons.push(reason.clone()) }
+        for reason in reasons {
+            if !seen.insert("${visit.build}-${visit.result.kind.id()}-$reason") { continue }
+            let group = visits.filter { r => r.build == visit.build && r.result.kind == visit.result.kind }
+            let count = group.count({ r => r.result.failures.contains(reason) || r.result.invalid.contains(reason) })
+            let label = if visit.build == 0 { "" } else { "Other build · " }
+            let share = if group.len() > 1 { " ($count/${group.len()})" } else { "" }
+            found.push("$label$reason$share")
+        }
+    }
+    found
+}
+
+/// One number over the comparable runs, against the pinned run and against the other build.
+fn ReadingDetails.timeline(d: ReadingDetails, metric: str) -> str {
+    let .Some(current) = d.run.metric(metric, d.scenario, d.kind, 0) else { return "No comparable samples for this metric." }
+    let earlier = d.history.filter { h => h.complete && h.date <= d.run.date && d.run.matches(h, d.scenario, d.kind) }
+    let parts: Vec<str> = []
+    let values: Vec<str> = []
+    for h in earlier { if values.len() < 5 && h.metric(metric, d.scenario, d.kind, 0) is .Some(v) { values.push(decimal(v, 1)) } }
+    values.reverse()
+    if values.len() > 1 { parts.push(std.text.join(values, " → ")) }
+    for h in earlier {
+        if h.id != d.pinned || h.id == d.run.id { continue }
+        let before = h.metric(metric, d.scenario, d.kind, 0) ?? 0.0
+        if before > 0.0 { parts.push("${signed(100.0 * (current / before - 1.0))}% vs pinned") }
+    }
+    d.add_other_build(mut parts, metric)
+    if d.worst(metric) is .Some(worst) { parts.push(worst) }
+    std.text.join(parts, PART_SEPARATOR)
+}
+priv fn signed(value: f64) -> str { if value >= 0.0 { "+${decimal(value, 1)}" } else { decimal(value, 1) } }
+priv fn ReadingDetails.add_other_build(d: ReadingDetails, mut parts: Vec<str>, metric: str) {
+    if d.run.builds.len() == 2 && !d.run.can_pair(d.scenario) { parts.push("Cannot verify matching tool examples"); return }
+    let .Some(other) = d.run.metric(metric, d.scenario, d.kind, 1) else { return }
+    parts.push("Other build ${decimal(other, 1)}")
+    if d.run.comparison(metric, d.scenario, d.history) is .Some(c) { parts.push("${c.verdict()} · ${c.worse} of ${c.pairs} slower") }
+}
+priv fn ReadingDetails.worst(d: ReadingDetails, metric: str) -> Option<str> {
+    let values: Vec<f64> = []
+    for r in d.rows() { if r.result.invalid.is_empty() && r.result.value(metric) is .Some(v) { values.push(v) } }
+    if values.is_empty() { return .None }
+    values.sort_by { a, b => compare_numbers(a, b) }
+    let worst = if metric.ends_with("FPS") { values[0] } else { values[values.len() - 1] }
+    .Some("${if values.len() == 1 { "1 visit" } else { "${values.len()} visits" }} · worst ${decimal(worst, 1)}")
+}
