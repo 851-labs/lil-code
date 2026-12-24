@@ -1,0 +1,2 @@
+/// The local service: finding it, asking it and following its events.
+Package { name: "live", deps: [Dep { name: "model" }] }

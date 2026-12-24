@@ -1,0 +1,42 @@
+/// One live example of a real component.
+namespace pixelbook
+
+pub const COLUMN_WIDTH: f64 = 820.0
+
+/// What the gallery needs to know about an example. Change it with `Example.edit`.
+pub struct ExampleInfo {
+    pub min_width: f64 = 280.0
+    pub max_width: f64 = COLUMN_WIDTH
+    /// Set when rebuilding the example restores something the user can change.
+    pub resettable: bool = false
+    pub note: str = ""
+    /// Height for a width and the available height.
+    pub measure: mac.CallMeasure = mac.CallMeasure {}
+    /// The gallery listens here for a line of feedback, as an `NSString`.
+    pub did_change: mac.CallObject = mac.CallObject {}
+    pub needs_measurement: mac.Call = mac.Call {}
+    pub on_first_display: mac.Call = mac.Call {}
+    pub stop: mac.Call = mac.Call {}
+}
+@derive(Copy) pub struct Example { pub view: mac.Obj, priv host: mac.Obj }
+
+pub fn Example.new(view: mac.Obj, move info: ExampleInfo) -> Example needs { mac.UI } {
+    let host = mac.make(mac.NSObject.class_())
+    let _ = host.put(move info)
+    view.own(host)
+    Example { view, host }
+}
+/// An example with a fixed height.
+pub fn Example.fixed(view: mac.Obj, height: f64, move info: ExampleInfo) -> Example needs { mac.UI } {
+    let e = Example.new(view, move info)
+    e.measured(mac.Do.measure() { _w, _h => height })
+    e
+}
+pub fn Example.measured(e: Example, move b: objc.ObjcBlock<fn(f64, f64) -> f64>) needs { mac.UI } {
+    let call = e.host.call_measure(move b)
+    e.info().edit { i => i.measure = call }
+}
+pub fn Example.info(e: Example) -> mac.Ref<ExampleInfo> needs { mac.UI } { e.host.me<ExampleInfo>() }
+pub fn Example.height(e: Example, width: f64, available: f64) -> f64 needs { mac.UI } { e.info().get().measure.run(width, available).ceil() }
+/// Shows a line of feedback under the example.
+pub fn Example.changed(e: Example, message: str) needs { mac.UI } { e.info().get().did_change.run(mac.ns(message)) }

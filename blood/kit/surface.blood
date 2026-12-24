@@ -1,0 +1,69 @@
+/// Labels, frames and the flipped, layer-backed view that everything is built from.
+namespace kit
+
+pub fn font(size: f64, weight: f64) -> mac.Obj needs { mac.UI } { mac.NSFont.system_font_of_size_weight(size, weight) }
+
+/// A one-line label that truncates at its end.
+pub fn label(text: str, size: f64, color: mac.Obj, weight: f64) -> mac.Obj needs { mac.UI } {
+    let field = mac.NSTextField.label_with_string(text)
+    field.set_font(.Some(font(size, weight)))
+    field.set_text_color(.Some(color))
+    field.set_line_break_mode(mac.NSLineBreakByTruncatingTail)
+    field
+}
+/// The usual label: 13 points, regular, in the label color.
+pub fn text_label(text: str) -> mac.Obj needs { mac.UI } { label(text, 13.0, mac.NSColor.label_color(), mac.NSFontWeightRegular()) }
+
+pub fn add(parent: mac.Obj, views: Vec<mac.Obj>) needs { mac.UI } { for v in views { parent.add_subview(v) } }
+
+/// Puts `view` on whole points. Skips an unchanged frame, so `layout` can call it freely.
+pub fn place(view: mac.Obj, x: f64, y: f64, w: f64, h: f64) needs { mac.UI } {
+    let next = mac.rect(x.round(), y.round(), w.round().max(0.0), h.round().max(0.0))
+    let now = view.frame()
+    if now.origin.x != next.origin.x || now.origin.y != next.origin.y || now.size.width != next.size.width || now.size.height != next.size.height {
+        view.set_frame(next)
+    }
+}
+
+pub fn symbol(name: str, size: f64) -> Option<mac.Obj> needs { mac.UI } {
+    if name.len() == 0 { return .None }
+    let .Some(image) = mac.NSImage.image_with_system_symbol_name_accessibility_description(name, "") else { return .None }
+    image.image_with_symbol_configuration(mac.NSImageSymbolConfiguration.configuration_with_point_size_weight(size, mac.NSFontWeightRegular()))
+}
+
+/// Adds what every surface does to a class: top-left coordinates and a dynamic fill.
+/// Start your own view classes with `surface_def`, then override what you need.
+pub fn surface_def(name: std.ffi.CStr) -> mac.ClassDef needs { mac.UI } {
+    let c = mac.define(name, mac.NSView.class_())
+    c.on(c"isFlipped", mac.On.ask() { _this => true })
+    c.on(c"layout", mac.On.run() { this => if this.extra(c"layout") is .Some(k) { mac.run_object(k, this) } })
+    c.on(c"drawRect:", mac.On.rect() { this, move dirty => draw_fill(this, dirty) })
+    c
+}
+priv fn draw_fill(this: mac.Obj, dirty: objc.CgRect) needs { mac.UI } {
+    if this.extra(c"fill") is .Some(color) {
+        color.set_fill()
+        mac.Kit.fill_rect(dirty)
+    }
+}
+/// Sets or clears a surface's fill. System colors follow the appearance.
+pub fn set_fill(surface: mac.Obj, color: Option<mac.Obj>) needs { mac.UI } {
+    surface.set_extra(c"fill", color)
+    surface.set_needs_display(true)
+}
+/// A new view of a surface class.
+pub fn make_surface(class: mac.Obj) -> mac.Obj needs { mac.UI } {
+    let v = mac.make_view(class)
+    v.set_wants_layer(true)
+    v
+}
+/// A plain container.
+pub fn surface() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCSurface") is .Some(k) { return make_surface(k) }
+    make_surface(surface_def(c"LCSurface").done())
+}
+/// Arranges a surface's children whenever its size changes. The callback gets the surface.
+pub fn on_layout(surface: mac.Obj, move arrange: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+    surface.set_extra(c"layout", .Some(mac.keep_object(move arrange)))
+    surface.set_needs_layout(true)
+}

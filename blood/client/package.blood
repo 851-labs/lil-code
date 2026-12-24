@@ -1,0 +1,12 @@
+/// The app's views, ported from `macos/Sources/LilCodeClient`.
+Package {
+    name: "client"
+    deps: [
+        Dep { name: "objc", allow_ffi: true }
+        Dep { name: "mac", allow_ffi: true }
+        Dep { name: "kit", allow_ffi: true }
+        Dep { name: "text" }
+        Dep { name: "model" }
+    ]
+    ffi: Ffi {}
+}

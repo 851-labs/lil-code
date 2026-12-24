@@ -1,0 +1,43 @@
+namespace pixelbook
+
+fn buttons_story() -> Story {
+    Story {
+        id: "buttons", title: "Buttons", symbol: "button.horizontal"
+        help: "Try a primary action, undo a deletion, or compare text and symbol buttons. Each example keeps its own state."
+        variants: ["Ghost"], keywords: ["icons", "accent", "red", "blue", "delete", "ghost", "hover"]
+    }
+}
+fn buttons_example(_variant: u64) -> Example needs { mac.UI } { ghost_buttons() }
+
+fn ghost_buttons() -> Example needs { mac.UI } {
+    let root = kit.surface()
+    let note = "Hover over each button to reveal its background. Click to add, pin or clear a note."
+    let result = Example.fixed(root, 36.0, ExampleInfo { min_width: 202.0, max_width: 760.0, resettable: true, note: note })
+    let add = kit.ActionButton.circular("plus", "Add note", kit.ButtonStyle.Ghost)
+    let pin = kit.ActionButton.new(kit.ButtonLook { icon: "pin", text: "Pin", style: kit.ButtonStyle.Ghost, size: mac.NSControlSizeLarge })
+    let clear = kit.ActionButton.new(kit.ButtonLook { text: "Clear", style: kit.ButtonStyle.Ghost, size: mac.NSControlSizeLarge })
+    kit.add(root, [add.view, pin.view, clear.view])
+    kit.on_layout(root, mac.Do.object() { this =>
+        let x = ((this.bounds().size.width - 202.0) / 2.0).floor()
+        kit.place(add.view, x, 1.0, 34.0, 34.0)
+        kit.place(pin.view, x + 38.0, 1.0, 90.0, 34.0)
+        kit.place(clear.view, x + 132.0, 1.0, 70.0, 34.0)
+    })
+    let pinned = mac.Ref.new(false)
+    root.hold(pinned)
+    add.on_press(mac.Do.object() { _s => result.changed("Note added") })
+    pin.on_press(mac.Do.object() { _s =>
+        let now = !pinned.get()
+        pinned.set(now)
+        pin.set_icon(if now { "pin.fill" } else { "pin" })
+        pin.caption(if now { "Unpin" } else { "Pin" })
+        result.changed(if now { "Note pinned" } else { "Note unpinned" })
+    })
+    clear.on_press(mac.Do.object() { _s =>
+        pinned.set(false)
+        pin.set_icon("pin")
+        pin.caption("Pin")
+        result.changed("Note cleared")
+    })
+    result
+}

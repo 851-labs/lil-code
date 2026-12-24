@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates the AppKit bindings from a digest of Apple's headers."""
-import collections, json, os, re, sys
+import collections, hashlib, json, os, re, sys
 digest, out = json.load(open(sys.argv[1])), sys.argv[2]
 wanted = set(open(sys.argv[3]).read().split())
 classes, typedefs, enums = digest['classes'], digest['typedefs'], digest['enums']
@@ -77,7 +77,7 @@ def nice(k):
     return k[0]
 def op(sel, rt, pts, key):
     if key in used: return used[key]
-    n = 'x%d' % len(used); used[key] = n
+    n = 'm_' + hashlib.sha1(repr(key).encode()).hexdigest()[:10]; used[key] = n
     ps = ''.join(', %sa%d: %s' % (raw(p, True)[0], i, raw(p, True)[1]) for i, p in enumerate(pts))
     r = raw(rt, False)[1]
     ops.append(f'    @objc("{sel}") fn {n}(o: Obj{ps})' + ('' if r == '()' else f' -> {r}'))

@@ -1,0 +1,6 @@
+/// Lil Code's own controls, ported from `macos/Packages/LilCodeUI`.
+Package {
+    name: "kit"
+    deps: [Dep { name: "objc", allow_ffi: true }, Dep { name: "mac", allow_ffi: true }]
+    ffi: Ffi {}
+}

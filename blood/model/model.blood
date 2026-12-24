@@ -1,0 +1,2 @@
+/// What the app knows. Views read it and send it actions.
+namespace model

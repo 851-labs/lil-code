@@ -1,27 +1,37 @@
 namespace app
-struct Row { title: str, clicks: u64 }
-fn row_class() -> mac.Obj needs { mac.UI, std.sys.Stdio } {
-    if mac.known(c"LCDemo") is .Some(k) { return k }
-    let c = mac.define(c"LCDemo", mac.NSView.class_())
-    c.on(c"layout", mac.On.run() { this =>
-        let s = this.me<Row>()
-        s.edit { r => r.clicks += 1 }
-        std.sys.Stdio.eprintln("layout ${s.get().title} ${s.get().clicks}")
+
+/// Until the client lands here: a window with one button.
+fn window() -> mac.Obj needs { mac.UI } {
+    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskClosable | mac.NSWindowStyleMaskResizable
+    let w = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, 420.0, 240.0), style, mac.NSBackingStoreBuffered, false)
+    w.set_title("Lil Code")
+    let root = kit.surface()
+    kit.set_fill(root, .Some(mac.NSColor.window_background_color()))
+    let clicks = mac.Ref.new(0u64)
+    let button = kit.ActionButton.new(kit.ButtonLook { icon: "hammer", text: "Built with Blood", size: mac.NSControlSizeLarge })
+    button.on_press(mac.Do.object() { _sender =>
+        clicks.edit { n => n += 1 }
+        button.caption("Pressed ${clicks.get()}")
     })
-    c.done()
+    root.add_subview(button.view)
+    w.set_content_view(.Some(root))
+    kit.place(button.view, 120.0, 100.0, button.fitted(), 32.0)
+    w
 }
-fn demo() needs { mac.UI, std.sys.Stdio } {
-    let v = mac.make_view(row_class())
-    let s = v.put(Row { title: "demo", clicks: 0 })
-    v.set_frame(mac.rect(0.0, 0.0, 100.0, 40.0))
-    let b = mac.NSButton.init_with_frame(v.bounds())
-    b.set_title("Send")
-    b.on_action(mac.Do.object() { sender => s.edit { r => r.clicks += 10 }; std.sys.Stdio.eprintln("pressed ${sender.title()}") })
-    v.add_subview(b)
-    v.layout_subtree_if_needed()
-    b.perform_click(.None)
-    std.sys.Stdio.eprintln("${s.get().clicks}")
+fn start(review: bool) needs { mac.UI } {
+    let app = mac.app()
+    let _ = app.set_activation_policy(if review { mac.NSApplicationActivationPolicyProhibited } else { mac.NSApplicationActivationPolicyRegular })
+    let w = window()
+    if review {
+        let _ = mac.capture(w.content_view() ?? w, "build/review.png")
+        return
+    }
+    w.center()
+    w.make_key_and_order_front(.None)
+    app.activate()
+    app.run()
 }
-pub fn main() needs { std.sys.Stdio } {
-    provide { std.Unsafe } { provide { mac.Live } { demo() } }
+pub fn main() needs { std.sys.Env } {
+    let review = std.os.args().contains("--review")
+    provide { std.Unsafe } { provide { mac.Live } { mac.pooled() { => start(review) } } }
 }

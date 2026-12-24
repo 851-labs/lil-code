@@ -36,3 +36,9 @@
     fn now() -> f64 = "CACurrentMediaTime"
     fn fill_rect(move r: objc.CgRect) = "NSRectFill"
     fn beep() = "NSBeep"
+    fn pool_push() -> u64 = "objc_autoreleasePoolPush"
+    fn pool_pop(pool: u64) = "objc_autoreleasePoolPop"
+    @objc("addAttribute:value:range:") fn add_attribute(o: Obj, name: Obj, value: Obj, move r: NSRange)
+    fn associate_maybe(o: Obj, key: objc.ObjcSel, value: Option<Obj>, policy: u64) = "objc_setAssociatedObject"
+    fn associated_named(o: Obj, key: objc.ObjcSel) -> Option<Obj> = "objc_getAssociatedObject"
+    @objc("createDirectoryAtPath:withIntermediateDirectories:attributes:error:") fn make_folder(o: Obj, path: Obj, parents: bool, attributes: Option<Obj>, error: u64) -> bool

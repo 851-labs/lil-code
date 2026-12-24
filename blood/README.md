@@ -11,6 +11,4 @@ cd blood
 
 `b` installs the pinned compiler into `blood/.toolchain` the first time. Building needs Xcode's command line tools and Apple silicon.
 
-- `objc/`: Blood's own Objective-C package, vendored because only a local package may read the receiver of a method. MIT, see `objc/LICENSE`.
-- `mac/`: AppKit. `mac/gen` is written by `scripts/bindings.sh` from the macOS SDK headers.
-- `app/`: the client.
+[PLAN.md](PLAN.md) explains the packages and how to write a view. `objc/` is Blood's own Objective-C package, vendored under its MIT license because only a local package may read the receiver of a method. `mac/gen` is written by `scripts/bindings.sh` from the macOS SDK headers.

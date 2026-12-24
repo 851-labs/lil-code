@@ -1,0 +1,17 @@
+/// Every story, and the function that builds its examples. One line per story.
+namespace pixelbook
+
+pub struct Story { pub id: str, pub title: str, pub symbol: str, pub help: str, pub variants: Vec<str>, pub keywords: Vec<str> }
+
+pub fn stories() -> Vec<Story> {
+    [
+        buttons_story(),
+    ]
+}
+/// A fresh, independent example of one variant.
+pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
+    match id {
+        "buttons" => .Some(buttons_example(variant))
+        _ => .None
+    }
+}

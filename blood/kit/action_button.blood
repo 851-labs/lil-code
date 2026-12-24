@@ -1,0 +1,79 @@
+/// A button with a closure. AppKit owns drawing, focus, accessibility and metrics.
+namespace kit
+
+/// Emphasis never assigns a default key. Approval must be deliberate.
+@derive(Copy, Eq) pub enum ButtonRole { Standard, Primary, Destructive }
+/// Ghost buttons keep their hit area and reveal a bezel on hover or press.
+@derive(Copy, Eq) pub enum ButtonStyle { Standard, Ghost }
+
+/// What a button looks like. Every field has a default, so callers name only what differs.
+pub struct ButtonLook {
+    pub icon: str = ""
+    pub text: str = ""
+    /// Tooltip and spoken name. Falls back to `text`.
+    pub tip: str = ""
+    pub role: ButtonRole = ButtonRole.Standard
+    pub style: ButtonStyle = ButtonStyle.Standard
+    pub size: u64 = mac.NSControlSizeRegular
+}
+
+/// The handle callers keep. `view` goes into the hierarchy and holds the state.
+@derive(Copy)
+pub struct ActionButton { pub view: mac.Obj }
+struct ButtonState { icon: str, role: ButtonRole }
+priv fn ActionButton.me(b: ActionButton) -> mac.Ref<ButtonState> needs { mac.UI } { b.view.me<ButtonState>() }
+
+pub fn ActionButton.new(look: ButtonLook) -> ActionButton needs { mac.UI } {
+    let view = mac.make_view(mac.NSButton.class_())
+    let _ = view.put(ButtonState { icon: look.icon.clone(), role: look.role })
+    view.set_title(look.text)
+    view.set_control_size(look.size)
+    if look.style == ButtonStyle.Ghost {
+        view.set_bezel_style(mac.NSBezelStyleAccessoryBar)
+        view.set_shows_border_only_while_mouse_inside(true)
+    } else {
+        view.set_bezel_style(mac.NSBezelStylePush)
+    }
+    view.set_border_shape(mac.NSControlBorderShapeCapsule)
+    let spoken = if look.tip.len() > 0 { look.tip.clone() } else { look.text.clone() }
+    view.set_tool_tip(spoken)
+    view.set_accessibility_label(spoken)
+    let button = ActionButton { view }
+    button.set_role(look.role)
+    button.set_icon(look.icon)
+    button
+}
+/// A symbol-only button with a circular bezel and a spoken name.
+pub fn ActionButton.circular(icon: str, tip: str, style: ButtonStyle) -> ActionButton needs { mac.UI } {
+    let b = ActionButton.new(ButtonLook { icon: icon.clone(), tip: tip.clone(), style, size: mac.NSControlSizeLarge })
+    b.view.set_border_shape(mac.NSControlBorderShapeCircle)
+    b
+}
+/// Runs `press` on every click. Replaces an earlier one.
+pub fn ActionButton.on_press(b: ActionButton, move press: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } { b.view.on_action(move press) }
+
+pub fn ActionButton.role(b: ActionButton) -> ButtonRole needs { mac.UI } { b.me().read { s => s.role } }
+pub fn ActionButton.set_role(b: ActionButton, role: ButtonRole) needs { mac.UI } {
+    b.me().edit { s => s.role = role }
+    b.view.set_has_destructive_action(role == ButtonRole.Destructive)
+    b.view.set_bezel_color(match role {
+        .Standard => .None
+        .Primary => .Some(mac.NSColor.control_accent_color())
+        .Destructive => .Some(mac.NSColor.system_red_color())
+    })
+}
+pub fn ActionButton.set_icon(b: ActionButton, icon: str) needs { mac.UI } {
+    b.me().edit { s => s.icon = icon.clone() }
+    let image = if icon.len() == 0 { Option<mac.Obj>.None } else { mac.NSImage.image_with_system_symbol_name_accessibility_description(icon, "") }
+    b.view.set_image(image)
+    b.view.set_image_position(if image.is_none() { mac.NSNoImage } else if b.view.title().len() == 0 { mac.NSImageOnly } else { mac.NSImageLeading })
+}
+/// Renames the button and its spoken name.
+pub fn ActionButton.caption(b: ActionButton, name: str) needs { mac.UI } {
+    b.view.set_title(name)
+    b.view.set_tool_tip(name)
+    b.view.set_accessibility_label(name)
+    b.set_icon(b.me().get().icon)
+}
+/// The width that shows the whole title.
+pub fn ActionButton.fitted(b: ActionButton) -> f64 needs { mac.UI } { b.view.fitting_size().width.ceil() }

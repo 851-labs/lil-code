@@ -1,0 +1,39 @@
+namespace pixelbook
+
+/// Draws every variant of a story, one under another, into build/pixelbook-review/<id>.png.
+fn review(story: Story) needs { mac.UI } {
+    let page = kit.surface()
+    kit.set_fill(page, .Some(mac.NSColor.text_background_color()))
+    let y = 20.0
+    for i in 0..story.variants.len() {
+        let .Some(e) = example(story.id, i) else { continue }
+        let info = e.info().get()
+        let width = info.max_width.min(COLUMN_WIDTH)
+        let height = e.height(width, 540.0)
+        let heading = kit.text_label(story.variants[i])
+        kit.add(page, [heading, e.view])
+        kit.place(heading, 20.0, y, 400.0, 18.0)
+        kit.place(e.view, 20.0 + (COLUMN_WIDTH - width) / 2.0, y + 26.0, width, height)
+        y += height + 50.0
+    }
+    let window = mac.NSWindow.init_with_content_rect_style_mask_backing_defer(mac.rect(0.0, 0.0, 860.0, y), mac.NSWindowStyleMaskBorderless, mac.NSBackingStoreBuffered, false)
+    window.set_content_view(.Some(page))
+    let folder = "build/pixelbook-review"
+    let _ = mac.NSFileManager.default_manager().create_directory_at_path(folder)
+    let _ = mac.capture(page, "$folder/${story.id}.png")
+}
+fn start(args: Vec<str>) needs { mac.UI, std.sys.Stdio } {
+    if args.contains("--list") {
+        for s in stories() { std.sys.Stdio.eprintln("${s.id}\t${s.title}") }
+        return
+    }
+    let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
+    mac.app().set_appearance(mac.NSAppearance.appearance_named(mac.NSAppearanceNameAqua()))
+    for s in stories() {
+        if args.len() <= 1 || args.contains(s.id) { review(s) }
+    }
+}
+pub fn main() needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    provide { std.Unsafe } { provide { mac.Live } { mac.pooled() { => start(args) } } }
+}

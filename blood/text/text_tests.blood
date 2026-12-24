@@ -1,0 +1,2 @@
+namespace text
+test "whitespace is not a message" { assert !has_message(" \n\t"); assert has_message(" a ") }

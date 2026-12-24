@@ -1,6 +1,14 @@
+/// The program.
 Package {
     name: "app"
     entry: "app.main"
-    deps: [Dep { name: "objc", allow_ffi: true }, Dep { name: "mac", allow_ffi: true }]
+    deps: [
+        Dep { name: "objc", allow_ffi: true }
+        Dep { name: "mac", allow_ffi: true }
+        Dep { name: "kit", allow_ffi: true }
+        Dep { name: "model" }
+        Dep { name: "live" }
+        Dep { name: "client", allow_ffi: true }
+    ]
     ffi: Ffi {}
 }
