@@ -2670,3 +2670,34 @@ fn a_lost_publication_keeps_focus_and_its_buttons_in_sight() {
         ui.snap(&format!("changes-publish-lost-{width}"));
     }
 }
+
+/// A restart closes this form, and Tab still answers the first press.
+#[test]
+fn the_first_tab_after_a_form_closed_moves_focus() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "one\n").unwrap();
+    git(&repo, &["add", "README.md"]);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Review and commit");
+    ui.until_shown("textbox", "Commit message");
+    ui.rt().focus_by_role("textbox", "Commit message");
+    ui.settle();
+    ui.type_out("Fix the ");
+    // Let the app act between frames, as its window does.
+    ui.rt().poll = crate::shell::spec().poll;
+    ui.moved();
+    ui.until("the form to close", |app| {
+        app.live && app.features.changes.tree.review.is_none()
+    });
+    for _ in 0..40 {
+        ui.settle();
+    }
+    assert_eq!(ui.focused(), "");
+    ui.key(rune::Key::Tab);
+    ui.settle();
+    assert_ne!(ui.focused(), "");
+}

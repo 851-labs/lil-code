@@ -294,7 +294,10 @@ pub(super) fn invite(app: &mut App) {
             state.inviting = false;
             match result {
                 // The latest invitation replaces any earlier one.
-                Ok(made) => offer(app, id, made, false),
+                Ok(made) => {
+                    offer(app, id, made, false);
+                    app.reveal = Some("invitation-copy".into());
+                }
                 Err(failure) => {
                     state.invite_failure = Some(failure);
                     if state.invitation.is_none() {
@@ -862,6 +865,7 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                         if let Some(shown) = &mut self::state(app).invitation {
                             shown.revealed = !shown.revealed;
                         }
+                        app.keep = Some("devices-invitation");
                     },
                 ))
                 .child(ui::button(
@@ -887,7 +891,7 @@ fn invitation(app: &App, shown: &Shown, k: &Kit) -> El {
                     true,
                     |app, tx| {
                         self::state(app).invitation = None;
-                        tx.focus_when_shown("device-invite", tx.by_keys());
+                        ui::land(tx, "device-invite", tx.by_keys());
                     },
                 )),
         )

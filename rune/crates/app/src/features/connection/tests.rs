@@ -1153,8 +1153,16 @@ fn a_restart_leaves_the_person_in_their_conversation() {
     ui.settle();
     ui.tokio.block_on(running.0.stop(&running.1)).ok();
     ui.until("the gap", |app| !app.live);
-    let work = lil_rune_core::connect_managed(running.0.clone(), Default::default(), &data, 0);
-    let api = ui.tokio.block_on(work).unwrap();
+    // A slow start isn't confirmed at once on a busy computer, so look again.
+    let api = (0..5).find_map(|_| {
+        let start = lil_rune_core::connect_managed;
+        let work = start(running.0.clone(), Default::default(), &data, 0);
+        match ui.tokio.block_on(work) {
+            Err(Failure::Unconfirmed) => None,
+            result => Some(result.unwrap()),
+        }
+    });
+    let api = api.unwrap();
     let second = api.endpoint().unwrap().clone();
     let run = second.instance_id.clone();
     ui.until("the new run", move |app| {

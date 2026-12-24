@@ -674,7 +674,10 @@ fn line(state: &State, index: usize, message: &Message, k: &Kit) -> El {
             true,
             move |app, _| {
                 self::state(app).whole = (!whole).then_some(index);
-                app.keep = Some("import-messages");
+                // Showing all of it leaves its start in view, to be read.
+                if whole {
+                    app.keep = Some("import-messages");
+                }
             },
         )));
     }

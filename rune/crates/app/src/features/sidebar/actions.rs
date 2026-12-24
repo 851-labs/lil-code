@@ -133,9 +133,21 @@ fn blank(id: &str) -> ThreadUpdate {
     }
 }
 
-fn update(app: &mut App, input: ThreadUpdate, label: String) {
+fn update(app: &mut App, input: ThreadUpdate, label: String, done: String) {
     let project = thread(app, &input.thread_id).and_then(|t| t.project_id.clone());
-    app.send(THREAD_UPDATE, input, project.as_deref(), label, settle);
+    app.send(
+        THREAD_UPDATE,
+        input,
+        project.as_deref(),
+        label,
+        |app, result| {
+            // The row looks the same from its name.
+            if result.is_ok() {
+                app.say.push(done);
+            }
+            settle(app, result);
+        },
+    );
 }
 
 fn title(app: &App, id: &str) -> String {
@@ -155,7 +167,9 @@ pub fn pin(app: &mut App, id: &str, pinned: bool) {
         pinned: Some(pinned),
         ..blank(id)
     };
-    update(app, input, label);
+    let verb = if pinned { "Pinned" } else { "Unpinned" };
+    let done = format!("{verb} {}", title(app, id));
+    update(app, input, label, done);
 }
 
 /// Archiving doesn't stop work, so say that before hiding work that may still
@@ -235,7 +249,8 @@ pub fn place(app: &mut App, id: &str, placement: Placement) {
         placement: Some(placement),
         ..blank(id)
     };
-    update(app, input, label);
+    let done = format!("Moved {}", title(app, id));
+    update(app, input, label, done);
 }
 
 /// The order a conversation can be moved within, if it has one.
@@ -308,7 +323,11 @@ pub fn move_section(app: &mut App, id: &str, before: Option<String>) {
         section_id: id.into(),
         before_section_id: before,
     };
+    let done = format!("Moved section {}", section_name(app, id));
     app.send(SECTION_MOVE, input, None, label, |app, result| {
+        if result.is_ok() {
+            app.say.push(done);
+        }
         settle(app, result);
     });
 }
@@ -327,7 +346,11 @@ pub fn delete_section(app: &mut App, id: &str) {
         run: Box::new(move |app| {
             app.focus = Some("sidebar-new".into());
             let label = format!("Delete section {name}");
+            let done = format!("Deleted section {name}");
             app.send(SECTION_DELETE, input, None, label, |app, result| {
+                if result.is_ok() {
+                    app.say.push(done);
+                }
                 settle(app, result);
             });
         }),

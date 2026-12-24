@@ -690,3 +690,44 @@ fn many_unconfirmed_actions_leave_room_for_the_page() {
         ui.audit();
     }
 }
+
+/// One notice, whatever it's about, never hides its buttons or what an
+/// approval is for.
+#[test]
+fn a_lone_unconfirmed_action_shows_its_buttons_and_the_page() {
+    for (prompt, waits) in [("hello", "Copy answer"), ("ask", "Allow once")] {
+        let (mut ui, relay) = through();
+        let project = ui.project("shop");
+        let made = ui.call(
+            "thread.start",
+            json!({"requestId": "s", "projectId": project, "agent": "fake",
+                "location": {"kind": "local"}, "access": "edit", "prompt": prompt}),
+        );
+        let id = made["threadId"].as_str().unwrap().to_owned();
+        ui.act(move |app| app.open_thread(id));
+        ui.until_shown("button", waits);
+        relay.set(LOSE_REPLY);
+        ui.act(|app| {
+            let input = serde_json::from_value(json!({"requestId": fresh_id(), "name": "S"}));
+            let label = format!("Commit “{}” to main", "a long subject ".repeat(8));
+            let input: lil_rune_core::protocol::CreateSection = input.unwrap();
+            app.send(methods::SECTION_CREATE, input, None, label, |_, _| {});
+        });
+        ui.until("the loss", |app| app.unresolved.len() == 1);
+        relay.set(PASS);
+        ui.until("the stream", |app| app.live);
+        ui.act(|app| app.show_pane(crate::Pane::Changes));
+        for (width, height) in [(900.0, 540.0), (760.0, 480.0)] {
+            ui.resize(width, height);
+            ui.hold();
+            ui.snap(&format!("recovery-alone-{prompt}-{width}"));
+            for name in ["Retry same request", "I checked it"] {
+                let [_, y, _, high] = ui.rt().find_all_by_role("button", name)[0].rect;
+                let end = y + high;
+                assert!(end <= 60.0 + height * 0.42 + 2.0, "{name} ends at {end}");
+                ui.rt().focus_by_role("button", name);
+                ui.until_in_sight();
+            }
+        }
+    }
+}

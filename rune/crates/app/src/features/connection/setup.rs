@@ -6,6 +6,7 @@ use super::{
     parts::{self, input, state, title},
     saved::Way,
 };
+use crate::ui::Says as _;
 use crate::{App, ui};
 use lil_rune_core::{Launch, ServiceState};
 use rune::{Cx, El, ScrollSpec, col, icon, row, text};
@@ -54,12 +55,10 @@ fn revoked(app: &App, k: &Kit) -> Option<El> {
     if !app.revoked || setup.busy == Some(Busy::Connecting) || setup.problem.is_some() {
         return None;
     }
-    let mut callout = Callout::warning()
-        .wrap_anywhere()
-        .title("Access was removed");
+    let mut callout = Callout::warning().wrap_anywhere();
     callout = match app.features.connection.saved.way {
         Some(Way::Mac) => callout
-            .description("The server stopped accepting this app’s token, so everything it had loaded was cleared. Renew access to reconnect.")
+            .says("Access was removed", "The server stopped accepting this app’s token, so everything it had loaded was cleared. Renew access to reconnect.")
             .child(row().child(ui::button(
                 k,
                 "renew",
@@ -68,7 +67,8 @@ fn revoked(app: &App, k: &Kit) -> Option<El> {
                 setup.busy.is_none(),
                 |app, _| parts::ask_renew(app),
             ))),
-        _ => callout.description(
+        _ => callout.says(
+            "Access was removed",
             "The server stopped accepting this token, so everything the app had loaded was cleared. Enter a new token to reconnect.",
         ),
     };

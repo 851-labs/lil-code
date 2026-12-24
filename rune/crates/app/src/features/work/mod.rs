@@ -119,6 +119,11 @@ fn unconfirmed(app: &App, method: &str, subject: &[(&str, &str)]) -> bool {
     })
 }
 
+/// Follow the calendar of a new task, once the window has drawn it.
+pub fn dates(app: &mut App, tx: &mut rune::Tx) {
+    draft::dates(app, tx);
+}
+
 /// A retry confirmed this command, so its form has done its job. Anything
 /// typed since stays.
 pub fn settled(app: &mut App, item: &Prepared) {

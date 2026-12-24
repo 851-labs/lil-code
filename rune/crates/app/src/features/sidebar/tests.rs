@@ -537,12 +537,14 @@ fn the_row_menu_renames_pins_and_archives() {
 
     menu(&mut ui, &a);
     pick(&mut ui, "menuitem", "Pin");
+    ui.hears("Pinned “Alpha two”");
     until_rows(
         &mut ui,
         &["# Pinned", "Alpha two", "# Conversations", "Beta"],
     );
     menu(&mut ui, &a);
     pick(&mut ui, "menuitem", "Unpin");
+    ui.hears("Unpinned “Alpha two”");
     until_rows(&mut ui, &["Beta", "Alpha two"]);
 
     menu(&mut ui, &b);
@@ -607,7 +609,9 @@ fn sections_are_made_renamed_moved_and_deleted() {
     pick(&mut ui, "menuitemradio", "Two");
     until_rows(&mut ui, &["# One", "# Two", "Alpha", "Beta"]);
     menu(&mut ui, &b);
+    ui.said();
     pick(&mut ui, "menuitem", "Move up");
+    ui.hears("Moved “Beta”");
     until_rows(&mut ui, &["# One", "# Two", "Beta", "Alpha"]);
     menu(&mut ui, &b);
     pick(&mut ui, "menuitem", "Move down");
@@ -632,6 +636,7 @@ fn sections_are_made_renamed_moved_and_deleted() {
     );
     menu(&mut ui, &two);
     pick(&mut ui, "menuitem", "Move up");
+    ui.hears("Moved section “Second”");
     until_rows(
         &mut ui,
         &["# Second", "Alpha", "# One", "# Conversations", "Beta"],

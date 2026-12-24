@@ -1213,3 +1213,63 @@ fn a_late_answer_never_clears_another_task() {
     let draft = &ui.app().features.work.tasks.draft;
     assert_eq!(draft.prompt.text, "second, long instructions");
 }
+
+#[test]
+fn the_calendar_closes_when_focus_leaves_it() {
+    let mut ui = Ui::start();
+    ui.project("Website");
+    enable(&ui);
+    open_tasks(&mut ui);
+    ui.space("button", "New task");
+    ui.space("button", "Choose date");
+    ui.until_shown("button", "Next month");
+    ui.said();
+    let picker = ui.app().features.work.tasks.draft.start.picker().unwrap();
+    let (year, month) = (picker.year(), picker.month());
+    let (year, month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    ui.space("button", "Next month");
+    ui.hears(&super::words::month(year, month));
+    for _ in 0..12 {
+        ui.key(rune::Key::Tab);
+        ui.settle();
+        if !ui.shows("button", "Next month") {
+            break;
+        }
+    }
+    assert!(!ui.shows("button", "Next month"));
+    ui.until_focused("Choose date");
+    // A restart closes it too, and leads back to its button.
+    ui.space("button", "Choose date");
+    ui.until_shown("button", "Next month");
+    ui.come_back();
+    ui.until_focused("Choose date");
+    assert!(!ui.shows("button", "Next month"));
+}
+
+#[test]
+fn an_old_result_never_scrolls_the_agents_back() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    let parent = start_thread(&ui, Some(&project), "read", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    delegate(&mut ui, "one");
+    ui.until("the result", |app| {
+        let list = app.features.work.agents.list.as_ref().unwrap();
+        list.children.iter().all(|child| child.result.is_some())
+    });
+    tap(&mut ui, "button", "Stop");
+    ui.until("the end", |app| {
+        let thread = app.thread();
+        thread.is_some_and(|thread| thread.status.activity() == Activity::Finished)
+    });
+    for _ in 0..3 {
+        ui.act(agents::load);
+        ui.hold();
+        assert!(ui.app().features.work.agents.landed.is_none());
+    }
+}

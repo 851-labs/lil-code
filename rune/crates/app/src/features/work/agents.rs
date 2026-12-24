@@ -89,7 +89,7 @@ pub struct Agents {
     pub problem: Option<Failure>,
     /// The child whose button took focus when the form went away, until its
     /// result is in.
-    landed: Option<String>,
+    pub landed: Option<String>,
     /// Children whose whole result is shown.
     pub expanded: HashSet<String>,
 }
@@ -221,6 +221,7 @@ pub fn load(app: &mut App) {
                 Ok(list) => {
                     agents.failure = None;
                     let last = list.children.last();
+                    let running = last.is_some_and(|child| child.result.is_none());
                     let last = last.map(|child| child.thread_id.clone());
                     // A result comes after focus went there, and pushes it away.
                     let mut done = list.children.iter().filter(|c| c.result.is_some());
@@ -240,7 +241,7 @@ pub fn load(app: &mut App) {
                         // The form for another one goes away.
                         let open = format!("agent-open-{last}");
                         app.leave.push((open, vec!["agents-start".into()]));
-                        state(app).landed = Some(last);
+                        state(app).landed = running.then_some(last);
                     }
                 }
                 Err(failure) => {

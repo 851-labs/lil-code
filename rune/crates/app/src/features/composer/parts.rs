@@ -503,10 +503,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
                 "The server didn’t confirm it. Your message is still here. Check the conversation before sending it again.",
             )
         };
-        let mut callout = Callout::warning()
-            .wrap_anywhere()
-            .title(title)
-            .description(words);
+        let mut callout = Callout::warning().wrap_anywhere().says(title, words);
         if listed.is_none() {
             // The recovery list has its own buttons for the ones it holds.
             let place = place.clone();

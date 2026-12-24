@@ -9,6 +9,12 @@ use rune::LocalTime;
 use rune_kit::{DateTimeValue, DateValue, TimeValue};
 
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/// A month as a screen reader says it.
+pub fn month(year: i32, month: u8) -> String {
+    let name = MONTHS.get(usize::from(month).wrapping_sub(1));
+    format!("{} {year}", name.copied().unwrap_or_default())
+}
+
 const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];

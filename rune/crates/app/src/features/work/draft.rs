@@ -1,7 +1,7 @@
 //! A new task: what the person typed, and whether the server would take it.
 
 use super::{tasks, words};
-use crate::{App, app::now_ms};
+use crate::{App, app::now_ms, ui};
 use lil_rune_core::{
     Failure, fresh_id,
     protocol::{
@@ -9,7 +9,7 @@ use lil_rune_core::{
         TaskTrigger, methods::TASK_CREATE,
     },
 };
-use rune::TextEdit;
+use rune::{TextEdit, Tx};
 use rune_kit::{DateTimeFieldState, SelectState};
 
 /// The agents that can run without anyone present. The rest need a native
@@ -54,6 +54,8 @@ pub struct Draft {
     pub account_menu: SelectState,
     pub model_menu: SelectState,
     pub unit_menu: SelectState,
+    /// The month the calendar shows, and whether focus is in it.
+    pub calendar: Option<(i32, u8, bool)>,
     /// Show what's missing only after the first try.
     pub tried: bool,
     pub sending: bool,
@@ -197,6 +199,8 @@ impl Draft {
     pub fn interrupt(&mut self) {
         self.sending = false;
         self.failure = None;
+        self.start.close_picker();
+        self.calendar = None;
         for menu in [
             &mut self.project_menu,
             &mut self.agent_menu,
@@ -359,6 +363,34 @@ impl Draft {
             trigger,
             paused: self.paused,
         })
+    }
+}
+
+/// Follow the calendar while it's open. Tab leaves it for the button that
+/// opened it, and another month is said.
+pub fn dates(app: &mut App, tx: &mut Tx) {
+    if !app.features.work.tasks.draft.start.is_picker_open() {
+        app.features.work.tasks.draft.calendar = None;
+        return;
+    }
+    let draft = &mut tasks::state(app).draft;
+    let Some(picker) = draft.start.picker() else {
+        return;
+    };
+    let (year, month) = (picker.year(), picker.month());
+    let within = tx.focus_within("task-start-popover-content");
+    let before = draft.calendar.replace((year, month, within));
+    let Some((old_year, old_month, was)) = before else {
+        return;
+    };
+    if was && !within && tx.focused().is_some() {
+        draft.start.close_picker();
+        draft.calendar = None;
+        if tx.focused() != Some("task-start-picker") {
+            ui::land(tx, "task-start-picker", true);
+        }
+    } else if (year, month) != (old_year, old_month) {
+        app.say.push(words::month(year, month));
     }
 }
 

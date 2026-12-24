@@ -898,7 +898,6 @@ fn a_long_preview_is_said_and_read_by_keyboard() {
     ui.hears("Preview ready: 66 messages");
     ui.space("button", "Show all of this message");
     ui.until_focused("Show less of this message");
-    ui.until_in_sight();
     ui.space("button", "Show less of this message");
     ui.until_focused("Show all of this message");
     ui.until_in_sight();
@@ -1013,4 +1012,17 @@ fn an_invitation_retried_from_another_page_is_in_doubt_after_a_removal() {
     a.until("the removal by sync", |app| peers(app) == 1);
     a.settle();
     assert!(a.tree().contains("A device was removed elsewhere"));
+}
+
+#[test]
+fn an_invitations_buttons_are_in_sight_in_a_small_window() {
+    let mut a = device();
+    a.resize(900.0, 540.0);
+    devices(&mut a);
+    a.space("button", "Create invitation");
+    a.until_focused("Copy code");
+    a.until_in_sight();
+    a.space("button", "Show code");
+    a.until_focused("Hide code");
+    a.until_in_sight();
 }

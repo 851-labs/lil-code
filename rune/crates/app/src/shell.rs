@@ -154,6 +154,7 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
     {
         tx.scroll_into_view(key);
     }
+    work::dates(app, tx);
     for words in std::mem::take(&mut app.say) {
         tx.announce(words, LiveRegion::Polite);
     }
@@ -165,6 +166,11 @@ const BACK: Duration = Duration::from_secs(10);
 /// Give focus back to what had it, once its page is read again. Never take it
 /// from something else.
 fn come_back(app: &mut App, tx: &mut Tx) {
+    // Someone pressed Tab, which asked for focus already.
+    if app.tabbed.is_some() {
+        app.back = None;
+        return;
+    }
     let Some(back) = &mut app.back else { return };
     let since = *back.since.get_or_insert_with(Instant::now);
     let here = tx.focused_path();
@@ -220,6 +226,9 @@ fn opener(app: &App, path: &str) -> Option<String> {
     if layer == "organize-menu-menu" {
         return Some("sidebar-organize".into());
     }
+    if layer.starts_with("task-start-popover") {
+        return Some("task-start-picker".into());
+    }
     if let Some(select) = layer.strip_suffix("-content") {
         return Some(format!("{select}-trigger"));
     }
@@ -237,6 +246,8 @@ const BOX: f32 = 96.0;
 const TITLE: f32 = 60.0;
 const BANNER: f32 = 72.0;
 const NOTICE: f32 = 146.0;
+/// The buttons of a lone notice and two lines of its words.
+const BRIEF: f32 = 112.0;
 
 /// How long a Tab may take to land before it goes on elsewhere.
 const TAB: Duration = Duration::from_millis(50);
@@ -405,7 +416,12 @@ fn kit(dark: bool) -> Kit {
     if dark {
         // Badges put this on a lighter fill, where it was hard to read.
         k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.18);
+        // So were blue words on the chosen row.
+        k.c.text_accent = k.c.text_accent.mix(k.c.text_base, 0.2);
     } else {
+        // Blue words were too faint, and quiet ones on the chosen row.
+        k.c.text_accent = k.c.info.fg.mix(k.c.text_base, 0.2);
+        k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.15);
         // The knob of a switch that's off was white on white.
         k.c.knob = k.c.text_muted;
     }
@@ -695,6 +711,10 @@ fn banner(app: &App, k: &Kit) -> Option<El> {
 /// next to the side panel.
 fn room(app: &App, height: f32) -> f32 {
     let alone = app.unresolved.len() == 1 && app.live;
+    if alone && transcript::asks(app) {
+        // What an approval is for matters more. The buttons stay in sight.
+        return (height * 0.2).max(BRIEF);
+    }
     (height * if alone { 0.42 } else { 0.3 }).max(NOTICE)
 }
 
@@ -703,6 +723,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
     let shown = connection::shown(app);
     let mut entries = app.unresolved.iter();
     entries.find(|entry| shown != Some(&entry.item.request_id))?;
+    let alone = app.unresolved.len() == 1;
     let mut list = col()
         .key("recovery")
         .w_full()
@@ -710,9 +731,11 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
         .gap(8.0)
         // Many of them mustn't push the page out of the window.
         .max_h(room(app, height))
-        .scroll(rune::ScrollSpec::default())
         .label("Unconfirmed actions")
         .role("group");
+    if !alone {
+        list = list.scroll(rune::ScrollSpec::default());
+    }
     for entry in &app.unresolved {
         let id = &entry.item.request_id;
         if shown == Some(id) {
@@ -787,27 +810,40 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
             )
             .description(ui::visible(&entry.item.label)),
         );
-        list = list.child(
-            Callout::warning()
-                .wrap_anywhere()
-                .says(
-                    format!(
-                        "{}: {}",
-                        if entry.item.confirmed {
-                            "Not shown yet"
-                        } else {
-                            "Not confirmed"
-                        },
-                        ui::visible(&entry.item.label)
-                    ),
-                    format!("{words} {next}"),
-                )
-                .child(actions.key("actions"))
-                .wrap_anywhere()
-                .build(k)
-                .key(format!("unresolved-{id}"))
-                .role("alert"),
-        );
+        let mut actions = Some(actions.key("actions"));
+        let mut note = Callout::warning();
+        if !alone {
+            note = note.children(actions.take());
+        }
+        let note = note
+            .wrap_anywhere()
+            .says(
+                format!(
+                    "{}: {}",
+                    if entry.item.confirmed {
+                        "Not shown yet"
+                    } else {
+                        "Not confirmed"
+                    },
+                    ui::visible(&entry.item.label)
+                ),
+                format!("{words} {next}"),
+            )
+            .build(k)
+            .key(format!("unresolved-{id}"))
+            .role("alert");
+        list = if alone {
+            // Its words may scroll, but its buttons are always in sight.
+            let words = col()
+                .key("unresolved-words")
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .scroll(rune::ScrollSpec::default());
+            list.child(words.child(note)).children(actions)
+        } else {
+            list.child(note)
+        };
     }
     Some(list)
 }
@@ -955,6 +991,18 @@ mod tests {
                     assert!(ratio >= 4.5, "badge {name} {ratio} dark {dark}");
                 }
                 assert!(words >= 4.5, "words {words} dark {dark}");
+                // The chosen row in a list, in the sidebar too.
+                let row = k.c.pressed;
+                let part = |a: f32, b: f32| a * row.a + b * (1.0 - row.a);
+                let under = 0.2126 * part(row.r, page.r)
+                    + 0.7152 * part(row.g, page.g)
+                    + 0.0722 * part(row.b, page.b);
+                for (name, words) in [("quiet", k.c.text_muted), ("blue", k.c.text_accent)] {
+                    let words = light(words);
+                    let ratio = (under.max(words) + 0.05) / (under.min(words) + 0.05);
+                    assert!(ratio >= 4.5, "{name} on the chosen row {ratio} dark {dark}");
+                }
+                assert!(ratio(k.c.text_accent) >= 4.5, "blue dark {dark}");
             }
         }
     }
