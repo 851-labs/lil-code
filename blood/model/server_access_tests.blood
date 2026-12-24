@@ -1,0 +1,121 @@
+namespace model
+
+test "only known methods, fields and grants allow anything" {
+    let r = AccessSample.Current.report()
+    assert r.can_read() && r.can_send(true) && r.can_steer()
+    r.capabilities.push("unknown")
+    r.methods.push("unknown")
+    r.grants = .Some(["read", "run", "approve", "unknown"])
+    assert r.can_send(true) && r.can_steer()
+    r.capabilities = ["unknown"]
+    assert !r.can_steer()
+    r.start_fields.retain { f => f != "requestId" }
+    assert !r.can_send(false)
+    r.methods.retain { m => m != "thread.list" }
+    assert !r.compatible() && !r.can_read()
+    let older = AccessSample.Older.report()
+    assert older.can_send(false) && !older.can_send(true) && !older.can_steer()
+}
+test "an unknown grant or missing access never turns into permission" {
+    let missing = AccessSample.MissingAccess.report()
+    assert missing.access().is_none() && missing.can_read()
+    missing.verified_read = false
+    assert !missing.can_read()
+    for sample in [AccessSample.Newer, AccessSample.UnfamiliarGrant, AccessSample.MissingAccess, AccessSample.Denied, AccessSample.Offline, AccessSample.Incompatible] {
+        let r = sample.report()
+        r.approval = AccessSample.Approval.report().approval
+        assert !r.can_decide() && !r.can_steer() && !r.can_send(false)
+        let state = AccessState.new(r)
+        for allow in [true, false] { assert state.perform(.Request(.Decide { approval: "sample-update", allow })).is_none() }
+    }
+    assert AccessSample.Newer.report().can_read()
+}
+test "a decision is exclusive, and a late answer can't undo a replacement" {
+    let s = AccessState.new(AccessSample.Approval.report())
+    assert !s.report.idle()
+    assert s.perform(.Request(.Decide { approval: "another", allow: true })).is_none()
+    let asked = AccessRequest.Decide { approval: "sample-update", allow: false }
+    assert s.perform(.Request(asked.clone())) is .Some(.Run { ticket: first, request, .. }) && request == asked
+    assert s.perform(.Request(asked.clone())).is_none() && s.perform(.Request(.Check)).is_none()
+    let _ = s.perform(.Replace(AccessSample.Denied.report()))
+    let _ = s.perform(.Result { ticket: 1, report: AccessSample.Current.report() })
+    assert s.report.connection == ServerConnection.Denied && s.pending.is_none() && s.receipt == ""
+    let _ = s.perform(.Request(.Check))
+    let _ = s.perform(.Cancel)
+    let _ = s.perform(.Result { ticket: 3, report: AccessSample.Current.report() })
+    assert s.report.connection == ServerConnection.Denied && s.pending.is_none()
+}
+/// Sends a request and lets the helper answer it.
+priv fn ask(mut s: AccessState, mut helper: MockHelper, move request: AccessRequest) {
+    if s.perform(.Request(move request)) is .Some(.Run { ticket, request: sent, report }) {
+        let answer = helper.run(ticket, sent, report)
+        let _ = s.perform(move answer)
+    }
+}
+test "the second window learns of a decision without claiming it" {
+    for allow in [true, false] {
+        let helper = AccessSample.Approval.helper()
+        let first = AccessState.new(AccessSample.Approval.report())
+        let second = first.clone()
+        ask(mut first, mut helper, .Decide { approval: "sample-update", allow })
+        assert first.receipt == if allow { "Allowed once" } else { "Denied" }
+        assert second.report.approval.is_some()
+        ask(mut second, mut helper, .Decide { approval: "sample-update", allow: !allow })
+        assert second.report == first.report && second.receipt == ""
+    }
+}
+test "access that is lost during a decision doesn't look like success" {
+    let helper = AccessSample.Revoked.helper()
+    let s = AccessState.new(AccessSample.Revoked.report())
+    ask(mut s, mut helper, .Decide { approval: "sample-update", allow: true })
+    assert s.report.headline() == "Access denied" && s.receipt == "" && s.pending.is_none()
+}
+test "an update replaces the instance without adding permissions" {
+    let r = AccessSample.Update.report()
+    r.grants = .Some(["read", "unrecognized"])
+    let helper = MockHelper.new(.Ready(r.clone()))
+    let s = AccessState.new(r)
+    ask(mut s, mut helper, .Update("sample"))
+    assert s.receipt == "Updated" && s.report.grants == r.grants && !s.report.can_send(false)
+    assert s.report.managed_instance != "sample" && s.report.available_update() == ""
+    assert (try helper.update("sample")) == .Err(HelperFailure.Changed)
+}
+test "stopping checks the owner and the work again" {
+    let observed = AccessSample.Update.report()
+    let cases = [
+        (ServerReport { managed_instance: "other", ..observed.clone() }, HelperFailure.Changed)
+        (ServerReport { managed_instance: "", ..observed.clone() }, HelperFailure.Denied)
+        (ServerReport { connection: .Denied, ..observed.clone() }, HelperFailure.Denied)
+        (ServerReport { host: .Mini, ..observed.clone() }, HelperFailure.Denied)
+        (ServerReport { work: .Running, ..observed.clone() }, HelperFailure.Busy)
+        (ServerReport { work: .Unknown("future"), ..observed.clone() }, HelperFailure.Busy)
+        (AccessSample.Approval.report(), HelperFailure.Busy)
+    ]
+    for c in cases {
+        let helper = MockHelper.new(.Ready(c.0.clone()))
+        assert (try helper.stop("sample")) is .Err(why) && why == c.1
+        assert helper.state == .Ready(c.0.clone())
+        let state = AccessState.new(c.0)
+        assert state.perform(.Request(.Update("sample"))).is_none()
+    }
+}
+test "a failed discovery doesn't mean that the profile is vacant" {
+    for state in [HelperDiscovery.Stale, HelperDiscovery.Starting, HelperDiscovery.Occupied, HelperDiscovery.Unavailable] {
+        let helper = MockHelper.new(state.clone())
+        assert (try helper.ensure()) == .Err(HelperFailure.Unresolved)
+        assert (try helper.stop("sample")) is .Err(why) && why == HelperFailure.Unresolved
+        assert helper.state == state
+    }
+    let vacant = MockHelper.new(.Vacant)
+    let first = vacant.ensure()?
+    assert vacant.ensure()? == first
+}
+test "every sample explains itself" {
+    let headlines = [s.report().headline() for s in AccessSample.all()]
+    assert headlines == [
+        "Connected", "Limited features", "Read only", "Incompatible server", "Read only", "Read only"
+        "Access denied", "Offline", "Update available", "Update waiting", "Approval needed", "Approval needed"
+    ]
+    assert AccessSample.Older.report().detail() == "You can send text. Update this server for attachments and steering."
+    assert AccessSample.Busy.report().detail() == "The current turn can finish before the server is updated."
+}
