@@ -8373,6 +8373,7 @@ pub extern service Super {
     @objc_super("complete:") fn complete(o: Obj, own: Obj, a0: Option<Obj>)
     @objc_super("setSelectedRange:") fn set_selected_range(o: Obj, own: Obj, move a0: NSRange)
     @objc_super("drawInsertionPointInRect:color:turnedOn:") fn draw_insertion_point_in_rect_color_turned_on(o: Obj, own: Obj, move a0: objc.CgRect, a1: Obj, a2: bool)
+    @objc_super("performClose:") fn perform_close(o: Obj, own: Obj, a0: Option<Obj>)
     @objc_super("validateMenuItem:") fn validate_menu_item(o: Obj, own: Obj, a0: Obj) -> bool
     @objc_super("validateUserInterfaceItem:") fn validate_user_interface_item(o: Obj, own: Obj, a0: Obj) -> bool
     @objc_super("canBecomeKeyWindow") fn can_become_key_window(o: Obj, own: Obj) -> bool

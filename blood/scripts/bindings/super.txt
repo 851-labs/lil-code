@@ -4,7 +4,7 @@ mouseEntered: mouseExited: rightMouseDown: otherMouseDown: scrollWheel: keyDown:
 acceptsFirstResponder acceptsFirstMouse: hitTest: menuForEvent: isFlipped intrinsicContentSize fittingSize alignmentRectInsets sizeToFit didAddSubview: willRemoveSubview:
 setHidden: isHidden isEnabled setEnabled: setNeedsDisplay: setNeedsLayout: cancelOperation: insertText:replacementRange: setMarkedText:selectedRange:replacementRange: unmarkText
 didChangeText insertNewline: insertTab: insertBacktab: doCommandBySelector: paste: copy: cut: selectAll: undo: redo: complete: setSelectedRange: drawInsertionPointInRect:color:turnedOn:
-drawBackgroundInRect: validateMenuItem: validateUserInterfaceItem: canBecomeKeyWindow canBecomeMainWindow sendEvent: close orderOut: makeKeyAndOrderFront: makeFirstResponder:
+drawBackgroundInRect: performClose: validateMenuItem: validateUserInterfaceItem: canBecomeKeyWindow canBecomeMainWindow sendEvent: close orderOut: makeKeyAndOrderFront: makeFirstResponder:
 setFrame:display: performClick: setTitle: setStringValue: setSelectedSegment: tile reflectScrolledClipView: setDocumentView: scrollToPoint: constrainBoundsRect: accessibilityLabel accessibilityValue
 accessibilityPerformPress isAccessibilityElement accessibilityChildren shouldDelayWindowOrderingForEvent: mouseDownCanMoveWindow allowsVibrancy isOpaque highlight: viewWillDraw
 prepareForReuse draggingEntered: draggingUpdated: draggingExited: performDragOperation: textDidChange: textDidEndEditing: textDidBeginEditing: drawInteriorWithFrame:inView: drawingRectForBounds:

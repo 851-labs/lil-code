@@ -1,0 +1,64 @@
+/// The small window of the welcome screen and the account setup.
+///
+/// It closes with Escape and ⌘W, also as a sheet. While it fades away over the editor it takes
+/// neither the mouse nor the keyboard.
+namespace client
+
+/// `host` is the delegate: the `host` of an `AccountSetupPanel`, which also answers Escape.
+fn new_setup_window(host: mac.Obj, size: objc.CgSize) -> mac.Obj needs { mac.UI } {
+    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskClosable | mac.NSWindowStyleMaskFullSizeContentView
+    let frame = mac.rect(0.0, 0.0, size.width, size.height)
+    let window = mac.Kit.autorelease(mac.Kit.init_window(mac.Kit.alloc(setup_window_class()), frame, style, mac.NSBackingStoreBuffered, false))
+    let _ = window.put(host)
+    window.set_title_visibility(mac.NSWindowTitleHidden)
+    window.set_titlebar_appears_transparent(true)
+    window.set_movable_by_window_background(true)
+    window.set_opaque(false)
+    window.set_background_color(.Some(mac.NSColor.clear_color()))
+    window.set_released_when_closed(false)
+    window.set_restorable(false)
+    window.set_tabbing_mode(mac.NSWindowTabbingModeDisallowed)
+    window.set_autorecalculates_key_view_loop(true)
+    window.set_delegate(.Some(host))
+    window
+}
+priv fn escape(this: mac.Obj) needs { mac.UI } { if this.has_me() { AccountSetupPanel { host: this.me<mac.Obj>().get() }.escape() } }
+
+priv fn setup_window_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCSetupWindow") is .Some(k) { return k }
+    let c = mac.define(c"LCSetupWindow", mac.NSWindow.class_())
+    let own = c.own
+    c.on(c"canBecomeKeyWindow", mac.On.ask() { this => !this.ignores_mouse_events() && mac.Super.can_become_key_window(this, own) })
+    c.on(c"canBecomeMainWindow", mac.On.ask() { this => !this.ignores_mouse_events() && mac.Super.can_become_main_window(this, own) })
+    c.on(c"cancelOperation:", mac.On.object() { this, _sender => if !this.ignores_mouse_events() && this.attached_sheet().is_none() { escape(this) } })
+    c.on(c"performClose:", mac.On.maybe() { this, sender =>
+        if this.sheet_parent() is .Some(parent) { close_sheet(this, parent) } else { mac.Super.perform_close(this, own, sender) }
+    })
+    c.on(c"performKeyEquivalent:", mac.On.ask_object() { this, event =>
+        if this.ignores_mouse_events() { return false }
+        if this.attached_sheet().is_none() { if takes_key(this, event) { return true } }
+        mac.Super.perform_key_equivalent(this, own, event)
+    })
+    c.done()
+}
+/// AppKit disables the close button of a sheet. End the sheet before closing, so that
+/// `windowWillClose` reports the usual cancellation once.
+priv fn close_sheet(this: mac.Obj, parent: mac.Obj) needs { mac.UI } {
+    if this.ignores_mouse_events() || this.attached_sheet().is_some() || !this.has_me() { return }
+    if !(AccountSetupPanel { host: this.me<mac.Obj>().get() }).can_close() { return }
+    parent.end_sheet_return_code(this, mac.NSModalResponseCancel)
+    this.close()
+}
+priv fn takes_key(this: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
+    let held = event.modifier_flags() & (CMD | OPTION | CTRL | SHIFT)
+    let key = event.characters_ignoring_modifiers()
+    if key == "\u{1b}" && held == NONE {
+        if !event.is_a_repeat() { escape(this) }
+        return true
+    }
+    if key == "w" && held == CMD {
+        if !event.is_a_repeat() { this.perform_close(.None) }
+        return true
+    }
+    false
+}

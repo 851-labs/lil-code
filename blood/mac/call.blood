@@ -143,12 +143,13 @@ pub fn every(seconds: f64, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs {
 /// modes by the address of their constant, so a copy of its text would add the link to no mode at all.
 pub fn Obj.start_link(link: Obj) needs { UI } { Kit.add_link(link, NSRunLoop.main_run_loop(), Kit.d_NSRunLoopCommonModes().read()) }
 /// Runs `changes` inside an animation group, then `done`. Change views through `animator()`.
-pub fn animate(seconds: f64, timing: str, move changes: objc.ObjcBlock<fn(Obj) -> ()>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+/// `timing` is a `CAMediaTimingFunction`.
+pub fn animate(seconds: f64, timing: Obj, move changes: objc.ObjcBlock<fn(Obj) -> ()>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
     let inner = block_object(move changes)
     let finish = block_object(move done)
     let outer = block_object(Do.object() { context =>
         context.set_duration(seconds)
-        context.set_timing_function(.Some(CAMediaTimingFunction.function_with_name(timing)))
+        context.set_timing_function(.Some(timing))
         CallObject { block: .Some(inner) }.run(context)
     })
     Kit.animation_group(NSAnimationContext.class_(), outer, finish)
