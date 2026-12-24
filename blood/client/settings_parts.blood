@@ -19,3 +19,13 @@ fn symbol_view(points: f64) -> mac.Obj needs { mac.UI } {
     view.set_accessibility_element(false)
     view
 }
+/// Segments for one choice. Listen with `on_action` and read `selected_segment()`.
+fn segmented_control(labels: Vec<str>, name: str) -> mac.Obj needs { mac.UI } {
+    let view = mac.make_view(mac.NSSegmentedControl.class_())
+    view.set_tracking_mode(mac.NSSegmentSwitchTrackingSelectOne)
+    view.set_control_size(mac.NSControlSizeLarge)
+    view.set_segment_count(labels.len().to_i64())
+    for i in 0..labels.len() { view.set_label_for_segment(labels[i], i.to_i64()) }
+    view.set_accessibility_label(name)
+    view
+}
