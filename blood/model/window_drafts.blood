@@ -10,6 +10,9 @@ pub struct WindowDrafts {
     pub revision: u64 = 0
     /// The last save failed.
     pub problem: bool = false
+    /// Starts every request ID. A server remembers those across launches, so a
+    /// live window puts something random here.
+    pub session: str = ""
     /// Numbers the editor's requests.
     priv requests: u64 = 0
     priv saving: Option<Saving> = .None
@@ -18,7 +21,8 @@ pub struct WindowDrafts {
 }
 @derive(Copy) struct Saving { revision: u64, flush: bool }
 
-/// Drafts that stay in memory unless a verified workspace saves them.
+/// Drafts that stay in memory unless a verified workspace saves them. That
+/// one also sets `session`.
 pub fn WindowDrafts.new(move value: SavedWindow, persistent: bool) -> WindowDrafts { WindowDrafts { value: move value, persistent } }
 
 /// What the workspace lets this window ask for.
@@ -65,7 +69,7 @@ pub fn WindowDrafts.begin_submission(mut d: WindowDrafts, id: str, initial_model
     if d.value.selected != id || !has_message(draft.text) { return .None }
     if draft.request.is_none() {
         d.requests += 1
-        let request = SavedRequest { id: "${d.value.id}request-${d.requests}" }
+        let request = SavedRequest { id: "${d.session}request-${d.requests}" }
         if id.is_empty() { request.model = initial_model.clone() } else { request.head_turn_id = head_turn_id.clone() }
         draft.request = .Some(move request)
     }

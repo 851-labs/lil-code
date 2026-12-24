@@ -5,7 +5,7 @@ namespace model
 /// Names a row across every redraw: the same entry can be in two turns, and
 /// one entry can have several rows.
 @derive(Eq, Hash) pub struct NodeId { pub turn: str, pub entry: str, pub part: NodePart = NodePart.Content }
-@derive(Eq, Hash) pub enum NodePart {
+@derive(Copy, Eq, Hash) pub enum NodePart {
     Content
     Work
     Group
