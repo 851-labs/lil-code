@@ -1,0 +1,102 @@
+/// Scroll views that hand the wheel to the page around them when they can't use it.
+namespace kit
+
+/// Short examples on a scrolling page should not trap the wheel.
+/// An overflowing list or editor keeps its own scrolling and momentum.
+pub fn forward_scroll_if_content_fits(scroll: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
+    let .Some(document) = scroll.document_view() else { return false }
+    let .Some(parent) = scroll.enclosing_scroll_view() else { return false }
+    if document.frame().size.height > scroll.content_size().height { return false }
+    parent.scroll_wheel(event)
+    true
+}
+
+/// A vertical scroll view around `document`.
+///
+/// With `forwards_at_edges`, the page behind it starts to move once the document reaches its end.
+pub fn scroll_view(document: mac.Obj, forwards_at_edges: bool) -> mac.Obj needs { mac.UI } {
+    let scroll = mac.make_view(document_scroll_class())
+    let _ = scroll.put(forwards_at_edges)
+    set_up(scroll)
+    scroll.set_has_vertical_scroller(true)
+    scroll.set_document_view(.Some(document))
+    scroll
+}
+/// A wide block can pan sideways, but the enclosing document owns every vertical gesture.
+pub fn horizontal_scroll_view(document: mac.Obj) -> mac.Obj needs { mac.UI } {
+    let scroll = mac.make_view(horizontal_scroll_class())
+    let _ = scroll.put(false)
+    set_up(scroll)
+    scroll.set_has_horizontal_scroller(true)
+    scroll.set_has_vertical_scroller(false)
+    scroll.set_vertical_scroll_elasticity(mac.NSScrollElasticityNone)
+    scroll.set_document_view(.Some(document))
+    scroll
+}
+priv fn set_up(scroll: mac.Obj) needs { mac.UI } {
+    scroll.set_draws_background(false)
+    scroll.set_autohides_scrollers(true)
+    scroll.set_scroller_style(mac.NSScrollerStyleOverlay)
+    scroll.set_automatically_adjusts_content_insets(false)
+}
+
+/// The view's state is whether it forwards at its edges.
+priv fn document_scroll_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCDocumentScrollView") is .Some(k) { return k }
+    let c = mac.define(c"LCDocumentScrollView", mac.NSScrollView.class_())
+    let own = c.own
+    c.on(c"viewDidMoveToWindow", mac.On.run() { this =>
+        mac.Super.view_did_move_to_window(this, own)
+        if this.me<bool>().get() {
+            let alone = this.enclosing_scroll_view().is_none()
+            this.set_vertical_scroll_elasticity(if alone { mac.NSScrollElasticityAutomatic } else { mac.NSScrollElasticityNone })
+        }
+    })
+    c.on(c"scrollWheel:", mac.On.object() { this, event =>
+        if forward_scroll_if_content_fits(this, event) { return }
+        if this.me<bool>().get() && forward_scroll_at_edge(this, event) { return }
+        mac.Super.scroll_wheel(this, own, event)
+    })
+    c.done()
+}
+/// An embedded transcript can be taller than its preview. At either limit
+/// the page should start moving on the very first outward tick.
+priv fn forward_scroll_at_edge(scroll: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
+    let .Some(document) = scroll.document_view() else { return false }
+    let .Some(parent) = scroll.enclosing_scroll_view() else { return false }
+    let dy = if document.is_flipped() { event.scrolling_delta_y() } else { -event.scrolling_delta_y() }
+    let visible = scroll.document_visible_rect()
+    let all = document.bounds()
+    let at_top = dy > 0.0 && visible.origin.y <= all.origin.y
+    let at_bottom = dy < 0.0 && visible.origin.y + visible.size.height >= all.origin.y + all.size.height
+    if !at_top && !at_bottom { return false }
+    parent.scroll_wheel(event)
+    true
+}
+
+/// The view's state is whether the current gesture pans it.
+priv fn horizontal_scroll_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCHorizontalScrollView") is .Some(k) { return k }
+    let c = mac.define(c"LCHorizontalScrollView", mac.NSScrollView.class_())
+    let own = c.own
+    c.on(c"scrollWheel:", mac.On.object() { this, event =>
+        if pans(this, event) {
+            mac.Super.scroll_wheel(this, own, event)
+        } else if this.enclosing_scroll_view() is .Some(parent) {
+            parent.scroll_wheel(event)
+        }
+    })
+    c.done()
+}
+/// Trackpads also send events without movement. Send the end of a pan to
+/// the same scroller without claiming the start of a vertical swipe.
+priv fn pans(scroll: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
+    let x = event.scrolling_delta_x().abs()
+    let y = event.scrolling_delta_y().abs()
+    let ending = event.phase() & (mac.NSEventPhaseEnded | mac.NSEventPhaseCancelled) != 0 || event.momentum_phase() == mac.NSEventPhaseEnded
+    if !ending || x + y > 0.0 {
+        let wide = match scroll.document_view() { .Some(d) => d.frame().size.width > scroll.content_size().width, .None => false }
+        scroll.me<bool>().set(x > y && wide)
+    }
+    scroll.me<bool>().get()
+}
