@@ -65,6 +65,11 @@ pub struct State {
 }
 
 impl State {
+    /// Whether the projects have loaded from this server.
+    pub fn projects_ready(&self) -> bool {
+        self.loads.projects_ready
+    }
+
     /// Drop everything loaded from a server. Typed words stay with what they
     /// were typed for.
     pub fn forget(&mut self) {

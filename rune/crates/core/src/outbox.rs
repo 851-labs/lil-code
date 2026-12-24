@@ -41,6 +41,14 @@ pub struct Prepared {
     /// A newer choice was confirmed since, and repeating this could undo it.
     #[serde(default)]
     pub outdated: bool,
+    /// The server did it, but the app had disconnected and never showed what
+    /// came of it. Sending it again only returns the same answer.
+    #[serde(default)]
+    pub confirmed: bool,
+    /// The project's folder when it was made, for work that would go wherever
+    /// the project points by the time it's sent again.
+    #[serde(default)]
+    pub folder: Option<String>,
     #[serde(skip)]
     pub(crate) private: bool,
 }
@@ -80,6 +88,8 @@ impl Prepared {
             issue: String::new(),
             made: moment(),
             outdated: false,
+            confirmed: false,
+            folder: None,
         })
     }
 
@@ -158,6 +168,12 @@ impl Outbox {
             .map_err(failed)?;
         file.sync_all().map_err(failed)?;
         fs::rename(part, path).map_err(failed)
+    }
+
+    /// Bring back a command whose answer came when nothing could show it.
+    pub fn keep(&self, item: &Prepared) {
+        // Without it the work is still done, only not shown.
+        self.save(item).ok();
     }
 
     /// Save what's now known about a command that's already here.

@@ -11,7 +11,10 @@ use lil_rune_core::{
     model::{self, Thread},
     protocol::{
         Account, Agent, Empty, Preferences, ProjectView, Sidebar,
-        methods::{CLIENT_ISSUE, Method},
+        methods::{
+            CLIENT_ISSUE, DEVICE_INVITE, Method, QUEUE_ADD, SUBAGENT_START, TASK_CREATE,
+            THREAD_FORK, THREAD_REWIND, THREAD_START, TURN_RETRY, TURN_START, TURN_STEER,
+        },
     },
 };
 use rune_kit::shell::PaneState;
@@ -284,7 +287,12 @@ impl App {
             .filter(|entry| entry.item.unsaved())
             .partition(|entry| same && api.repeatable(&entry.item));
         self.unresolved = lost;
+        let chosen = std::mem::take(&mut self.chosen);
         self.disconnect();
+        if same {
+            // Those kept above still mustn't undo a newer choice.
+            self.chosen = chosen;
+        }
         if !same {
             self.features.leave();
             self.device = device;
@@ -593,59 +601,102 @@ impl App {
         let Some(api) = self.api.clone() else {
             return done(self, Err(Failure::Offline));
         };
-        let item = match api.prepare(method, &input, project, label) {
+        let mut item = match api.prepare(method, &input, project, label) {
             Ok(item) => item,
             Err(failure) => return done(self, Err(failure)),
         };
+        item.folder = self.place(&item).flatten();
         let epoch = self.epoch;
         let (sent, then) = (item.clone(), api.clone());
-        let work = async move { api.command::<O>(&sent).await };
-        self.link.run(work, move |app, result: Outcome<O>| {
-            if app.epoch != epoch {
-                let known = !matches!(&result, Err(failure) if failure.uncertain());
-                app.late(&then, &item, known, result.is_ok());
-                // Nothing else remembers it. Terminals settle their own.
-                if item.unsaved() && !item.method.starts_with("terminal.") {
-                    match result {
-                        Ok(_) => app.notify(format!("Confirmed: {}", item.label)),
-                        Err(failure) if failure.uncertain() => app.unconfirmed(&item),
-                        Err(failure) => app.notify(format!("{}: {failure}", item.label)),
-                    }
+        let work = async move { api.answer::<O>(&sent).await };
+        self.link
+            .run(work, move |app, result: Outcome<(O, Value)>| {
+                if app.epoch != epoch {
+                    let result = result.map(|(_, value)| value);
+                    return app.late(&then, &item, true, result);
                 }
-                return;
-            }
-            if result.is_ok() {
-                app.choose(&item);
-            }
-            if let Err(failure) = &result
-                && failure.uncertain()
-            {
-                app.unresolved.push(Unresolved {
-                    item,
-                    failure: Some(failure.clone()),
-                    retrying: false,
-                });
-                app.unresolved.sort_by_key(|entry| entry.item.made);
-            }
-            done(app, result);
-        });
+                let result = result.map(|(output, _)| output);
+                if result.is_ok() {
+                    app.choose(&item);
+                }
+                if let Err(failure) = &result
+                    && failure.uncertain()
+                {
+                    app.unresolved.push(Unresolved {
+                        item,
+                        failure: Some(failure.clone()),
+                        retrying: false,
+                    });
+                    app.unresolved.sort_by_key(|entry| entry.item.made);
+                }
+                done(app, result);
+            });
     }
 
-    /// An answer that came after its connection ended. The next one may list
-    /// the command already, and must know about a choice it confirmed.
-    fn late(&mut self, then: &Api, item: &Prepared, known: bool, done: bool) {
-        if done {
-            remember(then, item);
+    /// An answer that came after its connection ended.
+    fn late(&mut self, then: &Api, item: &Prepared, first: bool, result: Outcome<Value>) {
+        let id = &item.request_id;
+        // An earlier try may have worked, whatever this one says.
+        let only = first && self.unresolved_mut(id).is_none_or(|e| e.failure.is_none());
+        let known = match &result {
+            Ok(_) => true,
+            Err(failure) if only => !failure.uncertain(),
+            Err(failure) => failure.answers_command(),
+        };
+        let here = |api: &Arc<Api>| api.device_id() == then.device_id() && api.repeatable(item);
+        let back = self.api.as_ref().is_some_and(here);
+        // Terminals show what became of theirs.
+        let quiet = item.method.starts_with("terminal.");
+        match result {
+            Ok(value) => {
+                remember(then, item);
+                if back && !quiet {
+                    if !matches!(self.route, Route::Settings(_)) {
+                        self.follow = Some(("composer-text".into(), &["recovery"]));
+                    }
+                    self.confirmed(item, &value);
+                    return self.refresh(&Hint::Everything);
+                }
+                if shows(item) {
+                    let mut item = item.clone();
+                    item.confirmed = true;
+                    then.outbox.keep(&item);
+                    if let Some(entry) = self.unresolved_mut(id) {
+                        entry.item = item;
+                        entry.failure = None;
+                    }
+                    return;
+                }
+                if !quiet {
+                    self.notify(format!("Confirmed: {}", item.label));
+                }
+            }
+            Err(failure) if known && !quiet => {
+                self.notify(format!("{}: {failure}", item.label));
+            }
+            Err(_) if first && item.unsaved() && !quiet => self.unconfirmed(item),
+            Err(_) => {}
         }
-        let count = self.unresolved.len();
         if known {
-            let id = &item.request_id;
-            self.unresolved.retain(|entry| entry.item.request_id != *id);
+            // One that's on its way again waits for that answer.
+            self.unresolved
+                .retain(|entry| entry.retrying || entry.item.request_id != item.request_id);
         }
-        if done && self.unresolved.len() < count {
-            self.choose(item);
-            self.notify(format!("Confirmed: {}", item.label));
-        }
+    }
+
+    /// The server did what a saved command asked. Go on as if its first answer
+    /// had come.
+    fn confirmed(&mut self, item: &Prepared, value: &Value) {
+        let id = &item.request_id;
+        self.unresolved.retain(|entry| entry.item.request_id != *id);
+        self.choose(item);
+        composer::settled(self, id, value);
+        work::settled(self, item);
+        accounts::resumed(self, item, value);
+        connection::resumed(self, item, value);
+        devices::resumed(self, item, value);
+        transcript::resumed(self, item, value);
+        self.notify(format!("Confirmed: {}", item.label));
     }
 
     /// A confirmed choice settles the older ones about the same thing, and
@@ -681,11 +732,41 @@ impl App {
         item.outdated || waiting.chain(&self.chosen).any(|new| undoes(new, item))
     }
 
+    /// The project's folder now, for work that goes wherever that is. `None`
+    /// for anything else.
+    fn place(&self, item: &Prepared) -> Option<Option<String>> {
+        let method = item.method.as_str();
+        let goes = [THREAD_START.name(), TASK_CREATE.name(), CLIENT_ISSUE.name()];
+        let input = item.value().ok().filter(|_| goes.contains(&method))?;
+        let project = input["projectId"].as_str()?;
+        Some(self.project(project).and_then(|p| p.path.clone()))
+    }
+
+    /// Whether repeating this would act in a different folder than the one it
+    /// was made for. A token for the old folder has ended with it.
+    pub fn moved(&self, item: &Prepared) -> bool {
+        let token = item.method == CLIENT_ISSUE.name();
+        if item.folder.is_none() || item.confirmed && !token {
+            return false;
+        }
+        // Changing trust alone ends a token too.
+        token && self.overtaken(item)
+            || self.placed(item) && self.place(item) != Some(item.folder.clone())
+    }
+
+    /// Whether it's known yet where repeating this would act.
+    pub fn placed(&self, item: &Prepared) -> bool {
+        item.folder.is_none() || self.features.sidebar.projects_ready()
+    }
+
     /// Resend the exact saved request. Only a person's press may call this.
     pub fn retry(&mut self, request_id: &str) {
         let mut entries = self.unresolved.iter();
         let entry = entries.find(|entry| entry.item.request_id == request_id);
-        if entry.is_none_or(|entry| self.overtaken(&entry.item)) {
+        if entry.is_none_or(|entry| {
+            let item = &entry.item;
+            self.overtaken(item) || self.moved(item) || !self.placed(item)
+        }) {
             return;
         }
         let Some(api) = self.api.clone() else {
@@ -694,10 +775,6 @@ impl App {
         let Some(entry) = self.unresolved_mut(request_id) else {
             return;
         };
-        if entry.item.method == CLIENT_ISSUE.name() {
-            // Its answer holds a token, which only that page can show.
-            return connection::recover_token(self, request_id);
-        }
         if std::mem::replace(&mut entry.retrying, true) {
             return;
         }
@@ -706,22 +783,17 @@ impl App {
         let work = async move { api.send(&item).await };
         self.link.run(work, move |app, result: Outcome<Value>| {
             if app.epoch != epoch {
-                let known = !matches!(&result, Err(failure) if !failure.answers_command());
-                return app.late(&then, &sent, known, result.is_ok());
+                return app.late(&then, &sent, false, result);
+            }
+            // Its first answer came after all, and was shown.
+            if app.unresolved_mut(&id).is_none() {
+                return;
             }
             let label = sent.label.clone();
             match result {
                 Ok(value) => {
-                    app.unresolved.retain(|entry| entry.item.request_id != id);
-                    app.choose(&sent);
-                    composer::settled(app, &id, &value);
-                    work::settled(app, &sent);
-                    accounts::resumed(app, &sent, &value);
-                    connection::resumed(app, &sent);
-                    devices::resumed(app, &sent, &value);
-                    transcript::resumed(app, &sent, &value);
                     app.after_notice();
-                    app.notify(format!("Confirmed: {label}"));
+                    app.confirmed(&sent, &value);
                 }
                 Err(failure) if failure.answers_command() => {
                     app.unresolved.retain(|entry| entry.item.request_id != id);
@@ -822,6 +894,24 @@ struct Choice {
     writes: Vec<String>,
 }
 
+/// Commands whose answer opens or shows something, or clears what was typed.
+fn shows(item: &Prepared) -> bool {
+    [
+        THREAD_START.name(),
+        TURN_START.name(),
+        TURN_STEER.name(),
+        QUEUE_ADD.name(),
+        TASK_CREATE.name(),
+        SUBAGENT_START.name(),
+        TURN_RETRY.name(),
+        THREAD_FORK.name(),
+        THREAD_REWIND.name(),
+        CLIENT_ISSUE.name(),
+        DEVICE_INVITE.name(),
+    ]
+    .contains(&item.method.as_str())
+}
+
 /// Whether repeating the older command would undo the newer choice. For
 /// example, turning tasks on after turning them off.
 pub(crate) fn undoes(new: &Prepared, old: &Prepared) -> bool {
@@ -866,6 +956,12 @@ fn choice(item: &Prepared) -> Option<Choice> {
         "account.remove" => {
             let thing = format!("account {}", text("accountId")?);
             (thing, all(&["name", "key", "login"]))
+        }
+        // Changing the project's folder or trust ends its tokens.
+        "client.issue" => {
+            also.push("folder".into());
+            let token = format!("token {}", item.request_id);
+            (format!("project {}", text("projectId")?), vec![token])
         }
         "extension.enable" | "extension.revoke" => {
             let (project, path) = (text("projectId")?, text("path")?);

@@ -23,7 +23,9 @@ use rune_kit::{
     ButtonVariant, Callout, Checkbox, DescriptionList, Dialog, Kit, Select, SelectAppearance,
     SelectOption, SelectState, TextInput,
 };
-use std::{sync::Arc, time::Duration};
+use serde::Deserialize;
+use serde_json::Value;
+use std::time::Duration;
 
 const SCOPES: [Scope; 10] = [
     Scope::Read,
@@ -206,46 +208,6 @@ fn lost(app: &App) -> Option<&Unresolved> {
     all.find(|entry| entry.item.method == CLIENT_ISSUE.name())
 }
 
-/// Resend the exact saved request and show the token it returns.
-pub fn recover(app: &mut App, id: &str) {
-    let Some(api) = app.api.clone() else { return };
-    let Some(entry) = app
-        .unresolved
-        .iter_mut()
-        .find(|entry| entry.item.request_id == id && !entry.retrying)
-    else {
-        return;
-    };
-    entry.retrying = true;
-    let item = entry.item.clone();
-    let scopes = serde_json::from_str::<Issue>(item.body())
-        .map(|input| input.scopes.iter().map(|s| s.as_str().into()).collect())
-        .unwrap_or_default();
-    tokens(app).issuing = true;
-    let (same, id) = (api.clone(), item.request_id.clone());
-    let work = async move { api.command::<Issued>(&item).await };
-    app.link.run(work, move |app, result: Outcome<Issued>| {
-        if !app.api.as_ref().is_some_and(|api| Arc::ptr_eq(api, &same)) {
-            return;
-        }
-        let settled = match &result {
-            Ok(_) => true,
-            Err(failure) => failure.answers_command(),
-        };
-        if settled {
-            app.unresolved.retain(|entry| entry.item.request_id != id);
-        } else if let Some(entry) = app
-            .unresolved
-            .iter_mut()
-            .find(|entry| entry.item.request_id == id)
-        {
-            entry.retrying = false;
-            entry.failure = result.as_ref().err().cloned();
-        }
-        issued(app, scopes, result);
-    });
-}
-
 /// Client IDs are short. A pasted token must never reach a label or a file.
 fn looks_like_token(id: &str) -> bool {
     id.len() > 40 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -300,8 +262,15 @@ fn forget(app: &mut App, id: &str) {
     }
 }
 
-/// A retry confirmed that a client was revoked.
-pub(super) fn resumed(app: &mut App, item: &Prepared) {
+/// The server did this after all. Its first answer was lost.
+pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    if item.method == CLIENT_ISSUE.name() {
+        let input = serde_json::from_str::<Issue>(item.body());
+        let scopes = input.map(|input| input.scopes).unwrap_or_default();
+        let scopes = scopes.iter().map(|s| s.as_str().into()).collect();
+        let made = Issued::deserialize(value).map_err(|_| Failure::Unreadable);
+        return issued(app, scopes, made);
+    }
     if item.method != CLIENT_REVOKE.name() {
         return;
     }
@@ -481,18 +450,25 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
     if let Some(entry) = lost(app) {
         let id = entry.item.request_id.clone();
+        let ended = app.moved(&entry.item);
         card = card.child(
             Callout::warning()
                 .title("A token may already exist")
-                .description("The server didn’t confirm the last request. Getting it doesn’t make another one.")
-                .child(row().child(ui::button(
-                    k,
-                    "recover-token",
-                    "Get that token",
-                    ButtonVariant::Neutral,
-                    !entry.retrying && !state.issuing,
-                    move |app, _| recover(app, &id),
-                )))
+                .description(if ended {
+                    "The project’s folder or trust changed since the last request, and a token made before that no longer works. Issue a new one."
+                } else {
+                    "The app never showed the answer to the last request. Getting it doesn’t make another one."
+                })
+                .child(row().children((!ended).then(|| {
+                    ui::button(
+                        k,
+                        "recover-token",
+                        "Get that token",
+                        ButtonVariant::Neutral,
+                        !entry.retrying && !state.issuing && app.placed(&entry.item),
+                        move |app, _| app.retry(&id),
+                    )
+                })))
                 .build(k)
                 .key("lost-token"),
         );
@@ -500,6 +476,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
         card = card.child(ui::failure(k, failure).key("issue-failure"));
     }
     let missing = state.missing(trusted(app));
+    let issuing = state.issuing || lost(app).is_some_and(|entry| entry.retrying);
     card.child(
         row()
             .key("issue-actions")
@@ -509,13 +486,9 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             .child(ui::button(
                 k,
                 "issue-token",
-                if state.issuing {
-                    "Issuing…"
-                } else {
-                    "Issue token"
-                },
+                if issuing { "Issuing…" } else { "Issue token" },
                 ButtonVariant::Contrast,
-                missing.is_none() && !state.issuing,
+                missing.is_none() && !issuing,
                 |app, _| issue(app),
             ))
             .children(missing.map(|words| {

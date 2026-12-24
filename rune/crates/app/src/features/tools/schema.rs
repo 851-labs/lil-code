@@ -343,6 +343,17 @@ impl Values {
         if let Some(items) = self.items.get_mut(path) {
             items.retain(|item| *item != id);
         }
+        // Its answers go too, and a secret one is overwritten.
+        let gone = join(path, &id.to_string());
+        let inner = format!("{gone}/");
+        let gone = |key: &str| key == gone || key.starts_with(&inner);
+        for (_, edit) in self.text.iter_mut().filter(|(key, _)| gone(key)) {
+            edit.replace_text("");
+        }
+        self.text.retain(|key, _| !gone(key));
+        self.pick.retain(|key, _| !gone(key));
+        self.items.retain(|key, _| !gone(key));
+        self.included.retain(|key| !gone(key));
     }
 
     /// Forget secret answers after they're used. Returns whether the tool
@@ -736,6 +747,24 @@ mod tests {
         values.text.insert("/note".into(), TextEdit::new("keep"));
         assert!(values.clear_secrets(&node));
         assert!(!values.text.contains_key("/key") && values.text.contains_key("/note"));
+    }
+
+    #[test]
+    fn a_removed_item_leaves_nothing_behind() {
+        let mut values = Values::default();
+        values.items.insert("/keys".into(), vec![1, 10]);
+        values.items.insert("/keys/1/more".into(), vec![2]);
+        for path in ["/keys/1", "/keys/1/more/2", "/keys/10"] {
+            values.text.insert(path.into(), TextEdit::new("hunter2"));
+        }
+        values.pick.insert("/keys/1/kind".into(), 0);
+        values.included.insert("/keys/1/extra".into());
+        values.remove("/keys", 1);
+        assert_eq!(values.items.len(), 1);
+        assert_eq!(values.items["/keys"], [10]);
+        assert_eq!(values.text.len(), 1);
+        assert!(values.text.contains_key("/keys/10"));
+        assert!(values.pick.is_empty() && values.included.is_empty());
     }
 
     #[test]

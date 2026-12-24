@@ -658,3 +658,301 @@ fn pausing_a_task_doesnt_settle_deleting_it() {
         .unwrap();
     assert!(!crate::app::settles(&pause, &delete));
 }
+
+fn wait(what: &str, mut ready: impl FnMut() -> bool) {
+    let start = std::time::Instant::now();
+    while !ready() {
+        assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The server finished this command, but its answer comes only after the
+/// connection ended. True reconnects before the answer, false after.
+fn answered_late(ui: &mut Ui, relay: &Relay, again: bool) {
+    if again {
+        relay.set(PASS);
+        reconnect(ui, relay);
+    } else {
+        ui.act(App::disconnect);
+    }
+    relay.set(RELEASE);
+    if again {
+        ui.until("the late answer", |app| app.unresolved.is_empty());
+    } else {
+        ui.until("the late answer", |app| app.link.running() == 0);
+        ui.settle();
+    }
+    relay.set(PASS);
+    if !again {
+        reconnect(ui, relay);
+    }
+}
+
+fn ready(ui: &mut Ui) {
+    ui.until("the lists", |app| {
+        !app.shared.agents.is_empty() && app.shared.preferences.is_some()
+    });
+}
+
+#[test]
+fn a_message_confirmed_late_isnt_sent_twice() {
+    for again in [false, true] {
+        let (mut ui, relay) = through();
+        ready(&mut ui);
+        ui.fill("Message", "Delete the old invoices");
+        relay.set(HOLD_REPLY);
+        ui.press("button", "Start");
+        let count = |ui: &Ui| {
+            let list = ui.call("thread.list", json!({}));
+            list["threads"].as_array().unwrap().len()
+        };
+        wait("the start", || count(&ui) == 1);
+        answered_late(&mut ui, &relay, again);
+        if !again {
+            ui.until_says("Not shown yet: ");
+            ui.until_says("Retrying shows it, and doesn’t do it again.");
+            ui.audit();
+            ui.snap("recovery-not-shown");
+            retry(&mut ui, 0);
+        }
+        ui.until("the receipt", |app| app.unresolved.is_empty());
+        ui.until("the conversation", |app| app.thread_id().is_some());
+        ui.act(|app| app.go(Route::New));
+        ui.rt().focus_by_role("textbox", "Message");
+        ui.key(Key::Enter);
+        assert!(ui.app().confirm.is_none());
+        assert_eq!(count(&ui), 1);
+    }
+}
+
+#[test]
+fn a_task_confirmed_late_isnt_made_twice() {
+    for again in [false, true] {
+        let (mut ui, relay) = through();
+        ui.project("shop");
+        ui.call(
+            "task.configure",
+            json!({"requestId": "on", "enabled": true}),
+        );
+        ui.act(|app| app.refresh(&Hint::Everything));
+        ready(&mut ui);
+        ui.until("the project", |app| app.shared.projects.len() == 1);
+        ui.act(|app| app.go(Route::Settings(Section::Tasks)));
+        ui.press("button", "New task");
+        ui.fill("Prompt", "Send the invoices");
+        ui.press("combobox", "Agent");
+        ui.press("option", "Test agent");
+        relay.set(HOLD_REPLY);
+        ui.press("button", "Create task");
+        let count = |ui: &Ui| {
+            let list = ui.call("task.list", json!({}));
+            list["tasks"].as_array().unwrap().len()
+        };
+        wait("the task", || count(&ui) == 1);
+        answered_late(&mut ui, &relay, again);
+        if !again {
+            ui.until("the project", |app| app.shared.projects.len() == 1);
+            ui.settle();
+            retry(&mut ui, 0);
+        }
+        ui.until("the receipt", |app| app.unresolved.is_empty());
+        ui.act(|app| app.go(Route::Settings(Section::Tasks)));
+        assert!(!ui.shows("textbox", "Prompt"), "{}", ui.tree());
+        assert_eq!(count(&ui), 1);
+    }
+}
+
+fn save_key(ui: &mut Ui, id: &str, key: Option<&str>, label: &'static str) {
+    let input: lil_rune_core::protocol::SaveAccount = serde_json::from_value(json!({
+        "requestId": lil_rune_core::fresh_id(), "accountId": id, "name": "Work",
+        "agent": "codex", "auth": "apiKey", "credential": key, "clearCredential": key.is_none(),
+    }))
+    .unwrap();
+    ui.act(move |app| app.send(methods::ACCOUNT_SAVE, input, None, label, |_, _| {}));
+}
+
+fn key_status(ui: &Ui) -> serde_json::Value {
+    ui.call("account.list", json!({}))["accounts"][0]["credentialStatus"].clone()
+}
+
+fn with_key() -> (Ui, Relay, String) {
+    let (mut ui, relay) = through();
+    let made = ui.call(
+        "account.save",
+        json!({"requestId": "a", "accountId": null, "name": "Work", "agent": "codex",
+            "auth": "apiKey", "credential": "sk-first"}),
+    );
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the account", |app| app.shared.accounts.len() == 1);
+    (ui, relay, made["accountId"].as_str().unwrap().to_owned())
+}
+
+#[test]
+fn a_removed_key_isnt_put_back_after_a_late_confirmation() {
+    let (mut ui, relay, id) = with_key();
+    relay.set(LOSE_REQUEST);
+    save_key(&mut ui, &id, Some("sk-second"), "Replace the key");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    relay.set(HOLD_REPLY);
+    save_key(&mut ui, &id, None, "Remove the key");
+    wait("the removal", || key_status(&ui) != "apiKey");
+    answered_late(&mut ui, &relay, true);
+    ui.until_says("Confirmed: Remove the key");
+    assert!(ui.app().unresolved.is_empty());
+    assert_ne!(key_status(&ui), "apiKey");
+}
+
+#[test]
+fn a_removed_key_isnt_put_back_after_reconnecting() {
+    let (mut ui, relay, id) = with_key();
+    relay.set(HOLD);
+    save_key(&mut ui, &id, Some("sk-second"), "Replace the key");
+    std::thread::sleep(Duration::from_millis(300));
+    relay.set(PASS);
+    save_key(&mut ui, &id, None, "Remove the key");
+    wait("the removal", || key_status(&ui) != "apiKey");
+    std::thread::sleep(Duration::from_millis(200));
+    ui.settle();
+    relay.set(LOSE_REQUEST);
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    for _ in 0..2 {
+        assert!(!ui.shows("button", "Retry same request"));
+        reconnect(&mut ui, &relay);
+        assert_eq!(labels(&mut ui), ["Replace the key"]);
+    }
+}
+
+#[test]
+fn a_late_answer_is_always_said() {
+    // One that was listed as unconfirmed when the app disconnected.
+    let (mut ui, relay, id) = with_key();
+    relay.set(LOSE_REQUEST);
+    save_key(&mut ui, &id, None, "Remove the key");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    relay.set(HOLD_REPLY);
+    retry(&mut ui, 0);
+    wait("the removal", || key_status(&ui) != "apiKey");
+    answered_late(&mut ui, &relay, false);
+    ui.until_says("Confirmed: Remove the key");
+
+    // One that the server refused.
+    relay.set(HOLD_REPLY);
+    let input: lil_rune_core::protocol::PauseTask =
+        serde_json::from_value(json!({"requestId": "p", "taskId": "gone", "paused": true}))
+            .unwrap();
+    ui.act(move |app| {
+        app.send(
+            methods::TASK_PAUSE,
+            input,
+            None,
+            "Pause “backup”",
+            |_, _| {},
+        )
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    answered_late(&mut ui, &relay, true);
+    ui.until("the refusal", |app| app.unresolved.is_empty());
+    let notices = ui.app().notices.iter();
+    let said: Vec<_> = notices.map(|notice| notice.text.clone()).collect();
+    assert!(
+        said.iter().any(|text| text.starts_with("Pause “backup”: ")),
+        "{said:?}"
+    );
+}
+
+fn issue(ui: &mut Ui) {
+    ui.act(|app| app.go(Route::Settings(Section::Connection)));
+    ui.press("radio", "Tokens");
+    ui.press("checkbox", "Read");
+}
+
+#[test]
+fn a_token_confirmed_late_is_still_shown() {
+    for again in [false, true] {
+        let (mut ui, relay) = through();
+        issue(&mut ui);
+        relay.set(HOLD_REPLY);
+        ui.press("button", "Issue token");
+        std::thread::sleep(Duration::from_millis(500));
+        answered_late(&mut ui, &relay, again);
+        ui.act(|app| app.go(Route::Settings(Section::Connection)));
+        if !again {
+            ui.press("radio", "Tokens");
+            ui.press("button", "Get that token");
+        }
+        ui.until_shown("button", "Copy token");
+        assert!(ui.app().unresolved.is_empty());
+    }
+}
+
+/// A saved request would act wherever the project points when it's repeated.
+#[test]
+fn nothing_is_retried_in_a_folder_it_wasnt_made_for() {
+    for mode in [LOSE_REQUEST, LOSE_REPLY] {
+        let (mut ui, relay) = through();
+        let project = ui.project("shop");
+        ui.act(|app| app.refresh(&Hint::Everything));
+        ui.until("the project", |app| app.shared.projects.len() == 1);
+        issue(&mut ui);
+        ui.press("checkbox", "Read files");
+        ui.press("combobox", "Project");
+        ui.press("option", "shop");
+        relay.set(mode);
+        ui.press("button", "Issue token");
+        ui.until("the token's loss", |app| app.unresolved.len() == 1);
+        let input: lil_rune_core::protocol::StartThread = serde_json::from_value(json!({
+            "requestId": "t", "agent": "fake", "prompt": "hi", "projectId": project,
+            "access": "edit"}))
+        .unwrap();
+        let owner = project.clone();
+        ui.act(move |app| {
+            app.send(
+                methods::THREAD_START,
+                input,
+                Some(&owner),
+                "Start",
+                |_, _| {},
+            );
+        });
+        ui.until("the start's loss", |app| app.unresolved.len() == 2);
+        relay.set(PASS);
+        ui.act(|app| app.refresh(&Hint::Everything));
+        ui.settle();
+        assert!(ui.shows("button", "Get that token"));
+        // The folder can't change while an agent works in it.
+        wait("the turn", || {
+            let list = ui.call("thread.list", json!({}));
+            let threads = list["threads"].as_array().unwrap();
+            threads.iter().all(|thread| thread["status"] != "running")
+        });
+
+        let to = ui.server.repository("private");
+        ui.call(
+            "project.bind",
+            json!({"requestId": "b", "projectId": project, "path": to, "trusted": true}),
+        );
+        ui.act(|app| app.refresh(&Hint::Everything));
+        ui.until_says("The project’s folder or trust changed since the last request");
+        for _ in 0..2 {
+            assert!(!ui.shows("button", "Get that token"));
+            assert!(!ui.shows("button", "Retry same request"));
+            let ids = ui.app().unresolved.iter();
+            let ids: Vec<_> = ids.map(|entry| entry.item.request_id.clone()).collect();
+            assert_eq!(ids.len(), 2);
+            ui.act(move |app| ids.iter().for_each(|id| app.retry(id)));
+            assert!(ui.app().unresolved.iter().all(|entry| !entry.retrying));
+            ui.audit();
+            ui.snap("recovery-folder-changed");
+            // It's still known after a reconnect, even before projects load.
+            reconnect(&mut ui, &relay);
+            ui.until("the project", |app| app.shared.projects.len() == 1);
+            ui.settle();
+        }
+    }
+}

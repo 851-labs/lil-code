@@ -402,11 +402,22 @@ impl Api {
 
     /// Send and decode. An unreadable success stays in the outbox.
     pub async fn command<O: DeserializeOwned>(&self, item: &Prepared) -> Result<O, Failure> {
+        self.answer(item).await.map(|(output, _)| output)
+    }
+
+    /// The same, with the answer as it came.
+    pub async fn answer<O: DeserializeOwned>(
+        &self,
+        item: &Prepared,
+    ) -> Result<(O, Value), Failure> {
         let value = self.send(item).await?;
-        decode(value.to_string().as_bytes()).map_err(|_| {
-            self.outbox.save(item).ok();
-            Failure::Unreadable
-        })
+        match decode(value.to_string().as_bytes()) {
+            Ok(output) => Ok((output, value)),
+            Err(_) => {
+                self.outbox.save(item).ok();
+                Err(Failure::Unreadable)
+            }
+        }
     }
 
     async fn attempt(

@@ -14,12 +14,12 @@ mod tokens;
 
 pub use connect::reconnect;
 pub use parts::stuck;
-pub use tokens::recover as recover_token;
 
 use crate::{App, Hint, Route, Section, ui};
 use lil_rune_core::Prepared;
 use rune::{Cx, El, col, row};
 use rune_kit::{Kit, SegmentedControl};
+use serde_json::Value;
 
 /// Every method this feature owns, each reachable from its views.
 pub const METHODS: &[&str] = &[
@@ -128,9 +128,9 @@ fn visible(app: &App) -> bool {
     app.api.is_some() && app.route == Route::Settings(Section::Connection)
 }
 
-/// A retry confirmed this command.
-pub fn resumed(app: &mut App, item: &Prepared) {
-    tokens::resumed(app, item);
+/// The server did this after all. Its first answer was lost.
+pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    tokens::resumed(app, item, value);
 }
 
 /// Something may have changed. Reload only what's visible or shared.
