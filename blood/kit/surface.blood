@@ -41,10 +41,11 @@ pub fn surface_def(name: std.ffi.CStr) -> mac.ClassDef needs { mac.UI } {
     c.on(c"drawRect:", mac.On.rect() { this, move dirty => draw_fill(this, dirty) })
     c
 }
+/// AppKit can ask for more than the bounds, which would paint over the siblings behind.
 priv fn draw_fill(this: mac.Obj, dirty: objc.CgRect) needs { mac.UI } {
     if this.extra(c"fill") is .Some(color) {
         color.set_fill()
-        mac.Kit.fill_rect(dirty)
+        mac.Kit.fill_rect(intersection(this.bounds(), dirty))
     }
 }
 /// Sets or clears a surface's fill. System colors follow the appearance.
