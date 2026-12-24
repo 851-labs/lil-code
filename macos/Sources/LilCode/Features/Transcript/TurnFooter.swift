@@ -89,7 +89,7 @@ final class TurnFooter: Surface {
             heading.stringValue = "Turn failed"
             detail.stringValue = message
             primary.caption("Retry")
-            primary.toolTip = available ? "Retry this turn" : "Connect the account first"
+            primary.toolTip = available ? "Retry this turn" : "Retry unavailable in this window"
         }
         heading.toolTip = heading.stringValue
         detail.toolTip = detail.stringValue

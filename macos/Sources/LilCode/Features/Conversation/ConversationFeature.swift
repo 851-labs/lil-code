@@ -69,7 +69,7 @@ package struct WindowNotice: Equatable {
         let id = context.threadID
         guard drafts == nil || drafts?.value.selected == id else { return }
         func prepare(_ action: ConversationRequest.Action) throws -> ConversationOperation {
-            try client.prepare(.init(threadID: id, action: action, context: context))
+            try client.prepare(.init(threadID: id, action: action))
         }
         let operation: ConversationOperation
         var submission: Submission?
@@ -121,10 +121,10 @@ package struct WindowNotice: Equatable {
                     changed()
                     return
                 }
-                execute(operation.work, submission: submission)
+                execute(operation.work, for: context, submission: submission)
             }
         } else {
-            execute(operation.work, submission: submission)
+            execute(operation.work, for: context, submission: submission)
         }
     }
 
@@ -134,25 +134,30 @@ package struct WindowNotice: Equatable {
         run { try await drafts.flush() }
     }
 
-    private func execute(_ work: ConversationOperation.Work, submission: Submission?) {
-        if case .immediate(let perform) = work, submission?.drafts.persistent != true {
-            do {
-                accept(try perform(), submission: submission)
-            } catch {
-                fail(error, submitted: submission)
+    private func execute(_ work: ConversationOperation.Work, for context: TurnContext, submission: Submission?) {
+        let send: @MainActor () async throws -> ConversationReceipt
+        switch work {
+        case .immediate(let perform):
+            guard submission?.drafts.persistent == true else {
+                do {
+                    try accept(perform(context), submission: submission)
+                } catch {
+                    fail(error, submitted: submission)
+                }
+                changed()
+                return
             }
-            changed()
-            return
+            send = { try perform(context) }
+        case .deferred(let perform):
+            send = perform
         }
+
         run { [weak self] in
             try await submission?.drafts.flush()
             try Task.checkCancellation()
             let receipt: ConversationReceipt
             do {
-                switch work {
-                case .immediate(let perform): receipt = try perform()
-                case .deferred(let perform): receipt = try await perform()
-                }
+                receipt = try await send()
             } catch ConversationFailure.staleTurn {
                 try Task.checkCancellation()
                 self?.fail(ConversationFailure.staleTurn, submitted: submission)
@@ -160,7 +165,7 @@ package struct WindowNotice: Equatable {
                 return
             }
             try Task.checkCancellation()
-            self?.accept(receipt, submission: submission)
+            try self?.accept(receipt, submission: submission)
             try await submission?.drafts.flush()
         }
     }
@@ -182,7 +187,11 @@ package struct WindowNotice: Equatable {
         changed()
     }
 
-    private func accept(_ receipt: ConversationReceipt, submission: Submission?) {
+    private func accept(_ receipt: ConversationReceipt, submission: Submission?) throws {
+        guard !receipt.threadID.isEmpty else { throw ConversationFailure.changed }
+        if let expected = submission?.id, !expected.utf8.elementsEqual(receipt.threadID.utf8) {
+            throw ConversationFailure.changed
+        }
         receive(receipt)
         guard let submission,
             submission.drafts.acknowledge(submission.draft, in: submission.id),

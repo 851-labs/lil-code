@@ -166,6 +166,45 @@ private final class ControlledUpdates: UpdateClient {
         }
     }
 
+    @Test func aRemoteFailureCannotRetryAnOlderLocalPrompt() async throws {
+        let client = ControlledClient()
+        let workspace = MockWorkspace(conversations: client)
+        let first = workspace.makeModel(grant: "sample")
+        let second = workspace.makeModel(grant: "sample")
+        second.observeUpdates()
+        defer {
+            first.closeUpdates()
+            second.closeUpdates()
+        }
+        first.draft.text = "From one"
+        first.perform(.send)
+        let id = try #require(first.selected)
+        try #require(client.streams.count == 1)
+        client.streams[0].finish()
+        try await eventually {
+            first.current?.phase == .idle && second.threads.first { $0.id == id }?.phase == .idle
+        }
+        first.draft.text = "Private follow-up"
+        second.perform(.select(id))
+        second.draft.text = "From two"
+        second.perform(.send)
+        try #require(client.streams.count == 2)
+        client.streams[1].yield(.failed("Interrupted"))
+        client.streams[1].finish()
+        try await eventually {
+            first.current?.phase == .failed("Interrupted") && second.current?.phase == .failed("Interrupted")
+        }
+        #expect(!first.canRetry && second.canRetry)
+        first.perform(.retry(id))
+        try #require(client.calls.count == 2)
+        #expect(first.draft.text == "Private follow-up")
+        second.perform(.retry(id))
+        try #require(client.calls.count == 3)
+        #expect(client.calls[2].input.text == "From two")
+        client.streams[2].finish()
+        try await eventually { first.current?.phase == .idle && second.current?.phase == .idle }
+    }
+
     @Test func fourWindowsShareOneSubscriptionAndKeepTheirEditors() async throws {
         let client = ControlledUpdates()
         let workspace = MockWorkspace(client: client)

@@ -11,7 +11,6 @@ package struct ConversationRequest {
 
     package let threadID: String?
     package let action: Action
-    let context: TurnContext
 }
 
 package struct ConversationReceipt {
@@ -37,7 +36,7 @@ package enum ConversationFailure: Error {
 @MainActor package struct ConversationOperation {
     package typealias Confirm = @MainActor (@escaping @MainActor (Bool) -> Void) -> Void
     enum Work {
-        case immediate(@MainActor () throws -> ConversationReceipt)
+        case immediate(@MainActor (TurnContext) throws -> ConversationReceipt)
         case deferred(@MainActor () async throws -> ConversationReceipt)
     }
 
@@ -51,7 +50,12 @@ package enum ConversationFailure: Error {
 
     init(immediate: @escaping @MainActor () throws -> ConversationReceipt) {
         confirm = nil
-        work = .immediate(immediate)
+        work = .immediate { _ in try immediate() }
+    }
+
+    init(stream: @escaping @MainActor (TurnContext) throws -> ConversationReceipt) {
+        confirm = nil
+        work = .immediate(stream)
     }
 }
 

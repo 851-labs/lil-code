@@ -38,6 +38,13 @@ struct ThreadUpdate: Sendable {
 
 extension Conversation {
     mutating func apply(_ update: ThreadUpdate) {
+        // Only the authoring window has the submitted input. A newer turn
+        // from a peer must never inherit an older prompt or its access.
+        if submitted != nil,
+            entries.last(where: \.startsTurn)?.id != update.entries.last(where: \.startsTurn)?.id
+        {
+            submitted = nil
+        }
         title = update.title
         entries = update.entries
         workRevision = update.workRevision

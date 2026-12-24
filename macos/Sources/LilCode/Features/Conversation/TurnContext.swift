@@ -59,9 +59,9 @@ struct TurnContext {
 
 extension ConversationClient {
     static func streaming(_ source: any ConversationSamples, updates: WindowUpdates?) -> Self {
-        Self { request in
-            ConversationOperation(immediate: {
-                let (thread, turn) = request.context.startingTurn()
+        Self { _ in
+            ConversationOperation(stream: { context in
+                let (thread, turn) = context.startingTurn()
                 var receipt = ConversationReceipt(threadID: thread.id.uuidString)
                 let events: AsyncStream<Event>?
                 if let updates {
@@ -71,7 +71,10 @@ extension ConversationClient {
                     events = turn.map(source.run)
                 }
                 let newMessage: Bool
-                if case .submit = request.action { newMessage = true } else { newMessage = false }
+                switch context.intent {
+                case .send, .retryPending: newMessage = true
+                default: newMessage = false
+                }
                 receipt.update = .stream(thread, events, newMessage: newMessage)
                 return receipt
             })

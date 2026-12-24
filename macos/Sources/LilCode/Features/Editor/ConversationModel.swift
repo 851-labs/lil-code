@@ -165,6 +165,13 @@ enum Command {
         return true
     }
 
+    var canRetry: Bool {
+        guard !browsing, !conversations.busy, available, let current, case .failed = current.phase,
+            let input = current.submitted
+        else { return false }
+        return permits(input)
+    }
+
     func canRespond(allow: Bool) -> Bool {
         guard !browsing, !conversations.busy, case .waiting = current?.phase else { return false }
         if let state = connection?.state { return !state.locked && state.canDecide }
@@ -281,9 +288,7 @@ enum Command {
             guard !browsing, connection?.state.recovery == .retry, permits(draft) else { return }
             return performTurn(.retryPending, input: draft)
         case .retry(let id):
-            guard !browsing, selected == id, available, let current, case .failed = current.phase,
-                let input = current.submitted, permits(input)
-            else { return }
+            guard selected == id, canRetry, let input = current?.submitted else { return }
             return performTurn(.retryFailed, input: input)
         case .stop:
             guard canStop else { return }

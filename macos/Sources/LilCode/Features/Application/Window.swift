@@ -210,7 +210,12 @@ final class Content: Surface {
         } else {
             agent = "\(identity.provider) · \(account) on \(identity.host.rawValue)"
         }
-        let available = model.connection?.state.canDecide ?? model.available
+        let available: Bool
+        if case .failed = model.current?.phase {
+            available = model.canRetry
+        } else {
+            available = model.connection?.state.canDecide ?? model.available
+        }
         transcript.show(model.current, agent: agent, available: available)
     }
 

@@ -59,7 +59,7 @@ extension Content {
                         self?.transcript.focusReview()
                     }, at: 1)
             }
-            if case .failed = thread.phase, model.available {
+            if model.canRetry {
                 items.insert(
                     PaletteAction("Retry failed turn", icon: "arrow.clockwise") { [weak model] in
                         model?.perform(.retry(id))

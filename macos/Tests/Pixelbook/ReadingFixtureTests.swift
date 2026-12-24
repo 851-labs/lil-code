@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
@@ -50,7 +51,7 @@ import Testing
         #expect(!String(decoding: partial.stream, as: UTF8.self).contains("All tests passed."))
     }
 
-    @Test func conversationUsesRealClientAndPreservesTheReader() async throws {
+    @Test(.dependency(\.uuid, .incrementing)) func conversationUsesRealClientAndPreservesTheReader() async throws {
         _ = NSApplication.shared
         let input = ReadingInput(.chat)
         let playback = TranscriptPlayback(input.turns)
