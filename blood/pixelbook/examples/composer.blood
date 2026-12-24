@@ -32,13 +32,19 @@ fn composer_example(variant: u64) -> Example needs { mac.UI } {
         7 => WorkspaceStart { first_run: true }
         _ => WorkspaceStart {}
     })
-    let example = present_composer(workspace.model)
-    workspace.attach(example)
+    let example = workspace_composer(workspace)
     example.info().edit { i => i.note = match variant {
         5 => "Send to preview a request to run swift test in the sample folder."
         7 => "Type before choosing a harness. These sample accounts never contact a provider."
         _ => ""
     } }
+    example
+}
+/// A composer with its project bar, answered by a sample workspace.
+fn workspace_composer(workspace: ExampleWorkspace) -> Example needs { mac.UI } {
+    let bar = client.ContextBar.new(workspace.model, client.DisplayPreferences.new(.None))
+    let example = present_composer(workspace.model, .Some(bar))
+    workspace.attach(example)
     example
 }
 /// The simulated client, on a host where its account isn't connected.
@@ -47,7 +53,7 @@ priv fn disconnected_composer() -> Example needs { mac.UI } {
     conversations.simulate()
     conversations.perform(.Host(.Mini))
     conversations.perform(.Write("Review my changes."))
-    let example = present_composer(conversations)
+    let example = present_composer(conversations, .None)
     let stop = example.view.call(mac.Do.run() { =>
         conversations.on_change(mac.Do.run() { => () })
         conversations.perform(.Stop)
@@ -56,26 +62,33 @@ priv fn disconnected_composer() -> Example needs { mac.UI } {
     example
 }
 
-@derive(Copy) struct ComposerExample { view: mac.Obj, composer: client.Composer, model: client.ConversationModel }
+@derive(Copy) struct ComposerExample { view: mac.Obj, composer: client.Composer, bar: Option<client.ContextBar>, model: client.ConversationModel }
 
-fn present_composer(conversations: client.ConversationModel) -> Example needs { mac.UI } {
+priv fn present_composer(conversations: client.ConversationModel, bar: Option<client.ContextBar>) -> Example needs { mac.UI } {
     let view = kit.surface()
-    let e = ComposerExample { view, composer: client.Composer.new(conversations), model: conversations }
+    let e = ComposerExample { view, composer: client.Composer.new(conversations), bar, model: conversations }
     view.add_subview(e.composer.view)
+    if bar is .Some(b) { view.add_subview(b.view) }
     let example = Example.new(view, ExampleInfo { min_width: 440.0, max_width: 760.0, resettable: true })
-    example.measured(mac.Do.measure() { _w, _h => e.composer.height() })
+    example.measured(mac.Do.measure() { _w, _h => e.height() })
     kit.on_layout(view, mac.Do.object() { this => e.arrange(this.bounds().size) })
     e.composer.on_height_change(mac.Do.run() { => example.resized() })
     conversations.on_change(mac.Do.run() { => e.refresh(example) })
     e.refresh(example)
     example
 }
+/// The bar goes away once a conversation is open.
+priv fn ComposerExample.height(e: ComposerExample) -> f64 needs { mac.UI } {
+    e.composer.height() + (if e.bar is .Some(b) && !b.view.is_hidden() { 36.0 } else { 0.0 })
+}
 priv fn ComposerExample.arrange(e: ComposerExample, size: objc.CgSize) needs { mac.UI } {
     let height = e.composer.height()
+    if e.bar is .Some(b) { kit.place(b.view, 0.0, 0.0, size.width, 29.0) }
     kit.place(e.composer.view, 0.0, size.height - height, size.width, height)
 }
 priv fn ComposerExample.refresh(e: ComposerExample, example: Example) needs { mac.UI } {
     e.composer.refresh()
+    if e.bar is .Some(b) { b.refresh() }
     let (open, phase) = e.model.read { app => (!app.selected.is_empty(), app.phase()) }
     if open {
         example.changed(match phase {

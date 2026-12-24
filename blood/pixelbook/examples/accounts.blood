@@ -22,9 +22,7 @@ fn accounts_example(variant: u64) -> Example needs { mac.UI } {
     example
 }
 priv fn saved_accounts() -> Example needs { mac.UI } {
-    let workspace = ExampleWorkspace.new(WorkspaceStart {})
-    let example = present_composer(workspace.model)
-    workspace.attach(example)
+    let example = workspace_composer(ExampleWorkspace.new(WorkspaceStart {}))
     example.info().edit { i => i.note = "Choose the account next to Send. API keys are billed separately." }
     example
 }

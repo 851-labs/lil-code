@@ -1,0 +1,90 @@
+/// The project bar's shape: one capsule around the pickers, with a line between them.
+namespace client
+
+fn context_bar_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCContextBar") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCContextBar")
+    c.on(c"drawRect:", mac.On.rect() { this, move _dirty => draw_capsule(this, this.me<ContextState>().read { s => s.segments.clone() }) })
+    c.done()
+}
+priv fn draw_capsule(view: mac.Obj, segments: Vec<objc.CgRect>) needs { mac.UI } {
+    if segments.is_empty() { return }
+    let size = view.bounds().size
+    let pixel = 1.0 / (if view.window() is .Some(window) { window.backing_scale_factor() } else { 2.0 })
+    let width = (right_edge(segments[segments.len() - 1]) + 2.0).min(size.width)
+    let frame = mac.rect(pixel / 2.0, pixel / 2.0, width - pixel, size.height - pixel)
+    let capsule = mac.NSBezierPath.bezier_path_with_rounded_rect_x_radius_y_radius(frame, size.height / 2.0, size.height / 2.0)
+    mac.NSColor.system_fill_color().set_fill()
+    capsule.fill()
+    mac.NSColor.separator_color().set_stroke()
+    capsule.set_line_width(pixel)
+    capsule.stroke()
+    mac.NSColor.separator_color().set_fill()
+    for i in 1..segments.len() {
+        let x = ((right_edge(segments[i - 1]) + segments[i].origin.x) / 2.0).floor()
+        mac.NSBezierPath.fill_rect(mac.rect(x, (size.height / 2.0 - 7.0).floor(), 1.0, 15.0))
+    }
+}
+priv fn right_edge(r: objc.CgRect) -> f64 { r.origin.x + r.size.width }
+
+/// Keeps the pickers together at their natural size. On narrow windows,
+/// fit the whole group before truncating individual names.
+fn ContextBar.arrange(c: ContextBar) needs { mac.UI } {
+    let size = c.view.bounds().size
+    if size.width <= 0.0 || size.height <= 0.0 { return }
+    let p = c.me().read { s => s.pickers }
+    let shown: Vec<kit.ComboBox> = []
+    // The first to give up space is the project, then the branch.
+    let order: Vec<u64> = []
+    let turns: Vec<(kit.ComboBox, u64)> = [(p.host, 3), (p.project, 0), (p.location, 2), (p.branch, 1)]
+    for (box, turn) in turns {
+        if box.view.is_hidden() { continue }
+        shown.push(box)
+        order.push(turn)
+    }
+    let gap = if size.width < 500.0 { 2.0 } else { 4.0 }
+    let count = shown.len().to_f64()
+    let available = (size.width.floor() - 4.0 - gap * (count - 1.0)).max(0.0)
+    let widths = fitted_widths([picker_width(box) for box in shown], order, available)
+    let x = 2.0
+    let frames: Vec<objc.CgRect> = []
+    for i in 0..shown.len() {
+        kit.place(shown[i].view, x, size.height / 2.0 - 13.0, widths[i], 26.0)
+        frames.push(shown[i].view.frame())
+        x = right_edge(frames[i]) + gap
+    }
+    if same_frames(frames, c.me().read({ s => s.segments.clone() })) { return }
+    c.me().edit { s => s.segments = frames.clone() }
+    c.view.set_needs_display(true)
+}
+priv fn same_frames(a: Vec<objc.CgRect>, b: Vec<objc.CgRect>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].origin.x != b[i].origin.x || a[i].size.width != b[i].size.width { return false } }
+    true
+}
+
+/// Narrows `widths` until they fit, one after the other as `order` ranks them.
+/// Nobody gets less than 78 points while there is room for that.
+priv fn fitted_widths(widths: Vec<f64>, order: Vec<u64>, available: f64) -> Vec<f64> {
+    let fitted = widths.clone()
+    let minimum = (available / widths.len().to_f64()).floor().min(78.0)
+    let overflow = -available
+    for w in widths { overflow += w }
+    for turn in 0..4 {
+        let .Some(i) = order.find_index({ t => t == turn }) else { continue }
+        if overflow <= 0.0 { break }
+        let reduction = overflow.min((fitted[i] - minimum).max(0.0))
+        fitted[i] -= reduction
+        overflow -= reduction
+    }
+    fitted
+}
+
+test "A narrow project bar shortens the project first" {
+    let order: Vec<u64> = [3, 0, 2, 1]
+    let natural: Vec<f64> = [100.0, 200.0, 120.0, 100.0]
+    assert fitted_widths(natural, order, 600.0) == natural
+    assert fitted_widths(natural, order, 450.0) == [100.0, 130.0, 120.0, 100.0]
+    assert fitted_widths(natural, order, 380.0) == [100.0, 78.0, 120.0, 82.0]
+    assert fitted_widths(natural, order, 200.0) == [50.0, 50.0, 50.0, 50.0]
+}

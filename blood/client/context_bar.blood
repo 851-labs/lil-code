@@ -1,0 +1,136 @@
+/// These choices belong to the unsent draft. A conversation keeps the
+/// account, device and checkout it was created with.
+namespace client
+
+@derive(Copy) pub struct ContextBar { pub view: mac.Obj }
+
+@derive(Copy) struct ContextPickers { host: kit.ComboBox, project: kit.ComboBox, location: kit.ComboBox, branch: kit.ComboBox }
+struct ContextState {
+    pickers: ContextPickers
+    model: ConversationModel
+    preferences: DisplayPreferences
+    /// The picks of the project picker's second page.
+    manage: mac.CallObject = mac.CallObject {}
+    choices: Option<ContextChoices> = .None
+    /// The visible pickers' frames, with a line between each two.
+    segments: Vec<objc.CgRect> = []
+    focus_editor: mac.Call = mac.Call {}
+}
+fn ContextBar.me(c: ContextBar) -> mac.Ref<ContextState> needs { mac.UI } { c.view.me<ContextState>() }
+priv fn ContextBar.pickers(c: ContextBar) -> ContextPickers needs { mac.UI } { c.me().read { s => s.pickers } }
+priv fn ContextBar.model(c: ContextBar) -> ConversationModel needs { mac.UI } { c.me().read { s => s.model } }
+priv fn ContextBar.preferences(c: ContextBar) -> DisplayPreferences needs { mac.UI } { c.me().read { s => s.preferences } }
+
+pub fn ContextBar.new(model: ConversationModel, preferences: DisplayPreferences) -> ContextBar needs { mac.UI } {
+    let view = kit.make_surface(context_bar_class())
+    let p = context_pickers()
+    let _ = view.put(ContextState { pickers: p, model, preferences })
+    view.own(model.owner())
+    view.own(preferences.owner())
+    let c = ContextBar { view }
+    let manage = view.call_object(mac.Do.object() { id => c.manage_project(mac.text(id)) })
+    c.me().edit { s => s.manage = manage }
+    p.host.on_select(mac.Do.object() { name => if host_named(mac.text(name)) is .Some(host) { c.choose(.Host(host)) } })
+    p.project.on_select(mac.Do.object() { id => c.choose_project(mac.text(id)) })
+    p.location.on_select(mac.Do.object() { name => if location_named(mac.text(name)) is .Some(location) { c.choose(.Location(location)) } })
+    p.branch.on_select(mac.Do.object() { name => c.choose(.Branch(mac.text(name))) })
+    kit.add(view, [p.host.view, p.project.view, p.location.view, p.branch.view])
+    kit.on_layout(view, mac.Do.object() { _this => c.arrange() })
+    c
+}
+priv fn context_pickers() -> ContextPickers needs { mac.UI } {
+    let trailing = kit.PopperPlacement { alignment: .Trailing }
+    let project = kit.ComboBox.new(kit.ComboLook { label: "Project", placeholder: "Search projects…", maximum_menu_width: 420.0, keeps_menu_in_window: true })
+    project.view.set_line_break_mode(mac.NSLineBreakByTruncatingMiddle)
+    ContextPickers {
+        host: kit.ComboBox.new(kit.ComboLook { label: "Host", placeholder: "Search hosts…", keeps_menu_in_window: true }), project
+        location: kit.ComboBox.new(kit.ComboLook { label: "Location", placeholder: "Search locations…", placement: trailing, keeps_menu_in_window: true })
+        branch: kit.ComboBox.new(kit.ComboLook { label: "Branch", placeholder: "Search branches…", placement: trailing, keeps_menu_in_window: true })
+    }
+}
+/// Runs after a choice, so that typing can go on.
+pub fn ContextBar.on_focus_editor(c: ContextBar, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = c.view.call(move b)
+    c.me().edit { s => s.focus_editor = call }
+}
+
+priv fn ContextBar.choose(c: ContextBar, action: model.Action) needs { mac.UI } {
+    c.model().perform(action)
+    c.me().read({ s => s.focus_editor }).run()
+}
+priv fn ContextBar.choose_project(c: ContextBar, id: str) needs { mac.UI } {
+    let .Some(shown) = c.me().read({ s => s.choices.clone() }) else { return }
+    let hidden = c.preferences().hidden_projects()
+    let action = c.model().read { app => project_action(app, id, shown, hidden) }
+    if action is .Some(a) { c.model().perform(a) }
+    c.me().read({ s => s.focus_editor }).run()
+}
+/// Hides or shows a project and stays on the page. Adding one closes the menu.
+priv fn ContextBar.manage_project(c: ContextBar, id: str) needs { mac.UI } {
+    let .Some(shown) = c.me().read({ s => s.choices.clone() }) else { return }
+    if id == "add" {
+        c.pickers().project.dismiss()
+        c.choose_project(id)
+        return
+    }
+    let hidden = c.preferences().hidden_projects()
+    c.preferences().set_hidden_projects(c.model().read { app => toggled_projects(app, id, shown, hidden) })
+    c.refresh()
+}
+
+/// Shows the draft's choices, or hides the bar when a conversation is open.
+pub fn ContextBar.refresh(c: ContextBar) needs { mac.UI } {
+    let p = c.pickers()
+    let hidden = c.preferences().hidden_projects()
+    let next = c.model().read { app => context_choices(app, hidden) }
+    let previous = c.me().read { s => s.choices.clone() }
+    if c.view.is_hidden() != next.is_none() { c.view.set_hidden(next.is_none()) }
+    if previous == next { return }
+    c.me().edit { s => s.choices = next.clone() }
+    let same_draft = next is .Some(now) && previous is .Some(was) && now.key == was.key
+    if !same_draft || (next is .Some(now) && now.locked) {
+        for box in [p.project, p.branch, p.location, p.host] { box.dismiss() }
+    }
+    let .Some(value) = next else { return }
+    if !(previous is .Some(was) && was.host == value.host) {
+        p.host.update(value.hosts(), value.host.name())
+        p.host.view.set_tool_tip(value.host_help())
+    }
+    p.host.view.set_enabled(!value.locked)
+    if !(previous is .Some(was) && was.project == value.project && was.locked == value.locked) { c.show_project(value) }
+    p.project.view.set_enabled(!value.locked)
+    p.show_location(value, previous is .Some(was) && was.location == value.location)
+    p.show_branch(value, previous is .Some(was) && was.branches == value.branches && was.branch == value.branch)
+    c.view.set_needs_layout(true)
+}
+priv fn ContextBar.show_project(c: ContextBar, value: ContextChoices) needs { mac.UI } {
+    let box = c.pickers().project
+    if !value.locked && value.project.management() is .Some(options) {
+        box.set_submenu("manage", kit.ComboSubmenu {
+            title: "Manage Projects", help: "Hiding a project only removes it from the picker. Its chats and permissions stay the same."
+            options, select: c.me().read { s => s.manage }
+        })
+    } else {
+        box.remove_submenu("manage")
+    }
+    let options = value.project.options()
+    let selection = value.project.selection()
+    box.update(options, selection)
+    if options.find({ o => o.id == selection }) is .Some(chosen) && !chosen.detail.is_empty() { box.view.set_title("${chosen.detail}/${chosen.title}") }
+    let path = value.project.path
+    box.view.set_tool_tip(if path.is_empty() { "Choose a project" } else { path.clone() })
+    box.view.set_accessibility_value(.Some(mac.ns(if path.is_empty() { box.view.title() } else { path.clone() })))
+}
+priv fn ContextPickers.show_location(p: ContextPickers, value: ContextChoices, same: bool) needs { mac.UI } {
+    p.location.view.set_hidden(value.project.id.is_empty())
+    p.location.view.set_enabled(value.can_choose_location)
+    if !same { p.location.update(value.locations(), value.location.name()) }
+    p.location.view.set_tool_tip(value.location_help())
+    p.location.view.set_accessibility_help(value.location_help())
+}
+priv fn ContextPickers.show_branch(p: ContextPickers, value: ContextChoices, same: bool) needs { mac.UI } {
+    p.branch.view.set_hidden(!value.shows_branch())
+    p.branch.view.set_enabled(value.can_choose_branch())
+    if !same { p.branch.update(branch_choices(value.branches), value.branch) }
+    p.branch.view.set_tool_tip("Base revision — ${value.branch}")
+}
