@@ -50,10 +50,10 @@ package struct WindowNotice: Equatable {
     /// Swap transport in the same workspace. Pending request IDs and the
     /// durable writer stay with the editor.
     package func replaceClient(_ client: ConversationClient) {
-        let wasBusy = busy
+        let needsRefresh = busy || notice != nil
         retireClient()
         self.client = client
-        if wasBusy { changed() }
+        if needsRefresh { changed() }
     }
 
     package func disconnect() {
@@ -93,7 +93,7 @@ package struct WindowNotice: Equatable {
             return
         }
         func prepare(_ action: ConversationRequest.Action) throws -> ConversationOperation {
-            try client.prepare(.init(threadID: id, action: action))
+            try client.prepare(.init(threadID: id, action: action, owner: drafts.map(ObjectIdentifier.init)))
         }
         let operation: ConversationOperation
         var submission: Submission?

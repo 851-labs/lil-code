@@ -11,6 +11,9 @@ package struct ConversationRequest {
 
     package let threadID: String?
     package let action: Action
+    /// New conversations have no thread ID. Keep the identity of their
+    /// editor private to the client boundary, even across a client swap.
+    let owner: ObjectIdentifier?
 }
 
 package struct ConversationReceipt {
@@ -64,10 +67,20 @@ package enum ConversationFailure: Error {
     let refresh: @MainActor () async -> Void
 
     package init(
+        for drafts: WindowDrafts? = nil,
         refresh: @escaping @MainActor () async -> Void = {},
         prepare: @escaping @MainActor (ConversationRequest) throws -> ConversationOperation
     ) {
         self.refresh = refresh
-        self.prepare = prepare
+        if let drafts {
+            self.prepare = { [weak drafts] request in
+                guard let drafts, request.owner == ObjectIdentifier(drafts) else {
+                    throw ConversationFailure.changed
+                }
+                return try prepare(request)
+            }
+        } else {
+            self.prepare = prepare
+        }
     }
 }

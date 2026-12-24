@@ -286,7 +286,7 @@ import Foundation
 
     private func bindConversations() {
         let feature = model.conversations
-        let client = ConversationClient { [weak connection = model.connection] request in
+        let client = ConversationClient(for: drafts) { [weak connection = model.connection] request in
             guard let state = connection?.state, state.selected == request.threadID else {
                 throw ConversationFailure.changed
             }

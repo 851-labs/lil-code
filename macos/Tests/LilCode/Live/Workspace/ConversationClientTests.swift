@@ -129,4 +129,43 @@ struct ConversationClientTests {
             #expect(page.items.filter { $0.role == "user" }.map(\.text) == ["initial", "continue without files"])
         }
     }
+
+    @Test func crossingTheSampleAndLiveEditorsCannotSendOrAcknowledgeEitherDraft() async throws {
+        _ = NSApplication.shared
+        try await RustWorkspace.withWorkspace { fixture in
+            let access = try await fixture.access()
+            let window = LiveWindow(access: access, feed: access.feed(), store: fixture.draftStore, saved: .init())
+            defer {
+                window.disconnect()
+                window.surface.window.close()
+            }
+            try await eventually("Ready to submit") { window.display.canSend }
+            let content = try #require(window.surface.window.contentView as? Content)
+            let sample = ExampleWorkspace()
+            let live = try #require(window.surface.conversations.client)
+            let mock = try #require(sample.model.conversations.client)
+            sample.model.draft.text = "Example only"
+            content.composer.editor.insertText("Live only", replacementRange: .init(location: 0, length: 0))
+            let saved = window.drafts.value
+            let example = sample.drafts.value
+
+            sample.model.conversations.replaceClient(live)
+            window.surface.conversations.replaceClient(mock)
+            sample.model.perform(.send)
+            content.composer.send()
+            await sample.model.conversations.finishRequest()
+            await window.finishRequest()
+            #expect(window.drafts.value == saved && window.surface.input == "Live only")
+            #expect(sample.drafts.value == example && sample.model.selected == nil)
+            #expect(window.display.recovery == .refresh)
+            #expect(try await fixture.api.listThreads(projectID: fixture.projectID).isEmpty)
+
+            window.surface.conversations.replaceClient(live)
+            sample.model.conversations.replaceClient(mock)
+            #expect(window.display.canSend && window.display.recovery == nil)
+            sample.model.perform(.send)
+            #expect(sample.model.current?.entries.first?.block == .prompt("Example only"))
+            #expect(window.surface.input == "Live only")
+        }
+    }
 }

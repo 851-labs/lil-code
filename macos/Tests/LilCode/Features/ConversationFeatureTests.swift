@@ -47,6 +47,26 @@ struct ConversationFeatureTests {
         #expect(model.current?.entries.map(\.block) == [.prompt("Review"), .status("Declined")])
     }
 
+    @Test func clientsFromAnotherWorkspaceCannotConsumeAFreshDraft() throws {
+        let other = ExampleWorkspace(account: ExampleWorkspace.claude)
+        let client = try #require(other.model.conversations.client)
+        let source = ControlledClient()
+        for replacement in [client, .streaming(source)] {
+            let sample = ExampleWorkspace(project: ExampleWorkspace.fieldbook)
+            let feature = sample.model.conversations
+            let original = try #require(feature.client)
+            sample.model.draft.text = "Private to this account"
+            let saved = sample.drafts.value
+            feature.replaceClient(replacement)
+            sample.model.perform(.send)
+            #expect(sample.drafts.value == saved && sample.model.selected == nil)
+            #expect(source.calls.isEmpty && other.model.threads.isEmpty)
+            feature.replaceClient(original)
+            sample.model.perform(.send)
+            #expect(sample.model.current?.entries.first?.block == .prompt("Private to this account"))
+        }
+    }
+
     @Test func replacingAPrivateStreamPreservesPartialOutputAndRejectsLateEvents() async throws {
         let first = ControlledClient()
         let next = ControlledClient()

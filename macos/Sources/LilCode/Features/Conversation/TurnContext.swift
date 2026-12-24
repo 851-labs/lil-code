@@ -59,8 +59,9 @@ struct TurnContext {
 
 extension ConversationClient {
     static func streaming(_ source: any ConversationSamples) -> Self {
-        Self { _ in
-            ConversationOperation(stream: { context in
+        Self { request in
+            guard request.owner == nil else { throw ConversationFailure.changed }
+            return ConversationOperation(stream: { context in
                 let (thread, turn) = context.startingTurn()
                 var receipt = ConversationReceipt(threadID: thread.id.uuidString)
                 let newMessage: Bool
