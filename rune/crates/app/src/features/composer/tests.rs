@@ -318,6 +318,68 @@ fn only_an_agents_own_accounts_are_offered() {
 }
 
 #[test]
+fn an_account_that_bills_separately_is_never_chosen_for_anyone() {
+    let mut ui = start();
+    ui.call(
+        "account.save",
+        json!({"requestId": "a", "name": "Metered", "agent": "codex", "auth": "apiKey"}),
+    );
+    lists(&mut ui);
+    ui.hold();
+    let account = ui.app().shared.accounts[0].account_id.clone();
+    // Not as the only one that fits, and not as the default.
+    for default in [None, Some(account)] {
+        ui.act(|app| {
+            for agent in &mut app.shared.agents {
+                agent.available = true;
+            }
+            let preferences = app.shared.preferences.as_mut().unwrap();
+            preferences.default_account_id = default;
+        });
+        ui.fill("Message", "hello");
+        choose(&mut ui, "Agent", "Codex");
+        assert!(ui.tree().contains("Choose an account for Codex."));
+        enter(&mut ui, Mods::default());
+        assert_eq!(calls(&mut ui, "thread.start"), 0);
+    }
+    assert!(!ui.tree().contains("billed separately"));
+    choose(&mut ui, "Account", "Metered");
+    assert!(
+        ui.tree()
+            .contains("Uses an API key, which is billed separately.")
+    );
+    assert!(!ui.tree().contains("Choose an account for"));
+    ui.snap("composer-new-billed");
+    ui.audit();
+}
+
+#[test]
+fn listed_models_can_be_chosen_and_limit_effort_and_images() {
+    let model = |value: Value| serde_json::from_value::<accounts::InspectedModel>(value).unwrap();
+    let known = [
+        model(json!({"id": "big", "default": true, "inputModalities": ["text", "image"]})),
+        model(json!({"id": "small", "inputModalities": ["text"], "reasoningEfforts": ["low"]})),
+    ];
+    let levels = |id| new::efforts(Some("codex"), &known, id);
+    let low = lil_rune_core::protocol::ReasoningEffort::Low;
+    assert_eq!(levels(None).len(), 6);
+    assert_eq!(levels(Some("typed")).len(), 6);
+    assert!(levels(Some("small")) == [low]);
+    let mut draft = Draft::default();
+    draft.edit.replace_text("look");
+    draft
+        .files
+        .push(files::File::new("a.png", png(8, 1)).unwrap());
+    let problem = |model| send::problem(&draft, Some("codex"), model, Some("p"));
+    assert!(problem(None).is_none() && problem(Some(&known[0])).is_none());
+    assert!(
+        problem(Some(&known[1]))
+            .unwrap()
+            .contains("can’t read images")
+    );
+}
+
+#[test]
 fn a_reply_answers_the_turn_on_screen() {
     let mut ui = start();
     let id = converse(&mut ui, "hello");
@@ -517,7 +579,7 @@ fn files_are_checked_uploaded_once_and_sent() {
     let tree = ui.tree();
     assert!(tree.contains("“big.log” is 65 KB. Text files can be up to 64 KB."));
     assert!(tree.contains("“picked” is a folder."));
-    assert!(tree.contains("Everyone with access to this conversation can see these files"));
+    assert!(tree.contains("Every paired device gets a copy once they’re uploaded"));
     ui.snap("composer-files");
     ui.audit();
 

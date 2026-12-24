@@ -74,7 +74,9 @@ pub fn view(app: &App, k: &Kit, _: &mut Cx<App>, layer: &mut Vec<El>) -> El {
 /// Conversations that never take another message.
 fn closed(thread: &Thread) -> Option<&'static str> {
     if thread.imported.is_some() {
-        return Some("Imported history can’t be continued. Fork it to keep working from here.");
+        return Some(
+            "Imported history can’t be continued. Start a new conversation to keep working.",
+        );
     }
     thread.parent.as_ref().map(|_| {
         "Another agent started this conversation, and it takes one turn. Reply in the original instead."
@@ -246,7 +248,10 @@ fn reply(
 ) -> El {
     let project = thread.project_id.clone();
     let offer = offer(app, thread, draft);
-    let mut problem = send::problem(draft, Some(&thread.agent), project.as_deref());
+    let known = (app.features.accounts).models(&thread.agent, thread.account_id.as_deref());
+    let model = known.iter().find(|m| Some(&m.id) == thread.model.as_ref());
+    let mut problem = parts::outdated(app)
+        .or_else(|| send::problem(draft, Some(&thread.agent), model, project.as_deref()));
     let raised = access(app, thread, draft).filter(|access| *access != Access::None);
     let replying = matches!(offer.main, Some((_, Act::Reply { .. })));
     if problem.is_none() && replying && raised.is_some() && app.owns(thread) {
@@ -454,7 +459,19 @@ fn footer(app: &App, k: &Kit, thread: &Thread, action: Option<&str>) -> El {
     if let Some(id) = &thread.account_id {
         let account = app.shared.accounts.iter().find(|a| a.account_id == *id);
         facts.extend(account.map(|account| ui::visible(&account.name)));
+        if account.is_some_and(parts::billed) {
+            facts.push("Billed to its API key".into());
+        }
     }
+    let effort = thread.effort.as_ref().map(|effort| match effort {
+        Open::Known(level) => level.as_str().to_owned(),
+        Open::Unknown(name) => ui::visible(name),
+    });
+    facts.extend(match (thread.model.as_deref().map(ui::visible), effort) {
+        (Some(model), Some(effort)) => Some(format!("{model}, {effort} effort")),
+        (None, Some(effort)) => Some(format!("{effort} effort")),
+        (model, None) => model,
+    });
     if !app.owns(thread) {
         facts.push(parts::device_name(&thread.owner_id));
     }

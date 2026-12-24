@@ -76,6 +76,7 @@ struct Menus {
     agent: SelectState,
     account: SelectState,
     effort: SelectState,
+    model: SelectState,
     access: SelectState,
 }
 

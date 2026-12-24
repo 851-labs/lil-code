@@ -4,9 +4,9 @@
 use super::{
     drafts::{self, Draft, Pending, Place, Sending},
     files::{self, File, Progress},
-    load, queue,
+    load, parts, queue,
 };
-use crate::{App, Route, app::Confirm};
+use crate::{App, Route, app::Confirm, features::accounts::InspectedModel};
 use lil_rune_core::{
     Failure, fresh_id,
     protocol::{
@@ -56,7 +56,12 @@ pub struct Plan {
 
 /// Why this message can't be sent anywhere. Empty for an empty draft, which
 /// needs no explanation.
-pub fn problem(draft: &Draft, agent: Option<&str>, project: Option<&str>) -> Option<String> {
+pub fn problem(
+    draft: &Draft,
+    agent: Option<&str>,
+    model: Option<&InspectedModel>,
+    project: Option<&str>,
+) -> Option<String> {
     let text = &draft.edit.text;
     if text.trim().is_empty() {
         return Some(String::new());
@@ -73,9 +78,16 @@ pub fn problem(draft: &Draft, agent: Option<&str>, project: Option<&str>) -> Opt
     if project.is_none() {
         return Some("Files need a project. Choose one or remove the files.".into());
     }
-    let images = draft.files.iter().any(|file| file.media.image());
-    (images && agent.is_some_and(|agent| agent != "codex"))
-        .then(|| "Images need Codex. Remove them or choose a Codex conversation.".into())
+    if !draft.files.iter().any(|file| file.media.image()) {
+        return None;
+    }
+    if agent.is_some_and(|agent| agent != "codex") {
+        return Some("Images need Codex. Remove them or choose a Codex conversation.".into());
+    }
+    let reads = model.is_none_or(|model| {
+        model.input_modalities.is_empty() || model.input_modalities.iter().any(|m| m == "image")
+    });
+    (!reads).then(|| "This model can’t read images. Remove them or choose another model.".into())
 }
 
 /// Send, asking first when an earlier attempt may have worked.
@@ -331,6 +343,14 @@ fn finish<T>(app: &mut App, plan: &Plan, result: Result<T, Failure>) -> Option<T
         Ok(value) => {
             if let Some(message) = &sending {
                 draft.sent(message);
+                // Spending on a key is chosen again for each conversation.
+                let billed = |id: &String| {
+                    let mut accounts = app.shared.accounts.iter();
+                    accounts.any(|a| a.account_id == *id && parts::billed(a))
+                };
+                if plan.place == Place::New && draft.start.account.as_ref().is_some_and(billed) {
+                    draft.start.account = None;
+                }
             }
             Some(value)
         }

@@ -9,7 +9,7 @@ use crate::{App, ui};
 use lil_rune_core::{
     Failure,
     protocol::{
-        Access,
+        Access, Account, AccountAuth,
         methods::{ATTACHMENT_UPLOAD, DEVICE_LIST},
     },
 };
@@ -243,7 +243,7 @@ pub fn editor(app: &App, k: &Kit, it: Editor) -> El {
             list = list.child(chip(k, &it.place, file, frozen));
         }
         body = body.child(list).child(
-            text("Everyone with access to this conversation can see these files once they’re uploaded.")
+            text("Every paired device gets a copy once they’re uploaded, with hidden details such as where a photo was taken.")
                 .font(k.ty.small)
                 .color(k.c.text_muted)
                 .px(12.0)
@@ -455,7 +455,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
                 .key("composer-stale")
                 .role("alert"),
         ),
-        Some(failure) => all.push(explain(k, failure)),
+        Some(failure) => all.push(explain(k, failure, !draft.files.is_empty())),
         None => {}
     }
     if let Some(pending) = &draft.pending
@@ -495,7 +495,20 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
 }
 
 /// Some server answers need more than their own words.
-fn explain(k: &Kit, failure: &Failure) -> El {
+/// Whether using this account spends money outside a subscription.
+pub fn billed(account: &Account) -> bool {
+    account.auth == AccountAuth::ApiKey
+}
+
+/// Why nothing can be sent to this server, if it predates choosing access for
+/// every message.
+pub fn outdated(app: &App) -> Option<String> {
+    let api = app.api.as_ref()?;
+    (!api.has_capability("conversationAccess"))
+        .then(|| "This server is too old for this app. Update it to send messages.".into())
+}
+
+fn explain(k: &Kit, failure: &Failure, files: bool) -> El {
     let advice = match failure.code() {
         Some("queue_paused") => "Resume or remove the waiting prompts, then send again.",
         Some("busy") => "Another turn is running. Wait for it, or add this to the queue.",
@@ -505,6 +518,9 @@ fn explain(k: &Kit, failure: &Failure) -> El {
         Some("agent_unavailable") => "Install the agent on the device that runs this conversation.",
         Some("stale_group") => {
             "It may have run. Wait for the devices to sync, then check the conversation."
+        }
+        Some("not_found") if files => {
+            "The other device may not have the attached files yet. Wait for the devices to sync, then send again."
         }
         Some("owner_unavailable") => {
             "The other device didn’t confirm this. Check that it’s awake and online."

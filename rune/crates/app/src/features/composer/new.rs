@@ -6,10 +6,15 @@ use super::{
     parts::{self, Editor, Pick},
     send::{self, Act, Plan},
 };
-use crate::{App, app::Hint, features::accounts, ui};
+use crate::{
+    App,
+    app::Hint,
+    features::accounts::{self, InspectedModel},
+    ui,
+};
 use lil_rune_core::protocol::{
     Access, Account, Location, ReasoningEffort, StartThread,
-    methods::{DEVICE_LIST, REMOTE_THREAD_START, THREAD_START},
+    methods::{AGENT_INSPECT, DEVICE_LIST, REMOTE_THREAD_START, THREAD_START},
 };
 use rune::{Cx, El, TextEdit, Tx, col, row, text};
 use rune_kit::{
@@ -103,21 +108,26 @@ fn choice<'a>(app: &'a App, draft: &'a Draft) -> Choice<'a> {
         let id = id?;
         matching.iter().find(|a| a.account_id == id).copied()
     };
-    let account = find(start.account.as_deref())
-        .or_else(|| find(preferences.and_then(|p| p.default_account_id.as_deref())))
-        .or_else(|| match matching[..] {
-            [only] => Some(only),
-            _ => None,
-        });
+    // An account that bills separately is only ever used by choosing it. The
+    // server doesn't fall back to one either, but can't tell who chose.
+    let account = find(start.account.as_deref()).or_else(|| {
+        find(preferences.and_then(|p| p.default_account_id.as_deref()))
+            .or(match matching[..] {
+                [only] => Some(only),
+                _ => None,
+            })
+            .filter(|account| !parts::billed(account))
+    });
     let typed = start.model.text.trim();
     let model = if typed.is_empty() {
         default_model(app, agent.as_deref()).map(str::to_owned)
     } else {
         Some(typed.to_owned())
     };
+    let known = models(app, agent.as_deref(), account);
     let effort = start
         .effort
-        .filter(|effort| efforts(agent.as_deref()).contains(effort));
+        .filter(|effort| efforts(agent.as_deref(), known, model.as_deref()).contains(effort));
     Choice {
         agent,
         needs_account,
@@ -136,13 +146,40 @@ fn default_model<'a>(app: &'a App, agent: Option<&str>) -> Option<&'a str> {
         .then_some(model)
 }
 
-fn efforts(agent: Option<&str>) -> &'static [ReasoningEffort] {
+/// What the last check of this agent and account listed, if there was one.
+fn models<'a>(
+    app: &'a App,
+    agent: Option<&str>,
+    account: Option<&Account>,
+) -> &'a [InspectedModel] {
+    let account = account.map(|account| account.account_id.as_str());
+    agent.map_or(&[], |agent| app.features.accounts.models(agent, account))
+}
+
+/// The levels this model takes, or every level of the agent when that isn't
+/// known.
+pub fn efforts(
+    agent: Option<&str>,
+    known: &[InspectedModel],
+    model: Option<&str>,
+) -> Vec<ReasoningEffort> {
     use ReasoningEffort::*;
-    match agent {
+    let all: &[_] = match agent {
         Some("codex") => &[None, Minimal, Low, Medium, High, Xhigh],
         Some("claude") => &[Low, Medium, High, Xhigh, Max],
         _ => &[],
-    }
+    };
+    let listed = match model {
+        Some(model) => known.iter().find(|found| found.id == model),
+        Option::None => known.iter().find(|found| found.default == Some(true)),
+    };
+    let takes = |level: &ReasoningEffort| {
+        listed.is_none_or(|found| {
+            found.reasoning_efforts.is_empty()
+                || found.reasoning_efforts.iter().any(|e| e == level.as_str())
+        })
+    };
+    all.iter().copied().filter(takes).collect()
 }
 
 fn effort_name(effort: ReasoningEffort) -> &'static str {
@@ -225,7 +262,14 @@ fn problem(app: &App, draft: &Draft, choice: &Choice) -> Option<String> {
                 .into(),
         );
     };
-    if let Some(words) = send::problem(draft, Some(agent), project) {
+    if let Some(words) = parts::outdated(app) {
+        return Some(words);
+    }
+    let known = models(app, Some(agent), choice.account);
+    let model = known
+        .iter()
+        .find(|found| Some(&found.id) == choice.model.as_ref());
+    if let Some(words) = send::problem(draft, Some(agent), model, project) {
         return Some(words);
     }
     let name = parts::agent_name(agent);
@@ -496,7 +540,8 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
         .iter()
         .filter(|account| Some(&account.agent) == choice.agent.as_ref())
         .map(|account| {
-            SelectOption::new(&account.account_id, &account.name).detail(billing(account))
+            SelectOption::new(&account.account_id, ui::visible(&account.name))
+                .detail(billing(account))
         })
         .collect();
     let account = (choice.needs_account || !accounts.is_empty()).then(|| {
@@ -521,11 +566,16 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
             |app| &mut app.features.composer.menus.account,
             |app, id| app.features.composer.drafts.new.start.account = Some(id.to_owned()),
         );
-        ui::field(k, "Account", menu)
+        let field = ui::Field::new("Account", menu);
+        match choice.account.filter(|account| parts::billed(account)) {
+            Some(_) => field.hint("Uses an API key, which is billed separately."),
+            None => field,
+        }
+        .build(k)
     });
 
     let fallback = default_model(app, choice.agent.as_deref()).unwrap_or("Default");
-    let model = TextInput::new(&start.model)
+    let typed = TextInput::new(&start.model)
         .height(28.0)
         .label("Model")
         .placeholder(fallback)
@@ -535,7 +585,74 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
         .build(k)
         .key("new-model")
         .w_full();
-    let levels = efforts(choice.agent.as_deref());
+    let known = models(app, choice.agent.as_deref(), choice.account);
+    let model = if known.is_empty() {
+        let (agent, id) = (
+            choice.agent.clone().unwrap_or_default(),
+            choice.account.map(|account| account.account_id.clone()),
+        );
+        let state = &app.features.accounts;
+        let busy = state.inspecting(&agent, id.as_deref());
+        let failed = state.inspection_failure(&agent, id.as_deref()).is_some();
+        let empty = state.inspection(&agent, id.as_deref()).is_some();
+        let words = match (failed, empty) {
+            _ if busy => None,
+            (true, _) => Some("The agent didn’t answer. You can still type a model."),
+            (_, true) => Some("The agent didn’t list any. You can still type a model."),
+            _ => None,
+        };
+        let ready = !busy && enabled && !agent.is_empty() && app.allows(AGENT_INSPECT, None);
+        col()
+            .w_full()
+            .gap(6.0)
+            .child(typed)
+            .child(row().child(ui::button(
+                k,
+                "new-check-models",
+                if busy { "Checking…" } else { "Check models" },
+                ButtonVariant::Ghost,
+                ready,
+                move |app, _| accounts::inspect(app, &agent, id.as_deref(), false),
+            )))
+            .children(words.map(|words| ui::note(k, words).role("status")))
+    } else {
+        // The list doesn't make other models wrong, so typing stays possible.
+        let mut options = vec![SelectOption::new("", fallback)];
+        options.extend(known.iter().map(|model| {
+            let option = SelectOption::new(&model.id, ui::visible(&model.id));
+            match model.default {
+                Some(true) => option.detail("Agent’s default"),
+                _ => option,
+            }
+        }));
+        let pick = Pick {
+            key: "new-models",
+            label: "Listed models",
+            placeholder: "Not listed",
+            options,
+            current: Some(start.model.text.trim()),
+            enabled,
+            inline: false,
+        };
+        let menu = parts::pick(
+            k,
+            layer,
+            pick,
+            &menus.model,
+            |app| &mut app.features.composer.menus.model,
+            |app, id| {
+                app.features
+                    .composer
+                    .drafts
+                    .new
+                    .start
+                    .model
+                    .replace_text(id)
+            },
+        );
+        col().w_full().gap(6.0).child(menu).child(typed)
+    };
+    let levels = efforts(choice.agent.as_deref(), known, choice.model.as_deref());
     let effort = (!levels.is_empty()).then(|| {
         let mut options = vec![SelectOption::new("", "Default")];
         options.extend(
