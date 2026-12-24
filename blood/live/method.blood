@@ -4,9 +4,9 @@ namespace live
 @derive(std.Json, Eq)
 pub struct Method { pub name: str, pub grant: str, pub mutation: bool }
 
-priv fn read(name: str) -> Method { Method { name: name.clone(), grant: "read", mutation: false } }
-priv fn organize(name: str) -> Method { Method { name: name.clone(), grant: "organize", mutation: true } }
-priv fn run_turns(name: str) -> Method { Method { name: name.clone(), grant: "run", mutation: true } }
+fn read(name: str) -> Method { Method { name: name.clone(), grant: "read", mutation: false } }
+fn organize(name: str) -> Method { Method { name: name.clone(), grant: "organize", mutation: true } }
+fn run_turns(name: str) -> Method { Method { name: name.clone(), grant: "run", mutation: true } }
 
 /// Who a call speaks for. A rejected call is never repeated with more authority.
 @derive(std.Json, Copy, Eq, Show)

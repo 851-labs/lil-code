@@ -1,0 +1,29 @@
+/// The questions this client asks. None of them changes anything.
+namespace live
+
+@derive(std.Json) struct Threads { threads: Vec<ThreadRecord> }
+@derive(std.Json) struct Projects { projects: Vec<ProjectRecord> }
+@derive(std.Json) struct Accounts { accounts: Vec<AccountRecord> }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct TranscriptQuery { thread_id: str, @std.Json(omit_empty: true) before: Option<u64> }
+
+/// Who this app is to the server, which may have narrowed or withdrawn its access.
+pub fn Api.current(a: Api) -> ClientRecord needs { Host } fails { Failure } {
+    a.read<ClientRecord>(Method { name: "client.current", grant: "discover", mutation: false }, "{}")?
+}
+/// Every conversation, archived ones too.
+pub fn Api.threads(a: Api) -> Vec<ThreadRecord> needs { Host } fails { Failure } {
+    a.read<Threads>(read("thread.list"), "{\"includeArchived\":true}")?.threads
+}
+pub fn Api.projects(a: Api) -> Vec<ProjectRecord> needs { Host } fails { Failure } { a.read<Projects>(read("project.list"), "{}")?.projects }
+pub fn Api.accounts(a: Api) -> Vec<AccountRecord> needs { Host } fails { Failure } { a.read<Accounts>(read("account.list"), "{}")?.accounts }
+pub fn Api.sidebar(a: Api) -> SidebarRecord needs { Host } fails { Failure } { a.read<SidebarRecord>(read("sidebar.read"), "{}")? }
+
+/// The newest page of a conversation, or the one that ends at `before`.
+pub fn Api.transcript(a: Api, thread: str, before: Option<u64>) -> Transcript needs { Host } fails { Failure } {
+    let page = a.read<Transcript>(read("thread.read"), std.json.encode(TranscriptQuery { thread_id: thread.clone(), before }))?
+    if page.thread.thread_id != thread { fail .Unreadable }
+    page
+}

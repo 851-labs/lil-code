@@ -1,0 +1,45 @@
+namespace live
+
+const THREAD: str = r#"{"threadId":"t","projectId":null,"ownerId":"d","title":"T","agent":"fake","accountId":null,"location":{"kind":"local"},"access":"none","turnId":"u3","status":"STATUS","updatedAt":5,"later":{"a":[1]}}"#
+
+priv fn thread_json(status: str) -> str { THREAD.replace("STATUS", status) }
+
+/// A page of numbered turns with one item each.
+priv fn page(first: u64, last: u64, before: Option<u64>, text: str) -> Transcript fails { std.json.Bad } {
+    let p = Transcript { sequence: 9, thread: std.json.decode<ThreadRecord>(thread_json("running"))?, turns: [], items: [], pending: [], before }
+    for n in first..=last {
+        p.turns.push(TurnRecord { thread_id: "t", owner_id: "d", turn_id: "u$n", access: "none", status: "completed" })
+        p.items.push(ItemRecord { turn_id: "u$n", item_id: "i$n", role: "user", text: text.clone() })
+    }
+    p
+}
+priv fn Transcript.shape(t: Transcript) -> str {
+    let turns = std.text.join([x.turn_id.clone() for x in t.turns], " ")
+    let items = std.text.join(["${x.item_id}${x.text}" for x in t.items], " ")
+    "$turns | $items | ${t.before ?? 0}"
+}
+
+test "replies skip unknown fields and keep unknown words unknown" {
+    let t = std.json.decode<ThreadRecord>(thread_json("dreaming"))?
+    assert t.state() == .Unknown && t.is_active() && !t.pinned && t.imported == "null"
+    assert std.json.decode<ThreadRecord>(thread_json("completed"))?.state() == .Completed
+    assert (try decode<ThreadRecord>("{\"threadId\":\"t\"}")) is .Err(f) && f == .Unreadable
+}
+
+test "an approval keeps the exact action" {
+    let a = std.json.decode<ApprovalRecord>(r#"{"threadId":"t","turnId":"u","approvalId":"a","agent":"fake","cwd":"/","action":{"kind": "demo", "n":1.0},"scope":"once","choices":["allowOnce","deny"],"expiresAt":7}"#)?
+    assert a.action == r#"{"kind": "demo", "n":1.0}"#
+}
+
+test "a new page replaces its turns and keeps the older ones" {
+    let old = page(1, 4, .Some(1), "a")?
+    assert page(3, 5, .Some(3), "b")?.after(.Some(old.clone())).shape() == "u1 u2 u3 u4 u5 | i1a i2a i3b i4b i5b | 1"
+    // A gap: nothing connects the old turns to the new page.
+    assert page(7, 8, .Some(7), "b")?.after(.Some(old.clone())).shape() == "u7 u8 | i7b i8b | 7"
+    // The page is the whole conversation.
+    assert page(3, 5, .None, "b")?.after(.Some(old)).shape() == "u3 u4 u5 | i3b i4b i5b | 0"
+}
+
+test "an older page goes in front" {
+    assert page(1, 3, .None, "b")?.before_history(page(3, 4, .Some(3), "a")?).shape() == "u1 u2 u3 u4 | i1b i2b i3a i4a | 0"
+}

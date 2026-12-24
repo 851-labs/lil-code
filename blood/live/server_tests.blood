@@ -56,3 +56,29 @@ test "real server: a narrow token reads and organizes, and never runs a turn" {
         }
     }
 }
+
+test "real server: a conversation is started, listed and read" {
+    provide { std.sys.Host, http.TlsNone } {
+        let program = server_program()
+        if program.is_empty() { return }
+        let folder = std.r#test.TempDir.with_prefix("lil-live")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        provide { Helper.Program(program), Secrets.Memory } {
+            let p = new_profile(folder)?
+            let e = p.ensure(Launch {})?
+            defer { p.stop(e) ?? () }
+            let a = Api.connect(p, e, 0, folder.path())?
+            assert a.current()?.scopes == ["organize", "read"]
+            assert a.projects()?.is_empty() && a.accounts()?.is_empty() && a.sidebar()?.group_by == "none"
+            let body = "{\"requestId\":\"r1\",\"location\":{\"kind\":\"local\"},\"agent\":\"fake\",\"access\":\"none\",\"prompt\":\"hello\"}"
+            let _ = a.send(a.prepare(run_turns("thread.start"), "r1", body, "Start")?)?
+            let threads = a.threads()?
+            assert threads.len() == 1 && threads[0].title == "hello"
+            let page = a.transcript(threads[0].thread_id, .None)?
+            assert page.turns.len() == 1 && page.items[0].text == "hello" && page.before.is_none()
+            assert (try a.transcript("missing", .None)) is .Err(f) && f.recovery() == .Refresh
+            // An idle server stops. A turn in progress would keep it running.
+            while a.threads()?[0].state() is .Running {}
+        }
+    }
+}
