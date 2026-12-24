@@ -894,7 +894,10 @@ fn details(app: &App, number: u32, k: &Kit) -> El {
             "Try again",
             ButtonVariant::Neutral,
             true,
-            move |app, _| read(app, number),
+            move |app, _| {
+                app.pass("pull-retry", "pull-back");
+                read(app, number);
+            },
         ));
     }
     let Some(details) = &state.details else {
@@ -1328,6 +1331,7 @@ fn unknown(k: &Kit, lost: &Lost) -> El {
             ButtonVariant::Ghost,
             lost.found.is_some(),
             move |app, _| {
+                app.pass("lost-checked", "pulls-load");
                 app.dismiss(&request);
                 settled_elsewhere(app);
             },

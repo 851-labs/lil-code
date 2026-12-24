@@ -296,6 +296,7 @@ pub(super) fn view(app: &App, thread: &Thread, k: &Kit, layer: &mut Vec<El>) -> 
                     Default::default(),
                     true,
                     |app, _| {
+                        app.pass("turns-retry", "turn-trigger");
                         load(app, None);
                     },
                 )),
@@ -339,7 +340,10 @@ pub(super) fn view(app: &App, thread: &Thread, k: &Kit, layer: &mut Vec<El>) -> 
                     "Try again",
                     Default::default(),
                     true,
-                    |app, _| load_patch(app),
+                    |app, _| {
+                        app.pass("patch-retry", "turn-trigger");
+                        load_patch(app);
+                    },
                 )),
             (None, None) => ui::loading(k, "Loading changes"),
         },

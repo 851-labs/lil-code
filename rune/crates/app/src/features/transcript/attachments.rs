@@ -245,13 +245,21 @@ fn document(app: &App, key: &str, file: &AttachmentRef, loaded: Option<&File>, k
 
 fn again(k: &Kit, key: &str, file: &AttachmentRef) -> El {
     let file = file.clone();
+    let from = format!("{key}-again");
+    let to = match file.media_type {
+        AttachmentMediaType::Text => format!("{key}-toggle"),
+        _ => "composer-text".into(),
+    };
     row().child(ui::button(
         k,
-        &format!("{key}-again"),
+        &from.clone(),
         "Try again",
         ButtonVariant::Neutral,
         true,
-        move |app, _| read(app, &file),
+        move |app, _| {
+            app.pass(&from, &to);
+            read(app, &file);
+        },
     ))
 }
 

@@ -123,6 +123,7 @@ fn unread(k: &Kit, key: &str, what: &str, failure: &Failure) -> El {
     if !failure.uncertain() && *failure != Failure::Offline {
         return problem(k, failure).key(key.to_owned());
     }
+    let from = format!("{key}-again");
     Callout::warning()
         .title(format!("Couldn’t load {what}"))
         .description("The server’s reply was lost. Anything shown here may be out of date.")
@@ -132,7 +133,10 @@ fn unread(k: &Kit, key: &str, what: &str, failure: &Failure) -> El {
             "Load again",
             ButtonVariant::Neutral,
             true,
-            |app, _| load(app),
+            move |app, _| {
+                app.pass(&from, "settings-tab-Tools");
+                load(app);
+            },
         ))
         .build(k)
         .key(key.to_owned())

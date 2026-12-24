@@ -244,6 +244,10 @@ fn save_edit(app: &mut App, thread: &str, item: &str) {
     if earlier.is_some_and(|request| !send::supersede(app, &request)) {
         return;
     }
+    app.pass(
+        format!("queue-edit-{item}"),
+        format!("queue-start-edit-{item}"),
+    );
     let request = fresh_id();
     if let Some(edit) = app.features.composer.drafts.edit(thread, item) {
         edit.request = Some(request.clone());
@@ -684,6 +688,7 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
     );
     let id = &item.queue_id;
     col()
+        .key(format!("queue-edit-{id}"))
         .grow(1.0)
         .shrink()
         .min_w(0.0)
@@ -705,21 +710,24 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                     }
                     drafts::touch(app);
                 })
-                .on_submit(move |app: &mut App, tx: &mut rune::Tx| {
+                .on_submit(move |app: &mut App, _: &mut rune::Tx| {
                     if ready {
                         save_edit(app, &submit.0, &submit.1);
-                        back(tx, &submit.1);
                     }
                 })
                 .on_key(
                     move |app: &mut App, key: &rune::KeyEvent, tx: &mut rune::Tx| {
-                        if key.key != rune::Key::Escape || app.features.composer.open.queue.busy {
+                        if key.key != rune::Key::Escape {
                             return false;
+                        }
+                        if app.features.composer.open.queue.busy {
+                            return true;
                         }
                         let edit = app.features.composer.drafts.edit(&escape.0, &escape.1);
                         if edit.is_some_and(|edit| edit.typed) {
-                            // Leaving the field mustn't lose words.
-                            tx.focus(format!("queue-cancel-{}", escape.1), true);
+                            // Words go only when asked to, and whoever types on
+                            // mustn't press a button.
+                            app.say.push("Not saved. Save or cancel this edit.".into());
                         } else {
                             drop_edit(app, &escape.0, &escape.1);
                             back(tx, &escape.1);
@@ -741,10 +749,7 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                         "Save",
                         ButtonVariant::Neutral,
                         ready,
-                        move |app, tx| {
-                            save_edit(app, &save.0, &save.1);
-                            back(tx, &save.1);
-                        },
+                        move |app, _| save_edit(app, &save.0, &save.1),
                     )
                     .label(format!("Save prompt {position}")),
                 )
@@ -779,6 +784,7 @@ fn choices(
 ) -> El {
     let (keep_key, keep_name, enabled, keep) = keep;
     let (drop_key, drop_name, drop) = drop;
+    let (kept, dropped) = (keep_key.to_owned(), drop_key.to_owned());
     row()
         .gap(8.0)
         .child(ui::button(
@@ -787,7 +793,10 @@ fn choices(
             keep_name,
             ButtonVariant::Neutral,
             enabled,
-            move |app, _| keep(app),
+            move |app, _| {
+                app.pass(&kept, "composer-text");
+                keep(app);
+            },
         ))
         .child(ui::button(
             k,
@@ -795,7 +804,10 @@ fn choices(
             drop_name,
             ButtonVariant::Ghost,
             true,
-            move |app, _| drop(app),
+            move |app, _| {
+                app.pass(&dropped, "composer-text");
+                drop(app);
+            },
         ))
 }
 

@@ -570,7 +570,10 @@ pub fn view(app: &App, k: &Kit) -> El {
             "Try again",
             ButtonVariant::Neutral,
             true,
-            |app, _| load::reload(app),
+            |app, _| {
+                app.pass("projects-retry", "settings-tab-Projects");
+                load::reload(app);
+            },
         ));
     }
     if !loads.projects_ready {

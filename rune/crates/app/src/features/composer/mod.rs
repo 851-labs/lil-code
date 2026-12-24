@@ -365,6 +365,12 @@ fn settle(app: &mut App) {
     }
 }
 
+/// The words typed for a conversation and not sent.
+pub fn words(app: &App, thread_id: &str) -> String {
+    let draft = app.features.composer.drafts.threads.get(thread_id);
+    draft.map_or_else(String::new, |draft| draft.edit.text.clone())
+}
+
 /// The page for starting a conversation.
 pub fn new_thread(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     new::page(app, k, cx, layer)

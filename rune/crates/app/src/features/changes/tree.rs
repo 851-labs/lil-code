@@ -642,6 +642,8 @@ fn refresh_button(k: &Kit, label: &str) -> El {
         // On even while reading, so pressing it keeps the keyboard focus.
         true,
         |app, _| {
+            // Reading again can move this button.
+            app.pass("tree-refresh", "tree-refresh");
             tree(app).trouble = None;
             refresh(app, true);
         },

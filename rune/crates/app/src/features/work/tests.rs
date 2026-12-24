@@ -945,3 +945,25 @@ fn a_run_leads_to_its_conversation() {
     ui.space("button", "Show runs: hello");
     ui.leads("Open the conversation from run 1", "Message");
 }
+
+#[test]
+fn return_in_the_agents_prompt_keeps_focus() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    let parent = start_thread(&ui, Some(&project), "read", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    ui.until_shown("button", "Start agent");
+    let box_ = "What should the agent do?";
+    for number in 1..=4 {
+        ui.fill(box_, "hello");
+        ui.rt().focus_by_role("textbox", box_);
+        ui.key(rune::Key::Enter);
+        ui.until_shown("button", &format!("Open conversation of agent {number}"));
+        ui.until_focused(if number < 4 {
+            box_
+        } else {
+            "Open conversation of agent 4"
+        });
+    }
+}

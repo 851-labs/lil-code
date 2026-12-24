@@ -153,7 +153,10 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                     "Try again",
                     ButtonVariant::Neutral,
                     true,
-                    |app, _| super::refresh(app, &Hint::Everything),
+                    |app, _| {
+                        app.pass("general-retry", "settings-tab-General");
+                        super::refresh(app, &Hint::Everything);
+                    },
                 ))),
             None => ui::loading(k, "Loading settings"),
         };
@@ -256,7 +259,10 @@ fn defaults(
                     &label,
                     ButtonVariant::Neutral,
                     allowed,
-                    move |app, _| change(app, changes.clone()),
+                    move |app, _| {
+                        app.pass("fix-defaults", "settings-tab-General");
+                        change(app, changes.clone());
+                    },
                 )))
                 .build(k)
                 .key("defaults-mismatch"),

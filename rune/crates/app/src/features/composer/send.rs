@@ -251,7 +251,7 @@ fn deliver(app: &mut App, plan: Plan) {
             let remote = host.is_some();
             let done = move |app: &mut App, result: Result<Receipt, Failure>| {
                 if let Some(receipt) = finish(app, &plan, result) {
-                    started(app, receipt.thread_id, remote);
+                    started(app, receipt.thread_id, receipt.turn_id, remote);
                 }
             };
             match host {
@@ -371,12 +371,13 @@ fn finish<T>(app: &mut App, plan: &Plan, result: Result<T, Failure>) -> Option<T
     value
 }
 
-fn started(app: &mut App, thread: String, remote: bool) {
+fn started(app: &mut App, thread: String, turn: String, remote: bool) {
     if remote {
         app.notify("Started on the other device. It appears here once it syncs.");
     }
     if app.route == Route::New {
         app.open_thread(thread);
+        app.features.transcript.expect(turn);
         app.follow = Some(("composer-text".into(), &["main"]));
     } else if !remote {
         app.notify("The conversation started.");
@@ -385,6 +386,7 @@ fn started(app: &mut App, thread: String, remote: bool) {
 
 /// Stop a turn that another device runs.
 pub fn stop(app: &mut App, owner_id: String, thread_id: String, turn_id: String) {
+    app.pass("composer-stop", "composer-text");
     let open = &mut app.features.composer.open;
     open.stopping = Some(turn_id.clone());
     open.stop_failure = None;

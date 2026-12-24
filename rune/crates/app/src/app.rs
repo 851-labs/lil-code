@@ -196,6 +196,8 @@ pub struct App {
     /// The same, for something that happened by itself. It moves only keyboard
     /// focus that is on one of these controls, about to go away.
     pub leave: Vec<(String, Vec<String>)>,
+    /// A pressed control, and where focus goes once it's gone.
+    pub heir: Option<(String, String)>,
     /// The part of the window that had keyboard focus last. When the control
     /// that had it goes away, Tab goes on from there.
     pub part: Option<String>,
@@ -267,6 +269,7 @@ impl App {
             focus: None,
             follow: None,
             leave: vec![],
+            heir: None,
             part: None,
             tabbed: None,
             reveal: None,
@@ -287,7 +290,8 @@ impl App {
         if let Some(words) = self.features.transcript.take_answer() {
             self.say.push(words);
             // What the turn's end takes away.
-            let gone = vec!["transcript-status".into(), "composer-other".into()];
+            let gone = ["transcript-status", "composer-other", "composer-stop"];
+            let gone = gone.map(str::to_owned).to_vec();
             self.leave.push(("composer-text".into(), gone));
         }
         changed
@@ -450,6 +454,7 @@ impl App {
     }
 
     fn arrived(&mut self) {
+        self.heir = None;
         // The page that Tab would go on in is gone.
         if self.part.as_deref().is_some_and(|part| part != "side") {
             self.part = Some(match self.route {
@@ -466,10 +471,10 @@ impl App {
         self.go(Route::Thread(id.into()));
     }
 
-    /// The pressed control goes away because of its press, or already has.
-    pub fn pass(&mut self, from: String, to: String) {
-        self.follow = Some((to.clone(), &[]));
-        self.leave.push((to, vec![from]));
+    /// The pressed control goes away because of its press.
+    /// It may take a reply, so this holds until focus goes elsewhere.
+    pub fn pass(&mut self, from: impl Into<String>, to: impl Into<String>) {
+        self.heir = Some((from.into(), to.into()));
     }
 
     /// Open a conversation from a control that goes away with its page.

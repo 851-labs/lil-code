@@ -1746,7 +1746,7 @@ fn queue_controls_keep_focus_nearby() {
     ui.rt().paste("more ");
     ui.settle();
     ui.key(Key::Escape);
-    ui.until_focused("Cancel editing prompt 1");
+    assert_eq!(ui.focused(), "Queued prompt 1");
     assert!(ui.tree().contains("more "));
     ui.leads("Cancel editing prompt 1", "Edit prompt 1");
 
@@ -1771,4 +1771,103 @@ fn removing_a_file_goes_back_to_the_message() {
         app.features.composer.drafts.at(&Place::New).refused = vec!["x.bin isn’t text".into()];
     });
     ui.leads("OK", "Message");
+}
+
+#[test]
+fn typing_on_after_escape_keeps_an_edit() {
+    let mut ui = start();
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    ui.fill("Message", "one");
+    enter(&mut ui, Mods::default());
+    ui.leads("Edit prompt 1", "Queued prompt 1");
+    ui.rt().paste("a careful rewrite");
+    ui.settle();
+    ui.key(Key::Escape);
+    ui.hears("Not saved");
+    assert_eq!(ui.focused(), "Queued prompt 1");
+    ui.key(Key::Text(" ".into()));
+    ui.rt().paste("with more");
+    ui.settle();
+    let edits = &ui.app().features.composer.drafts.edits[&id];
+    let words = &edits.values().next().unwrap().edit.text;
+    assert!(words.contains("a careful rewrite with more"), "{words}");
+}
+
+#[test]
+fn escape_while_an_edit_saves_changes_nothing() {
+    let (mut ui, relay) = crate::recovery::through();
+    ui.until("agents", |app| !app.shared.agents.is_empty());
+    converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    ui.fill("Message", "one");
+    enter(&mut ui, Mods::default());
+    ui.leads("Edit prompt 1", "Queued prompt 1");
+    ui.rt().paste("more");
+    ui.settle();
+    relay.set(crate::recovery::HOLD_REPLY);
+    ui.key(Key::Enter);
+    ui.key(Key::Escape);
+    relay.set(crate::recovery::RELEASE);
+    ui.until_focused("Edit prompt 1");
+}
+
+#[test]
+fn words_that_come_back_take_focus_along() {
+    let mut ui = start();
+    let first = converse(&mut ui, "hello");
+    until_status(&mut ui, "completed");
+    for name in ["Put it back", "Discard steer"] {
+        let thread = first.clone();
+        ui.act(|app| queue::steered(app, thread, format!("lost{name}"), "go left".into()));
+        ui.leads(name, "Message");
+    }
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    for name in ["Move to draft", "Discard edit"] {
+        ui.fill("Message", "one");
+        ui.until("the queue", |app| {
+            !app.features.composer.open.queue.is_busy()
+        });
+        enter(&mut ui, Mods::default());
+        ui.press("button", "Edit prompt 1");
+        ui.fill("Queued prompt 1", " and a half");
+        let queue = ui.call("queue.list", json!({"threadId": id}));
+        ui.call(
+            "queue.remove",
+            json!({
+                "requestId": lil_rune_core::fresh_id(),
+                "threadId": id,
+                "queueId": queue["items"][0]["queueId"],
+            }),
+        );
+        ui.leads(name, "Message");
+    }
+}
+
+#[test]
+fn stopping_another_devices_turn_gives_focus_back() {
+    let host = Server::start();
+    let mut ui = start();
+    let (there, project) = ui.pair(&host, "website");
+    lists(&mut ui);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    let made = ui.call(
+        "remote.thread.start",
+        json!({
+            "requestId": lil_rune_core::fresh_id(),
+            "ownerId": there,
+            "projectId": project,
+            "agent": "fake",
+            "access": "read",
+            "prompt": "wait",
+        }),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    ui.act(move |app| app.open_thread(id));
+    ui.until("it to sync", |app| {
+        app.features.composer.open.head.is_some()
+    });
+    until_status(&mut ui, "running");
+    ui.leads("Stop", "Message");
 }

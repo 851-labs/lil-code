@@ -162,7 +162,10 @@ fn overview(app: &App, thread: &Thread, k: &Kit) -> El {
                     "Try again",
                     ButtonVariant::Neutral,
                     true,
-                    |app, _| agents::load(app),
+                    |app, _| {
+                        app.pass("agents-reload", "agents-prompt");
+                        agents::load(app);
+                    },
                 )),
         );
     }

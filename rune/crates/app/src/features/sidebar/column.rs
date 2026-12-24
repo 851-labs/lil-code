@@ -292,7 +292,10 @@ fn notes(app: &App, k: &Kit) -> Vec<El> {
             "Try again",
             ButtonVariant::Ghost,
             true,
-            |app, _| load::reload(app),
+            |app, _| {
+                app.pass("sidebar-retry", "sidebar-new");
+                load::reload(app);
+            },
         ));
     }
     notes
@@ -311,7 +314,10 @@ fn body(app: &App, k: &Kit) -> El {
                     "Try again",
                     ButtonVariant::Neutral,
                     true,
-                    |app, _| load::reload(app),
+                    |app, _| {
+                        app.pass("sidebar-retry", "sidebar-new");
+                        load::reload(app);
+                    },
                 )),
             None => ui::loading(k, "Loading conversations"),
         };

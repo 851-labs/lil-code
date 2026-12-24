@@ -31,8 +31,8 @@ pub(crate) const LOSE_REQUEST: u8 = 2;
 const HOLD: u8 = 3;
 /// Replies wait on their way until the mode is `RELEASE`, whatever connects
 /// meanwhile.
-const HOLD_REPLY: u8 = 4;
-const RELEASE: u8 = 5;
+pub(crate) const HOLD_REPLY: u8 = 4;
+pub(crate) const RELEASE: u8 = 5;
 
 pub(crate) struct Relay {
     url: String,

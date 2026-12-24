@@ -103,6 +103,14 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
             tx.focus_when_shown(key, true);
         }
     }
+    if let Some((from, to)) = &app.heir
+        && !tx.focus_within(from.as_str())
+    {
+        if tx.focused().is_none() {
+            tx.focus_when_shown(to.clone(), true);
+        }
+        app.heir = None;
+    }
     match app.tabbed {
         Some(_) if tx.focused().is_some() => app.tabbed = None,
         Some((back, since)) if since.elapsed() >= TAB => {
@@ -129,6 +137,10 @@ const TAB: Duration = Duration::from_millis(50);
 pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     let mut changed = app.poll();
     pass_on(app, tx);
+    if app.heir.is_some() && changed {
+        // Look again once the change is drawn.
+        tx.wake_after(TAB);
+    }
     for notice in &mut app.notices {
         if notice.until.is_none() {
             notice.until = Some(now + NOTICE_SECONDS);

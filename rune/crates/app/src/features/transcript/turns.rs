@@ -1,7 +1,7 @@
 //! How a turn stands, and what can be done with it: stop, retry, fork, rewind.
 
 use super::{State, WIDTH, ask, chat::Chat, load};
-use crate::{App, app::Confirm, ui};
+use crate::{App, app::Confirm, features::composer, ui};
 use lil_rune_core::{
     Failure, Prepared, fresh_id,
     model::{Activity, Kept, Open, Turn},
@@ -262,7 +262,10 @@ pub fn bar(app: &App, chat: &Chat, k: &Kit) -> Option<El> {
             "Stop",
             ButtonVariant::Neutral,
             enabled,
-            |app, _| stop(app),
+            |app, _| {
+                app.pass("transcript-status", "composer-text");
+                stop(app);
+            },
         ));
     }
     let mut body = col().w_full().max_w(WIDTH).gap(6.0);
@@ -554,7 +557,8 @@ fn start(app: &mut App, kind: Branching, target: Target) {
     let key = kind.key(&turn_id);
     ask::begin(app, &key, &request_id);
     let source = thread_id.clone();
-    let done = move |app: &mut App, reply| branched(app, &source, key, reply);
+    let words = composer::words(app, &source);
+    let done = move |app: &mut App, reply| branched(app, &source, &words, kind, key, reply);
     let (project, head) = (project.as_deref(), Some(head));
     match kind {
         Branching::Retry => {
@@ -602,16 +606,32 @@ pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
     if let (Some(source), Some(turn)) = (input["threadId"].as_str(), input["turnId"].as_str()) {
         let key = kind.key(turn);
         app.features.transcript.refused.remove(&key);
-        branched(app, source, key, Ok(receipt));
+        branched(app, source, "", kind, key, Ok(receipt));
     }
 }
 
-fn branched(app: &mut App, source: &str, key: String, reply: Result<HistoryReceipt, Failure>) {
+/// `words` were in the message box when this was asked for.
+fn branched(
+    app: &mut App,
+    source: &str,
+    words: &str,
+    kind: Branching,
+    key: String,
+    reply: Result<HistoryReceipt, Failure>,
+) {
     app.features.transcript.sending.remove(&key);
     let here = app.thread_id() == Some(source);
     match reply {
+        // What's typed next would end up in the other conversation.
+        Ok(_) if here && composer::words(app, source) != words => app.notify(
+            "Your new conversation is ready in the sidebar. This one stayed open because you’re writing in it.",
+        ),
         Ok(receipt) if here => {
             app.open_thread(receipt.thread_id);
+            if matches!(kind, Branching::Retry) {
+                app.features.transcript.expect(receipt.turn_id);
+            }
+            app.say.push("New conversation opened.".into());
             app.follow = Some(("composer-text".into(), &["main"]));
         }
         // Don't pull the person away from where they've gone since.

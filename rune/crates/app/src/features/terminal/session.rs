@@ -591,6 +591,7 @@ fn resized(app: &mut App, id: &str, request_id: &str, size: Size, result: Result
 
 /// The person asked to try the refused size again.
 pub fn retry_resize(app: &mut App, id: &str) {
+    app.pass("term-resize", format!("term-screen-{id}"));
     if let Some(session) = session(app, id) {
         (session.resize.refused, session.resize.failures) = (None, 0);
     }

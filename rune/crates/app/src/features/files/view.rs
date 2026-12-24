@@ -294,7 +294,10 @@ fn folders(app: &App, k: &Kit) -> El {
                 "Try again",
                 ButtonVariant::Neutral,
                 !state.browse.busy(),
-                |app, _| super::reload(app),
+                |app, _| {
+                    app.pass("files-again", "files-refresh");
+                    super::reload(app);
+                },
             )));
     }
     if !state.browse.loaded() {

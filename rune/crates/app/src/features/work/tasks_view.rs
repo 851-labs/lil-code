@@ -52,7 +52,10 @@ pub fn section(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El 
                     "Try again",
                     ButtonVariant::Neutral,
                     true,
-                    |app, _| tasks::load(app),
+                    |app, _| {
+                        app.pass("tasks-reload", "settings-tab-Tasks");
+                        tasks::load(app);
+                    },
                 )),
             None => ui::loading(k, "Loading tasks"),
         });

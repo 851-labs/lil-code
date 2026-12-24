@@ -420,7 +420,10 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
                     "Try again",
                     ButtonVariant::Neutral,
                     !state.gate.busy(),
-                    |app, _| load(app),
+                    |app, _| {
+                        app.pass("devices-reload", "settings-tab-Devices");
+                        load(app);
+                    },
                 ))),
         );
     }

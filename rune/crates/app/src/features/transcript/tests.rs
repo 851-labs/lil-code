@@ -1631,3 +1631,114 @@ fn opening_the_original_takes_focus_there() {
     ui.leads("Open original", "Message");
     ui.hears("hello");
 }
+
+#[test]
+fn a_queued_message_hides_no_answer() {
+    let mut ui = Ui::start();
+    let (id, turn) = start(&mut ui, "question");
+    ui.until_shown("button", "Skip question");
+    ui.call(
+        "queue.add",
+        json!({"requestId": fresh(), "threadId": id, "turnId": turn, "prompt": "wait"}),
+    );
+    ui.until_shown("button", "Edit prompt 1");
+    ui.said();
+    ui.space("button", "Skip question");
+    ui.hears("No answer.");
+}
+
+#[test]
+fn a_first_turn_that_fails_at_once_is_heard() {
+    let mut ui = Ui::start();
+    ui.until_shown("textbox", "Message");
+    ui.fill("Message", "crash");
+    ui.space("button", "Start");
+    ui.hears("failed");
+}
+
+#[test]
+fn a_slow_copy_doesnt_split_what_is_typed() {
+    for (open, confirm) in [
+        ("Rewind to here", "Rewind"),
+        ("Fork here", "Fork"),
+        ("Retry", "Retry"),
+    ] {
+        let (mut ui, relay) = crate::recovery::through();
+        let (id, _) = start(&mut ui, "hello");
+        ui.until("idle", idle);
+        ui.press("button", open);
+        relay.set(crate::recovery::HOLD_REPLY);
+        ui.act(|app| {
+            let confirm = app.confirm.take().unwrap();
+            (confirm.run)(app);
+        });
+        ui.fill("Message", "do not ");
+        ui.said();
+        relay.set(crate::recovery::RELEASE);
+        ui.until_says("ready in the sidebar");
+        assert_eq!(ui.app().thread_id(), Some(&*id), "{confirm}");
+        assert_eq!(crate::features::composer::words(ui.app(), &id), "do not ");
+    }
+}
+
+#[test]
+fn a_copy_that_opens_is_said() {
+    let mut ui = Ui::start();
+    let (id, _) = start(&mut ui, "hello");
+    ui.until("idle", idle);
+    ui.space("button", "Fork here");
+    ui.space("button", "Fork");
+    ui.hears("New conversation opened.");
+    assert_ne!(ui.app().thread_id(), Some(&*id));
+}
+
+#[test]
+fn an_unknown_status_isnt_an_ending() {
+    let mut ui = Ui::start();
+    let me = device(&mut ui);
+    let snap = |seq: i64, status: &str| {
+        json!({
+            "seq": seq,
+            "thread": thread(&me, status),
+            "turns": [turn(1, status)],
+            "items": [item(1, 1, "user", "Tidy"), item(1, 2, "assistant", "I will delete")],
+            "pending": [],
+            "before": null,
+        })
+    };
+    ui.hold();
+    show(&mut ui, snap(1, "running"), None);
+    ui.said();
+    for (seq, status) in [(2, "suspended"), (3, "completed")] {
+        assert_eq!(ui.said(), Vec::<String>::new());
+        let next: Snapshot = model::read(&snap(seq, status)).unwrap();
+        ui.act(move |app| {
+            let state = &mut app.features.transcript;
+            state.chat.as_mut().unwrap().refresh(next);
+            state.arrange();
+        });
+    }
+    ui.hears("I will delete");
+}
+
+#[test]
+fn reading_again_keeps_focus_near() {
+    let mut ui = Ui::start();
+    let (_, turn) = start(&mut ui, "hello");
+    ui.until("idle", idle);
+    let no = || Some(lil_rune_core::Failure::Invalid("No.".into()));
+    ui.act(move |app| {
+        let state = &mut app.features.transcript;
+        state.activity.entry(turn).or_default().failure = no();
+        state.arrange();
+    });
+    ui.leads("Try again", "Message");
+    ui.act(|app| app.features.transcript.news = Some("That turn had already ended."));
+    ui.leads("Dismiss", "Message");
+    ui.act(move |app| {
+        let state = &mut app.features.transcript;
+        state.chat = None;
+        state.failure = no();
+    });
+    ui.leads("Try again", "Message");
+}

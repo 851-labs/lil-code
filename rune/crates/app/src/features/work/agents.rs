@@ -116,11 +116,10 @@ impl Agents {
 
     /// The agent started with this prompt. Keep anything typed since.
     pub fn sent(&mut self, thread_id: &str, prompt: &str) {
-        if self
-            .prompt(thread_id)
-            .is_some_and(|edit| edit.text == prompt)
+        if let Some(edit) = self.prompts.get_mut(thread_id)
+            && edit.text == prompt
         {
-            self.prompts.remove(thread_id);
+            edit.replace_text("");
         }
     }
 
@@ -225,7 +224,9 @@ pub fn load(app: &mut App) {
                     let full = app
                         .thread()
                         .is_some_and(|thread| blocked(app, thread).is_some());
-                    if let Some(last) = last.filter(|_| full) {
+                    let id = app.thread_id().unwrap_or_default();
+                    let typing = app.features.work.agents.has_words(id);
+                    if let Some(last) = last.filter(|_| full && !typing) {
                         // The form for another one goes away.
                         app.leave.push((last, vec!["agents-start".into()]));
                     }

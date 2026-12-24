@@ -198,7 +198,10 @@ fn trouble(k: &Kit, failure: El, key: &'static str, action: &str) -> El {
             action,
             ButtonVariant::Neutral,
             true,
-            |app, _| super::resume(app),
+            move |app, _| {
+                app.pass(key, "term-new");
+                super::resume(app);
+            },
         )))
 }
 

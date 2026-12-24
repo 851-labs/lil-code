@@ -185,30 +185,44 @@ impl State {
         self.answer.take()
     }
 
-    /// Notice when the turn that was running has finished, to read its answer.
+    /// This turn was just started from here, so say how it ends even if it's
+    /// over before it's seen running.
+    pub fn expect(&mut self, turn_id: String) {
+        self.running = Some(turn_id);
+    }
+
+    /// Notice when a turn that was running has finished, to read its answer.
     fn listen(&mut self) {
         let Some(chat) = &self.chat else { return };
         let turn = &chat.thread.turn_id;
         let before = self.latest.replace(turn.clone());
-        let new = before.is_some_and(|before| before != *turn);
-        if chat.thread.status.activity() == Activity::Active {
-            self.running = Some(turn.clone());
-        } else if self.running.take().as_ref() == Some(turn) || new {
-            let name = turns::agent(&chat.thread.agent);
-            let answer = ui::visible(&chat.answer(turn));
-            // Part of an answer mustn't pass for a finished one.
-            let end = match &chat.thread.status {
-                Open::Known(Status::Failed) => Some("failed"),
-                Open::Known(Status::Interrupted) => Some("was interrupted"),
-                Open::Known(Status::Cancelled) => Some("was stopped"),
-                _ if answer.is_empty() => Some("finished"),
-                _ => None,
-            };
-            self.answer = Some(match end {
-                Some(end) if answer.is_empty() => format!("{name} {end}."),
-                Some(end) => format!("{name} {end}. Its answer so far: {answer}"),
-                None => format!("{name}: {answer}"),
-            });
+        let new = before.as_ref().is_some_and(|before| before != turn);
+        let place = |id: &Option<String>| {
+            let id = id.as_ref()?;
+            chat.turns.iter().position(|turn| turn.turn_id == *id)
+        };
+        // A queued message may have started right after.
+        let first = place(&self.running).or_else(|| place(&before).map(|at| at + 1));
+        let mut ends: Vec<String> = first
+            .and_then(|first| chat.turns.get(first..))
+            .into_iter()
+            .flatten()
+            .filter(|old| old.turn_id != *turn && old.status.activity() == Activity::Finished)
+            .map(|old| ending(chat, &old.turn_id, &old.status))
+            .collect();
+        match chat.thread.status.activity() {
+            Activity::Active => self.running = Some(turn.clone()),
+            Activity::Finished => {
+                if self.running.take().as_ref() == Some(turn) || new {
+                    ends.push(ending(chat, turn, &chat.thread.status));
+                }
+            }
+            // It can't be told whether it's over.
+            Activity::Unknown if new => self.running = Some(turn.clone()),
+            Activity::Unknown => {}
+        }
+        if !ends.is_empty() {
+            self.answer = Some(ends.join("\n\n"));
         }
     }
 
@@ -216,6 +230,25 @@ impl State {
         if !self.open.remove(key) {
             self.open.insert(key.to_owned());
         }
+    }
+}
+
+/// How a turn ended, in words to say aloud.
+fn ending(chat: &Chat, turn: &str, status: &Open<Status>) -> String {
+    let name = turns::agent(&chat.thread.agent);
+    let answer = ui::visible(&chat.answer(turn));
+    // Part of an answer mustn't pass for a finished one.
+    let end = match status {
+        Open::Known(Status::Failed) => Some("failed"),
+        Open::Known(Status::Interrupted) => Some("was interrupted"),
+        Open::Known(Status::Cancelled) => Some("was stopped"),
+        _ if answer.is_empty() => Some("finished"),
+        _ => None,
+    };
+    match end {
+        Some(end) if answer.is_empty() => format!("{name} {end}."),
+        Some(end) => format!("{name} {end}. Its answer so far: {answer}"),
+        None => format!("{name}: {answer}"),
     }
 }
 
@@ -283,7 +316,10 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
                     "transcript-news-close",
                     "Dismiss",
                     true,
-                    |app, _| app.features.transcript.news = None,
+                    |app, _| {
+                        app.pass("transcript-news-close", "composer-text");
+                        app.features.transcript.news = None;
+                    },
                 ))
                 .build(k)
                 .role("status"),
@@ -328,7 +364,10 @@ fn missing(k: &Kit, failure: &Failure) -> El {
             "Try again",
             ButtonVariant::Neutral,
             true,
-            |app, _| load::newest(app),
+            |app, _| {
+                app.pass("transcript-reload", "composer-text");
+                load::newest(app);
+            },
         ))
 }
 

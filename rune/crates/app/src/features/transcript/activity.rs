@@ -212,6 +212,7 @@ pub fn view(app: &App, chat: &Chat, turn_id: &str, k: &Kit) -> El {
                     ButtonVariant::Ghost,
                     true,
                     move |app, _| {
+                        app.pass(format!("activity-retry-{turn}"), "composer-text");
                         app.features.transcript.activity.remove(&turn);
                         app.features.transcript.arrange();
                         load::newest(app);

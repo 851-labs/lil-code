@@ -55,7 +55,10 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                     "Try again",
                     ButtonVariant::Neutral,
                     true,
-                    |app, _| super::refresh(app, &Hint::Everything),
+                    |app, _| {
+                        app.pass("accounts-retry", "settings-tab-Accounts");
+                        super::refresh(app, &Hint::Everything);
+                    },
                 )));
         }
         if !state.accounts.loaded && state.accounts.failure.is_none() {
