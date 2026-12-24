@@ -697,7 +697,7 @@ fn branched(
                 thread: receipt.thread_id,
             });
         }
-        Err(failure) if !here => app.notify(format!("That didn’t work: {failure}")),
+        Err(failure) if !here => app.missed("That didn’t work", &failure),
         Err(failure) => {
             let state = &mut app.features.transcript;
             if failure.is("stale_turn") {

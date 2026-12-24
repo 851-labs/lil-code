@@ -48,8 +48,6 @@ pub struct Saved {
     pub any_options: bool,
     /// Which set of narrow tokens to use. Bumped by "Renew access".
     pub generation: u32,
-    /// The server run this app started, so a later launch may still stop it.
-    pub started: Option<String>,
 
     pub url: String,
     pub device_id: Option<String>,

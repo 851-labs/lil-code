@@ -214,9 +214,19 @@ fn load(app: &mut App) {
         };
         match result {
             Ok(Snapshot { thread, items, .. }) => {
+                let id = &thread.thread_id;
+                let kept = app.features.composer.drafts.steers.get(id);
+                let kept = kept.into_iter().flatten().map(|steer| &steer.id);
+                let seen: Vec<_> = kept
+                    .filter(|steer| crate::features::transcript::has(app, id, steer))
+                    .cloned()
+                    .collect();
+                let state = &mut app.features.composer;
                 // A delivered steer becomes an item with the same ID, even
                 // when a later steer hides its status.
-                let had = |steer: &drafts::Steer| items.iter().any(|i| i.item_id == steer.id);
+                let had = |steer: &drafts::Steer| {
+                    seen.contains(&steer.id) || items.iter().any(|i| i.item_id == steer.id)
+                };
                 let changed = state.drafts.drop_steers(&thread.thread_id, had);
                 state.open.head = Some(thread);
                 state.open.failure = None;

@@ -280,7 +280,7 @@ fn server(app: &App, k: &Kit) -> El {
         Some(ServiceState::Starting) => (
             k.c.warning.fg,
             "Starting".to_owned(),
-            "Something else began starting it. Connect waits until it’s ready.",
+            "Connect waits until it’s ready.",
         ),
         Some(ServiceState::Occupied) => (k.c.danger.fg, "In use by another server".to_owned(), ""),
         Some(ServiceState::Ready(endpoint)) => (

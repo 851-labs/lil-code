@@ -177,7 +177,8 @@ pub struct Endpoint {
     pub url: String,
     pub device_id: String,
     pub instance_id: String,
-    pub started: bool,
+    /// This app started this run, now or earlier.
+    pub ours: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,7 +219,7 @@ impl Report {
             url,
             device_id,
             instance_id,
-            started: self.started.unwrap_or(false),
+            ours: self.started.unwrap_or(false),
         })
     }
 }
@@ -372,20 +373,30 @@ impl Profile {
             credentials.passphrase = None;
         }
         let flags = launch.arguments()?;
+        if vacant {
+            // The server goes on starting even when nobody hears of it, because
+            // the person cancelled or it took too long. It's still ours then.
+            self.secrets.save(&self.launching(), b"true")?;
+        }
         let mut args = vec!["ensure", "--profile", self.arg()?];
         args.extend(flags.iter().map(String::as_str));
         let output = self.helper.invoke(&args, &line(&credentials)?).await?;
-        let endpoint = Report::read(&output)?.endpoint()?;
+        let mut endpoint = Report::read(&output)?.endpoint()?;
         if let ServiceState::Ready(before) = &observed
             && before.instance_id != endpoint.instance_id
         {
             return Err(ServiceProblem::Changed.into());
         }
-        self.remember(&endpoint)?;
+        self.remember(&mut endpoint)?;
         Ok(endpoint)
     }
 
-    fn remember(&self, endpoint: &Endpoint) -> Result<(), Failure> {
+    fn launching(&self) -> String {
+        format!("launching-{}", self.key())
+    }
+
+    /// Note which run this app started, and tell the endpoint.
+    fn remember(&self, endpoint: &mut Endpoint) -> Result<(), Failure> {
         let known = self.registration()?;
         if known
             .as_ref()
@@ -393,15 +404,29 @@ impl Profile {
         {
             return Err(ServiceProblem::Changed.into());
         }
-        if known.is_some() && !endpoint.started {
-            return Ok(());
+        let launched = self.secrets.load(&self.launching())?.is_some();
+        let before = known.as_ref().and_then(|k| k.launched_instance.as_ref());
+        let noted = before == Some(&endpoint.instance_id);
+        endpoint.ours |= launched || noted;
+        if known.is_some() && (noted || !endpoint.ours) {
+            return self.launched(launched);
         }
         let record = Registration {
             device_id: endpoint.device_id.clone(),
-            launched_instance: endpoint.started.then(|| endpoint.instance_id.clone()),
+            launched_instance: endpoint.ours.then(|| endpoint.instance_id.clone()),
         };
         let bytes = serde_json::to_vec(&record).map_err(|_| ServiceProblem::Credentials)?;
-        self.secrets.save(&format!("device-{}", self.key()), &bytes)
+        self.secrets
+            .save(&format!("device-{}", self.key()), &bytes)?;
+        self.launched(launched)
+    }
+
+    /// The run that was starting is known now.
+    fn launched(&self, was: bool) -> Result<(), Failure> {
+        if was {
+            self.secrets.delete(&self.launching())?;
+        }
+        Ok(())
     }
 
     /// Stop only the exact idle instance this app started.

@@ -420,6 +420,16 @@ pub fn ending(app: &mut App) {
     }
 }
 
+fn named(key: &str) -> &'static str {
+    match key {
+        "theme" => "Change the theme",
+        "defaultAgent" => "Change the default agent",
+        "defaultModel" => "Change the default model",
+        "defaultAccountId" => "Change the default account",
+        _ => "Change a shortcut",
+    }
+}
+
 fn send_next(app: &mut App) {
     let changes = &mut app.features.accounts.changes;
     if changes.sending {
@@ -429,13 +439,7 @@ fn send_next(app: &mut App) {
         return;
     };
     changes.sending = true;
-    let label = match key.as_str() {
-        "theme" => "Change the theme",
-        "defaultAgent" => "Change the default agent",
-        "defaultModel" => "Change the default model",
-        "defaultAccountId" => "Change the default account",
-        _ => "Change a shortcut",
-    };
+    let label = named(&key);
     let input = SetPreference {
         request_id: fresh_id(),
         key,
@@ -453,8 +457,14 @@ fn send_next(app: &mut App) {
             }
             Err(failure) => {
                 // Later changes may depend on the one that failed.
-                state.changes.queue.clear();
+                let unsent: Vec<_> = state.changes.queue.drain(..).skip(1).collect();
                 state.changes.failure = Some(failure);
+                for (key, _) in unsent {
+                    app.notify(format!(
+                        "Not saved: {}. The change before it wasn’t confirmed or was refused. Check your settings, then choose again.",
+                        named(&key)
+                    ));
+                }
             }
         }
         load_preferences(app);

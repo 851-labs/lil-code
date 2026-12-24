@@ -54,6 +54,13 @@ pub fn asks(app: &App) -> bool {
     rows.any(|row| matches!(row, Row::Approval(_) | Row::Question | Row::Remote))
 }
 
+/// Whether this message is in the open conversation, as far as it's loaded.
+pub fn has(app: &App, thread: &str, item: &str) -> bool {
+    let chat = app.features.transcript.chat.as_ref();
+    chat.filter(|chat| chat.thread.thread_id == thread)
+        .is_some_and(|chat| chat.items.iter().any(|known| known.item_id == item))
+}
+
 /// The row that waits for an answer.
 pub const ASKING: &str = "asking";
 

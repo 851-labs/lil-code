@@ -300,6 +300,8 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
     .child(form(app, review, ready, k).key("commit-form"))
 }
 
+const PLAIN: &str = "Git hooks don’t run, and the commit isn’t signed.";
+
 fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
     let state = &app.features.changes.tree;
     let draft = &state.draft;
@@ -373,7 +375,8 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
                 .gap(8.0)
                 .items_center()
                 .child(
-                    text(problem.map_or("", |(_, words)| words))
+                    // The server commits by itself, so say what it leaves out.
+                    text(problem.map_or(PLAIN, |(_, words)| words))
                         .font(k.ty.small)
                         .color(k.c.text_muted)
                         .grow(1.0)
@@ -394,7 +397,7 @@ fn form(app: &App, review: &Review, ready: bool, k: &Kit) -> El {
                             commit(app);
                         },
                     )
-                    .append_control_description(problem.map_or("", |(_, words)| words)),
+                    .append_control_description(problem.map_or(PLAIN, |(_, words)| words)),
                 ),
         )
 }

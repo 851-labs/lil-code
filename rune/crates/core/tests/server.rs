@@ -176,7 +176,7 @@ async fn a_managed_profile_uses_narrow_tokens_and_stops_cleanly() {
     let managed = Managed::new();
     let api = managed.connect().await.unwrap();
     let endpoint = api.endpoint().unwrap().clone();
-    assert!(endpoint.started && api.unfiltered());
+    assert!(endpoint.ours && api.unfiltered());
     let grant = api.grant.as_ref().unwrap();
     assert_eq!(grant.scopes, ["organize", "read"]);
 
@@ -204,7 +204,7 @@ async fn a_managed_profile_uses_narrow_tokens_and_stops_cleanly() {
     }
     assert!(done);
     let again: Arc<Api> = managed.connect().await.unwrap();
-    assert!(!again.endpoint().unwrap().started);
+    assert!(again.endpoint().unwrap().ours);
     assert_eq!(again.grant.as_ref().unwrap().client_id, grant.client_id);
     managed.profile.stop(&endpoint).await.unwrap();
 }

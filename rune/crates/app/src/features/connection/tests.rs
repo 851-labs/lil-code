@@ -269,10 +269,9 @@ fn the_managed_server_starts_reconnects_and_stops_from_the_window() {
     press(&mut ui, "button", "Start server");
     ui.until("a live managed server", |app| app.live);
     let running = Running::of(&mut ui);
-    assert!(running.1.started);
+    assert!(running.1.ours);
     let file = saved(&mut ui);
     assert_eq!((file.way, file.reconnect), (Some(Way::Mac), true));
-    assert_eq!(file.started.as_ref(), Some(&running.1.instance_id));
 
     settings(&mut ui, "Server");
     ui.until("the grant", |app| {
@@ -293,7 +292,6 @@ fn the_managed_server_starts_reconnects_and_stops_from_the_window() {
     relaunch(&mut ui);
     ui.until("the same server", |app| app.live);
     let api = ui.app().api.clone().unwrap();
-    assert!(!api.endpoint().unwrap().started);
     assert_eq!(api.endpoint().unwrap().instance_id, running.1.instance_id);
     assert!(connect::may_stop(ui.app()));
 
@@ -1464,4 +1462,106 @@ fn long_lists_in_the_inspector_scroll_by_keyboard() {
     ui.key(rune::Key::End);
     assert!(ui.scrolled("activity-scroll") > 50.0);
     ui.audit();
+}
+
+/// Ends the server of this test's own profile, found by its open database.
+struct End(std::path::PathBuf);
+
+impl Drop for End {
+    fn drop(&mut self) {
+        let users = std::process::Command::new("/usr/sbin/lsof")
+            .arg("-t")
+            .arg(&self.0)
+            .output();
+        for pid in users
+            .iter()
+            .flat_map(|found| found.stdout.split(|byte| *byte == b'\n'))
+            .filter_map(|line| std::str::from_utf8(line).ok()?.parse::<u32>().ok())
+            .filter(|pid| *pid != std::process::id())
+        {
+            std::process::Command::new("/bin/kill")
+                .arg(pid.to_string())
+                .status()
+                .ok();
+        }
+    }
+}
+
+/// Start server, Cancel while it starts, then Start server again.
+#[test]
+fn a_server_this_app_started_can_be_stopped_after_a_cancel() {
+    let mut ui = Ui::unconnected(Server::start());
+    choose_mac(&mut ui);
+    let database = ui.app().data.join("Server/state.sqlite");
+    let _end = End(database.clone());
+    assert!(!database.exists(), "nothing has run here before");
+    press(&mut ui, "button", "Start server");
+    let start = std::time::Instant::now();
+    while !database.exists() {
+        assert!(start.elapsed().as_secs() < 30, "it never began to start");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(ui.app().api.is_none());
+    ui.rt().click("cancel-connect");
+    ui.settle();
+    assert!(ui.app().api.is_none(), "cancelled in time");
+
+    // It goes on starting by itself.
+    let start = std::time::Instant::now();
+    loop {
+        ui.until("a look", |app| app.features.connection.setup.busy.is_none());
+        if matches!(state(&mut ui).setup.service, Some(ServiceState::Ready(_))) {
+            break;
+        }
+        assert!(
+            start.elapsed().as_secs() < 30,
+            "the cancelled start left no server: {:?}",
+            state(&mut ui).setup.service
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        ui.act(connect::check);
+    }
+    ui.act(connect::connect_mac);
+    ui.until("the connection", |app| app.live);
+    settings(&mut ui, "Server");
+    let tree = ui.tree();
+    assert!(
+        connect::may_stop(ui.app())
+            && !tree.contains("This app didn’t start the server")
+            && !tree.contains("started elsewhere"),
+        "only this app ever started it: may_stop {}, says didn’t start {}, says elsewhere {}",
+        connect::may_stop(ui.app()),
+        tree.contains("This app didn’t start the server"),
+        tree.contains("started elsewhere"),
+    );
+}
+
+/// Retrying with new tokens could do something twice, so it isn't offered then.
+#[test]
+fn renewing_says_what_it_costs() {
+    let mut ui = Ui::start();
+    let cost = "Unconfirmed actions sent with the old tokens can’t be retried";
+    ui.act(super::parts::ask_renew);
+    assert!(!ui.tree().contains(cost));
+    ui.press("button", "Cancel");
+    let item = {
+        let api = ui.app().api.clone().unwrap();
+        let input = lil_rune_core::protocol::ConfigureTasks {
+            request_id: lil_rune_core::fresh_id(),
+            enabled: true,
+        };
+        let method = lil_rune_core::protocol::methods::TASK_CONFIGURE;
+        let mut item = api.prepare(method, &input, None, "Turn on tasks").unwrap();
+        item.authority = lil_rune_core::Authority::Reader;
+        item
+    };
+    ui.act(move |app| {
+        app.unresolved.push(crate::app::Unresolved {
+            item,
+            failure: Some(Failure::Unconfirmed),
+            retrying: false,
+        });
+    });
+    ui.act(super::parts::ask_renew);
+    assert!(ui.tree().contains(cost));
 }

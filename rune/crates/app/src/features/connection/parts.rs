@@ -87,9 +87,22 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
 }
 
 pub fn ask_renew(app: &mut App) {
+    // The new tokens can't repeat what the old ones sent.
+    let lost = app.unresolved.iter().any(|entry| {
+        entry.item.authority != lil_rune_core::Authority::Owner
+            && app
+                .api
+                .as_ref()
+                .is_some_and(|api| api.repeatable(&entry.item))
+    });
+    let cost = if lost {
+        " Unconfirmed actions sent with the old tokens can’t be retried after that."
+    } else {
+        ""
+    };
     app.ask(Confirm {
         title: "Renew this app’s access?".into(),
-        body: "The app gets new tokens from its server and reconnects. What you’ve typed is kept. Work on the server isn’t affected.".into(),
+        body: format!("The app gets new tokens from its server and reconnects. What you’ve typed is kept. Work on the server isn’t affected.{cost}"),
         action: "Renew access".into(),
         danger: false,
         run: Box::new(connect::renew),

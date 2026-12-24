@@ -299,9 +299,6 @@ pub fn connect_mac(app: &mut App) {
                 let saved = &mut app.features.connection.saved;
                 saved.launch = launch;
                 saved.any_options = any_options;
-                if let Some(endpoint) = api.endpoint().filter(|endpoint| endpoint.started) {
-                    saved.started = Some(endpoint.instance_id.clone());
-                }
                 arrived(app, api, Way::Mac);
             }
             Err((failure, seen)) => {
@@ -337,8 +334,7 @@ pub fn renew(app: &mut App) {
 /// Whether this app started the exact server run it's connected to.
 pub fn may_stop(app: &App) -> bool {
     let endpoint = app.api.as_ref().and_then(|api| api.endpoint());
-    let started = &app.features.connection.saved.started;
-    endpoint.is_some_and(|e| e.started || started.as_deref() == Some(&*e.instance_id))
+    endpoint.is_some_and(|endpoint| endpoint.ours)
 }
 
 pub fn stop(app: &mut App) {
@@ -349,11 +345,17 @@ pub fn stop(app: &mut App) {
     let work = async move { profile.stop(&endpoint).await };
     begin(app, Busy::Stopping, work, |app, result| match result {
         Ok(()) => {
-            app.features.connection.saved.started = None;
             leave(app);
             app.notify("Server stopped");
         }
-        Err(failure) => setup(app).problem = Some((failure, Doing::Stopping)),
+        Err(failure) => {
+            if failure.uncertain() {
+                // It may have stopped, so the next launch mustn't start it.
+                app.features.connection.saved.reconnect = false;
+                save(app);
+            }
+            setup(app).problem = Some((failure, Doing::Stopping));
+        }
     });
 }
 

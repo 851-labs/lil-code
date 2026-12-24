@@ -1764,6 +1764,8 @@ fn reading_again_keeps_focus_near() {
     ui.leads("Try again", "Message");
     ui.act(|app| app.features.transcript.news = Some("That turn had already ended."));
     ui.leads("Dismiss", "Message");
+    // The first press read it again, which mustn't replace what follows.
+    ui.hold();
     ui.act(move |app| {
         let state = &mut app.features.transcript;
         state.chat = None;
@@ -2350,4 +2352,65 @@ fn expiry_is_said() {
         "status",
         "This request expired. Unless someone answered it elsewhere, it wasn’t allowed.",
     );
+}
+
+/// The server starts the retry, its reply is lost, and the person is reading
+/// another conversation by then.
+fn lost_while_elsewhere(button: &str, method: &'static str) -> (Vec<String>, usize, usize) {
+    let (mut ui, tap) = crate::recovery::tapped(lil_rune_core::testing::Server::start());
+    let begin = |ui: &Ui, prompt: &str| {
+        let made = ui.call(
+            "thread.start",
+            json!({"requestId": prompt, "agent": "fake", "access": "none", "prompt": prompt}),
+        );
+        made["threadId"].as_str().unwrap().to_owned()
+    };
+    let (id, other) = (begin(&ui, "first"), begin(&ui, "other"));
+    ui.until("both", |app| app.shared.threads.len() == 2);
+    ui.act(move |app| app.open_thread(id));
+    ui.until_shown("button", button);
+    let before = ui.call("thread.list", json!({}))["threads"]
+        .as_array()
+        .unwrap()
+        .len();
+    tap.set(method, crate::recovery::Act::HoldReply);
+    ui.press("button", button);
+    ui.rt().click("confirm-action");
+    ui.settle();
+    // The server did it.
+    let start = std::time::Instant::now();
+    loop {
+        let list = ui.call("thread.list", json!({"includeArchived": true}));
+        if list["threads"].as_array().unwrap().len() > before {
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 20, "the server never did it");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    ui.act(move |app| app.open_thread(other));
+    tap.set(method, crate::recovery::Act::LoseReply);
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    let notices = ui.app().notices.iter().map(|n| n.text.clone()).collect();
+    let after = ui.call("thread.list", json!({"includeArchived": true}))["threads"]
+        .as_array()
+        .unwrap()
+        .len();
+    (notices, before, after)
+}
+
+#[test]
+fn a_lost_reply_isnt_called_a_failure_from_another_conversation() {
+    let mut wrong = vec![];
+    for (button, method) in [
+        ("Retry", "turn.retry"),
+        ("Fork here", "thread.fork"),
+        ("Rewind to here", "thread.rewind"),
+    ] {
+        let (notices, before, after) = lost_while_elsewhere(button, method);
+        assert_eq!(after, before + 1, "{button} worked on the server");
+        if notices.iter().any(|said| said.contains("didn’t work")) {
+            wrong.push((button, notices));
+        }
+    }
+    assert!(wrong.is_empty(), "these worked: {wrong:#?}");
 }

@@ -978,7 +978,9 @@ fn steering(app: &App, k: &Kit, thread: &Thread) -> Vec<El> {
     let kept = state.drafts.steers.get(&thread.thread_id);
     let kept: &[Steer] = kept.map_or(&[], Vec::as_slice);
     let mut all = vec![];
-    for steer in kept {
+    // One that became a message arrived, even if later turns hid its status.
+    let had = |steer: &&Steer| crate::features::transcript::has(app, &thread.thread_id, &steer.id);
+    for steer in kept.iter().filter(|steer| !had(steer)) {
         let status = last.filter(|last| last.steer_id == steer.id);
         let line = match status.map(|last| &last.status) {
             Some(Open::Known(

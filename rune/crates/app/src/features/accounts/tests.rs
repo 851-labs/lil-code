@@ -1486,3 +1486,41 @@ fn why_a_sign_in_failed_is_heard() {
     let reason = name.and_then(|rest| rest.split('"').next());
     assert!(reason.is_some_and(|words| words.len() > 20), "{tree}");
 }
+
+/// Choosing an agent clears the old account and model first. When one of
+/// those replies is lost, the agent itself is never sent, and a retry that
+/// succeeds doesn't bring it back.
+#[test]
+fn a_chosen_agent_isnt_dropped_without_a_word() {
+    let (ui, tap) = crate::recovery::tapped(Server::start());
+    let mut ui = general_on(ui);
+    set(&ui, "defaultAgent", json!("codex"));
+    set(&ui, "defaultModel", json!("gpt-5"));
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the model", |app| {
+        let now = app.shared.preferences.as_ref();
+        now.is_some_and(|p| p.default_model.is_some())
+    });
+    tap.set("defaultModel", crate::recovery::Act::LoseReply);
+    choose(&mut ui, "Default agent", "Claude Code");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    let said = |ui: &mut Ui| {
+        let notices: Vec<_> = ui.app().notices.iter().map(|n| n.text.clone()).collect();
+        format!("{} {}", notices.join(" / "), ui.tree())
+    };
+    let first = said(&mut ui);
+    ui.press("button", "Retry same request");
+    ui.until("the retry", |app| app.unresolved.is_empty());
+    ui.hold();
+    let now = ui.call("preferences.read", json!({}));
+    let all = first + &said(&mut ui);
+    let told = all.contains("Change the default agent") || all.contains("all your settings");
+    let notices: Vec<_> = ui.app().notices.iter().map(|n| n.text.clone()).collect();
+    assert!(
+        now["defaultAgent"] == "claude" || told,
+        "still {}, model {}, and all that's said is {notices:?}",
+        now["defaultAgent"],
+        now["defaultModel"],
+    );
+}

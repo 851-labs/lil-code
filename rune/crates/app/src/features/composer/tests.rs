@@ -2564,3 +2564,48 @@ fn the_next_question_starts_at_cancel() {
     assert_eq!(ui.focused(), "Cancel");
     assert!(!ui.tree().contains("This is long"));
 }
+
+/// A steer the agent took is proven only by the queue's last steer or the
+/// newest turn, so one from an earlier turn is said to be lost.
+#[test]
+fn a_delivered_steer_isnt_called_lost_after_a_later_one() {
+    let mut ui = start();
+    let id = converse(&mut ui, "wait");
+    ui.until_shown("button", "Steer");
+    ui.fill("Message", "go left");
+    enter(&mut ui, Mods::default());
+    // On to something else before the agent takes it.
+    ui.act(|app| app.go(Route::New));
+    let done = server_until(&ui, &id, "completed");
+    assert!(done.to_string().contains("go left"), "delivered: {done}");
+    // Another window goes on, and steers too.
+    let next = ui.call(
+        "turn.start",
+        json!({"requestId": "next", "threadId": id, "prompt": "wait"}),
+    );
+    server_until(&ui, &id, "running");
+    ui.call(
+        "turn.steer",
+        json!({"requestId": "steer", "threadId": id, "turnId": next["turnId"], "prompt": "go right"}),
+    );
+    let done = server_until(&ui, &id, "completed");
+    assert!(done.to_string().contains("go right"), "{done}");
+    let kept = ui.app().features.composer.drafts.steers.contains_key(&id);
+    open(&mut ui, &id);
+    ui.until("the queue", |app| {
+        app.features.composer.open.queue.view.is_some()
+    });
+    for _ in 0..50 {
+        ui.settle();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let tree = ui.tree();
+    assert!(
+        tree.contains("go left"),
+        "the conversation shows it arrived"
+    );
+    assert!(
+        !tree.contains("Your steer may not have reached the agent"),
+        "kept before opening: {kept}"
+    );
+}
