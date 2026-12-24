@@ -1,8 +1,15 @@
 //! Settings › Projects: which folders this computer knows, and which of them
 //! it trusts.
 
-use super::load;
-use crate::{App, app::Confirm, ui};
+use super::{
+    filled, load, resumed,
+    sent::{Sent, unconfirmed},
+};
+use crate::{
+    App,
+    app::Confirm,
+    ui::{self, visible},
+};
 use lil_rune_core::{
     Failure, fresh_id,
     protocol::{
@@ -24,20 +31,68 @@ enum Editing {
     Move(String),
 }
 
+/// A folder and what goes with it. Kept until it's saved or canceled.
 #[derive(Default)]
-pub struct State {
-    editing: Option<Editing>,
+pub struct Form {
     path: TextEdit,
     name: TextEdit,
     /// Never chosen for the person.
     trusted: Option<bool>,
     saving: bool,
     pub(super) failure: Option<Failure>,
+    sent: Option<Sent>,
+}
+
+impl Form {
+    fn typed(&self) -> bool {
+        !self.path.text.trim().is_empty() || !self.name.text.trim().is_empty()
+    }
+
+    /// Drop what came from the server. An answer still on its way is dropped
+    /// too, so nothing is being saved any more.
+    fn forget(&mut self) {
+        self.path = resumed(&self.path.text);
+        self.name = resumed(&self.name.text);
+        self.saving = false;
+        self.failure = None;
+    }
+}
+
+/// A new name for a project.
+#[derive(Default)]
+struct Naming {
+    words: TextEdit,
+    before: String,
+    saving: bool,
+    failure: Option<Failure>,
+    sent: Option<Sent>,
+}
+
+impl Naming {
+    fn typed(&self) -> bool {
+        let name = self.words.text.trim();
+        !name.is_empty() && name != self.before
+    }
+
+    fn forget(&mut self) {
+        self.words = resumed(&self.words.text);
+        self.before.clear();
+        self.saving = false;
+        self.failure = None;
+    }
+}
+
+#[derive(Default)]
+pub struct State {
+    editing: Option<Editing>,
+    pub(super) form: Form,
+    /// Forms put away while another one is open.
+    forms: Vec<(Editing, Form)>,
 
     renaming: Option<String>,
-    rename: TextEdit,
-    rename_saving: bool,
-    rename_failure: Option<Failure>,
+    naming: Naming,
+    /// Names put away while another project is renamed, by project.
+    names: Vec<(String, Naming)>,
 
     /// The project whose trust is changing.
     changing: Option<String>,
@@ -51,20 +106,63 @@ impl State {
         self.problem = None;
     }
 
+    /// Drop everything loaded from a server. Typed words stay with the
+    /// project they were typed for.
+    pub fn forget(&mut self) {
+        if !self.form.typed() {
+            self.close();
+        }
+        if !self.naming.typed() {
+            self.close_rename();
+        }
+        self.form.forget();
+        self.forms.iter_mut().for_each(|(_, form)| form.forget());
+        self.naming.forget();
+        self.names.iter_mut().for_each(|(_, name)| name.forget());
+        self.changing = None;
+        self.problem = None;
+    }
+
+    /// What only this window holds.
+    pub fn unsaved(&self) -> Vec<&'static str> {
+        let mut forms = std::iter::once(&self.form).chain(self.forms.iter().map(|(_, f)| f));
+        let mut names = std::iter::once(&self.naming).chain(self.names.iter().map(|(_, n)| n));
+        let folder = forms.any(Form::typed).then_some("a project folder");
+        let name = names.any(Naming::typed).then_some("a project name");
+        folder.into_iter().chain(name).collect()
+    }
+
+    fn all_sent(&self) -> impl Iterator<Item = &Sent> {
+        let forms = std::iter::once(&self.form).chain(self.forms.iter().map(|(_, f)| f));
+        let names = std::iter::once(&self.naming).chain(self.names.iter().map(|(_, n)| n));
+        forms
+            .filter(|form| !form.saving)
+            .filter_map(|form| form.sent.as_ref())
+            .chain(
+                names
+                    .filter(|name| !name.saving)
+                    .filter_map(|name| name.sent.as_ref()),
+            )
+    }
+
+    /// Whether anything still waits to learn what a request did.
+    pub fn sent(&self) -> bool {
+        self.all_sent().next().is_some()
+    }
+
+    /// Whether a lost reply was settled and the lists haven't been read since.
+    pub fn settled(&self, app: &App) -> bool {
+        self.all_sent().any(|sent| !sent.open(app))
+    }
+
     fn close(&mut self) {
         self.editing = None;
-        self.path = TextEdit::default();
-        self.name = TextEdit::default();
-        self.trusted = None;
-        self.saving = false;
-        self.failure = None;
+        self.form = Form::default();
     }
 
     fn close_rename(&mut self) {
         self.renaming = None;
-        self.rename = TextEdit::default();
-        self.rename_saving = false;
-        self.rename_failure = None;
+        self.naming = Naming::default();
     }
 }
 
@@ -72,37 +170,132 @@ fn state(app: &mut App) -> &mut State {
     &mut app.features.sidebar.projects
 }
 
-fn filled(words: &str) -> TextEdit {
-    let mut edit = TextEdit::default();
-    edit.text = words.to_owned();
-    edit.focus = words.len();
-    edit
+/// Close what took effect after all, and free the rest to be sent again.
+pub fn check(app: &mut App) {
+    let mut state = std::mem::take(state(app));
+    if let Some(editing) = state.editing.take()
+        && let Some(form) = check_form(app, &editing, std::mem::take(&mut state.form))
+    {
+        state.editing = Some(editing);
+        state.form = form;
+    }
+    let forms = std::mem::take(&mut state.forms).into_iter();
+    state.forms = forms
+        .filter_map(|(at, form)| check_form(app, &at, form).map(|form| (at, form)))
+        .collect();
+    if let Some(id) = state.renaming.take()
+        && let Some(naming) = check_name(app, &id, std::mem::take(&mut state.naming))
+    {
+        state.renaming = Some(id);
+        state.naming = naming;
+    }
+    let names = std::mem::take(&mut state.names).into_iter();
+    state.names = names
+        .filter_map(|(id, name)| check_name(app, &id, name).map(|name| (id, name)))
+        .collect();
+    *self::state(app) = state;
+}
+
+/// The form again, unless what it sent is done.
+fn check_form(app: &App, editing: &Editing, mut form: Form) -> Option<Form> {
+    let Some(sent) = form.sent.take_if(|sent| !form.saving && !sent.open(app)) else {
+        return Some(form);
+    };
+    // The server resolves links, so the start of the path may differ.
+    let last = |path: &str| Path::new(path).file_name().map(ToOwned::to_owned);
+    let here = |project: &ProjectView| {
+        let path = project.path.as_deref();
+        path.is_some_and(|path| path == sent.words || last(path) == last(&sent.words))
+            && Some(project.trusted) == form.trusted
+    };
+    let done = match editing {
+        Editing::Add => app
+            .shared
+            .projects
+            .iter()
+            .any(|project| here(project) && !sent.before.contains(&project.project_id)),
+        Editing::Move(id) => app.project(id).is_some_and(here),
+    };
+    form.failure = None;
+    (!done || form.path.text.trim() != sent.words).then_some(form)
+}
+
+fn check_name(app: &App, id: &str, mut naming: Naming) -> Option<Naming> {
+    let Some(sent) = naming
+        .sent
+        .take_if(|sent| !naming.saving && !sent.open(app))
+    else {
+        return Some(naming);
+    };
+    let done = app.project(id).is_some_and(|p| p.name == sent.words);
+    naming.failure = None;
+    (!done || naming.words.text.trim() != sent.words).then_some(naming)
 }
 
 // Actions
 
+/// Open a form, with what was left in it earlier if there's anything. The
+/// trust choice belongs to the folder, so another project asks again.
 fn open(app: &mut App, editing: Editing, tx: &mut Tx) {
-    // The trust choice belongs to the folder, so a new folder asks again.
-    state(app).close();
-    state(app).editing = Some(editing);
+    let state = state(app);
+    if state.editing.as_ref() != Some(&editing) {
+        let form = std::mem::take(&mut state.form);
+        if let Some(before) = state.editing.take()
+            && form.typed()
+        {
+            state.forms.push((before, form));
+        }
+        if let Some(at) = state.forms.iter().position(|(at, _)| *at == editing) {
+            state.form = state.forms.remove(at).1;
+        }
+        state.editing = Some(editing);
+    }
     tx.focus_when_shown("project-path", false);
 }
 
-fn choose(_: &mut App, tx: &mut Tx) {
+fn open_rename(app: &mut App, id: &str, name: &str, tx: &mut Tx) {
+    let state = state(app);
+    if state.renaming.as_deref() != Some(id) {
+        let naming = std::mem::take(&mut state.naming);
+        if let Some(before) = state.renaming.take()
+            && naming.typed()
+        {
+            state.names.push((before, naming));
+        }
+        state.naming = match state.names.iter().position(|(at, _)| at == id) {
+            Some(at) => state.names.remove(at).1,
+            None => Naming {
+                words: filled(name),
+                ..Naming::default()
+            },
+        };
+        state.naming.before = name.to_owned();
+        state.renaming = Some(id.to_owned());
+    }
+    tx.focus_when_shown("project-name", false);
+}
+
+fn choose(app: &mut App, tx: &mut Tx) {
     let options = FileDialogOptions {
         title: "Choose a project folder".into(),
         ..FileDialogOptions::default()
     };
-    tx.open_folder(options, |app: &mut App, picked, _| {
+    let editing = state(app).editing.clone();
+    tx.open_folder(options, move |app: &mut App, picked, _| {
         let state = state(app);
+        // Another form may be open by now.
+        if state.editing != editing {
+            return;
+        }
+        let form = &mut state.form;
         match picked {
             Ok(Some(path)) => match path.to_str() {
                 Some(path) => {
-                    state.path = filled(path);
-                    state.failure = None;
+                    form.path = filled(path);
+                    form.failure = None;
                 }
                 None => {
-                    state.failure = Some(Failure::Invalid(
+                    form.failure = Some(Failure::Invalid(
                         "That folder’s path has characters that can’t be sent. Choose another folder."
                             .into(),
                     ));
@@ -110,7 +303,7 @@ fn choose(_: &mut App, tx: &mut Tx) {
             },
             Ok(None) => {}
             Err(_) => {
-                state.failure = Some(Failure::Invalid(
+                form.failure = Some(Failure::Invalid(
                     "The folder picker didn’t open. Type the folder’s path instead.".into(),
                 ));
             }
@@ -118,32 +311,51 @@ fn choose(_: &mut App, tx: &mut Tx) {
     });
 }
 
+/// Whether adding must wait for an earlier request to be settled.
+fn blocked(app: &App) -> bool {
+    unconfirmed(app, PROJECT_REGISTER.name())
+}
+
 fn submit(app: &mut App) {
+    let blocked = blocked(app);
+    let projects = app.shared.projects.iter();
+    let before = projects.map(|p| p.project_id.clone()).collect();
     let state = state(app);
-    let (Some(editing), Some(trusted), false) =
-        (state.editing.clone(), state.trusted, state.saving)
-    else {
+    let Some(editing) = state.editing.clone() else {
         return;
     };
-    let path = state.path.text.trim().to_owned();
+    let form = &mut state.form;
+    let (Some(trusted), false) = (form.trusted, form.saving) else {
+        return;
+    };
+    if blocked && editing == Editing::Add {
+        return;
+    }
+    let path = form.path.text.trim().to_owned();
     if !Path::new(&path).is_absolute() {
-        state.failure = Some(Failure::Invalid(
+        form.failure = Some(Failure::Invalid(
             "Enter the folder’s full path, starting with “/”.".into(),
         ));
         return;
     }
-    let name = state.name.text.trim().to_owned();
+    let name = form.name.text.trim().to_owned();
     if name.len() > NAME {
-        state.failure = Some(Failure::Invalid("That name is too long.".into()));
+        form.failure = Some(Failure::Invalid("That name is too long.".into()));
         return;
     }
-    state.saving = true;
-    state.failure = None;
+    let id = fresh_id();
+    form.saving = true;
+    form.failure = None;
+    form.sent = Some(Sent {
+        id: id.clone(),
+        words: path.clone(),
+        before,
+    });
     match editing {
         Editing::Add => {
-            let label = format!("Add project {path}");
+            let label = format!("Add project {}", visible(&path));
             let input = Register {
-                request_id: fresh_id(),
+                request_id: id,
                 path,
                 name: (!name.is_empty()).then_some(name),
                 trusted,
@@ -152,11 +364,11 @@ fn submit(app: &mut App) {
                 finished(app, result, "Project added");
             });
         }
-        Editing::Move(id) => {
-            let label = format!("Change folder of {}", title(app, &id));
+        Editing::Move(project_id) => {
+            let label = format!("Change folder of {}", title(app, &project_id));
             let input = Bind {
-                request_id: fresh_id(),
-                project_id: id,
+                request_id: id,
+                project_id,
                 path,
                 trusted,
             };
@@ -174,8 +386,12 @@ fn finished<T>(app: &mut App, result: Result<T, Failure>, done: &str) {
             app.notify(done);
         }
         Err(failure) => {
-            state(app).saving = false;
-            state(app).failure = Some(failure);
+            let form = &mut state(app).form;
+            form.saving = false;
+            if !failure.uncertain() {
+                form.sent = None;
+            }
+            form.failure = Some(failure);
         }
     }
     load::reload(app);
@@ -183,15 +399,15 @@ fn finished<T>(app: &mut App, result: Result<T, Failure>, done: &str) {
 
 fn title(app: &App, id: &str) -> String {
     app.project(id)
-        .map_or_else(|| "project".into(), |p| format!("“{}”", p.name))
+        .map_or_else(|| "project".into(), |p| format!("“{}”", visible(&p.name)))
 }
 
 fn save_name(app: &mut App) {
     let state = state(app);
-    let (Some(id), false) = (state.renaming.clone(), state.rename_saving) else {
+    let (Some(id), false) = (state.renaming.clone(), state.naming.saving) else {
         return;
     };
-    let name = state.rename.text.trim().to_owned();
+    let name = state.naming.words.text.trim().to_owned();
     let problem = if name.is_empty() {
         Some("Enter a name.")
     } else if name.len() > NAME {
@@ -200,7 +416,7 @@ fn save_name(app: &mut App) {
         None
     };
     if let Some(problem) = problem {
-        state.rename_failure = Some(Failure::Invalid(problem.into()));
+        state.naming.failure = Some(Failure::Invalid(problem.into()));
         return;
     }
     if app.project(&id).is_some_and(|p| p.name == name) {
@@ -208,10 +424,17 @@ fn save_name(app: &mut App) {
         return;
     }
     let label = format!("Rename project {}", title(app, &id));
-    self::state(app).rename_saving = true;
-    self::state(app).rename_failure = None;
+    let request_id = fresh_id();
+    let naming = &mut self::state(app).naming;
+    naming.saving = true;
+    naming.failure = None;
+    naming.sent = Some(Sent {
+        id: request_id.clone(),
+        words: name.clone(),
+        before: vec![],
+    });
     let input = ProjectUpdate {
-        request_id: fresh_id(),
+        request_id,
         project_id: id,
         name,
     };
@@ -219,9 +442,12 @@ fn save_name(app: &mut App) {
         match result {
             Ok(_) => self::state(app).close_rename(),
             Err(failure) => {
-                let state = self::state(app);
-                state.rename_saving = false;
-                state.rename_failure = Some(failure);
+                let naming = &mut self::state(app).naming;
+                naming.saving = false;
+                if !failure.uncertain() {
+                    naming.sent = None;
+                }
+                naming.failure = Some(failure);
             }
         }
         load::reload(app);
@@ -233,12 +459,13 @@ fn set_trust(app: &mut App, project: &ProjectView, trusted: bool) {
     let Some(path) = project.path.clone() else {
         return;
     };
-    let (id, name) = (project.project_id.clone(), project.name.clone());
+    let (id, name) = (project.project_id.clone(), visible(&project.name));
     let (title, body, action) = if trusted {
         (
             format!("Trust “{name}”?"),
             format!(
-                "Conversations you give access to, tasks, terminals and pull requests will work in {path}. Trust it only if you know what’s in it."
+                "Conversations you give access to, tasks, terminals and pull requests will work in {}. Trust it only if you know what’s in it.",
+                visible(&path)
             ),
             "Trust folder",
         )
@@ -301,7 +528,7 @@ pub fn view(app: &App, k: &Kit) -> El {
             "project-add",
             "Add project",
             ButtonVariant::Neutral,
-            true,
+            !state.form.saving,
             |app, tx| open(app, Editing::Add, tx),
         ));
     }
@@ -312,7 +539,7 @@ pub fn view(app: &App, k: &Kit) -> El {
             "This connection can see projects but can’t add or change them.",
         ));
     }
-    if state.editing == Some(Editing::Add) {
+    if can_add && state.editing == Some(Editing::Add) {
         page = page.child(form(app, k, None));
     }
 
@@ -345,7 +572,7 @@ pub fn view(app: &App, k: &Kit) -> El {
             ),
         ));
     }
-    if app.shared.projects.is_empty() && state.editing.is_none() {
+    if app.shared.projects.is_empty() && state.editing != Some(Editing::Add) {
         let next = if can_add {
             "Add a folder to work on its files with Lil Code."
         } else {
@@ -369,14 +596,17 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
     let id = project.project_id.as_str();
     let state = &app.features.sidebar.projects;
     let can_bind = app.allows(PROJECT_BIND, None);
+    let can_rename = app.allows(PROJECT_UPDATE, None);
+    let renaming = can_rename && state.renaming.as_deref() == Some(id);
+    let name = visible(&project.name);
     let mut card = ui::card(k)
         .key(format!("project-{id}"))
         .role("listitem")
-        .label(project.name.clone());
+        .label(name.clone());
 
-    if state.renaming.as_deref() == Some(id) {
+    if renaming {
         card = card.child(rename(app, k));
-        if let Some(failure) = &state.rename_failure {
+        if let Some(failure) = &state.naming.failure {
             card = card.child(ui::failure(k, failure));
         }
     } else {
@@ -391,7 +621,7 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(
-                    text(project.name.clone())
+                    text(name.clone())
                         .font(k.ty.ui_medium)
                         .color(k.c.text_base)
                         .truncate()
@@ -403,7 +633,7 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
     }
     card = card.child(match &project.path {
         // Wrapped, not cut: the end of a path is the part that matters.
-        Some(path) => text(path.clone())
+        Some(path) => text(visible(path))
             .font(k.ty.mono)
             .color(k.c.text_muted)
             .w_full()
@@ -424,14 +654,14 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
             .child(ui::failure(k, failure))
             .children(busy(k, failure));
     }
-    if state.editing == Some(Editing::Move(id.to_owned())) {
+    if can_bind && state.editing == Some(Editing::Move(id.to_owned())) {
         return card.child(form(app, k, Some(project)));
     }
 
     let mut actions = row().w_full().gap(8.0).wrap();
-    let named = |button: El, action: &str| button.label(format!("{action} {}", project.name));
+    let named = |button: El, action: &str| button.label(format!("{action} {name}"));
     let mut any = false;
-    if app.allows(PROJECT_UPDATE, None) && state.renaming.as_deref() != Some(id) {
+    if can_rename && !renaming {
         let (id, name) = (id.to_owned(), project.name.clone());
         any = true;
         actions = actions.child(named(
@@ -440,14 +670,8 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
                 &format!("project-rename-{id}"),
                 "Rename",
                 ButtonVariant::Neutral,
-                !state.rename_saving,
-                move |app, tx| {
-                    let state = self::state(app);
-                    state.close_rename();
-                    state.renaming = Some(id.clone());
-                    state.rename = filled(&name);
-                    tx.focus_when_shown("project-name", false);
-                },
+                !state.naming.saving,
+                move |app, tx| open_rename(app, &id, &name, tx),
             ),
             "Rename",
         ));
@@ -466,7 +690,7 @@ fn card(app: &App, k: &Kit, project: &ProjectView) -> El {
                 &format!("project-move-{id}"),
                 label,
                 ButtonVariant::Neutral,
-                !state.saving,
+                !state.form.saving,
                 move |app, tx| open(app, to.clone(), tx),
             ),
             label,
@@ -509,10 +733,10 @@ fn busy(k: &Kit, failure: &Failure) -> Option<El> {
 
 fn rename(app: &App, k: &Kit) -> El {
     let state = &app.features.sidebar.projects;
-    let field = TextInput::new(&state.rename)
+    let field = TextInput::new(&state.naming.words)
         .label("Project name")
         .width(None)
-        .on_edit(|app: &mut App| &mut app.features.sidebar.projects.rename)
+        .on_edit(|app: &mut App| &mut app.features.sidebar.projects.naming.words)
         .on_submit(|app: &mut App, _: &mut Tx| save_name(app))
         .on_key(|app: &mut App, key: &KeyEvent, _: &mut Tx| {
             let close = key.key == Key::Escape;
@@ -531,13 +755,13 @@ fn rename(app: &App, k: &Kit) -> El {
         .child(ui::button(
             k,
             "project-name-save",
-            if state.rename_saving {
+            if state.naming.saving {
                 "Saving…"
             } else {
                 "Save name"
             },
             ButtonVariant::Contrast,
-            !state.rename_saving,
+            !state.naming.saving,
             |app, _| save_name(app),
         ))
         .child(ui::button(
@@ -545,19 +769,19 @@ fn rename(app: &App, k: &Kit) -> El {
             "project-name-cancel",
             "Cancel",
             ButtonVariant::Ghost,
-            !state.rename_saving,
+            !state.naming.saving,
             |app, _| self::state(app).close_rename(),
         ))
 }
 
 /// Pick a folder and decide about trust, for a new project or a move.
 fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
-    let state = &app.features.sidebar.projects;
+    let state = &app.features.sidebar.projects.form;
     let path = TextInput::new(&state.path)
         .label("Folder path")
         .placeholder("/path/to/folder")
         .width(None)
-        .on_edit(|app: &mut App| &mut app.features.sidebar.projects.path)
+        .on_edit(|app: &mut App| &mut app.features.sidebar.projects.form.path)
         .on_submit(|app: &mut App, _: &mut Tx| submit(app))
         .build(k)
         .key("project-path");
@@ -584,7 +808,7 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
                 .description(
                     "Tasks, terminals, pull requests and conversations you give access to can use its files. You still choose access for each message.",
                 )
-                .on_select(|app: &mut App| self::state(app).trusted = Some(true)),
+                .on_select(|app: &mut App| self::state(app).form.trusted = Some(true)),
         )
         .item(
             RadioItem::new("Don’t trust it yet", state.trusted == Some(false))
@@ -592,11 +816,13 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
                 .description(
                     "The project is listed, but nothing opens, changes or runs files in it. You can trust it later.",
                 )
-                .on_select(|app: &mut App| self::state(app).trusted = Some(false)),
+                .on_select(|app: &mut App| self::state(app).form.trusted = Some(false)),
         )
         .build(k);
 
-    let ready = !state.path.text.trim().is_empty() && state.trusted.is_some() && !state.saving;
+    let blocked = project.is_none() && blocked(app);
+    let decided = !state.path.text.trim().is_empty() && state.trusted.is_some();
+    let ready = decided && !state.saving && !blocked;
     let mut form = match project {
         None => ui::card(k)
             .key("project-form")
@@ -604,12 +830,24 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
         Some(_) => col().key("project-form").w_full().gap(12.0).pt(4.0),
     };
     form = form.child(ui::field(k, "Folder", folder));
+    // The field shows the path as it is, which can read as another one.
+    let shown = visible(&state.path.text);
+    if shown != state.path.text {
+        form = form.child(
+            text(format!("This path has hidden characters: {shown}"))
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .w_full()
+                .wrap_anywhere()
+                .role("status"),
+        );
+    }
     if project.is_none() {
         let name = TextInput::new(&state.name)
             .label("Name")
             .placeholder("Uses the folder’s name if empty")
             .width(None)
-            .on_edit(|app: &mut App| &mut app.features.sidebar.projects.name)
+            .on_edit(|app: &mut App| &mut app.features.sidebar.projects.form.name)
             .on_submit(|app: &mut App, _: &mut Tx| submit(app))
             .build(k)
             .key("project-new-name");
@@ -626,6 +864,12 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
         form = form
             .child(ui::failure(k, failure))
             .children(busy(k, failure));
+    }
+    if blocked {
+        form = form.child(ui::note(
+            k,
+            "An earlier request may already have added a project. Look for it below and settle the notice at the top before adding another.",
+        ));
     }
     let label = match (project, state.saving) {
         (None, false) => "Add project",
@@ -654,7 +898,7 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
             |app, _| self::state(app).close(),
         ));
     // Say why the button is off.
-    if !ready && !state.saving {
+    if !decided && !state.saving {
         let missing = if state.path.text.trim().is_empty() {
             "Choose a folder first."
         } else {

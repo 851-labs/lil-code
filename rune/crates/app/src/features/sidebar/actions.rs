@@ -2,10 +2,11 @@
 //! Each one sends a single command, then reads the lists again.
 
 use super::{
-    arrange, load,
-    order::{Group, beside, step},
+    State, arrange, filled, load,
+    order::{Group, Row, beside, step},
+    sent::{Sent, unconfirmed},
 };
-use crate::{App, app::Confirm};
+use crate::{App, app::Confirm, ui::visible};
 use lil_code_protocol::valid_label;
 use lil_rune_core::{
     Failure, fresh_id,
@@ -43,6 +44,22 @@ pub struct Edit {
     before: String,
     pub saving: bool,
     pub failure: Option<Failure>,
+    pub sent: Option<Sent>,
+}
+
+impl Edit {
+    /// Drop what came from the server. An answer still on its way is dropped
+    /// too, so nothing is being saved any more.
+    pub fn forget(&mut self) {
+        self.before.clear();
+        self.saving = false;
+        self.failure = None;
+    }
+
+    fn typed(&self, draft: &TextEdit) -> bool {
+        let name = draft.text.trim();
+        !name.is_empty() && name != self.before
+    }
 }
 
 /// What's being dragged.
@@ -122,7 +139,10 @@ fn update(app: &mut App, input: ThreadUpdate, label: String) {
 }
 
 fn title(app: &App, id: &str) -> String {
-    thread(app, id).map_or_else(|| "conversation".into(), |t| format!("“{}”", t.title))
+    thread(app, id).map_or_else(
+        || "conversation".into(),
+        |t| format!("“{}”", visible(&t.title)),
+    )
 }
 
 pub fn pin(app: &mut App, id: &str, pinned: bool) {
@@ -228,7 +248,7 @@ fn section_name(app: &App, id: &str) -> String {
     sections(app)
         .iter()
         .find(|s| s.section_id == id)
-        .map_or_else(|| "section".into(), |s| format!("“{}”", s.name))
+        .map_or_else(|| "section".into(), |s| format!("“{}”", visible(&s.name)))
 }
 
 fn section_order(app: &App) -> Vec<String> {
@@ -283,29 +303,160 @@ pub fn delete_section(app: &mut App, id: &str) {
 
 // Names, edited in place
 
+/// Open an editor, with the words left in it earlier if there are any.
 pub fn edit(app: &mut App, subject: Subject, tx: &mut Tx) {
-    let before = match &subject {
+    let open = app.features.sidebar.edit.as_ref();
+    if open.is_some_and(|edit| edit.subject == subject) || start(app, subject) {
+        tx.focus_when_shown(EDITOR, false);
+    }
+}
+
+fn start(app: &mut App, subject: Subject) -> bool {
+    let Some(before) = current(app, &subject) else {
+        return false;
+    };
+    let state = &mut app.features.sidebar;
+    park(state);
+    let kept = state.parked.iter().position(|(e, _)| e.subject == subject);
+    let (edit, draft) = match kept.map(|at| state.parked.remove(at)) {
+        Some((edit, draft)) => (Edit { before, ..edit }, draft),
+        None => {
+            let draft = filled(&before);
+            let edit = Edit {
+                subject,
+                before,
+                saving: false,
+                failure: None,
+                sent: None,
+            };
+            (edit, draft)
+        }
+    };
+    state.draft = draft;
+    state.edit = Some(edit);
+    true
+}
+
+/// What the subject is called now, or `None` when it isn't here.
+fn current(app: &App, subject: &Subject) -> Option<String> {
+    match subject {
         Subject::Thread(id) => thread(app, id).map(|t| t.title.clone()),
         Subject::Section(id) => sections(app)
             .iter()
             .find(|s| s.section_id == *id)
             .map(|s| s.name.clone()),
         Subject::NewSection(_) => Some(String::new()),
-    };
-    let Some(before) = before else { return };
+    }
+}
+
+/// Close the open editor and keep its words, if it has any of its own.
+pub fn park(state: &mut State) {
+    let draft = std::mem::take(&mut state.draft);
+    if let Some(edit) = state.edit.take()
+        && (edit.typed(&draft) || edit.saving)
+    {
+        state.parked.push((edit, draft));
+    }
+}
+
+/// Names only this window holds.
+pub fn unsaved(state: &State) -> Vec<&'static str> {
+    let open = state.edit.iter().map(|edit| (edit, &state.draft));
+    let parked = state.parked.iter().map(|(edit, draft)| (edit, draft));
+    open.chain(parked)
+        .filter(|(edit, draft)| edit.typed(draft))
+        .map(|(edit, _)| match edit.subject {
+            Subject::Thread(_) => "a conversation name",
+            Subject::Section(_) => "a section name",
+            Subject::NewSection(_) => "a new section name",
+        })
+        .collect()
+}
+
+// Lost replies
+
+/// Whether a lost reply was settled and the lists haven't been read since.
+pub fn settled(app: &App) -> bool {
+    let state = &app.features.sidebar;
+    let parked = state.parked.iter().map(|(edit, _)| edit);
+    let mut edits = state.edit.iter().chain(parked);
+    edits.any(|edit| answered(app, edit).is_some())
+}
+
+/// The request to look for in the lists. The recovery card has had its say.
+fn answered<'a>(app: &App, edit: &'a Edit) -> Option<&'a Sent> {
+    let sent = edit.sent.as_ref().filter(|_| !edit.saving);
+    sent.filter(|sent| !sent.open(app))
+}
+
+fn happened(app: &App, edit: &Edit, sent: &Sent) -> bool {
+    match &edit.subject {
+        Subject::NewSection(_) => sections(app)
+            .iter()
+            .any(|s| s.name == sent.words && !sent.before.contains(&s.section_id)),
+        subject => current(app, subject).as_ref() == Some(&sent.words),
+    }
+}
+
+/// Close editors whose name was saved after all, and put away an editor that
+/// has no row to be on.
+pub fn check(app: &mut App) {
     let state = &mut app.features.sidebar;
-    // All of it selected, so typing replaces it.
-    let mut draft = TextEdit::default();
-    draft.text = before.clone();
-    draft.focus = before.len();
-    state.draft = draft;
-    state.edit = Some(Edit {
-        subject,
-        before,
-        saving: false,
-        failure: None,
-    });
-    tx.focus_when_shown(EDITOR, false);
+    let open = state
+        .edit
+        .take()
+        .map(|e| (e, std::mem::take(&mut state.draft)));
+    let was_open = open.is_some();
+    let mut edits = std::mem::take(&mut state.parked);
+    edits.extend(open);
+    let mut kept = vec![];
+    let mut last = false;
+    let count = edits.len();
+    for (at, (mut edit, draft)) in edits.into_iter().enumerate() {
+        if let Some(sent) = answered(app, &edit) {
+            let (done, same) = (happened(app, &edit, sent), draft.text.trim() == sent.words);
+            if done && let Subject::NewSection(Some(_)) = edit.subject {
+                app.notify("The section was created. The conversation isn’t in it yet.");
+            }
+            if done && same {
+                continue;
+            }
+            edit.sent = None;
+            edit.failure = None;
+        }
+        last = at + 1 == count;
+        kept.push((edit, draft));
+    }
+    let open = (was_open && last).then(|| kept.pop()).flatten();
+    app.features.sidebar.parked = kept;
+    if let Some((edit, draft)) = open {
+        app.features.sidebar.edit = Some(edit);
+        app.features.sidebar.draft = draft;
+    }
+
+    let resume = app.features.sidebar.resume.take();
+    let state = &app.features.sidebar;
+    if let Some(subject) = resume
+        && state.edit.is_none()
+        && state.parked.iter().any(|(edit, _)| edit.subject == subject)
+    {
+        start(app, subject);
+    }
+    let edit = app.features.sidebar.edit.as_ref();
+    if edit.is_some_and(|edit| !has_place(app, &edit.subject)) {
+        park(&mut app.features.sidebar);
+    }
+}
+
+/// Whether the editor for this can be seen.
+fn has_place(app: &App, subject: &Subject) -> bool {
+    let key = match subject {
+        Subject::Thread(id) => id.clone(),
+        Subject::Section(id) => Group::Section(id.clone()).key(),
+        Subject::NewSection(_) => return can_create(app),
+    };
+    let mut rows = app.features.sidebar.rows.iter().map(Row::key);
+    rows.any(|row| row == key)
 }
 
 /// Close the editor and return to the row it was on.
@@ -326,7 +477,8 @@ pub fn cancel(app: &mut App, tx: &mut Tx) {
 pub fn left(app: &mut App) {
     let state = &app.features.sidebar;
     let Some(edit) = &state.edit else { return };
-    if edit.saving || edit.failure.is_some() {
+    // Losing the connection also takes the focus. That isn't a decision.
+    if edit.saving || edit.failure.is_some() || !state.loads.ready {
         return;
     }
     let name = state.draft.text.trim();
@@ -338,10 +490,20 @@ pub fn left(app: &mut App) {
     }
 }
 
+/// Whether a new section must wait for an earlier one to be settled.
+pub fn blocked(app: &App) -> bool {
+    unconfirmed(app, SECTION_CREATE.name())
+}
+
 pub fn save(app: &mut App) {
+    let blocked = blocked(app);
+    let taken: Vec<_> = sections(app)
+        .iter()
+        .map(|s| (s.section_id.clone(), s.name.clone()))
+        .collect();
     let state = &mut app.features.sidebar;
     let Some(edit) = &mut state.edit else { return };
-    if edit.saving {
+    if edit.saving || (blocked && matches!(edit.subject, Subject::NewSection(_))) {
         return;
     }
     let name = state.draft.text.trim().to_owned();
@@ -364,33 +526,47 @@ pub fn save(app: &mut App) {
         edit.failure = Some(Failure::Invalid(problem.into()));
         return;
     }
+    let id = fresh_id();
     edit.saving = true;
     edit.failure = None;
+    edit.sent = Some(Sent {
+        id: id.clone(),
+        words: name.clone(),
+        before: taken
+            .into_iter()
+            .filter(|(_, taken)| *taken == name)
+            .map(|(id, _)| id)
+            .collect(),
+    });
     match edit.subject.clone() {
-        Subject::Thread(id) => {
-            let project = thread(app, &id).and_then(|t| t.project_id.clone());
-            let label = format!("Rename {}", title(app, &id));
+        Subject::Thread(thread_id) => {
+            let project = thread(app, &thread_id).and_then(|t| t.project_id.clone());
+            let label = format!("Rename {}", title(app, &thread_id));
             let input = ThreadUpdate {
+                request_id: id.clone(),
                 title: Some(name),
-                ..blank(&id)
+                ..blank(&thread_id)
             };
-            app.send(THREAD_UPDATE, input, project.as_deref(), label, saved);
+            let project = project.as_deref();
+            app.send(THREAD_UPDATE, input, project, label, move |app, result| {
+                saved(app, &id, result);
+            });
         }
-        Subject::Section(id) => {
-            let label = format!("Rename section {}", section_name(app, &id));
+        Subject::Section(section_id) => {
+            let label = format!("Rename section {}", section_name(app, &section_id));
             let input = RenameSection {
-                request_id: fresh_id(),
-                section_id: id,
+                request_id: id.clone(),
+                section_id,
                 name,
             };
-            app.send(SECTION_RENAME, input, None, label, |app, result| {
-                saved(app, result);
+            app.send(SECTION_RENAME, input, None, label, move |app, result| {
+                saved(app, &id, result);
             });
         }
         Subject::NewSection(member) => {
             let label = format!("Create section “{name}”");
             let input = CreateSection {
-                request_id: fresh_id(),
+                request_id: id.clone(),
                 name,
             };
             app.send(SECTION_CREATE, input, None, label, move |app, result| {
@@ -401,25 +577,42 @@ pub fn save(app: &mut App) {
                     };
                     place(app, &member, placement);
                 }
-                saved(app, result);
+                saved(app, &id, result);
             });
         }
     }
 }
 
-fn saved<T>(app: &mut App, result: Result<T, Failure>) {
+/// Another editor may have opened since, so find the one that sent this.
+fn saved<T>(app: &mut App, id: &str, result: Result<T, Failure>) {
     let state = &mut app.features.sidebar;
+    let sent = |edit: &Edit| edit.sent.as_ref().is_some_and(|sent| sent.id == id);
+    let open = state.edit.as_ref().is_some_and(sent);
+    let parked = state.parked.iter().position(|(edit, _)| sent(edit));
     match result {
-        Ok(_) => {
+        Ok(_) if open => {
             state.edit = None;
             state.draft = TextEdit::default();
         }
+        Ok(_) => {
+            if let Some(at) = parked {
+                state.parked.remove(at);
+            }
+        }
         Err(failure) => {
-            if let Some(edit) = &mut state.edit {
+            if !open {
+                state.problem = Some(failure.clone());
+            }
+            let edit = match parked {
+                Some(at) => state.parked.get_mut(at).map(|(edit, _)| edit),
+                None => state.edit.as_mut().filter(|_| open),
+            };
+            if let Some(edit) = edit {
                 edit.saving = false;
+                if !failure.uncertain() {
+                    edit.sent = None;
+                }
                 edit.failure = Some(failure);
-            } else {
-                state.problem = Some(failure);
             }
         }
     }

@@ -6,7 +6,11 @@ use super::{
     menu::{self, Target},
     order::{Group, Row},
 };
-use crate::{App, Route, Section, app::now_ms, ui};
+use crate::{
+    App, Route, Section,
+    app::now_ms,
+    ui::{self, visible},
+};
 use lil_rune_core::{
     model::{Activity, Open, Thread},
     protocol::Status,
@@ -48,6 +52,7 @@ static MORE: Icon = Icon {
 pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
     let state = &app.features.sidebar;
     let mut top = col()
+        .key("sidebar-top")
         .w_full()
         .gap(2.0)
         .child(link(
@@ -76,6 +81,12 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                     .pt(6.0)
                     .child(editor(app, k)),
             );
+            if actions::blocked(app) {
+                top = top.child(row().key("new-section-blocked").w_full().px(8.0).pt(6.0).child(ui::note(
+                    k,
+                    "An earlier request may already have made this section. Look for it below and settle the notice at the top before making another.",
+                )));
+            }
         }
         if let Some(failure) = &edit.failure {
             top = top.child(
@@ -247,7 +258,10 @@ fn notes(app: &App, k: &Kit) -> Vec<El> {
     if let Some(name) = &loads.grouping {
         say(
             "unknown-grouping",
-            format!("This build doesn’t know the grouping “{name}”, so the list isn’t grouped."),
+            format!(
+                "This build doesn’t know the grouping “{}”, so the list isn’t grouped.",
+                visible(name)
+            ),
         );
     }
     let stale = loads.failure.as_ref().filter(|_| loads.ready);
@@ -344,15 +358,14 @@ fn body(app: &App, k: &Kit) -> El {
         .virtual_rows_version(state.version)
         .virtual_row_labels(|app: &App, index| {
             let state = &app.features.sidebar;
-            Cow::Borrowed(match state.rows.get(index) {
-                Some(Row::Heading { title, .. }) => title.as_str(),
-                Some(Row::Thread { index, .. }) => app
-                    .shared
-                    .threads
-                    .get(*index)
-                    .map_or("", |t| t.title.as_str()),
-                None => "",
-            })
+            match state.rows.get(index) {
+                Some(Row::Heading { title, .. }) => Cow::Borrowed(title.as_str()),
+                Some(Row::Thread { index, .. }) => {
+                    let thread = app.shared.threads.get(*index);
+                    thread.map_or("".into(), |t| visible(&t.title).into())
+                }
+                None => "".into(),
+            }
         })
         .reveal_selected(true)
         .virtual_selected_row(open);
@@ -395,15 +408,12 @@ fn conversation(
         (false, false) => format!("{words} · {place}"),
     };
     let ago = ui::ago(thread.updated_at, now_ms());
-    let name = twin.map(|(place, total)| {
-        format!(
-            "{}, {subtitle}, {place} of {total} with this title",
-            thread.title
-        )
-    });
+    let title = visible(&thread.title);
+    let name = twin
+        .map(|(place, total)| format!("{title}, {subtitle}, {place} of {total} with this title"));
     let actions = menu::has_actions(app, thread);
     let selected = app.thread_id() == Some(id.as_str());
-    let mut line = SidebarRow::new(thread.title.clone())
+    let mut line = SidebarRow::new(title.clone())
         .height(ROW)
         .subtitle(subtitle)
         .selected(selected)
@@ -440,7 +450,7 @@ fn conversation(
     if can_drag(app) && !thread.archived {
         line = line
             .drag_payload(Dragged::Thread(id.clone()))
-            .drag_preview_label(thread.title.clone());
+            .drag_preview_label(title);
     }
     droppable(app, k, line, &id, group, Some(id.clone()), ROW)
 }
@@ -472,9 +482,13 @@ fn trail(k: &Kit, thread: &Thread, group: &Group, ago: &str, actions: bool) -> E
     }
     let target = Target::Thread(thread.thread_id.clone(), group.clone());
     end = end.child(shown.group_opacity(1.0, 0.0)).child(
-        more(k, &format!("Actions for {}", thread.title), target)
-            .absolute(20.0, 0.0)
-            .group_opacity(0.0, 1.0),
+        more(
+            k,
+            &format!("Actions for {}", visible(&thread.title)),
+            target,
+        )
+        .absolute(20.0, 0.0)
+        .group_opacity(0.0, 1.0),
     );
     end
 }

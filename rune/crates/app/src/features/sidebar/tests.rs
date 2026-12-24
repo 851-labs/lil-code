@@ -9,7 +9,7 @@ use lil_rune_core::{
     connect_direct, fresh_id,
     model::{self, Thread},
     protocol::{Grouping, ProjectView, Sidebar},
-    testing::{LossyProxy, Server},
+    testing::{LossyProxy, Managed, Server},
 };
 use rune::{Key, KeyEvent, Mods};
 use serde_json::{Value, json};
@@ -900,7 +900,7 @@ fn a_project_is_added_with_an_explicit_trust_choice() {
     ui.press("radio", "Trust this folder");
     ui.press("button", "Add project");
     ui.until("the refusal", |app| {
-        app.features.sidebar.projects.failure.is_some()
+        app.features.sidebar.projects.form.failure.is_some()
     });
     ui.press("button", "Cancel");
 
@@ -1052,4 +1052,502 @@ fn the_smallest_window_still_works() {
         "{:?}",
         button.rect
     );
+}
+
+// Words that must not be lost, and commands that must not run twice
+
+/// A window whose replies can be lost on the way.
+fn lossy() -> (Ui, LossyProxy, tokio::runtime::Runtime) {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+    let ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    (ui, proxy, net)
+}
+
+/// How often the app itself sent a method, answered or not.
+fn attempts(ui: &mut Ui, method: &str) -> usize {
+    let api = ui.app().api.clone().unwrap();
+    let log = api.log();
+    log.iter().filter(|call| call.method == method).count()
+}
+
+/// Let a settled lost reply and the lists after it arrive.
+#[track_caller]
+fn until_settled(ui: &mut Ui) {
+    ui.until("the outcome", |app| {
+        app.unresolved.is_empty() && !app.features.sidebar.settling
+    });
+}
+
+fn value(ui: &mut Ui, field: &str) -> String {
+    ui.until_shown("textbox", field);
+    fn find<'a>(node: &'a Value, field: &str) -> Option<&'a Value> {
+        if node["role"] == "text-input" && node["name"] == field {
+            return Some(node);
+        }
+        let mut children = node["children"].as_array()?.iter();
+        children.find_map(|child| find(child, field))
+    }
+    let tree: Value = serde_json::from_str(&ui.tree()).unwrap();
+    let node = find(&tree, field).unwrap_or_else(|| panic!("no {field}: {tree}"));
+    node["value"].as_str().unwrap_or_default().to_owned()
+}
+
+fn reconnect(ui: &mut Ui) {
+    let api = ui.tokio.block_on(ui.server.owner()).unwrap();
+    ui.act(move |app| app.connected(api));
+    ui.until("the lists", |app| {
+        app.features.sidebar.loads.projects_ready && !app.features.sidebar.settling
+    });
+}
+
+#[test]
+fn a_section_is_not_made_twice_after_a_lost_reply() {
+    let (mut ui, proxy, _net) = lossy();
+    let a = done(&ui, "Alpha");
+    until_rows(&mut ui, &["Alpha"]);
+    ui.press("button", "Organize conversations");
+    pick(&mut ui, "menuitem", "New section…");
+    proxy.lose_replies(true);
+    name(&mut ui, "New section name", "Work");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    assert_eq!(attempts(&mut ui, "section.create"), 1);
+
+    // Return, leaving the field and a fresh editor all wait for the card.
+    key(&mut ui, Key::Enter);
+    menu(&mut ui, &a);
+    pick(&mut ui, "menuitem", "Move to section");
+    pick(&mut ui, "menuitem", "New section…");
+    name(&mut ui, "New section name", "Work");
+    ui.press("button", "New conversation");
+    ui.settle();
+    assert_eq!(attempts(&mut ui, "section.create"), 1);
+    assert!(ui.tree().contains("settle the notice at the top"));
+    assert_eq!(value(&mut ui, "New section name"), "Work");
+    ui.audit();
+    ui.snap("sidebar-section-unconfirmed");
+
+    // The retry is the same request, and closes the editor that sent it.
+    ui.press("button", "Retry same request");
+    until_settled(&mut ui);
+    assert_eq!(sidebar(&ui)["sections"].as_array().unwrap().len(), 1);
+    let state = &ui.app().features.sidebar;
+    assert!(state.parked.is_empty(), "the first editor is done");
+
+    // The second was typed separately, so it can be used now.
+    ui.rt().focus_by_role("textbox", "New section name");
+    ui.settle();
+    key(&mut ui, Key::Enter);
+    ui.until("the second section", |app| {
+        super::actions::sections(app).len() == 2
+    });
+    assert!(!ui.shows("textbox", "New section name"));
+}
+
+#[test]
+fn a_project_is_not_added_twice_after_a_lost_reply() {
+    let (mut ui, proxy, _net) = lossy();
+    let path = ui.server.repository("shop");
+    projects(&mut ui);
+    ui.press("button", "Add project");
+    ui.fill("Folder path", path.to_str().unwrap());
+    ui.press("radio", "Trust this folder");
+    proxy.lose_replies(true);
+    ui.press("button", "Add project");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+
+    ui.press("button", "Add project");
+    ui.rt().focus_by_role("textbox", "Folder path");
+    ui.settle();
+    key(&mut ui, Key::Enter);
+    assert_eq!(attempts(&mut ui, "project.register"), 1);
+    assert!(ui.tree().contains("settle the notice at the top"));
+    assert_eq!(value(&mut ui, "Folder path"), path.to_str().unwrap());
+    ui.audit();
+    ui.snap("sidebar-project-unconfirmed");
+
+    ui.press("button", "Retry same request");
+    until_settled(&mut ui);
+    assert_eq!(ui.app().shared.projects.len(), 1);
+    assert!(!ui.shows("textbox", "Folder path"), "the form is done");
+}
+
+#[test]
+fn a_create_that_never_happened_can_be_sent_again() {
+    let mut ui = Ui::start();
+    let path = ui.server.repository("shop");
+    projects(&mut ui);
+    ui.press("button", "Add project");
+    ui.fill("Folder path", path.to_str().unwrap());
+    ui.press("radio", "Don’t trust it yet");
+    // The request is lost on the way there, which looks the same from here.
+    ui.act(|app| {
+        let input = lil_rune_core::protocol::Register {
+            request_id: "lost".into(),
+            path: "/nowhere".into(),
+            name: None,
+            trusted: false,
+        };
+        let method = lil_rune_core::protocol::methods::PROJECT_REGISTER;
+        let api = app.api.clone().unwrap();
+        let item = api.prepare(method, &input, None, "Add project").unwrap();
+        app.unresolved.push(crate::app::Unresolved {
+            item,
+            failure: Some(lil_rune_core::Failure::Unconfirmed),
+            retrying: false,
+        });
+    });
+    ui.press("button", "Add project");
+    assert_eq!(attempts(&mut ui, "project.register"), 0);
+    ui.press("button", "I checked it");
+    ui.press("button", "Add project");
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    assert_eq!(attempts(&mut ui, "project.register"), 1);
+}
+
+#[test]
+fn typed_names_survive_lost_access_where_they_were_typed() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    done(&ui, "Beta");
+    let issued = ui.call(
+        "client.issue",
+        json!({"requestId": fresh_id(), "scopes": ["read", "organize"]}),
+    );
+    let token = Zeroizing::new(issued["token"].as_str().unwrap().to_owned());
+    let (url, dir) = (ui.server.url.clone(), ui.server.dir.path().to_owned());
+    let api = ui
+        .tokio
+        .block_on(connect_direct(&url, token, None, Some(&dir)))
+        .unwrap();
+    ui.act(move |app| app.connected(api));
+    until_rows(&mut ui, &["Beta", "Alpha"]);
+
+    // An untouched editor isn't work. A typed name is.
+    menu(&mut ui, &a);
+    pick(&mut ui, "menuitem", "Rename");
+    ui.until_shown("textbox", "Conversation name");
+    assert!(crate::features::unsaved(ui.app()).is_none());
+    ui.rt().paste("Alpha but better");
+    ui.settle();
+    let words = crate::features::unsaved(ui.app()).unwrap();
+    assert!(words.contains("a conversation name"), "{words}");
+
+    ui.call(
+        "client.revoke",
+        json!({"requestId": fresh_id(), "clientId": issued["clientId"]}),
+    );
+    ui.until("the removal", |app| app.revoked);
+    // The server's own names are gone. Only the typed one is left.
+    let state = &ui.app().features.sidebar;
+    assert!(state.rows.is_empty() && state.edit.is_none());
+    assert!(state.parked.iter().all(|(edit, _)| edit.failure.is_none()));
+    assert!(crate::features::unsaved(ui.app()).is_some());
+
+    reconnect(&mut ui);
+    assert_eq!(value(&mut ui, "Conversation name"), "Alpha but better");
+    let edit = ui.app().features.sidebar.edit.as_ref().unwrap();
+    assert_eq!(edit.subject, super::actions::Subject::Thread(a.clone()));
+    // Nothing was sent by itself.
+    assert_eq!(attempts(&mut ui, "thread.update"), 0);
+    assert_eq!(server_row(&ui, &a)["title"], "Alpha");
+    ui.rt().focus_by_role("textbox", "Conversation name");
+    ui.settle();
+    key(&mut ui, Key::Enter);
+    until_rows(&mut ui, &["Beta", "Alpha but better"]);
+
+    // A new section's name stays too, and a second editor doesn't drop it.
+    ui.press("button", "Organize conversations");
+    pick(&mut ui, "menuitem", "New section…");
+    ui.until_shown("textbox", "New section name");
+    ui.rt().paste("Someday");
+    ui.settle();
+    ui.act(App::disconnect);
+    reconnect(&mut ui);
+    assert_eq!(value(&mut ui, "New section name"), "Someday");
+    ui.snap("sidebar-kept-name");
+
+    // Another server never sees it.
+    let other = Server::start();
+    let api = ui.tokio.block_on(other.owner()).unwrap();
+    ui.act(move |app| app.connected(api));
+    ui.until("the lists", |app| app.features.sidebar.loads.ready);
+    assert!(!ui.tree().contains("Someday"));
+    assert!(crate::features::unsaved(ui.app()).is_none());
+    reconnect(&mut ui);
+    assert!(!ui.shows("textbox", "New section name"));
+}
+
+#[test]
+fn a_name_sent_as_access_ended_is_settled_after_reconnecting() {
+    let (mut ui, proxy, _net) = lossy();
+    ui.until("the lists", |app| app.features.sidebar.loads.ready);
+    ui.press("button", "Organize conversations");
+    pick(&mut ui, "menuitem", "New section…");
+    proxy.lose_replies(true);
+    name(&mut ui, "New section name", "Work");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    ui.act(App::disconnect);
+    proxy.lose_replies(false);
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(ui.server.token.clone()));
+    let dir = ui.server.dir.path().to_owned();
+    let api = ui
+        .tokio
+        .block_on(connect_direct(&url, token, None, Some(&dir)))
+        .unwrap();
+    ui.act(move |app| app.connected(api));
+    ui.until("the lists", |app| {
+        app.features.sidebar.loads.ready && !app.features.sidebar.settling
+    });
+    assert_eq!(value(&mut ui, "New section name"), "Work");
+    ui.rt().focus_by_role("textbox", "New section name");
+    ui.settle();
+    key(&mut ui, Key::Enter);
+    assert_eq!(attempts(&mut ui, "section.create"), 0);
+    ui.press("button", "Retry same request");
+    until_settled(&mut ui);
+    assert!(!ui.shows("textbox", "New section name"));
+    assert_eq!(sidebar(&ui)["sections"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn folders_and_project_names_survive_lost_access() {
+    let mut ui = Ui::start();
+    ui.project("shop");
+    ui.project("till");
+    let moved = ui.server.repository("moved");
+    ui.until("the projects", |app| app.shared.projects.len() == 2);
+    projects(&mut ui);
+    // One form, then another. Neither loses what's in it.
+    ui.press("button", "Change folder shop");
+    ui.fill("Folder path", moved.to_str().unwrap());
+    ui.press("radio", "Don’t trust it yet");
+    ui.press("button", "Add project");
+    ui.fill("Folder path", "/a/new/place");
+    ui.fill("Name", "Place");
+    ui.press("button", "Rename till");
+    ui.until_shown("textbox", "Project name");
+    ui.rt().paste("Till two");
+    ui.settle();
+    let words = crate::features::unsaved(ui.app()).unwrap();
+    assert!(words.contains("a project folder") && words.contains("a project name"));
+
+    ui.act(App::disconnect);
+    assert!(crate::features::unsaved(ui.app()).is_some());
+    reconnect(&mut ui);
+    projects(&mut ui);
+    assert_eq!(value(&mut ui, "Folder path"), "/a/new/place");
+    assert_eq!(value(&mut ui, "Name"), "Place");
+    assert_eq!(value(&mut ui, "Project name"), "Till two");
+    ui.snap("sidebar-kept-forms");
+    ui.press("button", "Change folder shop");
+    assert_eq!(value(&mut ui, "Folder path"), moved.to_str().unwrap());
+    assert!(!ui.shows("textbox", "Name"));
+    ui.press("button", "Use this folder");
+    let path = moved.to_str().unwrap().to_owned();
+    ui.until("the folder", move |app| {
+        let mut projects = app.shared.projects.iter();
+        projects.any(|p| p.name == "shop" && p.path.as_deref() == Some(&path) && !p.trusted)
+    });
+    ui.press("button", "Save name");
+    ui.until("the name", |app| {
+        app.shared.projects.iter().any(|p| p.name == "Till two")
+    });
+    // Only the new project is left, and canceling is a decision.
+    ui.press("button", "Add project");
+    assert_eq!(value(&mut ui, "Folder path"), "/a/new/place");
+    ui.press("button", "Cancel");
+    assert!(crate::features::unsaved(ui.app()).is_none());
+
+    ui.press("button", "Rename Till two");
+    ui.until_shown("textbox", "Project name");
+    ui.rt().paste("Elsewhere");
+    ui.settle();
+    let other = Server::start();
+    let api = ui.tokio.block_on(other.owner()).unwrap();
+    ui.act(move |app| app.connected(api));
+    assert!(crate::features::unsaved(ui.app()).is_none());
+}
+
+// Text other people chose
+
+#[test]
+fn hidden_characters_are_spelled_out_before_trusting() {
+    let mut ui = Ui::start();
+    let path = ui.server.repository("invoice\u{202E}gpj");
+    let raw = path.to_str().unwrap().to_owned();
+    ui.call(
+        "project.register",
+        json!({"requestId": fresh_id(), "path": raw, "name": "shop\u{202E}pohs", "trusted": false}),
+    );
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    projects(&mut ui);
+    let (name, folder) = ("shop\\u{202E}pohs", "invoice\\u{202E}gpj");
+    let clean = |ui: &mut Ui| {
+        let tree = ui.tree();
+        !tree.contains('\u{202E}') && !tree.contains("\\u202e")
+    };
+    ui.until_shown("button", &format!("Trust {name}"));
+    assert!(clean(&mut ui));
+    ui.press("button", &format!("Trust {name}"));
+    let ask = ui.app().confirm.as_ref().unwrap();
+    assert_eq!(ask.title, format!("Trust “{name}”?"));
+    assert!(ask.body.contains(folder), "{}", ask.body);
+    assert!(clean(&mut ui));
+    ui.snap("sidebar-trust-hidden");
+    ui.press("button", "Trust folder");
+    // The server got the real path.
+    ui.until("the trust", |app| app.shared.projects[0].trusted);
+    assert_eq!(ui.app().shared.projects[0].path.as_deref(), Some(&*raw));
+
+    ui.press("button", &format!("Stop trusting {name}"));
+    let ask = ui.app().confirm.as_ref().unwrap();
+    assert_eq!(ask.title, format!("Stop trusting “{name}”?"));
+    ui.press("button", "Cancel");
+    ui.press("button", &format!("Change folder {name}"));
+    ui.fill("Folder path", &raw);
+    assert!(ui.tree().contains("This path has hidden characters"));
+    ui.audit();
+    ui.snap("sidebar-folder-hidden");
+}
+
+#[test]
+fn titles_from_elsewhere_are_spelled_out_in_the_list() {
+    let mut ui = Ui::start();
+    let project = ui.project("shop");
+    let a = start(&ui, "hi", "Alpha", Some(&project), "completed");
+    until_rows(&mut ui, &["Alpha"]);
+    // This server refuses such names, but another version may have kept some.
+    ui.hold();
+    let section = lil_rune_core::protocol::Section {
+        section_id: "s".into(),
+        name: "Work\u{200B}".into(),
+        thread_ids: vec![],
+    };
+    ui.act(|app| {
+        app.shared.threads[0].title = "Alpha\u{202E}ahpla".into();
+        app.shared.projects[0].name = "shop\u{2066}".into();
+        app.shared.sidebar.as_mut().unwrap().sections = vec![section];
+        super::arrange(app);
+    });
+    let hidden = ['\u{202E}', '\u{200B}', '\u{2066}'];
+    let tree = ui.tree();
+    assert!(!tree.contains(hidden));
+    let [title, project, section] = [
+        "Alpha\\\\u{202E}ahpla",
+        "shop\\\\u{2066}",
+        "Work\\\\u{200B}",
+    ];
+    for words in [title, project, section] {
+        assert!(tree.contains(words), "{words}\n{tree}");
+    }
+    menu(&mut ui, &a);
+    pick(&mut ui, "menuitem", "Move to section");
+    ui.until_shown("menuitemradio", "Work\\u{200B}");
+    assert!(!ui.tree().contains(hidden));
+    key(&mut ui, Key::Escape);
+    key(&mut ui, Key::Escape);
+    menu(&mut ui, "group-section-s");
+    pick(&mut ui, "menuitem", "Delete section…");
+    let ask = ui.app().confirm.as_ref().unwrap();
+    assert_eq!(ask.title, "Delete section “Work\\u{200B}”?");
+    assert!(!ui.tree().contains(hidden));
+}
+
+// The app's own server
+
+/// Files keeps working after a project's trust or folder changes, on the
+/// same connection. The server ends the project's old tokens each time.
+#[test]
+fn files_open_again_after_trust_or_the_folder_changes() {
+    let managed = std::sync::Arc::new(Managed::new());
+    let service = managed.clone();
+    let mut ui = Ui::with(Server::start(), move |_| {
+        Box::pin(async move { service.connect().await })
+    });
+    let api = ui.app().api.clone().unwrap();
+    let shop = ui.server.repository("shop");
+    let moved = ui.server.repository("moved");
+    std::fs::write(moved.join("only here.txt"), "moved\n").unwrap();
+    projects(&mut ui);
+    ui.press("button", "Add project");
+    ui.fill("Folder path", shop.to_str().unwrap());
+    ui.press("radio", "Trust this folder");
+    ui.press("button", "Add project");
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    let project = ui.app().shared.projects[0].project_id.clone();
+    let input = serde_json::from_value(json!({
+        "requestId": fresh_id(), "projectId": project, "agent": "fake",
+        "access": "none", "prompt": "hello",
+    }))
+    .unwrap();
+    ui.act(move |app| {
+        let method = lil_rune_core::protocol::methods::THREAD_START;
+        app.send(method, input, None, "Start", |_, result| {
+            result.unwrap();
+        });
+    });
+    ui.until("the finished conversation", |app| {
+        let mut threads = app.shared.threads.iter();
+        threads.any(|t| t.status == model::Open::Known(lil_rune_core::protocol::Status::Completed))
+    });
+    let thread = ui.app().shared.threads[0].thread_id.clone();
+
+    let files = |ui: &mut Ui, file: &str| {
+        let thread = thread.clone();
+        ui.act(move |app| {
+            app.open_thread(thread);
+            app.show_pane(crate::Pane::Files);
+        });
+        let begun = std::time::Instant::now();
+        while !ui.shows("treeitem", file) {
+            // The panel waits for the person after its token stopped working.
+            if ui.shows("button", "Continue") {
+                ui.press("button", "Continue");
+            }
+            assert!(begun.elapsed().as_secs() < 10, "{file}\n{}", ui.tree());
+            std::thread::sleep(Duration::from_millis(10));
+            ui.settle();
+        }
+    };
+    files(&mut ui, "README.md");
+    let trusted = |ui: &mut Ui, trusted: bool| {
+        ui.until("the trust", move |app| {
+            app.shared.projects[0].trusted == trusted
+        });
+    };
+
+    projects(&mut ui);
+    ui.press("button", "Stop trusting shop");
+    ui.press("button", "Stop trusting");
+    trusted(&mut ui, false);
+    ui.press("button", "Trust shop");
+    ui.press("button", "Trust folder");
+    trusted(&mut ui, true);
+    files(&mut ui, "README.md");
+
+    projects(&mut ui);
+    ui.press("button", "Change folder shop");
+    ui.fill("Folder path", moved.to_str().unwrap());
+    ui.press("radio", "Trust this folder");
+    ui.press("button", "Use this folder");
+    let path = moved.to_str().unwrap().to_owned();
+    ui.until("the folder", move |app| {
+        app.shared.projects[0].path.as_deref() == Some(&path)
+    });
+    files(&mut ui, "only here.txt");
+    ui.snap("sidebar-files-after-move");
+
+    // It's still the first connection. Nothing else was renewed.
+    let now = ui.app().api.clone().unwrap();
+    assert!(std::sync::Arc::ptr_eq(&api, &now) && !ui.app().revoked);
+    let endpoint = api.endpoint().unwrap().clone();
+    ui.act(App::disconnect);
+    ui.tokio.block_on(managed.profile.stop(&endpoint)).unwrap();
 }

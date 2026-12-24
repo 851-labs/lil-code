@@ -5,7 +5,7 @@ use super::{
     actions::{self, Subject},
     order::Group,
 };
-use crate::App;
+use crate::{App, ui::visible};
 use lil_rune_core::{
     model::Thread,
     protocol::{Grouping, Placement},
@@ -124,7 +124,7 @@ fn conversation(
     };
     let rename = id.clone();
     let mut menu = menu
-        .label(format!("Actions for {}", thread.title))
+        .label(format!("Actions for {}", visible(&thread.title)))
         .item(item("menu-rename", "Rename", can, move |app, tx| {
             actions::edit(app, Subject::Thread(rename.clone()), tx);
         }));
@@ -184,7 +184,7 @@ fn destinations(app: &App, id: &str, group: &Group) -> Vec<MenuEntry> {
         let (id, to) = (id.to_owned(), section.section_id.clone());
         let row = item(
             &format!("menu-to-{to}"),
-            &section.name,
+            &visible(&section.name),
             true,
             move |app, _| {
                 if here {
@@ -227,7 +227,7 @@ fn section(menu: Menu, app: &App, id: &str) -> Menu {
     let name = actions::sections(app)
         .iter()
         .find(|s| s.section_id == id)
-        .map_or("section", |s| s.name.as_str());
+        .map_or_else(|| "section".into(), |s| visible(&s.name));
     let rename = id.to_owned();
     let mut menu = menu.label(format!("Actions for section {name}")).item(item(
         "menu-rename",

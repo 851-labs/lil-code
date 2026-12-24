@@ -6,11 +6,12 @@ mod load;
 mod menu;
 mod order;
 mod projects;
+mod sent;
 #[cfg(test)]
 mod tests;
 
 use crate::{App, Hint, Route, Section};
-use actions::{Edit, Mark};
+use actions::{Edit, Mark, Subject};
 use lil_rune_core::Failure;
 use order::{Group, Row};
 use rune::{Cx, El, TextEdit};
@@ -48,6 +49,13 @@ pub struct State {
     edit: Option<Edit>,
     /// The words in the open editor.
     draft: TextEdit,
+    /// Names typed for something else, until its editor opens again.
+    parked: Vec<(Edit, TextEdit)>,
+    /// The editor to open again after reconnecting.
+    resume: Option<Subject>,
+    /// A lost reply was just settled. The lists that show what happened are
+    /// still being read.
+    settling: bool,
     /// Where a drag would land.
     mark: Option<Mark>,
     /// The last action that didn't work.
@@ -56,15 +64,55 @@ pub struct State {
 }
 
 impl State {
-    /// Drop everything loaded from a server.
+    /// Drop everything loaded from a server. Typed words stay with what they
+    /// were typed for.
     pub fn forget(&mut self) {
+        let open = self.edit.as_ref().map(|edit| edit.subject.clone());
+        let resume = open.or(self.resume.take());
+        actions::park(self);
+        let mut parked = std::mem::take(&mut self.parked);
+        for (edit, words) in &mut parked {
+            edit.forget();
+            // A new field, because undo could bring back the server's name.
+            *words = resumed(&words.text);
+        }
+        let mut projects = std::mem::take(&mut self.projects);
+        projects.forget();
+        *self = Self {
+            search: resumed(&self.search.text),
+            settling: projects.sent() || parked.iter().any(|(edit, _)| edit.sent.is_some()),
+            parked,
+            resume,
+            projects,
+            ..Self::default()
+        };
+    }
+
+    /// Drop what was typed for the last server too.
+    pub fn leave(&mut self) {
         *self = Self::default();
     }
+}
+
+/// A field holding these words, all selected so typing replaces them.
+fn filled(words: &str) -> TextEdit {
+    let mut edit = TextEdit::default();
+    edit.text = words.to_owned();
+    edit.focus = words.len();
+    edit
+}
+
+/// A field with someone's own words again, and the caret after them.
+fn resumed(words: &str) -> TextEdit {
+    let mut edit = filled(words);
+    edit.anchor = edit.focus;
+    edit
 }
 
 /// Something may have changed. The three lists are read together, because
 /// several features show them and any change can move a row.
 pub fn refresh(app: &mut App, _hint: &Hint) {
+    sent::settling(app);
     load::reload(app);
 }
 
@@ -149,14 +197,12 @@ pub fn section(app: &App, k: &Kit, _cx: &mut Cx<App>, _layer: &mut Vec<El>) -> E
     projects::view(app, k)
 }
 
-impl State {
-    /// Drop what was typed for the last server.
-    pub fn leave(&mut self) {
-        self.forget();
-    }
-}
-
 /// Typed text that only this window holds.
-pub fn unsaved(_app: &App) -> Vec<String> {
-    vec![]
+pub fn unsaved(app: &App) -> Vec<String> {
+    let state = &app.features.sidebar;
+    let mut found = actions::unsaved(state);
+    found.extend(state.projects.unsaved());
+    let mut seen = HashSet::new();
+    found.retain(|words| seen.insert(*words));
+    found.into_iter().map(str::to_owned).collect()
 }

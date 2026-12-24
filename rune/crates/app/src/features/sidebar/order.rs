@@ -2,6 +2,7 @@
 //! without a window: archived set aside, pins, sections, the rest by grouping,
 //! archived last. A conversation appears once, and none is ever dropped.
 
+use crate::ui::visible;
 use lil_rune_core::{
     model::Thread,
     protocol::{Grouping, ProjectView, Sidebar},
@@ -81,7 +82,7 @@ pub fn arrange(
     for section in sidebar.map_or(&[][..], |s| &s.sections) {
         sections.push(Block {
             group: Group::Section(section.section_id.clone()),
-            title: section.name.clone(),
+            title: visible(&section.name),
             threads: take(&mut open, &section.thread_ids),
         });
     }
@@ -125,7 +126,7 @@ pub fn arrange(
             Group::Project(None) => "No project".into(),
             Group::Project(Some(id)) => names
                 .get(id.as_str())
-                .map_or_else(|| "Unknown project".into(), |name| (*name).to_owned()),
+                .map_or_else(|| "Unknown project".into(), |name| visible(name)),
             Group::Host(id) => short
                 .get(id.as_str())
                 .cloned()
@@ -252,7 +253,7 @@ pub fn rows(
                     .map(String::as_str)
                     .filter(|_| !matches!(block.group, Group::Host(_))),
             ];
-            let subtitle: Vec<&str> = subtitle.into_iter().flatten().collect();
+            let subtitle: Vec<String> = subtitle.into_iter().flatten().map(visible).collect();
             found.push(Row::Thread {
                 id: thread.thread_id.clone(),
                 index: *index,

@@ -1,7 +1,7 @@
 //! Reading the three lists. They're applied together, so a row doesn't jump
 //! between places while the later replies arrive.
 
-use super::{arrange, reveal};
+use super::{arrange, reveal, sent};
 use crate::App;
 use lil_rune_core::{
     Failure, Gate,
@@ -110,6 +110,12 @@ fn arrived(app: &mut App, ticket: u64) {
     let Some(again) = loads.gate.finish(ticket) else {
         return;
     };
+    // Only lists that all arrived, with nothing newer to read, can tell
+    // whether a lost request took effect.
+    let whole = !again
+        && matches!(loads.threads, Some(Ok(_)))
+        && matches!(loads.projects, Some(Ok(_)))
+        && !matches!(loads.sidebar, Some(Err(_)));
     match loads.threads.take() {
         Some(Ok(reply)) => show(app, reply),
         Some(Err(failure)) => loads.failure = Some(failure),
@@ -155,6 +161,9 @@ fn arrived(app: &mut App, ticket: u64) {
     arrange(app);
     if first {
         reveal(app);
+    }
+    if whole {
+        sent::check(app);
     }
     if again {
         app.features.sidebar.loads.pausing = true;
