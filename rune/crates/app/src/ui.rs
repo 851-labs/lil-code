@@ -6,6 +6,7 @@ use rune::{Color, El, Icon, Tx, col, row, text};
 use rune_kit::{
     Button, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, Kit, Spinner,
 };
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Spell out characters that would otherwise hide, reorder or pad text.
 /// Use it for anything a repository, agent or other computer wrote that a
@@ -51,6 +52,7 @@ pub fn visible(words: &str) -> String {
 /// A centered message for a view with nothing in it.
 pub fn empty(k: &Kit, title: &str, detail: &str) -> El {
     col()
+        .key("empty")
         .w_full()
         .h_full()
         .center()
@@ -73,6 +75,7 @@ pub fn empty(k: &Kit, title: &str, detail: &str) -> El {
 
 pub fn loading(k: &Kit, label: &str) -> El {
     row()
+        .key("loading")
         .w_full()
         .center()
         .gap(8.0)
@@ -85,7 +88,7 @@ pub fn loading(k: &Kit, label: &str) -> El {
 
 /// A page heading with an optional explanation.
 pub fn heading(k: &Kit, title: &str, detail: &str) -> El {
-    let mut head = col().w_full().gap(4.0).child(
+    let mut head = col().key(named("heading", title)).w_full().gap(4.0).child(
         text(title.to_owned())
             .font(k.ty.body_medium)
             .color(k.c.text_base),
@@ -96,9 +99,18 @@ pub fn heading(k: &Kit, title: &str, detail: &str) -> El {
     head
 }
 
+/// A name for something that comes and goes among siblings, so what follows
+/// it keeps its own state.
+fn named(kind: &str, words: &str) -> String {
+    let mut hash = DefaultHasher::new();
+    words.hash(&mut hash);
+    format!("{kind}-{:x}", hash.finish())
+}
+
 /// Secondary text that wraps.
 pub fn note(k: &Kit, words: &str) -> El {
     text(words.to_owned())
+        .key(named("note", words))
         .font(k.ty.ui)
         .color(k.c.text_muted)
         .w_full()
@@ -108,6 +120,7 @@ pub fn note(k: &Kit, words: &str) -> El {
 /// A labelled control in a settings form.
 pub fn field(k: &Kit, label: &str, control: El) -> El {
     col()
+        .key(named("field", label))
         .w_full()
         .gap(6.0)
         .child(
@@ -196,6 +209,7 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
         .description(words)
         .build(k)
         .role("alert")
+        .key("failure")
 }
 
 /// A status in words and color. Unknown ones keep the server's own name.

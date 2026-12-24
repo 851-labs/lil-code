@@ -128,6 +128,7 @@ fn body(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
             "Open one to run commands in this project.",
             Some(
                 col()
+                    .key("message-action")
                     .gap(12.0)
                     .items_center()
                     .child(ui::button(
@@ -159,6 +160,7 @@ fn message(k: &Kit, title: &str, detail: &str, action: Option<El>) -> El {
         .padding(24.0)
         .child(
             col()
+                .key("message-words")
                 .w_full()
                 .max_w(360.0)
                 .gap(6.0)
@@ -183,6 +185,7 @@ fn centered(k: &Kit, words: &str, strong: bool) -> El {
 
 fn trouble(k: &Kit, failure: El, key: &'static str, action: &str) -> El {
     col()
+        .key("trouble")
         .w_full()
         .padding(12.0)
         .gap(10.0)

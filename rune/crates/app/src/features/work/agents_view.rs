@@ -147,6 +147,7 @@ fn overview(app: &App, thread: &Thread, k: &Kit) -> El {
     if let Some(failure) = &agents.failure {
         body = body.child(
             col()
+                .key("agents-trouble")
                 .w_full()
                 .items_start()
                 .gap(8.0)

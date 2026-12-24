@@ -256,7 +256,7 @@ fn panel(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         .build(k)
         .key("panel-tabs");
     let body = if !app.inspector.is_open() {
-        col()
+        col().key("panel-closed")
     } else {
         match app.pane {
             Pane::Changes => changes::pane(app, k, cx, layer),
@@ -269,7 +269,7 @@ fn panel(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         .key("panel")
         .w_full()
         .h_full()
-        .child(row().w_full().padding(10.0).child(tabs))
+        .child(row().key("panel-head").w_full().padding(10.0).child(tabs))
         .child(body.w_full().grow(1.0).shrink().min_h(0.0))
 }
 

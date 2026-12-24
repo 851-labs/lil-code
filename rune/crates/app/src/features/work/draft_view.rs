@@ -372,7 +372,7 @@ fn when(
                         .build(k)
                         .key("task-event"),
                 )
-                .build(k),
+                .build(k).key("event-field"),
         );
     }
     let today = rune::LocalTime::at(i64::try_from(now).unwrap_or_default());
@@ -393,7 +393,8 @@ fn when(
                 .suffix("In this computer’s time zone.")
                 .error_opt(problems.start.as_deref())
                 .control(start.build_with_picker(k, layer))
-                .build(k),
+                .build(k)
+                .key("start-field"),
         )
         .child(toggle(
             k,

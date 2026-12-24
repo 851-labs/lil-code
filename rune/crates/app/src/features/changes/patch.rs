@@ -756,6 +756,7 @@ fn whole(k: &Kit, files: &Files, get_mut: fn(&mut App) -> &mut Files) -> Option<
     if more > 0 {
         page = page.child(
             row()
+                .key("whole-rest")
                 .w_full()
                 .gap(8.0)
                 .items_center()

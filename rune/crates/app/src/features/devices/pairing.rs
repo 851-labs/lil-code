@@ -372,6 +372,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
     if let Some(failure) = &state.failure {
         page = page.child(
             col()
+                .key("devices-trouble")
                 .w_full()
                 .gap(8.0)
                 .child(ui::failure(k, failure))
@@ -549,6 +550,7 @@ fn member(app: &App, group: &Group, device: &Member, k: &Kit) -> El {
 
 fn title(k: &Kit, words: &str) -> El {
     text(words.to_owned())
+        .key("title")
         .font(k.ty.ui_medium)
         .color(k.c.text_base)
 }
@@ -738,7 +740,7 @@ fn joining(app: &App, group: &Group, k: &Kit) -> El {
     ))
     .child(ui::field(k, "Invitation", field))
     .children(state.join_failure.as_ref().map(|f| refused(k, f)))
-    .child(row().child(ui::button(
+    .child(row().key("join-actions").child(ui::button(
         k,
         "device-join",
         if state.joining {
@@ -769,6 +771,7 @@ fn refused(k: &Kit, failure: &Failure) -> El {
         .description(words)
         .build(k)
         .role("alert")
+        .key("failure")
 }
 
 fn removed(group: &Group, k: &Kit) -> El {
