@@ -57,13 +57,16 @@ import Testing
         await clock.advance(by: .milliseconds(249))
         #expect(pending.allSatisfy { !$0.check.isEnabled })
         #expect(busy.check.isEnabled)
-        // Each request starts in a different task. Drain the scheduled
-        // delays and allow the helper's replies to reach the main actor.
+        // Each request sleeps once, starting in a different task. Advance
+        // the sample delay directly so TestClock.run's wall-time cutoff
+        // cannot cancel pending replies on a busy Mac.
         let deadline = ContinuousClock.now + .seconds(3)
+        await clock.advance(by: .milliseconds(1))
         while pending.contains(where: { !$0.check.isEnabled }) {
             try #require(ContinuousClock.now < deadline)
-            await clock.run()
+            await clock.advance(by: .milliseconds(250))
         }
+        try await clock.checkSuspension()
         #expect(update.title.stringValue == "Connected · Updated")
         #expect(update.check.isEnabled && update.check.title == "Check again")
         #expect(busy.title.stringValue == "Update waiting")
