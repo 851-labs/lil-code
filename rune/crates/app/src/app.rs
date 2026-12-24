@@ -598,10 +598,12 @@ impl App {
             Err(failure) => return done(self, Err(failure)),
         };
         let epoch = self.epoch;
-        let sent = item.clone();
+        let (sent, then) = (item.clone(), api.clone());
         let work = async move { api.command::<O>(&sent).await };
         self.link.run(work, move |app, result: Outcome<O>| {
             if app.epoch != epoch {
+                let known = !matches!(&result, Err(failure) if failure.uncertain());
+                app.late(&then, &item, known, result.is_ok());
                 // Nothing else remembers it. Terminals settle their own.
                 if item.unsaved() && !item.method.starts_with("terminal.") {
                     match result {
@@ -629,6 +631,23 @@ impl App {
         });
     }
 
+    /// An answer that came after its connection ended. The next one may list
+    /// the command already, and must know about a choice it confirmed.
+    fn late(&mut self, then: &Api, item: &Prepared, known: bool, done: bool) {
+        if done {
+            remember(then, item);
+        }
+        let count = self.unresolved.len();
+        if known {
+            let id = &item.request_id;
+            self.unresolved.retain(|entry| entry.item.request_id != *id);
+        }
+        if done && self.unresolved.len() < count {
+            self.choose(item);
+            self.notify(format!("Confirmed: {}", item.label));
+        }
+    }
+
     /// A confirmed choice settles the older ones about the same thing, and
     /// ends the offer to retry any that would undo part of it.
     fn choose(&mut self, item: &Prepared) {
@@ -649,14 +668,7 @@ impl App {
         // It mustn't be offered after reconnecting either, when nothing
         // remembers this choice. One still on its way isn't listed, but saved.
         if let Some(api) = &self.api {
-            for mut old in api.outbox.unresolved() {
-                if settles(item, &old) {
-                    api.outbox.resolve(&old.request_id);
-                } else if undoes(item, &old) && !old.outdated {
-                    old.outdated = true;
-                    api.outbox.update(&old);
-                }
-            }
+            remember(api, item);
         }
         self.chosen.retain(|old| !settles(item, old));
         self.chosen.push(item.clone());
@@ -690,11 +702,12 @@ impl App {
             return;
         }
         let (item, epoch) = (entry.item.clone(), self.epoch);
-        let (id, sent) = (request_id.to_owned(), item.clone());
+        let (id, sent, then) = (request_id.to_owned(), item.clone(), api.clone());
         let work = async move { api.send(&item).await };
         self.link.run(work, move |app, result: Outcome<Value>| {
             if app.epoch != epoch {
-                return;
+                let known = !matches!(&result, Err(failure) if !failure.answers_command());
+                return app.late(&then, &sent, known, result.is_ok());
             }
             let label = sent.label.clone();
             match result {
@@ -704,6 +717,7 @@ impl App {
                     composer::settled(app, &id, &value);
                     work::settled(app, &sent);
                     accounts::resumed(app, &sent, &value);
+                    connection::resumed(app, &sent);
                     devices::resumed(app, &sent, &value);
                     transcript::resumed(app, &sent, &value);
                     app.after_notice();
@@ -786,6 +800,18 @@ impl App {
     }
 }
 
+/// Keep the saved commands in step with a choice the server confirmed.
+fn remember(api: &Api, item: &Prepared) {
+    for mut old in api.outbox.unresolved() {
+        if settles(item, &old) {
+            api.outbox.resolve(&old.request_id);
+        } else if undoes(item, &old) && !old.outdated {
+            old.outdated = true;
+            api.outbox.update(&old);
+        }
+    }
+}
+
 /// What a command decides about one thing.
 struct Choice {
     thing: String,
@@ -862,7 +888,17 @@ fn choice(item: &Prepared) -> Option<Choice> {
             };
             return Some(choice);
         }
-        "preferences.set" => (format!("preference {}", text("key")?), all(&["value"])),
+        "preferences.set" => {
+            // A default model or account only makes sense with its agent.
+            let key = text("key")?;
+            let with: &[&str] = match key {
+                "defaultAgent" => &["defaultModel", "defaultAccountId"],
+                "defaultModel" | "defaultAccountId" => &["defaultAgent"],
+                _ => &[],
+            };
+            also.extend(with.iter().map(|part| (*part).to_owned()));
+            ("preferences".into(), all(&[key]))
+        }
         "project.bind" => (format!("project {}", text("projectId")?), all(&["folder"])),
         "project.update" => (format!("project {}", text("projectId")?), all(&["name"])),
         "queue.update" => {
@@ -887,7 +923,11 @@ fn choice(item: &Prepared) -> Option<Choice> {
         }
         "sidebar.group" => ("grouping".into(), all(&["value"])),
         "task.configure" => ("tasks".into(), all(&["value"])),
-        "task.pause" | "task.delete" => (format!("task {}", text("taskId")?), all(&["paused"])),
+        "task.pause" => (format!("task {}", text("taskId")?), all(&["paused"])),
+        "task.delete" => {
+            let thing = format!("task {}", text("taskId")?);
+            (thing, all(&["paused", "deleted"]))
+        }
         "thread.update" => {
             let mut parts = vec![];
             // Pinning and moving both decide where a conversation is listed.

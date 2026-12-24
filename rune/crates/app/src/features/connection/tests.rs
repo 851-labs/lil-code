@@ -1112,3 +1112,24 @@ fn reconnecting_without_a_saved_token_says_what_to_do() {
     ui.until_says("Disconnect, then connect again and enter it.");
     ui.snap("connection-token-not-saved");
 }
+
+#[test]
+fn a_client_revoked_by_a_retry_leaves_the_list() {
+    use crate::recovery::{LOSE_REPLY, PASS, through};
+    let (mut ui, relay) = through();
+    settings(&mut ui, "Tokens");
+    press(&mut ui, "checkbox", "Read");
+    press(&mut ui, "button", "Issue token");
+    let (client, _) = shown_token(&mut ui);
+    press(&mut ui, "button", "Done");
+    press(&mut ui, "button", &format!("Revoke client {client}"));
+    relay.set(LOSE_REPLY);
+    press(&mut ui, "button", "Revoke");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    let id = ui.app().unresolved[0].item.request_id.clone();
+    ui.rt().click(&format!("retry-{id}"));
+    ui.until("the receipt", |app| app.unresolved.is_empty());
+    assert!(state(&mut ui).saved.clients.is_empty(), "{}", ui.tree());
+    assert!(!ui.shows("label", "Not confirmed"), "{}", ui.tree());
+}

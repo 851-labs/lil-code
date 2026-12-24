@@ -12,7 +12,7 @@ use crate::{
     ui,
 };
 use lil_rune_core::{
-    Api, Failure, fresh_id,
+    Api, Failure, Prepared, fresh_id,
     protocol::{
         Ack, Issue, Issued, Revoke, Scope,
         methods::{CLIENT_ISSUE, CLIENT_REVOKE},
@@ -286,6 +286,32 @@ fn ask_revoke(app: &mut App, id: String) {
     });
 }
 
+/// A client that no longer has access isn't listed or named in the form.
+fn forget(app: &mut App, id: &str) {
+    let clients = &mut app.features.connection.saved.clients;
+    let before = clients.len();
+    clients.retain(|client| client.client_id != id);
+    if clients.len() != before {
+        connect::save(app);
+    }
+    let state = tokens(app);
+    if state.client.text.trim() == id {
+        state.client.clear();
+    }
+}
+
+/// A retry confirmed that a client was revoked.
+pub(super) fn resumed(app: &mut App, item: &Prepared) {
+    if item.method != CLIENT_REVOKE.name() {
+        return;
+    }
+    let input = item.value().unwrap_or_default();
+    if let Some(id) = input["clientId"].as_str() {
+        forget(app, id);
+        tokens(app).revoke_failure = None;
+    }
+}
+
 fn revoke(app: &mut App, id: String) {
     let state = tokens(app);
     if std::mem::replace(&mut state.revoking, true) {
@@ -305,19 +331,10 @@ fn revoke(app: &mut App, id: String) {
             // An ID the server doesn’t know has nothing left to revoke.
             let gone = result.is_ok() || result.as_ref().is_err_and(|f| f.is("not_found"));
             if gone {
-                let clients = &mut app.features.connection.saved.clients;
-                let before = clients.len();
-                clients.retain(|client| client.client_id != id);
-                if clients.len() != before {
-                    connect::save(app);
-                }
+                forget(app, &id);
             }
             match result {
                 Ok(_) => {
-                    let state = tokens(app);
-                    if state.client.text.trim() == id {
-                        state.client.clear();
-                    }
                     app.notify("Client revoked");
                     // Its row, and the button that was pressed, go away.
                     app.follow = Some(("client-id".into(), &["revoke"]));

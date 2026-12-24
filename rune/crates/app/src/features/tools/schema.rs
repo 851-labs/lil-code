@@ -36,6 +36,7 @@ pub enum Kind {
     },
     Number {
         whole: bool,
+        secret: bool,
     },
     Flag,
     Choice(Vec<Value>),
@@ -73,17 +74,24 @@ pub fn plan(schema: &BTreeMap<String, Value>) -> Node {
     let shared = shared
         .iter()
         .any(|key| schema.get(key).is_some_and(private));
-    mark(&mut node, shared);
+    mark(&mut node, shared, false);
     node
 }
 
-/// Say which JSON fields hold a secret, so they're masked and forgotten too.
-fn mark(node: &mut Node, shared: bool) {
+/// Say which fields hold a secret, so they're masked and forgotten. Everything
+/// `inside` a secret list or object is one.
+fn mark(node: &mut Node, shared: bool, inside: bool) {
     let schema = &node.schema;
+    let inside = inside || schema.as_object().is_some_and(is_secret);
     match &mut node.kind {
-        Kind::Json { secret } => *secret = private(schema) || (shared && refers(schema)),
-        Kind::Group(fields) => fields.iter_mut().for_each(|f| mark(&mut f.node, shared)),
-        Kind::List(item) => mark(item, shared),
+        Kind::Json { secret } => {
+            *secret = inside || private(schema) || (shared && refers(schema));
+        }
+        Kind::Text { secret } | Kind::Number { secret, .. } => *secret = inside,
+        Kind::Group(fields) => fields
+            .iter_mut()
+            .for_each(|f| mark(&mut f.node, shared, inside)),
+        Kind::List(item) => mark(item, shared, inside),
         _ => {}
     }
 }
@@ -170,11 +178,15 @@ fn kind(schema: &Value, depth: usize, budget: &mut usize) -> Kind {
         return Kind::Choice(vec![only.clone()]);
     }
     match map.get("type").and_then(Value::as_str) {
-        Some("string") => Kind::Text {
-            secret: is_secret(map),
+        Some("string") => Kind::Text { secret: false },
+        Some("number") => Kind::Number {
+            whole: false,
+            secret: false,
         },
-        Some("number") => Kind::Number { whole: false },
-        Some("integer") => Kind::Number { whole: true },
+        Some("integer") => Kind::Number {
+            whole: true,
+            secret: false,
+        },
         Some("boolean") => Kind::Flag,
         Some("array") => match map.get("items") {
             Some(items @ Value::Object(_)) => Kind::List(Box::new(node(items, depth + 1, budget))),
@@ -261,7 +273,9 @@ impl Node {
 
     fn secrets(&self, path: &str, values: &mut Values) -> bool {
         match &self.kind {
-            Kind::Text { secret: true } | Kind::Json { secret: true } => {
+            Kind::Text { secret: true }
+            | Kind::Number { secret: true, .. }
+            | Kind::Json { secret: true } => {
                 if let Some(edit) = values.text.get_mut(path) {
                     // Overwrites the old allocation, unlike assigning.
                     edit.replace_text("");
@@ -289,7 +303,7 @@ impl Node {
 
     pub fn has_secret(&self) -> bool {
         match &self.kind {
-            Kind::Text { secret } | Kind::Json { secret } => *secret,
+            Kind::Text { secret } | Kind::Number { secret, .. } | Kind::Json { secret } => *secret,
             Kind::Group(fields) => fields.iter().any(|field| field.node.has_secret()),
             Kind::List(item) => item.has_secret(),
             _ => false,
@@ -410,7 +424,7 @@ fn collect(
                 None
             }
         }
-        Kind::Number { whole } => {
+        Kind::Number { whole, .. } => {
             let number = serde_json::from_str::<Number>(typed.trim()).ok();
             match number {
                 Some(number) if !whole || number.is_i64() || number.is_u64() => {
@@ -725,6 +739,28 @@ mod tests {
     }
 
     #[test]
+    fn everything_in_a_secret_is_masked_and_forgotten() {
+        for (path, schema) in [
+            ("/it", json!({"type":"integer","writeOnly":true})),
+            (
+                "/it/key",
+                json!({"type":"object","format":"password","properties":{"key":{"type":"number"}}}),
+            ),
+            (
+                "/it/0",
+                json!({"type":"array","writeOnly":true,"items":{"type":"string"}}),
+            ),
+        ] {
+            let node = form(json!({"type":"object","properties":{"it":schema}}));
+            assert!(node.has_secret(), "{:?}", node.kind);
+            let mut values = Values::default();
+            values.items.insert("/it".into(), vec![0]);
+            values.text.insert(path.into(), TextEdit::new("5"));
+            assert!(values.clear_secrets(&node) && values.text.is_empty());
+        }
+    }
+
+    #[test]
     fn a_secret_is_found_however_it_is_described() {
         let text = |schema: Value| {
             let node = form(json!({"type":"object","properties":{"key":schema},
@@ -766,7 +802,13 @@ mod tests {
         };
         // A required one may need null itself, which only JSON can say.
         assert_eq!(fields[0].node.kind, Kind::Json { secret: false });
-        assert_eq!(fields[1].node.kind, Kind::Number { whole: true });
+        assert_eq!(
+            fields[1].node.kind,
+            Kind::Number {
+                whole: true,
+                secret: false
+            }
+        );
         assert_eq!(fields[1].node.hint(), "At most 5. Default: null.");
     }
 }

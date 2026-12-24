@@ -328,7 +328,18 @@ fn a_tool_runs_once_from_its_form() {
     assert!(ui.tree().contains("fancy"));
     audit(&mut ui);
     ui.snap("tools-json");
+    // Going back asks only when there's something to lose.
+    fill(&mut ui, "Input as JSON", "{\"message\": \"kept\"}");
     press(&mut ui, "button", "Use the form");
+    ui.snap("tools-discard-json");
+    press(&mut ui, "button", "Cancel");
+    assert!(ui.tree().contains("kept"));
+    press(&mut ui, "button", "Use the form");
+    press(&mut ui, "button", "Discard JSON");
+    assert!(!ui.tree().contains("kept"));
+    press(&mut ui, "button", "Edit as JSON");
+    press(&mut ui, "button", "Use the form");
+    assert!(ui.app().confirm.is_none());
 
     press(&mut ui, "button", "Use fail");
     run_tool(&mut ui, "Run tool");

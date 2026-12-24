@@ -204,5 +204,22 @@ pub fn runs(text: &str, mode: TermMode) -> usize {
     if mode.contains(TermMode::BRACKETED_PASTE) {
         return 0;
     }
-    text.lines().count() * usize::from(text.contains(['\n', '\r']))
+    // Old line ends press Return too, as in `paste`.
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    text.lines().count() * usize::from(text.contains('\n'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_of_line_end_counts_as_a_line() {
+        for words in ["a\rb\rc", "a\nb\nc", "a\r\nb\r\nc"] {
+            assert_eq!(paste(words, TermMode::empty()), b"a\rb\rc");
+            assert_eq!(runs(words, TermMode::empty()), 3);
+        }
+        assert_eq!(runs("a", TermMode::empty()), 0);
+        assert_eq!(runs("a\rb", TermMode::BRACKETED_PASTE), 0);
+    }
 }

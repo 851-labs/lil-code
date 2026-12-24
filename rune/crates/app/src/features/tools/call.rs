@@ -275,17 +275,35 @@ fn use_json(app: &mut App, on: bool) {
     let Some(draft) = &mut state(app).draft else {
         return;
     };
-    draft.errors.clear();
-    if !on {
-        draft.raw = None;
-        return;
-    }
     // Start from the form when it's complete.
     let words = match schema::read(&draft.node, &draft.values) {
         Ok(map) => text::pretty(&Value::Object(map.into_iter().collect())),
         Err(_) => "{}".into(),
     };
-    draft.raw = Some(TextEdit::new(words));
+    if on {
+        draft.errors.clear();
+        draft.raw = Some(TextEdit::new(words));
+        return;
+    }
+    let edited = draft.raw.as_ref().is_some_and(|raw| raw.text != words);
+    if !edited {
+        return use_form(app);
+    }
+    app.ask(Confirm {
+        title: "Discard this JSON?".into(),
+        body: "The form shows what you entered in it before. It doesn’t take over your JSON."
+            .into(),
+        action: "Discard JSON".into(),
+        danger: true,
+        run: Box::new(use_form),
+    });
+}
+
+fn use_form(app: &mut App) {
+    if let Some(draft) = &mut state(app).draft {
+        draft.errors.clear();
+        draft.raw = None;
+    }
 }
 
 // Views
@@ -588,7 +606,7 @@ impl Form<'_> {
                 .on_change(corrected(at))
                 .build(k)
                 .key(key),
-            Kind::Text { secret: true } => TextInput::new(edit)
+            Kind::Text { secret: true } | Kind::Number { secret: true, .. } => TextInput::new(edit)
                 .label(said.to_owned())
                 .placeholder("Cleared after each run")
                 .width(None)

@@ -151,7 +151,9 @@ fn follow(app: &mut App, item: &str, url: &str, tx: &mut Tx) {
     }
     let chat = app.features.transcript.chat.as_ref();
     let source = chat.and_then(|chat| chat.items.iter().find(|i| i.item_id == item));
-    if host(url).is_ascii() && source.is_some_and(|item| plain(&item.text, url)) {
+    // A name in front of the host can pass for the place it goes to.
+    let bare = !authority(url).contains('@') && host(url).is_ascii();
+    if bare && source.is_some_and(|item| plain(&item.text, url)) {
         if tx.open_url(url).is_err() {
             app.notify("Couldn’t open that link.");
         }
@@ -178,11 +180,16 @@ fn follow(app: &mut App, item: &str, url: &str, tx: &mut Tx) {
     });
 }
 
-/// The host in a web address, without a sign-in name in front of it.
-fn host(url: &str) -> &str {
+/// The part of a web address before its path.
+fn authority(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
-    let site = &rest[..end];
+    &rest[..end]
+}
+
+/// The host in a web address, without a sign-in name in front of it.
+fn host(url: &str) -> &str {
+    let site = authority(url);
     site.rsplit_once('@').map_or(site, |(_, site)| site)
 }
 

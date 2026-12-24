@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use crate::{Hint, Route, Section, testing::Ui};
+use crate::{App, Hint, Route, Section, testing::Ui};
 use lil_rune_core::{
     Prepared, connect_direct,
     protocol::methods::{self, Method},
@@ -29,6 +29,10 @@ pub(crate) const LOSE_REPLY: u8 = 1;
 pub(crate) const LOSE_REQUEST: u8 = 2;
 /// Requests wait on their way. They're lost once the mode is `LOSE_REQUEST`.
 const HOLD: u8 = 3;
+/// Replies wait on their way until the mode is `RELEASE`, whatever connects
+/// meanwhile.
+const HOLD_REPLY: u8 = 4;
+const RELEASE: u8 = 5;
 
 pub(crate) struct Relay {
     url: String,
@@ -83,6 +87,11 @@ async fn carry(mut app: TcpStream, mut server: TcpStream, mode: &AtomicU8) {
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
             return;
+        }
+        if lost == LOSE_REPLY && mode.load(Ordering::SeqCst) == HOLD_REPLY {
+            while mode.load(Ordering::SeqCst) != RELEASE {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
         }
         if mode.load(Ordering::SeqCst) == lost || to.write_all(bytes).await.is_err() {
             return;
@@ -544,4 +553,108 @@ fn newer_choices_are_weighed_against_older_ones() {
             new.body()
         );
     }
+}
+
+/// "Turn on tasks" was lost, and turning them off is confirmed only once its
+/// connection is over.
+fn off_while_disconnected() -> (Ui, Relay) {
+    let (mut ui, relay) = through();
+    ui.act(|app| app.go(Route::Settings(Section::Tasks)));
+    ui.press("switch", TASKS);
+    relay.set(LOSE_REQUEST);
+    ui.press("button", "Turn on tasks");
+    ui.until("the first loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.call("task.configure", json!({"requestId": "b", "enabled": true}));
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until_says("Tasks start on their own while");
+    relay.set(HOLD_REPLY);
+    ui.press("switch", TASKS);
+    let start = std::time::Instant::now();
+    while ui.call("task.list", json!({}))["enabled"] == true {
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+    (ui, relay)
+}
+
+#[test]
+fn a_choice_confirmed_while_disconnected_still_counts() {
+    let (mut ui, relay) = off_while_disconnected();
+    let old = ui.app().api.clone().unwrap();
+    ui.act(App::disconnect);
+    relay.set(RELEASE);
+    ui.until("the late reply", |_| old.outbox.unresolved().is_empty());
+    reconnect(&mut ui, &relay);
+    assert!(labels(&mut ui).is_empty(), "{:?}", labels(&mut ui));
+    assert_eq!(ui.call("task.list", json!({}))["enabled"], false);
+}
+
+#[test]
+fn a_choice_confirmed_after_reconnecting_still_counts() {
+    let (mut ui, relay) = off_while_disconnected();
+    ui.act(App::disconnect);
+    relay.set(PASS);
+    reconnect(&mut ui, &relay);
+    assert_eq!(labels(&mut ui).len(), 2, "{:?}", labels(&mut ui));
+    relay.set(RELEASE);
+    ui.until("the late reply", |app| app.unresolved.is_empty());
+    ui.until_says("Confirmed: ");
+    assert_eq!(ui.call("task.list", json!({}))["enabled"], false);
+}
+
+#[test]
+fn an_old_model_is_never_paired_with_a_newer_agent() {
+    let (mut ui, relay) = through();
+    let agent = |ui: &mut Ui, name: &'static str| {
+        ui.until("the agent", move |app| {
+            let kept = app.shared.preferences.as_ref();
+            kept.is_some_and(|p| p.default_agent.as_deref() == Some(name))
+        });
+    };
+    ui.call(
+        "preferences.set",
+        json!({"requestId": "p", "key": "defaultAgent", "value": "codex"}),
+    );
+    ui.act(|app| {
+        app.refresh(&Hint::Everything);
+        app.go(Route::Settings(Section::General));
+    });
+    agent(&mut ui, "codex");
+    ui.fill("Default model", "gpt-5");
+    relay.set(LOSE_REQUEST);
+    ui.press("button", "Save default model");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.press("combobox", "Default agent");
+    ui.press("option", "Claude Code");
+    agent(&mut ui, "claude");
+    ui.settle();
+    let item = ui.app().unresolved[0].item.clone();
+    assert!(ui.app().overtaken(&item));
+    assert!(!ui.shows("button", "Retry same request"));
+}
+
+#[test]
+fn pausing_a_task_doesnt_settle_deleting_it() {
+    use lil_rune_core::protocol::{DeleteTask, PauseTask};
+    let mut ui = Ui::start();
+    let api = ui.app().api.clone().unwrap();
+    let id = lil_rune_core::fresh_id;
+    let delete = DeleteTask {
+        request_id: id(),
+        task_id: "t".into(),
+    };
+    let delete = api
+        .prepare(methods::TASK_DELETE, &delete, None, "Delete")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let pause = PauseTask {
+        request_id: id(),
+        task_id: "t".into(),
+        paused: true,
+    };
+    let pause = api
+        .prepare(methods::TASK_PAUSE, &pause, None, "Pause")
+        .unwrap();
+    assert!(!crate::app::settles(&pause, &delete));
 }

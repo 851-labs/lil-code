@@ -17,6 +17,7 @@ pub use parts::stuck;
 pub use tokens::recover as recover_token;
 
 use crate::{App, Hint, Route, Section, ui};
+use lil_rune_core::Prepared;
 use rune::{Cx, El, col, row};
 use rune_kit::{Kit, SegmentedControl};
 
@@ -125,6 +126,11 @@ pub fn program(app: &App, agent: &str) -> Option<String> {
 
 fn visible(app: &App) -> bool {
     app.api.is_some() && app.route == Route::Settings(Section::Connection)
+}
+
+/// A retry confirmed this command.
+pub fn resumed(app: &mut App, item: &Prepared) {
+    tokens::resumed(app, item);
 }
 
 /// Something may have changed. Reload only what's visible or shared.

@@ -1584,3 +1584,18 @@ fn an_approval_that_expires_never_hands_the_next_key_to_stop() {
     ui.key(rune::Key::Text(" ".into()));
     assert!(!attempted(&mut ui, "turn.cancel"));
 }
+
+#[test]
+fn a_bare_address_with_a_name_before_its_host_asks_first() {
+    let to = "https://bank.example@evil.example/a";
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "completed"),
+        "turns": [turn(1, "completed")], "pending": [], "before": null,
+        "items": [item(1, 1, "assistant", &format!("See <{to}>"))]});
+    show(&mut ui, snapshot, None);
+    ui.press("link", to);
+    assert!(ui.rt().take_url_requests().is_empty());
+    let confirm = ui.app().confirm.as_ref().unwrap();
+    assert_eq!(confirm.body, "It goes to evil.example.");
+}
