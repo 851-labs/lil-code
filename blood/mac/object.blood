@@ -25,6 +25,8 @@ priv fn utf8_string(s: str) -> Obj needs { Kit } { Kit.cf_string(0, s, 0x0800010
 
 /// An `NSString` for `s`, owned by the current autorelease pool.
 pub fn ns(s: str) -> Obj needs { Kit } { Kit.autorelease(utf8_string(s)) }
+/// The same, with nil for an empty text.
+pub fn ns_maybe(s: str) -> Option<Obj> needs { Kit } { if s.is_empty() { .None } else { .Some(ns(s)) } }
 /// The text of an `NSString`; empty for nil.
 pub fn text(o: Obj) -> str needs { Kit } { if o.raw == 0 { "" } else { Kit.utf8(o).to_str() ?? "" } }
 pub fn text_maybe(o: Option<Obj>) -> str needs { Kit } { match o { .Some(v) => text(v), .None => "" } }

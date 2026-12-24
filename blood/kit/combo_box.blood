@@ -221,7 +221,10 @@ priv fn combo_class() -> mac.Obj needs { mac.UI } {
         mac.Super.set_enabled(this, own, on)
         if !on && this.has_me() { combo_box(this).dismiss() }
     })
-    c.on(c"viewDidHide", mac.On.run() { this => combo_box(this).dismiss() })
+    c.on(c"viewDidHide", mac.On.run() { this =>
+        mac.Super.view_did_hide(this, own)
+        combo_box(this).dismiss()
+    })
     c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, next =>
         if this.has_me() && this.window() != next { combo_box(this).put_away() }
         mac.Super.view_will_move_to_window(this, own, next)

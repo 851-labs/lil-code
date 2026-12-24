@@ -23,7 +23,7 @@ struct GalleryState {
 }
 
 fn Gallery.new() -> Gallery needs { mac.UI } {
-    let view = kit.surface()
+    let view = kit.make_surface(gallery_class())
     let background = window_background()
     let p = GalleryParts {
         background
@@ -47,6 +47,13 @@ fn Gallery.new() -> Gallery needs { mac.UI } {
     let gallery = Gallery { view }
     gallery.connect(p)
     gallery
+}
+/// Dragging the page doesn't move the window.
+priv fn gallery_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCGallery") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCGallery")
+    c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
+    c.done()
 }
 priv fn Gallery.connect(g: Gallery, p: GalleryParts) needs { mac.UI } {
     kit.on_layout(g.view, mac.Do.object() { _this => g.arrange() })

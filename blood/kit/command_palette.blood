@@ -60,8 +60,8 @@ pub fn CommandPalette.is_open(p: CommandPalette) -> bool needs { mac.UI } { !p.v
 pub fn CommandPalette.present(p: CommandPalette, actions: Vec<PaletteAction>, query: str) needs { mac.UI } {
     let window = p.view.window()
     if !p.is_open() {
-        // Keep the earlier focus alive, so that `dismiss` can return to it.
-        p.view.set_extra(c"original", match window { .Some(w) => focus_owner(w), .None => .None })
+        // The view with the keyboard can go away while the palette is open.
+        p.view.set_extra(c"original", if window is .Some(w) && focus_owner(w) is .Some(focus) { .Some(mac.weak(focus)) } else { .None })
     }
     let calls = mac.make(mac.NSObject.class_())
     for a in actions { if a.run.block is .Some(b) { calls.own(b) } }
@@ -77,7 +77,8 @@ pub fn CommandPalette.dismiss(p: CommandPalette) needs { mac.UI } {
     p.stop_slide()
     p.view.set_hidden(true)
     hide_overlay(p.view)
-    if p.view.window() is .Some(w) { let _ = w.make_first_responder(p.view.extra(c"original")) }
+    let original = if p.view.extra(c"original") is .Some(memory) { mac.still(memory) } else { Option<mac.Obj>.None }
+    if p.view.window() is .Some(w) { let _ = w.make_first_responder(original) }
     p.view.set_extra(c"original", .None)
     p.view.set_extra(c"calls", .None)
     p.me().edit { s =>
@@ -123,9 +124,10 @@ priv fn CommandPalette.update_help(p: CommandPalette) needs { mac.UI } {
     parts.surface.field.set_accessibility_help(if title.len() > 0 { title } else { parts.no_results.string_value() })
     parts.list.post_selection()
 }
-/// The pointer moves the highlight as the arrow keys do. Says whether the row still exists.
+/// The pointer moves the highlight as the arrow keys do.
 priv fn CommandPalette.point_at(p: CommandPalette, row: str) needs { mac.UI } { if p.highlight_row(row) { p.update_help() } }
 priv fn CommandPalette.select_row(p: CommandPalette, row: str) needs { mac.UI } { if p.highlight_row(row) { p.execute() } }
+/// Says whether the row still exists.
 priv fn CommandPalette.highlight_row(p: CommandPalette, row: str) -> bool needs { mac.UI } {
     p.me().edit { s =>
         for i in 0..s.matches.len() {
@@ -139,9 +141,8 @@ priv fn CommandPalette.highlight_row(p: CommandPalette, row: str) -> bool needs 
 }
 /// Closes the palette and runs the highlighted action.
 pub fn CommandPalette.execute(p: CommandPalette) needs { mac.UI } {
-    let run = p.me().read { s => if s.selected < s.matches.len() { s.actions[s.matches[s.selected]].run } else { mac.Call {} } }
-    let .Some(block) = run.block else { return }
-    let _ = mac.Kit.autorelease(mac.Kit.retain(block))
+    let .Some(run) = p.me().read({ s => if s.selected < s.matches.len() { Option.Some(s.actions[s.matches[s.selected]].run) } else { Option<mac.Call>.None } }) else { return }
+    if run.block is .Some(block) { let _ = mac.Kit.autorelease(mac.Kit.retain(block)) }
     p.dismiss()
     run.run()
 }

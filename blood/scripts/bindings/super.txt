@@ -3,11 +3,11 @@ viewDidChangeBackingProperties viewDidEndLiveResize viewWillStartLiveResize upda
 mouseEntered: mouseExited: rightMouseDown: otherMouseDown: scrollWheel: keyDown: keyUp: flagsChanged: performKeyEquivalent: becomeFirstResponder resignFirstResponder
 acceptsFirstResponder acceptsFirstMouse: hitTest: menuForEvent: isFlipped intrinsicContentSize fittingSize alignmentRectInsets sizeToFit didAddSubview: willRemoveSubview:
 setHidden: isHidden isEnabled setEnabled: setNeedsDisplay: setNeedsLayout: cancelOperation: insertText:replacementRange: setMarkedText:selectedRange:replacementRange: unmarkText
-didChangeText insertNewline: insertTab: insertBacktab: doCommandBySelector: paste: copy: cut: selectAll: undo: redo: complete: setSelectedRange: drawInsertionPointInRect:color:turnedOn:
-drawBackgroundInRect: performClose: validateMenuItem: validateUserInterfaceItem: canBecomeKeyWindow canBecomeMainWindow sendEvent: close orderOut: makeKeyAndOrderFront: makeFirstResponder:
+didChangeText insertNewline: insertTab: insertBacktab: doCommandBySelector: paste: copy: cut: selectAll: complete: setSelectedRange: drawInsertionPointInRect:color:turnedOn:
+performClose: validateMenuItem: validateUserInterfaceItem: canBecomeKeyWindow canBecomeMainWindow sendEvent: close orderOut: makeKeyAndOrderFront: makeFirstResponder:
 setFrame:display: performClick: setTitle: setStringValue: setSelectedSegment: tile reflectScrolledClipView: setDocumentView: scrollToPoint: constrainBoundsRect: accessibilityLabel accessibilityValue
-accessibilityPerformPress isAccessibilityElement accessibilityChildren shouldDelayWindowOrderingForEvent: mouseDownCanMoveWindow allowsVibrancy isOpaque highlight: viewWillDraw
-prepareForReuse draggingEntered: draggingUpdated: draggingExited: performDragOperation: textDidChange: textDidEndEditing: textDidBeginEditing: drawInteriorWithFrame:inView: drawingRectForBounds:
+accessibilityPerformPress isAccessibilityElement accessibilityChildren setAccessibilityFocused: shouldDelayWindowOrderingForEvent: mouseDownCanMoveWindow allowsVibrancy isOpaque highlight: viewWillDraw
+prepareForReuse textDidChange: textDidEndEditing: textDidBeginEditing: drawInteriorWithFrame:inView: drawingRectForBounds:
 cellSizeForBounds: titleRectForBounds: noteHeightOfRowsWithIndexesChanged: setBoundsOrigin: setBoundsSize: touchesBeganWithEvent: magnifyWithEvent: swipeWithEvent: accessibilityFrame
 writeSelectionToPasteboard:type:
 drawViewBackgroundInRect:

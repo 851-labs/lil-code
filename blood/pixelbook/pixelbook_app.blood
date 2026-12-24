@@ -6,15 +6,11 @@ fn run_app(story: Story) needs { mac.UI } {
     let _ = app.set_activation_policy(mac.NSApplicationActivationPolicyRegular)
     let shown = GalleryWindow.new(window_size(), story)
     let delegate = mac.make(app_delegate_class())
-    let _ = delegate.put(shown.gallery)
+    let _ = delegate.put(shown)
     app.set_delegate(.Some(delegate))
     let menus = make_menus(shown.gallery)
     app.set_main_menu(.Some(menus.bar))
     app.set_windows_menu(.Some(menus.windows))
-    let window = shown.app_window.window
-    window.center()
-    window.make_key_and_order_front(.None)
-    app.activate()
     app.run()
 }
 /// Nearly fills a small screen, and stops at a comfortable size on a large one.
@@ -27,6 +23,12 @@ priv fn app_delegate_class() -> mac.Obj needs { mac.UI } {
     let c = mac.define(c"LCPixelbookApp", mac.NSObject.class_())
     c.adopt(c"NSApplicationDelegate")
     c.on(c"applicationShouldTerminateAfterLastWindowClosed:", mac.On.ask_object() { _this, _app => true })
-    c.on(c"applicationWillTerminate:", mac.On.object() { this, _note => this.me<Gallery>().get().stage().clear() })
+    c.on(c"applicationDidFinishLaunching:", mac.On.object() { this, _note =>
+        let window = this.me<GalleryWindow>().get().app_window.window
+        window.center()
+        window.make_key_and_order_front(.None)
+        mac.app().activate()
+    })
+    c.on(c"applicationWillTerminate:", mac.On.object() { this, _note => this.me<GalleryWindow>().get().gallery.stage().clear() })
     c.done()
 }

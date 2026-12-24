@@ -326,7 +326,7 @@ fn pop_up_in(menu: mac.Obj, view: mac.Obj) -> bool needs { mac.UI } {
 }
 priv fn NavigationRow.pointer_moved(r: NavigationRow, event: mac.Obj) needs { mac.UI } {
     let s = r.me().get()
-    if s.retiring || s.selected || s.item.role != NavigationRole.Item || !receives_hover(r.view, event.location_in_window()) { return }
+    if s.style != NavigationStyle.Menu || s.retiring || s.selected || s.item.role != NavigationRole.Item || !receives_hover(r.view, event.location_in_window()) { return }
     // A few points of the next row can lie inside the bottom margin.
     let b = r.view.bounds()
     if !contains(r.view.visible_rect(), mac.point(b.size.width / 2.0, b.size.height / 2.0)) { return }

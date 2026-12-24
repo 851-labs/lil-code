@@ -952,7 +952,7 @@ pub fn Obj.accessibility_window(o: Obj) -> Option<Obj> needs { Kit } { Kit.m_1a8
 pub fn Obj.set_accessibility_window(o: Obj, accessibility_window: Option<Obj>) needs { Kit } { Kit.m_47bd92cdc9(o, accessibility_window) }
 pub fn Obj.set_accessibility_identifier(o: Obj, accessibility_identifier: str) needs { Kit } { Kit.m_beecdc0072(o, .Some(ns(accessibility_identifier))) }
 pub fn Obj.accessibility_help(o: Obj) -> str needs { Kit } { text_maybe(Kit.m_729eb3a7d7(o)) }
-pub fn Obj.set_accessibility_help(o: Obj, accessibility_help: str) needs { Kit } { Kit.m_2166a538f0(o, .Some(ns(accessibility_help))) }
+pub fn Obj.set_accessibility_help(o: Obj, accessibility_help: str) needs { Kit } { Kit.m_2166a538f0(o, ns_maybe(accessibility_help)) }
 pub fn Obj.accessibility_filename(o: Obj) -> str needs { Kit } { text_maybe(Kit.m_6e4a0b404a(o)) }
 pub fn Obj.set_accessibility_filename(o: Obj, accessibility_filename: str) needs { Kit } { Kit.m_894158a93f(o, .Some(ns(accessibility_filename))) }
 pub fn Obj.is_accessibility_expanded(o: Obj) -> bool needs { Kit } { Kit.m_befef34081(o) }
@@ -974,7 +974,7 @@ pub fn Obj.set_accessibility_protected_content(o: Obj, accessibility_protected_c
 pub fn Obj.accessibility_contents(o: Obj) -> Option<Obj> needs { Kit } { Kit.m_57a5dbecaf(o) }
 pub fn Obj.set_accessibility_contents(o: Obj, accessibility_contents: Option<Obj>) needs { Kit } { Kit.m_bbed21c77c(o, accessibility_contents) }
 pub fn Obj.accessibility_label(o: Obj) -> str needs { Kit } { text_maybe(Kit.m_8c4cb481ae(o)) }
-pub fn Obj.set_accessibility_label(o: Obj, accessibility_label: str) needs { Kit } { Kit.m_8604beba51(o, .Some(ns(accessibility_label))) }
+pub fn Obj.set_accessibility_label(o: Obj, accessibility_label: str) needs { Kit } { Kit.m_8604beba51(o, ns_maybe(accessibility_label)) }
 pub fn Obj.is_accessibility_alternate_ui_visible(o: Obj) -> bool needs { Kit } { Kit.m_83961711ba(o) }
 pub fn Obj.set_accessibility_alternate_ui_visible(o: Obj, accessibility_alternate_ui_visible: bool) needs { Kit } { Kit.m_6ffcba70ec(o, accessibility_alternate_ui_visible) }
 pub fn Obj.accessibility_shared_focus_elements(o: Obj) -> Option<Obj> needs { Kit } { Kit.m_d7a2bf0c5b(o) }
@@ -1666,7 +1666,7 @@ pub fn Obj.posts_bounds_changed_notifications(o: Obj) -> bool needs { Kit } { Ki
 pub fn Obj.set_posts_bounds_changed_notifications(o: Obj, posts_bounds_changed_notifications: bool) needs { Kit } { Kit.m_9c5711cbb4(o, posts_bounds_changed_notifications) }
 pub fn Obj.enclosing_scroll_view(o: Obj) -> Option<Obj> needs { Kit } { Kit.m_661a411b20(o) }
 pub fn Obj.tool_tip(o: Obj) -> str needs { Kit } { text_maybe(Kit.m_a5bdf251ad(o)) }
-pub fn Obj.set_tool_tip(o: Obj, tool_tip: str) needs { Kit } { Kit.m_8afb116f6b(o, .Some(ns(tool_tip))) }
+pub fn Obj.set_tool_tip(o: Obj, tool_tip: str) needs { Kit } { Kit.m_8afb116f6b(o, ns_maybe(tool_tip)) }
 pub fn Obj.in_live_resize(o: Obj) -> bool needs { Kit } { Kit.m_3352d2f043(o) }
 pub fn Obj.preserves_content_during_live_resize(o: Obj) -> bool needs { Kit } { Kit.m_c6fa35ffc5(o) }
 pub fn Obj.rect_preserved_during_live_resize(o: Obj) -> objc.CgRect needs { Kit } { Kit.m_fd85a3ec46(o) }
@@ -2978,7 +2978,7 @@ pub fn Obj.set_alignment_rect(o: Obj, alignment_rect: objc.CgRect) needs { Kit }
 pub fn Obj.is_template(o: Obj) -> bool needs { Kit } { Kit.m_2dbdb4d653(o) }
 pub fn Obj.set_template(o: Obj, template: bool) needs { Kit } { Kit.m_458e245ac9(o, template) }
 pub fn Obj.accessibility_description(o: Obj) -> str needs { Kit } { text_maybe(Kit.m_a6ee9df5e1(o)) }
-pub fn Obj.set_accessibility_description(o: Obj, accessibility_description: str) needs { Kit } { Kit.m_cf61fdafb8(o, .Some(ns(accessibility_description))) }
+pub fn Obj.set_accessibility_description(o: Obj, accessibility_description: str) needs { Kit } { Kit.m_cf61fdafb8(o, ns_maybe(accessibility_description)) }
 pub fn Obj.cap_insets(o: Obj) -> NSEdgeInsets needs { Kit } { Kit.m_6ca95a38d2(o) }
 pub fn Obj.set_cap_insets(o: Obj, cap_insets: NSEdgeInsets) needs { Kit } { Kit.m_cf4e4c9a83(o, cap_insets) }
 pub fn Obj.resizing_mode(o: Obj) -> i64 needs { Kit } { Kit.m_b55d842b62(o) }
@@ -3353,7 +3353,7 @@ pub fn Obj.set_selected_for_segment(o: Obj, selected: bool, segment: i64) needs 
 pub fn Obj.is_selected_for_segment(o: Obj, segment: i64) -> bool needs { Kit } { Kit.m_6cc0e6c2db(o, segment) }
 pub fn Obj.set_enabled_for_segment(o: Obj, enabled: bool, segment: i64) needs { Kit } { Kit.m_8bc5f8a325(o, enabled, segment) }
 pub fn Obj.is_enabled_for_segment(o: Obj, segment: i64) -> bool needs { Kit } { Kit.m_dd58fdc822(o, segment) }
-pub fn Obj.set_tool_tip_for_segment(o: Obj, tool_tip: str, segment: i64) needs { Kit } { Kit.m_15c3933325(o, .Some(ns(tool_tip)), segment) }
+pub fn Obj.set_tool_tip_for_segment(o: Obj, tool_tip: str, segment: i64) needs { Kit } { Kit.m_15c3933325(o, ns_maybe(tool_tip), segment) }
 pub fn Obj.tool_tip_for_segment(o: Obj, segment: i64) -> str needs { Kit } { text_maybe(Kit.m_9e6ec5f95c(o, segment)) }
 pub fn Obj.set_tag_for_segment(o: Obj, tag: i64, segment: i64) needs { Kit } { Kit.m_b1e5b74c9d(o, tag, segment) }
 pub fn Obj.tag_for_segment(o: Obj, segment: i64) -> i64 needs { Kit } { Kit.m_c0f9334e91(o, segment) }
@@ -5531,7 +5531,7 @@ pub struct NSImage {}
 pub fn NSImage.class_() -> Obj needs { Kit } { Kit.c_NSImage() }
 pub fn NSImage.make() -> Obj needs { Kit } { Kit.autorelease(Kit.init(Kit.alloc(Kit.c_NSImage()))) }
 pub fn NSImage.image_named(name: str) -> Option<Obj> needs { Kit } { Kit.m_ea010d9c12(Kit.c_NSImage(), ns(name)) }
-pub fn NSImage.image_with_system_symbol_name_accessibility_description(name: str, description: str) -> Option<Obj> needs { Kit } { Kit.m_7faec3d1c0(Kit.c_NSImage(), ns(name), .Some(ns(description))) }
+pub fn NSImage.image_with_system_symbol_name_accessibility_description(name: str, description: str) -> Option<Obj> needs { Kit } { Kit.m_7faec3d1c0(Kit.c_NSImage(), ns(name), ns_maybe(description)) }
 pub fn NSImage.image_with_system_symbol_name_variable_value_accessibility_description(name: str, value: f64, description: str) -> Option<Obj> needs { Kit } { Kit.m_4f7ccad5fc(Kit.c_NSImage(), ns(name), value, .Some(ns(description))) }
 pub fn NSImage.image_with_symbol_name_variable_value(name: str, value: f64) -> Option<Obj> needs { Kit } { Kit.m_5b79a453d8(Kit.c_NSImage(), ns(name), value) }
 pub fn NSImage.image_with_symbol_name_bundle_variable_value(name: str, bundle_: Option<Obj>, value: f64) -> Option<Obj> needs { Kit } { Kit.m_3cc8f66cfd(Kit.c_NSImage(), ns(name), bundle_, value) }

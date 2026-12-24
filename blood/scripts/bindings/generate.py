@@ -82,8 +82,14 @@ def op(sel, rt, pts, key):
     r = raw(rt, False)[1]
     ops.append(f'    @objc("{sel}") fn {n}(o: Obj{ps})' + ('' if r == '()' else f' -> {r}'))
     return n
-def call(n, recv, rt, pts, ns):
-    a = ''.join(', ' + (('.Some(ns(%s))' if p[1] else 'ns(%s)') % x if p[0] == 'str' else x) for p, x in zip(pts, ns))
+# Where AppKit treats an empty text as a text. An empty tooltip is still set, and VoiceOver reads an empty label
+# instead of the title.
+NIL_WHEN_EMPTY = {'setToolTip:', 'setToolTip:forSegment:', 'setAccessibilityLabel:', 'setAccessibilityHelp:', 'setAccessibilityDescription:', 'imageWithSystemSymbolName:accessibilityDescription:'}
+def text_argument(sel, nullable, x):
+    if sel in NIL_WHEN_EMPTY and nullable: return f'ns_maybe({x})'
+    return f'.Some(ns({x}))' if nullable else f'ns({x})'
+def call(sel, n, recv, rt, pts, ns):
+    a = ''.join(', ' + (text_argument(sel, p[1], x) if p[0] == 'str' else x) for p, x in zip(pts, ns))
     c = f'Kit.{n}({recv}{a})'
     return f'text({c})' if rt == ('str', False) else f'text_maybe({c})' if rt == ('str', True) else c
 def sig(pts, ns): return ', '.join(f'{x}: {nice(p)}' for p, x in zip(pts, ns))
@@ -103,7 +109,7 @@ for sel, group in inst.items():
         if name in taken or len(name) > 100: continue
         taken.add(name)
         n = op(sel, rt, pts, (sel, rt, tuple(pts)))
-        wraps.append(f'pub fn Obj.{name}(o: Obj{", " if pts else ""}{sig(pts, ns)}){ret(rt)} needs {{ Kit }} {{ {call(n, "o", rt, pts, ns)} }}')
+        wraps.append(f'pub fn Obj.{name}(o: Obj{", " if pts else ""}{sig(pts, ns)}){ret(rt)} needs {{ Kit }} {{ {call(sel, n, "o", rt, pts, ns)} }}')
 cls_ops, done = [], set()
 real = sorted(c for c in wanted if not c.startswith('@') and c in classes)
 for c in real:
@@ -119,8 +125,8 @@ for c in real:
             name = fname(sel)
             if name in mine or len(name) > 100: continue
             mine.add(name)
-            if init: n = op(sel, ('Obj', False), pts, (sel, ('Obj', False), tuple(pts))); body = 'Kit.autorelease(%s)' % call(n, f'Kit.alloc(Kit.c_{c}())', ('Obj', False), pts, ns); rt = ('Obj', False)
-            else: n = op(sel, rt, pts, (sel, rt, tuple(pts))); body = call(n, f'Kit.c_{c}()', rt, pts, ns)
+            if init: n = op(sel, ('Obj', False), pts, (sel, ('Obj', False), tuple(pts))); body = 'Kit.autorelease(%s)' % call(sel, n, f'Kit.alloc(Kit.c_{c}())', ('Obj', False), pts, ns); rt = ('Obj', False)
+            else: n = op(sel, rt, pts, (sel, rt, tuple(pts))); body = call(sel, n, f'Kit.c_{c}()', rt, pts, ns)
             wraps.append(f'pub fn {c}.{name}({sig(pts, ns)}){ret(rt)} needs {{ Kit }} {{ {body} }}')
 consts, seen = [], set()
 for e, row in enums.items():

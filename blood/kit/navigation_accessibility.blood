@@ -80,7 +80,9 @@ priv fn entry_list(entry: mac.Obj) -> Option<NavigationList> needs { mac.UI } {
 priv fn entry_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCOffscreenEntry") is .Some(k) { return k }
     let c = mac.define(c"LCOffscreenEntry", mac.NSAccessibilityElement.class_())
+    let own = c.own
     c.on(c"setAccessibilityFocused:", mac.On.flag() { this, focused =>
+        mac.Super.set_accessibility_focused(this, own, focused)
         if focused && entry_list(this) is .Some(list) { list.reveal(this.me<str>().get()) }
     })
     c.on(c"accessibilityPerformPress", mac.On.ask() { this => press_entry(this) })

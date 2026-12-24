@@ -12,11 +12,14 @@ const USAGE: str = """
     --review renders the requested components offscreen in build/pixelbook-review/.
     """
 
+/// Nobody is left to tell when the output is closed.
+priv fn print(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out(text) catch { _ => () } }
+
 fn start(args: Vec<str>) needs { mac.UI, std.sys.Stdio } {
     if args.contains("--help") || args.contains("-h") {
-        std.sys.Stdio.eprintln(USAGE)
+        print("$USAGE\n")
     } else if args.contains("--list") {
-        for s in leaves(catalog()) { std.sys.Stdio.eprintln("${s.id}\t${s.title}\t${std.text.join(s.variants, ", ")}") }
+        for s in leaves(catalog()) { print("${s.id}\t${s.title}\t${std.text.join(s.variants, ", ")}\n") }
     } else if args.contains("--review") {
         let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
         let ids: Vec<str> = []

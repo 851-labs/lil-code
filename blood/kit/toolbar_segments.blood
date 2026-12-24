@@ -42,6 +42,7 @@ pub fn ToolbarSegments.new(name: str, items: Vec<ToolbarSegment>, width: f64) ->
     let options = mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingMouseMoved | mac.NSTrackingActiveInKeyWindow | mac.NSTrackingEnabledDuringMouseDrag | mac.NSTrackingInVisibleRect
     view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
     view.on_action(mac.Do.object() { sender => activate_segment(sender) })
+    on_cancel_hover(view, mac.Do.object() { this => ToolbarSegments { view: this }.cancel_hover() })
     ToolbarSegments { view }
 }
 priv fn add_segment(view: mac.Obj, index: i64, item: ToolbarSegment, look: mac.Obj, width: f64) needs { mac.UI } {
@@ -61,7 +62,7 @@ pub fn ToolbarSegments.on_press(t: ToolbarSegments, move press: objc.ObjcBlock<f
     let call = t.view.call_index(move press)
     segments_state(t.view).edit { s => s.press = call }
 }
-/// Drops the light when something covers the control.
+/// Drops the light, as when something covers the control.
 pub fn ToolbarSegments.cancel_hover(t: ToolbarSegments) needs { mac.UI } {
     let s = segments_state(t.view).get()
     if s.pointer.is_none() || s.pressing { return }

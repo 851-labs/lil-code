@@ -8403,6 +8403,7 @@ pub extern service Super {
     @objc_super("accessibilityPerformPress") fn accessibility_perform_press(o: Obj, own: Obj) -> bool
     @objc_super("isAccessibilityElement") fn is_accessibility_element(o: Obj, own: Obj) -> bool
     @objc_super("accessibilityChildren") fn accessibility_children(o: Obj, own: Obj) -> Option<Obj>
+    @objc_super("setAccessibilityFocused:") fn set_accessibility_focused(o: Obj, own: Obj, a0: bool)
     @objc_super("shouldDelayWindowOrderingForEvent:") fn should_delay_window_ordering_for_event(o: Obj, own: Obj, a0: Obj) -> bool
     @objc_super("mouseDownCanMoveWindow") fn mouse_down_can_move_window(o: Obj, own: Obj) -> bool
     @objc_super("allowsVibrancy") fn allows_vibrancy(o: Obj, own: Obj) -> bool
