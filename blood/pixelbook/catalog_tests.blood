@@ -29,3 +29,24 @@ test "Every story is in the outline once" {
     let all = stories()
     assert leaves(arrange_catalog(all)).len() == all.len()
 }
+test "Search looks at titles, IDs, variants and keywords" {
+    let items = samples()
+    for query in ["combobox", "combo box", "combo-box", "COMBO", "branch"] {
+        assert leaves(matching(query, items))[0].id == "combobox"
+    }
+    assert matching("no such page", items).is_empty()
+    assert matching("  ", items).len() == items.len()
+}
+test "A child's exact ID wins over its parent's keywords" {
+    let found = matching("code", samples())
+    assert found[0].children[0].children.len() == 1
+    assert (first_result("code", found) is .Some(s)) && s.id == "code"
+}
+test "Return opens the variant that the query names" {
+    let items = samples()
+    let found = matching("icon buttons", items)
+    let .Some(story) = first_result("icon buttons", found) else { fail std.NotFound {} }
+    assert story.id == "buttons"
+    assert matching_section(story, "icon buttons", items) == 1
+    assert matching_section(story, "buttons", items) == 0
+}

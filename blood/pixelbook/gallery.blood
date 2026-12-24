@@ -2,32 +2,148 @@
 namespace pixelbook
 
 @derive(Copy) struct Gallery { view: mac.Obj }
-struct GalleryState { stage: Stage, story: Option<Story> = .None }
+@derive(Copy) struct GalleryParts {
+    background: mac.Obj
+    navigator: Navigator
+    stage: Stage
+    inspector: ContentsInspector
+    sidebar_divider: kit.PanelDivider
+    inspector_divider: kit.PanelDivider
+}
+struct GalleryState {
+    parts: GalleryParts
+    story: Option<Story> = .None
+    panes: PanePreferences = PanePreferences {}
+}
 
 fn Gallery.new() -> Gallery needs { mac.UI } {
     let view = kit.surface()
-    let stage = Stage.new()
-    kit.set_fill(view, .Some(mac.NSColor.text_background_color()))
-    kit.add(view, [stage.view])
-    let _ = view.put(GalleryState { stage })
+    let background = window_background()
+    let p = GalleryParts {
+        background
+        navigator: Navigator.new()
+        stage: Stage.new()
+        inspector: ContentsInspector.new()
+        sidebar_divider: kit.PanelDivider.new(kit.PanelEdge.Leading)
+        inspector_divider: kit.PanelDivider.new(kit.PanelEdge.Trailing)
+    }
+    kit.add(view, [background, p.navigator.pane.view, p.stage.view, p.inspector.pane.view, p.sidebar_divider.view, p.inspector_divider.view])
+    let _ = view.put(GalleryState { parts: p })
     let gallery = Gallery { view }
-    kit.on_layout(view, mac.Do.object() { _this => gallery.arrange() })
+    gallery.connect(p)
     gallery
 }
+priv fn Gallery.connect(g: Gallery, p: GalleryParts) needs { mac.UI } {
+    kit.on_layout(g.view, mac.Do.object() { _this => g.arrange() })
+    p.inspector.on_select(mac.Do.index() { i => p.stage.reveal(i.to_u64()) })
+    p.stage.on_section_change(mac.Do.index() { i => p.inspector.select(i) })
+    p.navigator.on_choose(mac.Do.object() { id => g.choose_result(mac.text(id)) })
+    p.sidebar_divider.on_reset(mac.Do.run() { => p.sidebar_divider.resize(NAVIGATOR_WIDTH) })
+    p.sidebar_divider.on_resize(mac.Do.number() { width => g.set_panes(g.panes().with_sidebar(width, g.widths(), g.width())) })
+    p.inspector_divider.on_reset(mac.Do.run() { => p.inspector_divider.resize(CONTENTS_WIDTH) })
+    p.inspector_divider.on_resize(mac.Do.number() { width => g.set_panes(g.panes().with_inspector(width, g.widths(), g.width())) })
+}
 priv fn Gallery.me(g: Gallery) -> mac.Ref<GalleryState> needs { mac.UI } { g.view.me<GalleryState>() }
-fn Gallery.stage(g: Gallery) -> Stage needs { mac.UI } { g.me().read { m => m.stage } }
+fn Gallery.parts(g: Gallery) -> GalleryParts needs { mac.UI } { g.me().read { m => m.parts } }
+fn Gallery.stage(g: Gallery) -> Stage needs { mac.UI } { g.parts().stage }
+fn Gallery.story_id(g: Gallery) -> str needs { mac.UI } { g.me().read { m => match m.story { .Some(s) => s.id.clone(), .None => "" } } }
+fn Gallery.has_contents(g: Gallery) -> bool needs { mac.UI } { g.me().read { m => match m.story { .Some(s) => s.has_contents(), .None => false } } }
 
+// Panes.
+
+priv fn Gallery.width(g: Gallery) -> f64 needs { mac.UI } { g.view.bounds().size.width }
+priv fn Gallery.panes(g: Gallery) -> PanePreferences needs { mac.UI } { g.me().read { m => m.panes } }
+fn Gallery.widths(g: Gallery) -> PaneWidths needs { mac.UI } { g.panes().widths(g.width(), g.has_contents()) }
+fn Gallery.shows_inspector(g: Gallery) -> bool needs { mac.UI } { g.panes().inspector && g.has_contents() }
+fn Gallery.inspector_action(g: Gallery) -> str needs { mac.UI } { if g.shows_inspector() { "Hide Table of Contents" } else { "Show Table of Contents" } }
+priv fn Gallery.set_panes(g: Gallery, panes: PanePreferences) needs { mac.UI } {
+    g.me().edit { m => m.panes = panes }
+    g.view.set_needs_layout(true)
+}
+fn Gallery.toggle_sidebar(g: Gallery) needs { mac.UI } {
+    g.set_panes(g.panes().toggling_sidebar(g.widths()))
+    g.adjust_panes()
+}
+fn Gallery.toggle_inspector(g: Gallery) needs { mac.UI } {
+    if !g.has_contents() { return }
+    let panes = g.panes()
+    g.set_panes(PanePreferences { inspector: !panes.inspector, ..panes })
+    g.adjust_panes()
+    if g.shows_inspector() { g.focus(.Some(g.parts().inspector.list.view)) }
+}
+priv fn Gallery.adjust_panes(g: Gallery) needs { mac.UI } {
+    g.release_inspector_focus()
+    g.view.layout_subtree_if_needed()
+}
+/// A hidden table of contents gives the keyboard to the navigator.
+priv fn Gallery.release_inspector_focus(g: Gallery) needs { mac.UI } {
+    let p = g.parts()
+    if g.shows_inspector() { return }
+    let .Some(window) = g.view.window() else { return }
+    if window.first_responder() != .Some(p.inspector.list.view) { return }
+    g.focus(if g.widths().left == 0.0 { Option<mac.Obj>.None } else { .Some(p.navigator.list().view) })
+}
+priv fn Gallery.focus(g: Gallery, view: Option<mac.Obj>) needs { mac.UI } { if g.view.window() is .Some(w) { let _ = w.make_first_responder(view) } }
+
+// Pages.
+
+/// Opens a story, or moves to one of its sections when it is already open.
 fn Gallery.choose(g: Gallery, story: Story, section: u64) needs { mac.UI } {
+    if section >= story.variants.len() { return }
+    let p = g.parts()
+    let same_page = g.story_id() == story.id && !p.stage.sections().is_empty()
     g.me().edit { m => m.story = .Some(story.clone()) }
+    if !same_page {
+        p.inspector.display(if story.has_contents() { story.variants.clone() } else { [] })
+        g.release_inspector_focus()
+    }
+    p.navigator.select(story.id)
+    if g.view.window() is .Some(w) { w.set_title("${story.title} — Pixelbook") }
     g.view.set_needs_layout(true)
     g.view.layout_subtree_if_needed()
-    g.stage().mount(story, section)
+    if same_page { p.stage.reveal(section) } else { p.stage.mount(story, section) }
 }
+/// Opens the story a search found, at the variant that the search names.
+priv fn Gallery.choose_result(g: Gallery, id: str) needs { mac.UI } {
+    let query = g.parts().navigator.query()
+    let items = catalog()
+    for s in leaves(items) { if s.id == id { g.choose(s, matching_section(s, query, items)) } }
+}
+/// Opens the next or previous story that the search leaves, and wraps around.
+fn Gallery.navigate(g: Gallery, step: i64) needs { mac.UI } {
+    let stories = g.parts().navigator.stories()
+    if stories.is_empty() { return }
+    let count = stories.len().to_i64()
+    let open = g.story_id()
+    let i = match stories.find_index({ s => s.id == open }) { .Some(i) => i.to_i64(), .None => if step > 0 { -1 } else { 0 } }
+    g.choose(stories[((i + step + count) % count).to_u64()], 0)
+}
+fn Gallery.focus_search(g: Gallery) needs { mac.UI } {
+    if g.widths().left == 0.0 { g.toggle_sidebar() }
+    let navigator = g.parts().navigator
+    navigator.pane.view.set_hidden(false)
+    navigator.focus_search()
+}
+
 priv fn Gallery.arrange(g: Gallery) needs { mac.UI } {
-    let now = g.me().get()
+    let p = g.parts()
     let size = g.view.bounds().size
-    let left = 255.0
-    let right = match now.story { .Some(s) => if s.has_contents() { 260.0 } else { 0.0 }, .None => 0.0 }
-    now.stage.set_toolbar_height(52.0)
-    kit.place(now.stage.view, left, 0.0, size.width - left - right, size.height)
+    let panes = g.widths()
+    let left = panes.left.round()
+    let right = panes.right.round()
+    let middle = size.width - left - right
+    // A closed pane keeps its width beyond the edge, so that it doesn't reflow as it slides.
+    let full_left = if left > 0.0 { left } else { g.panes().sidebar_width }
+    let full_right = if right > 0.0 { right } else { g.panes().inspector_width }
+    kit.place(p.background, left, 0.0, middle, size.height)
+    p.navigator.pane.view.set_hidden(left == 0.0)
+    kit.place(p.navigator.pane.view, left - full_left, 0.0, full_left, size.height)
+    p.inspector.pane.view.set_hidden(right == 0.0)
+    kit.place(p.inspector.pane.view, size.width - right, 0.0, full_right, size.height)
+    p.sidebar_divider.view.set_hidden(left == 0.0)
+    kit.place(p.sidebar_divider.view, left - 4.0, 0.0, 8.0, size.height)
+    p.inspector_divider.view.set_hidden(right == 0.0)
+    kit.place(p.inspector_divider.view, size.width - right - 4.0, 0.0, 8.0, size.height)
+    p.stage.set_toolbar_height(kit.ToolbarLayout.for_window(g.view.window()).height)
+    kit.place(p.stage.view, left, 0.0, middle, size.height)
 }

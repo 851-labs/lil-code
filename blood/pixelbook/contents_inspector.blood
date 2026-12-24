@@ -1,0 +1,40 @@
+/// The table of contents. Its rows point at the sections on the page, and following a
+/// scroll changes the selection without activating a row or moving keyboard focus.
+namespace pixelbook
+
+@derive(Copy) struct ContentsInspector { pane: kit.MaterialPane, list: kit.NavigationList }
+
+fn ContentsInspector.new() -> ContentsInspector needs { mac.UI } {
+    let pane = kit.MaterialPane.new(kit.PaneRole.Inspector)
+    let list = kit.NavigationList.new("Table of Contents", kit.NavigationStyle.Sidebar)
+    pane.content.add_subview(list.view)
+    let inspector = ContentsInspector { pane, list }
+    kit.on_layout(pane.view, mac.Do.object() { _this => inspector.arrange() })
+    inspector
+}
+/// Runs with the index of the section to show.
+fn ContentsInspector.on_select(c: ContentsInspector, move b: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } {
+    let call = c.pane.view.call_index(move b)
+    c.list.on_select(mac.Do.object_index() { id, _input => call.run(std.num.parse_i64(mac.text(id)) ?? 0) })
+}
+fn ContentsInspector.display(c: ContentsInspector, titles: Vec<str>) needs { mac.UI } {
+    let rows: Vec<kit.NavigationItem> = []
+    for i in 0..titles.len() {
+        rows.push(kit.NavigationItem { height: 29.0, tool_tip: titles[i].clone(), ..kit.NavigationItem.new("$i", titles[i], "") })
+    }
+    c.list.apply_revealing(rows, "0", "0", false)
+}
+fn ContentsInspector.select(c: ContentsInspector, index: i64) needs { mac.UI } {
+    let id = "$index"
+    if c.list.selected_id() == id { return }
+    let items = c.list.items()
+    if index < items.len().to_i64() { c.list.apply_revealing(items, id, id, false) }
+}
+priv fn ContentsInspector.arrange(c: ContentsInspector) needs { mac.UI } {
+    let bounds = c.pane.view.bounds()
+    let bar = kit.ToolbarLayout.for_window(c.pane.view.window())
+    let resized = c.list.view.frame().size.height != bounds.size.height
+    c.list.set_top_padding(bar.height + 4.0)
+    c.list.view.set_frame(bounds)
+    if resized { c.list.reveal(c.list.selected_id()) }
+}

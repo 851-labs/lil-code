@@ -1,0 +1,60 @@
+/// How wide the gallery's side panes are.
+namespace pixelbook
+
+const NAVIGATOR_WIDTH: f64 = 255.0
+const CONTENTS_WIDTH: f64 = 260.0
+const NARROWEST_PANE: f64 = 210.0
+
+/// What the user chose. A pane that doesn't fit keeps its width for when space becomes available.
+@derive(Copy, Eq) struct PanePreferences {
+    sidebar: bool = true
+    inspector: bool = true
+    sidebar_width: f64 = NAVIGATOR_WIDTH
+    inspector_width: f64 = CONTENTS_WIDTH
+}
+@derive(Copy, Eq) struct PaneWidths { left: f64, right: f64 }
+
+/// Leaves the page 542 points in a window of this width.
+priv fn available_for_panes(window: f64) -> f64 { (window - 542.0).max(NARROWEST_PANE) }
+
+/// In compact windows the inspector temporarily takes the sidebar's place.
+fn PanePreferences.widths(p: PanePreferences, window: f64, has_contents: bool) -> PaneWidths {
+    let available = available_for_panes(window)
+    let right = if p.inspector && has_contents { p.inspector_width.min(available) } else { 0.0 }
+    let room = available - right
+    PaneWidths { left: if p.sidebar && room >= NARROWEST_PANE { p.sidebar_width.min(room) } else { 0.0 }, right }
+}
+/// Showing a sidebar that doesn't fit closes the inspector.
+fn PanePreferences.toggling_sidebar(p: PanePreferences, now: PaneWidths) -> PanePreferences {
+    let show = now.left == 0.0
+    PanePreferences { sidebar: show, inspector: p.inspector && !(show && now.right > 0.0), ..p }
+}
+fn PanePreferences.with_sidebar(p: PanePreferences, requested: f64, now: PaneWidths, window: f64) -> PanePreferences {
+    PanePreferences { sidebar_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.right).min(344.0), ..p }
+}
+fn PanePreferences.with_inspector(p: PanePreferences, requested: f64, now: PaneWidths, window: f64) -> PanePreferences {
+    PanePreferences { inspector_width: requested.max(NARROWEST_PANE).min(available_for_panes(window) - now.left).min(360.0), ..p }
+}
+
+test "A compact window shows one pane at a time" {
+    let p = PanePreferences {}
+    assert p.widths(1230.0, true) == PaneWidths { left: 255.0, right: 260.0 }
+    assert p.widths(1230.0, false) == PaneWidths { left: 255.0, right: 0.0 }
+    let compact = p.widths(820.0, true)
+    assert compact == PaneWidths { left: 0.0, right: 260.0 }
+    let swapped = p.toggling_sidebar(compact)
+    assert swapped.widths(820.0, true) == PaneWidths { left: 255.0, right: 0.0 }
+}
+test "Hiding the sidebar keeps the inspector" {
+    let p = PanePreferences {}
+    let hidden = p.toggling_sidebar(p.widths(1230.0, true))
+    assert hidden.widths(1230.0, true) == PaneWidths { left: 0.0, right: 260.0 }
+}
+test "A divider stops at the pane's limits" {
+    let p = PanePreferences {}
+    let now = p.widths(1230.0, true)
+    assert p.with_inspector(310.0, now, 1230.0).inspector_width == 310.0
+    assert p.with_inspector(999.0, now, 1230.0).inspector_width == 360.0
+    assert p.with_sidebar(100.0, now, 1230.0).sidebar_width == 210.0
+    assert p.with_sidebar(999.0, now, 1100.0).sidebar_width == 298.0
+}

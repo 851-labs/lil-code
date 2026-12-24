@@ -15,3 +15,9 @@ fn place_paragraph(field: mac.Obj, y: f64, width: f64) -> f64 needs { mac.UI } {
     kit.place(field, 0.0, y, width, height)
     height
 }
+fn window_background() -> mac.Obj needs { mac.UI } {
+    let view = mac.make_view(mac.NSVisualEffectView.class_())
+    view.set_material(mac.NSVisualEffectMaterialWindowBackground)
+    view.set_blending_mode(mac.NSVisualEffectBlendingModeWithinWindow)
+    view
+}
