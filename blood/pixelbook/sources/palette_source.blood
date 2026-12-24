@@ -7,9 +7,9 @@ fn palette_source(variant: str) -> str {
     let host = kit.surface()
     host.add_subview(palette.view)
     kit.on_layout(host, mac.Do.object() { this => palette.view.set_frame(this.bounds()) })
-    let create = mac.new_call(mac.Do.run() { => print("New") })
-    let open = mac.new_call(mac.Do.run() { => print("Open") })
-    let actions = [
+    let create = mac.new_call(mac.Do.run() { => let _ = dbg("New") })
+    let open = mac.new_call(mac.Do.run() { => let _ = dbg("Open") })
+    let actions: Vec<kit.PaletteAction> = [
         kit.PaletteAction { title: "New Thread", icon: "square.and.pencil", run: create }
         kit.PaletteAction { title: "lil-code", icon: "folder", hint: "Project", run: open }
     ]

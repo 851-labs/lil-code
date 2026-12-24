@@ -1,0 +1,28 @@
+namespace pixelbook
+
+const NAVIGATION_SOURCE: str = """
+    let list = kit.NavigationList.new("Folders", kit.NavigationStyle.Sidebar)
+    let open = mac.Ref.new(true)
+    list.view.hold(open)
+    list.on_select(mac.Do.object_index() { id, _input => list.apply(folders(open.get()), mac.text(id)) })
+    list.on_disclosure(mac.Do.object() { _id =>
+        open.set(!open.get())
+        list.apply(folders(open.get()), list.selected_id())
+    })
+    list.apply(folders(true), "Notes")
+
+    fn folders(open: bool) -> Vec<kit.NavigationItem> {
+        let rows: Vec<kit.NavigationItem> = [kit.NavigationItem {
+            id: "projects", title: "Projects", symbol: "folder"
+            role: kit.NavigationRole.Group, expanded: .Some(open)
+        }]
+        if open {
+            for name in ["Notes", "Calendar"] {
+                let item = kit.NavigationItem.new(name, name, "doc")
+                rows.push(kit.NavigationItem { parent: "projects", indentation: 18.0, ..item })
+            }
+        }
+        rows.push(kit.NavigationItem.new("Archive", "Archive", "archivebox"))
+        rows
+    }
+    """

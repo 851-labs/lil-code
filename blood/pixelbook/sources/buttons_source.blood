@@ -46,7 +46,7 @@ fn buttons_source(variant: str) -> str {
             let pin = kit.ActionButton.new(kit.ButtonLook { icon: "pin", text: "Pin", style: ghost, size: large })
             let clear = kit.ActionButton.new(kit.ButtonLook { text: "Clear", style: ghost, size: large })
             pin.view.hold(pinned)
-            add.on_press(mac.Do.object() { _sender => dbg("Note added") })
+            add.on_press(mac.Do.object() { _sender => let _ = dbg("Note added") })
             pin.on_press(mac.Do.object() { _sender =>
                 let now = !pinned.get()
                 pinned.set(now)

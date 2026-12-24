@@ -9,9 +9,13 @@ fn review(ids: Vec<str>) needs { mac.UI, std.sys.Stdio } {
     set_appearance(mac.NSAppearanceNameAqua())
     let stories = leaves(catalog()).filter { s => ids.is_empty() || ids.contains(s.id) }
     if stories.is_empty() { std.sys.Stdio.eprintln("no such component"); return }
-    let gallery = GalleryWindow.new(mac.size(1420.0, 870.0), stories[0]).gallery
+    let shown = GalleryWindow.new(mac.size(1420.0, 870.0), stories[0])
+    let gallery = shown.gallery
     if stories.any({ s => s.id == "welcome" }) { prepare_welcome() }
     for story in stories { mac.pooled() { => review_story(gallery, story) } }
+    shown.app_window.window.set_content_size(mac.size(830.0, 570.0))
+    gallery.choose(first_story(), 0)
+    save(gallery, "compact")
     gallery.stage().clear()
 }
 /// Only a drawing waits for the welcome picture. The live view never does, and a Mac without
@@ -35,6 +39,10 @@ priv fn review_story(gallery: Gallery, story: Story) needs { mac.UI, std.sys.Std
     set_appearance(mac.NSAppearanceNameDarkAqua())
     gallery.stage().reveal(dark_state(story))
     save(gallery, "${story.id}-dark")
+    if story.id == "welcome" {
+        gallery.stage().reveal(1)
+        save(gallery, "welcome-first-thread-dark")
+    }
     set_appearance(mac.NSAppearanceNameAqua())
 }
 /// Draws the first example with its code open.
@@ -47,6 +55,11 @@ priv fn review_source(gallery: Gallery, story: Story) needs { mac.UI, std.sys.St
 }
 priv fn save(gallery: Gallery, name: str) needs { mac.UI, std.sys.Stdio } {
     let navigator = gallery.parts().navigator
+    // Later drawings can reuse a solid white search bezel in the dark
+    // appearance. Rebuild the native bezel before each one.
+    let search = navigator.search()
+    search.set_bezeled(false)
+    search.set_bezeled(true)
     let list = navigator.list()
     let sidebar = client.SnapshotSidebar { pane: navigator.pane, list: list.view, top_padding: list.top_padding() }
     if !client.snapshot(gallery.view.superview() ?? gallery.view, .Some(sidebar), "$REVIEW_FOLDER/$name.png") { std.sys.Stdio.eprintln("could not draw $name") }

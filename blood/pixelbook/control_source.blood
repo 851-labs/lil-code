@@ -11,6 +11,11 @@ fn control_source(id: str, variant: str) -> Option<ExampleSource> {
         "palette" => palette_source(variant)
         "toolbar" => toolbar_source(variant)
         "divider" => DIVIDER_SOURCE
+        "segmented-controls" => segments_source(variant)
+        "tooltips" => tooltips_source(variant)
+        "grouped-form" => form_source(variant)
+        "navigation-list" => NAVIGATION_SOURCE
+        "surfaces" => surfaces_source(variant)
         _ => ""
     }
     if code.len() == 0 { .None } else { .Some(ExampleSource { code }) }

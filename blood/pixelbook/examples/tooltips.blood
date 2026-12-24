@@ -9,13 +9,20 @@ fn tooltips_story() -> Story {
 }
 struct TipSample { icon: str, label: str, shortcut: str, description: str }
 
-priv fn tip_samples() -> Vec<TipSample> {
+fn tip_samples() -> Vec<TipSample> {
     [
         TipSample { icon: "square.and.pencil", label: "New thread", shortcut: "⌘N", description: "Start a new conversation without a project" }
         TipSample { icon: "sidebar.left", label: "Toggle sidebar", shortcut: "⌃⌘S", description: "Show or hide projects and pinned conversations" }
         TipSample { icon: "command", label: "Command palette", shortcut: "⌘K", description: "Find a command or start a thread in another project" }
         TipSample { icon: "sidebar.right", label: "Toggle inspector", shortcut: "⇧⌘D", description: "Review proposed file changes alongside the current conversation" }
     ]
+}
+fn TipSample.tip(s: TipSample, variant: str) -> str {
+    match variant {
+        "Actions" => s.label.clone()
+        "Shortcuts" => "${s.label}  ${s.shortcut}"
+        _ => s.description.clone()
+    }
 }
 fn tooltips_example(variant: u64) -> Example needs { mac.UI } {
     let root = kit.surface()
@@ -26,11 +33,7 @@ fn tooltips_example(variant: u64) -> Example needs { mac.UI } {
     }
     let result = Example.fixed(root, 36.0, ExampleInfo { min_width: 180.0, max_width: 226.0, note })
     for sample in tip_samples() {
-        let tip = match variant {
-            0 => sample.label.clone()
-            1 => "${sample.label}  ${sample.shortcut}"
-            _ => sample.description.clone()
-        }
+        let tip = sample.tip(tooltips_story().variants[variant])
         let button = kit.ActionButton.circular(sample.icon, tip, kit.ButtonStyle.Standard)
         button.view.set_accessibility_label(sample.label)
         button.set_icon_size(16.0)

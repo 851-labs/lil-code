@@ -23,9 +23,7 @@ fn start(args: Vec<str>) needs { mac.UI, std.sys.Stdio } {
         for a in args { if a != "--review" { ids.push(component_id(a)) } }
         review(ids)
     } else {
-        let id = if args.is_empty() { "transcript" } else { component_id(args[0]) }
-        let stories = leaves(catalog())
-        run_app(stories[stories.find_index({ s => s.id == id }) ?? 0])
+        run_app(if args.is_empty() { first_story() } else { story_called(component_id(args[0])) ?? first_story() })
     }
 }
 pub fn main() needs { std.sys.Env, std.sys.Stdio } {
