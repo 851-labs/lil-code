@@ -1,0 +1,111 @@
+/// Objects, text and view state.
+namespace mac
+
+/// Any Objective-C object. Views, colors, events and Core Graphics references are all `Obj`.
+@derive(Copy, Eq, Hash)
+@repr(transparent)
+pub struct Obj { priv raw: u64 }
+
+@derive(Copy, Eq) @repr(C) pub struct NSRange { pub location: u64, pub length: u64 }
+@derive(Copy) @repr(C) pub struct NSEdgeInsets { pub top: f64, pub left: f64, pub bottom: f64, pub right: f64 }
+@derive(Copy) @repr(C) pub struct CGAffineTransform { pub a: f64, pub b: f64, pub c: f64, pub d: f64, pub tx: f64, pub ty: f64 }
+@derive(Copy) @repr(C) pub struct CATransform3D { pub m: [f64; 16] }
+@derive(Copy) @repr(C) pub struct CAFrameRateRange { pub minimum: f32, pub maximum: f32, pub preferred: f32 }
+
+/// `main` writes `provide { std.Unsafe, mac.Live } { … }`.
+pub bundle Live = { Kit, Super, On, Do, Fire, objc.Runtime }
+/// What a function that touches AppKit needs.
+pub bundle UI = { Live, std.Unsafe }
+
+pub fn rect(x: f64, y: f64, w: f64, h: f64) -> objc.CgRect { objc.CgRect.new(x, y, w, h) }
+pub fn size(w: f64, h: f64) -> objc.CgSize { objc.CgSize.new(w, h) }
+pub fn point(x: f64, y: f64) -> objc.CgPoint { objc.CgPoint.new(x, y) }
+
+priv fn utf8_string(s: str) -> Obj needs { Kit } { Kit.cf_string(0, s, 0x08000100, false) }
+
+/// An `NSString` for `s`, owned by the current autorelease pool.
+pub fn ns(s: str) -> Obj needs { Kit } { Kit.autorelease(utf8_string(s)) }
+/// The text of an `NSString`; empty for nil.
+pub fn text(o: Obj) -> str needs { Kit } { if o.raw == 0 { "" } else { Kit.utf8(o).to_str() ?? "" } }
+pub fn text_maybe(o: Option<Obj>) -> str needs { Kit } { match o { .Some(v) => text(v), .None => "" } }
+
+pub fn Obj.is_nil(o: Obj) -> bool { o.raw == 0 }
+/// The object's address, for logs and as a map key.
+pub fn Obj.address(o: Obj) -> u64 { o.raw }
+pub fn Obj.is_a(o: Obj, class: Obj) -> bool needs { Kit } { Kit.is_kind(o, class) }
+/// Keeps `child` alive for as long as `o` lives.
+pub fn Obj.own(o: Obj, child: Obj) needs { Kit } { Kit.associate(o, child.raw, child, 1) }
+
+pub fn array(items: Vec<Obj>) -> Obj needs { Kit } {
+    let a = NSMutableArray.make()
+    for x in items { Kit.array_add(a, x) }
+    a
+}
+/// The objects of an `NSArray`.
+pub fn list(a: Obj) -> Vec<Obj> needs { Kit } {
+    let out: Vec<Obj> = []
+    if a.raw == 0 { return out }
+    for i in 0..Kit.array_count(a) { out.push(Kit.array_at(a, i)) }
+    out
+}
+pub fn dict(pairs: Vec<(Obj, Obj)>) -> Obj needs { Kit } {
+    let d = NSMutableDictionary.make()
+    for p in pairs { Kit.dict_set(d, p.1, p.0) }
+    d
+}
+
+/// A shared handle to state that several callbacks read and change.
+///
+/// `get` copies the state out, so AppKit may be called freely with the result. Keep `read` and
+/// `edit` bodies to plain Blood: AppKit can call back into the same state while they run, which traps.
+@derive(Copy, Eq)
+pub struct Ref<T> { priv raw: u64 }
+
+pub fn Ref.new<T: std.Storable>(move value: T) -> Ref<T> { Ref<T> { raw: std.hot.box_new<T>(move value) } }
+pub fn Ref.get<T: std.Storable + std.Clone>(r: Ref<T>) -> T {
+    let held = std.hot.box_take<T>(r.raw)
+    let out = held.clone()
+    std.hot.box_put<T>(r.raw, move held)
+    out
+}
+pub fn Ref.set<T: std.Storable>(r: Ref<T>, move value: T) {
+    let old = std.hot.box_take<T>(r.raw)
+    std.hot.box_put<T>(r.raw, move value)
+    let _ = move old
+}
+pub fn Ref.read<T: std.Storable, R>(r: Ref<T>, f: T -> R from { f }) -> R { std.hot.with_box<T, R>(r.raw, f) }
+pub fn Ref.edit<T: std.Storable, R>(r: Ref<T>, f: (mut T) -> R from { f }) -> R { std.hot.with_box_mut<T, R>(r.raw, f) }
+pub fn Ref.drop<T: std.Storable>(r: Ref<T>) { let _ = std.hot.try_box_drop<T>(r.raw) }
+
+const STATE_KEY: u64 = 0x4c43_0001
+
+/// Gives a view its state. The state is freed with the view.
+pub fn Obj.put<T: std.Storable>(o: Obj, move value: T) -> Ref<T> needs { UI } {
+    let r = Ref.new<T>(move value)
+    o.hold<T>(r)
+    Kit.associate(o, STATE_KEY, Kit.number(NSNumber.class_(), r.raw), 1)
+    r
+}
+/// The state `put` gave this view.
+pub fn Obj.me<T: std.Storable>(o: Obj) -> Ref<T> needs { UI } {
+    match Kit.associated(o, STATE_KEY) { .Some(n) => Ref<T> { raw: Kit.number_value(n) }, .None => Ref<T> { raw: 0 } }
+}
+pub fn Obj.has_me(o: Obj) -> bool needs { UI } { Kit.associated(o, STATE_KEY).is_some() }
+/// Frees `r` when `o` goes away.
+pub fn Obj.hold<T: std.Storable>(o: Obj, r: Ref<T>) needs { UI } {
+    let keeper = Kit.autorelease(Kit.init(Kit.alloc(keeper_class())))
+    let free = block_object(Do.run() { => r.drop() })
+    Kit.associate(keeper, STATE_KEY, free, 1)
+    Kit.release(free)
+    o.own(keeper)
+}
+priv fn keeper_class() -> Obj needs { UI } {
+    if known(c"LCKeeper") is .Some(k) { return k }
+    let c = define(c"LCKeeper", NSObject.class_())
+    let own = c.own
+    c.on(c"dealloc", On.run() { this =>
+        if Kit.associated(this, STATE_KEY) is .Some(b) { Fire.run(block_code(b), b) }
+        Super.dealloc(this, own)
+    })
+    c.done()
+}

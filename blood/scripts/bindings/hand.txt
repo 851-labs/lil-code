@@ -1,0 +1,38 @@
+    @objc("alloc") fn alloc(c: Obj) -> Obj
+    @objc("init") fn init(o: Obj) -> Obj
+    @objc("initWithFrame:") fn init_frame(o: Obj, move r: objc.CgRect) -> Obj
+    @objc("retain") fn retain(o: Obj) -> Obj
+    @objc("release") fn release(o: Obj)
+    @objc("autorelease") fn autorelease(o: Obj) -> Obj
+    @objc("UTF8String") fn utf8(o: Obj) -> std.ffi.CStr
+    @objc("isKindOfClass:") fn is_kind(o: Obj, c: Obj) -> bool
+    @objc("addObject:") fn array_add(o: Obj, x: Obj)
+    @objc("count") fn array_count(o: Obj) -> u64
+    @objc("objectAtIndex:") fn array_at(o: Obj, i: u64) -> Obj
+    @objc("setObject:forKey:") fn dict_set(o: Obj, value: Obj, key: Obj)
+    @objc("numberWithUnsignedLongLong:") fn number(c: Obj, n: u64) -> Obj
+    @objc("unsignedLongLongValue") fn number_value(o: Obj) -> u64
+    @objc("timerWithTimeInterval:repeats:block:") fn timer(c: Obj, seconds: f64, repeats: bool, b: Obj) -> Obj
+    @objc("addTimer:forMode:") fn add_timer(o: Obj, t: Obj, mode: Obj)
+    @objc("runAnimationGroup:completionHandler:") fn animation_group(c: Obj, b: Obj, done: Obj)
+    @objc("addLocalMonitorForEventsMatchingMask:handler:") fn event_monitor(c: Obj, mask: u64, b: Obj) -> Option<Obj>
+    fn cf_string(alloc: u64, bytes: [u8], encoding: u32, external: bool) -> Obj = "CFStringCreateWithBytes"
+    fn associate(o: Obj, key: u64, value: Obj, policy: u64) = "objc_setAssociatedObject"
+    fn associated(o: Obj, key: u64) -> Option<Obj> = "objc_getAssociatedObject"
+    fn find_class(name: std.ffi.CStr) -> Option<Obj> = "objc_getClass"
+    fn allocate_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair"
+    fn register_class(c: Obj) = "objc_registerClassPair"
+    fn as_class(o: Obj) -> objc.ObjcClass = "objc_retain"
+    fn class_method(c: Obj, s: objc.ObjcSel) -> u64 = "class_getInstanceMethod"
+    fn method_types(m: u64) -> Option<std.ffi.CStr> = "method_getTypeEncoding"
+    fn class_add(c: Obj, s: objc.ObjcSel, imp: u64, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn class_adopt(c: Obj, p: Obj) -> bool = "class_addProtocol"
+    fn protocol(name: std.ffi.CStr) -> Option<Obj> = "objc_getProtocol"
+    fn imp_of(b: Obj) -> u64 = "imp_implementationWithBlock"
+    fn dispatch_async(queue: u64, b: Obj) = "dispatch_async"
+    fn dispatch_after(when: u64, queue: u64, b: Obj) = "dispatch_after"
+    fn dispatch_time(base: u64, delta: i64) -> u64 = "dispatch_time"
+    @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
+    fn now() -> f64 = "CACurrentMediaTime"
+    fn fill_rect(move r: objc.CgRect) = "NSRectFill"
+    fn beep() = "NSBeep"

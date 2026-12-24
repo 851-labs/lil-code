@@ -1,0 +1,137 @@
+/// Callbacks that can be kept: button presses, model updates, timers.
+namespace mac
+
+/// Makes a stored callback. Closures may capture `Obj`, `Ref`, `Call` and other copyable values.
+pub extern service Do {
+    @objc_block("repeatable") fn run(f: () -> ()) -> objc.ObjcBlock<fn() -> ()>
+    @objc_block("repeatable") fn index(f: i64 -> ()) -> objc.ObjcBlock<fn(i64) -> ()>
+    @objc_block("repeatable") fn flag(f: bool -> ()) -> objc.ObjcBlock<fn(bool) -> ()>
+    @objc_block("repeatable") fn number(f: f64 -> ()) -> objc.ObjcBlock<fn(f64) -> ()>
+    @objc_block("repeatable") fn object(f: Obj -> ()) -> objc.ObjcBlock<fn(Obj) -> ()>
+    @objc_block("repeatable") fn event(f: Obj -> Option<Obj>) -> objc.ObjcBlock<fn(Obj) -> Option<Obj>>
+}
+extern service Fire {
+    @indirect fn run(fp: u64, b: Obj)
+    @indirect fn index(fp: u64, b: Obj, i: i64)
+    @indirect fn flag(fp: u64, b: Obj, on: bool)
+    @indirect fn number(fp: u64, b: Obj, n: f64)
+    @indirect fn object(fp: u64, b: Obj, o: Obj)
+}
+fn block_object<Sig>(move b: objc.ObjcBlock<Sig>) -> Obj { Obj { raw: objc.block_into_raw<Sig>(move b) } }
+/// A block's code pointer sits after its class, flags and reserved words.
+fn block_code(b: Obj) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(b.raw + 16).read() }
+
+/// A stored callback without arguments. An empty one does nothing.
+@derive(Copy, Eq) pub struct Call { priv block: Option<Obj> = .None }
+@derive(Copy, Eq) pub struct CallIndex { priv block: Option<Obj> = .None }
+@derive(Copy, Eq) pub struct CallFlag { priv block: Option<Obj> = .None }
+@derive(Copy, Eq) pub struct CallNumber { priv block: Option<Obj> = .None }
+@derive(Copy, Eq) pub struct CallObject { priv block: Option<Obj> = .None }
+
+priv fn owned<Sig>(o: Obj, move b: objc.ObjcBlock<Sig>) -> Option<Obj> needs { UI } {
+    let block = block_object<Sig>(move b)
+    o.own(block)
+    Kit.release(block)
+    .Some(block)
+}
+/// Keeps a callback for as long as `o` lives.
+pub fn Obj.call(o: Obj, move b: objc.ObjcBlock<fn() -> ()>) -> Call needs { UI } { Call { block: owned(o, move b) } }
+pub fn Obj.call_index(o: Obj, move b: objc.ObjcBlock<fn(i64) -> ()>) -> CallIndex needs { UI } { CallIndex { block: owned(o, move b) } }
+pub fn Obj.call_flag(o: Obj, move b: objc.ObjcBlock<fn(bool) -> ()>) -> CallFlag needs { UI } { CallFlag { block: owned(o, move b) } }
+pub fn Obj.call_number(o: Obj, move b: objc.ObjcBlock<fn(f64) -> ()>) -> CallNumber needs { UI } { CallNumber { block: owned(o, move b) } }
+/// Also the callback for text: pass `mac.ns(text)` and read it with `mac.text`.
+pub fn Obj.call_object(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> CallObject needs { UI } { CallObject { block: owned(o, move b) } }
+
+/// Keeps the block while it runs, since the callback may drop its owner.
+pub fn Call.run(c: Call) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.run(block_code(k), k); Kit.release(k) } }
+pub fn CallIndex.run(c: CallIndex, i: i64) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.index(block_code(k), k, i); Kit.release(k) } }
+pub fn CallFlag.run(c: CallFlag, on: bool) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.flag(block_code(k), k, on); Kit.release(k) } }
+pub fn CallNumber.run(c: CallNumber, n: f64) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.number(block_code(k), k, n); Kit.release(k) } }
+pub fn CallObject.run(c: CallObject, o: Obj) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.object(block_code(k), k, o); Kit.release(k) } }
+pub fn Call.is_set(c: Call) -> bool { c.block.is_some() }
+
+const TARGET_KEY: u64 = 0x4c43_0002
+const TARGET_BLOCK: u64 = 0x4c43_0003
+
+/// Runs `b` with the sender when a control or menu item is used. Replaces an earlier `on_action`.
+pub fn Obj.on_action(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) needs { UI } {
+    let target = make(target_class())
+    let block = block_object(move b)
+    Kit.associate(target, TARGET_BLOCK, block, 1)
+    Kit.release(block)
+    Kit.associate(o, TARGET_KEY, target, 1)
+    o.set_target(.Some(target))
+    o.set_action(.Some(sel(c"fire:")))
+}
+
+/// Runs `b` on the main queue, after the current event. Safe from any thread.
+pub fn later(move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move b)
+    Kit.dispatch_async(Kit.main_queue().raw(), block)
+    Kit.release(block)
+}
+/// Runs `b` on the main queue after `seconds`.
+pub fn after(seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move b)
+    Kit.dispatch_after(Kit.dispatch_time(0, (seconds * 1.0e9).to_i64()), Kit.main_queue().raw(), block)
+    Kit.release(block)
+}
+/// A repeating timer that also runs while menus and scrolling track. Stop it with `invalidate`.
+pub fn every(seconds: f64, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } {
+    let block = block_object(move b)
+    let t = Kit.timer(NSTimer.class_(), seconds, true, block)
+    Kit.release(block)
+    Kit.add_timer(NSRunLoop.main_run_loop(), t, ns(NSRunLoopCommonModes()))
+    t
+}
+/// Runs `changes` inside an animation group, then `done`. Change views through `animator()`.
+pub fn animate(seconds: f64, timing: str, move changes: objc.ObjcBlock<fn(Obj) -> ()>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let inner = block_object(move changes)
+    let finish = block_object(move done)
+    let outer = block_object(Do.object() { context =>
+        context.set_duration(seconds)
+        context.set_timing_function(.Some(CAMediaTimingFunction.function_with_name(timing)))
+        CallObject { block: .Some(inner) }.run(context)
+    })
+    Kit.animation_group(NSAnimationContext.class_(), outer, finish)
+    for b in [inner, finish, outer] { Kit.release(b) }
+}
+/// Watches local events. The callback returns the event, or nothing to swallow it.
+pub fn watch_events(mask: u64, move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) -> Option<Obj> needs { UI } {
+    let block = block_object(move b)
+    let m = Kit.event_monitor(NSEvent.class_(), mask, block)
+    Kit.release(block)
+    m
+}
+/// Observes a notification for as long as `o` lives.
+pub fn Obj.on_notification(o: Obj, name: str, sender: Option<Obj>, move b: objc.ObjcBlock<fn(Obj) -> ()>) needs { UI } {
+    let observer = make(observer_class())
+    let block = block_object(move b)
+    Kit.associate(observer, TARGET_BLOCK, block, 1)
+    Kit.release(block)
+    NSNotificationCenter.default_center().add_observer_selector_name_object(observer, sel(c"note:"), name, sender)
+    o.own(observer)
+}
+
+priv fn target_class() -> Obj needs { UI } {
+    if known(c"LCTarget") is .Some(k) { return k }
+    let c = define(c"LCTarget", NSObject.class_())
+    c.on(c"fire:", On.object() { this, sender =>
+        if Kit.associated(this, TARGET_BLOCK) is .Some(k) { CallObject { block: .Some(k) }.run(sender) }
+    })
+    c.on(c"validateMenuItem:", On.ask_object() { _this, item => item.is_enabled() })
+    c.done()
+}
+priv fn observer_class() -> Obj needs { UI } {
+    if known(c"LCObserver") is .Some(k) { return k }
+    let c = define(c"LCObserver", NSObject.class_())
+    let own = c.own
+    c.on(c"note:", On.object() { this, note =>
+        if Kit.associated(this, TARGET_BLOCK) is .Some(k) { CallObject { block: .Some(k) }.run(note) }
+    })
+    c.on(c"dealloc", On.run() { this =>
+        NSNotificationCenter.default_center().remove_observer(this)
+        Super.dealloc(this, own)
+    })
+    c.done()
+}

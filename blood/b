@@ -1,0 +1,17 @@
+#!/bin/sh
+# Runs the pinned compiler in this workspace: ./b check, ./b test kit, ./b app, ./b pixelbook --review
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+sh "$root/scripts/toolchain.sh"
+export HOME="$(cd "$root/.toolchain" && pwd -P)/home" BLOOD_TOOLCHAIN=local
+blood="$root/.toolchain/0.0.21/blood"
+cd "$root"
+case "${1:-}" in
+app | pixelbook)
+    name=$1; shift
+    mkdir -p build
+    "$blood" build "$name.main" -o "build/$name" ${BLOOD_FLAGS:-}
+    exec "build/$name" "$@"
+    ;;
+*) exec "$blood" "$@" ;;
+esac

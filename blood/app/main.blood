@@ -1,0 +1,27 @@
+namespace app
+struct Row { title: str, clicks: u64 }
+fn row_class() -> mac.Obj needs { mac.UI, std.sys.Stdio } {
+    if mac.known(c"LCDemo") is .Some(k) { return k }
+    let c = mac.define(c"LCDemo", mac.NSView.class_())
+    c.on(c"layout", mac.On.run() { this =>
+        let s = this.me<Row>()
+        s.edit { r => r.clicks += 1 }
+        std.sys.Stdio.eprintln("layout ${s.get().title} ${s.get().clicks}")
+    })
+    c.done()
+}
+fn demo() needs { mac.UI, std.sys.Stdio } {
+    let v = mac.make_view(row_class())
+    let s = v.put(Row { title: "demo", clicks: 0 })
+    v.set_frame(mac.rect(0.0, 0.0, 100.0, 40.0))
+    let b = mac.NSButton.init_with_frame(v.bounds())
+    b.set_title("Send")
+    b.on_action(mac.Do.object() { sender => s.edit { r => r.clicks += 10 }; std.sys.Stdio.eprintln("pressed ${sender.title()}") })
+    v.add_subview(b)
+    v.layout_subtree_if_needed()
+    b.perform_click(.None)
+    std.sys.Stdio.eprintln("${s.get().clicks}")
+}
+pub fn main() needs { std.sys.Stdio } {
+    provide { std.Unsafe } { provide { mac.Live } { demo() } }
+}
