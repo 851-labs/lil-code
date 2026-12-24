@@ -35,15 +35,10 @@ fn Owner.key_name(o: Owner, provider: model.LocalProvider) -> str needs { Host }
 }
 /// The only way a key goes to the server. It is never written to a file here.
 fn Owner.save_key(o: Owner, provider: model.LocalProvider, name: str, key: str) needs { Host } fails { Failure } {
-    if !provider.supports_key() || !is_key(key) { fail setup(.KeyAccount) }
+    if !provider.supports_key() || !model.is_api_key(key) { fail setup(.KeyAccount) }
     let body = NewAccount { request_id: fresh_id()?, agent: provider.id(), name: name.clone(), auth: "apiKey", credential: key.clone() }
     let saved = o.call<AccountRecord>("account.save", std.json.encode(body))?
     if !saved.belongs_to(provider) || saved.name != name || saved.account_id.is_empty() || saved.credential_status != "apiKey" { fail .Unreadable }
-}
-fn is_key(key: str) -> bool {
-    if key.is_empty() || key.len() > 4096 { return false }
-    for i in 0..key.len() { if key.byte(i) < 33 || key.byte(i) > 126 { return false } }
-    true
 }
 
 /// The account a person chose, connected. `known` is the one this app connected last time.

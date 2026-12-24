@@ -166,7 +166,5 @@ pub fn Failure.answers_command(f: Failure) -> bool {
     !f.uncertain()
 }
 
-/// The token no longer works. Private state kept from the server must be dropped.
-pub fn Failure.revoked(f: Failure) -> bool { f is .Rejected { status, .. } && status == 401 }
 /// No later attempt with this token can succeed.
 pub fn Failure.denied(f: Failure) -> bool { f is .Rejected { status, .. } && (status == 401 || status == 403) }

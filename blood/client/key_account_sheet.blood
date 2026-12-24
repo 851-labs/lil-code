@@ -102,7 +102,7 @@ priv fn KeyAccountSheet.commit(k: KeyAccountSheet) needs { mac.UI } {
     if !k.agreed() { return }
     let p = k.me().get().parts
     let key = p.key.string_value()
-    if is_single_key(key) { k.finish(key); return }
+    if model.is_api_key(key) { k.finish(key); return }
     let problem = "Enter a single key without spaces or line breaks."
     p.validation.set_string_value(problem)
     let _ = k.window().make_first_responder(.Some(p.key))
@@ -123,15 +123,4 @@ priv fn KeyAccountSheet.finish(k: KeyAccountSheet, key: str) needs { mac.UI } {
     }
     state.window.order_out(.None)
     state.reply.run(mac.ns(key))
-}
-/// Visible ASCII without spaces. This says nothing about whether the key works.
-fn is_single_key(key: str) -> bool {
-    if key.len() < 1 || key.len() > 4096 { return false }
-    for i in 0..key.len() { if key.byte(i) < 33 || key.byte(i) > 126 { return false } }
-    true
-}
-
-test "a key is one word of visible ASCII" {
-    assert is_single_key("sample-key") && !is_single_key("")
-    for bad in ["two words", "line\nbreak", "tab\tbed", "naïve"] { assert !is_single_key(bad) }
 }

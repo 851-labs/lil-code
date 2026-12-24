@@ -158,6 +158,8 @@ priv fn model.ConversationRow.show_changes(mut row: model.ConversationRow, patch
 priv fn Workspace.permit(w: Workspace, mut s: model.ConnectedState, scope: WindowScope, now: u64) {
     let (text, recovery): (str, Option<model.Recovery>) = match w.phase {
         .Connecting => ("Connecting to the local server…", .None)
+        // Connecting again can't help while this app's own records are damaged.
+        .Retrying if w.failure == .Some(setup(.Settings)) => ("Check saved accounts in Settings", .Some(.Setup))
         .Retrying => ("Connection interrupted · Reconnect", .Some(.Reconnect))
         .Denied => ("Access denied · Check your account", .Some(.Setup))
         .Failed => (if w.failure is .Some(f) { f.message() } else { "The local server stopped." }, .Some(.Reconnect))

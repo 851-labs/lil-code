@@ -55,10 +55,9 @@ pub fn AccountSetupModel.send(m: AccountSetupModel, move action: model.SetupActi
     m.settle(move state, move effect)
 }
 priv fn AccountSetupModel.settle(m: AccountSetupModel, move state: model.AccountSetup, move effect: Option<model.SetupEffect>) needs { mac.UI } {
-    let now = state.clone()
     m.me().edit { s =>
-        s.state = now.clone()
-        if !now.signing_in() && !now.checking_tool { s.ticket = 0 }
+        s.state = state.clone()
+        if !state.signing_in() && !state.checking_tool { s.ticket = 0 }
     }
     if effect == Option.Some(model.SetupEffect.Dismiss) { m.me().get().dismiss.run(); return }
     let ticket = if effect is .Some(wanted) { m.begin(wanted) } else { 0 }

@@ -94,3 +94,8 @@ test "OpenCode needs an OpenAI model, and new consent when it changes" {
     does(mut s, .Model("openai/test-2"))
     assert !s.can_connect() && !s.allows_api
 }
+
+test "a key is one word of visible ASCII" {
+    assert is_api_key("sample-key") && !is_api_key("")
+    for bad in ["two words", "line\nbreak", "tab\tbed", "naïve"] { assert !is_api_key(bad) }
+}

@@ -138,9 +138,9 @@ pub fn Link.send(l: Link, move job: Job) {
     std.hot.box_put<Ends>(l.ends, move ends)
 }
 /// Sets something up. The answer comes back as an `Update` with this ticket.
-pub fn Link.arrange(l: Link, ticket: u64, job: SetupJob) {
+pub fn Link.arrange(l: Link, ticket: u64, move job: SetupJob) {
     let ends = std.hot.box_take<Ends>(l.ends)
-    let _ = ends.setups.try_send(SetupNote { ticket, job: job.clone() })
+    let _ = ends.setups.try_send(SetupNote { ticket, job: move job })
     std.hot.box_put<Ends>(l.ends, move ends)
 }
 /// Starts a provider's own sign-in, which opens the browser. It ends with an `Update`. An empty

@@ -18,17 +18,17 @@ pub enum Errand {
     SignIn { ticket: u64, provider: model.LocalProvider, program: str }
     CancelSignIn { ticket: u64 }
 }
-pub fn Link.run(l: Link, errands: Vec<Errand>) {
-    for errand in errands {
-        match errand {
+pub fn Link.run(l: Link, move errands: Vec<Errand>) {
+    for errand in move errands {
+        match move errand {
             .Open(shown) => l.open(shown)
             .Older(thread) => l.older(thread)
             .Connect => l.connect()
             .Refresh => l.refresh()
-            .Send(job) => l.send(job.clone())
+            .Send(job) => l.send(move job)
             .Load { ticket, scope } => l.load_drafts(ticket, scope)
             .Save { ticket, scope, window } => l.save_draft(ticket, scope, window)
-            .Arrange { ticket, job } => l.arrange(ticket, job)
+            .Arrange { ticket, job } => l.arrange(ticket, move job)
             .SignIn { ticket, provider, program } => l.sign_in(ticket, provider, program)
             .CancelSignIn { ticket } => l.cancel_sign_in(ticket)
         }

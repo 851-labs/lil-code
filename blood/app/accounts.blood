@@ -53,9 +53,11 @@ priv fn LiveApplication.work_for_panel(a: LiveApplication) needs { mac.UI } {
     let .Some(setup) = panel.setup() else { return }
     for work in setup.take_work() { a.panel_did(a.me().edit { s => s.desk.panel_work(work.ticket, work.effect) }) }
 }
-priv fn LiveApplication.panel_did(a: LiveApplication, done: (Vec<live.PanelOrder>, Vec<live.Errand>)) needs { mac.UI } {
-    a.do_errands(done.1)
-    for order in done.0 { a.order(order) }
+/// Hands the errands over whole, because one of them can hold a new key.
+priv fn LiveApplication.panel_did(a: LiveApplication, move done: (Vec<live.PanelOrder>, Vec<live.Errand>)) needs { mac.UI } {
+    let (orders, errands) = move done
+    a.me().read({ s => s.link }).run(move errands)
+    for order in orders { a.order(order) }
 }
 
 /// Every window uses this server, so all drafts are saved before it goes.

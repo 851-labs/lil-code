@@ -96,7 +96,7 @@ fn LiveApplication.show(a: LiveApplication, window: OpenWindow) needs { mac.UI }
     a.do_errands(errands)
     window.conversations.apply(state)
 }
-fn LiveApplication.do_errands(a: LiveApplication, errands: Vec<live.Errand>) needs { mac.UI } { a.me().read({ s => s.link }).run(errands) }
+fn LiveApplication.do_errands(a: LiveApplication, errands: Vec<live.Errand>) needs { mac.UI } { a.me().read({ s => s.link }).run(errands.clone()) }
 
 /// The link has news.
 fn LiveApplication.hear(a: LiveApplication) needs { mac.UI } {
