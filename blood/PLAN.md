@@ -41,7 +41,7 @@ A component is a small `Copy` struct with `pub view: mac.Obj` and, if it helps, 
 
 ## Checks
 
-- `./b check` type-checks everything. `./b test text model live` runs the tests, `./b lint` finds dead code.
+- `./b check` type-checks everything. `./b test` runs the tests, `./b lint` finds dead code.
 - Tests cover rules and calculations. They run off the main thread, so views are checked by drawing them.
 - `./b pixelbook --review [id …]` draws stories into `build/pixelbook-review`. Compare with the Swift drawing of the same story.
 - `./b app --review` draws the app's main states into `build/review`.
