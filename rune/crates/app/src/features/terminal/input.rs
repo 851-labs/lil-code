@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 /// The button that opens the terminal’s menu.
 pub const MENU: &str = "term-menu-button";
 /// Everything in the window, for moving focus out of the grid.
-const WINDOW: &str = "kit-root";
+pub const WINDOW: &str = "kit-root";
 
 /// Copy, paste and select all use Command on a Mac. Elsewhere Control belongs
 /// to the shell, so they need Shift too.

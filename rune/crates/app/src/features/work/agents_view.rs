@@ -82,7 +82,7 @@ fn delegated(app: &App, link: &Kept<ListSubagents>, k: &Kit) -> El {
                     "Open parent conversation",
                     ButtonVariant::Neutral,
                     true,
-                    move |app, _| app.open_thread(id.clone()),
+                    move |app, _| app.visit(id.clone()),
                 ));
         }
         Kept::Unknown(_) => {
@@ -417,7 +417,7 @@ fn controls(
             "Open conversation",
             ButtonVariant::Neutral,
             true,
-            move |app, _| app.open_thread(open.clone()),
+            move |app, _| app.visit(open.clone()),
         )
         .label(format!("Open conversation of {name}")),
     );

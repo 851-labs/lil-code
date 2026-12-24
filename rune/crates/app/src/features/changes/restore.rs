@@ -546,6 +546,7 @@ fn lost(k: &Kit, lost: &Lost, checking: bool) -> El {
             !checking,
             move |app, _| {
                 app.dismiss(&request);
+                app.focus = Some("restore-back".into());
                 if let Some(page) = current(app) {
                     page.lost = None;
                     page.failure = None;

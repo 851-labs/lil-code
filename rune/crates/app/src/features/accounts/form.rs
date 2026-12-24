@@ -230,7 +230,10 @@ pub(super) fn clear_key(app: &mut App, entry: &Entry) {
     };
     let label = format!("Remove the key for “{}”", ui::visible(&entry.name));
     app.send(ACCOUNT_SAVE, input, None, label, move |app, result| {
-        settled(app, &id, result);
+        if settled(app, &id, result).is_some() {
+            app.say.push("Key removed".into());
+            app.pass(format!("clear-key-{id}"), format!("key-{id}"));
+        }
     });
 }
 
@@ -288,7 +291,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) {
                     .placeholder("Work")
                     .width(None)
                     .invalid(form.name_problem.is_some())
-                    .disabled(form.sending)
+                    .read_only(form.sending)
                     .on_edit(|app: &mut App| &mut app.features.accounts.form.name)
                     .on_submit(|app: &mut App, _: &mut Tx| submit(app))
                     .build(k),
@@ -437,7 +440,7 @@ fn key_fields(k: &Kit, form: &Form) -> El {
                         .placeholder("Paste the key")
                         .width(None)
                         .invalid(form.key_problem.is_some())
-                        .disabled(form.sending)
+                        .read_only(form.sending)
                         .on_edit(|app: &mut App| {
                             app.features.accounts.form.key.as_secure_edit_mut()
                         })
@@ -450,7 +453,7 @@ fn key_fields(k: &Kit, form: &Form) -> El {
             Checkbox::new(form.billing)
                 .label(charge)
                 .wrap()
-                .disabled(form.sending)
+                .aria_disabled(form.sending)
                 .on_toggle(|app: &mut App| {
                     let form = &mut app.features.accounts.form;
                     form.billing = !form.billing;
@@ -464,7 +467,7 @@ fn key_fields(k: &Kit, form: &Form) -> El {
                     "Share this key with all my paired computers, now and later, so {agent} works there too."
                 ))
                 .wrap()
-                .disabled(form.sending)
+                .aria_disabled(form.sending)
                 .on_toggle(|app: &mut App| {
                     let form = &mut app.features.accounts.form;
                     form.sharing = !form.sharing;

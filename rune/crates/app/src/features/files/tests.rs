@@ -1392,3 +1392,13 @@ fn files_open_close_and_reset_without_losing_the_place() {
     desk.space("button", "Discard edits");
     desk.until_focused("Contents of README.md");
 }
+
+#[test]
+fn comparing_goes_to_the_way_back() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    desk.write("README.md", "theirs\n");
+    desk.until_text("Changed on disk");
+    desk.leads("Compare", "Keep editing");
+}

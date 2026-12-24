@@ -1643,3 +1643,28 @@ fn a_full_server_says_where_the_terminals_are() {
     ui.settle();
     assert!(ui.tree().contains("counting every project"));
 }
+
+#[test]
+fn settling_a_terminal_notice_goes_back_to_the_terminal() {
+    let (mut ui, _folder, proxy, _net) = lossy();
+    for press in ["Continue without it", "Retry same input", "Hide this note"] {
+        if press == "Hide this note" {
+            ui.act(|app| {
+                let id = app.features.terminal.current().unwrap().0.to_owned();
+                let session = app.features.terminal.sessions.get_mut(&id).unwrap();
+                session.gap = Some(Gap::Skipped);
+            });
+        } else {
+            focus(&mut ui);
+            proxy.lose_replies(true);
+            write(&mut ui, "#");
+            until(&mut ui, "the loss", held);
+            proxy.lose_replies(false);
+            until(&mut ui, "the connection", |app| {
+                app.features.terminal.current().unwrap().1.failure.is_none()
+            });
+        }
+        ui.space("button", press);
+        until(&mut ui, "the grid", |app| app.features.terminal.focused);
+    }
+}

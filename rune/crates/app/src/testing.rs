@@ -392,6 +392,28 @@ impl Ui {
             .into()
     }
 
+    /// Press a button from the keyboard, then expect focus on this control.
+    #[track_caller]
+    pub fn leads(&mut self, name: &str, to: &str) {
+        self.space("button", name);
+        self.until_focused(to);
+    }
+
+    /// Expect a screen reader to hear this.
+    #[track_caller]
+    pub fn hears(&mut self, words: &str) {
+        let mut heard = vec![];
+        for _ in 0..500 {
+            heard.extend(self.said());
+            if heard.iter().any(|said| said.contains(words)) {
+                return;
+            }
+            self.settle();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("“{words}” wasn’t said, only {heard:?}");
+    }
+
     /// Everything said to a screen reader since the last call.
     pub fn said(&mut self) -> Vec<String> {
         let said = self.rt().take_announcements();

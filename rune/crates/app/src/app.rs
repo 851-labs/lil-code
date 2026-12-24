@@ -20,7 +20,12 @@ use lil_rune_core::{
 use rune_kit::shell::PaneState;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use std::{cell::Cell, path::PathBuf, sync::Arc, time::SystemTime};
+use std::{
+    cell::Cell,
+    path::PathBuf,
+    sync::Arc,
+    time::{Instant, SystemTime},
+};
 use tokio::{runtime::Runtime, task::AbortHandle};
 
 /// How many places Back remembers.
@@ -188,9 +193,15 @@ pub struct App {
     /// The same for a reply: the control, and the parts of the page that end
     /// with it. Focus moves only from there, never from someone who moved on.
     pub follow: Option<(String, &'static [&'static str])>,
+    /// The same, for something that happened by itself. It moves only keyboard
+    /// focus that is on one of these controls, about to go away.
+    pub leave: Vec<(String, Vec<String>)>,
     /// The part of the window that had keyboard focus last. When the control
     /// that had it goes away, Tab goes on from there.
     pub part: Option<String>,
+    /// A Tab that went on in that part, with Shift or not, and when. The part
+    /// may have nothing to go to.
+    pub tabbed: Option<(bool, Instant)>,
     /// A place to scroll to, for a result that may land out of view.
     pub reveal: Option<String>,
     /// What a screen reader says next.
@@ -255,7 +266,9 @@ impl App {
             asked: 0,
             focus: None,
             follow: None,
+            leave: vec![],
             part: None,
+            tabbed: None,
             reveal: None,
             say: vec![],
             notices: vec![],
@@ -271,7 +284,12 @@ impl App {
         for job in jobs {
             job(self);
         }
-        self.say.extend(self.features.transcript.take_answer());
+        if let Some(words) = self.features.transcript.take_answer() {
+            self.say.push(words);
+            // What the turn's end takes away.
+            let gone = vec!["transcript-status".into(), "composer-other".into()];
+            self.leave.push(("composer-text".into(), gone));
+        }
         changed
     }
 
@@ -432,6 +450,13 @@ impl App {
     }
 
     fn arrived(&mut self) {
+        // The page that Tab would go on in is gone.
+        if self.part.as_deref().is_some_and(|part| part != "side") {
+            self.part = Some(match self.route {
+                Route::Settings(section) => format!("settings-{section:?}"),
+                _ => "main".into(),
+            });
+        }
         for feature in FEATURES {
             (feature.opened)(self);
         }
@@ -439,6 +464,23 @@ impl App {
 
     pub fn open_thread(&mut self, id: impl Into<String>) {
         self.go(Route::Thread(id.into()));
+    }
+
+    /// The pressed control goes away because of its press, or already has.
+    pub fn pass(&mut self, from: String, to: String) {
+        self.follow = Some((to.clone(), &[]));
+        self.leave.push((to, vec![from]));
+    }
+
+    /// Open a conversation from a control that goes away with its page.
+    pub fn visit(&mut self, id: impl Into<String>) {
+        self.open_thread(id);
+        let title = self
+            .thread()
+            .map(|thread| crate::ui::visible(&thread.title));
+        self.say
+            .push(title.unwrap_or_else(|| "Conversation".into()));
+        self.focus = Some("composer-text".into());
     }
 
     pub fn show_pane(&mut self, pane: Pane) {
@@ -651,9 +693,7 @@ impl App {
             Ok(value) => {
                 remember(then, item);
                 if back && !quiet {
-                    if !matches!(self.route, Route::Settings(_)) {
-                        self.follow = Some(("composer-text".into(), &["recovery"]));
-                    }
+                    self.after_notice();
                     self.confirmed(item, &value);
                     return self.refresh(&Hint::Everything);
                 }
@@ -838,12 +878,14 @@ impl App {
             .retain(|entry| entry.item.request_id != request_id);
     }
 
-    /// The pressed notice is gone, so keyboard focus needs a place to go.
+    /// The pressed notice is gone, so keyboard focus needs a place to go. It
+    /// stays with anyone who went elsewhere while they waited.
     pub fn after_notice(&mut self) {
-        self.focus = match self.route {
-            Route::Settings(_) => None,
-            _ => Some("composer-text".into()),
+        let key = match self.route {
+            Route::Settings(section) => format!("settings-tab-{section:?}"),
+            _ => "composer-text".into(),
         };
+        self.follow = Some((key, &["recovery"]));
     }
 
     fn unresolved_mut(&mut self, request_id: &str) -> Option<&mut Unresolved> {

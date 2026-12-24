@@ -206,6 +206,18 @@ fn close(app: &mut App) {
     };
 }
 
+/// The button that closes the review. A listed file has it on its card.
+fn closer(app: &App) -> String {
+    let state = &app.features.tools.extensions;
+    let path = &state.review.path;
+    let mut entries = state.list.iter().flat_map(|list| &list.entries);
+    if entries.any(|entry| entry.path == *path) {
+        text::key("ext-inspect-", path)
+    } else {
+        "ext-close".into()
+    }
+}
+
 /// Share exactly the version on screen.
 fn enable(app: &mut App) {
     let Some(project) = app.features.tools.project.clone() else {
@@ -248,9 +260,11 @@ fn enable(app: &mut App) {
                         content.extension.enabled = true;
                     }
                     app.notify(format!("Enabled “{name}”"));
+                    app.follow = Some((closer(app), &["ext-review"]));
                 }
                 Err(failure) if failure.is("extension_changed") && state.review.path == path => {
                     state.review.outdated = true;
+                    app.follow = Some(("ext-current".into(), &["ext-review"]));
                 }
                 Err(failure) => state.change_failure = Some(failure),
             }
@@ -655,7 +669,10 @@ fn review(app: &App, k: &Kit) -> El {
                     "Review current version",
                     ButtonVariant::Neutral,
                     !state.saving,
-                    move |app, _| inspect(app, again.clone()),
+                    move |app, _| {
+                        app.focus = Some(closer(app));
+                        inspect(app, again.clone());
+                    },
                 ))
                 .build(k)
                 .key("ext-outdated")

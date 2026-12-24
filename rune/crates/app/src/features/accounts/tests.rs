@@ -1175,3 +1175,25 @@ fn a_remote_sign_in_keeps_focus_with_its_buttons() {
     ui.until_shown("status", "Sign-in: Canceled");
     ui.until_focused("Start sign-in");
 }
+
+#[test]
+fn focus_stays_by_a_removed_key_or_shortcut() {
+    let mut ui = Ui::start();
+    ui.call(
+        "account.save",
+        json!({"requestId": "k", "agent": "codex", "auth": "apiKey", "name": "Metered",
+            "credential": "sk-test"}),
+    );
+    ui.act(|app| app.go(crate::Route::Settings(crate::Section::Accounts)));
+    ui.space("button", "Remove key for Metered");
+    ui.said();
+    ui.leads("Remove key", "Add key for Metered");
+    ui.hears("Key removed");
+
+    set(&ui, "shortcut.newThread", json!("cmd+j"));
+    ui.act(|app| app.go(crate::Route::Settings(crate::Section::General)));
+    ui.space("button", "Reset New conversation");
+    ui.hears("Resetting New conversation");
+    let focus = ui.focused();
+    assert!(focus.contains("New conversation"), "{focus}");
+}

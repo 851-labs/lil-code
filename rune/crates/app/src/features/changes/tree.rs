@@ -359,6 +359,10 @@ pub(super) fn wrote(
         // Nothing was done. The panel says that access ended.
         return;
     }
+    if failure.is_some() {
+        // The row that was pressed may be gone.
+        app.follow = Some(("tree-refresh".into(), &[]));
+    }
     let state = tree(app);
     state.answered = true;
     state.trouble = failure;
@@ -911,6 +915,7 @@ fn checked(k: &Kit, state: &Tree, check: &Check, now: &GitStatus) -> El {
             move |app, _| {
                 app.dismiss(&request);
                 tree(app).check = None;
+                app.focus = Some("tree-refresh".into());
                 refresh(app, true);
             },
         )))

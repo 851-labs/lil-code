@@ -18,7 +18,11 @@ use rune_kit::{
     IconButtonVariant, Kit, RadioLook, SegmentedControl, SwitchLook, Toast, ToastRegion,
     shell::{self, SidebarRow, SidebarToggle, SplitView, Toolbar},
 };
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 /// How long a notice stays.
 const NOTICE_SECONDS: f64 = 6.0;
@@ -94,6 +98,23 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
     {
         tx.focus_when_shown(key, true);
     }
+    for (key, from) in std::mem::take(&mut app.leave) {
+        if from.iter().any(|part| tx.focus_within(part)) {
+            tx.focus_when_shown(key, true);
+        }
+    }
+    match app.tabbed {
+        Some(_) if tx.focused().is_some() => app.tabbed = None,
+        Some((back, since)) if since.elapsed() >= TAB => {
+            app.tabbed = None;
+            if back {
+                tx.focus_previous_in(terminal::WINDOW, true);
+            } else {
+                tx.focus_next_in(terminal::WINDOW, true);
+            }
+        }
+        _ => {}
+    }
     if let Some(key) = app.reveal.take() {
         tx.scroll_into_view(key);
     }
@@ -102,13 +123,16 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
     }
 }
 
+/// How long a Tab may take to land before it goes on elsewhere.
+const TAB: Duration = Duration::from_millis(50);
+
 pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
     let mut changed = app.poll();
     pass_on(app, tx);
     for notice in &mut app.notices {
         if notice.until.is_none() {
             notice.until = Some(now + NOTICE_SECONDS);
-            tx.wake_after(std::time::Duration::from_secs_f64(NOTICE_SECONDS));
+            tx.wake_after(Duration::from_secs_f64(NOTICE_SECONDS));
         }
     }
     let before = app.notices.len();
@@ -144,6 +168,8 @@ fn on_key(app: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
         } else {
             tx.focus_next_in(part, true);
         }
+        app.tabbed = Some((key.mods.shift, Instant::now()));
+        tx.wake_after(TAB);
         return true;
     }
     let action = accounts::command(app, key);

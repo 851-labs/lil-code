@@ -956,3 +956,75 @@ fn nothing_is_retried_in_a_folder_it_wasnt_made_for() {
         }
     }
 }
+
+fn lose_a_reply(ui: &mut Ui, relay: &Relay) {
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": "s", "agent": "fake", "access": "none", "prompt": "hello"}),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    ui.act(move |app| app.open_thread(id));
+    ui.until_shown("button", "Copy answer");
+    relay.set(LOSE_REPLY);
+    ui.fill("Message", "again");
+    ui.key(Key::Enter);
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    ui.until_shown("button", "Retry same request");
+}
+
+/// What's typed elsewhere meanwhile mustn't end up in a message.
+#[test]
+fn a_finished_retry_never_takes_focus_from_someone_typing() {
+    let (mut ui, relay) = through();
+    lose_a_reply(&mut ui, &relay);
+    relay.set(HOLD_REPLY);
+    ui.space("button", "Retry same request");
+    ui.rt().focus_by_role("textbox", "Search conversations");
+    ui.settle();
+    relay.set(RELEASE);
+    ui.until("the receipt", |app| app.unresolved.is_empty());
+    for _ in 0..40 {
+        ui.settle();
+        assert_eq!(ui.focused(), "Search conversations");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // Someone who waited for it goes on with the message.
+    let (mut ui, relay) = through();
+    lose_a_reply(&mut ui, &relay);
+    ui.leads("Retry same request", "Message");
+}
+
+#[test]
+fn settling_a_notice_in_settings_leaves_focus_there() {
+    for press in ["I checked it", "Retry same request"] {
+        let (mut ui, relay) = through();
+        lose_a_reply(&mut ui, &relay);
+        ui.act(|app| app.go(Route::Settings(Section::Tasks)));
+        ui.leads(press, "Tasks");
+    }
+}
+
+#[test]
+fn a_name_keeps_focus_while_its_saved() {
+    let (mut ui, relay) = through();
+    ui.call(
+        "account.save",
+        json!({"requestId": "h", "agent": "codex", "auth": "subscription", "name": "Home"}),
+    );
+    ui.act(|app| app.go(Route::Settings(Section::Accounts)));
+    ui.leads("Rename Home", "Name");
+    ui.rt().paste("work");
+    ui.settle();
+    relay.set(HOLD_REPLY);
+    ui.key(Key::Enter);
+    ui.key(Key::Text(" ".into()));
+    assert_eq!(ui.focused(), "Name");
+    assert!(ui.shows("button", "Cancel"));
+    relay.set(RELEASE);
+    ui.until("the new name", |app| {
+        app.shared.accounts.iter().any(|a| a.name.contains("work"))
+    });
+}

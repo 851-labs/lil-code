@@ -214,6 +214,7 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
                     true,
                     |app, _| {
                         tree(app).trouble = None;
+                        app.focus = Some("review-back".into());
                         open(app);
                     },
                 )))

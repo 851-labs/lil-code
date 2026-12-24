@@ -436,7 +436,7 @@ fn card(
         actions = actions.child(
             rune_kit::Button::new("Open conversation")
                 .variant(ButtonVariant::Ghost)
-                .on_press(move |app: &mut App, _: &mut Tx| app.open_thread(id.clone()))
+                .on_press(move |app: &mut App, _: &mut Tx| app.visit(id.clone()))
                 .build(k)
                 .label(format!("Open conversation {name}"))
                 .key("open"),
@@ -533,6 +533,7 @@ fn checked(app: &App, k: &Kit, lost: &Lost, reading: bool) -> El {
             move |app, _| {
                 app.dismiss(&request);
                 state(app).lost = None;
+                app.focus = Some("worktrees-refresh".into());
                 load(app);
             },
         )))

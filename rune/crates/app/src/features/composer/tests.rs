@@ -1717,3 +1717,58 @@ fn a_worktree_on_another_device_is_named() {
     choose(&mut ui, "Location", "New worktree");
     ui.until_says(&format!("works in a new worktree of website on {device}"));
 }
+
+#[test]
+fn queue_controls_keep_focus_nearby() {
+    let mut ui = start();
+    converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    for (n, prompt) in ["one", "two"].iter().enumerate() {
+        ui.fill("Message", prompt);
+        enter(&mut ui, Mods::default());
+        ui.until_shown("button", &format!("Remove prompt {}", n + 1));
+    }
+    ui.until("the queue", |app| {
+        !app.features.composer.open.queue.is_busy()
+    });
+    ui.said();
+    ui.space("button", "Move prompt 2 up");
+    ui.hears("Moved to place 1");
+    ui.until_focused("Move prompt 1 up");
+    // At the end of the way it does nothing, and Space reaches nothing else.
+    ui.key(Key::Text(" ".into()));
+    assert_eq!(ui.focused(), "Move prompt 1 up");
+
+    ui.leads("Edit prompt 1", "Queued prompt 1");
+    ui.key(Key::Escape);
+    ui.until_focused("Edit prompt 1");
+    ui.leads("Edit prompt 1", "Queued prompt 1");
+    ui.rt().paste("more ");
+    ui.settle();
+    ui.key(Key::Escape);
+    ui.until_focused("Cancel editing prompt 1");
+    assert!(ui.tree().contains("more "));
+    ui.leads("Cancel editing prompt 1", "Edit prompt 1");
+
+    ui.leads("Stop", "Message");
+    ui.leads("Resume queue", "Message");
+}
+
+#[test]
+fn removing_a_file_goes_back_to_the_message() {
+    let mut ui = start();
+    ui.project("sample");
+    lists(&mut ui);
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the project", |app| !app.shared.projects.is_empty());
+    choose(&mut ui, "Project", "sample");
+    ui.act(|app| {
+        let file = files::File::new("a.txt", b"hello".to_vec());
+        send::take(app, &Place::New, vec![file]);
+    });
+    ui.leads("Remove a.txt", "Message");
+    ui.act(|app| {
+        app.features.composer.drafts.at(&Place::New).refused = vec!["x.bin isn’t text".into()];
+    });
+    ui.leads("OK", "Message");
+}

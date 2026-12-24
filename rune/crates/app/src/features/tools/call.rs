@@ -758,6 +758,7 @@ impl Form<'_> {
                     if let Some(values) = state(app).values() {
                         values.remove(&list, id);
                     }
+                    app.focus = Some(text::key("mcp-add", &list));
                 },
             )
             .label(format!("Remove {name}"));

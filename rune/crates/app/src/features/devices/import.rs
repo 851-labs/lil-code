@@ -227,6 +227,7 @@ fn import(app: &mut App) {
                     // Don't pull the person away from somewhere else.
                     if app.route == Route::Settings(Section::Import) {
                         app.open_thread(done.thread_id);
+                        app.follow = Some(("composer-text".into(), &[]));
                     }
                 }
                 Err(failure) if failure.is("stale_preview") => {
@@ -487,7 +488,7 @@ fn reviewed(app: &App, review: &Review, k: &Kit) -> El {
                     "Open it",
                     ButtonVariant::Neutral,
                     true,
-                    move |app, _| app.open_thread(thread.clone()),
+                    move |app, _| app.visit(thread.clone()),
                 )))
                 .build(k)
                 .key("import-earlier-note"),

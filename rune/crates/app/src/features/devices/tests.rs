@@ -620,3 +620,24 @@ fn pairing_keeps_focus_near_what_changed() {
     a.until("the new device", |app| peers(app) == 2);
     a.until_focused("Create invitation");
 }
+
+#[test]
+fn tab_goes_on_after_an_import() {
+    let mut demo = Demo::new();
+    demo.codex(&[]);
+    demo.preview("one.jsonl");
+    demo.ui
+        .space("checkbox", "I’ve read this text and it’s fine to share");
+    demo.ui.space("button", "Import history");
+    demo.ui
+        .until("the conversation", |app| app.thread().is_some());
+    demo.ui.hold();
+    demo.ui.settle();
+    demo.ui.key(rune::Key::Tab);
+    let start = std::time::Instant::now();
+    while demo.ui.focused().is_empty() {
+        assert!(start.elapsed().as_secs() < 10, "Tab did nothing");
+        std::thread::sleep(Duration::from_millis(10));
+        demo.ui.settle();
+    }
+}

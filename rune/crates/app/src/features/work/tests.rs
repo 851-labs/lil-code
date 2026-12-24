@@ -899,3 +899,49 @@ fn the_last_earlier_runs_take_focus_from_their_button() {
     ui.space("button", "Show earlier runs");
     ui.until_focused("Open the conversation from run 2");
 }
+
+#[test]
+fn agents_lead_to_their_conversations() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    let parent = start_thread(&ui, Some(&project), "read", "wait");
+    thread_is(&mut ui, &parent, "running");
+    open_agents(&mut ui, &parent);
+    ui.until_shown("button", "Start agent");
+    for (number, prompt) in [(1, "wait"), (2, "hello"), (3, "hello"), (4, "hello")] {
+        ui.fill("What should the agent do?", prompt);
+        ui.space("button", "Start agent");
+        ui.until_shown("button", &format!("Open conversation of agent {number}"));
+    }
+    // There's no room for a fifth, so the form is gone.
+    ui.until_focused("Open conversation of agent 4");
+    ui.leads("Stop agent 1", "Open conversation of agent 1");
+    ui.space("button", "Open conversation of agent 1");
+    // Nothing can be sent there, so Tab goes on in it.
+    ui.until_shown("button", "Open parent conversation");
+    ui.settle();
+    ui.key(rune::Key::Tab);
+    let start = std::time::Instant::now();
+    while ui.focused().is_empty() {
+        assert!(start.elapsed().as_secs() < 10, "Tab did nothing");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        ui.settle();
+    }
+    ui.leads("Open parent conversation", "Message");
+}
+
+#[test]
+fn a_run_leads_to_its_conversation() {
+    let mut ui = Ui::start();
+    let project = ui.project("Website");
+    enable(&ui);
+    let task = event_task(&ui, &project, "hello");
+    open_tasks(&mut ui);
+    ui.space("button", "Run now: hello");
+    if ui.app().confirm.is_some() {
+        ui.space("button", "Run now");
+    }
+    latest(&mut ui, &task, "completed");
+    ui.space("button", "Show runs: hello");
+    ui.leads("Open the conversation from run 1", "Message");
+}

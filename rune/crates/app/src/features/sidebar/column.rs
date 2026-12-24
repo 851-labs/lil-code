@@ -112,7 +112,10 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
                     "Dismiss",
                     ButtonVariant::Ghost,
                     true,
-                    |app, _| app.features.sidebar.problem = None,
+                    |app, _| {
+                        app.features.sidebar.problem = None;
+                        app.focus = Some("sidebar-new".into());
+                    },
                 )),
         );
     }
@@ -319,7 +322,7 @@ fn body(app: &App, k: &Kit) -> El {
         } else {
             ("No matches", "Search looks at titles and projects.")
         };
-        return ui::empty(k, title, detail);
+        return ui::empty(k, title, detail).role("status").label(title);
     }
     let (kit, open) = (k.clone(), app.thread_id());
     let list = col()

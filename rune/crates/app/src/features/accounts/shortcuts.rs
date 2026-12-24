@@ -295,7 +295,11 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
                         "Reset",
                         ButtonVariant::Ghost,
                         allowed,
-                        move |app, _| change(app, [(action.preference(), None)]),
+                        move |app, _| {
+                            app.focus = Some(format!("shortcut-{}", action.key()));
+                            app.say.push(format!("Resetting {}", action.name()));
+                            change(app, [(action.preference(), None)]);
+                        },
                     )
                     .label(name),
                 ),
@@ -337,7 +341,7 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
         ));
     }
     for (name, value) in foreign {
-        let preference = format!("shortcut.{name}");
+        let (preference, spoken) = (format!("shortcut.{name}"), name.clone());
         let shown = parse(value).map_or_else(|| value.clone(), |keys| keys.menu_display());
         list = list.child(
             row()
@@ -361,7 +365,11 @@ pub(super) fn view(app: &App, k: &Kit, shared: &BTreeMap<String, String>) -> El 
                         "Reset",
                         ButtonVariant::Ghost,
                         allowed,
-                        move |app, _| change(app, [(preference.clone(), None)]),
+                        move |app, _| {
+                            app.focus = Some("settings-tab-General".into());
+                            app.say.push(format!("Resetting {spoken}"));
+                            change(app, [(preference.clone(), None)]);
+                        },
                     )
                     .label(format!("Reset {name}")),
                 ),

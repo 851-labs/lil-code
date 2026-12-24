@@ -456,7 +456,17 @@ fn resume(app: &App, k: &Kit, thread: &Thread, view: &View) -> El {
                 turn_id,
                 queue_id,
             };
-            change::<_, Receipt>(app, QUEUE_RESUME, input, "Resume the queue", |_, _| {});
+            change::<_, Receipt>(
+                app,
+                QUEUE_RESUME,
+                input,
+                "Resume the queue",
+                |app, failure| {
+                    if failure.is_none() {
+                        app.follow = Some(("composer-text".into(), &["queue-resume"]));
+                    }
+                },
+            );
         },
     )
 }
@@ -523,7 +533,17 @@ fn line(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, count: usize) -> 
                 attachment_ids: None,
                 position: Some(to),
             };
-            change::<_, Ack>(app, QUEUE_UPDATE, input, "Move a queued prompt", |_, _| {});
+            change::<_, Ack>(
+                app,
+                QUEUE_UPDATE,
+                input,
+                "Move a queued prompt",
+                move |app, failure| {
+                    if failure.is_none() {
+                        app.say.push(format!("Moved to place {to}"));
+                    }
+                },
+            );
         }
     };
     let (start_thread, start_id) = (thread.thread_id.clone(), id.clone());
@@ -654,8 +674,14 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
         && may_change(app, item)
         && app.allows(QUEUE_UPDATE, thread.project_id.as_deref());
     let at = (thread.thread_id.clone(), item.queue_id.clone());
-    let (typing, typed, submit, save, cancel) =
-        (at.clone(), at.clone(), at.clone(), at.clone(), at);
+    let (typing, typed, submit, save, cancel, escape) = (
+        at.clone(),
+        at.clone(),
+        at.clone(),
+        at.clone(),
+        at.clone(),
+        at,
+    );
     let id = &item.queue_id;
     col()
         .grow(1.0)
@@ -685,6 +711,22 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                         back(tx, &submit.1);
                     }
                 })
+                .on_key(
+                    move |app: &mut App, key: &rune::KeyEvent, tx: &mut rune::Tx| {
+                        if key.key != rune::Key::Escape || app.features.composer.open.queue.busy {
+                            return false;
+                        }
+                        let edit = app.features.composer.drafts.edit(&escape.0, &escape.1);
+                        if edit.is_some_and(|edit| edit.typed) {
+                            // Leaving the field mustn't lose words.
+                            tx.focus(format!("queue-cancel-{}", escape.1), true);
+                        } else {
+                            drop_edit(app, &escape.0, &escape.1);
+                            back(tx, &escape.1);
+                        }
+                        true
+                    },
+                )
                 .build(k)
                 .key(format!("queue-editor-{id}"))
                 .w_full(),

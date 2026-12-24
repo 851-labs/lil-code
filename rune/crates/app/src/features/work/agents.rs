@@ -210,7 +210,7 @@ pub fn load(app: &mut App) {
         SUBAGENT_LIST,
         subject.query(),
         project.as_deref(),
-        move |app, result| {
+        move |app, result: Result<Children, _>| {
             let agents = state(app);
             let Some(again) = agents.gate.finish(ticket) else {
                 return;
@@ -218,8 +218,17 @@ pub fn load(app: &mut App) {
             match result {
                 Ok(list) => {
                     agents.failure = None;
+                    let last = list.children.last();
+                    let last = last.map(|child| format!("agent-open-{}", child.thread_id));
                     agents.list = Some(list);
                     agents.applied += 1;
+                    let full = app
+                        .thread()
+                        .is_some_and(|thread| blocked(app, thread).is_some());
+                    if let Some(last) = last.filter(|_| full) {
+                        // The form for another one goes away.
+                        app.leave.push((last, vec!["agents-start".into()]));
+                    }
                 }
                 Err(failure) => {
                     agents.stop_waiting();
@@ -403,7 +412,9 @@ pub fn stop(app: &mut App, link: &ListSubagents, thread_id: &str, turn_id: &str)
             let agents = state(app);
             agents.stopping.remove(&child);
             match result {
-                Ok(_) => {}
+                Ok(_) => {
+                    app.pass(format!("agent-stop-{child}"), format!("agent-open-{child}"));
+                }
                 Err(failure) if here => agents.problem = Some(failure),
                 Err(failure) => app.notify(format!("The agent didn’t stop: {failure}")),
             }

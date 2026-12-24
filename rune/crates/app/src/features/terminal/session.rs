@@ -478,6 +478,7 @@ pub fn resend(app: &mut App, id: &str) {
     }
     if let Some(held) = session.held.take() {
         dispatch(app, id, held.request_id, held.bytes, true);
+        app.focus = Some(format!("term-screen-{id}"));
     }
 }
 
@@ -487,6 +488,7 @@ pub fn discard(app: &mut App, id: &str) {
         session.held = None;
         session.queue = Zeroizing::default();
     }
+    app.focus = Some(format!("term-screen-{id}"));
     wake(app, id);
 }
 

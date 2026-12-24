@@ -556,7 +556,10 @@ fn alerts(k: &Kit, id: &str, session: &Session) -> Option<El> {
                     "term-gap-hide",
                     &glyphs::CLOSE,
                     "Hide this note",
-                    move |app, _| with(app, &id, |session| session.gap = None),
+                    move |app, _| {
+                        with(app, &id, |session| session.gap = None);
+                        app.focus = Some(format!("term-screen-{id}"));
+                    },
                 ))
                 .build(k)
                 .key("term-gap")

@@ -2378,3 +2378,29 @@ fn a_pull_request_found_after_a_lost_reply_takes_focus() {
     ui.space("button", "See #8");
     ui.until_focused("Back to pull requests");
 }
+
+#[test]
+fn focus_stays_with_changes_that_moved_on() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "one\n").unwrap();
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ui.until_shown("button", "Stage README.md");
+    fs::write(repo.join("README.md"), "two, unseen\n").unwrap();
+    ui.leads("Stage README.md", "Refresh");
+    ready(&mut ui);
+    ui.space("button", "Stage README.md");
+    ready(&mut ui);
+    ui.space("button", "Review and commit");
+    ui.fill("Commit message", "Keep these words");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    fs::write(repo.join("sneaky.txt"), "staged elsewhere\n").unwrap();
+    git(&repo, &["add", "sneaky.txt"]);
+    ui.space("button", "Commit to main");
+    until_text(&mut ui, "so nothing was committed");
+    ui.leads("Show latest", "Back to files");
+}

@@ -983,6 +983,12 @@ fn a_failed_reload_keeps_the_list_and_offers_a_retry() {
 #[test]
 fn a_list_that_never_loaded_says_so_once() {
     let mut ui = Ui::start();
+    // A reply still on its way would be taken for the next one's.
+    ui.until("the first lists", |app| {
+        let sidebar = &app.features.sidebar;
+        sidebar.loads.projects_ready && !sidebar.settling
+    });
+    ui.settle();
     ui.server.stop();
     ui.act(|app| {
         app.features.sidebar = Default::default();
@@ -1593,4 +1599,67 @@ fn adding_a_folder_twice() {
     ui.press("button", "Add project");
     ui.until_says("This folder is already a project");
     assert!(!ui.tree().contains("project.bind"));
+}
+
+#[test]
+fn a_row_that_moves_away_leaves_focus_beside_it() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    let b = done(&ui, "Beta");
+    until_rows(&mut ui, &["Beta", "Alpha"]);
+    ui.said();
+    menu(&mut ui, &b);
+    ui.space("menuitem", "Archive");
+    ui.hears("Archived “Beta”");
+    let focus = ui.focused();
+    assert!(focus.contains("Alpha"), "{focus}");
+    ui.until("the move", |app| {
+        app.shared.threads.iter().any(|thread| thread.archived)
+    });
+    ui.settle();
+    menu(&mut ui, &a);
+    ui.space("menuitem", "Archive");
+    ui.hears("Archived “Alpha”");
+    ui.until_focused("New conversation");
+    ui.act(|app| {
+        app.features.sidebar.problem = Some(lil_rune_core::Failure::Invalid("No.".into()));
+    });
+    ui.leads("Dismiss", "New conversation");
+    ui.fill("Search conversations", "nothing like this");
+    ui.until_shown("status", "No matches");
+}
+
+#[test]
+fn a_new_section_gives_focus_back() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    until_rows(&mut ui, &["Alpha"]);
+    menu(&mut ui, &a);
+    ui.press("menuitem", "Move to section");
+    ui.press("menuitem", "New section…");
+    ui.key(rune::Key::Escape);
+    let focus = ui.focused();
+    assert!(focus.contains("Alpha"), "{focus}");
+    ui.press("button", "Organize conversations");
+    ui.press("menuitem", "New section…");
+    ui.key(rune::Key::Escape);
+    ui.until_focused("Organize conversations");
+    ui.press("button", "Organize conversations");
+    ui.press("menuitem", "New section…");
+    ui.rt().paste("Later");
+    ui.settle();
+    ui.said();
+    ui.key(rune::Key::Enter);
+    ui.hears("Created section “Later”");
+    ui.settle();
+    let start = std::time::Instant::now();
+    while !ui.focused().contains("Later") {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{}",
+            ui.focused()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        ui.settle();
+    }
 }

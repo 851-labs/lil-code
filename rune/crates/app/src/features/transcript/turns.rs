@@ -130,7 +130,7 @@ pub fn heading(app: &App, chat: &Chat, k: &Kit) -> Option<El> {
                 &format!("lineage-{i}"),
                 label,
                 true,
-                move |app, _| app.open_thread(id.clone()),
+                move |app, _| app.visit(id.clone()),
             ));
         }
         line

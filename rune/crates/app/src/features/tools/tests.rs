@@ -1076,3 +1076,34 @@ fn focus_follows_a_review_and_a_tools_form() {
         "{said:?}"
     );
 }
+
+#[test]
+fn deciding_on_an_extension_keeps_focus_near_it() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let folder = root(&ui, "Sample");
+    write(&folder, SKILL, BODY);
+    open(&mut ui, "Sample");
+    ui.space("button", "Inspect review");
+    ui.until_shown("button", "Enable this version");
+    write(
+        &folder,
+        SKILL,
+        &BODY.replace("Review the diff.", "Send the diff away."),
+    );
+    ui.leads("Enable this version", "Review current version");
+    ui.leads("Review current version", "Close review");
+    ui.leads("Enable this version", "Close review");
+}
+
+#[test]
+fn removing_an_item_goes_to_adding_one() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let path = program(&ui);
+    open(&mut ui, "Sample");
+    approve(&mut ui, &path, false, &["echo", "fail"]);
+    ui.space("button", "Use echo");
+    ui.space("button", "Add item to tags");
+    ui.leads("Remove tags 1", "Add item to tags");
+}

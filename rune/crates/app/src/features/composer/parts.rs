@@ -116,7 +116,8 @@ pub fn tool(
     IconButton::new(glyph)
         .variant(IconButtonVariant::GhostMuted)
         .label(label.to_owned())
-        .disabled(!enabled)
+        // Focus stays on one that turns off, as in `ui::button`.
+        .aria_disabled(!enabled)
         .on_press(press)
         .build(k)
         .key(key.to_owned())
@@ -401,6 +402,7 @@ fn chip(k: &Kit, place: &Place, file: &File, frozen: bool) -> El {
                 let draft = app.features.composer.drafts.at(&place);
                 draft.files.retain(|file| file.id != id);
                 draft.refused.clear();
+                app.focus = Some("composer-text".into());
                 drafts::touch(app);
             },
         ))
@@ -425,7 +427,10 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
                     "OK",
                     ButtonVariant::Neutral,
                     true,
-                    move |app, _| app.features.composer.drafts.at(&place).refused.clear(),
+                    move |app, _| {
+                        app.features.composer.drafts.at(&place).refused.clear();
+                        app.focus = Some("composer-text".into());
+                    },
                 )))
                 .build(k)
                 .key("composer-refused")
@@ -494,6 +499,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
                 true,
                 move |app, _| {
                     app.features.composer.drafts.at(&place).pending = None;
+                    app.focus = Some("composer-text".into());
                     drafts::touch(app);
                 },
             )));

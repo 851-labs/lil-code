@@ -179,7 +179,6 @@ pub fn archive(app: &mut App, id: &str) {
         action: "Archive".into(),
         danger: false,
         run: Box::new(move |app| {
-            app.focus = Some("sidebar-new".into());
             archived(app, &id, true);
         }),
     });
@@ -191,12 +190,42 @@ pub fn restore(app: &mut App, id: &str) {
 
 fn archived(app: &mut App, id: &str, archived: bool) {
     let verb = if archived { "Archive" } else { "Restore" };
-    let label = format!("{verb} {}", title(app, id));
+    let name = title(app, id);
+    let label = format!("{verb} {name}");
     let input = ThreadUpdate {
         archived: Some(archived),
         ..blank(id)
     };
-    update(app, input, label);
+    // The row goes to another part of the list, so go on beside it.
+    app.focus = Some(neighbor(app, id));
+    let project = thread(app, id).and_then(|t| t.project_id.clone());
+    let done = if archived { "Archived" } else { "Restored" };
+    app.send(
+        THREAD_UPDATE,
+        input,
+        project.as_deref(),
+        label,
+        move |app, result| {
+            if result.is_ok() {
+                app.say.push(format!("{done} {name}"));
+            }
+            settle(app, result);
+        },
+    );
+}
+
+/// The conversation listed after this one, or before it.
+fn neighbor(app: &App, id: &str) -> String {
+    let rows = app.features.sidebar.rows.iter();
+    let ids: Vec<_> = rows
+        .filter_map(|row| match row {
+            Row::Thread { id, .. } => Some(id),
+            Row::Heading { .. } => None,
+        })
+        .collect();
+    let at = ids.iter().position(|other| *other == id);
+    let near = at.and_then(|at| ids.get(at + 1).or_else(|| ids.get(at.checked_sub(1)?)));
+    near.map_or_else(|| "sidebar-new".into(), |id| (*id).clone())
 }
 
 pub fn place(app: &mut App, id: &str, placement: Placement) {
@@ -472,7 +501,9 @@ pub fn cancel(app: &mut App, tx: &mut Tx) {
     match edit.subject {
         Subject::Thread(id) => tx.focus_when_shown(id, true),
         Subject::Section(id) => tx.focus_when_shown(Group::Section(id).key(), true),
-        Subject::NewSection(_) => {}
+        // From a conversation's menu, or the list's own.
+        Subject::NewSection(Some(id)) => tx.focus_when_shown(id, true),
+        Subject::NewSection(None) => tx.focus_when_shown("sidebar-organize", true),
     }
 }
 
@@ -569,17 +600,24 @@ pub fn save(app: &mut App) {
         }
         Subject::NewSection(member) => {
             let label = format!("Create section “{name}”");
+            let made = format!("Created section “{name}”");
             let input = CreateSection {
                 request_id: id.clone(),
                 name,
             };
             app.send(SECTION_CREATE, input, None, label, move |app, result| {
-                if let (Ok(made), Some(member)) = (&result, member) {
-                    let placement = Placement::Section {
-                        section_id: made.section_id.clone(),
-                        before_thread_id: None,
-                    };
-                    place(app, &member, placement);
+                if let Ok(section) = &result {
+                    app.say.push(made);
+                    let section_id = section.section_id.clone();
+                    let row = Group::Section(section_id.clone()).key();
+                    app.follow = Some((row, &["new-section"]));
+                    if let Some(member) = member {
+                        let placement = Placement::Section {
+                            section_id,
+                            before_thread_id: None,
+                        };
+                        place(app, &member, placement);
+                    }
                 }
                 saved(app, &id, result);
             });

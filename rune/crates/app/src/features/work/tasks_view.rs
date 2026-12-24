@@ -599,7 +599,7 @@ fn run_row(app: &App, task: &Task, run: &Run, k: &Kit, h24: bool) -> El {
                 "Open",
                 ButtonVariant::Ghost,
                 true,
-                move |app, _| app.open_thread(thread.clone()),
+                move |app, _| app.visit(thread.clone()),
             )
             .label(format!("Open the conversation from run {number}")),
         );

@@ -16,7 +16,11 @@ use crate::{App, Hint, ui};
 use activity::Recorded;
 use attachments::File;
 use chat::{Chat, Row};
-use lil_rune_core::{Failure, Gate, Prepared, model::Activity};
+use lil_rune_core::{
+    Failure, Gate, Prepared,
+    model::{Activity, Open},
+    protocol::Status,
+};
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, diff::DiffState};
 use serde_json::Value;
@@ -88,6 +92,9 @@ pub struct State {
     news: Option<&'static str>,
     /// The turn that was last seen running.
     running: Option<String>,
+    /// The latest turn when it was last looked at. A short one may never be
+    /// seen running.
+    latest: Option<String>,
     /// A finished answer for a screen reader.
     answer: Option<String>,
 }
@@ -122,6 +129,7 @@ impl Default for State {
             refused: HashMap::new(),
             news: None,
             running: None,
+            latest: None,
             answer: None,
         }
     }
@@ -181,14 +189,26 @@ impl State {
     fn listen(&mut self) {
         let Some(chat) = &self.chat else { return };
         let turn = &chat.thread.turn_id;
+        let before = self.latest.replace(turn.clone());
+        let new = before.is_some_and(|before| before != *turn);
         if chat.thread.status.activity() == Activity::Active {
             self.running = Some(turn.clone());
-        } else if self.running.take().as_ref() == Some(turn) {
-            let answer = chat.answer(turn);
-            if !answer.is_empty() {
-                let name = turns::agent(&chat.thread.agent);
-                self.answer = Some(format!("{name}: {}", ui::visible(&answer)));
-            }
+        } else if self.running.take().as_ref() == Some(turn) || new {
+            let name = turns::agent(&chat.thread.agent);
+            let answer = ui::visible(&chat.answer(turn));
+            // Part of an answer mustn't pass for a finished one.
+            let end = match &chat.thread.status {
+                Open::Known(Status::Failed) => Some("failed"),
+                Open::Known(Status::Interrupted) => Some("was interrupted"),
+                Open::Known(Status::Cancelled) => Some("was stopped"),
+                _ if answer.is_empty() => Some("finished"),
+                _ => None,
+            };
+            self.answer = Some(match end {
+                Some(end) if answer.is_empty() => format!("{name} {end}."),
+                Some(end) => format!("{name} {end}. Its answer so far: {answer}"),
+                None => format!("{name}: {answer}"),
+            });
         }
     }
 

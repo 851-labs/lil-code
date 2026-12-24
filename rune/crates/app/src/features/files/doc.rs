@@ -833,6 +833,7 @@ pub fn compare(app: &mut App) {
         ready: false,
         hidden: None,
     });
+    app.focus = Some("files-keep".into());
     // Large texts take a while to compare, so keep that off the window.
     let work = app
         .link

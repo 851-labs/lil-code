@@ -24,7 +24,7 @@ use screen::Size;
 use session::{Session, Shell, Shells};
 use std::collections::{HashMap, HashSet};
 
-pub use input::on_ime;
+pub use input::{WINDOW, on_ime};
 pub use view::pane;
 
 /// Every method this feature owns, each reachable from its views.

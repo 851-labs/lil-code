@@ -1599,3 +1599,35 @@ fn a_bare_address_with_a_name_before_its_host_asks_first() {
     let confirm = ui.app().confirm.as_ref().unwrap();
     assert_eq!(confirm.body, "It goes to evil.example.");
 }
+
+#[test]
+fn how_a_turn_ended_is_said() {
+    let mut ui = Ui::start();
+    start(&mut ui, "hello");
+    ui.until("the first turn", idle);
+    for (prompt, words) in [
+        ("crash", "Test agent failed"),
+        ("wait", "Test agent was stopped"),
+    ] {
+        ui.said();
+        ui.fill("Message", prompt);
+        ui.key(rune::Key::Enter);
+        if prompt == "wait" {
+            ui.leads("Stop", "Message");
+        }
+        ui.hears(words);
+    }
+}
+
+#[test]
+fn opening_the_original_takes_focus_there() {
+    let mut ui = Ui::start();
+    start(&mut ui, "hello");
+    ui.until("the first turn", idle);
+    ui.space("button", "Fork here");
+    ui.space("button", "Fork");
+    ui.until_shown("button", "Open original");
+    ui.said();
+    ui.leads("Open original", "Message");
+    ui.hears("hello");
+}
