@@ -48,8 +48,14 @@ pub(super) struct Form {
 }
 
 impl Form {
-    /// The connection ended. A key and the consent for it go with it.
+    /// The connection ended. A key and the consent for it go with it. So does
+    /// a form that was sent: its answer is said, and sending it again could
+    /// make a second account.
     pub fn forget(&mut self) {
+        if self.sending {
+            *self = Self::default();
+            return;
+        }
         self.key.clear_and_hide();
         self.billing = false;
         self.sharing = false;

@@ -1240,3 +1240,69 @@ fn reconnecting_keeps_the_form_but_not_the_key() {
     let form = &ui.app().features.accounts.form;
     assert!(form.key_is_empty() && !form.agreed());
 }
+
+/// Its answer used to find nobody waiting, and the button stayed "Starting…".
+#[test]
+fn a_sign_in_that_starts_over_a_reconnection_goes_on() {
+    use crate::recovery::{Act, tapped};
+    for lost in [false, true] {
+        let (mut ui, tap) = tapped(Server::start());
+        settings(&mut ui, Section::Accounts);
+        ui.until_shown("button", "Check Codex");
+        save(&ui, "codex", "subscription", "Work");
+        ui.act(|app| app.refresh(&Hint::Everything));
+        ui.until("the account", |app| app.shared.accounts.len() == 1);
+        let _host = pair(&mut ui);
+        tap.set("remote.login.start", Act::HoldReply);
+        reach(&mut ui, "login-start", "Start sign-in");
+        pause(&mut ui, 600);
+        ui.reconnect();
+        assert!(!ui.shows("button", "Starting…"));
+        if lost {
+            tap.set("remote.login.start", Act::LoseReply);
+            ui.until("the loss", |app| app.unresolved.len() == 1);
+            tap.pass();
+            ui.press("button", "Retry same request");
+        } else {
+            tap.pass();
+        }
+        ui.until("the sign-in", |app| {
+            app.unresolved.is_empty() && app.features.accounts.login.session.is_some()
+        });
+        pause(&mut ui, 300);
+        assert!(attempts(&mut ui, "remote.login.read") > 0);
+    }
+}
+
+#[test]
+fn an_account_saved_over_a_reconnection_closes_its_form() {
+    use crate::recovery::{Act, tapped};
+    for name in ["Fresh", "Taken"] {
+        let (mut ui, tap) = tapped(Server::start());
+        settings(&mut ui, Section::Accounts);
+        ui.until_shown("button", "Check Codex");
+        save(&ui, "codex", "subscription", "Taken");
+        ui.act(|app| app.refresh(&Hint::Everything));
+        ui.until("the account", |app| app.shared.accounts.len() == 1);
+        ui.press("button", "Add account");
+        ui.fill("Name", name);
+        tap.set("account.save", Act::HoldReply);
+        ui.press("button", "Add");
+        pause(&mut ui, 500);
+        ui.reconnect();
+        assert!(!ui.app().features.accounts.form.is_open());
+        tap.pass();
+        ui.until("the answer", |app| {
+            let mut notices = app.notices.iter();
+            notices.any(|notice| notice.text.contains(name))
+        });
+    }
+}
+
+fn pause(ui: &mut Ui, ms: u64) {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_millis(ms) {
+        ui.settle();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}

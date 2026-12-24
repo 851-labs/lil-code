@@ -253,13 +253,21 @@ fn offer(app: &mut App, id: String, mut made: Invitation) {
     tick(app, id);
 }
 
-/// An invitation whose first answer was lost. Unless there's a newer one, it's
-/// shown, since a code that works shouldn't exist out of sight.
+/// A command whose first answer was lost. An invitation is shown unless
+/// there's a newer one, since a code that works shouldn't exist out of sight.
 pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
-    if item.method != DEVICE_INVITE.name() || state(app).invitation.is_some() {
+    if item.method == DEVICE_REVOKE.name() {
+        // The server cancels open invitations with the removal.
+        state(app).invitation = None;
+    }
+    if item.method != DEVICE_INVITE.name() {
         return;
     }
     if let Ok(made) = Invitation::deserialize(value) {
+        let shown = state(app).invitation.as_ref();
+        if shown.is_some_and(|shown| shown.expires_at > made.expires_at) {
+            return;
+        }
         state(app).invite_failure = None;
         offer(app, item.request_id.clone(), made);
         if app.route != Route::Settings(Section::Devices) {

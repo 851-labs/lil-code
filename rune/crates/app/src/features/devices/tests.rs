@@ -687,3 +687,66 @@ fn reconnecting_keeps_an_invitation_and_a_typed_code() {
     });
     assert!(a.app().features.devices.pairing.invitation.is_none());
 }
+
+fn code(app: &App) -> Option<&str> {
+    let shown = app.features.devices.pairing.invitation.as_ref();
+    shown.map(|shown| shown.code.as_str())
+}
+
+/// The server had replaced it, and the app kept offering the dead one.
+#[test]
+fn a_replaced_invitation_is_shown_when_confirmed_later() {
+    use crate::recovery::{Act, tapped};
+    for again in [false, true] {
+        let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+        devices(&mut a);
+        let old = invite(&mut a);
+        if again {
+            tap.set("device.invite", Act::LoseReply);
+            press(&mut a, "button", "Replace");
+            a.until("the loss", |app| app.unresolved.len() == 1);
+            tap.pass();
+            press(&mut a, "button", "Retry same request");
+        } else {
+            tap.set("device.invite", Act::HoldReply);
+            press(&mut a, "button", "Replace");
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_millis(500) {
+                a.settle();
+            }
+            a.reconnect();
+            tap.pass();
+        }
+        let before = old.to_string();
+        a.until("the new code", move |app| {
+            code(app).is_some_and(|code| code != before)
+        });
+        let new = code(a.app()).unwrap().to_owned();
+        let mut b = device();
+        devices(&mut b);
+        join(&mut b, &new);
+        b.until("the group", |app| peers(app) == 2);
+    }
+}
+
+#[test]
+fn a_removal_confirmed_later_hides_the_invitation_it_ended() {
+    use crate::recovery::{Act, tapped};
+    let (mut a, tap) = tapped(Server::with(&["--peer-bind", "127.0.0.1:0"]));
+    devices(&mut a);
+    let first = invite(&mut a);
+    let mut b = device();
+    devices(&mut b);
+    join(&mut b, &first);
+    a.until("the new device", |app| peers(app) == 2);
+    invite(&mut a);
+    let peer = id(&mut b);
+    tap.set("device.revoke", Act::LoseReply);
+    press(&mut a, "button", &format!("Remove Device {}", &peer[..8]));
+    press(&mut a, "button", "Remove device");
+    a.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    press(&mut a, "button", "Retry same request");
+    a.until("the answer", |app| app.unresolved.is_empty());
+    assert_eq!(code(a.app()), None);
+}

@@ -49,17 +49,18 @@ pub(super) struct Login {
 
 impl Login {
     /// Keep the sign-in, which goes on without this connection, but not its
-    /// link. The next look brings that back.
+    /// link. The next look brings that back. A start or cancel on its way is
+    /// answered through [`resumed`], or listed as unconfirmed.
     pub fn forget(&mut self) {
         let mut session = self.session.take();
         if let Some(session) = &mut session {
             session.address = Address::None;
             session.away = true;
+            session.cancelling = false;
         }
         *self = Self {
             host: self.host.take(),
             account: self.account.take(),
-            starting: self.starting,
             session,
             ..Self::default()
         };

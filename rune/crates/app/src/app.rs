@@ -435,7 +435,8 @@ impl App {
         }
     }
 
-    fn revoke(&mut self) {
+    /// Access ended. Nothing that lets someone in stays.
+    pub fn revoke(&mut self) {
         self.disconnect();
         self.features.hide();
         self.revoked = true;

@@ -85,13 +85,13 @@ pub fn verify(app: &mut App) {
         let again = seen.check.finish(ticket) == Some(true);
         match result {
             Err(failure) if failure.revoked() => {
-                app.disconnect();
-                app.revoked = true;
+                app.revoke();
             }
             Err(failure @ Failure::Service(ServiceProblem::Changed)) => {
                 // Nothing loaded from the other server can be trusted here.
                 let way = app.features.connection.saved.way.unwrap_or(Way::Address);
                 app.disconnect();
+                app.features.hide();
                 let setup = &mut app.features.connection.setup;
                 setup.page = way.into();
                 setup.problem = Some((failure, Doing::Connecting(way)));
