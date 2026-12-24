@@ -1,6 +1,7 @@
 //! Settings › Accounts.
 
 use super::{Entry, agent_name, agents, form, login, method_name, settled};
+use crate::features::connection;
 use crate::{
     App,
     app::{Confirm, Hint},
@@ -146,7 +147,7 @@ fn standing(entry: &Entry) -> (String, String, BadgeVariant) {
         ),
         CredentialStatus::ReauthenticationRequired => (
             "Not connected here".into(),
-            format!("Sign in with {agent}’s own program first, then connect it here."),
+            "Sign in with the agent’s own program first, then connect it here.".into(),
             BadgeVariant::Warning,
         ),
         CredentialStatus::NotRequired => (
@@ -196,6 +197,37 @@ fn account(app: &App, k: &Kit, entry: &Entry) -> El {
     if !detail.is_empty() {
         card = card.child(ui::note(k, &detail).key("detail"));
     }
+    if let Some(command) = sign_in(app, entry) {
+        let copied = command.clone();
+        card = card.child(
+            row()
+                .key("sign-in")
+                .w_full()
+                .gap(8.0)
+                .items_center()
+                .child(
+                    text(command)
+                        .font(k.ty.mono)
+                        .color(k.c.text_base)
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .wrap_anywhere()
+                        .selectable(true),
+                )
+                .child(
+                    ui::button(
+                        k,
+                        "copy-sign-in",
+                        "Copy command",
+                        ButtonVariant::Neutral,
+                        true,
+                        move |_, tx| tx.copy(copied.clone()),
+                    )
+                    .label(format!("Copy the sign-in command for {}", entry.name)),
+                ),
+        );
+    }
     if let Some(failure) = state.failures.get(&id) {
         card = card.child(if failure.is("login_in_use") {
             ui::note(
@@ -214,6 +246,33 @@ fn account(app: &App, k: &Kit, entry: &Entry) -> El {
     card.children(
         agents::result(app, k, &entry.agent, Some(entry)).map(|el| el.key("check-result")),
     )
+}
+
+/// What to run in a terminal for a subscription that isn't signed in here.
+/// This app never runs it, because it opens a browser as the person.
+fn sign_in(app: &App, entry: &Entry) -> Option<String> {
+    let waiting = entry.is(AccountAuth::Subscription)
+        && matches!(
+            entry.credential_status,
+            Open::Known(CredentialStatus::ReauthenticationRequired)
+        );
+    let arguments = match entry.agent.as_str() {
+        "codex" if waiting => "login",
+        "claude" if waiting => "auth login --claudeai",
+        _ => return None,
+    };
+    let program = connection::program(app, &entry.agent).map_or_else(
+        || entry.agent.clone(),
+        |path| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+            if path.chars().all(plain) {
+                path
+            } else {
+                format!("'{}'", path.replace('\'', "'\\''"))
+            }
+        },
+    );
+    Some(format!("{program} {arguments}"))
 }
 
 fn actions(app: &App, k: &Kit, entry: &Entry, busy: Option<&'static str>) -> El {

@@ -422,6 +422,12 @@ fn reason(name: &str, code: Option<&str>) -> String {
         Some("model_unavailable") => "That model isn’t available for this account. Start a new conversation with another model.".into(),
         Some("timeout") => format!("{name} took too long. {check}"),
         Some("resume_unavailable") => format!("The {name} session couldn’t be resumed. {check}"),
+        Some("sandbox_unavailable") => format!("This computer couldn’t isolate {name}, so it didn’t run."),
+        Some("busy") => "Something else was using the project’s folder. Wait for it to finish, then retry.".into(),
+        Some("agent_unavailable") => format!("{name} isn’t set up on the computer that runs this conversation."),
+        Some("network_disabled") => "Agents can’t use the network on the computer that runs this conversation.".into(),
+        Some("checkout_unavailable") => "The project’s folder moved or was replaced. Check it in Settings, then retry.".into(),
+        Some("untrusted") => "The project isn’t trusted on the computer that runs this conversation.".into(),
         Some("worker_failed") | None => format!("{name} stopped unexpectedly. {check}"),
         Some(other) => format!("{name} stopped with the code “{other}”. {check}"),
     }

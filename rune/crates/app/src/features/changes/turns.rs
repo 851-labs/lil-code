@@ -394,7 +394,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
         return ui::empty(
             k,
             "Changes weren’t recorded",
-            "This folder wasn’t a Git repository the server could compare, so it can’t say what this turn changed.",
+            "The server couldn’t compare the files before and after this turn. That happens when the folder isn’t a Git repository, or when a commit or branch switch happened during the turn.",
         );
     }
     let files = &state.files;

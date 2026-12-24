@@ -162,6 +162,7 @@ pub fn problem(code: &str) -> String {
         "untrusted" => "The project isn’t trusted on this computer.",
         "reauth_required" => "The account needs to be connected again.",
         "agent_unavailable" => "The agent isn’t set up on this computer.",
+        "network_disabled" => "Agents can’t use the network on this computer.",
         "rate_limited" => "The provider asked to slow down. Wait before trying again.",
         "usage_limit" => "The account reached its usage limit.",
         "model_unavailable" => "The model isn’t available. Choose another one.",

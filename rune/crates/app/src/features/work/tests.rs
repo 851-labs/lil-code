@@ -715,9 +715,10 @@ fn long_names_fit_the_smallest_window() {
     let name = super::words::brief(prompt);
     tap(&mut ui, "button", &format!("Run now: {name}"));
     latest(&mut ui, &task, "completed");
+    // In a window this small the notice covers the task's own buttons.
+    ui.act(|app| app.notices.clear());
     tap(&mut ui, "button", &format!("Show runs: {name}"));
     ui.until_shown("button", "Open the conversation from run 1");
-    ui.act(|app| app.notices.clear());
     ui.audit();
     ui.snap("work-narrow");
     tap(&mut ui, "button", "New task");

@@ -71,6 +71,54 @@ impl State {
     }
 }
 
+/// Something the server only gets when it starts.
+#[derive(Clone, Copy, Debug)]
+pub enum Missing<'a> {
+    /// The program for an agent, by its server name.
+    Agent(&'a str),
+    AnyAgent,
+    Network,
+}
+
+/// How to start the server with what it's missing.
+pub fn how_to_add(app: &App, missing: Missing) -> String {
+    let named = |agent| crate::features::accounts::agent_name(agent).to_owned();
+    if app.features.connection.saved.way == Some(saved::Way::Mac) {
+        let network = "turn on “Let agents use the network”";
+        let change = match missing {
+            Missing::Agent(agent) => format!("choose the program for {}, {network}", named(agent)),
+            Missing::AnyAgent => format!("choose the agent’s program, {network}"),
+            Missing::Network => network.into(),
+        };
+        return format!(
+            "Stop the server in Settings, under Connection. Then open Server options, {change} and start it again."
+        );
+    }
+    let network = "--provider-network";
+    let flags = match missing {
+        Missing::Agent(agent @ ("codex" | "claude" | "opencode" | "gemini" | "antigravity")) => {
+            format!("--{agent}, the full path to its program, and {network}")
+        }
+        Missing::Agent(_) | Missing::AnyAgent => {
+            format!("the option for the agent’s program and {network}")
+        }
+        Missing::Network => network.into(),
+    };
+    format!("Start the server again with {flags}.")
+}
+
+/// The program the server on this computer was asked to use for an agent.
+pub fn program(app: &App, agent: &str) -> Option<String> {
+    let saved = &app.features.connection.saved;
+    let path = match agent {
+        _ if saved.way != Some(saved::Way::Mac) || saved.any_options => None,
+        "codex" => saved.launch.codex.as_ref(),
+        "claude" => saved.launch.claude.as_ref(),
+        _ => None,
+    };
+    path.map(|path| path.to_string_lossy().into_owned())
+}
+
 fn visible(app: &App) -> bool {
     app.api.is_some() && app.route == Route::Settings(Section::Connection)
 }

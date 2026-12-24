@@ -380,7 +380,7 @@ fn when(
                         .invalid(problems.event.is_some())
                         .on_edit(|app: &mut App| &mut edit(app).event)
                         .build(k)
-                        .key("task-event")).hint("Press Run now, or call task.trigger with this name and the owner token. There’s no webhook.").error(problems.event.as_deref())
+                        .key("task-event")).hint("Press Run now, or have a program call task.trigger with this name, the task’s ID and a new event ID each time. It needs the owner token. There’s no webhook.").error(problems.event.as_deref())
                 .build(k).key("event-field"),
         );
     }

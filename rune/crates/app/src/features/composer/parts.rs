@@ -5,7 +5,11 @@ use super::{
     files::{File, Media, Progress},
     send,
 };
-use crate::{App, ui};
+use crate::{
+    App,
+    features::connection::{self, Missing},
+    ui,
+};
 use lil_rune_core::{
     Failure,
     protocol::{
@@ -463,7 +467,7 @@ pub fn problems(app: &App, k: &Kit, place: &Place, draft: &Draft) -> Vec<El> {
                 .key("composer-stale")
                 .role("alert"),
         ),
-        Some(failure) => all.push(explain(k, failure, !draft.files.is_empty())),
+        Some(failure) => all.push(explain(app, k, failure, draft)),
         None => {}
     }
     if let Some(pending) = &draft.pending
@@ -516,14 +520,33 @@ pub fn outdated(app: &App) -> Option<String> {
         .then(|| "This server is too old for this app. Update it to send messages.".into())
 }
 
-fn explain(k: &Kit, failure: &Failure, files: bool) -> El {
+fn explain(app: &App, k: &Kit, failure: &Failure, draft: &Draft) -> El {
+    let files = !draft.files.is_empty();
+    let setup;
     let advice = match failure.code() {
+        // The server's words for these name its own methods and flags.
+        Some(code @ ("agent_unavailable" | "network_disabled")) => {
+            let (title, option) = if code == "agent_unavailable" {
+                ("The agent isn’t set up", Missing::AnyAgent)
+            } else {
+                ("Agents can’t use the network", Missing::Network)
+            };
+            setup = format!(
+                "Your message wasn’t sent. Do this on the computer that runs the conversation. {}",
+                connection::how_to_add(app, option)
+            );
+            return Callout::danger()
+                .title(title)
+                .description(setup)
+                .build(k)
+                .key("composer-failure")
+                .role("alert");
+        }
         Some("queue_paused") => "Resume or remove the waiting prompts, then send again.",
         Some("busy") => "Another turn is running. Wait for it, or add this to the queue.",
         Some("reauth_required" | "reauthentication_required") => {
             "Sign in to the account again on the device that runs this conversation."
         }
-        Some("agent_unavailable") => "Install the agent on the device that runs this conversation.",
         Some("stale_group") => {
             "It may have run. Wait for the devices to sync, then check the conversation."
         }

@@ -305,9 +305,30 @@ fn paused(reason: &str) -> String {
         "forbidden" => "The sender no longer has access.",
         "stale_queue" => "The conversation changed after this was added.",
         "busy" => "Something else is using this checkout.",
+        "checkout_unavailable" => "The project’s folder moved or was replaced.",
+        "agent_unavailable" => "The agent isn’t set up on the computer that runs this.",
+        "network_disabled" => "Agents can’t use the network on the computer that runs this.",
+        "account_mismatch" => "The account changed after this was added.",
+        "untrusted" => "The project isn’t trusted on the computer that runs this.",
         other => return format!("The queue is paused ({other})."),
     };
     words.into()
+}
+
+/// Whether the last turn shows what went wrong. Unfamiliar reasons may be
+/// about it too.
+fn about_a_turn(reason: &str) -> bool {
+    !matches!(
+        reason,
+        "reauth_required"
+            | "forbidden"
+            | "busy"
+            | "checkout_unavailable"
+            | "agent_unavailable"
+            | "network_disabled"
+            | "account_mismatch"
+            | "untrusted"
+    )
 }
 
 pub fn view(app: &App, k: &Kit, thread: &Thread) -> Option<El> {
@@ -372,8 +393,13 @@ fn list(app: &App, k: &Kit, thread: &Thread, view: &View) -> El {
     if let Some(reason) = &view.paused_reason {
         card = card.child(
             text(format!(
-                "Paused. {} Look at the last turn, then resume or remove what’s waiting.",
-                paused(reason)
+                "Paused. {} {} resume or remove what’s waiting.",
+                paused(reason),
+                if about_a_turn(reason) {
+                    "Look at the last turn, then"
+                } else {
+                    "When that’s sorted out,"
+                }
             ))
             .font(k.ty.small)
             .color(k.c.text_base)

@@ -7,7 +7,7 @@ use super::{
     saved::Way,
 };
 use crate::{App, ui};
-use lil_rune_core::ServiceState;
+use lil_rune_core::{Launch, ServiceState};
 use rune::{Cx, El, ScrollSpec, col, icon, row, text};
 use rune_kit::{ButtonVariant, Callout, Collapsible, Kit, TextInput};
 
@@ -209,6 +209,7 @@ fn mac(app: &App, k: &Kit) -> El {
         ))
         .child(server(app, k))
         .children(parts::problem(app, k))
+        .children(installed(app, running, k))
         .child(options(app, running, k).key("server-options"));
     let ready = setup.found.is_some() && !matches!(setup.service, Some(ServiceState::Occupied));
     page = page.child(
@@ -350,6 +351,57 @@ fn server(app: &App, k: &Kit) -> El {
         .child(program)
 }
 
+/// `A, B and C`.
+fn words(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).into(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    }
+}
+
+/// Offers tools that are here but not turned on. Without one, a new server has
+/// nothing but the built-in test agent.
+fn installed(app: &App, running: bool, k: &Kit) -> Option<El> {
+    let setup = &app.features.connection.setup;
+    let launch = Launch::default();
+    let names: Vec<&str> = helper::tools(&launch)
+        .into_iter()
+        .zip(setup.installed.iter().zip(&setup.fields.tools))
+        .filter(|(_, (path, field))| path.is_some() && field.text.trim().is_empty())
+        .map(|((name, _), _)| name)
+        .collect();
+    if running || names.is_empty() {
+        return None;
+    }
+    let (them, are) = if names.len() == 1 {
+        ("it", "It’s")
+    } else {
+        ("them", "They’re")
+    };
+    Some(
+        Callout::info()
+            .title(format!("Found {}", words(&names)))
+            .description(format!(
+                "{are} off until you add {them} to the server’s options."
+            ))
+            .child(row().child(ui::button(
+                k,
+                "use-installed",
+                if names.len() == 1 {
+                    "Add it"
+                } else {
+                    "Add them"
+                },
+                ButtonVariant::Neutral,
+                setup.busy.is_none(),
+                |app, _| connect::use_installed(app),
+            )))
+            .build(k)
+            .key("installed"),
+    )
+}
+
 fn options(app: &App, running: bool, k: &Kit) -> El {
     let setup = &app.features.connection.setup;
     let fields = &setup.fields;
@@ -427,7 +479,7 @@ fn options(app: &App, running: bool, k: &Kit) -> El {
                 .child(title(k, "Agents and tools"))
                 .child(ui::note(
                     k,
-                    "Turn on an agent by giving the full path to its program. Only use ones you trust.",
+                    "Turn on an agent by giving the full path to its program. Only use ones you trust. An agent also needs an account, which you add in Settings once connected.",
                 )),
         )
         .child(tools)

@@ -2,7 +2,12 @@
 //! a check can start the provider's program.
 
 use super::{Entry, agent_name};
-use crate::{App, app::Outcome, ui};
+use crate::{
+    App,
+    app::Outcome,
+    features::connection::{self, Missing},
+    ui,
+};
 use lil_rune_core::{
     Failure, Gate,
     model::Open,
@@ -165,18 +170,19 @@ pub fn inspect(app: &mut App, agent: &str, account_id: Option<&str>, usage: bool
 }
 
 /// What a check found, in words. Only `ready` means the sign-in was tested.
-fn meaning(found: &Inspection) -> (String, &'static str, BadgeVariant) {
+fn meaning(found: &Inspection, add: impl Fn(Missing) -> String) -> (String, String, BadgeVariant) {
     use BadgeVariant::{Neutral, Success, Warning};
     let Open::Known(status) = &found.status else {
         let Open::Unknown(name) = &found.status else {
-            return (String::new(), "", Neutral);
+            return (String::new(), String::new(), Neutral);
         };
         return (
             format!("Unknown ({name})"),
-            "This app is older than the server and doesn’t know this state.",
+            "This app is older than the server and doesn’t know this state.".into(),
             Neutral,
         );
     };
+    let setup;
     let (name, detail, look) = match status {
         InspectionStatus::Ready if found.ready => ("Ready", "", Success),
         InspectionStatus::Ready => ("Not ready", "The server didn’t confirm sign-in.", Warning),
@@ -187,7 +193,10 @@ fn meaning(found: &Inspection) -> (String, &'static str, BadgeVariant) {
         ),
         InspectionStatus::NotConfigured => (
             "Not set up",
-            "The server on this computer has no program for this agent.",
+            {
+                setup = add(Missing::Agent(&found.agent));
+                setup.as_str()
+            },
             Neutral,
         ),
         InspectionStatus::InvalidExecutable => (
@@ -212,7 +221,10 @@ fn meaning(found: &Inspection) -> (String, &'static str, BadgeVariant) {
         ),
         InspectionStatus::NetworkDisabled => (
             "Network is off",
-            "The server was started without access to providers.",
+            {
+                setup = add(Missing::Network);
+                setup.as_str()
+            },
             Warning,
         ),
         InspectionStatus::UnsupportedPlatform => (
@@ -231,7 +243,7 @@ fn meaning(found: &Inspection) -> (String, &'static str, BadgeVariant) {
             Warning,
         ),
     };
-    (name.into(), detail, look)
+    (name.into(), detail.into(), look)
 }
 
 pub(super) fn check_button(
@@ -270,7 +282,7 @@ pub(super) fn result(app: &App, k: &Kit, agent: &str, account: Option<&Entry>) -
         return Some(body);
     }
     let found = check.result.as_ref()?;
-    let (name, detail, look) = meaning(found);
+    let (name, detail, look) = meaning(found, |missing| connection::how_to_add(app, missing));
     body = body.child(
         row()
             .w_full()
@@ -413,6 +425,10 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
         "Agents on this computer",
         "Checking an agent can start its program. It never starts a conversation.",
     ));
+    if app.shared.agents.iter().any(|agent| !agent.available) {
+        let how = connection::how_to_add(app, Missing::AnyAgent);
+        card = card.child(ui::note(k, &format!("To set one up: {how}")).key("setup"));
+    }
     for (index, agent) in app.shared.agents.iter().enumerate() {
         if index > 0 {
             card = card.child(
@@ -430,7 +446,7 @@ fn agent_row(app: &App, k: &Kit, agent: &Agent) -> El {
     let familiar = !super::methods_for(&agent.agent).is_empty();
     let detail = match (agent.available, agent.requires_account) {
         _ if !familiar => "This app doesn’t know this agent yet.",
-        (false, _) => "Not set up on this computer.",
+        (false, _) => "Not set up.",
         (true, true) => "Set up. Needs an account.",
         (true, false) => "Built in. Needs no account.",
     };
@@ -478,10 +494,17 @@ mod tests {
 
     #[test]
     fn only_a_tested_sign_in_reads_as_ready() {
+        let meaning = |found: &Inspection| meaning(found, |missing| format!("{missing:?}"));
         assert_eq!(meaning(&found("ready", true)).0, "Ready");
         assert_eq!(meaning(&found("ready", false)).0, "Not ready");
         assert_eq!(meaning(&found("keyConfigured", false)).0, "Key saved");
         assert_eq!(meaning(&found("sleeping", true)).0, "Unknown (sleeping)");
+        assert!(meaning(&found("notConfigured", false)).1.contains("Agent"));
+        assert!(
+            meaning(&found("networkDisabled", false))
+                .1
+                .contains("Network")
+        );
     }
 
     #[test]

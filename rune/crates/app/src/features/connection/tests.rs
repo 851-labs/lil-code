@@ -887,3 +887,55 @@ fn a_lost_token_retried_from_the_shared_list_is_kept() {
     let shown = ui.tree().contains(&client);
     assert!(kept && shown, "a working token nobody can revoke");
 }
+
+#[test]
+fn installed_agents_are_offered_and_stay_off_until_added() {
+    let mut ui = Ui::unconnected(Server::start());
+    let disk = ui.server.dir.path().join("disk");
+    let bin = disk.join("opt/homebrew/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["codex", "gh"] {
+        std::fs::copy("/usr/bin/true", bin.join(name)).unwrap();
+    }
+    let places = super::helper::Places::under(&disk);
+    ui.act(move |app| app.features.connection.setup.places = places);
+    choose_mac(&mut ui);
+    assert!(ui.tree().contains("Found Codex and GitHub CLI"));
+    ui.snap("connection-installed");
+    ui.audit();
+    let launch = |ui: &mut Ui| ui.app().features.connection.setup.fields.launch();
+    assert_eq!(
+        launch(&mut ui),
+        lil_rune_core::Launch::default(),
+        "nothing turns on by itself"
+    );
+    press(&mut ui, "button", "Add them");
+    assert_eq!(launch(&mut ui).codex, Some(bin.join("codex")));
+    assert_eq!(launch(&mut ui).gh, Some(bin.join("gh")));
+    assert!(
+        !launch(&mut ui).provider_network,
+        "the network is asked for"
+    );
+    assert!(!ui.shows("button", "Add them"), "the offer is done");
+    ui.audit();
+    ui.snap("connection-installed-added");
+}
+
+#[test]
+fn a_new_server_says_how_to_turn_on_an_agent() {
+    let mut ui = Ui::unconnected(Server::start());
+    let _running = start_mac(&mut ui);
+    ui.act(|app| app.go(Route::Settings(Section::Accounts)));
+    ui.until("the agents", |app| !app.shared.agents.is_empty());
+    let words = "choose the agent’s program, turn on “Let agents use the network”";
+    assert!(ui.tree().contains(words));
+    ui.audit();
+    ui.snap("connection-agents-off");
+    press(&mut ui, "button", "Check Codex");
+    ui.until_says("choose the program for Codex");
+    ui.act(|app| app.go(Route::New));
+    ui.settle();
+    assert!(ui.tree().contains("choose the agent’s program"));
+    ui.audit();
+    ui.snap("connection-new-agents-off");
+}

@@ -6,6 +6,7 @@ use super::{
     parts::{self, Editor, Pick},
     send::{self, Act, Plan},
 };
+use crate::features::connection::{self, Missing};
 use crate::{
     App,
     app::Hint,
@@ -535,7 +536,7 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
         if available || choice.host != Host::Here {
             option
         } else {
-            option.detail("Not installed").disabled(true)
+            option.detail("Not set up").disabled(true)
         }
     });
     let agent = Pick {
@@ -555,6 +556,24 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
         |app| &mut app.features.composer.menus.agent,
         |app, id| app.features.composer.drafts.new.start.agent = Some(id.to_owned()),
     );
+    // With only the test agent, say how to get a real one.
+    let bare = choice.host == Host::Here
+        && !app.shared.agents.is_empty()
+        && app
+            .shared
+            .agents
+            .iter()
+            .all(|agent| !agent.available || agent.agent == "fake");
+    let setup = bare.then(|| {
+        ui::note(
+            k,
+            &format!(
+                "To use Codex, Claude Code or another agent, it has to be set up first. {}",
+                connection::how_to_add(app, Missing::AnyAgent)
+            ),
+        )
+        .key("agent-setup")
+    });
 
     let accounts: Vec<_> = app
         .shared
@@ -727,6 +746,7 @@ fn setup(app: &App, k: &Kit, layer: &mut Vec<El>, draft: &Draft, choice: &Choice
         .gap(14.0)
         .child(pair("new-where", ui::field(k, "Project", project), host))
         .children(rest)
+        .children(setup)
 }
 
 fn billing(account: &Account) -> String {

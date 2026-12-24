@@ -540,6 +540,7 @@ dependencies = [
  "lil-rune-core",
  "rune",
  "rune-kit",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

@@ -4,7 +4,7 @@ use lil_rune_core::{Failure, Helper, Launch, ServiceProblem};
 use std::{
     ffi::OsString,
     net::SocketAddr,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -67,6 +67,90 @@ pub fn tools(launch: &Launch) -> [(&'static str, &Option<PathBuf>); 6] {
     ]
 }
 
+/// Where people keep the tools above. Apps opened from the Finder don't get
+/// the terminal's `PATH`, so look in the usual folders too.
+#[derive(Clone, Debug)]
+pub struct Places {
+    root: PathBuf,
+    home: Option<PathBuf>,
+    path: OsString,
+}
+
+impl Default for Places {
+    fn default() -> Self {
+        // Tests must not depend on what this computer has.
+        if cfg!(test) {
+            return Self::under("/var/empty");
+        }
+        Self {
+            root: "/".into(),
+            home: std::env::home_dir(),
+            path: std::env::var_os("PATH").unwrap_or_default(),
+        }
+    }
+}
+
+impl Places {
+    /// Everything below one folder, as if it were the whole disk.
+    pub fn under(root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
+        Self {
+            home: Some(root.join("home")),
+            path: OsString::new(),
+            root,
+        }
+    }
+
+    /// Look for each of [`tools`] without running anything. Blocks.
+    pub fn installed(&self) -> [Option<PathBuf>; 6] {
+        let home = |tail: &str| self.home.as_ref().map(|home| home.join(tail));
+        let mut folders: Vec<PathBuf> = [
+            home(".local/bin"),
+            Some(self.root.join("opt/homebrew/bin")),
+            Some(self.root.join("usr/local/bin")),
+            home(".cargo/bin"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        folders.extend(std::env::split_paths(&self.path).filter(|path| path.is_absolute()));
+        let bundles = [
+            "Applications/Codex.app/Contents/Resources/codex",
+            "Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+        ];
+        // What Antigravity calls its program isn't settled, so people pick it.
+        ["codex", "claude", "opencode", "gemini", "", "gh"].map(|name| {
+            if name.is_empty() {
+                return None;
+            }
+            let more: Vec<PathBuf> = match name {
+                "codex" => bundles
+                    .iter()
+                    .flat_map(|tail| [Some(self.root.join(tail)), home(tail)])
+                    .flatten()
+                    .collect(),
+                "opencode" => home(".opencode/bin/opencode").into_iter().collect(),
+                _ => vec![],
+            };
+            let all = folders.iter().map(|folder| folder.join(name)).chain(more);
+            all.into_iter().find(|path| trustworthy(path))
+        })
+    }
+}
+
+/// A program that only this person or the system can change, which is what the
+/// server asks of the tools it starts.
+fn trustworthy(path: &Path) -> bool {
+    let me = rustix::process::geteuid().as_raw();
+    path.metadata().is_ok_and(|meta| {
+        let mode = meta.permissions().mode();
+        meta.is_file()
+            && mode & 0o111 != 0
+            && mode & 0o022 == 0
+            && (meta.uid() == me || meta.uid() == 0)
+    })
+}
+
 /// The server only says that it didn't start, so name the wrong option here.
 /// Blocks. Call it from background work.
 pub fn check(launch: &Launch) -> Result<(), Failure> {
@@ -113,6 +197,31 @@ mod tests {
         std::fs::write(&beside, "").unwrap();
         assert_eq!(source(None, variable()), Some(Source::Included));
         assert_eq!(source(Some(&*other), variable()), Some(Source::Picked));
+    }
+
+    #[test]
+    fn installed_tools_are_found_only_where_others_cant_change_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |tail: &str, mode: u32| {
+            let path = dir.path().join(tail);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            std::fs::set_permissions(&path, PermissionsExt::from_mode(mode)).unwrap();
+            path
+        };
+        let mut places = Places::under(dir.path());
+        assert_eq!(places.installed(), [const { None }; 6]);
+        put("opt/homebrew/bin/codex", 0o777);
+        put("home/.local/bin/claude", 0o644);
+        let codex = put("Applications/Codex.app/Contents/Resources/codex", 0o755);
+        let opencode = put("home/.opencode/bin/opencode", 0o700);
+        let gh = put("tools/gh", 0o755);
+        assert_eq!(
+            places.installed(),
+            [Some(codex), None, Some(opencode), None, None, None]
+        );
+        places.path = dir.path().join("tools").into();
+        assert_eq!(places.installed()[5], Some(gh));
     }
 
     #[test]

@@ -13,6 +13,7 @@ workspace = true
 alacritty_terminal.workspace = true
 base64.workspace = true
 idna.workspace = true
+rustix.workspace = true
 lil-rune-core.workspace = true
 lil-code-protocol.workspace = true
 rune = { workspace = true, features = ["native-file-dialog"] }

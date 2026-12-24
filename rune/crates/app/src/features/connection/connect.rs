@@ -61,6 +61,10 @@ pub struct Setup {
     pub problem: Option<(Failure, Doing)>,
     pub fields: Fields,
     pub found: Option<Found>,
+    /// Where to look for agents and tools, and which are there. In the order
+    /// of [`helper::tools`].
+    pub places: helper::Places,
+    pub installed: [Option<PathBuf>; 6],
     pub service: Option<ServiceState>,
     pub options_open: bool,
     work: Option<AbortHandle>,
@@ -200,28 +204,51 @@ fn here(app: &App) -> impl Future<Output = Result<Local, Failure>> + Send + 'sta
 /// Look for the program and a running server. This never starts one.
 pub fn check(app: &mut App) {
     let here = here(app);
+    let places = setup(app).places.clone();
     let work = async move {
-        match here.await {
+        let installed = blocking(move || Ok(places.installed())).await;
+        let (found, service) = match here.await {
             Ok(local) => (Some(local.found), local.profile.discover_settled().await),
             Err(failure) => (None, Err(failure)),
-        }
+        };
+        (installed.unwrap_or_default(), found, service)
     };
-    begin(app, Busy::Checking, work, |app, (found, service)| {
-        let state = setup(app);
-        state.found = found;
-        match service {
-            Ok(ServiceState::Occupied) => {
-                state.service = Some(ServiceState::Occupied);
-                state.problem =
-                    Some((ServiceProblem::Occupied.into(), Doing::Connecting(Way::Mac)));
+    begin(
+        app,
+        Busy::Checking,
+        work,
+        |app, (installed, found, service)| {
+            let state = setup(app);
+            state.installed = installed;
+            state.found = found;
+            match service {
+                Ok(ServiceState::Occupied) => {
+                    state.service = Some(ServiceState::Occupied);
+                    state.problem =
+                        Some((ServiceProblem::Occupied.into(), Doing::Connecting(Way::Mac)));
+                }
+                Ok(service) => state.service = Some(service),
+                Err(failure) => {
+                    state.service = None;
+                    state.problem = Some((failure, Doing::Connecting(Way::Mac)));
+                }
             }
-            Ok(service) => state.service = Some(service),
-            Err(failure) => {
-                state.service = None;
-                state.problem = Some((failure, Doing::Connecting(Way::Mac)));
-            }
+        },
+    );
+}
+
+/// Fill in the tools found on this computer, except where a path is typed.
+/// They still only start with the server.
+pub fn use_installed(app: &mut App) {
+    let state = setup(app);
+    for (field, path) in state.fields.tools.iter_mut().zip(&state.installed) {
+        if let Some(path) = path
+            && field.text.trim().is_empty()
+        {
+            *field = TextEdit::new(path.to_string_lossy());
         }
-    });
+    }
+    state.options_open = true;
 }
 
 /// Start this app's own server or join the one that's running.

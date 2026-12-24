@@ -374,6 +374,19 @@ fn actions(app: &App, list: &TaskList, task: &Task, name: &str, open: bool, k: &
             )
             .label(format!("Run now: {name}")),
         );
+        // Programs that trigger it need the ID, which is nowhere else.
+        let copied = id.clone();
+        line = line.child(
+            ui::button(
+                k,
+                &format!("task-copy-{id}"),
+                "Copy task ID",
+                ButtonVariant::Ghost,
+                true,
+                move |_, tx| tx.copy(copied.clone()),
+            )
+            .label(format!("Copy task ID: {name}")),
+        );
     }
     if !task.finished() {
         let (copy, paused) = (task.clone(), task.paused);
