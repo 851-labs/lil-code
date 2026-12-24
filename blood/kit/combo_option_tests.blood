@@ -1,0 +1,33 @@
+namespace kit
+
+priv fn test_options() -> Vec<ComboOption> {
+    [
+        ComboOption { id: "one", title: "Café", section: "Places", keywords: "coffee" }
+        ComboOption { id: "two", title: "main", detail: "release", section: "Branches" }
+        ComboOption { id: "three", title: "Mainland", section: "Branches" }
+    ]
+}
+priv fn found_ids(query: str) -> str needs { mac.Kit } {
+    std.text.join(matching_options(test_options(), query).map { o => o.id.clone() }, " ")
+}
+test "a search needs every word, in any case and without accents" {
+    provide { mac.Kit } {
+        assert found_ids("") == "one two three"
+        assert found_ids("  MAIN ") == "two three"
+        assert found_ids("main release") == "two"
+        assert found_ids("cafe coff") == "one"
+        assert found_ids("branches land") == "three"
+        assert found_ids("nothing") == ""
+    }
+}
+test "headings appear where the section changes" {
+    let rows = provide { mac.Kit } { option_rows(test_options(), "two", 28.0) }
+    assert rows.map({ r => r.id.clone() }) == ["heading:one", "option:one", "heading:two", "option:two", "option:three"]
+    assert rows[3].trailing_symbol == "checkmark"
+    assert rows[3].accessibility_label == "main, release, Current value"
+    assert rows[4].trailing_symbol == ""
+}
+test "only option rows can be chosen" {
+    assert option_of_row("option:a:b") == .Some("a:b")
+    assert option_of_row("heading:a").is_none()
+}

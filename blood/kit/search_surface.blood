@@ -1,0 +1,59 @@
+/// Keep the menu and command palette on the same in-window material. The
+/// search field and outer panel share a center at each of the top corners.
+namespace kit
+
+@derive(Copy) struct SearchSurface { panel: mac.Obj, contents: mac.Obj, field: mac.Obj }
+
+/// What typing and the arrow keys do. The results decide.
+@derive(Copy) struct SearchActions { changed: mac.Call, moved: mac.CallIndex, choose: mac.Call, dismiss: mac.Call }
+
+fn SearchSurface.new() -> SearchSurface needs { mac.UI } {
+    let panel = mac.make_view(mac.NSGlassEffectView.class_())
+    let contents = surface()
+    panel.set_content_view(.Some(contents))
+    SearchSurface { panel, contents, field: mac.make_view(mac.NSSearchField.class_()) }
+}
+fn SearchSurface.set_up(s: SearchSurface, placeholder: str, label: str, results: mac.Obj, actions: SearchActions) needs { mac.UI } {
+    let field = s.field
+    let delegate = mac.make(delegate_class())
+    let _ = delegate.put(actions)
+    field.own(delegate)
+    field.set_control_size(mac.NSControlSizeLarge)
+    field.set_placeholder_string(placeholder)
+    field.set_sends_search_string_immediately(true)
+    field.set_delegate(.Some(delegate))
+    field.set_accessibility_label(label)
+    field.set_accessibility_linked_ui_elements(.Some(mac.array([results])))
+    field.set_focus_ring_type(mac.NSFocusRingTypeNone)
+    if field.cell() is .Some(cell) { cell.set_focus_ring_type(mac.NSFocusRingTypeNone) }
+}
+fn SearchSurface.field_height(s: SearchSurface) -> f64 needs { mac.UI } { s.field.intrinsic_content_size().height.ceil() }
+fn SearchSurface.layout(s: SearchSurface, header_height: f64) needs { mac.UI } {
+    s.panel.set_corner_radius(header_height / 2.0)
+    s.contents.set_frame(s.panel.bounds())
+}
+
+priv fn delegate_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCSearchDelegate") is .Some(k) { return k }
+    let c = mac.define(c"LCSearchDelegate", mac.NSObject.class_())
+    c.adopt(c"NSSearchFieldDelegate")
+    c.on(c"controlTextDidChange:", mac.On.object() { this, _note => this.me<SearchActions>().get().changed.run() })
+    c.on(c"control:textView:doCommandBySelector:", mac.On.field_command() { this, _field, editor, command => handle_command(this.me<SearchActions>().get(), editor, command) })
+    c.done()
+}
+/// The native field editor keeps text selection and input method commands.
+priv fn handle_command(actions: SearchActions, editor: mac.Obj, command: objc.ObjcSel) -> bool needs { mac.UI } {
+    if editor.has_marked_text() { return false }
+    if mac.is_sel(command, c"moveUp:") {
+        actions.moved.run(-1)
+    } else if mac.is_sel(command, c"moveDown:") {
+        actions.moved.run(1)
+    } else if mac.is_sel(command, c"insertNewline:") {
+        actions.choose.run()
+    } else if mac.is_sel(command, c"cancelOperation:") {
+        actions.dismiss.run()
+    } else {
+        return false
+    }
+    true
+}
