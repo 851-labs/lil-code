@@ -1,6 +1,6 @@
 //! The window: sidebar, main area, side panel, dialogs and recovery.
 
-use crate::ui::Says as _;
+use crate::ui::{Aside as _, Says as _};
 use crate::{
     App, Pane, Route, Section,
     app::{Confirm, Notice},
@@ -95,6 +95,32 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         let near = ["composer-box", "recovery", branch.from.as_str()];
         let near = tx.focused().is_none() || near.iter().any(|part| tx.focus_within(part));
         transcript::enter(app, branch, near);
+    }
+    // By its path, since a notice that was just closed still has focus here.
+    let noticed = tx.focused_path().is_some_and(|path| {
+        path.split('/')
+            .any(|part| part == "recovery" || part == "stale" || part.starts_with("notice-"))
+    });
+    match tx.focused_path() {
+        Some(_) if noticed => app.noticed = true,
+        Some(_) if app.turned => {}
+        Some(path) => {
+            app.before = tx.focused().map(|key| (path.to_owned(), key.to_owned()));
+            app.noticed = false;
+        }
+        // The notice that had it may just have gone.
+        None if app.noticed => {}
+        None => app.before = None,
+    }
+    app.turned = false;
+    if std::mem::take(&mut app.give_back) && (noticed || tx.focused().is_none()) {
+        if let Some((path, key)) = app.before.clone() {
+            focus_at(tx, &path, key);
+        } else if let Some(key) = app.section_key() {
+            ui::land(tx, key, true);
+        } else {
+            tx.blur();
+        }
     }
     // The side panel goes away by itself with its subject. Focus would then
     // move to the message box, and take what's typed into a shell with it.
@@ -210,13 +236,18 @@ fn come_back(app: &mut App, tx: &mut Tx) {
                 ui::land(tx, opener, true);
                 return;
             }
-            // Keys repeat, so ask for the one in the same place.
-            let place = path.rsplit_once('/').map_or("", |(place, _)| place);
-            tx.focus_in_path(place, key.clone(), true);
-            tx.scroll_into_view(key);
+            focus_at(tx, &path, key);
         }
     }
     tx.wake_after(TAB);
+}
+
+/// Give this focus if it's there now. Keys repeat, so ask for the one in the
+/// same place.
+fn focus_at(tx: &mut Tx, path: &str, key: String) {
+    let place = path.rsplit_once('/').map_or("", |(place, _)| place);
+    tx.focus_in_path(place, key.clone(), true);
+    tx.scroll_into_view(key);
 }
 
 /// What opens this again, if it closed with the connection.
@@ -813,6 +844,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
                 !entry.retrying,
                 move |app, _| app.retry(&retry),
             )
+            .aside()
             .description(ui::visible(&entry.item.label))
         });
         let actions = row().w_full().flex_wrap().gap(8.0).children(retry).child(
@@ -827,6 +859,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
                     app.after_notice();
                 },
             )
+            .aside()
             .description(ui::visible(&entry.item.label)),
         );
         let title = format!(
@@ -970,7 +1003,7 @@ fn close_notice(app: &mut App, id: u64, tx: &mut Tx) {
     if let Some(next) = app.notices.last() {
         tx.focus_when_shown(format!("notice-close-{}", next.id), tx.by_keys());
     } else {
-        app.focus = Some(app.page_key());
+        app.after_notice();
     }
 }
 
@@ -991,14 +1024,19 @@ fn notices(app: &App, k: &Kit, layer: &mut Vec<El>) {
         region = region.toast(
             Toast::custom(format!("notice-{id}"), words)
                 // The toast's own close button is smaller than a comfortable target.
-                .child(row().child(ui::button(
-                    k,
-                    &format!("notice-close-{id}"),
-                    "Close notice",
-                    ButtonVariant::Ghost,
-                    true,
-                    move |app, tx| close_notice(app, id, tx),
-                )))
+                .child(
+                    row().child(
+                        ui::button(
+                            k,
+                            &format!("notice-close-{id}"),
+                            "Close notice",
+                            ButtonVariant::Ghost,
+                            true,
+                            move |app, tx| close_notice(app, id, tx),
+                        )
+                        .aside(),
+                    ),
+                )
                 .on_hover_change(move |app: &mut App, over, _| {
                     hold_notice(app, id, |notice| notice.pointed = over);
                 })

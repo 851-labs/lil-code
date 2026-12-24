@@ -230,6 +230,15 @@ pub struct App {
     /// A part whose size just changed. If a control there has focus, it's
     /// kept in view.
     pub keep: Option<&'static str>,
+    /// What last had focus outside the notices, to give it back after one:
+    /// where it is on the page, and its key.
+    pub before: Option<(String, String)>,
+    /// A press on a notice ended it. Give focus back.
+    pub give_back: bool,
+    /// The page just changed, so what has focus may be on its way out.
+    pub turned: bool,
+    /// Focus was last seen in a notice.
+    pub noticed: bool,
     /// The words of the one unconfirmed action don't fit, so they scroll.
     pub clipped: bool,
     /// Whether the keyboard is on those words.
@@ -319,6 +328,10 @@ impl App {
             above: (0, false),
             reveal: None,
             keep: None,
+            before: None,
+            give_back: false,
+            turned: false,
+            noticed: false,
             clipped: false,
             reading: false,
             say: vec![],
@@ -509,6 +522,8 @@ impl App {
 
     fn arrived(&mut self) {
         self.heir = None;
+        self.before = None;
+        self.turned = true;
         // The page that Tab would go on in is gone.
         if self.part.as_deref().is_some_and(|part| part != "side") {
             self.part = Some(match self.route {
@@ -1105,17 +1120,19 @@ impl App {
             .retain(|entry| entry.item.request_id != request_id);
     }
 
-    /// The pressed notice is gone, so keyboard focus needs a place to go. It
-    /// stays with anyone who went elsewhere while they waited.
+    /// The pressed notice is gone, so focus goes back to where it was before.
+    /// It stays with anyone who went elsewhere while they waited. When there's
+    /// nowhere to go back to it's let go: in the message box, what's typed next
+    /// would be sent to an agent.
     pub fn after_notice(&mut self) {
-        self.follow = Some((self.page_key(), &["recovery"]));
+        self.give_back = true;
     }
 
-    /// Where focus goes on this page when nothing nearer is left.
-    pub fn page_key(&self) -> String {
+    /// The open section's name in the settings.
+    pub fn section_key(&self) -> Option<String> {
         match self.route {
-            Route::Settings(section) => format!("settings-tab-{section:?}"),
-            _ => "composer-text".into(),
+            Route::Settings(section) => Some(format!("settings-tab-{section:?}")),
+            _ => None,
         }
     }
 
@@ -1150,7 +1167,12 @@ impl App {
             focused: false,
         });
         if self.notices.len() > 4 {
-            self.notices.remove(0);
+            // The oldest that nobody is reading or about to close.
+            let old = self.notices.iter();
+            let idle = old
+                .take(4)
+                .position(|notice| !notice.pointed && !notice.focused);
+            self.notices.remove(idle.unwrap_or(0));
         }
     }
 

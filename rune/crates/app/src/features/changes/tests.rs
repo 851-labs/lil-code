@@ -1584,8 +1584,13 @@ fn a_line_too_long_to_draw_says_so_and_opens_whole() {
     ui.audit();
     ui.snap("changes-long-whole");
     assert!(copy(&mut ui, "Copy patch").contains(&format!("+{long}\n")));
+    // The keyboard reads them and goes back to the line it came from.
     press(&mut ui, "Back to the diff");
     until_text(&mut ui, "cut short in long.js");
+    ui.leads("Show all of line 2 in long.js", "Long lines in long.js");
+    ui.key(rune::Key::PageDown);
+    assert!(ui.scrolled("whole-lines") > 100.0);
+    ui.leads("Back to the diff", "Show all of line 2 in long.js");
 
     // A huge line opens a part at a time, and says how much is left.
     let huge = format!("{}THE END", "y".repeat(80 * 1024));

@@ -610,11 +610,19 @@ fn screen(
     let columns = session.screen.size().columns;
     let name = state.name(id);
 
+    // While it can't be resized, as when disconnected, more rows than fit may be
+    // drawn. Show the ones around the caret, which are the newest.
+    let size = session.screen.size();
+    let fits = state.size.map_or(size.rows, |size| size.rows);
+    let low = caret.map_or(size.rows, |(_, row)| row + 1);
+    let above = low.saturating_sub(fits);
+    let above = above.saturating_sub(u16::try_from(session.screen.offset()).unwrap_or(u16::MAX));
+    let top = -f32::from(above) * cell.1;
+
     let mut surface = grid(columns, cell.0, cell.1, rows)
         .key(format!("term-screen-{id}"))
-        .absolute(0.0, 0.0)
+        .absolute(0.0, top)
         .w_full()
-        .h_full()
         .label(name.clone())
         .description("Control Tab leaves the terminal")
         .focusable(true)
@@ -641,6 +649,11 @@ fn screen(
                 }
             }
         });
+    surface = if above > 0 {
+        surface.h(f32::from(size.rows) * cell.1)
+    } else {
+        surface.h_full()
+    };
     if let Some((column, row)) = caret {
         surface = surface.grid_caret(column, row);
     }
@@ -681,13 +694,15 @@ fn screen(
             if size.is_some() && app.features.terminal.size != size {
                 app.features.terminal.size = size;
                 session::resize(app, &measured);
+                // Which rows show depends on it until the shell has it too.
+                return;
             }
             tx.live_only();
         })
         .child(surface)
         .child(popup);
     if let Some((column, line)) = caret.filter(|_| focused && session.shell.running) {
-        let (x, y) = (f32::from(column) * cell.0, f32::from(line) * cell.1);
+        let (x, y) = (f32::from(column) * cell.0, f32::from(line) * cell.1 + top);
         area = area.child(
             el().key("term-ime")
                 .absolute(x, y)

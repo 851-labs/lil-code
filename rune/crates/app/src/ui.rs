@@ -2,7 +2,7 @@
 
 use crate::App;
 use lil_rune_core::{Failure, Recovery, model::Open, protocol::Status};
-use rune::{Color, El, Icon, ScrollSpec, Tx, col, el, row, text};
+use rune::{Color, El, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::headless::{FieldGroup, TextField};
 use rune_kit::{
     Button, ButtonSkin, ButtonVariant, Callout, ControlSize, IconButton, IconButtonVariant, Kit,
@@ -133,6 +133,50 @@ pub fn block(k: &Kit, key: &str, label: &str, words: String, height: f32, fill: 
         .gap(6.0)
         .child(area)
         .child(self::more(k))
+}
+
+/// A button beside the work, such as on a notice.
+pub trait Aside {
+    /// Clicking it leaves keyboard focus where it is, so whoever is typing in a
+    /// terminal goes on typing there. Tab still reaches it.
+    fn aside(self) -> Self;
+}
+
+impl Aside for El {
+    fn aside(self) -> Self {
+        self.keyboard_focus_only().preserve_focus_on_press(true)
+    }
+}
+
+/// A box the keyboard can scroll around a diff, which scrolls inside where
+/// Rune's own keys don't reach. The diff's own edge would cut off its ring.
+/// `rows` is the end of the path of what scrolls.
+pub fn diff_box(k: &Kit, key: &str, label: &str, rows: &'static str, view: El) -> El {
+    col()
+        .key(key.to_owned())
+        .w_full()
+        .radius(k.radius.sm)
+        .role("document")
+        .label(label.to_owned())
+        // Lines can wrap, so whether it scrolls can't be told from here.
+        .focusable(true)
+        .focus_ring(2.0, 1.0, k.c.border_focus)
+        .on_key(move |_: &mut App, key: &KeyEvent, tx: &mut Tx| {
+            if key.mods.ctrl || key.mods.alt || key.mods.cmd {
+                return false;
+            }
+            match key.key {
+                Key::PageDown => tx.scroll_page(rows, 1),
+                Key::PageUp => tx.scroll_page(rows, -1),
+                Key::Down => tx.scroll_by_f64(rows, None, Some(40.0)),
+                Key::Up => tx.scroll_by_f64(rows, None, Some(-40.0)),
+                Key::Home => tx.scroll_to_y(rows, 0.0),
+                Key::End => tx.scroll_to_bottom_instant(rows),
+                _ => return false,
+            }
+            true
+        })
+        .child(view)
 }
 
 /// The room to leave around what has focus when a page scrolls to it, so that

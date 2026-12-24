@@ -468,7 +468,18 @@ fn jump(app: &App, chat: &Chat, k: &Kit, key: String) -> El {
     let button = Button::new(label)
         .variant(ButtonVariant::Contrast)
         .control_size(ControlSize::Regular)
-        .on_press(move |_: &mut App, tx: &mut Tx| tx.scroll_to_bottom(key.clone()))
+        .on_press(move |app: &mut App, tx: &mut Tx| {
+            tx.scroll_to_bottom(key.clone());
+            if !tx.by_keys() {
+                return;
+            }
+            // The button goes away at the end. Go on with the last turn's
+            // actions, but never put anyone on the answer to a request.
+            match app.features.transcript.rows.last() {
+                Some(last @ Row::End(_)) => tx.focus_when_shown(last.key(), true),
+                _ => app.say.push("At the latest messages.".into()),
+            }
+        })
         .build(k)
         .key("transcript-jump");
     row()

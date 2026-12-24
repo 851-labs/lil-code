@@ -81,8 +81,9 @@ pub fn projects_unread(app: &App, k: &Kit) -> Option<El> {
         ButtonVariant::Neutral,
         true,
         |app, _| {
-            let heir = app.page_key();
-            app.pass("projects-again", heir);
+            if let Some(heir) = app.section_key() {
+                app.pass("projects-again", heir);
+            }
             load::reload(app);
         },
     );

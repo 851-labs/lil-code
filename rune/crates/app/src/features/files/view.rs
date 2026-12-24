@@ -809,13 +809,21 @@ fn copy(k: &Kit) -> El {
 }
 
 fn comparison(app: &App, k: &Kit) -> El {
-    DiffView::new(
+    let view = DiffView::new(
         |app: &App| &app.features.files.sheet.0,
         |app: &mut App| &mut app.features.files.sheet.0,
     )
     .key("files-diff")
     .scroll_bar(true)
-    .build(app, k)
+    .build(app, k);
+    let label = "Your text next to the file on disk";
+    // Its scroll bar wraps it.
+    let rows = "files-diff/scroll-scroll-area/scroll";
+    // Inside its edge, because it fills the panel.
+    ui::diff_box(k, "files-compared", label, rows, view)
+        .h_full()
+        .padding(3.0)
+        .focus_ring(2.0, -2.0, k.c.border_focus)
 }
 
 /// Why the file's text isn't on screen.

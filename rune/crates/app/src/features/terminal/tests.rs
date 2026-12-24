@@ -1830,3 +1830,104 @@ fn a_removed_project_never_moves_typing_into_the_message() {
     assert!(!ui.app().paneled());
     assert_eq!(ui.focused(), "");
 }
+
+/// What's typed after closing a notice goes on to the shell, not to an agent.
+#[test]
+fn closing_a_notice_goes_back_to_the_shell() {
+    let (mut ui, ..) = shell();
+    let screen = format!("term-screen-{}", id(&mut ui));
+    for by_mouse in [true, false] {
+        let key = screen.clone();
+        ui.rt().update(move |_, tx| tx.focus(key, false));
+        ui.settle();
+        let shell = ui.focused();
+        ui.act(|app| app.notices.clear());
+        ui.act(|app| app.notify("Something finished"));
+        if by_mouse {
+            ui.click("button", "Close notice");
+        } else {
+            ui.space("button", "Close notice");
+        }
+        for _ in 0..20 {
+            ui.settle();
+        }
+        assert!(ui.app().notices.is_empty());
+        assert_eq!(ui.focused(), shell, "by mouse: {by_mouse}");
+        expect(&mut ui, "echo $((40 + 2))", "42");
+        run(&mut ui, "clear");
+        until(&mut ui, "a clear screen", |app| !shows(app, "42"));
+    }
+    assert_eq!(message(&mut ui), "");
+}
+
+#[test]
+fn settling_an_action_goes_back_to_the_shell() {
+    for by_mouse in [true, false] {
+        let (mut ui, proxy, _net) = through(Server::start());
+        ui = shell_in(ui).0;
+        proxy.lose_replies(true);
+        ui.act(|app| {
+            let input: lil_rune_core::protocol::CreateSection =
+                serde_json::from_value(json!({"requestId": fresh_id(), "name": "Later"})).unwrap();
+            let method = lil_rune_core::protocol::methods::SECTION_CREATE;
+            app.send(method, input, None, "Create section", |_, _| {});
+        });
+        ui.until("the loss", |app| app.unresolved.len() == 1);
+        proxy.lose_replies(false);
+        ui.until("the stream", |app| app.live);
+        ui.until_shown("button", "I checked it");
+        let key = format!("term-screen-{}", id(&mut ui));
+        ui.rt().update(move |_, tx| tx.focus(key, false));
+        ui.settle();
+        let shell = ui.focused();
+        if by_mouse {
+            ui.click("button", "I checked it");
+        } else {
+            ui.space("button", "I checked it");
+        }
+        ui.until("the end of it", |app| app.unresolved.is_empty());
+        for _ in 0..20 {
+            ui.settle();
+        }
+        assert_eq!(ui.focused(), shell, "by mouse: {by_mouse}");
+        write(&mut ui, "rm");
+        assert_eq!(message(&mut ui), "");
+    }
+}
+
+#[test]
+fn a_shell_that_cant_be_resized_shows_its_newest_lines() {
+    let (mut ui, ..) = shell();
+    ui.resize(1240.0, 900.0);
+    until(&mut ui, "the fit", fits);
+    expect(&mut ui, "seq 1 80", "80");
+    ui.server.stop();
+    ui.until("the drop", |app| !app.live && app.stream_failure.is_some());
+    ui.resize(1240.0, 560.0);
+    ui.pause();
+    assert!(!fits(ui.app()), "the server is gone");
+    let all = ui.rt().elements();
+    let find = |key: &str| {
+        let found = all.iter().find(|e| e.key.as_deref() == Some(key));
+        found.unwrap().rect
+    };
+    let area = find("term-area");
+    let screen = find(&format!("term-screen-{}", id(&mut ui)));
+    let (end, bottom) = (screen[1] + screen[3], area[1] + area[3]);
+    assert!(screen[1] < area[1], "the oldest rows are cut");
+    assert!(end <= bottom + 1.0, "the newest end at {end}, not {bottom}");
+    ui.snap("terminal-off-newest");
+}
+
+#[test]
+fn closing_the_last_shell_leads_to_a_new_one() {
+    let (mut ui, ..) = shell();
+    ui.space("button", "Terminal actions");
+    ui.pause();
+    while !ui.focused().starts_with("Close") {
+        ui.key(Key::Down);
+    }
+    ui.key(Key::Enter);
+    ui.until_shown("button", "Close terminal");
+    ui.leads("Close terminal", "New terminal");
+}

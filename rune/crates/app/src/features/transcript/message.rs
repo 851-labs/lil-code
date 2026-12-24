@@ -4,7 +4,7 @@ use super::{attachments, chat::Chat, turns};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::model::{Activity, Item};
 use rune::{El, Tx, col, row, text};
-use rune_kit::{Collapsible, CopyButton, Kit, Markdown};
+use rune_kit::{Collapsible, CopyButton, Kit, Markdown, MarkdownStyle, TableShrink};
 
 /// Longer prompts start folded to this many lines.
 const PROMPT_LINES: usize = 16;
@@ -100,7 +100,8 @@ fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
         .key(format!("markdown-{id}"))
         .streaming(streaming)
         .selectable(true)
-        .scroll_wide(true)
+        // Wide code and tables wrap. Scrolling sideways would hide the end of a
+        // command, and the keyboard couldn't reach it.
         .wrap_anywhere(true)
         .html_as_text(true)
         .code_frame(move |card, code| {
@@ -122,23 +123,36 @@ fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
             col()
                 .key(format!("code-{}", code.index))
                 .w_full()
-                .child(card)
-                .children(hides)
                 .child(
-                    CopyButton::new(code.source.to_owned())
-                        .label("Copy code")
-                        .build(&kit)
-                        .key("copy")
-                        // It can lie over the end of a long line.
-                        .fill(kit.c.layer_02)
-                        .pin(None, Some(6.0), Some(6.0), None),
+                    // Beside the code, so it never covers the end of a line.
+                    row()
+                        .w_full()
+                        .items_start()
+                        .radius(6.0)
+                        .fill(kit.c.layer_01)
+                        .child(col().grow(1.0).shrink().min_w(0.0).child(card))
+                        .child(
+                            col().padding(6.0).child(
+                                CopyButton::new(code.source.to_owned())
+                                    .label("Copy code")
+                                    .build(&kit)
+                                    .key("copy"),
+                            ),
+                        ),
                 )
+                .children(hides)
         })
         .code_frame_key(k.dark)
         .link_help(|url| Some(ui::visible(url)))
         .link_help_key(())
         .on_link_tx(move |app: &mut App, url: &str, tx: &mut Tx| follow(app, &item, url, tx))
-        .build(k)
+        .render(
+            // Rune cuts off what doesn't fit, so let long words break first.
+            &MarkdownStyle::from_kit(k)
+                .code_block(k.c.layer_01, rune::Color::TRANSPARENT)
+                .table_shrink(TableShrink::WidestFirst)
+                .table_min_column(24.0),
+        )
 }
 
 /// Whether a link from a conversation may leave the app.

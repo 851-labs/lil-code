@@ -392,6 +392,37 @@ impl Ui {
         self.settle();
     }
 
+    /// Press this with a real pointer, which also moves focus as a click does.
+    #[track_caller]
+    pub fn click(&mut self, role: &str, name: &str) {
+        self.until_shown(role, name);
+        self.pause();
+        let [x, y, w, h] = self.rt().find_all_by_role(role, name)[0].rect;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        self.rt().pointer_move(x, y);
+        self.settle();
+        self.rt().pointer_down(x, y);
+        self.rt().pointer_up(x, y);
+        self.settle();
+    }
+
+    /// Let motion finish.
+    pub fn pause(&mut self) {
+        for _ in 0..60 {
+            self.rt().frame(1.0 / 60.0);
+        }
+    }
+
+    /// How far down the scrolling element at the end of this path is.
+    #[track_caller]
+    pub fn scrolled(&mut self, end: &str) -> f64 {
+        self.pause();
+        let all = self.rt().elements();
+        let found = all.iter().find(|e| e.path.ends_with(end));
+        let path = found.unwrap_or_else(|| panic!("no {end}")).path.clone();
+        self.rt().scroll_offset_f64(&path).unwrap().1.abs()
+    }
+
     /// Whether Tab reaches a control whose name has these words.
     pub fn tab_reaches(&mut self, words: &str) -> bool {
         (0..90).any(|_| {

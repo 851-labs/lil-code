@@ -576,6 +576,8 @@ fn removed(app: &mut App, id: &str) {
         let next = at.and_then(|at| state.shells.get(at).or(state.shells.last()));
         if let Some(next) = next.map(|shell| shell.terminal_id.clone()) {
             select(app, &next);
+        } else {
+            app.follow = Some(("term-first".into(), &["terminal"]));
         }
     }
 }

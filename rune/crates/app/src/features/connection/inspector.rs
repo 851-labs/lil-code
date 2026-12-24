@@ -263,32 +263,16 @@ fn detail(api: &Api, state: &Inspector, info: &Info, k: &Kit) -> El {
         })
         .build(k)
         .key("schema-tabs");
-    card.child(row().w_full().child(tabs)).child(
-        col()
-            .key(format!("schema-{name}-{}", state.part))
-            .w_full()
-            .max_h(320.0)
-            .radius(k.radius.sm)
-            .fill(k.c.bg_base)
-            .border(1.0, k.c.border_muted)
-            .child(
-                col()
-                    .key("schema-scroll")
-                    .w_full()
-                    .shrink()
-                    .min_h(0.0)
-                    .scroll_xy()
-                    .child(
-                        text(json)
-                            .key("schema-text")
-                            .font(k.ty.mono)
-                            .color(k.c.text_base)
-                            .selectable(true)
-                            .px(12.0)
-                            .py(10.0),
-                    ),
-            ),
-    )
+    let key = format!("schema-{name}-{}", state.part);
+    let label = format!("{} for {name}", PARTS[state.part.min(PARTS.len() - 1)]);
+    card.child(row().w_full().child(tabs)).child(ui::block(
+        k,
+        &key,
+        &label,
+        json,
+        320.0,
+        k.c.bg_base,
+    ))
 }
 
 /// How a call ended, without repeating anything the server said.
@@ -318,6 +302,21 @@ fn took(time: Duration) -> String {
 pub fn activity(api: &Api, k: &Kit) -> El {
     let calls = api.log();
     let mut list = col().w_full().role("list").label("Recent calls".to_owned());
+    let mut area = col()
+        .key("activity-scroll")
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .radius(k.radius.md)
+        .scroll(ScrollSpec::default())
+        .scroll_margin(ui::ROOM);
+    if calls.len() > 12 {
+        area = area
+            .role("group")
+            .label("Activity")
+            .focusable(true)
+            .focus_ring(2.0, -2.0, k.c.border_focus);
+    }
     for (index, call) in calls.iter().rev().take(200).enumerate() {
         let (words, took) = (result(call.failure.as_ref()), took(call.took));
         let color = if call.failure.is_some() {
@@ -369,15 +368,7 @@ pub fn activity(api: &Api, k: &Kit) -> El {
                 .radius(k.radius.md)
                 .border(1.0, k.c.border_weak)
                 .fill(k.c.layer_01)
-                .child(
-                    col()
-                        .key("activity-scroll")
-                        .w_full()
-                        .shrink()
-                        .min_h(0.0)
-                        .scroll(ScrollSpec::default()).scroll_margin(ui::ROOM)
-                        .child(list),
-                ),
+                .child(area.child(list)),
         )
 }
 

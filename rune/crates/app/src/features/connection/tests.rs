@@ -1428,3 +1428,36 @@ fn a_saved_token_survives_another_server_at_its_address() {
     press(&mut ui, "button", "Connect");
     ui.until("the first server", |app| app.live);
 }
+
+#[test]
+fn long_lists_in_the_inspector_scroll_by_keyboard() {
+    let mut ui = Ui::start();
+    settings(&mut ui, "API");
+    ui.until("the live list", |app| {
+        app.features.connection.server.methods.is_some()
+    });
+    ui.fill("Search methods", "thread.start");
+    press(&mut ui, "button", "thread.start");
+    ui.until("the schema", |app| {
+        app.features.connection.inspector.described()
+    });
+    assert!(ui.tab_reaches("for thread.start"), "{}", ui.focused());
+    ui.key(rune::Key::PageDown);
+    assert!(ui.scrolled("schema-thread.start-0") > 50.0);
+    ui.snap("connection-schema-focus");
+    let api = ui.app().api.clone().unwrap();
+    for _ in 0..40 {
+        let read = api.read(
+            methods::CLIENT_CURRENT,
+            &lil_rune_core::protocol::Empty {},
+            None,
+        );
+        ui.tokio.block_on(read).unwrap();
+    }
+    press(&mut ui, "radio", "Activity");
+    ui.settle();
+    assert!(ui.tab_reaches("Activity"));
+    ui.key(rune::Key::End);
+    assert!(ui.scrolled("activity-scroll") > 50.0);
+    ui.audit();
+}

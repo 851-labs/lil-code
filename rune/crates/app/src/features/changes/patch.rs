@@ -91,6 +91,8 @@ struct Whole {
     entry: usize,
     /// How many bytes to lay out.
     shown: usize,
+    /// The line whose button opened it.
+    from: (usize, LineRef),
 }
 
 #[derive(Default)]
@@ -317,8 +319,23 @@ impl Files {
     }
 
     /// Open a file's long lines in full.
-    fn open_whole(&mut self, entry: usize) {
-        self.whole = Some(Whole { entry, shown: PAGE });
+    fn open_whole(&mut self, entry: usize, from: (usize, LineRef), tx: &mut Tx) {
+        tx.focus_when_shown("whole-lines", tx.by_keys());
+        self.whole = Some(Whole {
+            entry,
+            from,
+            shown: PAGE,
+        });
+    }
+
+    /// Back to the line whose button opened them.
+    fn close_whole(&mut self, tx: &mut Tx) {
+        let Some(open) = self.whole.take() else {
+            return;
+        };
+        let (part, line) = open.from;
+        self.diff.scroll_to_line(part, line, tx);
+        tx.focus_when_shown(whole_key(part, line), tx.by_keys());
     }
 
     pub fn totals(&self) -> (usize, usize) {
@@ -565,6 +582,7 @@ pub(super) fn diff(
     .annotation(move |app: &App, mark: &Annotation| {
         let index = mark.id.parse().unwrap_or(usize::MAX);
         let name = get(app).entries.get(index).map(Entry::name);
+        let (part, at) = (mark.file, mark.at);
         row()
             .w_full()
             .px(12.0)
@@ -580,11 +598,11 @@ pub(super) fn diff(
             .child(
                 ui::button(
                     &line_kit,
-                    "line-whole",
+                    &whole_key(part, at),
                     "Show it all",
                     ButtonVariant::Neutral,
                     true,
-                    move |app, _| get_mut(app).open_whole(index),
+                    move |app, tx| get_mut(app).open_whole(index, (part, at), tx),
                 )
                 .label(format!(
                     "Show all of line {} in {}",
@@ -687,6 +705,11 @@ fn cautions(files: &Files) -> Vec<String> {
     notes
 }
 
+fn whole_key(part: usize, line: LineRef) -> String {
+    let side = if line.side == Side::New { "new" } else { "old" };
+    format!("line-whole-{part}-{side}-{}", line.line)
+}
+
 /// Every long line of one file, to its end.
 fn whole(k: &Kit, files: &Files, get_mut: fn(&mut App) -> &mut Files) -> Option<El> {
     let open = files.whole.as_ref()?;
@@ -703,7 +726,7 @@ fn whole(k: &Kit, files: &Files, get_mut: fn(&mut App) -> &mut Files) -> Option<
             "whole-back",
             &rune_kit::glyphs::CHEVRON_LEFT,
             "Back to the diff",
-            move |app: &mut App, _: &mut Tx| get_mut(app).whole = None,
+            move |app: &mut App, tx: &mut Tx| get_mut(app).close_whole(tx),
         ))
         .child(
             text(format!("Long lines in {}", entry.name()))
@@ -797,6 +820,10 @@ fn whole(k: &Kit, files: &Files, get_mut: fn(&mut App) -> &mut Files) -> Option<
     }
     let children = page
         .key("whole-lines")
+        .role("group")
+        .label(format!("Long lines in {}", entry.name()))
+        .focusable(true)
+        .focus_ring(2.0, -2.0, k.c.border_focus)
         .scroll(rune::ScrollSpec::default())
         .scroll_margin(ui::ROOM)
         .scroll_bar(k)

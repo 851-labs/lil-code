@@ -4,7 +4,7 @@ use super::{
     connect,
     problem::{Advice, Doing, Fix, advice},
 };
-use crate::ui::Says as _;
+use crate::ui::{Aside as _, Says as _};
 use crate::{App, Route, Section, app::Confirm, ui};
 use rune::{Color, El, FileDialogOptions, TextEdit, Tx, col, el, row, text};
 use rune_kit::{ButtonVariant, Callout, Checkbox, Kit, TextInput};
@@ -50,17 +50,20 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
         .w_full()
         .flex_wrap()
         .gap(8.0)
-        .child(ui::button(
-            k,
-            "stuck-again",
-            "Reconnect",
-            ButtonVariant::Neutral,
-            true,
-            |app, _| {
-                connect::reconnect(app);
-                app.after_notice();
-            },
-        ))
+        .child(
+            ui::button(
+                k,
+                "stuck-again",
+                "Reconnect",
+                ButtonVariant::Neutral,
+                true,
+                |app, _| {
+                    connect::reconnect(app);
+                    app.after_notice();
+                },
+            )
+            .aside(),
+        )
         .child(ui::button(
             k,
             "stuck-settings",

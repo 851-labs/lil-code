@@ -1456,3 +1456,35 @@ fn the_editor_says_how_to_leave_it() {
     assert_ne!(desk.focused(), "Contents of README.md");
     assert_eq!(desk.text(), before);
 }
+
+#[test]
+fn closing_a_notice_goes_back_to_the_open_file() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    let before = desk.focused();
+    desk.act(|app| app.notices.clear());
+    desk.act(|app| app.notify("Something finished"));
+    desk.click("button", "Close notice");
+    desk.settle();
+    assert_eq!(desk.focused(), before);
+}
+
+#[test]
+fn a_long_comparison_scrolls_by_keyboard() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    let many: String = (0..200).map(|n| format!("their line {n}\n")).collect();
+    desk.write("README.md", &many);
+    desk.until_text("Changed on disk");
+    desk.press("button", "Compare");
+    desk.until("the diff", |app| doc(app).compare.as_ref().unwrap().ready);
+    assert!(desk.tab_reaches("Your text next to the file on disk"));
+    desk.audit();
+    desk.snap("files-compare-focus");
+    desk.ui.key(Key::PageDown);
+    assert!(desk.scrolled("files-diff/scroll-scroll-area/scroll") > 100.0);
+    desk.ui.key(Key::Home);
+    assert!(desk.scrolled("files-diff/scroll-scroll-area/scroll") < 1.0);
+}

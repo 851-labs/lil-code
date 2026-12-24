@@ -484,6 +484,19 @@ fn earlier_messages_load_without_moving_the_reader() {
         ui.rt().frame(1.0 / 60.0);
     }
     assert!(ui.rt().scroll_at_bottom(&scroll) == Some(true));
+
+    // By keyboard, focus goes on with what's at the end.
+    for _ in 0..20 {
+        ui.rt().wheel(600.0, 400.0, 120.0);
+        ui.rt().frame(1.0 / 60.0);
+    }
+    ui.until_shown("button", "Jump to latest");
+    ui.rt().update(|_, tx| tx.focus("transcript-jump", true));
+    ui.until_focused("Jump to latest");
+    ui.key(rune::Key::Text(" ".into()));
+    ui.until_focused("Copy answer");
+    ui.pause();
+    assert!(ui.rt().scroll_at_bottom(&scroll) == Some(true));
 }
 
 /// Where a row is drawn, after scrolling.
@@ -1741,6 +1754,7 @@ fn reading_again_keeps_focus_near() {
     let mut ui = Ui::start();
     let (_, turn) = start(&mut ui, "hello");
     ui.until("idle", idle);
+    ui.hold();
     let no = || Some(lil_rune_core::Failure::Invalid("No.".into()));
     ui.act(move |app| {
         let state = &mut app.features.transcript;
@@ -1891,5 +1905,33 @@ fn long_requests_scroll_from_the_keyboard() {
         assert_eq!(ui.focused(), name);
         ui.snap(&format!("focus-{}", name.to_lowercase().replace(' ', "-")));
         assert!(ui.tree().contains("This is long."));
+    }
+}
+
+/// The keyboard couldn't scroll them sideways, so they wrap.
+#[test]
+fn wide_code_and_tables_fit_the_column() {
+    let mut ui = Ui::start();
+    let words = "```sh\nfind . -name '*.rs' -not -path './target/*' -print0 | xargs -0 grep -l \
+                 --include='*.rs' 'a fairly long pattern' | sort --unique --field-separator=/ | \
+                 tee /tmp/found-files.txt && rm -rf ./the-end-of-it\n```\n\n\
+                 | File | Owner | Before | After | Tests | Notes on what changed |\n\
+                 |---|---|---|---|---|---|\n\
+                 | crates/app/src/features/transcript/message.rs | transcript | 1204 | 1188 | 42 | \
+                 Wraps long lines instead of scrolling them |\n\
+                 | shell.rs | shell | 980 | 1002 | 17 | Gives focus back |\n";
+    start(&mut ui, words);
+    ui.until("idle", idle);
+    for width in [1240.0, 760.0] {
+        ui.resize(width, 800.0);
+        ui.pause();
+        let all = ui.rt().elements();
+        let answer = all.iter().filter(|e| e.path.contains("transcript-list"));
+        for part in answer.filter(|e| e.path.contains("/b")) {
+            let (x, _) = ui.rt().scroll_offset_f64(&part.path).unwrap_or_default();
+            assert_eq!(x, 0.0);
+            assert!(part.rect[0] + part.rect[2] <= width + 0.5, "{}", part.path);
+        }
+        ui.snap(&format!("transcript-wide-{width}"));
     }
 }

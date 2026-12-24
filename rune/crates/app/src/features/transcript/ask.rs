@@ -21,7 +21,7 @@ use lil_rune_core::{
         },
     },
 };
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, row, text};
+use rune::{Cx, El, TextEdit, Tx, col, row, text};
 use rune_kit::{
     ButtonVariant, Callout, Collapsible, Kit, RadioGroup, RadioItem, TextArea,
     diff::{DiffState, DiffView, FileDiff},
@@ -382,26 +382,6 @@ fn fact(k: &Kit, name: &str, value: &str) -> El {
         )
 }
 
-const DIFF: &str = "proposed-diff";
-
-/// The diff scrolls inside what has focus, where Rune's own keys don't reach.
-fn scroll_diff(_: &mut App, key: &KeyEvent, tx: &mut Tx) -> bool {
-    let rows = format!("{DIFF}/scroll");
-    if key.mods.ctrl || key.mods.alt || key.mods.cmd {
-        return false;
-    }
-    match key.key {
-        Key::PageDown => tx.scroll_page(rows, 1),
-        Key::PageUp => tx.scroll_page(rows, -1),
-        Key::Down => tx.scroll_by_f64(rows, None, Some(40.0)),
-        Key::Up => tx.scroll_by_f64(rows, None, Some(-40.0)),
-        Key::Home => tx.scroll_to_y(rows, 0.0),
-        Key::End => tx.scroll_to_bottom_instant(rows),
-        _ => return false,
-    }
-    true
-}
-
 fn describe(app: &App, id: &str, action: &Action, k: &Kit) -> Vec<El> {
     match action {
         Action::Demo(words) => vec![message::block(k, "approval-action", "What it asks", words)],
@@ -446,37 +426,27 @@ fn describe(app: &App, id: &str, action: &Action, k: &Kit) -> Vec<El> {
                 .map(|hunk| hunk.lines.len() + 1)
                 .sum();
             let height = lines as f32 * 20.0 + changes.len() as f32 * 40.0;
-            parts.push(
-                // The ring is on a box of its own, since the diff's rounded edge
-                // would cut it off.
+            parts.push(ui::diff_box(
+                k,
+                "approval-diff",
+                "Proposed changes",
+                "proposed-diff/scroll",
                 col()
-                    .key("approval-diff")
+                    .key("edge")
                     .w_full()
+                    .h(height.clamp(80.0, 360.0))
                     .radius(k.radius.sm)
-                    .role("document")
-                    .label("Proposed changes")
-                    // Lines can wrap, so how tall it is can't be told from here.
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, k.c.border_focus)
-                    .on_key(scroll_diff)
+                    .border(1.0, k.c.border_weak)
+                    .clip_rounded(k.radius.sm)
                     .child(
-                        col()
-                            .key("edge")
-                            .w_full()
-                            .h(height.clamp(80.0, 360.0))
-                            .radius(k.radius.sm)
-                            .border(1.0, k.c.border_weak)
-                            .clip_rounded(k.radius.sm)
-                            .child(
-                                DiffView::new(
-                                    |app: &App| &app.features.transcript.diff,
-                                    |app: &mut App| &mut app.features.transcript.diff,
-                                )
-                                .key(DIFF)
-                                .build(app, k),
-                            ),
+                        DiffView::new(
+                            |app: &App| &app.features.transcript.diff,
+                            |app: &mut App| &mut app.features.transcript.diff,
+                        )
+                        .key("proposed-diff")
+                        .build(app, k),
                     ),
-            );
+            ));
             if height > 360.0 {
                 parts.push(ui::more(k));
             }

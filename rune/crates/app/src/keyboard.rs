@@ -465,6 +465,22 @@ fn answered(ui: &mut Ui) {
 }
 
 #[test]
+fn a_fifth_notice_never_takes_away_the_one_in_use() {
+    let mut ui = Ui::start();
+    answered(&mut ui);
+    ui.act(|app| app.notify("First notice"));
+    assert!(ui.tab_reaches("Close notice"));
+    for name in ["Second", "Third", "Fourth", "Fifth"] {
+        ui.act(|app| app.notify(format!("{name} notice")));
+    }
+    let left: Vec<_> = ui.app().notices.iter().map(|n| n.text.clone()).collect();
+    assert_eq!(left.len(), 4);
+    assert_eq!(left[0], "First notice");
+    assert_eq!(left[1], "Third notice");
+    assert_eq!(ui.focused(), "Close notice");
+}
+
+#[test]
 fn a_notice_waits_for_whoever_is_on_it() {
     let mut ui = Ui::start();
     answered(&mut ui);
@@ -487,8 +503,12 @@ fn a_notice_waits_for_whoever_is_on_it() {
     ui.until_focused("Close notice");
     assert_eq!(ui.app().notices.len(), 1);
     ui.key(Key::Text(" ".into()));
-    ui.until_focused("Message");
-    assert!(ui.app().notices.is_empty());
+    ui.until("the end", |app| app.notices.is_empty());
+    for _ in 0..20 {
+        ui.settle();
+    }
+    // Back to where Tab came from, never to the message box by itself.
+    assert_eq!(ui.focused(), "Hide sidebar");
     // The pointer holds one too.
     ui.act(|app| app.notify("Fourth notice"));
     pass(&mut ui, 1);
