@@ -46,6 +46,8 @@ pub fn WelcomeView.on_get_started(v: WelcomeView, move b: objc.ObjcBlock<fn() ->
 priv fn WelcomeView.leave(v: WelcomeView) needs { mac.UI } {
     if !v.start.view.is_enabled() { return }
     v.start.view.set_enabled(false)
+    // The listener may put the editor in this view's place. Keep it until the click is over.
+    let _ = mac.Kit.autorelease(mac.Kit.retain(v.view))
     v.view.me<WelcomeState>().get().get_started.run()
     // The caret answers only after the editor can take input.
     v.artwork.connect(true, mac.reduces_motion())
