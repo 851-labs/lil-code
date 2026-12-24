@@ -9,6 +9,7 @@ pub extern service Do {
     @objc_block("repeatable") fn number(f: f64 -> ()) -> objc.ObjcBlock<fn(f64) -> ()>
     @objc_block("repeatable") fn object(f: Obj -> ()) -> objc.ObjcBlock<fn(Obj) -> ()>
     @objc_block("repeatable") fn measure(f: (f64, f64) -> f64) -> objc.ObjcBlock<fn(f64, f64) -> f64>
+    @objc_block("repeatable") fn size(f: (f64, f64) -> objc.CgSize) -> objc.ObjcBlock<fn(f64, f64) -> objc.CgSize>
     @objc_block("repeatable") fn event(f: Obj -> Option<Obj>) -> objc.ObjcBlock<fn(Obj) -> Option<Obj>>
 }
 extern service Fire {
@@ -18,6 +19,7 @@ extern service Fire {
     @indirect fn number(fp: u64, b: Obj, n: f64)
     @indirect fn object(fp: u64, b: Obj, o: Obj)
     @indirect fn measure(fp: u64, b: Obj, x: f64, y: f64) -> f64
+    @indirect fn size(fp: u64, b: Obj, x: f64, y: f64) -> objc.CgSize
 }
 fn block_object<Sig>(move b: objc.ObjcBlock<Sig>) -> Obj { Obj { raw: objc.block_into_raw<Sig>(move b) } }
 /// A block's code pointer sits after its class, flags and reserved words.
@@ -31,6 +33,8 @@ fn block_code(b: Obj) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(b.
 @derive(Copy, Eq) pub struct CallObject { pub block: Option<Obj> = .None }
 /// Turns two numbers into one, such as the height a view needs at a width. An empty one gives 0.
 @derive(Copy, Eq) pub struct CallMeasure { pub block: Option<Obj> = .None }
+/// Fits something into a width and height. An empty one gives no size.
+@derive(Copy, Eq) pub struct CallSize { pub block: Option<Obj> = .None }
 
 priv fn owned<Sig>(o: Obj, move b: objc.ObjcBlock<Sig>) -> Option<Obj> needs { UI } {
     let block = block_object<Sig>(move b)
@@ -46,6 +50,7 @@ pub fn Obj.call_number(o: Obj, move b: objc.ObjcBlock<fn(f64) -> ()>) -> CallNum
 /// Also the callback for text: pass `mac.ns(text)` and read it with `mac.text`.
 pub fn Obj.call_object(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> CallObject needs { UI } { CallObject { block: owned(o, move b) } }
 pub fn Obj.call_measure(o: Obj, move b: objc.ObjcBlock<fn(f64, f64) -> f64>) -> CallMeasure needs { UI } { CallMeasure { block: owned(o, move b) } }
+pub fn Obj.call_size(o: Obj, move b: objc.ObjcBlock<fn(f64, f64) -> objc.CgSize>) -> CallSize needs { UI } { CallSize { block: owned(o, move b) } }
 
 /// Keeps the block while it runs, since the callback may drop its owner.
 pub fn Call.run(c: Call) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.run(block_code(k), k); Kit.release(k) } }
@@ -58,6 +63,12 @@ pub fn CallMeasure.run(c: CallMeasure, x: f64, y: f64) -> f64 needs { UI } {
     let k = Kit.retain(b)
     defer Kit.release(k)
     Fire.measure(block_code(k), k, x, y)
+}
+pub fn CallSize.run(c: CallSize, w: f64, h: f64) -> objc.CgSize needs { UI } {
+    let .Some(b) = c.block else { return size(0.0, 0.0) }
+    let k = Kit.retain(b)
+    defer Kit.release(k)
+    Fire.size(block_code(k), k, w, h)
 }
 pub fn Call.is_set(c: Call) -> bool { c.block.is_some() }
 

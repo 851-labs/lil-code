@@ -17,6 +17,8 @@ pub extern service On {
     @objc_block("repeatable") fn ask_maybe(f: (Obj, Option<Obj>) -> bool) -> objc.ObjcBlock<fn(Obj, Option<Obj>) -> bool>
     @objc_block("repeatable") fn ask_index(f: (Obj, Obj, i64) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, i64) -> bool>
     @objc_block("repeatable") fn command(f: (Obj, Obj, objc.ObjcSel) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, objc.ObjcSel) -> bool>
+    /// For a field's delegate: the control, its text view and the command.
+    @objc_block("repeatable") fn field_command(f: (Obj, Obj, Obj, objc.ObjcSel) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, Obj, objc.ObjcSel) -> bool>
     @objc_block("repeatable") fn get(f: Obj -> Option<Obj>) -> objc.ObjcBlock<fn(Obj) -> Option<Obj>>
     @objc_block("repeatable") fn get_for(f: (Obj, Obj) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, Obj) -> Option<Obj>>
     @objc_block("repeatable") fn get_cell(f: (Obj, Obj, Option<Obj>, i64) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, Obj, Option<Obj>, i64) -> Option<Obj>>
@@ -61,3 +63,6 @@ pub fn make(class: Obj) -> Obj needs { Kit } { Kit.autorelease(Kit.init(Kit.allo
 /// A new autoreleased view with an empty frame.
 pub fn make_view(class: Obj) -> Obj needs { Kit } { Kit.autorelease(Kit.init_frame(Kit.alloc(class), rect(0.0, 0.0, 0.0, 0.0))) }
 pub fn sel(name: std.ffi.CStr) -> objc.ObjcSel needs { UI } { objc.Runtime.sel_register(name) }
+/// Whether `s` is the selector called `name`. The runtime keeps one of each.
+pub fn is_sel(s: objc.ObjcSel, name: std.ffi.CStr) -> bool needs { UI } { sel_text(s) == sel_text(sel(name)) }
+priv fn sel_text(s: objc.ObjcSel) -> str needs { UI } { text(Kit.sel_name(s)) }

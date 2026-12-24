@@ -56,6 +56,8 @@ pub extern service Kit {
     @objc("lineFragmentRectForGlyphAtIndex:effectiveRange:") fn line_fragment(o: Obj, glyph: u64, mut glyphs: NSRange) -> objc.CgRect
     @objc("enumerateEnclosingRectsForGlyphRange:withinSelectedGlyphRange:inTextContainer:usingBlock:") fn enclosing_rects(o: Obj, move glyphs: NSRange, move selected: NSRange, container: Obj, b: Obj)
     @objc("colorWithName:dynamicProvider:") fn dynamic_color(c: Obj, name: Option<Obj>, b: Obj) -> Obj
+    fn accessibility_post(o: Obj, name: Obj) = "NSAccessibilityPostNotification"
+    fn sel_name(s: objc.ObjcSel) -> Obj = "NSStringFromSelector"
     @objc_class("CAAnimation") fn c_CAAnimation() -> Obj
     @objc_class("CAAnimationGroup") fn c_CAAnimationGroup() -> Obj
     @objc_class("CABasicAnimation") fn c_CABasicAnimation() -> Obj
