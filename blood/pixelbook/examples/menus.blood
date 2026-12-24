@@ -1,0 +1,29 @@
+namespace pixelbook
+
+fn menus_story() -> Story {
+    Story {
+        id: "menus", title: "Menus", symbol: "chevron.up.chevron.down"
+        help: "Choose a value to change the checkmark and button label."
+        variants: ["Access", "Host", "Project"], keywords: []
+    }
+}
+fn menus_example(variant: u64) -> Example needs { mac.UI } {
+    let choices: Vec<str> = match variant {
+        0 => ["No project access", "Read only", "Ask before edits and commands"]
+        1 => ["This Mac", "Mac mini"]
+        _ => ["lil-code", "lil-mux", "atlas", "inkwell", "website"]
+    }
+    let root = kit.surface()
+    let button = mac.NSPopUpButton.init_with_frame_pulls_down(mac.rect(0.0, 0.0, 0.0, 0.0), false)
+    button.add_items_with_titles(mac.array(choices.map { c => mac.ns(c) }))
+    button.set_accessibility_label(menus_story().variants[variant])
+    root.add_subview(button)
+    kit.on_layout(root, mac.Do.object() { this =>
+        let size = this.bounds().size
+        let fit = button.fitting_size()
+        kit.place(button, (size.width - fit.width) / 2.0, (size.height - fit.height) / 2.0, fit.width, fit.height)
+    })
+    let result = Example.fixed(root, 36.0, ExampleInfo { resettable: true })
+    button.on_action(mac.Do.object() { sender => result.changed(sender.title_of_selected_item()) })
+    result
+}
