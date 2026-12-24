@@ -1732,3 +1732,29 @@ fn canceling_a_reconnection_keeps_focus() {
     assert!(ui.shows("button", "Reconnect…"));
     assert_ne!(ui.focused(), "", "focus is lost");
 }
+
+/// The server is already gone when the person asks to stop it. The next
+/// launch mustn't start it again.
+#[test]
+fn stopping_a_server_that_is_gone_keeps_it_stopped() {
+    let mut ui = Ui::unconnected(Server::start());
+    let running = start_mac(&mut ui);
+    assert!(saved(&mut ui).reconnect);
+    ui.tokio.block_on(running.0.stop(&running.1)).unwrap();
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Stop server…");
+    press(&mut ui, "button", "Stop server");
+    ui.until("an answer", |app| {
+        let setup = &app.features.connection.setup;
+        setup.busy.is_none() && (setup.problem.is_some() || app.api.is_none())
+    });
+    relaunch(&mut ui);
+    ui.until("the launch", |app| {
+        app.features.connection.setup.busy.is_none()
+            && (app.live || app.features.connection.setup.service.is_some())
+    });
+    let live = ui.app().live;
+    let service = state(&mut ui).setup.service.clone();
+    let _again = live.then(|| Running::of(&mut ui));
+    assert!(!live, "it started again: {service:?}");
+}

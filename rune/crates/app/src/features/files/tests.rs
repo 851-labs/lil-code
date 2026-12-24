@@ -1626,3 +1626,29 @@ fn a_closed_result_stays_closed() {
     desk.settle();
     assert!(!open(desk.app()), "a change elsewhere opened it again");
 }
+
+/// Words copied from a file with Windows line endings, pasted into another.
+#[test]
+fn pasted_windows_lines_keep_one_ending_each() {
+    let mut desk = Desk::new();
+    desk.write("README.md", "one\r\ntwo\r\n");
+    desk.open("README.md");
+    desk.type_text("");
+    desk.paste("a\r\nb\r\n");
+    desk.save();
+    desk.until("the save", |app| !doc(app).dirty());
+    assert_eq!(desk.disk("README.md"), "a\r\nb\r\none\r\ntwo\r\n");
+}
+
+/// The same into a file that uses plain ones.
+#[test]
+fn pasted_windows_lines_in_a_plain_file() {
+    let mut desk = Desk::new();
+    desk.write("README.md", "one\ntwo\n");
+    desk.open("README.md");
+    desk.type_text("");
+    desk.paste("a\r\nb\r\n");
+    desk.save();
+    desk.until("the save", |app| !doc(app).dirty());
+    assert_eq!(desk.disk("README.md"), "a\nb\none\ntwo\n");
+}

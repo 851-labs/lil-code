@@ -3271,3 +3271,26 @@ fn a_shortened_turn_leaves_room_for_its_diff() {
     }
     assert!(w > 80.0, "{found:?}");
 }
+
+/// The form offers a commit only when the server would take the author.
+#[test]
+fn an_author_email_the_server_refuses_is_explained_first() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "one\n").unwrap();
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Stage README.md");
+    press(&mut ui, "Review and commit");
+    ui.fill("Commit message", "Words");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", "avery");
+    ready(&mut ui);
+    ui.settle();
+    let offered = enabled(&mut ui, "button", "Commit to main");
+    assert!(!offered, "the server refuses that email");
+    assert!(ui.tree().contains("Enter a full email address"));
+    ui.snap("commit-email");
+}

@@ -358,8 +358,8 @@ pub fn stop(app: &mut App) {
             app.notify("Server stopped");
         }
         Err(failure) => {
-            if failure.uncertain() {
-                // It may have stopped, so the next launch mustn't start it.
+            if failure.uncertain() || matches!(failure, Failure::Offline) {
+                // It stopped or may have, so the next launch mustn't start it.
                 app.features.connection.saved.reconnect = false;
                 save(app);
             }

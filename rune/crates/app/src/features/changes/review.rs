@@ -158,14 +158,38 @@ fn problem(message: &str, name: &str, email: &str) -> Option<(Part, &'static str
         ))
     } else if name.is_empty() || email.is_empty() {
         Some((Part::Author, "Add the author’s name and email."))
-    } else if [name, email].iter().any(|v| v.contains(['<', '>', '\n'])) {
+    } else if message.contains('\0') {
+        Some((
+            Part::Message,
+            "That message has a character Git can’t store. Type it again.",
+        ))
+    } else if [name, email].iter().any(|v| v.contains(['<', '>'])) {
         Some((
             Part::Author,
             "The name and email can’t contain angle brackets.",
         ))
+    } else if [name, email].iter().any(|v| v.contains(char::is_control)) {
+        Some((
+            Part::Author,
+            "The name or email has a hidden character. Type it again.",
+        ))
+    } else if [name, email].iter().any(|v| v.len() > 254) {
+        Some((Part::Author, "That name or email is too long."))
+    } else if !address(email) {
+        Some((
+            Part::Author,
+            "Enter a full email address, like name@example.com.",
+        ))
     } else {
         None
     }
+}
+
+/// What the server takes as an email address.
+fn address(email: &str) -> bool {
+    let parts = email.split_once('@');
+    parts.is_some_and(|(user, host)| !user.is_empty() && !host.is_empty() && !host.contains('@'))
+        && !email.contains(char::is_whitespace)
 }
 
 pub(super) fn view(app: &App, k: &Kit) -> El {
