@@ -1,10 +1,14 @@
 //! One read at a time per resource. A change that arrives during a read
 //! schedules exactly one more. Late replies from an older subject are dropped.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Tickets are never reused, so a reply can't match a gate made since.
+static TICKETS: AtomicU64 = AtomicU64::new(0);
+
 #[derive(Debug, Default, Clone)]
 pub struct Gate {
-    epoch: u64,
-    busy: bool,
+    reading: Option<u64>,
     again: bool,
 }
 
@@ -12,34 +16,28 @@ impl Gate {
     /// Ask to read. `Some(ticket)` means start now. `None` means the read in
     /// flight will be followed by one more.
     pub fn begin(&mut self) -> Option<u64> {
-        if self.busy {
+        if self.reading.is_some() {
             self.again = true;
             return None;
         }
-        self.busy = true;
-        Some(self.epoch)
+        self.reading = Some(TICKETS.fetch_add(1, Ordering::Relaxed));
+        self.reading
     }
 
     /// Finish the read. `None` means the reply is stale and must be ignored.
     /// `Some(true)` means read once more.
     pub fn finish(&mut self, ticket: u64) -> Option<bool> {
-        if ticket != self.epoch {
-            return None;
-        }
-        self.busy = false;
+        self.reading.take_if(|reading| *reading == ticket)?;
         Some(std::mem::take(&mut self.again))
     }
 
     /// The subject changed (another thread, grant or server).
     pub fn reset(&mut self) {
-        *self = Self {
-            epoch: self.epoch + 1,
-            ..Self::default()
-        };
+        *self = Self::default();
     }
 
     pub fn busy(&self) -> bool {
-        self.busy
+        self.reading.is_some()
     }
 }
 
@@ -62,6 +60,14 @@ mod tests {
         let mut gate = Gate::default();
         let old = gate.begin().unwrap();
         gate.reset();
+        let new = gate.begin().unwrap();
+        assert_eq!(gate.finish(old), None);
+        assert_eq!(gate.finish(new), Some(false));
+    }
+    #[test]
+    fn a_new_gate_never_takes_an_old_reply() {
+        let old = Gate::default().begin().unwrap();
+        let mut gate = Gate::default();
         let new = gate.begin().unwrap();
         assert_eq!(gate.finish(old), None);
         assert_eq!(gate.finish(new), Some(false));

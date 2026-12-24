@@ -324,3 +324,50 @@ async fn a_taken_over_address_never_gets_a_token() {
         .await
         .unwrap();
 }
+
+/// The server shows an account conversation's queue only to someone who may
+/// run it, which the app's read token can't.
+#[tokio::test]
+async fn a_managed_app_reads_the_queue_of_an_account_conversation() {
+    let managed = Managed::new();
+    let api = managed.connect().await.unwrap();
+    let input = |value: serde_json::Value| value.to_string();
+    let save: SaveAccount = serde_json::from_str(&input(
+        serde_json::json!({"requestId": fresh_id(), "agent": "fake", "name": "demo"}),
+    ))
+    .unwrap();
+    let item = api.prepare(ACCOUNT_SAVE, &save, None, "Account").unwrap();
+    let account = api.send(&item).await.unwrap();
+    let mut begin = start("wait", None);
+    begin.account_id = Some(account["accountId"].as_str().unwrap().into());
+    let item = api.prepare(THREAD_START, &begin, None, "Start").unwrap();
+    let receipt: Receipt = api.command(&item).await.unwrap();
+    let add: QueueAdd = serde_json::from_str(&input(serde_json::json!({
+        "requestId": fresh_id(), "threadId": receipt.thread_id, "turnId": receipt.turn_id,
+        "prompt": "next"
+    })))
+    .unwrap();
+    let item = api.prepare(QUEUE_ADD, &add, None, "Queue").unwrap();
+    api.send(&item).await.unwrap();
+    let query = QueueQuery {
+        thread_id: receipt.thread_id,
+    };
+    let queue = api.read_json(QUEUE_LIST, &query, None).await.unwrap();
+    assert_eq!(queue["items"][0]["prompt"], "next");
+}
+
+/// The server knows a repeated request only from the client that sent it.
+#[tokio::test]
+async fn another_client_never_repeats_a_saved_command() {
+    let server = Server::start();
+    let owner = server.owner().await.unwrap();
+    let item = owner
+        .prepare(THREAD_START, &start("hello", None), None, "Start")
+        .unwrap();
+    let other = server.scoped(&["read", "run"], None).await.unwrap();
+    assert!(owner.repeatable(&item) && !other.repeatable(&item));
+    assert!(other.send(&item).await.is_err());
+    let query = serde_json::from_str(r#"{"includeArchived":true}"#).unwrap();
+    let threads = owner.read_json(THREAD_LIST, &query, None).await.unwrap();
+    assert_eq!(threads["threads"].as_array().unwrap().len(), 0);
+}

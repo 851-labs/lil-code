@@ -29,9 +29,9 @@ pub struct Prepared {
     pub label: String,
     pub authority: Authority,
     pub(crate) body: Zeroizing<String>,
-    /// Which issue of this app's tokens sent it. The server recognizes a
-    /// repeated request only from the same one. Empty for the owner.
-    #[serde(default)]
+    /// Which client sent it, as the server sees it. A repeated request is
+    /// recognized only from the same one. Empty until [`crate::Api::prepare`]
+    /// fills it in, which every command of the app goes through.
     pub(crate) issue: String,
     #[serde(skip)]
     pub(crate) private: bool,

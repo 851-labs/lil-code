@@ -8,7 +8,7 @@ use crate::{
 use lil_code_client::{Client, Events};
 use lil_code_protocol::{
     Catalog, Empty, Grant, Hello, Issued,
-    methods::{API_LIST, MCP_CALL, MCP_DISCOVER, Method, PROJECT_BIND, SERVER_HELLO},
+    methods::{API_LIST, MCP_CALL, MCP_DISCOVER, Method, PROJECT_BIND, QUEUE_LIST, SERVER_HELLO},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -54,6 +54,11 @@ impl Authority {
     /// commands act as the owner because issued tokens can't spend a
     /// subscription or change a thread's access.
     pub fn of<I, O>(method: Method<I, O>, project: Option<&str>) -> Self {
+        // The server asks for more than `read` to show the prompts waiting in
+        // a conversation that uses an account.
+        if method.name() == QUEUE_LIST.name() {
+            return Self::Owner;
+        }
         match (method.info().grant.as_str(), project) {
             ("discover" | "read" | "organize", _) => Self::Reader,
             (
@@ -261,13 +266,14 @@ impl Api {
         item.issue.is_empty() || item.issue == self.issue(&item.authority)
     }
 
-    /// Which issue of this app's own tokens an authority uses now.
+    /// Which client the server sees behind an authority now.
     fn issue(&self, authority: &Authority) -> String {
         let Host::Managed { generation, .. } = &self.host else {
-            return String::new();
+            let client = self.grant.as_ref().map(|grant| grant.client_id.as_str());
+            return format!("direct {}", client.unwrap_or_default());
         };
         match authority {
-            Authority::Owner => String::new(),
+            Authority::Owner => "owner".into(),
             Authority::Reader => generation.to_string(),
             Authority::Project(project) => {
                 let renewals = self.renewals.lock().ok();
