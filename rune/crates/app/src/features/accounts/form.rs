@@ -149,7 +149,16 @@ fn submit(app: &mut App) {
     if !form.open || form.sending || (takes_key && !(form.billing && form.sharing)) {
         return;
     }
-    let name = form.name.text.trim().to_owned();
+    let mut name = form.name.text.trim().to_owned();
+    if form.purpose == Purpose::Key {
+        // It could have been renamed elsewhere since the form opened.
+        let id = form.account_id.as_deref();
+        let mut entries = app.features.accounts.entries.iter();
+        if let Some(entry) = entries.find(|entry| Some(entry.account_id.as_str()) == id) {
+            name.clone_from(&entry.name);
+        }
+    }
+    let form = &mut app.features.accounts.form;
     form.name_problem = check_name(&name);
     form.key_problem = takes_key
         .then(|| form.key.expose_secret(check_key))
@@ -219,6 +228,8 @@ fn submit(app: &mut App) {
 /// Delete the saved key from every paired computer but keep the account.
 pub(super) fn clear_key(app: &mut App, entry: &Entry) {
     let id = entry.account_id.clone();
+    // It could have been renamed elsewhere while the question was open.
+    let entry = &app.features.accounts.entry(&id).unwrap_or(entry).clone();
     app.features
         .accounts
         .busy

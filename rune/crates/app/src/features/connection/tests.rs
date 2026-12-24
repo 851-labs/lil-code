@@ -1135,3 +1135,38 @@ fn a_client_revoked_by_a_retry_leaves_the_list() {
     assert!(state(&mut ui).saved.clients.is_empty(), "{}", ui.tree());
     assert!(!ui.shows("label", "Not confirmed"), "{}", ui.tree());
 }
+
+/// The managed server can restart in the middle of a sentence.
+#[test]
+fn a_restart_leaves_the_person_in_their_conversation() {
+    let mut ui = Ui::unconnected(Server::start());
+    let running = start_mac(&mut ui);
+    let data = ui.app().data.clone();
+    ui.until("the drafts", crate::features::composer::ready);
+    ui.fill("Message", "hello");
+    ui.press("button", "Start");
+    ui.until("the conversation", |app| app.thread_id().is_some());
+    let id = ui.app().thread_id().unwrap().to_owned();
+    ui.until_shown("button", "Copy answer");
+    ui.fill("Message", "Do not delete ");
+    ui.rt().focus_by_role("textbox", "Message");
+    ui.settle();
+    ui.tokio.block_on(running.0.stop(&running.1)).ok();
+    ui.until("the gap", |app| !app.live);
+    let work = lil_rune_core::connect_managed(running.0.clone(), Default::default(), &data, 0);
+    let api = ui.tokio.block_on(work).unwrap();
+    let second = api.endpoint().unwrap().clone();
+    let run = second.instance_id.clone();
+    ui.until("the new run", move |app| {
+        let api = app.api.as_ref().filter(|_| app.live);
+        api.is_some_and(|api| api.endpoint().unwrap().instance_id == run)
+    });
+    ui.until_focused("Message");
+    assert_eq!(ui.app().thread_id(), Some(id.as_str()));
+    for letter in "the backups".chars() {
+        ui.key(rune::Key::Text(letter.into()));
+    }
+    let words = crate::features::composer::words(ui.app(), &id);
+    assert_eq!(words, "Do not delete the backups");
+    ui.tokio.block_on(running.0.stop(&second)).ok();
+}

@@ -1402,3 +1402,29 @@ fn comparing_goes_to_the_way_back() {
     desk.until_text("Changed on disk");
     desk.leads("Compare", "Keep editing");
 }
+
+/// Only a press on Compare moves the keyboard, not the next change on disk.
+#[test]
+fn a_newer_comparison_leaves_the_keyboard_alone() {
+    let mut desk = Desk::new();
+    desk.open("README.md");
+    desk.type_text("mine ");
+    desk.write("README.md", "theirs\n");
+    desk.until_text("Changed on disk");
+    desk.press("button", "Compare");
+    desk.until("the diff", |app| doc(app).compare.as_ref().unwrap().ready);
+    desk.ui.act(|app| app.focus = Some("composer-text".into()));
+    desk.paste("please also ");
+    desk.write("README.md", "theirs, once more\n");
+    desk.until("the newer diff", |app| {
+        let doc = doc(app);
+        let newer = matches!(&doc.disk, Some(super::doc::Disk::Changed { text, .. })
+            if text.contains("once more"));
+        newer && doc.compare.as_ref().unwrap().ready
+    });
+    assert_eq!(desk.focused(), "Message");
+    desk.paste("fix the tests");
+    let thread = desk.thread.clone();
+    let words = crate::features::composer::words(desk.app(), &thread);
+    assert_eq!(words, "please also fix the tests");
+}

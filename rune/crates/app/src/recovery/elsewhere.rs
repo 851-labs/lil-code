@@ -267,9 +267,8 @@ fn a_refused_token_is_said_beside_a_waiting_one() {
     ui.until("the refusal", move |app| {
         refused(app).is_some_and(|why| !why.is_empty()) && app.unresolved.len() == 1
     });
-    ui.settle();
     let why = refused(ui.app()).unwrap();
-    assert!(ui.tree().contains(&why), "{why}");
+    ui.until_says(&why);
     assert!(ui.shows("button", "Get that token"));
     tap.pass();
 }

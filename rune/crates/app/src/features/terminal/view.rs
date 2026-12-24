@@ -315,7 +315,13 @@ fn terminals(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
         .overflow(TabOverflow::Scroll { fade_width: 24.0 })
         .viewport_width(cx.layout_size("term-tabs-box").map(|size| size[0]))
         .on_select(|app: &mut App, id: &str, _: &mut Tx| {
-            app.features.terminal.wants_focus = true;
+            let state = &mut app.features.terminal;
+            if state.selected.as_deref() == Some(id) {
+                // Its screen is here already, so there's nothing to wait for.
+                app.focus = Some(format!("term-screen-{id}"));
+                return;
+            }
+            state.wants_focus = true;
             select(app, id);
         })
         .on_close(|app: &mut App, id: &str, _: &mut Tx| close(app, id))
@@ -612,7 +618,9 @@ fn screen(
             let tab = format!("t-{id}");
             move |app: &mut App, tx: &mut Tx| {
                 tx.scroll_into_view_in("term-tabs-box", tab.clone());
-                if std::mem::take(&mut app.features.terminal.wants_focus) {
+                // Whoever went on to type elsewhere mustn't type into a shell.
+                let near = tx.focused().is_none() || tx.focus_within("terminal");
+                if std::mem::take(&mut app.features.terminal.wants_focus) && near {
                     tx.focus(key.clone(), false);
                 }
             }

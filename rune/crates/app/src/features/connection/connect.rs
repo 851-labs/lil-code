@@ -508,13 +508,17 @@ fn arrived(app: &mut App, api: Arc<Api>, way: Way) {
     state.setup.page = way.into();
     state.setup.service = None;
     save(app);
-    // Reconnecting from Settings should leave the person there.
+    // Reconnecting to the same server leaves the person where they were. A
+    // server can restart in the middle of a sentence.
     let route = app.route.clone();
+    let same = app.device.as_deref() == Some(api.device_id());
     app.connected(api);
-    app.follow = Some(("composer-text".into(), &["cancel-connect"]));
-    if route == Route::Settings(Section::Connection) {
+    if same || route == Route::Settings(Section::Connection) {
         app.go(route);
     }
+    app.follow = Some(("composer-text".into(), &["cancel-connect"]));
+    // The message box goes away until its conversation is read again.
+    app.pass("composer-box", "composer-text");
 }
 
 /// Connect again the same way.

@@ -1678,3 +1678,86 @@ fn settling_a_terminal_notice_goes_back_to_the_terminal() {
         until(&mut ui, "the grid", |app| app.features.terminal.focused);
     }
 }
+
+fn message(ui: &mut Ui) -> String {
+    let id = ui.app().thread_id().unwrap().to_owned();
+    crate::features::composer::words(ui.app(), &id)
+}
+
+fn go_on_writing(ui: &mut Ui) {
+    ui.rt().focus_by_role("textbox", "Message");
+    ui.settle();
+    write(ui, "Explain ");
+}
+
+/// The rest of a message never becomes a command.
+#[track_caller]
+fn still_writing(ui: &mut Ui) {
+    // A shell always has a request open, so there's no quiet to wait for.
+    for _ in 0..30 {
+        ui.settle();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(ui.focused(), "Message");
+    write(ui, "echo $((40+2))");
+    assert_eq!(message(ui), "Explain echo $((40+2))");
+}
+
+#[test]
+fn a_slow_shell_leaves_the_keyboard_alone() {
+    use crate::recovery::{Act, tapped};
+    let (ui, tap) = tapped(Server::start());
+    let (mut ui, ..) = shell_in(ui);
+    tap.set("terminal.open", Act::HoldReply);
+    ui.press("button", "New terminal");
+    go_on_writing(&mut ui);
+    tap.pass();
+    until(&mut ui, "a second shell", |app| {
+        app.features.terminal.shells.len() == 2 && text(app).starts_with("$")
+    });
+    still_writing(&mut ui);
+}
+
+#[test]
+fn a_slow_close_leaves_the_keyboard_alone() {
+    use crate::recovery::{Act, tapped};
+    let (ui, tap) = tapped(Server::start());
+    let (mut ui, ..) = shell_in(ui);
+    ui.press("button", "New terminal");
+    until(&mut ui, "a second shell", |app| {
+        app.features.terminal.shells.len() == 2 && text(app).starts_with("$")
+    });
+    tap.set("terminal.close", Act::HoldReply);
+    ui.press("button", "Close Terminal 2");
+    ui.press("button", "Close terminal");
+    go_on_writing(&mut ui);
+    tap.pass();
+    until(&mut ui, "the close", |app| {
+        app.features.terminal.shells.len() == 1 && text(app).starts_with("$")
+    });
+    still_writing(&mut ui);
+}
+
+/// Pressing the open tab goes to its screen at once, and is over then.
+#[test]
+fn an_old_press_on_a_tab_is_forgotten() {
+    let (mut ui, ..) = shell();
+    ui.press("button", "New terminal");
+    until(&mut ui, "a second shell", |app| {
+        app.features.terminal.shells.len() == 2 && text(app).starts_with("$")
+    });
+    let second = id(&mut ui);
+    ui.press("tab", "Terminal 2");
+    ui.until_focused("Terminal 2");
+    assert!(ui.app().features.terminal.focused);
+    go_on_writing(&mut ui);
+    ui.call(
+        "terminal.close",
+        json!({"requestId": fresh_id(), "terminalId": second}),
+    );
+    ui.act(|app| app.refresh(&crate::Hint::Everything));
+    until(&mut ui, "the other", |app| {
+        app.features.terminal.shells.len() == 1 && text(app).starts_with("$")
+    });
+    still_writing(&mut ui);
+}

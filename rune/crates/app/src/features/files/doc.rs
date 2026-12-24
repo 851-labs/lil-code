@@ -500,7 +500,7 @@ fn arrived(app: &mut App, read: Text) {
         let comparing = doc.compare.is_some() && doc.disk.as_ref() != Some(&disk);
         doc.disk = Some(disk);
         if comparing {
-            compare(app);
+            diff(app);
         }
     }
 }
@@ -728,7 +728,7 @@ pub fn saved(
     let Some(doc) = doc else {
         // It was closed meanwhile. An uncertain save is in the recovery list.
         if let Err(failure) = result {
-            app.notify(format!("A file you closed wasn’t saved. {failure}"));
+            app.missed("A file you closed wasn’t saved", &failure);
         }
         return;
     };
@@ -818,8 +818,16 @@ pub fn revert(app: &mut App) {
 
 // Comparing
 
-/// Show how the person's text differs from the disk.
+/// Show how the person's text differs from the disk, because they asked.
 pub fn compare(app: &mut App) {
+    diff(app);
+    let doc = app.features.files.doc.as_ref();
+    if doc.is_some_and(|doc| doc.compare.is_some()) {
+        app.focus = Some("files-keep".into());
+    }
+}
+
+fn diff(app: &mut App) {
     let seq = app.features.files.tick();
     let Some(doc) = &mut app.features.files.doc else {
         return;
@@ -833,7 +841,6 @@ pub fn compare(app: &mut App) {
         ready: false,
         hidden: None,
     });
-    app.focus = Some("files-keep".into());
     // Large texts take a while to compare, so keep that off the window.
     let work = app
         .link

@@ -380,7 +380,7 @@ pub fn start(app: &mut App) {
                     agents.sent(&thread.thread_id, &prompt);
                 }
                 Err(failure) if here => agents.problem = Some(failure),
-                Err(failure) => app.notify(format!("The agent didn’t start: {failure}")),
+                Err(failure) => app.missed("The agent didn’t start", &failure),
             }
             load(app);
         },
@@ -417,7 +417,7 @@ pub fn stop(app: &mut App, link: &ListSubagents, thread_id: &str, turn_id: &str)
                     app.pass(format!("agent-stop-{child}"), format!("agent-open-{child}"));
                 }
                 Err(failure) if here => agents.problem = Some(failure),
-                Err(failure) => app.notify(format!("The agent didn’t stop: {failure}")),
+                Err(failure) => app.missed("The agent didn’t stop", &failure),
             }
             load(app);
         },

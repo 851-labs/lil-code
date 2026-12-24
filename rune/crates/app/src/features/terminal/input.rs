@@ -161,7 +161,7 @@ pub fn pasted(app: &mut App, id: &str, text: &str) {
         action: "Paste".into(),
         danger: false,
         run: Box::new(move |app| {
-            app.features.terminal.wants_focus = true;
+            app.focus = Some(format!("term-screen-{id}"));
             session::send(app, &id, &bytes);
         }),
     });

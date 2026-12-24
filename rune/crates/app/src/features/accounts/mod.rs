@@ -384,6 +384,14 @@ fn change(app: &mut App, changes: impl IntoIterator<Item = (String, Option<Strin
     send_next(app);
 }
 
+/// The connection ends. Changes that were never sent won't be.
+pub fn ending(app: &mut App) {
+    let changes = &app.features.accounts.changes;
+    if changes.queue.len() > usize::from(changes.sending) {
+        app.notify("The connection ended before all your settings were saved. Check them.");
+    }
+}
+
 fn send_next(app: &mut App) {
     let changes = &mut app.features.accounts.changes;
     if changes.sending {

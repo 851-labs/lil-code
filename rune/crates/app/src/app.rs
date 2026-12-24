@@ -162,7 +162,7 @@ pub struct App {
     pub epoch: u64,
     /// The server last connected to. Typed text kept across a disconnect
     /// belongs to it.
-    device: Option<String>,
+    pub device: Option<String>,
     pub(crate) stream: Option<AbortHandle>,
     /// Whether the refresh stream is up. When it isn't, views are stale.
     pub live: bool,
@@ -386,6 +386,7 @@ impl App {
         }
         self.chosen.clear();
         self.confirm = None;
+        accounts::ending(self);
         self.features.forget();
     }
 
