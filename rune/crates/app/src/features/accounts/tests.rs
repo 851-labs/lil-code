@@ -1057,3 +1057,71 @@ fn both_screens_fit_the_smallest_window_with_long_names() {
     ui.audit();
     ui.snap("general-small");
 }
+
+#[test]
+fn hidden_characters_in_an_account_name_are_spelled_out() {
+    let mut ui = accounts();
+    save(&ui, "codex", "subscription", "Work");
+    save(&ui, "codex", "subscription", "Work\u{2060}");
+    ui.act(|app| app.refresh(&crate::app::Hint::Everything));
+    ui.until("both", |app| app.shared.accounts.len() == 2);
+    ui.settle();
+    let tree = ui.tree();
+    assert!(tree.contains("\\u{2060}") && !tree.contains("Work\u{2060}"));
+}
+
+#[test]
+fn a_reply_after_a_broken_first_turn_says_how_to_go_on() {
+    let tools = tempfile::tempdir().unwrap();
+    let tool = tools.path().canonicalize().unwrap().join("codex");
+    std::fs::copy("/usr/bin/false", &tool).unwrap();
+    std::fs::set_permissions(&tool, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let mut ui = accounts_on(Server::with(&[
+        "--provider-network",
+        "--codex",
+        tool.to_str().unwrap(),
+    ]));
+    let account = ui.call("account.save", json!({"requestId": fresh_id(), "agent": "codex", "auth": "apiKey", "name": "Key", "credential": "sk-synthetic-000000000000"}))["accountId"].clone();
+    let thread = ui.call("thread.start", json!({"requestId": fresh_id(), "projectId": null, "location": {"kind":"local"}, "agent": "codex", "accountId": account, "model": null, "access": "none", "prompt": "hello there", "attachmentIds": []}));
+    let id = thread["threadId"].as_str().unwrap().to_owned();
+    ui.act(|app| app.open_thread(id));
+    ui.until("the end of the first turn", |app| {
+        app.thread()
+            .is_some_and(|t| t.status.activity() == lil_rune_core::model::Activity::Finished)
+    });
+    ui.fill("Message", "please try again");
+    ui.press("button", "Send");
+    ui.until_says("The agent can’t continue");
+    assert!(!ui.tree().contains("turn.retry"));
+}
+
+fn homed() -> (Homed, Ui) {
+    let server = Server::start();
+    let homed = Homed::start(server.dir.path());
+    let (url, token) = (homed.url.clone(), Zeroizing::new(homed.token.clone()));
+    let ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    (homed, ui)
+}
+
+#[test]
+fn a_check_before_connecting_names_the_next_step() {
+    let (_home, mut ui) = homed();
+    settings(&mut ui, Section::Accounts);
+    ui.until_shown("button", "Check Codex");
+    ui.press("button", "Add account");
+    ui.fill("Name", "Work");
+    ui.press("button", "Add");
+    ui.until_shown("button", "Check Work");
+    ui.press("button", "Check Work");
+    ui.until("the check", |app| {
+        let id = app.shared.accounts[0].account_id.clone();
+        app.features
+            .accounts
+            .inspection("codex", Some(&id))
+            .is_some()
+    });
+    ui.settle();
+    ui.until_says("isn’t connected on this computer yet");
+}

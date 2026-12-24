@@ -232,6 +232,30 @@ pub fn icon_button(
 
 /// What went wrong and what to do next.
 pub fn failure(k: &Kit, failure: &Failure) -> El {
+    // The server's words for these name its own methods, or leave out where.
+    let known = match failure.code() {
+        Some("resume_unavailable") => Some((
+            "The agent can’t continue",
+            "It has no session to go on from. Choose Retry on the last turn, or start a new conversation.",
+        )),
+        Some("queue_full") => Some((
+            "The queue is full",
+            "A conversation can queue 32 prompts, 1 MB in all. Remove one, or wait for one to run.",
+        )),
+        Some("terminal_limit") => Some((
+            "No room for another terminal",
+            "The server has 16 open, counting every project. Close one, here or in another project, then try again.",
+        )),
+        _ => None,
+    };
+    if let Some((title, words)) = known {
+        return Callout::danger()
+            .title(title)
+            .description(words)
+            .build(k)
+            .role("alert")
+            .key("failure");
+    }
     let (title, next) = match failure.recovery() {
         Recovery::Edit => ("Check this and try again", ""),
         Recovery::Refresh => (

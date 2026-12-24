@@ -325,7 +325,7 @@ fn register(app: &mut App) {
                         gate: state.review.gate.clone(),
                         ..Review::default()
                     };
-                    app.focus = Some("mcp-add".into());
+                    app.follow = Some(("mcp-add", &["mcp-review"]));
                     app.notify(format!("Approved “{name}”"));
                 }
                 // Keep the whole review. The list shows whether it worked.

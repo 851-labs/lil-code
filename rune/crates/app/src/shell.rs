@@ -89,6 +89,11 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
     if let Some(key) = app.focus.take() {
         tx.focus_when_shown(key, true);
     }
+    if let Some((key, parts)) = app.follow.take()
+        && (tx.focused().is_none() || parts.iter().any(|part| tx.focus_within(part)))
+    {
+        tx.focus_when_shown(key, true);
+    }
     if let Some(key) = app.reveal.take() {
         tx.scroll_into_view(key);
     }
@@ -492,7 +497,7 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
         let (retry, dismiss) = (id.clone(), id.clone());
         let mut words = entry.failure.as_ref().map_or_else(
             || "The app disconnected before this was confirmed.".into(),
-            ToString::to_string,
+            |failure| ui::visible(&failure.to_string()),
         );
         if !words.ends_with(['.', '?', '!', '…']) {
             words.push('.');
@@ -520,7 +525,7 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
                 !entry.retrying,
                 move |app, _| app.retry(&retry),
             )
-            .description(entry.item.label.clone())
+            .description(ui::visible(&entry.item.label))
         });
         let actions = row().gap(8.0).children(retry).child(
             ui::button(
@@ -534,11 +539,11 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
                     app.after_notice();
                 },
             )
-            .description(entry.item.label.clone()),
+            .description(ui::visible(&entry.item.label)),
         );
         list = list.child(
             Callout::warning()
-                .title(format!("Not confirmed: {}", entry.item.label))
+                .title(format!("Not confirmed: {}", ui::visible(&entry.item.label)))
                 .description(format!("{words} {next}"))
                 .child(actions)
                 .build(k)

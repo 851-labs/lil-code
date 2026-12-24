@@ -307,6 +307,9 @@ fn paused(reason: &str) -> String {
         "busy" => "Something else is using this checkout.",
         "checkout_unavailable" => "The project’s folder moved or was replaced.",
         "agent_unavailable" => "The agent isn’t set up on the computer that runs this.",
+        "resume_unavailable" => {
+            "The agent has no session to go on from. Retry the last turn, or start a new conversation."
+        }
         "network_disabled" => "Agents can’t use the network on the computer that runs this.",
         "account_mismatch" => "The account changed after this was added.",
         "untrusted" => "The project isn’t trusted on the computer that runs this.",

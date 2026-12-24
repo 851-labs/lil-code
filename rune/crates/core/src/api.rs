@@ -8,12 +8,15 @@ use crate::{
 use lil_code_client::{Client, Events};
 use lil_code_protocol::{
     Catalog, Empty, Grant, Hello, Issued,
-    methods::{API_LIST, MCP_CALL, MCP_DISCOVER, Method, PROJECT_BIND, QUEUE_LIST, SERVER_HELLO},
+    methods::{
+        API_LIST, MCP_CALL, MCP_DISCOVER, Method, PROJECT_BIND, QUEUE_LIST, SERVER_HELLO,
+        THREAD_LIST,
+    },
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -79,6 +82,8 @@ pub struct Call {
     pub failure: Option<Failure>,
 }
 
+const FILE_READ: &[&str] = &["read", "fileRead"];
+
 /// Which project token: the project, its scope and its issue.
 type ProjectToken = (String, &'static str, String);
 
@@ -89,9 +94,6 @@ pub struct Api {
     projects: tokio::sync::Mutex<HashMap<ProjectToken, Arc<Client>>>,
     /// How often each project's tokens were replaced.
     renewals: Mutex<HashMap<String, u32>>,
-    /// Projects this app just moved or trusted. If the server ended their
-    /// access for it, the person already asked for what comes next.
-    moved: Mutex<HashSet<String>>,
     /// The managed server stopped answering. Check that it's still the one
     /// at this address before sending it a token again.
     doubted: AtomicBool,
@@ -131,7 +133,6 @@ impl Api {
             reader,
             projects: Default::default(),
             renewals: Mutex::new(outbox.renewals()),
-            moved: Default::default(),
             doubted: AtomicBool::new(false),
             hello: found.hello,
             catalog: found.catalog,
@@ -246,7 +247,7 @@ impl Api {
             .await;
         // The refused read did nothing, so it can run again with new access.
         if result.as_ref().is_err_and(Failure::revoked) {
-            self.renew_moved(&authority);
+            // Unless this app's own change just replaced it, a person decides.
             if self.issue(&authority) != before {
                 result = self.attempt(method.name(), input, &authority, grant).await;
             }
@@ -347,20 +348,41 @@ impl Api {
             && item.method == PROJECT_BIND.name()
             && let Some(project) = item.value()?.get("projectId").and_then(Value::as_str)
         {
-            // The server ends access only when something really changed. Asking
-            // for new tokens without that would hide the project's shells.
-            if let Ok(mut moved) = self.moved.lock() {
-                moved.insert(project.into());
-            }
+            self.renew_ended(project).await;
         }
         result
     }
 
-    /// Renew once after this app's own change ended a project's access.
-    fn renew_moved(&self, authority: &Authority) {
-        if let Authority::Project(project) = authority
-            && self.moved.lock().is_ok_and(|mut all| all.remove(project))
-        {
+    /// Renew a project's access if this app's own change just ended it. The
+    /// person already asked for what comes next. The server ends access only
+    /// when something really changed, and renewing without that would hide the
+    /// project's shells. Looking now means a later end is never excused.
+    async fn renew_ended(&self, project: &str) {
+        let Host::Managed {
+            profile, endpoint, ..
+        } = &self.host
+        else {
+            return;
+        };
+        let mut tokens = self.projects.lock().await;
+        let held = tokens.iter().find(|((id, ..), _)| id == project);
+        let client = match held {
+            Some((_, client)) => client.clone(),
+            // An earlier run of this app may have used it.
+            None => {
+                let number = self.issue(&Authority::Project(project.into()));
+                let scopes = FILE_READ;
+                match issue(profile, endpoint, &number, Some(project), scopes).await {
+                    Ok(client) => client,
+                    Err(_) => return,
+                }
+            }
+        };
+        let seen = client
+            .call(THREAD_LIST.name(), &serde_json::json!({}))
+            .await;
+        if self.watched(seen).is_err_and(|failure| failure.revoked()) {
+            tokens.retain(|(id, ..), _| id != project);
             self.renew_project(project);
         }
     }
@@ -408,7 +430,7 @@ impl Api {
             Authority::Owner => profile.call(endpoint, method, &input.to_string()).await,
             Authority::Project(project) => {
                 let scopes: (&'static str, &[&str]) = match grant {
-                    "fileRead" => ("fileRead", &["read", "fileRead"]),
+                    "fileRead" => ("fileRead", FILE_READ),
                     "fileWrite" => ("fileWrite", &["read", "fileRead", "fileWrite"]),
                     "git" => ("git", &["read", "git"]),
                     "mcp" => ("mcp", &["read", "mcp"]),
@@ -432,12 +454,6 @@ impl Api {
                     }
                 };
                 let result = self.watched(client.call(method, &input).await);
-                if result.is_ok()
-                    && let Ok(mut moved) = self.moved.lock()
-                {
-                    // The change didn't end this access after all.
-                    moved.remove(project);
-                }
                 if result.as_ref().is_err_and(Failure::revoked) {
                     // It stays revoked until `renew_project`.
                     self.projects.lock().await.remove(&key);

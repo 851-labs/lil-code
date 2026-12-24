@@ -371,3 +371,28 @@ async fn another_client_never_repeats_a_saved_command() {
     let threads = owner.read_json(THREAD_LIST, &query, None).await.unwrap();
     assert_eq!(threads["threads"].as_array().unwrap().len(), 0);
 }
+
+#[tokio::test]
+async fn a_change_that_changed_nothing_never_excuses_a_later_end() {
+    let managed = Managed::new();
+    let api = managed.connect().await.unwrap();
+    let (project, bind) = bound(&managed, &api).await;
+    files(&api, &project).await.unwrap();
+    let change = |trusted: bool| {
+        let mut input = bind.clone();
+        input["requestId"] = fresh_id().into();
+        input["trusted"] = trusted.into();
+        serde_json::from_value(input).unwrap()
+    };
+    let same = change(true);
+    let item = api.prepare(PROJECT_BIND, &same, None, "Change").unwrap();
+    api.send(&item).await.unwrap();
+    let other = managed.connect().await.unwrap();
+    for trusted in [false, true] {
+        let input = change(trusted);
+        let item = other.prepare(PROJECT_BIND, &input, None, "Change").unwrap();
+        other.send(&item).await.unwrap();
+    }
+    let answer = files(&api, &project).await;
+    assert!(answer.is_err_and(|failure| failure.revoked()));
+}

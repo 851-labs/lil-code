@@ -180,7 +180,7 @@ fn account(app: &App, k: &Kit, entry: &Entry) -> El {
                 .min_w(0.0)
                 .gap(2.0)
                 .child(
-                    text(entry.name.clone())
+                    text(ui::visible(&entry.name))
                         .font(k.ty.ui_medium)
                         .color(k.c.text_base)
                         .w_full()
@@ -192,7 +192,7 @@ fn account(app: &App, k: &Kit, entry: &Entry) -> El {
     let mut card = ui::card(k)
         .key(format!("account-{id}"))
         .role("group")
-        .label(entry.name.clone())
+        .label(ui::visible(&entry.name))
         .child(head);
     if !detail.is_empty() {
         card = card.child(ui::note(k, &detail).key("detail"));
@@ -224,7 +224,10 @@ fn account(app: &App, k: &Kit, entry: &Entry) -> El {
                         true,
                         move |_, tx| tx.copy(copied.clone()),
                     )
-                    .label(format!("Copy the sign-in command for {}", entry.name)),
+                    .label(format!(
+                        "Copy the sign-in command for {}",
+                        ui::visible(&entry.name)
+                    )),
                 ),
         );
     }
@@ -297,7 +300,7 @@ fn actions(app: &App, k: &Kit, entry: &Entry, busy: Option<&'static str>) -> El 
             enabled,
             move |app, _| press(app),
         )
-        .label(format!("{verb} {}", entry.name))
+        .label(format!("{verb} {}", ui::visible(&entry.name)))
     };
     if familiar && entry.is(AccountAuth::Subscription) {
         let may = idle && app.allows(ACCOUNT_BIND, None);
@@ -389,11 +392,14 @@ type Press = Box<dyn Fn(&mut App)>;
 fn bind(app: &mut App, entry: &Entry, connected: bool) {
     let id = entry.account_id.clone();
     let (busy, label) = if connected {
-        ("Connecting…", format!("Connect “{}” here", entry.name))
+        (
+            "Connecting…",
+            format!("Connect “{}” here", ui::visible(&entry.name)),
+        )
     } else {
         (
             "Disconnecting…",
-            format!("Disconnect “{}” here", entry.name),
+            format!("Disconnect “{}” here", ui::visible(&entry.name)),
         )
     };
     app.features.accounts.busy.insert(id.clone(), busy);

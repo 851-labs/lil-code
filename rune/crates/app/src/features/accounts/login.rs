@@ -240,7 +240,11 @@ fn start(app: &mut App) {
         return;
     };
     let (owner_id, account_id) = (device.device_id.clone(), account.account_id.clone());
-    let label = format!("Sign “{}” in on {}", account.name, device.address);
+    let label = format!(
+        "Sign “{}” in on {}",
+        ui::visible(&account.name),
+        device.address
+    );
     let login = &mut app.features.accounts.login;
     if login.starting || login.session.as_ref().is_some_and(Session::pending) {
         return;
@@ -499,7 +503,8 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
         ))
     });
     let accounts = eligible(app).map(|entry| {
-        SelectOption::new(&entry.account_id, &entry.name).detail(agent_name(&entry.agent))
+        SelectOption::new(&entry.account_id, ui::visible(&entry.name))
+            .detail(agent_name(&entry.agent))
     });
     card = card
         .child(
@@ -574,7 +579,7 @@ fn progress(app: &App, k: &Kit, session: &Session) -> El {
     let state = &app.features.accounts;
     let account = state
         .entry(&session.account_id)
-        .map_or("this account", |entry| &entry.name);
+        .map_or_else(|| "this account".into(), |entry| ui::visible(&entry.name));
     let device = state
         .login
         .devices

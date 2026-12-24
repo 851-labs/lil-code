@@ -179,6 +179,9 @@ pub struct App {
     pub asked: u64,
     /// Where keyboard focus goes next, for work that finishes without a press.
     pub focus: Option<String>,
+    /// The same for a reply: the control, and the parts of the page that end
+    /// with it. Focus moves only from there, never from someone who moved on.
+    pub follow: Option<(&'static str, &'static [&'static str])>,
     /// A place to scroll to, for a result that may land out of view.
     pub reveal: Option<String>,
     /// What a screen reader says next.
@@ -241,6 +244,7 @@ impl App {
             confirm: None,
             asked: 0,
             focus: None,
+            follow: None,
             reveal: None,
             say: vec![],
             notices: vec![],

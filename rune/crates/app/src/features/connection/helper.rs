@@ -3,7 +3,8 @@
 use lil_rune_core::{Failure, Helper, Launch, ServiceProblem};
 use std::{
     ffi::OsString,
-    net::SocketAddr,
+    fs::Metadata,
+    net::SocketAddrV4,
     os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
@@ -67,6 +68,9 @@ pub fn tools(launch: &Launch) -> [(&'static str, &Option<PathBuf>); 6] {
     ]
 }
 
+/// The group of a Mac's administrators.
+const ADMINISTRATORS: u32 = 80;
+
 /// Where people keep the tools above. Apps opened from the Finder don't get
 /// the terminal's `PATH`, so look in the usual folders too.
 #[derive(Clone, Debug)]
@@ -113,7 +117,8 @@ impl Places {
         .into_iter()
         .flatten()
         .collect();
-        folders.extend(std::env::split_paths(&self.path).filter(|path| path.is_absolute()));
+        let path = std::env::split_paths(&self.path);
+        folders.extend(path.filter(|path| path.is_absolute() && !in_project(path)));
         let bundles = [
             "Applications/Codex.app/Contents/Resources/codex",
             "Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
@@ -138,17 +143,40 @@ impl Places {
     }
 }
 
-/// A program that only this person or the system can change, which is what the
-/// server asks of the tools it starts.
+/// Whether a folder is part of a project, where an agent may write. A hidden
+/// folder that is itself a checkout, such as `~/.nvm`, holds tools.
+fn in_project(folder: &Path) -> bool {
+    let hidden = |path: &Path| {
+        let name = path.file_name().unwrap_or_default();
+        name.to_string_lossy().starts_with('.')
+    };
+    folder
+        .ancestors()
+        .any(|path| path.ends_with("node_modules") || (path.join(".git").exists() && !hidden(path)))
+}
+
+/// A program that only this person, an administrator or the system can change
+/// or replace. The server asks the same of the file itself.
 fn trustworthy(path: &Path) -> bool {
     let me = rustix::process::geteuid().as_raw();
-    path.metadata().is_ok_and(|meta| {
+    let ours = |meta: &Metadata| meta.uid() == me || meta.uid() == 0;
+    let program = path.metadata().is_ok_and(|meta| {
         let mode = meta.permissions().mode();
-        meta.is_file()
-            && mode & 0o111 != 0
-            && mode & 0o022 == 0
-            && (meta.uid() == me || meta.uid() == 0)
-    })
+        meta.is_file() && mode & 0o111 != 0 && mode & 0o022 == 0 && ours(&meta)
+    });
+    // Homebrew's folders are open to the Mac's administrators.
+    let closed = |folder: &Path| {
+        folder.metadata().is_ok_and(|meta| {
+            let mode = meta.permissions().mode();
+            let shared = mode & 0o002 != 0
+                || (mode & 0o020 != 0 && ![0, ADMINISTRATORS].contains(&meta.gid()));
+            // In a sticky folder people can only replace what's theirs.
+            ours(&meta) && (!shared || mode & 0o1000 != 0)
+        })
+    };
+    let safe = |path: &Path| path.ancestors().skip(1).all(closed);
+    // Both the link and what it leads to.
+    program && safe(path) && path.canonicalize().is_ok_and(|real| safe(&real))
 }
 
 /// The server only says that it didn't start, so name the wrong option here.
@@ -171,10 +199,13 @@ pub fn check(launch: &Launch) -> Result<(), Failure> {
         }
     }
     if let Some(address) = &launch.peer_bind
-        && address.parse::<SocketAddr>().is_err()
+        && !address.parse::<SocketAddrV4>().is_ok_and(|address| {
+            let ip = address.ip();
+            !ip.is_unspecified() && !ip.is_broadcast() && !ip.is_multicast()
+        })
     {
         return Err(Failure::Invalid(
-            "Use a number address and a port for paired devices, such as 0.0.0.0:4433.".into(),
+            "For paired devices, use one of this computer’s own network addresses and a port, such as 192.168.1.20:4433.".into(),
         ));
     }
     Ok(())
@@ -197,6 +228,38 @@ mod tests {
         std::fs::write(&beside, "").unwrap();
         assert_eq!(source(None, variable()), Some(Source::Included));
         assert_eq!(source(Some(&*other), variable()), Some(Source::Picked));
+    }
+
+    #[test]
+    fn a_tool_that_others_or_an_agent_could_replace_isnt_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        let found = |tail: &str, mode: u32| {
+            let folder = dir.path().join(tail);
+            std::fs::create_dir_all(&folder).unwrap();
+            let program = folder.join("codex");
+            std::fs::write(&program, "").unwrap();
+            std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+            let mut places = Places::under(dir.path());
+            places.path = folder.into();
+            places.installed()[0].is_some()
+        };
+        for checkout in ["repo", "home/.nvm"] {
+            std::fs::create_dir_all(dir.path().join(checkout).join(".git")).unwrap();
+        }
+        assert!(found("tools", 0o755));
+        assert!(!found("open", 0o777));
+        assert!(!found("group", 0o775) || rustix::process::getegid().as_raw() == 0);
+        assert!(found("home/.nvm/versions/bin", 0o755));
+        assert!(!found("repo/bin", 0o755));
+        assert!(!found("repo/.venv/bin", 0o755));
+        assert!(!found("loose/node_modules/.bin", 0o755));
+
+        // A link in a good place to a program in a bad one.
+        let link = dir.path().join("home/.local/bin");
+        std::fs::create_dir_all(&link).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("open/codex"), link.join("codex")).unwrap();
+        assert_eq!(Places::under(dir.path()).installed()[0], None);
     }
 
     #[test]
@@ -233,13 +296,15 @@ mod tests {
         let words = |launch| check(&launch).unwrap_err().to_string();
         assert!(words(with("codex")).contains("full path for Codex"));
         assert!(words(with("/no/such/codex")).contains("no program at the Codex path"));
-        assert!(
-            words(Launch {
-                peer_bind: Some("localhost".into()),
-                ..Launch::default()
-            })
-            .contains("0.0.0.0:4433")
-        );
+        let peer = |address: &str| Launch {
+            peer_bind: Some(address.into()),
+            ..Launch::default()
+        };
+        // The server refuses all of these without saying which option it was.
+        for address in ["localhost", "0.0.0.0:4433", "224.0.0.1:4433", "[::1]:4433"] {
+            assert!(words(peer(address)).contains("192.168.1.20:4433"));
+        }
+        assert_eq!(check(&peer("192.168.1.20:4433")), Ok(()));
         assert_eq!(check(&with("/bin/sh")), Ok(()));
     }
 }

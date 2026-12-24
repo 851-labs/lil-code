@@ -377,24 +377,21 @@ pub fn connect_address(app: &mut App) {
     }
     let (data, secrets) = (app.data.clone(), app.secrets.clone());
     let (address, new) = (url.clone(), !typed.is_empty());
+    let kept = kept && !new;
     let work = async move {
         let data = blocking(move || folder(&data)).await?;
         let token = if new {
             typed
         } else {
-            let secrets = secrets.clone();
-            blocking(move || load_token(&*secrets)).await?
+            let address = address.clone();
+            blocking(move || load_token(&*secrets, &address)).await?
         };
         let api = connect_direct(&address, token.clone(), device.as_deref(), Some(&data)).await?;
-        let kept = !new
-            || blocking(move || secrets.save(TOKEN, token.as_bytes()))
-                .await
-                .is_ok();
-        Ok::<_, Failure>((api, kept))
+        Ok::<_, Failure>((api, token))
     };
     begin(app, Busy::Connecting, work, move |app, result| {
         match result {
-            Ok((api, kept)) => {
+            Ok((api, token)) => {
                 let saved = &mut app.features.connection.saved;
                 saved.url = url;
                 saved.device_id = Some(api.device_id().to_owned());
@@ -403,8 +400,8 @@ pub fn connect_address(app: &mut App) {
                 fields.token.clear();
                 fields.device = TextEdit::new(api.device_id());
                 arrived(app, api, Way::Address);
-                if !kept {
-                    app.notify("Couldn’t save the token. You’ll need to enter it again next time.");
+                if new {
+                    keep_token(app, token);
                 }
             }
             Err(failure) => {
@@ -415,30 +412,72 @@ pub fn connect_address(app: &mut App) {
                         forget_token(app);
                     }
                 }
+                if !new && matches!(failure, Failure::Invalid(_)) {
+                    // The keychain has nothing for this address after all.
+                    app.features.connection.saved.token_kept = false;
+                    save(app);
+                }
                 setup(app).problem = Some((failure, Doing::Connecting(Way::Address)));
             }
         }
     });
 }
 
-fn load_token(secrets: &dyn SecretStore) -> Result<Zeroizing<String>, Failure> {
+/// The saved token, if it was saved for this address. The file beside it can
+/// disagree after a crash, and a token must never reach another server.
+pub(super) fn load_token(
+    secrets: &dyn SecretStore,
+    address: &str,
+) -> Result<Zeroizing<String>, Failure> {
     let bytes = secrets.load(TOKEN)?.unwrap_or_default();
-    match std::str::from_utf8(&bytes) {
-        Ok(token) if !token.is_empty() => Ok(Zeroizing::new(token.to_owned())),
+    let entry = std::str::from_utf8(&bytes).ok();
+    match entry.and_then(|entry| entry.split_once('\n')) {
+        Some((owner, token)) if owner == address && !token.is_empty() => {
+            Ok(Zeroizing::new(token.to_owned()))
+        }
         _ => Err(Failure::Invalid("Enter the token for this server.".into())),
     }
+}
+
+/// Save the token of the server just connected to. The keychain can wait for
+/// the person, so this never holds up the connection.
+fn keep_token(app: &mut App, token: Zeroizing<String>) {
+    let secrets = app.secrets.clone();
+    let state = &mut app.features.connection;
+    let url = state.saved.url.clone();
+    let entry = Zeroizing::new(format!("{url}\n{}", *token));
+    state.keeping += 1;
+    let turn = state.keychain.turn() + 1;
+    let work = state
+        .keychain
+        .change(move || secrets.save(TOKEN, entry.as_bytes()).is_ok());
+    app.link.run(work, move |app, ok| {
+        let state = &mut app.features.connection;
+        state.keeping -= 1;
+        // Replaced or forgotten meanwhile.
+        if state.keychain.turn() != turn {
+            return;
+        }
+        if ok {
+            state.saved.token_kept = true;
+            save(app);
+        } else {
+            app.notify("Couldn’t save the token. You’ll need to enter it again next time.");
+        }
+    });
 }
 
 /// Remove the saved token.
 pub fn forget_token(app: &mut App) {
     let secrets = app.secrets.clone();
-    app.link
-        .run(blocking(move || secrets.delete(TOKEN)), |app, result| {
-            if result.is_err() {
-                app.notify("Couldn’t remove the saved token from your keychain.");
-            }
-        });
-    app.features.connection.saved.token_kept = false;
+    let state = &mut app.features.connection;
+    state.saved.token_kept = false;
+    let work = state.keychain.change(move || secrets.delete(TOKEN).is_ok());
+    app.link.run(work, |app, ok| {
+        if !ok {
+            app.notify("Couldn’t remove the saved token from your keychain.");
+        }
+    });
     save(app);
 }
 

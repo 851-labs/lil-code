@@ -42,7 +42,7 @@ pub(super) fn explain(failure: &Failure) -> Option<(&'static str, &'static str)>
         ),
         "not_git" => (
             "Not a Git repository",
-            "This project’s folder isn’t the top of a Git repository. Run “git init” there to use branches and commits.",
+            "This project’s folder isn’t the top of a Git repository. If it’s inside one, add that repository’s top folder as the project. Otherwise run “git init” there.",
         ),
         "untrusted" => (
             "This project isn’t trusted",

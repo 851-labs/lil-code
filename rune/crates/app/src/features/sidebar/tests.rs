@@ -1554,3 +1554,27 @@ fn files_open_again_after_trust_or_the_folder_changes() {
     ui.act(App::disconnect);
     ui.tokio.block_on(managed.profile.stop(&endpoint)).unwrap();
 }
+
+#[test]
+fn adding_a_folder_twice() {
+    let mut ui = Ui::start();
+    let path = ui.server.repository("twice");
+    ui.call("project.register", serde_json::json!({"requestId": lil_rune_core::fresh_id(), "path": path, "name": "Twice", "trusted": true}));
+    ui.act(|app| app.go(crate::Route::Settings(crate::Section::Projects)));
+    ui.until_says("Twice");
+    ui.press("button", "Add project");
+    ui.fill("Folder path", path.to_str().unwrap());
+    ui.press("radio", "Trust this folder");
+    ui.rt()
+        .accessibility_action_by_role(
+            "button",
+            "Add project",
+            rune::a11y::Action::ScrollIntoView,
+            None,
+        )
+        .ok();
+    ui.settle();
+    ui.press("button", "Add project");
+    ui.until_says("This folder is already a project");
+    assert!(!ui.tree().contains("project.bind"));
+}

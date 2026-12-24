@@ -103,10 +103,26 @@ fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
         .scroll_wide(true)
         .html_as_text(true)
         .code_frame(move |card, code| {
+            // Copying gives the text as written, so say when it isn't what
+            // it looks like.
+            let plain = ui::visible(code.source);
+            let hides = (plain != *code.source).then(|| {
+                col()
+                    .key("hides")
+                    .w_full()
+                    .pt(6.0)
+                    .gap(6.0)
+                    .child(ui::note(
+                        &kit,
+                        "This has hidden characters, and copying keeps them. Spelled out:",
+                    ))
+                    .child(block(&kit, "spelled", code.source))
+            });
             col()
                 .key(format!("code-{}", code.index))
                 .w_full()
                 .child(card)
+                .children(hides)
                 .child(
                     CopyButton::new(code.source.to_owned())
                         .label("Copy code")

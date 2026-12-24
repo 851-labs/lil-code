@@ -821,7 +821,7 @@ fn place(app: &App, draft: &Draft, choice: &Choice) -> String {
         .account
         .map_or_else(
             || choice.agent.as_deref().map(parts::agent_name),
-            |account| Some(account.name.clone()),
+            |account| Some(ui::visible(&account.name)),
         )
         .unwrap_or_else(|| "The agent".into());
     match (

@@ -113,7 +113,11 @@ fn mac(failure: &Failure) -> Step {
             Some(Fix::PickProgram),
         ),
         Failure::Invalid(_) => ("Check the options", "", None),
-        Failure::Offline => ("The server stopped answering", "", Some(Fix::CheckAgain)),
+        Failure::Offline => (
+            "The server stopped answering",
+            "Check again. If it won’t start, look at Server options. The address for paired devices must be this computer’s own, and has to stay the same once devices are paired.",
+            Some(Fix::CheckAgain),
+        ),
         Failure::Rejected { .. } | Failure::NotPermitted(_) | Failure::Superseded => {
             ("The server refused this", "", Some(Fix::CheckAgain))
         }

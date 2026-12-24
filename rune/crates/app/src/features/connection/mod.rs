@@ -54,6 +54,9 @@ pub struct State {
     setup: connect::Setup,
     saved: saved::Saved,
     writer: saved::Writer,
+    /// Changes to the saved token, and how many are still running.
+    keychain: saved::Writer,
+    keeping: usize,
 
     tab: Tab,
     server: server::Seen,

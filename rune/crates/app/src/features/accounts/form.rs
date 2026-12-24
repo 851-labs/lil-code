@@ -228,7 +228,7 @@ pub(super) fn clear_key(app: &mut App, entry: &Entry) {
         credential: None,
         clear_credential: true,
     };
-    let label = format!("Remove the key for “{}”", entry.name);
+    let label = format!("Remove the key for “{}”", ui::visible(&entry.name));
     app.send(ACCOUNT_SAVE, input, None, label, move |app, result| {
         settled(app, &id, result);
     });

@@ -18,7 +18,9 @@ use lil_rune_core::{
     },
 };
 use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row, text};
-use rune_kit::{Badge, BadgeVariant, ButtonVariant, Kit, RadioGroup, RadioItem, TextInput};
+use rune_kit::{
+    Badge, BadgeVariant, ButtonVariant, Callout, Kit, RadioGroup, RadioItem, TextInput,
+};
 use std::path::Path;
 
 /// The longest project name the server takes, in bytes.
@@ -880,7 +882,16 @@ fn form(app: &App, k: &Kit, project: Option<&ProjectView>) -> El {
     }
     if let Some(failure) = &state.failure {
         form = form
-            .child(ui::failure(k, failure))
+            .child(if failure.is("already_registered") {
+                Callout::danger()
+                    .title("This folder is already a project")
+                    .description("Find it in the list to change its name, folder or trust.")
+                    .build(k)
+                    .role("alert")
+                    .key("failure")
+            } else {
+                ui::failure(k, failure)
+            })
             .children(busy(k, failure));
     }
     if blocked {

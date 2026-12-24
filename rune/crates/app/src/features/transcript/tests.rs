@@ -1492,3 +1492,32 @@ fn a_look_alike_address_is_spelled_out() {
     assert!(ui.rt().take_url_requests().is_empty());
     ui.audit();
 }
+
+#[test]
+fn code_to_copy_shows_its_hidden_characters() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let mut thread = thread(&owner, "completed");
+    thread["turnId"] = json!("u1");
+    let code = "echo safe \u{202E}lave\u{2060}x";
+    let snapshot = json!({"seq": 1, "thread": thread,
+    "turns": [turn(1, "completed")], "pending": [], "before": null,
+    "items": [
+        item(1, 1, "user", "How?"),
+        item(1, 2, "assistant", &format!("Run this:\n\n```sh\n{code}\n```")),
+    ]});
+    show(&mut ui, snapshot, None);
+    ui.until_shown("button", "Copy code");
+    let tree = ui.tree();
+    assert!(
+        tree.contains("copying keeps them") && tree.contains("\u{202E}lave"),
+        "{tree}"
+    );
+    ui.snap("message-hidden-code");
+    let board = rune::clipboard::memory();
+    ui.rt().use_clipboard(&board);
+    ui.press("button", "Copy code");
+    ui.settle();
+    let copied = board.text().map(|w| w.to_string()).unwrap_or_default();
+    assert!(copied.contains(code));
+}

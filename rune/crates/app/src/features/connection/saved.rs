@@ -93,7 +93,7 @@ fn write(data: &Path, saved: &Saved) -> io::Result<()> {
     fs::rename(part, data.join(FILE))
 }
 
-/// Saves in the order they were asked for, off the UI thread.
+/// Changes to one saved thing, off the UI thread. The last one asked for wins.
 #[derive(Default)]
 pub struct Writer {
     asked: u64,
@@ -101,10 +101,10 @@ pub struct Writer {
 }
 
 impl Writer {
-    pub fn save(
+    /// Whether the thing is now as this change or a newer one left it.
+    pub fn change(
         &mut self,
-        data: PathBuf,
-        saved: Saved,
+        work: impl FnOnce() -> bool + Send + 'static,
     ) -> impl Future<Output = bool> + Send + 'static {
         self.asked += 1;
         let (turn, done) = (self.asked, self.done.clone());
@@ -113,11 +113,11 @@ impl Writer {
                 let Ok(mut done) = done.lock() else {
                     return false;
                 };
-                // A newer save already holds everything this one would.
+                // A newer change replaces everything this one would do.
                 if *done > turn {
                     return true;
                 }
-                let ok = write(&data, &saved).is_ok();
+                let ok = work();
                 if ok {
                     *done = turn;
                 }
@@ -125,6 +125,19 @@ impl Writer {
             });
             work.await.unwrap_or(false)
         }
+    }
+
+    pub fn save(
+        &mut self,
+        data: PathBuf,
+        saved: Saved,
+    ) -> impl Future<Output = bool> + Send + 'static {
+        self.change(move || write(&data, &saved).is_ok())
+    }
+
+    /// The number of the last change asked for.
+    pub fn turn(&self) -> u64 {
+        self.asked
     }
 
     #[cfg(test)]

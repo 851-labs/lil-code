@@ -11,7 +11,10 @@ use crate::{
 use lil_rune_core::{
     Failure, Gate,
     model::Open,
-    protocol::{Agent, AgentUsage, InspectAgent, InspectionStatus, methods::AGENT_INSPECT},
+    protocol::{
+        AccountAuth, Agent, AgentUsage, CredentialStatus, InspectAgent, InspectionStatus,
+        methods::AGENT_INSPECT,
+    },
 };
 use rune::{El, col, row, text};
 use rune_kit::{Badge, BadgeVariant, ButtonVariant, DescriptionList, Kit, Progress};
@@ -255,7 +258,7 @@ pub(super) fn check_button(
 ) -> El {
     let id = account.map(|(id, _)| id);
     let busy = app.features.accounts.inspecting(agent, id);
-    let subject = account.map_or_else(|| agent_name(agent), |(_, name)| name);
+    let subject = account.map_or_else(|| agent_name(agent).into(), |(_, name)| ui::visible(name));
     let (agent, id) = (agent.to_owned(), id.map(str::to_owned));
     ui::button(
         k,
@@ -282,7 +285,21 @@ pub(super) fn result(app: &App, k: &Kit, agent: &str, account: Option<&Entry>) -
         return Some(body);
     }
     let found = check.result.as_ref()?;
-    let (name, detail, look) = meaning(found, |missing| connection::how_to_add(app, missing));
+    let (name, mut detail, look) = meaning(found, |missing| connection::how_to_add(app, missing));
+    // Signing in with the agent's own program helps only an account that uses it.
+    if found.status == Open::Known(InspectionStatus::ReauthenticationRequired)
+        && let Some(entry) = account
+    {
+        let here = matches!(
+            entry.credential_status,
+            Open::Known(CredentialStatus::LocalLogin)
+        );
+        if entry.is(AccountAuth::ApiKey) {
+            detail = "This account needs an API key. Add one, then check again.".into();
+        } else if entry.is(AccountAuth::Subscription) && !here {
+            detail = "This account isn’t connected on this computer yet. Choose “Use this computer’s sign-in”, then check again.".into();
+        }
+    }
     body = body.child(
         row()
             .w_full()
@@ -365,7 +382,7 @@ pub(super) fn result(app: &App, k: &Kit, agent: &str, account: Option<&Entry>) -
                                 && !app.features.accounts.inspecting(agent, Some(&id)),
                             move |app, _| inspect(app, "codex", Some(&id), true),
                         )
-                        .label(format!("Show limits for {}", entry.name)),
+                        .label(format!("Show limits for {}", ui::visible(&entry.name))),
                     )
                     .key("more"),
             );

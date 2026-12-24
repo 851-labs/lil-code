@@ -363,7 +363,7 @@ fn limits(app: &App, grant: &Grant) -> String {
     });
     let account = grant.account_id.as_ref().map(|id| {
         let known = app.shared.accounts.iter().find(|a| a.account_id == *id);
-        known.map_or_else(|| id.clone(), |account| account.name.clone())
+        known.map_or_else(|| id.clone(), |account| ui::visible(&account.name))
     });
     match (project, account) {
         (None, None) => "None. It covers every project and account.".into(),

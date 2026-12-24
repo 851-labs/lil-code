@@ -14,7 +14,11 @@ use rune::{TextEdit, clipboard};
 use serde_json::json;
 use std::{
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    },
+    time::Duration,
 };
 use zeroize::Zeroizing;
 
@@ -70,7 +74,8 @@ fn problem(ui: &mut Ui) -> Option<Failure> {
 /// Wait until the current choice is on disk, then read it.
 fn saved(ui: &mut Ui) -> saved::Saved {
     ui.until("the saved choice", |app| {
-        app.features.connection.writer.idle()
+        let state = &app.features.connection;
+        state.keeping == 0 && state.writer.idle()
     });
     let data = ui.app().data.clone();
     saved::read(&data).unwrap().unwrap()
@@ -450,12 +455,12 @@ fn a_direct_connection_is_typed_saved_and_restored() {
     ui.until("a live connection", |app| app.live);
     assert!(state(&mut ui).setup.fields.token.is_empty());
     let secrets = ui.app().secrets.clone();
+    let file = saved(&mut ui);
     assert_eq!(
         secrets.load(TOKEN).unwrap().unwrap().as_slice(),
-        token.as_bytes()
+        format!("{url}\n{token}").as_bytes()
     );
     assert_private(&mut ui, &token);
-    let file = saved(&mut ui);
     let device = ui.app().api.as_ref().unwrap().device_id().to_owned();
     assert_eq!((file.way, file.token_kept), (Some(Way::Address), true));
     assert_eq!(file.device_id, Some(device));
@@ -938,4 +943,80 @@ fn a_new_server_says_how_to_turn_on_an_agent() {
     assert!(ui.tree().contains("choose the agent’s program"));
     ui.audit();
     ui.snap("connection-new-agents-off");
+}
+
+/// A keychain that waits for a person before it saves.
+#[derive(Default)]
+struct Slow {
+    inner: MemorySecrets,
+    locked: AtomicBool,
+    asked: AtomicBool,
+}
+
+impl SecretStore for Slow {
+    fn load(&self, key: &str) -> Result<Option<Zeroizing<Vec<u8>>>, Failure> {
+        self.inner.load(key)
+    }
+
+    fn save(&self, key: &str, value: &[u8]) -> Result<(), Failure> {
+        while self.locked.load(SeqCst) {
+            self.asked.store(true, SeqCst);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.inner.save(key, value)
+    }
+
+    fn delete(&self, key: &str) -> Result<(), Failure> {
+        self.inner.delete(key)
+    }
+}
+
+#[test]
+fn a_slow_keychain_never_files_a_token_under_another_address() {
+    let mut ui = Ui::unconnected(Server::start());
+    let secrets = Arc::new(Slow::default());
+    let store = secrets.clone();
+    ui.act(move |app| app.secrets = store);
+    let (first, token) = (ui.server.url.clone(), ui.server.token.clone());
+    choose_address(&mut ui, &first, &token);
+    press(&mut ui, "button", "Connect");
+    ui.until("a live connection", |app| app.live);
+    assert!(saved(&mut ui).token_kept);
+    settings(&mut ui, "Server");
+    press(&mut ui, "button", "Disconnect…");
+    press(&mut ui, "button", "Disconnect");
+
+    // The next server is connected before the keychain takes its token.
+    let second = Server::start();
+    ui.until_shown("button", "Connect");
+    let url = second.url.clone();
+    ui.act(move |app| {
+        let fields = &mut app.features.connection.setup.fields;
+        fields.url = TextEdit::new(url);
+        fields.device = TextEdit::default();
+    });
+    fill_secret(&mut ui, "Token", &second.token);
+    secrets.locked.store(true, SeqCst);
+    press(&mut ui, "button", "Connect");
+    ui.until("the second server", |app| app.live);
+    let waiting = secrets.clone();
+    ui.until("the slow keychain", move |_| waiting.asked.load(SeqCst));
+    ui.until("the choice on disk", |app| {
+        app.features.connection.writer.idle()
+    });
+    let file = saved::read(&ui.app().data.clone()).unwrap().unwrap();
+    assert_eq!((&file.url, file.token_kept), (&second.url, false));
+
+    // Even if the file is wrong, neither server gets the other's token.
+    let load = |address: &str| connect::load_token(&*secrets, address);
+    assert!(load(&first).is_ok() && load(&second.url).is_err());
+
+    // Forgetting it wins over the save still in progress.
+    ui.act(connect::forget_token);
+    secrets.locked.store(false, SeqCst);
+    let store = secrets.clone();
+    ui.until("the end", move |app| {
+        app.features.connection.keeping == 0 && store.load(TOKEN).unwrap().is_none()
+    });
+    assert!(!saved(&mut ui).token_kept);
 }

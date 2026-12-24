@@ -365,12 +365,16 @@ fn words(names: &[&str]) -> String {
 fn installed(app: &App, running: bool, k: &Kit) -> Option<El> {
     let setup = &app.features.connection.setup;
     let launch = Launch::default();
-    let names: Vec<&str> = helper::tools(&launch)
+    let (mut names, mut paths) = (vec![], vec![]);
+    for ((name, _), (path, field)) in helper::tools(&launch)
         .into_iter()
         .zip(setup.installed.iter().zip(&setup.fields.tools))
-        .filter(|(_, (path, field))| path.is_some() && field.text.trim().is_empty())
-        .map(|((name, _), _)| name)
-        .collect();
+    {
+        if let Some(path) = path.as_ref().filter(|_| field.text.trim().is_empty()) {
+            names.push(name);
+            paths.push(ui::visible(&path.to_string_lossy()));
+        }
+    }
     if running || names.is_empty() {
         return None;
     }
@@ -383,7 +387,8 @@ fn installed(app: &App, running: bool, k: &Kit) -> Option<El> {
         Callout::info()
             .title(format!("Found {}", words(&names)))
             .description(format!(
-                "{are} off until you add {them} to the server’s options."
+                "{are} off until you add {them} to the server’s options.\n{}",
+                paths.join("\n")
             ))
             .child(row().child(ui::button(
                 k,
@@ -504,7 +509,7 @@ fn options(app: &App, running: bool, k: &Kit) -> El {
                     "This computer only",
                     &fields.peer,
                     |app| &mut app.features.connection.setup.fields.peer,
-                )).hint("For example 0.0.0.0:4433. Other computers on your network can then reach the pairing port.")
+                )).hint("This computer’s own network address and a port, such as 192.168.1.20:4433. Other computers on the network can then reach that port. Keep it the same once devices are paired.")
                 .build(k),
         );
     let title = match chosen {
@@ -598,7 +603,7 @@ fn address(app: &App, k: &Kit) -> El {
                     "Any server at this address",
                     &fields.device,
                     |app| &mut app.features.connection.setup.fields.device,
-                )).hint("Refuse to connect unless the server has this ID.")
+                )).hint("Disconnect if the server has another ID. It sees the token first.")
                 .build(k),
         )
         .child(actions)

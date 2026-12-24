@@ -8,7 +8,7 @@ use super::{
     review::{self, Review},
     typed, words, writes,
 };
-use crate::{App, ui};
+use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
     protocol::{
@@ -415,6 +415,37 @@ fn select(app: &mut App, method: Method<GitSelection, Ack>, paths: Vec<String>, 
     });
 }
 
+/// The commit a switch would leave where no branch leads to it.
+fn stranded(app: &App) -> Option<String> {
+    let state = &app.features.changes.tree;
+    let status = state.status.as_ref().filter(|now| now.branch.is_none())?;
+    let head = status.head.as_ref()?;
+    let tips = &state.branches.as_ref()?.branches;
+    (!tips.iter().any(|branch| branch.head == *head)).then(|| head.clone())
+}
+
+fn switch(app: &mut App, name: String) {
+    let Some(head) = stranded(app) else {
+        return branch(app, name, false);
+    };
+    app.ask(Confirm {
+        title: "Leave this commit without a branch?".into(),
+        body: format!(
+            "No branch points at {}, the commit you’re on. Switching to {} doesn’t bring it along, and Git may delete it later.\n\nTo keep it, cancel and create a new branch first. The branch starts at this commit.",
+            words::sha(&head),
+            words::name(&name),
+        ),
+        action: "Switch anyway".into(),
+        danger: true,
+        run: Box::new(move |app| {
+            // What was read may have changed while the question was open.
+            if stranded(app).as_ref() == Some(&head) {
+                branch(app, name, false);
+            }
+        }),
+    });
+}
+
 fn branch(app: &mut App, name: String, create: bool) {
     let Some((place, status)) = start(app) else {
         return;
@@ -448,7 +479,13 @@ fn branch(app: &mut App, name: String, create: bool) {
                 typed(app, &place, |draft, _| {
                     draft.branch.take_if(|branch| branch.text.trim() == name);
                 });
-                app.notify(format!("Created {shown}. Choose it to switch."));
+                app.notify(if status.branch.is_none() && !status.files.is_empty() {
+                    // Switching needs a clean checkout, and the branch won't
+                    // follow a commit made after it.
+                    format!("Created {shown} at the last commit. The edits here aren’t on it.")
+                } else {
+                    format!("Created {shown}. Choose it to switch.")
+                });
             } else {
                 app.notify(format!("Switched to {shown}"));
             }
@@ -641,7 +678,7 @@ fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut 
             if tree(app).busy {
                 app.notify("Another change is on its way, so nothing was done. Try again.");
             } else if now.as_deref() != Some(name) {
-                branch(app, name.to_owned(), false);
+                switch(app, name.to_owned());
             }
         })
         .build(k, layer);
@@ -804,7 +841,13 @@ pub(super) fn notes(
     if status.branch.is_none() && status.head.is_some() {
         notes.push(warn(
             "Not on a branch",
-            "A commit made here won’t belong to any branch. Create a branch and switch to it to keep your work.",
+            if !status.files.is_empty() {
+                "To keep this work, commit it first. Then create a branch, which starts at that commit, and switch to it."
+            } else if stranded(app).is_some() {
+                "No branch points at the commit you’re on. Create a branch to keep it, then switch to it."
+            } else {
+                "A commit made here won’t belong to any branch until you create one after it."
+            },
         ));
     }
     let allowed =

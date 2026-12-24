@@ -1610,3 +1610,30 @@ fn a_retry_that_never_arrives_keeps_the_question() {
     }
     assert!(kept, "the app forgot that the first input may have run");
 }
+
+#[test]
+fn a_full_server_says_where_the_terminals_are() {
+    let mut ui = Ui::start();
+    let other = ui.project("other");
+    let project = ui.project("sample");
+    for _ in 0..16 {
+        ui.call(
+            "terminal.open",
+            serde_json::json!({"requestId": lil_rune_core::fresh_id(), "projectId": other, "columns": 80, "rows": 24}),
+        );
+    }
+    let thread = ui.call("thread.start", serde_json::json!({"requestId": "t", "projectId": project, "agent": "fake", "access": "none", "prompt": "hello"}));
+    let id = thread["threadId"].as_str().unwrap().to_owned();
+    ui.until("lists", |app| {
+        app.shared.threads.len() == 1 && app.shared.projects.len() == 2
+    });
+    ui.act(move |app| {
+        app.open_thread(id);
+        app.show_pane(crate::Pane::Terminal);
+    });
+    ui.until_shown("button", "Open terminal");
+    ui.press("button", "Open terminal");
+    ui.until("the refusal", |app| app.features.terminal.refused.is_some());
+    ui.settle();
+    assert!(ui.tree().contains("counting every project"));
+}

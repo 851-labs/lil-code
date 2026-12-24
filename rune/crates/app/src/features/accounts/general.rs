@@ -110,13 +110,13 @@ fn mismatch<'a>(preferences: &Preferences, accounts: &'a [Entry]) -> Option<(Str
             Fix::ClearAccount,
         )),
         (None, _, Some(account)) => Some((
-            format!("“{}” is set without an agent.", account.name),
+            format!("“{}” is set without an agent.", ui::visible(&account.name)),
             Fix::UseAgent(&account.agent),
         )),
         (Some(agent), _, Some(account)) if *agent != account.agent => Some((
             format!(
                 "“{}” is for {}, not {}.",
-                account.name,
+                ui::visible(&account.name),
                 agent_name(&account.agent),
                 agent_name(agent)
             ),
@@ -318,7 +318,7 @@ fn defaults(
         options.extend(
             fitting
                 .iter()
-                .map(|entry| SelectOption::new(&entry.account_id, &entry.name)),
+                .map(|entry| SelectOption::new(&entry.account_id, ui::visible(&entry.name))),
         );
         card = card.child(
             ui::field(

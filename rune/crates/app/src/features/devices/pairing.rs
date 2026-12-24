@@ -229,7 +229,7 @@ fn invite(app: &mut App) {
                 Err(failure) => {
                     state.invite_failure = Some(failure);
                     if state.invitation.is_none() {
-                        app.focus = Some("device-invite".into());
+                        app.follow = Some(("device-invite", &["devices-invite"]));
                     }
                     load(app);
                 }
@@ -306,7 +306,7 @@ fn join(app: &mut App) {
             match result {
                 Ok(_) => {
                     app.notify("This device joined the group");
-                    app.focus = Some("device-invite".into());
+                    app.follow = Some(("device-invite", &["devices-join"]));
                 }
                 Err(failure) => {
                     state.join_failure = Some(failure);

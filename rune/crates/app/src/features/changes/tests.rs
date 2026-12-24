@@ -2220,3 +2220,107 @@ fn worktrees_with_the_same_title_are_told_apart() {
     ui.until_focused("Refresh");
     ui.until_shown("button", "Remove the worktree of wait");
 }
+
+#[test]
+fn an_agents_worktree_edits_reach_a_branch() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let (thread, path) = start(
+        &ui,
+        &project,
+        json!({"kind": "newWorktree", "base": "HEAD"}),
+    );
+    std::fs::write(path.join("made.txt"), "one\n").unwrap();
+    finish(&ui, &thread);
+    sync(&mut ui);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ready(&mut ui);
+    until_text(&mut ui, "made.txt");
+    until_text(&mut ui, "commit it first");
+    press(&mut ui, "New branch");
+    ui.fill("New branch name", "work");
+    press(&mut ui, "Create");
+    ready(&mut ui);
+    loaded(&mut ui);
+    ui.press("combobox", "Branch");
+    ui.settle();
+    ui.press("option", "work");
+    ui.settle();
+    ready(&mut ui);
+    press(&mut ui, "Stage made.txt");
+    ui.until_shown("button", "Unstage made.txt");
+    press(&mut ui, "Review and commit");
+    until_text(&mut ui, "Write a commit message.");
+    ui.fill("Commit message", "Add the file");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    ui.settle();
+    press(&mut ui, "Commit without a branch");
+    ui.until("the commit", |app| {
+        app.features.changes.tree.review.is_none()
+    });
+    ready(&mut ui);
+    let made = git(&path, &["rev-parse", "HEAD"]);
+    loaded(&mut ui);
+    let switch = |ui: &mut Ui, name: &str| {
+        ui.press("combobox", "Branch");
+        ui.settle();
+        ui.press("option", name);
+        ui.settle();
+    };
+
+    // The older branch doesn't have the commit, so leaving it is a choice.
+    until_text(&mut ui, "Create a branch to keep it");
+    switch(&mut ui, "work");
+    ui.until("the question", |app| app.confirm.is_some());
+    assert!(ui.tree().contains("Leave this commit without a branch?"));
+    ui.snap("changes-leave-commit");
+    press(&mut ui, "Cancel");
+    assert_eq!(git(&path, &["branch", "--show-current"]), "");
+
+    // A branch made here has it.
+    press(&mut ui, "New branch");
+    ui.fill("New branch name", "kept");
+    press(&mut ui, "Create");
+    ready(&mut ui);
+    loaded(&mut ui);
+    switch(&mut ui, "kept");
+    ui.until("the switch", |app| {
+        app.notices.iter().any(|n| n.text == "Switched to kept")
+    });
+    assert!(ui.app().confirm.is_none() && path.join("made.txt").exists());
+    assert_eq!(git(&path, &["rev-parse", "kept"]), made);
+}
+
+#[test]
+fn a_finished_commit_leaves_the_person_where_they_are() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "# Sample\n\nBetter.\n").unwrap();
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Stage README.md");
+    press(&mut ui, "Review and commit");
+    until_text(&mut ui, "Write a commit message.");
+    ui.fill("Commit message", "Improve the readme");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    ready(&mut ui);
+    ui.rt().click_by_role("button", "Commit to main");
+    ui.rt().focus_by_role("textbox", "Message");
+    ui.rt().frame(1.0 / 60.0);
+    let before = ui.focused();
+    assert!(
+        ui.app().features.changes.tree.review.is_some(),
+        "still committing"
+    );
+    ui.until("the commit", |app| {
+        app.features.changes.tree.review.is_none()
+    });
+    ui.settle();
+    let after = ui.focused();
+    assert_eq!(before, after, "focus was taken from the message box");
+}
