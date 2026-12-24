@@ -92,8 +92,12 @@ fn markdown(k: &Kit, id: &str, source: &str, streaming: bool, room: usize) -> El
         text.len() > BYTES || count(b'[') > BRACKETS || count(b'\n') > LINES
     };
     // Writing out a table can make it much longer.
-    let fitted = (!complex(source)).then(|| tables::fit(source, room));
-    let Some(fitted) = fitted.filter(|text| !complex(text)) else {
+    let most = tables::Most {
+        bytes: BYTES,
+        lines: LINES,
+    };
+    let fitted = (!complex(source)).then(|| tables::fit(source, room, most));
+    let Some(fitted) = fitted.flatten().filter(|text| !complex(text)) else {
         return col()
             .key(format!("plain-{id}"))
             .w_full()

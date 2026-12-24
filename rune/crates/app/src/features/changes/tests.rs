@@ -329,7 +329,7 @@ fn one_turns_changes_stay_apart_from_edits_around_it() {
     );
     wait_for(&ui, &thread, "completed");
     sync(&mut ui);
-    until_text(&mut ui, "This turn didn’t change any files.");
+    until_text(&mut ui, "No listed file changed during this turn.");
     ui.press("combobox", "Turn");
     ui.snap("changes-turns");
     ui.press("option", "Turn 1 · wait");
@@ -353,7 +353,7 @@ fn a_running_turn_and_an_unknown_status_never_look_finished() {
     assert!(!has(&mut ui, "didn’t change any files"));
     finish(&ui, &thread);
     sync(&mut ui);
-    until_text(&mut ui, "This turn didn’t change any files.");
+    until_text(&mut ui, "No listed file changed during this turn.");
 }
 
 #[test]
@@ -2050,7 +2050,7 @@ fn a_turn_says_its_access_and_why_nothing_can_be_restored() {
     );
     wait_for(&ui, &thread, "completed");
     sync(&mut ui);
-    until_text(&mut ui, "This turn didn’t change any files.");
+    until_text(&mut ui, "No listed file changed during this turn.");
     ui.press("combobox", "Turn");
     ui.press("option", "Turn 1 · wait");
     until_text(&mut ui, "less access now, so files can’t be restored");

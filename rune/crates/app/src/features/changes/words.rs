@@ -8,6 +8,8 @@ use rune_kit::{Callout, Kit};
 
 /// The server leaves these out of a checkout's status without a flag.
 pub(super) const PRIVATE: &str = "Files with private names, such as .env or anything in a folder called auth, are never listed here. Check those in a terminal.";
+/// The same for one turn. The server doesn't say when it left one out.
+pub(super) const UNLISTED: &str = "Files that Git ignores or that have private names, such as .env, may have changed without being listed.";
 
 /// A title and what to do next, for the codes worth explaining here.
 pub(super) fn explain(failure: &Failure) -> Option<(&'static str, &'static str)> {

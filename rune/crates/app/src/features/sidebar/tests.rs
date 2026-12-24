@@ -1668,3 +1668,45 @@ fn a_new_section_gives_focus_back() {
         ui.settle();
     }
 }
+
+/// Words typed after Return, while the first name is being saved.
+#[test]
+fn a_name_typed_while_the_last_one_saves_is_kept() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    until_rows(&mut ui, &["Alpha"]);
+    menu(&mut ui, &a);
+    pick(&mut ui, "menuitem", "Rename");
+    ui.fill("Conversation name", "Alpha tw");
+    // One key press each, as typed: Return, then the missing letter.
+    ui.rt().key(Key::Enter.into());
+    ui.rt().frame(1.0 / 60.0);
+    assert!(ui.app().features.sidebar.edit.as_ref().unwrap().saving);
+    ui.rt().key(Key::Text("o".into()).into());
+    ui.rt().frame(1.0 / 60.0);
+    assert_eq!(ui.app().features.sidebar.draft.text, "Alpha two");
+    ui.until("the first name", |app| {
+        app.shared.threads.iter().any(|t| t.title == "Alpha tw")
+    });
+    let state = &ui.app().features.sidebar;
+    assert!(!state.edit.as_ref().unwrap().saving);
+    assert_eq!(state.draft.text, "Alpha two");
+    assert_eq!(ui.focused(), "Conversation name");
+    ui.key(Key::Enter);
+    until_rows(&mut ui, &["Alpha two"]);
+}
+
+/// A pinned conversation that also belongs to a section.
+#[test]
+fn no_section_does_something_for_a_pinned_conversation() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    let one = make_section(&ui, "One");
+    put_in(&ui, &a, &one);
+    update(&ui, &a, json!({"pinned": true}));
+    until_rows(&mut ui, &["# Pinned", "Alpha", "# One"]);
+    menu(&mut ui, &a);
+    pick(&mut ui, "menuitem", "Move to section");
+    pick(&mut ui, "menuitemradio", "No section");
+    until_rows(&mut ui, &["# One", "# Conversations", "Alpha"]);
+}

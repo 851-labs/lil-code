@@ -453,7 +453,16 @@ fn save_name(app: &mut App) {
     };
     app.send(PROJECT_UPDATE, input, None, label, |app, result| {
         match result {
-            Ok(_) => renamed(app),
+            Ok(_) => {
+                let naming = &mut self::state(app).naming;
+                let words = naming.words.text.trim();
+                // What was typed since is a newer name, so go on with that.
+                if naming.sent.as_ref().is_some_and(|sent| sent.words != words) {
+                    (naming.saving, naming.sent, naming.failure) = (false, None, None);
+                } else {
+                    renamed(app);
+                }
+            }
             Err(failure) => {
                 let naming = &mut self::state(app).naming;
                 naming.saving = false;

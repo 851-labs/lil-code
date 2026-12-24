@@ -435,11 +435,14 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
     }
     if files.entries.is_empty() {
         let detail = if saved.omitted {
-            "Every change was in a file that isn’t shown."
+            "Every change was in a file that isn’t shown.".into()
         } else {
-            "This turn didn’t change any files."
+            format!(
+                "No listed file changed during this turn. {}",
+                words::UNLISTED
+            )
         };
-        return page.child(ui::empty(k, "No changes to show", detail).grow(1.0));
+        return page.child(ui::empty(k, "No changes to show", &detail).grow(1.0));
     }
     if files.shortened() {
         page = page.child(
@@ -454,7 +457,10 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
             ),
         );
     }
-    let mut about = "What changed during this turn. Later edits aren’t included.".to_owned();
+    let mut about = format!(
+        "What changed during this turn. Later edits aren’t included. {}",
+        words::UNLISTED
+    );
     if let Some(turn) = state.turn().filter(|turn| turn.id == saved.turn) {
         let access = match &turn.access {
             Open::Known(access) => access_name(*access).to_owned(),
@@ -619,5 +625,82 @@ mod tests {
         });
         assert!(!ui.tree().contains("first.txt"), "that was the first turn");
         assert!(ui.shows("button", "Try again"));
+    }
+
+    /// What the page says of a turn in which `file` was rewritten. It was there
+    /// before, and `ignored` puts it in .gitignore first.
+    fn unlisted(file: &str, ignored: bool, also: Option<&str>) -> String {
+        let mut ui = Ui::start();
+        let project = ui.project("sample");
+        let list = ui.call("project.list", json!({}));
+        let all = list["projects"].as_array().unwrap();
+        let found = all
+            .iter()
+            .find(|p| p["projectId"] == project.as_str())
+            .unwrap();
+        let folder = std::path::PathBuf::from(found["path"].as_str().unwrap());
+        std::fs::write(folder.join(file), "KEY=before\n").unwrap();
+        if ignored {
+            std::fs::write(folder.join(".gitignore"), format!("{file}\n")).unwrap();
+        }
+        let made = ui.call(
+            "thread.start",
+            json!({"requestId": "a", "projectId": project, "agent": "fake", "access": "edit",
+                "prompt": "wait", "location": {"kind": "local"}}),
+        );
+        let thread = made["threadId"].as_str().unwrap().to_owned();
+        let wait = |ui: &Ui, status: &str| -> Value {
+            for _ in 0..500 {
+                let now = ui.call("thread.read", json!({"threadId": thread}));
+                let begun = now["items"].as_array().unwrap().len() > 1;
+                if now["thread"]["status"] == status && begun {
+                    return now;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            panic!("never {status}");
+        };
+        let now = wait(&ui, "running");
+        std::fs::write(folder.join(file), "KEY=changed by the agent\n").unwrap();
+        if let Some(also) = also {
+            std::fs::write(folder.join(also), "one\n").unwrap();
+        }
+        let turn = now["thread"]["turnId"].clone();
+        ui.call(
+            "turn.cancel",
+            json!({"requestId": "b", "threadId": thread, "turnId": turn}),
+        );
+        wait(&ui, "cancelled");
+        ui.until("the conversation", |app| app.shared.threads.len() == 1);
+        let id = thread.clone();
+        ui.act(move |app| {
+            app.open_thread(id);
+            app.show_pane(Pane::Changes);
+        });
+        ui.until("the review", |app| {
+            app.features.changes.turns.saved.is_some()
+        });
+        ui.tree()
+    }
+
+    #[test]
+    fn a_turn_that_changed_an_unlisted_file_isnt_called_unchanged() {
+        let mut wrong = vec![];
+        for (file, ignored, also) in [
+            (".env", true, None),
+            (".env", false, None),
+            ("local.db", true, None),
+            (".env", false, Some("main.rs")),
+        ] {
+            let tree = unlisted(file, ignored, also);
+            let claims = tree.contains("didn’t change any files");
+            let warns = tree.contains("Some changes aren’t listed")
+                || tree.contains("private names")
+                || tree.contains("ignore");
+            if claims || !warns {
+                wrong.push((file, ignored, also));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 }

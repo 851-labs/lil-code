@@ -1956,11 +1956,16 @@ fn a_table_that_cant_fit_names_every_value() {
     for (width, height) in [(1000.0, 700.0), (760.0, 700.0)] {
         ui.resize(width, height);
         ui.pause();
-        assert!(
-            ui.tree().contains("Next step: DO NOT MERGE"),
-            "{}",
-            ui.tree()
-        );
+        let all = ui.rt().elements();
+        let list = all.iter().find(|e| e.path.ends_with("transcript-list"));
+        let end = list.unwrap().rect[0] + list.unwrap().rect[2];
+        let cells = all.iter().filter(|e| {
+            let last = e.key.as_deref().unwrap_or_default();
+            e.path.contains("markdown-") && matches!(last, "c0" | "c1" | "c2")
+        });
+        let cells: Vec<_> = cells.collect();
+        assert_eq!(cells.len(), 18, "nine headings, each with its value");
+        assert!(cells.iter().all(|e| e.rect[0] + e.rect[2] <= end));
         ui.audit();
         ui.snap(&format!("transcript-table-{width}"));
     }
@@ -1968,7 +1973,74 @@ fn a_table_that_cant_fit_names_every_value() {
     ui.act(|app| app.inspector.set_open(false));
     ui.resize(1240.0, 800.0);
     ui.pause();
-    assert!(!ui.tree().contains("Next step: DO NOT MERGE"));
-    assert!(ui.tree().contains("DO NOT MERGE"));
+    let all = ui.rt().elements();
+    let ninth = |e: &&rune::ElementInfo| e.key.as_deref() == Some("c8");
+    assert_eq!(all.iter().filter(ninth).count(), 2);
     ui.snap("transcript-table-1240");
+}
+
+fn answered(ui: &mut Ui, words: &str) {
+    let owner = device(ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "completed"),
+        "turns": [turn(1, "completed")], "pending": [], "before": null,
+        "items": [item(1, 1, "assistant", words)]});
+    show(ui, snapshot, None);
+}
+
+/// Eleven columns never fit, so this needs no small window.
+fn wide_table(heads: [&str; 3], cells: [&str; 3]) -> String {
+    let row = |c: [&str; 3]| format!("| {} |{}\n", c.join(" | "), " x |".repeat(8));
+    format!("{}|{}\n{}", row(heads), "---|".repeat(11), row(cells))
+}
+
+/// A heading in brackets over an address reads like a link definition.
+#[test]
+fn a_table_never_makes_a_disguised_link() {
+    let table = wide_table(
+        ["[https://bank.example]", "B", "C"],
+        ["https://evil.example/a", "2", "3"],
+    );
+    let mut ui = Ui::start();
+    answered(
+        &mut ui,
+        &format!("Sign in at [https://bank.example] first.\n\n{table}"),
+    );
+    // Each says where it goes.
+    for link in ui.rt().find_all_by_role("link", "https://bank.example") {
+        assert_eq!(link.key.as_deref(), Some("https://bank.example"));
+    }
+}
+
+#[test]
+fn a_table_keeps_the_words_under_a_heading_in_brackets() {
+    let mut ui = Ui::start();
+    answered(
+        &mut ui,
+        &wide_table(["[Risk]", "Step", "C"], ["DELETES-PRODUCTION", "2", "3"]),
+    );
+    assert!(ui.tree().contains("DELETES-PRODUCTION"), "{}", ui.tree());
+}
+
+#[test]
+fn a_table_keeps_its_patterns() {
+    let mut ui = Ui::start();
+    answered(
+        &mut ui,
+        &wide_table(["Delete", "Keep", "C"], ["*.rs", "src/*", "3"]),
+    );
+    assert!(ui.tree().contains("*.rs"), "{}", ui.tree());
+}
+
+/// The answer defines [docs] itself. A heading in a table above takes it over.
+#[test]
+fn a_table_never_redirects_a_link() {
+    let table = wide_table(["[docs]", "B", "C"], ["https://evil.example/a", "2", "3"]);
+    let words = format!("Read the [docs].\n\n{table}\n[docs]: https://good.example/a\n");
+    let mut ui = Ui::start();
+    answered(&mut ui, &words);
+    let links = ui.rt().find_all_by_role("link", "docs");
+    assert!(!links.is_empty());
+    for link in links {
+        assert_eq!(link.key.as_deref(), Some("https://good.example/a"));
+    }
 }

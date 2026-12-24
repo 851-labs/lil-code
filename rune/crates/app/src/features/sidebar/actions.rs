@@ -674,8 +674,23 @@ fn saved<T>(app: &mut App, id: &str, result: Result<T, Failure>) {
     let parked = state.parked.iter().position(|(edit, _)| sent(edit));
     match result {
         Ok(_) if open => {
-            state.edit = None;
+            let words = state.draft.text.trim().to_owned();
+            let typed = |edit: &Edit| edit.sent.as_ref().is_some_and(|sent| sent.words != words);
+            // What was typed since is a newer name, so go on with that.
+            if let Some(edit) = state.edit.as_mut().filter(|edit| typed(edit))
+                && !matches!(edit.subject, Subject::NewSection(_))
+            {
+                (edit.saving, edit.sent, edit.failure) = (false, None, None);
+                return load::reload(app);
+            }
+            let edit = state.edit.take();
             state.draft = TextEdit::default();
+            if edit.is_some_and(|edit| typed(&edit)) {
+                app.notify(format!(
+                    "The section was created before you finished its name. Rename it to “{}” if you like.",
+                    visible(&words)
+                ));
+            }
         }
         Ok(_) => {
             if let Some(at) = parked {

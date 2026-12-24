@@ -224,16 +224,17 @@ fn destinations(k: &Kit, app: &App, id: &str, group: &Group) -> Vec<MenuEntry> {
         );
         entries.push(MenuEntry::item(row.radio(here)));
     }
-    let placed = matches!(group, Group::Section(_));
+    // A pinned conversation may still belong to a section underneath, and
+    // either choice unpins it.
+    let none = !matches!(group, Group::Section(_) | Group::Pinned);
     let out = id.to_owned();
     entries.push(MenuEntry::item(
         item(k, "menu-to-none", "No section", true, move |app, _| {
-            if placed {
+            if !none {
                 actions::place(app, &out, Placement::Default {});
             }
         })
-        // A pinned conversation may still belong to a section underneath.
-        .radio(!placed && *group != Group::Pinned),
+        .radio(none),
     ));
     if actions::can_create(app) {
         let id = id.to_owned();

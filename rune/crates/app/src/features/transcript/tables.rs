@@ -1,5 +1,7 @@
 //! Tables with more columns than fit. Rune would cut off the last ones, so
-//! each row becomes a list item that names every value.
+//! each row becomes a small table of its own, with a heading and its value on
+//! each line. Every cell is copied as it was written and is still a cell, so
+//! nothing in it can mean something else than before.
 
 use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 use std::{borrow::Cow, ops::Range};
@@ -12,6 +14,12 @@ pub fn room(width: f32) -> usize {
     ((width / COLUMN) as usize).max(2)
 }
 
+/// The most that may be written, in bytes and lines.
+pub struct Most {
+    pub bytes: usize,
+    pub lines: usize,
+}
+
 struct Table {
     at: Range<usize>,
     /// The headings and then the rows, each by its cells.
@@ -19,50 +27,72 @@ struct Table {
 }
 
 /// The same text with every table of more than `room` columns written out.
-pub fn fit(source: &str, room: usize) -> Cow<'_, str> {
+/// `None` when that would be longer than `most`.
+pub fn fit(source: &str, room: usize, most: Most) -> Option<Cow<'_, str>> {
     // Few answers have one, so look for the line under its headings first.
     let rule = |line: &str| {
         line.contains('-')
             && line.bytes().filter(|b| *b == b'|').count() >= room
             && line
                 .bytes()
-                .all(|b| matches!(b, b'|' | b'-' | b':' | b'>' | b' ' | b'\t' | b'\r'))
+                .all(|b| matches!(b, b'|' | b'-' | b':' | b'>' | b' ' | b'\t'))
     };
-    if !source.lines().any(rule) {
-        return source.into();
+    if !source.split(['\n', '\r']).any(rule) {
+        return Some(source.into());
     }
-    let mut out = String::with_capacity(source.len() * 2);
+    let mut out = Out {
+        text: String::new(),
+        lines: 0,
+        most,
+    };
     let mut done = 0;
     for table in wide(source, room) {
-        out.push_str(&source[done..table.at.start]);
-        list(source, &table, &mut out);
+        out.push(&source[done..table.at.start])?;
+        write(source, &table, &mut out)?;
         done = table.at.end;
     }
-    out.push_str(&source[done..]);
-    out.into()
+    out.push(&source[done..])?;
+    Some(out.text.into())
 }
 
-fn wide(source: &str, room: usize) -> Vec<Table> {
+struct Out {
+    text: String,
+    lines: usize,
+    most: Most,
+}
+
+impl Out {
+    /// `None` once it's too long, so a long heading isn't copied for every row
+    /// first.
+    fn push(&mut self, text: &str) -> Option<()> {
+        self.lines += text.bytes().filter(|b| *b == b'\n').count();
+        self.text.push_str(text);
+        (self.text.len() <= self.most.bytes && self.lines <= self.most.lines).then_some(())
+    }
+}
+
+fn options() -> Options {
     // As Rune reads it.
-    let options = Options::ENABLE_TABLES
+    Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::TABLES_INTERRUPT_PARAGRAPH
-        | Options::NO_TABLE_CELL_PADDING;
+        | Options::NO_TABLE_CELL_PADDING
+}
+
+fn wide(source: &str, room: usize) -> Vec<Table> {
     let mut all = vec![];
     let mut open: Option<Table> = None;
-    for (event, at) in Parser::new_ext(source, options).into_offset_iter() {
+    for (event, at) in Parser::new_ext(source, options()).into_offset_iter() {
         match (event, &mut open) {
             (Event::Start(Tag::Table(columns)), _) if columns.len() > room => {
                 open = Some(Table { at, rows: vec![] });
             }
             (Event::Start(Tag::TableHead | Tag::TableRow), Some(table)) => table.rows.push(vec![]),
             (Event::Start(Tag::TableCell), Some(table)) => {
-                table
-                    .rows
-                    .last_mut()
-                    .into_iter()
-                    .for_each(|r| r.push(at.clone()));
+                if let Some(row) = table.rows.last_mut() {
+                    row.push(at);
+                }
             }
             (Event::End(TagEnd::Table), _) => all.extend(open.take()),
             _ => {}
@@ -71,85 +101,102 @@ fn wide(source: &str, room: usize) -> Vec<Table> {
     all
 }
 
-fn list(source: &str, table: &Table, out: &mut String) {
+fn write(source: &str, table: &Table, out: &mut Out) -> Option<()> {
     // A table in a quote or a list goes on there.
     let whole = &source[table.at.clone()];
-    let inside: String = whole
-        .split_once('\n')
-        .map_or("", |(_, rest)| rest)
-        .chars()
-        .take_while(|c| matches!(c, '>' | ' ' | '\t'))
-        .collect();
-    // Outside a table, a bar needs no backslash.
-    let cell = |at: &Range<usize>| {
-        let text = source[at.clone()].trim();
-        text.strip_prefix('|')
-            .unwrap_or(text)
-            .trim()
-            .replace("\\|", "|")
+    let inside = whole.split_once(['\n', '\r']).map_or("", |(_, rest)| rest);
+    let inside = inside.trim_start_matches('\n');
+    let words = inside.trim_start_matches(['>', ' ', '\t']);
+    let inside = &inside[..inside.len() - words.len()];
+    let cell = |row: &[Range<usize>], i: usize| {
+        let text = row.get(i).map_or("", |at| source[at.clone()].trim());
+        text.strip_prefix('|').unwrap_or(text).trim()
     };
     let Some((heads, rows)) = table.rows.split_first() else {
-        return out.push_str(whole);
+        return out.push(whole);
     };
-    let names: Vec<String> = heads
-        .iter()
-        .enumerate()
-        .map(|(i, head)| match cell(head) {
-            name if name.is_empty() => format!("**Column {}:**", i + 1),
-            // One that's formatted keeps its own look.
-            name if name.contains(['*', '_', '`', '[', '<', '\\']) => format!("{name}:"),
-            name => format!("**{name}:**"),
-        })
-        .collect();
     // The first row is still on its way.
     let none = [vec![]];
     let rows = if rows.is_empty() { &none[..] } else { rows };
-    let mut first = true;
-    for row in rows {
-        for (i, name) in names.iter().enumerate() {
-            if !std::mem::take(&mut first) {
-                out.push_str(&inside);
+    for (at, row) in rows.iter().enumerate() {
+        if at > 0 {
+            out.push(inside.trim_end())?;
+            out.push("\n")?;
+            out.push(inside)?;
+        }
+        for i in 0..heads.len() {
+            if i > 0 {
+                out.push(inside)?;
             }
-            // Few answers use this mark, so it starts a list of its own.
-            out.push_str(if i == 0 { "+ " } else { "  " });
-            out.push_str(name);
-            if let Some(value) = row.get(i).map(cell).filter(|value| !value.is_empty()) {
-                out.push(' ');
-                out.push_str(&value);
+            for part in ["| ", cell(heads, i), " | ", cell(row, i), " |\n"] {
+                out.push(part)?;
             }
-            // Two spaces break the line.
-            out.push_str(if i + 1 < names.len() { "  \n" } else { "\n" });
+            if i == 0 {
+                out.push(inside)?;
+                out.push("|---|---|\n")?;
+            }
         }
     }
-    if !whole.ends_with('\n') {
-        out.pop();
+    if !whole.ends_with(['\n', '\r']) {
+        out.text.pop();
     }
+    Some(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const MOST: Most = Most {
+        bytes: 1 << 20,
+        lines: 4000,
+    };
+
+    fn fit(source: &str, room: usize) -> Cow<'_, str> {
+        super::fit(source, room, MOST).unwrap()
+    }
+
+    /// Every cell with what it says and does, and whatever isn't in a cell.
+    fn seen(source: &str) -> (Vec<String>, String) {
+        let (mut cells, mut open, mut rest) = (vec![], None::<String>, String::new());
+        for event in Parser::new_ext(source, options()) {
+            match event {
+                Event::Start(Tag::TableCell) => open = Some(String::new()),
+                Event::End(TagEnd::TableCell) => cells.extend(open.take()),
+                Event::Start(Tag::Table(_) | Tag::TableHead | Tag::TableRow)
+                | Event::End(TagEnd::Table | TagEnd::TableHead | TagEnd::TableRow) => {}
+                other => open
+                    .as_mut()
+                    .unwrap_or(&mut rest)
+                    .push_str(&format!("{other:?}")),
+            }
+        }
+        (cells, rest)
+    }
+
     #[test]
     fn wide_tables_name_every_value() {
         let table = "| A | `b` | |\n|---|:-:|--:|\n| 1 | x \\| y | 3 |\n| 4 | |\n";
         assert_eq!(fit(table, 3), table);
-        let list = "+ **A:** 1  \n  `b`: x | y  \n  **Column 3:** 3\n\
-                    + **A:** 4  \n  `b`:  \n  **Column 3:**\n";
-        assert_eq!(fit(table, 2), list);
+        let out = "| A | 1 |\n|---|---|\n| `b` | x \\| y |\n|  | 3 |\n\n\
+                   | A | 4 |\n|---|---|\n| `b` |  |\n|  |  |\n";
+        assert_eq!(fit(table, 2), out);
         let around = format!("Before:\n\n{table}\nAfter | that.");
-        assert_eq!(fit(&around, 2), format!("Before:\n\n{list}\nAfter | that."));
+        assert_eq!(fit(&around, 2), format!("Before:\n\n{out}\nAfter | that."));
+        let old = table.replace('\n', "\r");
+        assert_eq!(seen(&fit(&old, 2)), seen(out));
     }
 
     #[test]
     fn a_wide_table_stays_in_its_quote_or_list() {
         assert_eq!(
-            fit("> A | B | C\n> --|---|--\n> 1 | 2 | 3\n", 2),
-            "> + **A:** 1  \n>   **B:** 2  \n>   **C:** 3\n"
+            fit("> A | B | C\n> --|---|--\n> 1 | 2 | 3\n> 4 | 5 | 6\n", 2),
+            "> | A | 1 |\n> |---|---|\n> | B | 2 |\n> | C | 3 |\n>\n\
+             > | A | 4 |\n> |---|---|\n> | B | 5 |\n> | C | 6 |\n"
         );
         assert_eq!(
             fit("- | A | B | C |\n  |---|---|---|\n  | 1 | 2 | 3 |", 2),
-            "- + **A:** 1  \n    **B:** 2  \n    **C:** 3"
+            "- | A | 1 |\n  |---|---|\n  | B | 2 |\n  | C | 3 |"
         );
     }
 
@@ -158,6 +205,103 @@ mod tests {
         let code = "```\n| A | B | C |\n|---|---|---|\n| 1 | 2 | 3 |\n```\n";
         assert_eq!(fit(code, 2), code);
         let begun = "| A | B | C |\n|---|---|---|";
-        assert_eq!(fit(begun, 2), "+ **A:**  \n  **B:**  \n  **C:**");
+        assert_eq!(fit(begun, 2), "| A |  |\n|---|---|\n| B |  |\n| C |  |");
+        // The rule may be further in than the rest.
+        let around = |table: &str| format!("- one\n\n{table}\n    code *x*\n\n+ two\n");
+        let table = "| A | B | C |\n   |---|---|---|\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n";
+        let (cells, rest) = seen(&fit(&around(table), 2));
+        assert_eq!(cells.len(), 12);
+        assert_eq!(rest, seen(&around(table)).1);
+    }
+
+    /// Marks in one cell never act on another, or on the rest of the answer.
+    #[test]
+    fn cells_say_what_they_said() {
+        let marks = [
+            "1",
+            "*",
+            "*.rs",
+            "src/*",
+            "_a",
+            "a_",
+            "`",
+            "it`s",
+            "~5",
+            "3~",
+            "[",
+            "[ok",
+            "](x)",
+            "see](https://a.b)",
+            "[a]",
+            "[a]: b",
+            "[x] Done",
+            "<",
+            ">",
+            "<!--",
+            "-->",
+            "<b>",
+            "</b>",
+            "<div>",
+            "# `a`",
+            "- `a`",
+            "1. `a`",
+            "> `a`",
+            "\\\\",
+            "C:\\",
+            "&amp;",
+            "!",
+            "![a](b)",
+            "https://a.b/c",
+            "$a$",
+            "---",
+            ":-:",
+            "===",
+            "+",
+            "**",
+            "```",
+            "~~~",
+            "",
+            "x \\| y",
+            "`x \\| y`",
+            "| ",
+        ];
+        for a in marks {
+            for b in marks {
+                for (x, y) in [(0, 1), (0, 3), (3, 4), (3, 5), (1, 4), (3, 6)] {
+                    let mut cells = ["h", "i", "j", "1", "2", "3", "4", "5", "6"];
+                    (cells[x], cells[y]) = (a, b);
+                    let line = |row: &[&str]| format!("| {} |\n", row.join(" | "));
+                    let rows: String = cells[3..].chunks(3).map(line).collect();
+                    let text = format!(
+                        "See [a] and *b\n\n{}|---|---|---|\n{rows}\n[a]: https://good.example\n",
+                        line(&cells[..3])
+                    );
+                    let ((then, rest), (now, others)) = (seen(&text), seen(&fit(&text, 2)));
+                    assert_eq!(others, rest, "{text}");
+                    // A bar without a backslash moves the rest along.
+                    if then.len() == 9 {
+                        for (at, value) in then[3..].iter().enumerate() {
+                            let pair = at * 2;
+                            assert_eq!(now[pair], then[at % 3], "{text}");
+                            assert_eq!(now[pair + 1], *value, "{text}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_stops_before_it_gets_too_long() {
+        let head = "h".repeat(300_000);
+        let long = format!(
+            "| {head} | B | C |\n|---|---|---|\n{}",
+            "| 1 |\n".repeat(3000)
+        );
+        assert!(super::fit(&long, 2, MOST).is_none());
+        let many = "| 1 | 2 | 3 |\n".repeat(1500);
+        let many = format!("| A | B | C |\n|---|---|---|\n{many}");
+        assert!(super::fit(&many, 2, MOST).is_none());
+        assert!(super::fit(&many, 3, MOST).is_some());
     }
 }
