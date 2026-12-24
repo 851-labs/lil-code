@@ -1,8 +1,5 @@
 namespace pixelbook
 
-/// The sidebar's width until someone drags it.
-const SIDEBAR_WIDTH: f64 = 254.0
-
 fn divider_story() -> Story {
     Story {
         id: "divider", title: "Split Divider", symbol: "rectangle.split.2x1"
@@ -20,7 +17,7 @@ fn divider_example(_variant: u64) -> Example needs { mac.UI } {
     left.content.add_subview(a)
     kit.add(root, [left.view, b, divider.view])
     let result = Example.fixed(root, 232.0, ExampleInfo { min_width: 360.0, resettable: true })
-    let split = mac.Ref.new(SIDEBAR_WIDTH)
+    let split = mac.Ref.new(client.SIDEBAR_WIDTH)
     root.hold(split)
     kit.on_layout(root, mac.Do.object() { this =>
         let size = this.bounds().size
@@ -32,7 +29,7 @@ fn divider_example(_variant: u64) -> Example needs { mac.UI } {
         a.set_string_value("${w.to_i64()} pt")
         b.set_string_value("${(size.width - w).to_i64()} pt")
     })
-    divider.on_reset(mac.Do.run() { => divider.resize(SIDEBAR_WIDTH) })
+    divider.on_reset(mac.Do.run() { => divider.resize(client.SIDEBAR_WIDTH) })
     divider.on_resize(mac.Do.number() { width =>
         let next = width.round().max(84.0).min(root.bounds().size.width - 84.0)
         split.set(next)
@@ -41,7 +38,7 @@ fn divider_example(_variant: u64) -> Example needs { mac.UI } {
     })
     result
 }
-priv fn width_label() -> mac.Obj needs { mac.UI } {
+fn width_label() -> mac.Obj needs { mac.UI } {
     let label = kit.label("", 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightRegular())
     label.set_alignment(mac.NSTextAlignmentCenter)
     label

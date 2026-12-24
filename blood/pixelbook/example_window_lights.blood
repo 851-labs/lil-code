@@ -1,0 +1,38 @@
+/// The close, minimize and zoom buttons of a pretend window. They only show the space that a
+/// title bar reserves: no window actions, keyboard stops or VoiceOver controls.
+namespace pixelbook
+
+/// Placed for a unified toolbar, or for a plain title bar.
+fn example_window_lights(toolbar: bool) -> mac.Obj needs { mac.UI } {
+    let view = kit.make_surface(lights_class())
+    let _ = view.put(toolbar)
+    view.set_accessibility_element(false)
+    let style = mac.NSWindowStyleMaskTitled | mac.NSWindowStyleMaskFullSizeContentView
+    let x = 0.0
+    for kind in [mac.NSWindowCloseButton, mac.NSWindowMiniaturizeButton, mac.NSWindowZoomButton] {
+        if mac.NSWindow.standard_window_button_for_style_mask(kind, style) is .Some(button) {
+            button.set_action(.None)
+            button.set_enabled(false)
+            button.set_refuses_first_responder(true)
+            button.set_accessibility_element(false)
+            button.set_frame_origin(mac.point(x, 0.0))
+            view.add_subview(button)
+        }
+        x += 23.0
+    }
+    view
+}
+priv fn lights_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCExampleWindowLights") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCExampleWindowLights")
+    let own = c.own
+    c.on(c"hitTest:", mac.On.hit() { _this, move _point => .None })
+    c.on(c"viewDidMoveToWindow", mac.On.run() { this =>
+        mac.Super.view_did_move_to_window(this, own)
+        if this.has_me() {
+            let center = if this.me<bool>().get() { kit.ToolbarLayout.for_window(this.window()).mid_y() } else { 16.0 }
+            kit.place(this, center - 7.0, center - 7.0, 60.0, 14.0)
+        }
+    })
+    c.done()
+}

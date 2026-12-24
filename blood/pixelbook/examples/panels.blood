@@ -1,0 +1,137 @@
+namespace pixelbook
+
+fn panels_story() -> Story {
+    Story {
+        id: "panels", title: "Window Panels", symbol: "rectangle.split.3x1"
+        help: "Drag either divider to resize, double-click to reset, or toggle the panels while they slide."
+        variants: ["Sidebar", "Inspector", "No motion"], keywords: []
+    }
+}
+/// The panes and controls of a window, without the conversation inside.
+@derive(Copy) struct PanelsExample {
+    root: mac.Obj
+    sidebar: kit.MaterialPane
+    inspector: kit.MaterialPane
+    sidebar_divider: kit.PanelDivider
+    inspector_divider: kit.PanelDivider
+    backdrop: kit.ToolbarBackdrop
+    sidebar_toggle: kit.ToolbarPanelButton
+    inspector_toggle: kit.ToolbarPanelButton
+    actions: mac.Obj
+    /// The width of the sidebar, the editor and the inspector, in the middle of each.
+    widths: [mac.Obj; 3]
+    choice: mac.Ref<client.PanelChoice>
+    animated: bool
+}
+
+fn panels_example(variant: u64) -> Example needs { mac.UI } {
+    let root = kit.surface()
+    kit.set_fill(root, .Some(mac.NSColor.window_background_color()))
+    let choice = mac.Ref.new(client.PanelChoice { reviewing: variant == 1 })
+    root.hold(choice)
+    let p = PanelsExample {
+        root, choice, animated: variant != 2
+        sidebar: kit.MaterialPane.new(kit.PaneRole.Sidebar)
+        inspector: kit.MaterialPane.new(kit.PaneRole.Inspector)
+        sidebar_divider: kit.PanelDivider.new(kit.PanelEdge.Leading)
+        inspector_divider: kit.PanelDivider.new(kit.PanelEdge.Trailing)
+        backdrop: kit.ToolbarBackdrop.new()
+        sidebar_toggle: kit.ToolbarPanelButton.new("sidebar.left", client.Shortcut.Sidebar.help("Toggle sidebar"))
+        inspector_toggle: kit.ToolbarPanelButton.new("sidebar.right", client.Shortcut.Inspector.help("Toggle inspector"))
+        actions: thread_actions().glass_view(.None)
+        widths: [width_label(), width_label(), width_label()]
+    }
+    p.sidebar.content.add_subview(p.widths[0])
+    p.inspector.content.add_subview(p.widths[2])
+    kit.add(root, [
+        p.widths[1], p.sidebar.view, p.backdrop.view, p.sidebar_divider.view, p.inspector.view, p.inspector_divider.view
+        example_window_lights(true), p.sidebar_toggle.view, p.actions, p.inspector_toggle.view
+    ])
+    let motion = kit.PanelMotion.new(root, mac.Do.run() { => root.set_needs_layout(true) })
+    let shown = mac.Ref.new<f64>(0.0)
+    root.hold(shown)
+    kit.on_layout(root, mac.Do.object() { this =>
+        let width = this.bounds().size.width
+        if shown.get() != width {
+            shown.set(width)
+            motion.move_to(choice.get().sizes(width), false)
+        }
+        p.arrange(motion)
+    })
+    p.connect(motion)
+    let result = Example.new(root, ExampleInfo { min_width: 760.0, max_width: 1300.0, resettable: true })
+    result.measured(mac.Do.measure() { _width, height => height.max(540.0) })
+    let stop = root.call(mac.Do.run() { => motion.finish() })
+    result.info().edit { i => i.stop = stop }
+    result
+}
+
+fn PanelsExample.connect(p: PanelsExample, motion: kit.PanelMotion) needs { mac.UI } {
+    let root = p.root
+    let choice = p.choice
+    p.sidebar_divider.on_resize(mac.Do.number() { width =>
+        let next = client.dragged_sidebar(width, root.bounds().size.width, motion.value().y)
+        choice.edit { c => c.sidebar_width = next }
+        p.adjust(motion, false)
+    })
+    p.sidebar_divider.on_reset(mac.Do.run() { =>
+        choice.edit { c => c.sidebar_width = client.SIDEBAR_WIDTH }
+        p.adjust(motion, true)
+    })
+    p.inspector_divider.on_resize(mac.Do.number() { width =>
+        let window = root.bounds().size.width
+        let next = client.dragged_inspector(width, window, choice.get().sizes(window).x)
+        choice.edit { c => c.inspector_width = .Some(next) }
+        p.adjust(motion, false)
+    })
+    p.inspector_divider.on_reset(mac.Do.run() { =>
+        choice.edit { c => c.inspector_width = .None }
+        p.adjust(motion, true)
+    })
+    p.sidebar_toggle.on_press(mac.Do.object() { _sender =>
+        choice.set(choice.get().toggled_sidebar(root.bounds().size.width))
+        p.adjust(motion, true)
+    })
+    p.inspector_toggle.on_press(mac.Do.object() { _sender =>
+        choice.edit { c => c.reviewing = !c.reviewing }
+        p.adjust(motion, true)
+    })
+}
+fn PanelsExample.adjust(p: PanelsExample, motion: kit.PanelMotion, animated: bool) needs { mac.UI } {
+    motion.move_to(p.choice.get().sizes(p.root.bounds().size.width), animated && p.animated)
+    p.root.set_needs_layout(true)
+    p.root.layout_subtree_if_needed()
+}
+
+fn PanelsExample.arrange(p: PanelsExample, motion: kit.PanelMotion) needs { mac.UI } {
+    let size = p.root.bounds().size
+    let left = motion.value().x.round()
+    let right = motion.value().y.round()
+    // A sliding pane keeps its full width, so that nothing inside it is squeezed.
+    let full_left = left.max(p.choice.get().sidebar_width)
+    let full_right = right.max(p.inspector.view.frame().size.width)
+    let editor = size.width - left - right
+    p.sidebar.view.set_hidden(left == 0.0)
+    kit.place(p.sidebar.view, left - full_left, 0.0, full_left, size.height)
+    p.sidebar_divider.view.set_hidden(left == 0.0)
+    kit.place(p.sidebar_divider.view, left - 4.0, 0.0, 8.0, size.height)
+    p.inspector.view.set_hidden(right == 0.0)
+    kit.place(p.inspector.view, size.width - right, 0.0, if motion.target().y > 0.0 { motion.target().y } else { full_right }, size.height)
+    p.inspector_divider.view.set_hidden(right == 0.0)
+    kit.place(p.inspector_divider.view, size.width - right - 4.0, 0.0, 8.0, size.height)
+    let bar = kit.ToolbarLayout.for_window(p.root.window())
+    bar.position(p.sidebar_toggle.view, 96.0, 36.0)
+    // The actions stop beside the fixed toggle when the sidebar has no room for them.
+    bar.position(p.actions, (left - 74.0).max(140.0), 66.0)
+    bar.position(p.inspector_toggle.view, size.width - 48.0, 36.0)
+    p.backdrop.separator.set_ends_at_splitter(right > 0.0)
+    kit.place(p.backdrop.view, left, 0.0, editor, bar.height)
+    let y = size.height / 2.0 - 9.0
+    show_width(p.widths[0], 0.0, y, full_left)
+    show_width(p.widths[1], left, y, editor)
+    show_width(p.widths[2], 0.0, y, right)
+}
+priv fn show_width(label: mac.Obj, x: f64, y: f64, width: f64) needs { mac.UI } {
+    kit.place(label, x, y, width, 18.0)
+    label.set_string_value("${width.to_i64()} pt")
+}
