@@ -1,0 +1,195 @@
+/// Keeps clicks off the document behind the title, and frosts it once it scrolls.
+///
+/// AppKit draws the scroll edge in a real unified toolbar. Previews inside the gallery have no
+/// such toolbar, so the backdrop draws it there.
+namespace kit
+
+/// What made the frost change. Each has its own timing.
+@derive(Copy, Eq) enum FrostTrigger { Initial, Hover, Scroll }
+
+@derive(Copy) pub struct ToolbarBackdrop { pub view: mac.Obj, pub separator: WindowSeparator }
+@derive(Copy) struct BackdropState {
+    blur_region: mac.Obj
+    frost: mac.Obj
+    blur: Option<mac.Obj>
+    tint: mac.Obj
+    separator: WindowSeparator
+    /// Follows the native hover fade too, so that a scroll that interrupts it can pick up its opacity.
+    progress: mac.Obj
+    scroll: Option<mac.Obj> = .None
+    uses_system_edge: bool = false
+    hovered: bool = false
+    scrolled: bool = false
+    live_scrolling: bool = false
+}
+fn backdrop_state(view: mac.Obj) -> mac.Ref<BackdropState> needs { mac.UI } { view.me<BackdropState>() }
+
+pub fn ToolbarBackdrop.new() -> ToolbarBackdrop needs { mac.UI } {
+    let view = make_surface(backdrop_class())
+    let state = backdrop_parts(view)
+    let _ = view.put(state)
+    view.set_accessibility_element(false)
+    set_separator_color(view)
+    let options = mac.NSTrackingInVisibleRect | mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingCursorUpdate | mac.NSTrackingActiveInKeyWindow
+    view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
+    mac.NSWorkspace.shared_workspace().notification_center().add_observer_selector_name_object(
+        view, mac.sel(c"updateMaterial:"), mac.NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification(), .None)
+    update_material(view)
+    ToolbarBackdrop { view, separator: state.separator }
+}
+priv fn backdrop_parts(view: mac.Obj) -> BackdropState needs { mac.UI } {
+    let frost = mac.NSVisualEffectView.make()
+    frost.set_material(mac.NSVisualEffectMaterialWindowBackground)
+    frost.set_blending_mode(mac.NSVisualEffectBlendingModeWithinWindow)
+    frost.set_hidden(true)
+    let blur_region = surface()
+    blur_region.set_clips_to_bounds(true)
+    blur_region.set_autoresizing_mask(mac.NSViewWidthSizable | mac.NSViewMaxYMargin)
+    blur_region.set_hidden(true)
+    blur_region.set_accessibility_element(false)
+    blur_region.add_subview(frost)
+    view.own(blur_region)
+    let blur = mac.CIFilter.filter_with_name("CIGaussianBlur")
+    if blur is .Some(filter) {
+        filter.set_value_for_key(.Some(mac.number(3.0)), "inputRadius")
+        view.own(filter)
+    }
+    let tint = surface()
+    set_fill(tint, .Some(mac.NSColor.color_with_white_alpha(1.0, 0.036)))
+    tint.set_alpha_value(0.0)
+    let separator = WindowSeparator.horizontal()
+    tint.add_subview(separator.view)
+    view.add_subview(tint)
+    let progress = mac.CALayer.make()
+    progress.set_opacity(0.0)
+    if view.layer_() is .Some(layer) { layer.add_sublayer(progress) }
+    BackdropState { blur_region, frost, blur, tint, separator, progress }
+}
+
+/// Leaves the material and hairline to AppKit, for a real window title.
+pub fn ToolbarBackdrop.use_system_scroll_edge(b: ToolbarBackdrop) needs { mac.UI } {
+    if backdrop_state(b.view).get().uses_system_edge { return }
+    backdrop_state(b.view).edit { s => s.uses_system_edge = true }
+    observe_scroll(b.view)
+}
+pub fn ToolbarBackdrop.uses_system_scroll_edge(b: ToolbarBackdrop) -> bool needs { mac.UI } { backdrop_state(b.view).get().uses_system_edge }
+/// Follows the scroll view that lies underneath, or none.
+pub fn ToolbarBackdrop.track(b: ToolbarBackdrop, document: Option<mac.Obj>) needs { mac.UI } {
+    if backdrop_state(b.view).get().scroll == document { return }
+    remove_edge_mask(b.view)
+    b.view.set_extra(c"scroll", document)
+    backdrop_state(b.view).edit { s => s.scroll = document }
+    observe_scroll(b.view)
+}
+
+priv fn observe_scroll(this: mac.Obj) needs { mac.UI } {
+    let center = mac.NSNotificationCenter.default_center()
+    let s = backdrop_state(this).get()
+    let live = [mac.NSScrollViewWillStartLiveScrollNotification(), mac.NSScrollViewDidEndLiveScrollNotification()]
+    center.remove_observer_name_object(this, mac.NSViewBoundsDidChangeNotification(), .None)
+    for name in live { center.remove_observer_name_object(this, name, .None) }
+    s.blur_region.remove_from_superview()
+    if s.scroll is .Some(scroll) {
+        if scroll.content_view() is .Some(clip) {
+            clip.set_posts_bounds_changed_notifications(true)
+            center.add_observer_selector_name_object(this, mac.sel(c"scrollChanged:"), mac.NSViewBoundsDidChangeNotification(), .Some(clip))
+        }
+        if s.uses_system_edge {
+            for name in live { center.add_observer_selector_name_object(this, mac.sel(c"liveScrollChanged:"), name, .Some(scroll)) }
+        } else {
+            // A background filter samples its siblings. Keep it beside the document's clip
+            // view, with the hairline outside its clipped bounds.
+            scroll.add_subview(s.blur_region)
+            this.set_needs_layout(true)
+        }
+    }
+    let past = is_past_top(s.scroll)
+    backdrop_state(this).edit { s =>
+        s.live_scrolling = false
+        s.scrolled = past
+    }
+    update_blur(this)
+    update_frost(this, FrostTrigger.Initial)
+}
+priv fn is_past_top(scroll: Option<mac.Obj>) -> bool needs { mac.UI } {
+    let .Some(s) = scroll else { return false }
+    let .Some(clip) = s.content_view() else { return false }
+    clip.bounds().origin.y > 0.0
+}
+priv fn scroll_changed(this: mac.Obj) needs { mac.UI } {
+    let s = backdrop_state(this).get()
+    let past = is_past_top(s.scroll)
+    if past == s.scrolled { return }
+    backdrop_state(this).edit { s => s.scrolled = past }
+    update_blur(this)
+    if !s.hovered { update_frost(this, FrostTrigger.Scroll) }
+}
+priv fn set_hovered(this: mac.Obj, hovered: bool) needs { mac.UI } {
+    let s = backdrop_state(this).get()
+    if s.hovered == hovered { return }
+    backdrop_state(this).edit { s => s.hovered = hovered }
+    if !s.scrolled { update_frost(this, FrostTrigger.Hover) }
+}
+
+priv fn update_blur(this: mac.Obj) needs { mac.UI } {
+    let s = backdrop_state(this).get()
+    let hidden = s.uses_system_edge || !s.scrolled
+    if s.frost.is_hidden() == hidden { return }
+    s.blur_region.set_hidden(hidden)
+    s.frost.set_hidden(hidden)
+    update_material(this)
+}
+priv fn update_material(this: mac.Obj) needs { mac.UI } {
+    let s = backdrop_state(this).get()
+    let opaque = mac.NSWorkspace.shared_workspace().accessibility_display_should_reduce_transparency()
+    let filters: Vec<mac.Obj> = []
+    if !opaque && !s.frost.is_hidden() { if s.blur is .Some(blur) { filters.push(blur) } }
+    s.blur_region.set_background_filters(.Some(mac.array(filters)))
+    s.frost.set_alpha_value(if opaque { 1.0 } else { 0.8 })
+}
+priv fn set_separator_color(this: mac.Obj) needs { mac.UI } {
+    let color = if is_dark(this) { mac.NSColor.color_with_white_alpha(1.0, 0.07) } else { mac.NSColor.separator_color() }
+    set_fill(backdrop_state(this).get().separator.view, .Some(color))
+}
+
+priv fn layout_backdrop(this: mac.Obj) needs { mac.UI } {
+    let s = backdrop_state(this).get()
+    let size = this.bounds().size
+    if !s.uses_system_edge {
+        if s.scroll is .Some(scroll) {
+            let page = scroll.bounds().size
+            let y = if scroll.is_flipped() { 0.0 } else { page.height - size.height }
+            s.blur_region.set_frame(mac.rect(0.0, y, page.width, size.height))
+            s.frost.set_frame(s.blur_region.bounds())
+        }
+    }
+    s.tint.set_frame(this.bounds())
+    place(s.separator.view, 0.0, size.height, size.width, 1.0)
+}
+
+priv fn backdrop_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCToolbarBackdrop") is .Some(k) { return k }
+    let c = surface_def(c"LCToolbarBackdrop")
+    let own = c.own
+    c.on(c"layout", mac.On.run() { this => layout_backdrop(this) })
+    c.on(c"viewDidChangeEffectiveAppearance", mac.On.run() { this =>
+        mac.Super.view_did_change_effective_appearance(this, own)
+        if this.has_me() { set_separator_color(this) }
+    })
+    c.on(c"updateMaterial:", mac.On.object() { this, _note => update_material(this) })
+    c.on(c"scrollChanged:", mac.On.object() { this, _note => scroll_changed(this) })
+    c.on(c"liveScrollChanged:", mac.On.object() { this, note =>
+        let started = note.name() == mac.NSScrollViewWillStartLiveScrollNotification()
+        backdrop_state(this).edit { s => s.live_scrolling = started }
+    })
+    c.on(c"mouseEntered:", mac.On.object() { this, _event => set_hovered(this, true) })
+    c.on(c"mouseExited:", mac.On.object() { this, _event => set_hovered(this, false) })
+    // The scroll view extends underneath. Crossing the toolbar's edge does not leave its text
+    // view, so AppKit can keep the last text or link cursor.
+    c.on(c"cursorUpdate:", mac.On.object() { this, event => if receives_hover(this, event.location_in_window()) { mac.NSCursor.arrow_cursor().set() } })
+    // Don't activate links or buttons that have scrolled under the title.
+    c.on(c"hitTest:", mac.On.hit() { this, move point => hit_whole(this, own, point) })
+    // The fixed toolbar takes scrolls, even where the document shows through it.
+    c.on(c"scrollWheel:", mac.On.object() { _this, _event => {} })
+    c.done()
+}

@@ -9,6 +9,10 @@ pub fn receives_hover(view: mac.Obj, point: objc.CgPoint) -> bool needs { mac.UI
     let .Some(target) = frame.hit_test(frame.convert_point_from_view(point, .None)) else { return false }
     target.is_descendant_of(view)
 }
+/// For `hitTest:`. The view takes every press in its area, over its children.
+pub fn hit_whole(this: mac.Obj, own: mac.Obj, point: objc.CgPoint) -> Option<mac.Obj> needs { mac.UI } {
+    if mac.Super.hit_test(this, own, point).is_some() { .Some(this) } else { .None }
+}
 /// Whether a view currently draws in the dark appearance.
 pub fn is_dark(view: mac.Obj) -> bool needs { mac.UI } {
     let names = mac.array([mac.ns(mac.NSAppearanceNameDarkAqua()), mac.ns(mac.NSAppearanceNameAqua())])

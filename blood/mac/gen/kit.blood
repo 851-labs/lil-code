@@ -59,6 +59,8 @@ pub extern service Kit {
     fn accessibility_post(o: Obj, name: Obj) = "NSAccessibilityPostNotification"
     fn sel_name(s: objc.ObjcSel) -> Obj = "NSStringFromSelector"
     @objc("setCompletionBlock:") fn completion_block(c: Obj, b: Obj)
+    @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(o: Obj, move r: objc.CgRect, style: u64, backing: u64, later: bool) -> Obj
+    @objc("imageWithSize:flipped:drawingHandler:") fn drawn_image(c: Obj, move s: objc.CgSize, flipped: bool, b: Obj) -> Obj
     @objc_class("CAAnimation") fn c_CAAnimation() -> Obj
     @objc_class("CAAnimationGroup") fn c_CAAnimationGroup() -> Obj
     @objc_class("CABasicAnimation") fn c_CABasicAnimation() -> Obj

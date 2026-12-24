@@ -1,0 +1,94 @@
+/// The light under the pointer, and the lift of the capsule during a press.
+namespace kit
+
+/// The light for one column. The outer ones sit four points in from the capsule's edge, which
+/// matches AppKit's symbol alignment in both compact and wide groups.
+fn feedback_frame(column: u64, width: f64, bounds: objc.CgSize) -> objc.CgRect {
+    let inset = 4.0
+    let w = (width - 2.0).max(0.0).min(30.0)
+    let center = (column.to_f64() + 0.5) * width
+    let x = (center - w / 2.0).max(inset).min(bounds.width - inset - w)
+    mac.rect(x, inset, w, bounds.height - 2.0 * inset)
+}
+/// The column under a point, if it is inside the control.
+fn segment_column(point: objc.CgPoint, count: u64, bounds: objc.CgSize) -> Option<u64> {
+    if count == 0 || bounds.width <= 0.0 || !contains(mac.rect(0.0, 0.0, bounds.width, bounds.height), point) { return .None }
+    .Some(std.num.min((point.x / (bounds.width / count.to_f64())).to_u64(), count - 1))
+}
+
+fn update_feedback(view: mac.Obj) needs { mac.UI } {
+    let s = segments_state(view).get()
+    let .Some(glass) = s.glass else { return }
+    let count = view.segment_count().to_u64()
+    let bounds = view.bounds().size
+    let column: Option<u64> = if s.pointer is .Some(p) { segment_column(p, count, bounds) } else { .None }
+    let enabled = is_lit_up(view, column, count)
+    lift_glass(view, glass, enabled, s.pressing && enabled && column.is_some())
+    let lit: Option<u64> = if enabled { column } else { .None }
+    if s.divider is .Some(line) { line.set_hidden(lit.is_some()) }
+    let .Some(index) = lit else {
+        if s.feedback.layer_() is .Some(layer) { layer.remove_animation_for_key("light") }
+        s.feedback.set_alpha_value(0.0)
+        return
+    }
+    let frame = feedback_frame(index, bounds.width / count.to_f64(), bounds)
+    s.feedback.set_frame(frame)
+    if s.feedback.layer_() is .Some(layer) { layer.set_corner_radius(frame.size.height / 2.0) }
+    show_light(view, s)
+}
+/// Whether the segment under the pointer is enabled, or any segment when there is no pointer.
+priv fn is_lit_up(view: mac.Obj, column: Option<u64>, count: u64) -> bool needs { mac.UI } {
+    if !view.is_enabled() { return false }
+    if column is .Some(c) {
+        let mirrored = view.user_interface_layout_direction() == mac.NSUserInterfaceLayoutDirectionRightToLeft
+        return view.is_enabled_for_segment((if mirrored { count - 1 - c } else { c }).to_i64())
+    }
+    for i in 0..count { if view.is_enabled_for_segment(i.to_i64()) { return true } }
+    false
+}
+priv fn show_light(view: mac.Obj, s: SegmentsState) needs { mac.UI } {
+    let dark = is_dark(view)
+    let opacity = if s.pressing { if dark { 0.14 } else { 0.10 } } else if dark { 0.10 } else { 0.07 }
+    let previous = s.feedback.alpha_value()
+    if (previous - opacity).abs() < 0.001 { return }
+    s.feedback.set_alpha_value(opacity)
+    if !FrameClock.can_animate(view) { return }
+    let light = opacity_fade(previous, opacity, if s.pressing { 0.06 } else { 0.14 }, mac.kCAMediaTimingFunctionEaseOut())
+    if s.feedback.layer_() is .Some(layer) { layer.add_animation_for_key(light, "light") }
+}
+
+/// Since macOS 27 AppKit lifts the whole capsule by itself, including its highlight.
+priv fn lift_glass(view: mac.Obj, glass: mac.Obj, enabled: bool, pressed: bool) needs { mac.UI } {
+    if glass.responds_to_selector(mac.sel(c"setEffectIsInteractive:")) {
+        if glass.effect_is_interactive() != enabled { glass.set_effect_is_interactive(enabled) }
+        return
+    }
+    if glass.layer_() is .Some(layer) { lift(view, layer, 1.055, pressed) }
+}
+const LIFT_KEY: str = "toolbar.press"
+/// A spring that only changes what is shown: hit areas and the toolbar's layout stay put.
+priv fn lift(view: mac.Obj, layer: mac.Obj, scale: f64, pressed: bool) needs { mac.UI } {
+    let held = if layer.animation_for_key(LIFT_KEY) is .Some(a) { !a.is_removed_on_completion() } else { false }
+    if held == pressed { return }
+    if !FrameClock.can_animate(view) {
+        layer.remove_animation_for_key(LIFT_KEY)
+        return
+    }
+    let size = layer.bounds().size
+    let anchor = layer.anchor_point()
+    let raised = scaled(scale, size.width * (0.5 - anchor.x) * (1.0 - scale), size.height * (0.5 - anchor.y) * (1.0 - scale))
+    let rest = scaled(1.0, 0.0, 0.0)
+    let from = if !pressed { raised } else if layer.presentation_layer() is .Some(p) { p.transform() } else { rest }
+    let spring = mac.CASpringAnimation.animation_with_key_path("transform")
+    spring.set_from_value(.Some(mac.NSValue.value_with_ca_transform3_d(from)))
+    spring.set_to_value(.Some(mac.NSValue.value_with_ca_transform3_d(if pressed { raised } else { rest })))
+    spring.set_stiffness(540.0)
+    spring.set_damping(if pressed { 34.0 } else { 24.0 })
+    spring.set_duration(spring.settling_duration())
+    spring.set_fill_mode(mac.kCAFillModeForwards())
+    spring.set_removed_on_completion(!pressed)
+    layer.add_animation_for_key(spring, LIFT_KEY)
+}
+priv fn scaled(s: f64, x: f64, y: f64) -> mac.CATransform3D {
+    mac.CATransform3D { m: [s, 0.0, 0.0, 0.0, 0.0, s, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, 0.0, 1.0] }
+}

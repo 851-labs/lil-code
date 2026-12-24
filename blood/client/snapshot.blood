@@ -1,0 +1,42 @@
+/// Draws a window that was never on screen. No activation, screen capture or input events.
+namespace client
+
+/// A sidebar to draw around: its pane, its scrolling list, and the list's padding below the header.
+@derive(Copy) pub struct SnapshotSidebar { pub pane: kit.MaterialPane, pub list: mac.Obj, pub top_padding: f64 }
+
+/// Draws `view` and everything in it into a PNG.
+pub fn snapshot(view: mac.Obj, sidebar: Option<SnapshotSidebar>, path: str) -> bool needs { mac.UI } {
+    if view.window() is .Some(window) {
+        assert !window.is_visible()
+        window.layout_if_needed()
+    }
+    view.layout_subtree_if_needed()
+    let .Some(s) = sidebar else { return mac.capture(view, path) }
+    // The scroll edge of a split view accessory punches a transparent hole through the drawing
+    // of a window that is not on screen. Draw the list's visible rows on their own instead,
+    // clipped below the pinned header, and show that picture in the list's place.
+    let hidden = s.list.is_hidden()
+    let rows = if s.pane.view.window() != view.window() || s.list.is_hidden_or_has_hidden_ancestor() { Option<mac.Obj>.None } else { visible_rows(s) }
+    if rows is .Some(picture) {
+        s.list.set_hidden(true)
+        s.pane.content.add_subview(picture)
+    }
+    let saved = mac.capture(view, path)
+    if rows is .Some(picture) { picture.remove_from_superview() }
+    s.list.set_hidden(hidden)
+    saved
+}
+priv fn visible_rows(s: SnapshotSidebar) -> Option<mac.Obj> needs { mac.UI } {
+    let .Some(document) = s.list.document_view() else { return .None }
+    let all = s.list.document_visible_rect()
+    let height = all.size.height - s.top_padding
+    if height <= 0.0 || all.size.width <= 0.0 { return .None }
+    let visible = mac.rect(all.origin.x, all.origin.y + if document.is_flipped() { s.top_padding } else { 0.0 }, all.size.width, height)
+    let .Some(rows) = document.bitmap_image_rep_for_caching_display_in_rect(visible) else { return .None }
+    document.cache_display_in_rect_to_bitmap_image_rep(visible, rows)
+    let image = mac.NSImage.init_with_size(visible.size)
+    image.add_representation(rows)
+    let picture = mac.NSImageView.image_view_with_image(image)
+    picture.set_frame(document.convert_rect_to_view(visible, .Some(s.pane.content)))
+    .Some(picture)
+}

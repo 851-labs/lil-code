@@ -19,6 +19,10 @@ pub extern service On {
     @objc_block("repeatable") fn command(f: (Obj, Obj, objc.ObjcSel) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, objc.ObjcSel) -> bool>
     /// For a field's delegate: the control, its text view and the command.
     @objc_block("repeatable") fn field_command(f: (Obj, Obj, Obj, objc.ObjcSel) -> bool) -> objc.ObjcBlock<fn(Obj, Obj, Obj, objc.ObjcSel) -> bool>
+    /// For a cell that tracks the mouse: the last and current point, and its control.
+    @objc_block("repeatable") fn track(f: (Obj, move objc.CgPoint, move objc.CgPoint, Obj) -> bool) -> objc.ObjcBlock<fn(Obj, move objc.CgPoint, move objc.CgPoint, Obj) -> bool>
+    @objc_block("repeatable") fn stop_track(f: (Obj, move objc.CgPoint, move objc.CgPoint, Obj, bool) -> ()) -> objc.ObjcBlock<fn(Obj, move objc.CgPoint, move objc.CgPoint, Obj, bool) -> ()>
+    @objc_block("repeatable") fn flag_index(f: (Obj, bool, i64) -> ()) -> objc.ObjcBlock<fn(Obj, bool, i64) -> ()>
     @objc_block("repeatable") fn get(f: Obj -> Option<Obj>) -> objc.ObjcBlock<fn(Obj) -> Option<Obj>>
     @objc_block("repeatable") fn get_for(f: (Obj, Obj) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, Obj) -> Option<Obj>>
     @objc_block("repeatable") fn get_cell(f: (Obj, Obj, Option<Obj>, i64) -> Option<Obj>) -> objc.ObjcBlock<fn(Obj, Obj, Option<Obj>, i64) -> Option<Obj>>

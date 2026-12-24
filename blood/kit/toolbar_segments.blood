@@ -1,0 +1,164 @@
+/// A row of symbol buttons that share one glass capsule.
+///
+/// AppKit owns hit testing, keyboard navigation, accessibility and dispatch. A borderless control
+/// loses the native bezel's feedback, so the enabled segment under the pointer gets a light.
+namespace kit
+
+pub struct ToolbarSegment { pub icon: str, pub help: str }
+
+/// `view` is the bare control. Put `glass_view()` into a window instead.
+@derive(Copy) pub struct ToolbarSegments { pub view: mac.Obj }
+@derive(Copy) struct SegmentsState {
+    feedback: mac.Obj
+    glass: Option<mac.Obj> = .None
+    divider: Option<mac.Obj> = .None
+    pointer: Option<objc.CgPoint> = .None
+    pressing: bool = false
+    press: mac.CallIndex = mac.CallIndex {}
+}
+fn segments_state(view: mac.Obj) -> mac.Ref<SegmentsState> needs { mac.UI } { view.me<SegmentsState>() }
+
+pub fn ToolbarSegments.new(name: str, items: Vec<ToolbarSegment>, width: f64) -> ToolbarSegments needs { mac.UI } {
+    let view = mac.make_view(segments_class())
+    view.set_frame(mac.rect(0.0, 0.0, width, 36.0))
+    view.set_cell(.Some(mac.make(segment_cell_class())))
+    let feedback = surface()
+    set_fill(feedback, .Some(mac.NSColor.label_color()))
+    feedback.set_accessibility_element(false)
+    feedback.set_alpha_value(0.0)
+    if feedback.layer_() is .Some(layer) { layer.set_masks_to_bounds(true) }
+    view.own(feedback)
+    let _ = view.put(SegmentsState { feedback })
+
+    view.set_accessibility_label(name)
+    view.set_segment_count(items.len().to_i64())
+    view.set_tracking_mode(mac.NSSegmentSwitchTrackingMomentary)
+    view.set_segment_distribution(mac.NSSegmentDistributionFillEqually)
+    view.set_control_size(mac.NSControlSizeExtraLarge)
+    // A template image takes the muted borderless tint even when it is enabled.
+    let palette = mac.NSImageSymbolConfiguration.configuration_with_palette_colors(mac.array([mac.NSColor.text_color()]))
+    let look = toolbar_symbol().configuration_by_applying_configuration(palette)
+    for i in 0..items.len() { add_segment(view, i.to_i64(), items[i], look, width / items.len().to_f64()) }
+    let options = mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingMouseMoved | mac.NSTrackingActiveInKeyWindow | mac.NSTrackingEnabledDuringMouseDrag | mac.NSTrackingInVisibleRect
+    view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
+    view.on_action(mac.Do.object() { sender => activate_segment(sender) })
+    ToolbarSegments { view }
+}
+priv fn add_segment(view: mac.Obj, index: i64, item: ToolbarSegment, look: mac.Obj, width: f64) needs { mac.UI } {
+    // Without a width, AppKit's 40-point minimum shifts a compact group's second hit target.
+    view.set_width_for_segment(width, index)
+    if mac.NSImage.image_with_system_symbol_name_accessibility_description(item.icon, item.help) is .Some(image) {
+        view.set_image_for_segment(image.image_with_symbol_configuration(look), index)
+    }
+    view.set_tool_tip_for_segment(item.help, index)
+}
+priv fn activate_segment(view: mac.Obj) needs { mac.UI } {
+    let index = view.selected_segment()
+    if view.is_enabled() && index >= 0 && view.is_enabled_for_segment(index) { segments_state(view).get().press.run(index) }
+}
+/// Runs with the index of the pressed segment.
+pub fn ToolbarSegments.on_press(t: ToolbarSegments, move press: objc.ObjcBlock<fn(i64) -> ()>) needs { mac.UI } {
+    let call = t.view.call_index(move press)
+    segments_state(t.view).edit { s => s.press = call }
+}
+/// Drops the light when something covers the control.
+pub fn ToolbarSegments.cancel_hover(t: ToolbarSegments) needs { mac.UI } {
+    let s = segments_state(t.view).get()
+    if s.pointer.is_none() || s.pressing { return }
+    set_pointer(t.view, .None)
+}
+
+/// The capsule to put into a window. Outside a toolbar, AppKit's own segmented bezel is opaque.
+/// `divider`, if any, stands between two segments and hides while one of them is lit.
+pub fn ToolbarSegments.glass_view(t: ToolbarSegments, divider: Option<mac.Obj>) -> mac.Obj needs { mac.UI } {
+    let view = t.view
+    let bounds = mac.rect(0.0, 0.0, view.frame().size.width, view.frame().size.height)
+    view.set_border_shape(mac.NSControlBorderShapeCapsule)
+    if view.cell() is .Some(cell) { cell.set_bordered(false) }
+    let glass = mac.NSGlassEffectView.init_with_frame(bounds)
+    glass.set_corner_radius(bounds.size.height / 2.0)
+    // The glass sizes its content by alignment insets. A plain view in between gives the
+    // native control an exact hit frame.
+    let contents = mac.NSView.init_with_frame(bounds)
+    view.set_frame(bounds)
+    view.set_autoresizing_mask(mac.NSViewWidthSizable | mac.NSViewHeightSizable)
+    if divider is .Some(line) { contents.add_subview(line) }
+    contents.add_subview(segments_state(view).get().feedback)
+    contents.add_subview(view)
+    glass.set_content_view(.Some(contents))
+    segments_state(view).edit { s =>
+        s.glass = .Some(glass)
+        s.divider = divider
+    }
+    update_feedback(view)
+    glass
+}
+
+fn set_pointer(view: mac.Obj, point: Option<objc.CgPoint>) needs { mac.UI } {
+    segments_state(view).edit { s => s.pointer = point }
+    update_feedback(view)
+}
+priv fn point_at(view: mac.Obj, location: objc.CgPoint) needs { mac.UI } {
+    let over = segments_state(view).get().pressing || receives_hover(view, location)
+    set_pointer(view, if over { .Some(view.convert_point_from_view(location, .None)) } else { .None })
+}
+priv fn track_press(view: mac.Obj, own: mac.Obj, event: mac.Obj) needs { mac.UI } {
+    segments_state(view).edit { s => s.pressing = true }
+    point_at(view, event.location_in_window())
+    mac.Super.mouse_down(view, own, event)
+    segments_state(view).edit { s => s.pressing = false }
+    if view.window() is .Some(window) { point_at(view, window.mouse_location_outside_of_event_stream()) } else { set_pointer(view, .None) }
+}
+
+priv fn segments_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCToolbarSegments") is .Some(k) { return k }
+    let c = mac.define(c"LCToolbarSegments", mac.NSSegmentedControl.class_())
+    let own = c.own
+    // AppKit changes the cell's alignment insets when the same view moves into a toolbar.
+    // A borderless control fills the glass exactly.
+    c.on(c"alignmentRectInsets", mac.On.get_insets() { this =>
+        let bordered = if this.cell() is .Some(cell) { cell.is_bordered() } else { true }
+        if bordered { mac.Super.alignment_rect_insets(this, own) } else { mac.NSEdgeInsets { top: 0.0, left: 0.0, bottom: 0.0, right: 0.0 } }
+    })
+    c.on(c"setEnabled:", mac.On.flag() { this, enabled =>
+        mac.Super.set_enabled(this, own, enabled)
+        if this.has_me() { update_feedback(this) }
+    })
+    c.on(c"setEnabled:forSegment:", mac.On.flag_index() { this, enabled, index =>
+        mac.Super.set_enabled_for_segment(this, own, enabled, index)
+        if this.has_me() { update_feedback(this) }
+    })
+    c.on(c"mouseEntered:", mac.On.object() { this, event =>
+        mac.Super.mouse_entered(this, own, event)
+        point_at(this, event.location_in_window())
+    })
+    c.on(c"mouseMoved:", mac.On.object() { this, event =>
+        mac.Super.mouse_moved(this, own, event)
+        point_at(this, event.location_in_window())
+    })
+    c.on(c"mouseExited:", mac.On.object() { this, event =>
+        mac.Super.mouse_exited(this, own, event)
+        ToolbarSegments { view: this }.cancel_hover()
+    })
+    c.on(c"mouseDown:", mac.On.object() { this, event => track_press(this, own, event) })
+    c.done()
+}
+/// The cell takes drag events inside its own tracking loop. Watch its positions without
+/// replacing AppKit's selection or release handling.
+priv fn segment_cell_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCToolbarSegmentCell") is .Some(k) { return k }
+    let c = mac.define(c"LCToolbarSegmentCell", mac.NSSegmentedCell.class_())
+    let own = c.own
+    c.on(c"continueTracking:at:inView:", mac.On.track() { this, move last, move current, control =>
+        track_drag(control, current)
+        mac.Super.continue_tracking_at_in_view(this, own, last, current, control)
+    })
+    c.on(c"stopTracking:at:inView:mouseIsUp:", mac.On.stop_track() { this, move last, move current, control, is_up =>
+        track_drag(control, current)
+        mac.Super.stop_tracking_at_in_view_mouse_is_up(this, own, last, current, control, is_up)
+    })
+    c.done()
+}
+priv fn track_drag(control: mac.Obj, point: objc.CgPoint) needs { mac.UI } {
+    if segments_state(control).get().pressing { set_pointer(control, .Some(point)) }
+}

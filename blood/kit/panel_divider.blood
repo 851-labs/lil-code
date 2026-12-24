@@ -54,7 +54,7 @@ priv fn divider_class() -> mac.Obj needs { mac.UI } {
     c.on(c"mouseDownCanMoveWindow", mac.On.ask() { _this => false })
     c.on(c"acceptsFirstMouse:", mac.On.ask_maybe() { _this, _event => true })
     c.on(c"resetCursorRects", mac.On.run() { this => this.add_cursor_rect_cursor(this.bounds(), mac.NSCursor.resize_left_right_cursor()) })
-    c.on(c"hitTest:", mac.On.hit() { this, move point => if mac.Super.hit_test(this, own, point) is .Some(_) { .Some(this) } else { .None } })
+    c.on(c"hitTest:", mac.On.hit() { this, move point => hit_whole(this, own, point) })
     c.on(c"updateTrackingAreas", mac.On.run() { this =>
         mac.Super.update_tracking_areas(this, own)
         track_toolbar(this)

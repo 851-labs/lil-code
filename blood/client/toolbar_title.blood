@@ -1,0 +1,32 @@
+/// The window's title. Full width and without a border, it tells AppKit where text needs the
+/// native scroll edge. Its labels follow the moving panes, in the content view's coordinates.
+namespace client
+
+/// Add labels to `view`, and arrange them inside `area()` with `kit.on_layout`.
+@derive(Copy) pub struct ToolbarTitle { pub view: mac.Obj }
+@derive(Copy) struct TitleState { area: objc.CgRect, owner: Option<mac.Obj> }
+
+pub fn ToolbarTitle.new() -> ToolbarTitle needs { mac.UI } {
+    let view = kit.make_surface(toolbar_title_class())
+    let _ = view.put(TitleState { area: mac.rect(0.0, 0.0, 0.0, 0.0), owner: .None })
+    view.set_accessibility_element(false)
+    ToolbarTitle { view }
+}
+/// Says where the title belongs. `owner` is the content view, and must live as long as the title.
+pub fn ToolbarTitle.position(t: ToolbarTitle, area: objc.CgRect, owner: mac.Obj) needs { mac.UI } {
+    t.view.me<TitleState>().set(TitleState { area, owner: .Some(owner) })
+    if t.view.superview() == .Some(owner) { t.view.set_frame(area) }
+    t.view.set_needs_layout(true)
+}
+/// The title's rectangle in its own coordinates, wherever AppKit has put the view.
+pub fn ToolbarTitle.area(t: ToolbarTitle) -> objc.CgRect needs { mac.UI } {
+    let state = t.view.me<TitleState>().get()
+    if state.owner.is_none() || t.view.superview() == state.owner { return t.view.bounds() }
+    t.view.convert_rect_from_view(state.area, state.owner)
+}
+priv fn toolbar_title_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCToolbarTitle") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCToolbarTitle")
+    c.on(c"hitTest:", mac.On.hit() { _this, move _point => .None })
+    c.done()
+}

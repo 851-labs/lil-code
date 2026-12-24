@@ -13,6 +13,7 @@ pub extern service Do {
     @objc_block("repeatable") fn measure(f: (f64, f64) -> f64) -> objc.ObjcBlock<fn(f64, f64) -> f64>
     @objc_block("repeatable") fn size(f: (f64, f64) -> objc.CgSize) -> objc.ObjcBlock<fn(f64, f64) -> objc.CgSize>
     @objc_block("repeatable") fn event(f: Obj -> Option<Obj>) -> objc.ObjcBlock<fn(Obj) -> Option<Obj>>
+    @objc_block("repeatable") fn draw(f: (move objc.CgRect) -> bool) -> objc.ObjcBlock<fn(move objc.CgRect) -> bool>
 }
 extern service Fire {
     @indirect fn run(fp: u64, b: Obj)
@@ -145,6 +146,21 @@ pub fn animate(seconds: f64, timing: str, move changes: objc.ObjcBlock<fn(Obj) -
     })
     Kit.animation_group(NSAnimationContext.class_(), outer, finish)
     for b in [inner, finish, outer] { Kit.release(b) }
+}
+/// Runs `done` when the animations that the current `CATransaction` adds from now on have ended.
+/// Keeps `objects` alive until then.
+pub fn after_animations(objects: Vec<Obj>, move done: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move done)
+    for o in objects { block.own(o) }
+    Kit.completion_block(CATransaction.class_(), block)
+    Kit.release(block)
+}
+/// An image that draws itself for each scale and appearance. The callback gets the image's rectangle.
+pub fn drawn_image(size: objc.CgSize, move draw: objc.ObjcBlock<fn(move objc.CgRect) -> bool>) -> Obj needs { UI } {
+    let block = block_object(move draw)
+    let image = Kit.drawn_image(NSImage.class_(), size, false, block)
+    Kit.release(block)
+    image
 }
 /// Watches local events. The callback returns the event, or nothing to swallow it.
 pub fn watch_events(mask: u64, move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) -> Option<Obj> needs { UI } {

@@ -1,0 +1,30 @@
+/// Sends title bar presses to what the user sees there.
+///
+/// A title bar that is not transparent normally takes the whole strip. Ask the real toolbar
+/// controls first, then let the pane handle its own buttons, splitter and background. Its fixed
+/// backdrop stops scrolls at the title.
+namespace client
+
+fn toolbar_hit_area() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCToolbarHitArea") is .Some(k) { return mac.make_view(k) }
+    let c = mac.define(c"LCToolbarHitArea", mac.NSView.class_())
+    c.on(c"hitTest:", mac.On.hit() { this, move point => route_hit(this, point) })
+    mac.make_view(c.done())
+}
+priv fn route_hit(this: mac.Obj, point: objc.CgPoint) -> Option<mac.Obj> needs { mac.UI } {
+    if this.is_hidden() || !kit.contains(this.bounds(), this.convert_point_from_view(point, this.superview())) { return .None }
+    let .Some(window) = this.window() else { return .None }
+    let .Some(content) = window.content_view() else { return .None }
+    let .Some(frame) = content.superview() else { return .None }
+    if this.is_descendant_of(content) { return .None }
+    if window.toolbar() is .Some(bar) {
+        for item in mac.list(bar.visible_items() ?? mac.array([])) {
+            let .Some(view) = item.view_() else { continue }
+            let .Some(parent) = view.superview() else { continue }
+            if view.is_hidden_or_has_hidden_ancestor() { continue }
+            let hit = view.hit_test(parent.convert_point_from_view(point, this.superview()))
+            if hit.is_some() { return hit }
+        }
+    }
+    content.hit_test(frame.convert_point_from_view(point, this.superview()))
+}

@@ -1,0 +1,120 @@
+/// The backdrop's fades between clear and frosted.
+namespace kit
+
+const SYSTEM_FADE_OUT: f64 = 0.4
+
+fn update_frost(this: mac.Obj, trigger: FrostTrigger) needs { mac.UI } { without_actions() { => change_frost(this, trigger) } }
+
+priv fn change_frost(this: mac.Obj, trigger: FrostTrigger) needs { mac.UI } {
+    let s = backdrop_state(this).get()
+    let active = s.hovered || s.scrolled
+    let target: f64 = if active { 1.0 } else { 0.0 }
+    let native = s.uses_system_edge && s.scroll.is_some()
+    // A gesture leaves a fading system edge at the top. A hover only needs our mask when it
+    // interrupts a scroll transition.
+    let masked = native && if trigger == FrostTrigger.Scroll { s.scrolled || s.live_scrolling } else { this.extra(c"edgeMask").is_some() }
+    let from = shown_opacity(s.progress)
+    let tint = s.tint.layer_()
+    let residual = if tint is .Some(layer) { if layer.presentation_layer() is .Some(p) { p.opacity().to_f64() } else { 0.0 } } else { 0.0 }
+    remove_edge_mask(this)
+    s.progress.remove_animation_for_key("frost")
+    s.progress.set_opacity(target.to_f32())
+    if tint is .Some(layer) { layer.remove_animation_for_key("frost") }
+    s.tint.set_alpha_value(if native { 0.0 } else { target })
+    if trigger == FrostTrigger.Initial || from == target || !FrameClock.can_animate(this) { return }
+
+    let fade = opacity_fade(from, target, fade_duration(trigger, active, native), mac.kCAMediaTimingFunctionEaseInEaseOut())
+    // A frame can be composited before the animation starts. Hold the starting opacity there
+    // instead of flashing the final edge.
+    if trigger == FrostTrigger.Scroll { fade.set_fill_mode(mac.kCAFillModeBackwards()) }
+    s.progress.add_animation_for_key(fade, "frost")
+    if masked {
+        animate_scroll_edge(this, fade, active)
+        return
+    }
+    let .Some(layer) = tint else { return }
+    if !native || trigger == FrostTrigger.Scroll {
+        // A programmatic jump removes the system edge at once.
+        layer.add_animation_for_key(fade, "frost")
+    } else if residual > 0.0 {
+        // A hover can take over halfway through the scroll's fade-out.
+        fade.set_from_value(.Some(mac.number(residual)))
+        fade.set_to_value(.Some(mac.number(0.0)))
+        layer.add_animation_for_key(fade, "frost")
+    }
+}
+/// With a native edge, a hover only estimates progress for a possible handoff: AppKit owns the
+/// visible rollover, including its timing and accessibility.
+fn fade_duration(trigger: FrostTrigger, active: bool, native: bool) -> f64 {
+    if trigger == FrostTrigger.Scroll { return if active { 0.15 } else { 0.20 } }
+    if native { return if active { 0.25 } else { SYSTEM_FADE_OUT } }
+    if active { 0.22 } else { 0.35 }
+}
+/// The opacity on screen right now, in the middle of an animation or not.
+priv fn shown_opacity(layer: mac.Obj) -> f64 needs { mac.UI } { (layer.presentation_layer() ?? layer).opacity().to_f64() }
+fn opacity_fade(from: f64, to: f64, duration: f64, timing: str) -> mac.Obj needs { mac.UI } {
+    let fade = mac.CABasicAnimation.animation_with_key_path("opacity")
+    fade.set_from_value(.Some(mac.number(from)))
+    fade.set_to_value(.Some(mac.number(to)))
+    fade.set_duration(duration)
+    fade.set_timing_function(.Some(mac.CAMediaTimingFunction.function_with_name(timing)))
+    fade
+}
+
+/// Fades only the system edge, including its rule of one backing pixel.
+priv fn animate_scroll_edge(this: mac.Obj, fade: mac.Obj, showing: bool) needs { mac.UI } {
+    let .Some(scroll) = backdrop_state(this).get().scroll else { return }
+    let .Some(host) = scroll.layer_() else { return }
+    let height = this.bounds().size.height
+    if host.mask().is_some() || height <= 0.0 { return }
+    let strip = black_layer()
+    strip.set_frame(mac.rect(0.0, 0.0, 0.0, height + 1.0 / host.contents_scale()))
+    let mask = mac.make(edge_mask_class())
+    mask.set_sublayers(.Some(mac.array([strip, black_layer()])))
+    mask.set_frame(host.bounds())
+    mask.ca_layer_set_autoresizing_mask(mac.kCALayerWidthSizable | mac.kCALayerHeightSizable)
+    this.set_extra(c"edgeMask", .Some(mask))
+    host.set_mask(.Some(mask))
+    mac.after_animations([host, mask], mac.Do.run() { => if host.mask() == .Some(mask) { host.set_mask(.None) } })
+    if showing {
+        strip.add_animation_for_key(fade, "frost")
+        return
+    }
+    // During live scrolling AppKit is already fading out the material. Keep it hidden after
+    // our shorter fade until the system finishes.
+    strip.set_opacity(0.0)
+    let exit = mac.CAAnimationGroup.make()
+    exit.set_animations(.Some(mac.array([fade])))
+    exit.set_duration(SYSTEM_FADE_OUT)
+    exit.set_fill_mode(mac.kCAFillModeBackwards())
+    strip.add_animation_for_key(exit, "frost")
+}
+fn remove_edge_mask(this: mac.Obj) needs { mac.UI } {
+    let mask = this.extra(c"edgeMask")
+    if mask.is_none() { return }
+    if backdrop_state(this).get().scroll is .Some(scroll) {
+        if scroll.layer_() is .Some(host) { if host.mask() == mask { host.set_mask(.None) } }
+    }
+    this.set_extra(c"edgeMask", .None)
+}
+priv fn black_layer() -> mac.Obj needs { mac.UI } {
+    let layer = mac.CALayer.make()
+    layer.set_background_color(.Some(mac.NSColor.black_color().cg_color()))
+    layer
+}
+/// Default layer autoresizing rounds both edges to whole points, which exposes the Retina
+/// separator when a sidebar moves during a fade.
+priv fn edge_mask_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCScrollEdgeMask") is .Some(k) { return k }
+    let c = mac.define(c"LCScrollEdgeMask", mac.CALayer.class_())
+    c.on(c"resizeSublayersWithOldSize:", mac.On.size() { this, move _old =>
+        let layers = mac.list(this.sublayers() ?? mac.array([]))
+        if layers.len() == 2 {
+            let size = this.bounds().size
+            let height = layers[0].bounds().size.height
+            layers[0].set_frame(mac.rect(0.0, 0.0, size.width, height))
+            layers[1].set_frame(mac.rect(0.0, height, size.width, (size.height - height).max(0.0)))
+        }
+    })
+    c.done()
+}
