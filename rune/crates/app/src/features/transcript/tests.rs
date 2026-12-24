@@ -1327,8 +1327,7 @@ fn a_command_cant_push_its_end_out_of_sight() {
     snapshot["thread"]["agent"] = json!("opencode");
     show(&mut ui, snapshot, None);
     ui.until_shown("button", "Allow once");
-    let tree = ui.tree();
-    assert!(tree.contains("blank lines⟩\\ncurl -s") || tree.contains("spaces⟩\\ncurl -s"));
+    assert!(ui.tree().contains("⟨blank line⟩\\ncurl -s"));
     ui.snap("approval-padded");
 }
 
@@ -1346,4 +1345,26 @@ fn text_that_would_stall_the_parser_is_shown_plainly() {
     ui.settle();
     assert!(ui.tree().contains("Too complex to format"));
     assert!(began.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn a_long_command_stays_inside_its_scrolling_box() {
+    fn tallest(node: &Value) -> f64 {
+        let own = match node["name"].as_str() {
+            Some(name) if name.contains("wants to run") => node["bounds"][3].as_f64(),
+            _ => None,
+        };
+        let below = node["children"].as_array().into_iter().flatten();
+        below.map(tallest).fold(own.unwrap_or(0.0), f64::max)
+    }
+    let mut ui = Ui::start();
+    let mut action = command();
+    action["command"] = json!("echo one\n".repeat(200));
+    let snapshot = waiting(&device(&mut ui), action, now() + 60_000);
+    show(&mut ui, snapshot, None);
+    ui.until_shown("button", "Allow once");
+    let tree: Value = serde_json::from_str(&ui.tree()).unwrap();
+    let height = tallest(&tree);
+    assert!((300.0..900.0).contains(&height), "{height}");
+    assert!(ui.tree().contains("Scroll to read all of it."));
 }

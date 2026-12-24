@@ -944,6 +944,12 @@ impl Mac {
                 "access": "none", "prompt": "hello"}),
         );
         let id = made["threadId"].as_str().unwrap().to_owned();
+        // The project can't change while its turn runs.
+        let thread = id.clone();
+        self.ui.until("the end of the turn", move |app| {
+            let mut all = app.shared.threads.iter();
+            all.any(|t| t.thread_id == thread && t.status.activity() == model::Activity::Finished)
+        });
         self.return_to(&id);
         id
     }

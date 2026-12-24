@@ -70,10 +70,10 @@ pub fn exact(words: &str) -> String {
         let lines = gap.matches('\n').count();
         let (before, last) = gap.rsplit_once('\n').unwrap_or(("", gap));
         if lines > 4 || before.chars().count() > 160 {
-            out.push_str(&format!(
-                "\n⟨{} blank lines⟩\n",
-                lines.saturating_sub(1).max(1)
-            ));
+            out.push_str(&match lines {
+                0..=2 => "\n⟨blank line⟩\n".into(),
+                _ => format!("\n⟨{} blank lines⟩\n", lines - 1),
+            });
         } else if lines > 0 {
             out.push_str(before);
             out.push('\n');
@@ -94,7 +94,7 @@ pub fn scrolls(words: &str) -> bool {
 
 /// Says that a block goes on below what it shows.
 pub fn more(k: &Kit) -> El {
-    text("There’s more than fits here. Scroll to read all of it.")
+    text("This is long. Scroll to read all of it.")
         .key("more-below")
         .font(k.ty.small)
         .color(k.c.warning.fg)
@@ -309,7 +309,7 @@ mod tests {
             assert_eq!(exact(&wide), "run⟨6000 spaces⟩| sh");
         }
         let padded = format!("a\n{}\n:b", "\u{a0}".repeat(6000));
-        assert_eq!(exact(&padded), "a\n⟨1 blank lines⟩\n:b");
+        assert_eq!(exact(&padded), "a\n⟨blank line⟩\n:b");
         assert!(scrolls(&"x\n".repeat(12)) && scrolls(&"x".repeat(900)));
         assert!(!scrolls("npm run build"));
     }

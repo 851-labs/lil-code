@@ -241,7 +241,6 @@ fn area(k: &Kit, key: &str, words: String) -> El {
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_weak)
         .scroll(ScrollSpec::default())
-        .scroll_bar(k)
         .child(
             text(words)
                 .font(k.ty.mono)
@@ -250,6 +249,8 @@ fn area(k: &Kit, key: &str, words: String) -> El {
                 .wrap_anywhere()
                 .selectable(true),
         )
+        // This wraps the area, so nothing can be added after it.
+        .scroll_bar(k)
 }
 
 fn unfamiliar(item: &Item, role: &str, k: &Kit) -> El {
