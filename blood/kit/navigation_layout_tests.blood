@@ -1,0 +1,104 @@
+namespace kit
+
+priv fn numbered(count: u64) -> Vec<NavigationItem> {
+    let out: Vec<NavigationItem> = []
+    for i in 0..count { out.push(NavigationItem.new("$i", "Row $i", "")) }
+    out
+}
+priv fn picked(items: Vec<NavigationItem>, keep: Vec<u64>) -> Vec<NavigationItem> {
+    let out: Vec<NavigationItem> = []
+    for i in keep { out.push(items[i].clone()) }
+    out
+}
+priv fn settled(items: Vec<NavigationItem>) -> NavigationLayout {
+    let l = NavigationLayout {}
+    l.set(items, false, 0.0, 0.0)
+    l
+}
+/// Key, origin and height of every slot that shows, to compare two moments.
+priv fn on_screen(l: NavigationLayout) -> Vec<(u64, f64, RowMetrics)> {
+    let out: Vec<(u64, f64, RowMetrics)> = []
+    for s in l.slots { if s.current.height > 0.0 { out.push((s.key, s.origin, s.current)) } }
+    out
+}
+priv fn staying(l: NavigationLayout) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in l.slots { if !s.retiring() { out.push(s.item.id.clone()) } }
+    out
+}
+priv fn ids(items: Vec<NavigationItem>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in items { out.push(i.id.clone()) }
+    out
+}
+
+test "disclosure reverses from the last displayed pixel" {
+    let items = numbered(5)
+    let l = settled(items)
+    l.set(picked(items, [0, 4]), true, 0.0, 0.0)
+    l.advance(0.6)
+    assert l.slots[3].retiring()
+    assert l.slots[4].origin > 27.0 && l.slots[4].origin < 108.0
+    let before = on_screen(l)
+    l.set(items, true, 0.0, 0.0)
+    assert on_screen(l) == before
+    assert l.slots.len() == 5
+    l.advance(1.0)
+    assert l.height() == 135.0
+    assert l.visible(27.0, 81.0) == SlotRange { start: 1, end: 3 }
+}
+
+test "rapid moves and property changes preserve all visible slots" {
+    let items = numbered(40)
+    let l = settled(items)
+    for turn in 0..100 {
+        let next = items.clone()
+        if turn % 2 == 0 {
+            let pinned = next.remove(12)?
+            pinned.height = 41.0
+            pinned.subtitle = "Details"
+            next.insert(0, move pinned)?
+        }
+        if turn % 3 == 0 { for _ in 0..10 { let _ = next.remove(2)? } }
+        if turn % 4 == 0 { next[1].indentation = 8.0 }
+        let before = on_screen(l)
+        l.set(next, true, 0.0, 0.0)
+        assert on_screen(l) == before
+        l.advance(0.2)
+        assert l.index.len() == next.len()
+        assert l.slots.len() <= 42
+        assert staying(l) == ids(next)
+    }
+    l.set(items, true, 0.0, 0.0)
+    l.advance(1.0)
+    assert staying(l) == ids(items)
+    assert l.height() == 40.0 * 27.0
+}
+
+test "regrouping keeps slots in order and finishes cleanly" {
+    let history = numbered(257)
+    let l = settled(history)
+    for count in [3u64, 19, 2, 31, 1] {
+        let order: Vec<u64> = []
+        for group in 0..count { for i in 0..257 { if i % count == group { order.push(i) } } }
+        let next = picked(history, order)
+        l.set(next, true, 0.0, 0.0)
+        assert staying(l) == ids(next)
+        l.advance(0.5)
+        for i in 1..l.slots.len() { assert l.slots[i].origin >= l.slots[i - 1].origin }
+        l.advance(1.0)
+        assert l.slots.len() == 257 && l.index.len() == 257
+    }
+    l.set([], true, 0.0, 0.0)
+    l.advance(1.0)
+    assert l.slots.len() == 0 && l.index.len() == 0
+}
+
+test "only the longest ordered run keeps its rows" {
+    let items = numbered(5)
+    let l = settled(items)
+    l.set(picked(items, [4, 0, 1, 2, 3]), true, 0.0, 0.0)
+    // Row 4 opens a new slot at the top and closes its old one. The rest stay.
+    assert l.slots.len() == 6
+    assert l.slots[0].current.height == 0.0 && l.slots[5].retiring()
+}
