@@ -421,6 +421,45 @@ private final class ControlledUpdates: UpdateClient {
         #expect(reader.model.current?.entries.last?.block == .status("Stopped"))
     }
 
+    @Test func swappingOneClientKeepsTheWorkspaceAndTheOtherWindowIndependent() async throws {
+        let original = ControlledClient()
+        let replacement = ControlledClient()
+        let workspace = MockWorkspace(conversations: original)
+        let sender = owner(workspace)
+        let reader = owner(workspace)
+        defer {
+            sender.window.close()
+            reader.window.close()
+        }
+        let feature = sender.model.conversations
+        let previous = try #require(feature.client)
+        feature.replaceClient(.streaming(replacement))
+        sender.model.draft.text = "Replaced"
+        sender.model.perform(.send)
+        let id = try #require(sender.model.selected)
+        try #require(replacement.calls.map(\.input.text) == ["Replaced"] && original.calls.isEmpty)
+        let events = try #require(replacement.streams.first)
+        feature.replaceClient(previous)
+        sender.model.draft.text = "Keep private"
+        events.yield(.delta("Still running"))
+        events.finish()
+        try await eventually {
+            reader.model.threads.first?.id == id && reader.model.threads.first?.phase == .idle
+                && sender.model.current?.phase == .idle
+        }
+        reader.model.perform(.select(id))
+        #expect(reader.model.current?.entries.last?.block == .reply("Still running"))
+        #expect(reader.model.draft.text.isEmpty)
+        reader.model.draft.text = "Original"
+        reader.model.perform(.send)
+        try #require(original.calls.map(\.input.text) == ["Original"] && replacement.calls.count == 1)
+        let reply = try #require(original.streams.first)
+        reply.yield(.delta("From the other window"))
+        reply.finish()
+        try await eventually { sender.model.current?.entries.last?.block == .reply("From the other window") }
+        #expect(sender.model.draft.text == "Keep private")
+    }
+
     @Test func closingTheSenderLeavesTheSharedTurnRunning() async throws {
         let client = ControlledClient()
         let workspace = MockWorkspace(conversations: client)

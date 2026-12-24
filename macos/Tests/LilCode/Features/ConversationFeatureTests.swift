@@ -58,7 +58,7 @@ struct ConversationFeatureTests {
         stream.yield(.delta("Partial"))
         try await eventually { model.current?.entries.last?.block == .reply("Partial") }
         model.draft.text = "Next draft"
-        model.conversations.replaceClient(.streaming(next, updates: nil))
+        model.conversations.replaceClient(.streaming(next))
         #expect(model.canRetry)
         model.perform(.retry(id))
         let replacement = try #require(next.streams.first)

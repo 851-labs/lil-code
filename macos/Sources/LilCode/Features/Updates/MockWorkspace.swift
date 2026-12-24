@@ -66,22 +66,23 @@ import Foundation
         history.filter { UpdateScope($0.draft.identity, grant: scope.grant) == scope }
     }
 
-    /// The mock owns the finite turn. Closing a window only detaches that
-    /// observer. An explicit Stop from any window cancels the matching run.
-    fileprivate func publish(_ thread: Conversation, turn: Turn?, scope: UpdateScope, replacing version: UInt64)
-        -> UInt64?
-    {
+    /// The sender chooses the reply source. Start it only after winning the
+    /// revision check. Its lifetime then belongs to the shared workspace.
+    fileprivate func publish(
+        _ thread: Conversation, events: @MainActor () -> AsyncStream<Event>?, scope: UpdateScope,
+        replacing version: UInt64
+    ) -> UInt64? {
         guard let revision = client.publish(ThreadUpdate(thread), in: scope, replacing: version) else {
             return nil
         }
         let key = RunKey(scope: scope, thread: thread.id)
-        guard let turn else {
+        guard let events = events() else {
             runs.cancel(key)
             return revision
         }
         var current = thread
         var latest = revision
-        runs.start(key, events: conversations.run(turn)) { [client] event in
+        runs.start(key, events: events) { [client] event in
             let result = current.apply(event)
             guard let version = client.publish(ThreadUpdate(current), in: scope, replacing: latest) else {
                 return .ended
@@ -149,9 +150,10 @@ import Foundation
         }
     }
 
-    func publish(_ thread: Conversation, turn: Turn?) -> Bool {
+    func publish(_ thread: Conversation, events: @MainActor () -> AsyncStream<Event>?) -> Bool {
         guard
-            let revision = workspace.publish(thread, turn: turn, scope: scope, replacing: versions[thread.id] ?? 0)
+            let revision = workspace.publish(
+                thread, events: events, scope: scope, replacing: versions[thread.id] ?? 0)
         else { return false }
         versions[thread.id] = revision
         return true

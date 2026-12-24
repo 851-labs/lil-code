@@ -17,7 +17,7 @@ package struct ConversationReceipt {
     package let threadID: String
     enum Update {
         case workspace
-        case stream(Conversation, AsyncStream<Event>?, newMessage: Bool)
+        case stream(Conversation, events: @MainActor () -> AsyncStream<Event>?, newMessage: Bool)
         case row(ConnectedState.Row)
     }
     var update = Update.workspace

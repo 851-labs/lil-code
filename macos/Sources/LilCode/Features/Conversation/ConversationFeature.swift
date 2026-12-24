@@ -227,9 +227,10 @@ package struct WindowNotice: Equatable {
         case .row(let row):
             editor?.connection?.replace(row)
         case .stream(let thread, let events, let newMessage):
-            editor?.accept(thread, newMessage: newMessage)
             let id = thread.id
-            if let events {
+            if let updates = editor?.updates {
+                guard updates.publish(thread, events: events) else { throw ConversationFailure.staleTurn }
+            } else if let events = events() {
                 var position: Int?
                 streams.start(id, events: events) { [weak editor] event in
                     editor?.receive(event, for: id, position: &position) ?? .ended
@@ -237,6 +238,7 @@ package struct WindowNotice: Equatable {
             } else {
                 streams.cancel(id)
             }
+            editor?.accept(thread, newMessage: newMessage)
         }
         guard let submission,
             submission.drafts.acknowledge(submission.draft, in: submission.id),
