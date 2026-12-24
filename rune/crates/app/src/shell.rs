@@ -168,12 +168,17 @@ fn kit(dark: bool) -> Kit {
     if dark {
         // Badges put this on a lighter fill, where it was hard to read.
         k.c.text_muted = k.c.text_muted.mix(k.c.text_base, 0.18);
+    } else {
+        // The knob of a switch that's off was white on white.
+        k.c.knob = k.c.text_muted;
     }
     // Diffs write file modes and line ranges in this.
     k.c.text_faint = k.c.text_muted;
     // Controls that are off need an edge that's easy to see in both themes.
     k.metrics.checkbox = Some(CheckboxColors {
-        border: k.c.text_muted,
+        fill: k.c.bg_accent,
+        border: k.c.bg_accent,
+        mark: k.c.text_contrast,
         unchecked_border: Some(k.c.text_muted),
         ..CheckboxColors::kit(&k)
     });
