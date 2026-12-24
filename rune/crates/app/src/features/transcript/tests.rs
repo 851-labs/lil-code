@@ -1,0 +1,1309 @@
+//! The open conversation against a real server, plus constructed replies for
+//! what the test agent can't produce.
+
+use super::{
+    action::{self, Action},
+    activity::{Entry, Recorded, replay},
+    attachments,
+    chat::{Chat, Row},
+    load, message,
+};
+use crate::{App, Route, testing::Ui};
+use lil_rune_core::{
+    model::{self, Approval, Interaction, Snapshot},
+    testing::{LossyProxy, Server},
+};
+use serde_json::{Value, json};
+use std::time::{Duration, SystemTime};
+
+fn fresh() -> String {
+    lil_rune_core::fresh_id()
+}
+
+/// Start a conversation on the server and open it.
+fn start(ui: &mut Ui, prompt: &str) -> (String, String) {
+    let ids = begin(ui, prompt);
+    let id = ids.0.clone();
+    ui.act(move |app| app.open_thread(id));
+    ids
+}
+
+fn begin(ui: &Ui, prompt: &str) -> (String, String) {
+    let reply = ui.call(
+        "thread.start",
+        json!({"requestId": fresh(), "agent": "fake", "access": "none", "prompt": prompt}),
+    );
+    let id = |name: &str| reply[name].as_str().unwrap().to_owned();
+    (id("threadId"), id("turnId"))
+}
+
+fn follow_up(ui: &Ui, thread: &str, prompt: &str) -> String {
+    let input = json!({"requestId": fresh(), "threadId": thread, "prompt": prompt});
+    let reply = ui.call("turn.start", input);
+    reply["turnId"].as_str().unwrap().to_owned()
+}
+
+fn status(ui: &Ui, thread: &str) -> String {
+    let reply = ui.call("thread.read", json!({"threadId": thread}));
+    reply["thread"]["status"].as_str().unwrap().to_owned()
+}
+
+/// Wait until the server finishes, without the window's help.
+fn finish(ui: &Ui, thread: &str) {
+    for _ in 0..1000 {
+        if !["running", "waiting", "stopping"].contains(&status(ui, thread).as_str()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the turn never finished");
+}
+
+fn chat(app: &App) -> Option<&Chat> {
+    app.features.transcript.chat.as_ref()
+}
+
+fn idle(app: &App) -> bool {
+    let state = &app.features.transcript;
+    chat(app).is_some_and(|chat| !chat.active())
+        && !state.newest.busy()
+        && !state.latest_activity.busy()
+        && !state.past_activity.busy()
+}
+
+fn attempted(ui: &mut Ui, method: &str) -> bool {
+    let api = ui.app().api.clone().unwrap();
+    api.log().iter().any(|call| call.method == method)
+}
+
+fn thread(owner: &str, status: &str) -> Value {
+    json!({
+        "threadId": "t", "projectId": null, "ownerId": owner, "title": "T", "agent": "codex",
+        "accountId": null, "model": null, "location": {"kind": "local"}, "baseCommit": null,
+        "access": "edit", "turnId": "u1", "status": status, "updatedAt": 1, "path": "/work/site"
+    })
+}
+
+fn turn(number: u64, status: &str) -> Value {
+    json!({"threadId": "t", "ownerId": "d", "turnId": format!("u{number}"), "number": number,
+        "access": "edit", "status": status, "error": null})
+}
+
+fn item(turn: u64, position: u64, role: &str, text: &str) -> Value {
+    json!({"threadId": "t", "ownerId": "d", "turnId": format!("u{turn}"),
+        "itemId": format!("i{turn}-{position}"), "position": position, "role": role, "text": text})
+}
+
+fn page(seq: i64, numbers: std::ops::RangeInclusive<u64>, before: Option<u64>) -> Snapshot {
+    let turns: Vec<_> = numbers.clone().map(|n| turn(n, "completed")).collect();
+    let items: Vec<_> = numbers
+        .flat_map(|n| [item(n, 1, "user", "ask"), item(n, 2, "assistant", "answer")])
+        .collect();
+    model::read(
+        &json!({"seq": seq, "thread": thread("d", "completed"), "turns": turns,
+        "items": items, "pending": [], "before": before}),
+    )
+    .unwrap()
+}
+
+/// Show a constructed conversation, as if the server had sent it.
+fn show(ui: &mut Ui, snapshot: Value, activity: Option<Value>) {
+    let snapshot: Snapshot = model::read(&snapshot).unwrap();
+    let activity: Option<Interaction> = activity.map(|a| model::read(&a).unwrap());
+    ui.act(move |app| {
+        app.route = Route::Thread("t".into());
+        let state = &mut app.features.transcript;
+        state.show(Some("t".into()));
+        state.chat = Some(Chat::new(snapshot));
+        if let Some(activity) = activity {
+            let id = activity.turn_id.clone();
+            let recorded = Recorded::new(activity);
+            if let Some(question) = recorded.question().cloned() {
+                super::ask::follow(state, &question);
+            }
+            state.activity.insert(id, recorded);
+        }
+        state.arrange();
+        super::ask::prepare(state);
+    });
+}
+
+/// Answer an approval once it has been on screen long enough.
+fn answer(ui: &mut Ui, button: &str) {
+    ui.until_shown("button", button);
+    ui.until("time to read it", |app| {
+        let state = &app.features.transcript;
+        super::ask::waiting(state)
+            .all(|a| super::ask::settled_in(state, &a.approval_id, crate::app::now_ms()))
+    });
+    ui.press("button", button);
+}
+
+fn device(ui: &mut Ui) -> String {
+    ui.app().api.as_ref().unwrap().device_id().to_owned()
+}
+
+fn now() -> u64 {
+    crate::app::now_ms()
+}
+
+fn waiting(owner: &str, action: Value, expires_at: u64) -> Value {
+    json!({"seq": 1, "thread": thread(owner, "waiting"), "turns": [turn(1, "waiting")],
+    "items": [item(1, 1, "user", "Tidy the site")], "before": null, "pending": [{
+        "threadId": "t", "turnId": "u1", "approvalId": "a1", "agent": "codex",
+        "cwd": "/work/site", "action": action, "scope": "once",
+        "choices": ["allowOnce", "deny"], "expiresAt": expires_at
+    }]})
+}
+
+fn command() -> Value {
+    json!({"kind": "command", "command": "npm run build", "cwd": "/work/site",
+        "isolatedCopy": true, "network": false})
+}
+
+// Prompts, end to end
+
+#[test]
+fn a_reply_streams_in_and_can_be_copied() {
+    let mut ui = Ui::start();
+    let (id, turn) = start(&mut ui, "Hello there, transcript");
+    ui.until("the reply", idle);
+    assert!(ui.sent("thread.read") && ui.sent("interaction.read"));
+    let chat = chat(ui.app()).unwrap();
+    assert_eq!(chat.thread.thread_id, id);
+    assert_eq!(chat.answer(&turn), "Hello there, transcript");
+    assert!(ui.shows("article", "You") && ui.shows("article", "Test agent"));
+    // When drawing, the window's own clipboard takes the copy first.
+    if std::env::var_os("LIL_RUNE_SNAP").is_none() {
+        ui.rt().click_by_role("button", "Copy answer");
+        let copied = ui.rt().take_copy_request();
+        assert_eq!(copied.as_deref(), Some("Hello there, transcript"));
+    }
+    ui.audit();
+    ui.snap("transcript-echo");
+}
+
+#[test]
+fn a_running_turn_can_be_stopped() {
+    let mut ui = Ui::start();
+    let (id, _) = start(&mut ui, "wait");
+    ui.until_shown("button", "Stop");
+    assert!(ui.tree().contains("Test agent is working"));
+    ui.audit();
+    ui.snap("transcript-running");
+    ui.press("button", "Stop");
+    ui.until("the turn to end", idle);
+    assert!(ui.sent("turn.cancel"));
+    assert_eq!(status(&ui, &id), "cancelled");
+    assert!(ui.tree().contains("You stopped this turn."));
+    assert!(!ui.shows("button", "Stop"));
+}
+
+#[test]
+fn a_question_takes_one_offered_answer() {
+    let mut ui = Ui::start();
+    let (id, _) = start(&mut ui, "question");
+    ui.until_shown("radio", "Brief");
+    assert!(ui.tree().contains("Prepare a summary, in progress"));
+    assert!(ui.tree().contains("Read, working"));
+    ui.audit();
+    ui.snap("transcript-question");
+    // Nothing is chosen for the person, so there's nothing to send yet.
+    ui.rt().click_by_role("button", "Send answer");
+    ui.settle();
+    assert!(!attempted(&mut ui, "question.respond"));
+    ui.press("radio", "Brief");
+    ui.press("button", "Send answer");
+    ui.until("the answer", idle);
+    assert!(ui.sent("question.respond"));
+    let reply = ui.call("thread.read", json!({"threadId": id}));
+    assert!(reply["items"].to_string().contains("Brief summary."));
+    let tree = ui.tree();
+    assert!(tree.contains("Prepare a summary, done") && tree.contains("Read, done"));
+    assert!(tree.contains("You answered: Brief"));
+    // Tool output opens and closes.
+    ui.press("button", "Tool result");
+    assert!(ui.tree().contains("Read sample"));
+    ui.audit();
+    ui.snap("transcript-answered");
+}
+
+#[test]
+fn a_question_can_be_skipped() {
+    let mut ui = Ui::start();
+    let (id, _) = start(&mut ui, "question");
+    ui.press("button", "Skip question");
+    ui.until("the turn to end", idle);
+    assert!(ui.sent("question.dismiss") && !attempted(&mut ui, "question.respond"));
+    let reply = ui.call("thread.read", json!({"threadId": id}));
+    assert!(reply["items"].to_string().contains("No answer."));
+    assert!(ui.tree().contains("You skipped a question"));
+}
+
+#[test]
+fn an_action_runs_only_when_allowed() {
+    let mut ui = Ui::start();
+    for (button, result) in [("Allow once", "approved"), ("Deny", "denied")] {
+        let (id, _) = start(&mut ui, "ask");
+        ui.until_shown("button", button);
+        let tree = ui.tree();
+        assert!(tree.contains("Record a simulated tool result") && tree.contains("Expires in"));
+        ui.audit();
+        ui.snap("transcript-approval-demo");
+        answer(&mut ui, button);
+        ui.until("the turn to end", idle);
+        assert!(ui.sent("approval.respond"));
+        let reply = ui.call("thread.read", json!({"threadId": id}));
+        let items = reply["items"].as_array().unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|i| i["role"] == "tool" && i["text"] == result)
+        );
+        assert!(!ui.shows("button", "Allow once"));
+    }
+}
+
+#[test]
+fn a_failed_turn_explains_itself_and_retries_as_a_new_conversation() {
+    let mut ui = Ui::start();
+    let (id, _) = start(&mut ui, "crash");
+    ui.until("the failure", idle);
+    ui.until_shown("button", "Retry");
+    assert!(ui.tree().contains("This turn failed"));
+    ui.audit();
+    ui.snap("transcript-failed");
+    ui.press("button", "Retry");
+    assert!(ui.tree().contains("Files stay as they are now"));
+    ui.snap("transcript-retry-confirm");
+    ui.press("button", "Cancel");
+    assert!(!attempted(&mut ui, "turn.retry"));
+    ui.press("button", "Retry");
+    ui.rt().click("confirm-action");
+    ui.settle();
+    ui.until("the new conversation", |app| {
+        app.thread_id().is_some_and(|now| now != id) && idle(app)
+    });
+    assert!(ui.sent("turn.retry"));
+    assert!(ui.tree().contains("Retried from an earlier conversation."));
+}
+
+#[test]
+fn forking_and_rewinding_open_a_new_conversation() {
+    let mut ui = Ui::start();
+    let (id, _) = begin(&ui, "first");
+    finish(&ui, &id);
+    follow_up(&ui, &id, "second");
+    finish(&ui, &id);
+    let source = id.clone();
+    ui.act(move |app| app.open_thread(source));
+    ui.until("the conversation", idle);
+
+    // The latest turn offers its actions. Earlier ones fold them away.
+    ui.press("button", "More");
+    ui.audit();
+    ui.snap("transcript-history");
+    let earlier = first(&mut ui);
+    ui.rt().click(&format!("fork-{earlier}"));
+    ui.settle();
+    assert!(ui.tree().contains("Files aren’t restored"));
+    ui.press("button", "Fork");
+    let source = id.clone();
+    ui.until("the fork", move |app| {
+        app.thread_id().is_some_and(|now| now != source) && idle(app)
+    });
+    assert!(ui.sent("thread.fork"));
+    assert_eq!(chat(ui.app()).unwrap().turns.len(), 1);
+    ui.audit();
+    ui.snap("transcript-forked");
+
+    ui.press("button", "Open original");
+    let source = id.clone();
+    ui.until("the original", move |app| {
+        app.thread_id() == Some(&source) && idle(app)
+    });
+    assert_eq!(chat(ui.app()).unwrap().turns.len(), 2);
+    ui.press("button", "Rewind to here");
+    ui.press("button", "Rewind");
+    let source = id.clone();
+    ui.until("the rewind", move |app| {
+        app.thread_id().is_some_and(|now| now != source) && idle(app)
+    });
+    assert!(ui.sent("thread.rewind"));
+    let source = ui.call("thread.read", json!({"threadId": id}));
+    assert_eq!(source["thread"]["archived"], true);
+}
+
+fn first(ui: &mut Ui) -> String {
+    chat(ui.app()).unwrap().turns[0].turn_id.clone()
+}
+
+#[test]
+fn a_moved_head_is_reloaded_instead_of_branched() {
+    let mut ui = Ui::start();
+    let (id, _) = start(&mut ui, "first");
+    ui.until("the reply", idle);
+    ui.press("button", "Fork here");
+    follow_up(&ui, &id, "second");
+    finish(&ui, &id);
+    ui.press("button", "Fork");
+    ui.until("the explanation", |app| {
+        app.features.transcript.news.is_some()
+    });
+    ui.until("the newer turn", |app| {
+        idle(app) && chat(app).unwrap().turns.len() == 2
+    });
+    assert_eq!(ui.app().thread_id(), Some(id.as_str()));
+    assert!(ui.tree().contains("so nothing was done"));
+    assert!(!ui.sent("thread.fork") && attempted(&mut ui, "thread.fork"));
+    ui.audit();
+    ui.snap("transcript-stale-head");
+}
+
+/// A window whose replies can be dropped on the way back. Keep the runtime.
+fn lossy() -> (Ui, LossyProxy, tokio::runtime::Runtime) {
+    let server = Server::start();
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let url = proxy.url.clone();
+    let token = zeroize::Zeroizing::new(server.token.clone());
+    let ui = Ui::with(server, move |server| {
+        Box::pin(async move {
+            lil_rune_core::connect_direct(&url, token, None, Some(server.dir.path())).await
+        })
+    });
+    (ui, proxy, net)
+}
+
+#[test]
+fn a_lost_fork_reply_waits_in_recovery_and_is_not_offered_again() {
+    let (mut ui, proxy, _net) = lossy();
+    let (id, turn) = start(&mut ui, "hello");
+    ui.until("the reply", idle);
+    ui.press("button", "Fork here");
+    proxy.lose_replies(true);
+    ui.press("button", "Fork");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    assert_eq!(ui.app().thread_id(), Some(id.as_str()));
+    // A second press must not make a second fork.
+    ui.rt().click(&format!("fork-{turn}"));
+    ui.settle();
+    assert!(ui.app().confirm.is_none());
+    ui.press("button", "Retry same request");
+    ui.until("the receipt", |app| app.unresolved.is_empty());
+    let list = ui.call("thread.list", json!({"includeArchived": true}));
+    assert_eq!(list["threads"].as_array().unwrap().len(), 2);
+}
+
+// Paging and late replies
+
+#[test]
+fn earlier_messages_load_without_moving_the_reader() {
+    let mut ui = Ui::start();
+    let (id, _) = begin(&ui, "prompt 1");
+    finish(&ui, &id);
+    for n in 2..=26 {
+        follow_up(&ui, &id, &format!("prompt {n}"));
+        finish(&ui, &id);
+    }
+    let opened = id.clone();
+    ui.act(move |app| app.open_thread(opened));
+    ui.until("the newest page", idle);
+    assert_eq!(chat(ui.app()).unwrap().turns.len(), 20);
+    let scroll = format!("transcript-{id}");
+    assert!(ui.rt().scroll_at_bottom(&scroll) == Some(true));
+
+    // Read back until an earlier page is wanted.
+    let mut watched = None;
+    for _ in 0..200 {
+        ui.rt().wheel(600.0, 400.0, 120.0);
+        ui.rt().frame(1.0 / 60.0);
+        if ui.app().features.transcript.older.busy() {
+            watched = Some(ui.rt().scroll_offset_f64(&scroll));
+            break;
+        }
+    }
+    assert!(watched.is_some(), "never reached the top");
+    for _ in 0..60 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+    let (key, before) = on_screen(&mut ui);
+    ui.until("the earlier page", |app| {
+        chat(app).unwrap().turns.len() == 26 && idle(app)
+    });
+    for _ in 0..60 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+    let after = top(&mut ui, &key);
+    let after = after.expect("the message being read is still on screen");
+    assert!(
+        (after - before).abs() < 2.0,
+        "{key} moved {before} → {after}"
+    );
+    assert!(ui.app().features.transcript.away);
+    ui.snap("transcript-reading-back");
+
+    let state = chat(ui.app()).unwrap();
+    assert!(state.before.is_none());
+    let prompts: Vec<_> = state.items.iter().filter(|i| i.role == "user").collect();
+    for (n, item) in prompts.iter().enumerate() {
+        assert_eq!(item.text, format!("prompt {}", n + 1));
+    }
+    assert_eq!(prompts.len(), 26);
+
+    // New messages don't pull the reader down. The button does.
+    follow_up(&ui, &id, "prompt 27");
+    ui.until("the new turn", |app| {
+        chat(app).unwrap().turns.len() == 27 && idle(app)
+    });
+    assert!(ui.rt().scroll_at_bottom(&scroll) != Some(true));
+    ui.press("button", "Jump to latest");
+    for _ in 0..240 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+    assert!(ui.rt().scroll_at_bottom(&scroll) == Some(true));
+    assert!(!ui.app().features.transcript.away);
+
+    // At the bottom, a streaming reply keeps itself in view.
+    follow_up(&ui, &id, &"a long reply ".repeat(400));
+    ui.until("the long reply", |app| {
+        chat(app).unwrap().turns.len() == 28 && idle(app)
+    });
+    for _ in 0..240 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+    assert!(ui.rt().scroll_at_bottom(&scroll) == Some(true));
+}
+
+/// Where a row is drawn, after scrolling.
+fn top(ui: &mut Ui, key: &str) -> Option<f32> {
+    let all = ui.rt().elements();
+    let found = all.iter().find(|e| e.key.as_deref() == Some(key));
+    found.map(|e| e.rect[1])
+}
+
+/// The first message fully on screen, and where it is.
+fn on_screen(ui: &mut Ui) -> (String, f32) {
+    let keys: Vec<String> = ui
+        .app()
+        .features
+        .transcript
+        .rows
+        .iter()
+        .map(Row::key)
+        .collect();
+    for key in keys {
+        if key.starts_with("item-")
+            && let Some(y) = top(ui, &key)
+            && y > 120.0
+        {
+            return (key, y);
+        }
+    }
+    panic!("no message on screen");
+}
+
+#[test]
+fn a_late_reply_cannot_replace_another_conversation() {
+    let mut ui = Ui::start();
+    let (one, _) = begin(&ui, "one");
+    let (two, _) = begin(&ui, "two");
+    finish(&ui, &one);
+    finish(&ui, &two);
+    // Both reads for the first are in flight when the second opens.
+    ui.act({
+        let (one, two) = (one.clone(), two.clone());
+        move |app| {
+            app.open_thread(one);
+            app.open_thread(two);
+        }
+    });
+    ui.until("the second", idle);
+    std::thread::sleep(Duration::from_millis(100));
+    ui.settle();
+    let state = &ui.app().features.transcript;
+    assert_eq!(state.chat.as_ref().unwrap().thread.thread_id, two);
+    let turns: Vec<_> = state
+        .chat
+        .as_ref()
+        .unwrap()
+        .turns
+        .iter()
+        .map(|t| &t.turn_id)
+        .collect();
+    assert!(state.activity.keys().all(|id| turns.contains(&id)));
+    ui.act(|app| app.go(Route::New));
+    assert!(ui.app().features.transcript.chat.is_none());
+}
+
+#[test]
+fn pages_merge_without_gaps_or_repeats() {
+    let mut chat = Chat::new(page(10, 21..=40, Some(21)));
+    assert!(!chat.prepend(30, page(10, 1..=20, None)), "a stale cursor");
+    assert!(chat.prepend(21, page(10, 1..=20, None)));
+    assert_eq!((chat.turns.len(), chat.items.len()), (40, 80));
+    assert!(chat.before.is_none());
+
+    // A refresh keeps the earlier pages, even when it overlaps them.
+    assert!(chat.refresh(page(11, 23..=42, Some(23))));
+    let numbers: Vec<_> = chat.turns.iter().map(|t| t.number).collect();
+    assert_eq!(numbers, (1..=42).collect::<Vec<_>>());
+    assert_eq!(chat.items.len(), 84);
+    assert!(chat.before.is_none());
+
+    // An older reply changes nothing.
+    assert!(!chat.refresh(page(9, 1..=2, None)));
+    assert_eq!(chat.turns.len(), 42);
+
+    // After a long absence there'd be a hole, so start from the newest page.
+    assert!(chat.refresh(page(12, 60..=79, Some(60))));
+    assert_eq!((chat.turns.len(), chat.before), (20, Some(60)));
+}
+
+// What this build doesn't recognize
+
+#[test]
+fn unknown_values_stay_visible_and_never_look_finished() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "hibernating"),
+        "turns": [turn(1, "hibernating")], "pending": [], "before": null,
+        "items": [item(1, 1, "user", "Hi"), item(1, 2, "narrator", "Meanwhile")]});
+    let activity = json!({"seq": 1, "threadId": "t", "turnId": "u1", "ownerId": owner, "events": [
+        {"kind": "toolStarted", "toolId": "x", "tool": "search"},
+        {"kind": "reasoningSummarized", "text": "secret sauce"},
+        {"kind": "toolEnded", "toolId": "x", "outcome": "evaporated"}
+    ], "pending": null});
+    show(&mut ui, snapshot, Some(activity));
+    let tree = ui.tree();
+    assert!(tree.contains("Unknown status (hibernating)"));
+    assert!(tree.contains("(narrator)") && tree.contains("Meanwhile"));
+    assert!(tree.contains("doesn’t recognize (reasoningSummarized)"));
+    assert!(tree.contains("doesn’t recognize (toolEnded)"));
+    // The unreadable outcome doesn't finish the tool.
+    assert!(tree.contains("Search, working"));
+    assert!(!ui.shows("button", "Stop") && !ui.shows("button", "Retry"));
+    ui.audit();
+    ui.snap("transcript-unknown");
+}
+
+#[test]
+fn an_unfamiliar_question_is_left_unanswered() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "waiting"),
+        "turns": [turn(1, "waiting")], "pending": [], "before": null, "items": []});
+    let activity = json!({"seq": 1, "threadId": "t", "turnId": "u1", "ownerId": owner,
+        "events": [], "pending": {"threadId": "t", "turnId": "u1", "questionId": "q",
+            "slider": {"max": 3}, "expiresAt": now() + 60_000}});
+    show(&mut ui, snapshot, Some(activity));
+    let tree = ui.tree();
+    assert!(tree.contains("is asking something unfamiliar") && tree.contains("slider"));
+    assert!(!ui.shows("button", "Send answer") && !ui.shows("button", "Skip question"));
+    assert!(ui.shows("button", "Stop"));
+    ui.audit();
+}
+
+#[test]
+fn a_typed_answer_must_be_filled_in_and_fit() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "waiting"),
+        "turns": [turn(1, "waiting")], "pending": [], "before": null, "items": []});
+    let activity = json!({"seq": 1, "threadId": "t", "turnId": "u1", "ownerId": owner,
+    "events": [], "pending": {"threadId": "t", "turnId": "u1", "questionId": "q",
+        "expiresAt": now() + 60_000, "fields": [
+            {"fieldId": "a", "header": "Name", "question": "What should it be called?",
+             "options": [], "allowText": true},
+            {"fieldId": "b", "header": "Style", "question": "Which style?", "allowText": true,
+             "options": [{"label": "Plain", "description": "No decoration"}]}
+        ]}});
+    show(&mut ui, snapshot, Some(activity));
+    ui.press("radio", "Plain");
+    ui.rt().click_by_role("button", "Send answer");
+    ui.settle();
+    assert!(
+        !attempted(&mut ui, "question.respond"),
+        "one field is empty"
+    );
+    ui.fill("What should it be called?", "Harbor");
+    ui.press("radio", "Something else");
+    ui.fill("Your answer to: Which style?", &"x".repeat(5000));
+    ui.rt().click_by_role("button", "Send answer");
+    ui.settle();
+    assert!(
+        !attempted(&mut ui, "question.respond"),
+        "one answer is too long"
+    );
+    ui.audit();
+    ui.snap("transcript-question-text");
+    ui.press("radio", "Plain");
+    ui.press("button", "Send answer");
+    // This conversation isn't on the server, so it refuses and says why.
+    ui.until("the refusal", |app| {
+        app.features.transcript.refused.contains_key("q")
+    });
+    assert!(attempted(&mut ui, "question.respond"));
+}
+
+// Approvals
+
+#[test]
+fn an_approval_shows_the_whole_action_and_closes_at_expiry() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let start = now();
+    ui.rt()
+        .set_wall_time(SystemTime::UNIX_EPOCH + Duration::from_millis(start));
+    show(&mut ui, waiting(&owner, command(), start + 65_000), None);
+    let tree = ui.tree();
+    assert!(tree.contains("Codex wants to run a command") && tree.contains("npm run build"));
+    assert!(tree.contains("/work/site") && tree.contains("Expires in 1:05"));
+    assert!(tree.contains("Runs offline in a temporary copy"));
+    assert!(ui.shows("button", "Allow once") && ui.shows("button", "Deny"));
+    ui.audit();
+    ui.snap("transcript-approval-command");
+
+    let at = |ms: u64| SystemTime::UNIX_EPOCH + Duration::from_millis(start + ms);
+    ui.rt().set_wall_time(at(1_500));
+    ui.settle();
+    assert!(
+        ui.tree().contains("Expires in 1:04"),
+        "the clock redraws itself"
+    );
+    ui.rt().set_wall_time(at(65_000));
+    ui.settle();
+    assert!(
+        ui.tree()
+            .contains("Unless someone answered it elsewhere, it wasn’t allowed.")
+    );
+    assert!(!ui.shows("button", "Allow once") && !ui.shows("button", "Deny"));
+    assert!(!attempted(&mut ui, "approval.respond"));
+    ui.snap("transcript-approval-expired");
+}
+
+#[test]
+fn a_press_meant_for_something_else_cannot_answer_an_approval() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    show(&mut ui, waiting(&owner, command(), now() + 60_000), None);
+    for button in ["approval-allow", "approval-deny"] {
+        ui.rt().click(button);
+        ui.settle();
+    }
+    assert!(!attempted(&mut ui, "approval.respond"));
+    answer(&mut ui, "Deny");
+    ui.until("the refusal", |app| {
+        app.features.transcript.refused.contains_key("a1")
+    });
+    assert!(attempted(&mut ui, "approval.respond"));
+}
+
+#[test]
+fn a_file_change_cannot_hide_part_of_itself() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let long = format!("{}; rm -rf everything", "x".repeat(5000));
+    for (new, shown) in [
+        ("safe\u{202E}evil\n", "\\u{202E}"),
+        (long.as_str(), "rm -rf everything"),
+        ("ok\rrm -rf everything\n", "ok\\rrm -rf everything"),
+    ] {
+        let action = json!({"kind": "fileChange", "cwd": "/work/site", "changes": [{
+            "type": "diff", "path": "/work/site/a\u{202E}ts.sh", "oldText": null, "newText": new}]});
+        show(&mut ui, waiting(&owner, action, now() + 240_000), None);
+        let tree = ui.tree();
+        assert!(tree.contains("Hidden characters are spelled out here"));
+        // The full request is open without a press.
+        assert!(tree.contains("Full request") && tree.contains("approval-raw"));
+        let raw = tree.replace("\\\\", "\\");
+        assert!(raw.contains(shown), "{shown}");
+        assert!(!tree.contains('\u{202E}'));
+        let state = &ui.app().features.transcript;
+        assert!(state.diff.wrap());
+        assert!(!format!("{:?}", state.diff.files()).contains("\\u{202e}"));
+    }
+    ui.audit();
+    ui.snap("transcript-approval-hidden");
+}
+
+#[test]
+fn an_unconfirmed_answer_is_never_called_unanswered() {
+    let (mut ui, proxy, _net) = lossy();
+    let owner = device(&mut ui);
+    let start = now();
+    show(&mut ui, waiting(&owner, command(), start + 60_000), None);
+    ui.hold();
+    proxy.lose_replies(true);
+    answer(&mut ui, "Allow once");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    let later = SystemTime::UNIX_EPOCH + Duration::from_millis(start + 61_000);
+    ui.rt().set_wall_time(later);
+    ui.settle();
+    let tree = ui.tree();
+    assert!(tree.contains("Your answer wasn’t confirmed") && tree.contains("may have run"));
+    assert!(!tree.contains("wasn’t allowed"));
+
+    // The saved command alone is enough to recognize it after a relaunch.
+    ui.act(|app| {
+        app.features.transcript.leave();
+        app.route = Route::New;
+    });
+    ui.rt().set_wall_time(SystemTime::now());
+    show(&mut ui, waiting(&owner, command(), now() + 60_000), None);
+    assert!(ui.tree().contains("Your answer wasn’t confirmed"));
+    assert!(!ui.shows("button", "Allow once") && !ui.shows("button", "Deny"));
+}
+
+#[test]
+fn a_typed_answer_survives_lost_access_and_warns_before_quitting() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let expires = now() + 60_000;
+    let place = |ui: &mut Ui| {
+        let snapshot = json!({"seq": 1, "thread": thread(&owner, "waiting"),
+            "turns": [turn(1, "waiting")], "pending": [], "before": null, "items": []});
+        let activity = json!({"seq": 1, "threadId": "t", "turnId": "u1", "ownerId": owner,
+            "events": [], "pending": {"threadId": "t", "turnId": "u1", "questionId": "q",
+            "expiresAt": expires, "fields": [{"fieldId": "a", "header": "Name",
+                "question": "What should it be called?", "options": [], "allowText": true}]}});
+        show(ui, snapshot, Some(activity));
+    };
+    place(&mut ui);
+    ui.act(|app| assert!(crate::shell::may_quit(app)));
+    ui.fill("What should it be called?", "Harbor");
+    ui.act(|app| assert!(!crate::shell::may_quit(app)));
+    assert!(ui.tree().contains("an answer you didn’t send"));
+    ui.press("button", "Cancel");
+    ui.act(|app| app.features.transcript.forget());
+    assert!(chat(ui.app()).is_none());
+    place(&mut ui);
+    assert!(ui.tree().contains("Harbor"));
+    ui.act(|app| app.features.transcript.leave());
+    place(&mut ui);
+    assert!(!ui.tree().contains("Harbor"));
+}
+
+#[test]
+fn a_link_that_names_another_place_asks_first() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let words = "[https://bank.example](https://bank.example@evil.example/x)";
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "completed"),
+        "turns": [turn(1, "completed")], "pending": [], "before": null,
+        "items": [item(1, 1, "assistant", words)]});
+    show(&mut ui, snapshot, None);
+    ui.press("link", "https://bank.example");
+    assert!(ui.tree().contains("It goes to evil.example."));
+    ui.snap("transcript-link");
+    ui.press("button", "Cancel");
+    assert!(ui.app().open_link.is_none() && ui.app().confirm.is_none());
+}
+
+#[test]
+fn a_file_change_shows_its_diff() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let action = json!({"kind": "fileChange", "cwd": "/work/site", "changes": [{
+        "type": "diff", "path": "/work/site/src/header.ts",
+        "oldText": "export const title = \"Old\";\nexport const size = 2;\n",
+        "newText": "export const title = \"New\";\nexport const size = 2;\nexport const wide = true;\n"
+    }]});
+    show(&mut ui, waiting(&owner, action, now() + 240_000), None);
+    assert!(ui.tree().contains("Codex wants to change a file"));
+    assert!(ui.tree().contains("/work/site/src/header.ts"));
+    assert!(ui.shows("button", "Allow once"));
+    assert_eq!(ui.app().features.transcript.diff.files().len(), 1);
+    ui.audit();
+    ui.snap("transcript-approval-diff");
+}
+
+#[test]
+fn an_unfamiliar_action_can_only_be_denied() {
+    let mut ui = Ui::start();
+    let owner = device(&mut ui);
+    let mut action = command();
+    action["asAdministrator"] = json!(true);
+    show(&mut ui, waiting(&owner, action, now() + 60_000), None);
+    assert!(ui.tree().contains("asking for something unfamiliar"));
+    assert!(ui.tree().contains("asAdministrator"), "shown in full");
+    assert!(!ui.shows("button", "Allow once"));
+    ui.audit();
+    ui.snap("transcript-approval-unfamiliar");
+    answer(&mut ui, "Deny");
+    ui.until("the refusal", |app| {
+        app.features.transcript.refused.contains_key("a1")
+    });
+    assert!(attempted(&mut ui, "approval.respond"));
+
+    // No Deny either unless the server offers it.
+    let mut snapshot = waiting(&owner, command(), now() + 60_000);
+    snapshot["pending"][0]["choices"] = json!(["allowForever"]);
+    show(&mut ui, snapshot, None);
+    assert!(!ui.shows("button", "Allow once") && !ui.shows("button", "Deny"));
+}
+
+#[test]
+fn only_exact_shapes_are_familiar() {
+    let approval = |action: Value| -> Approval {
+        let snapshot = waiting("d", action, 1);
+        model::read(&snapshot["pending"][0]).unwrap()
+    };
+    let familiar = |action: Value| action::read(&approval(action));
+    let run = |isolated| {
+        Some(Action::Command {
+            command: "npm run build".into(),
+            isolated,
+        })
+    };
+    assert_eq!(familiar(command()), run(true));
+    let direct = json!({"kind": "command", "command": "npm run build", "cwd": "/work/site"});
+    assert_eq!(familiar(direct.clone()), run(false));
+
+    let mut described = direct.clone();
+    described["scope"] = json!("once");
+    described["toolCallId"] = json!("c1");
+    described["title"] = json!("Build");
+    assert_eq!(familiar(described.clone()), None, "half a description");
+    described["rawInput"] = json!({"command": "npm run build"});
+    assert_eq!(familiar(described.clone()), run(false));
+    assert!(action::detailed(&approval(described.clone())));
+    described["scope"] = json!("always");
+    assert_eq!(familiar(described), None);
+
+    for (field, value) in [
+        ("network", json!(true)),
+        ("isolatedCopy", json!("true")),
+        ("cwd", json!("/elsewhere")),
+        ("command", json!("  ")),
+        ("kind", json!("shell")),
+        ("extra", json!(1)),
+    ] {
+        let mut action = command();
+        action[field] = value;
+        assert_eq!(familiar(action), None, "{field}");
+    }
+    let file = |change: Value| {
+        familiar(json!({"kind": "fileChange", "cwd": "/work/site", "changes": [change]}))
+    };
+    let good = json!({"type": "diff", "path": "a", "oldText": null, "newText": ""});
+    assert!(file(good.clone()).is_some());
+    for field in ["type", "path", "oldText", "newText"] {
+        let mut change = good.clone();
+        change.as_object_mut().unwrap().remove(field);
+        assert_eq!(file(change), None, "without {field}");
+    }
+}
+
+// Conversations on another device
+
+#[test]
+fn a_silent_owner_is_never_taken_for_an_answer() {
+    let mut ui = Ui::start();
+    let start = now();
+    let mut snapshot = waiting("0123456789abcdef", command(), start + 60_000);
+    let pending: Vec<Approval> = model::read(&snapshot["pending"]).unwrap();
+    snapshot["pending"] = json!([]);
+    show(&mut ui, snapshot, None);
+    ui.act(super::ask::check_owner);
+    ui.until_shown("button", "Check again");
+    ui.until("the attempt", |app| {
+        !app.features.transcript.remote.gate.busy()
+    });
+    assert!(attempted(&mut ui, "remote.approval.list") && !ui.sent("remote.approval.list"));
+    assert!(ui.tree().contains("Runs on Device 01234567."));
+    assert!(!ui.shows("button", "Stop") && !ui.shows("button", "Allow once"));
+    ui.audit();
+    ui.snap("transcript-remote-failed");
+
+    // As if the owner had replied.
+    ui.act(move |app| {
+        let state = &mut app.features.transcript;
+        state.remote.answer(pending);
+        state.arrange();
+        super::ask::prepare(state);
+    });
+    assert!(ui.tree().contains("Device 01234567"));
+    ui.audit();
+    ui.snap("transcript-remote-approval");
+    answer(&mut ui, "Allow once");
+    ui.until("the refusal", |app| {
+        app.features.transcript.refused.contains_key("a1")
+    });
+    assert!(attempted(&mut ui, "remote.approval.respond"));
+    assert!(
+        !attempted(&mut ui, "approval.respond"),
+        "never answered locally"
+    );
+    assert!(!ui.sent("remote.approval.respond"));
+}
+
+#[test]
+fn a_paired_owner_asks_and_takes_the_answer() {
+    let host = Server::start();
+    let mut ui = Ui::start();
+    let (there, project) = ui.pair(&host, "website");
+    for (button, result) in [("Allow once", "approved"), ("Deny", "denied")] {
+        let made = ui.call(
+            "remote.thread.start",
+            json!({"requestId": fresh(), "ownerId": there, "projectId": project,
+                "agent": "fake", "access": "edit", "prompt": "ask"}),
+        );
+        let id = made["threadId"].as_str().unwrap().to_owned();
+        let opened = id.clone();
+        ui.act(move |app| app.open_thread(opened));
+        ui.until_shown("button", button);
+        assert!(ui.tree().contains("Record a simulated tool result"));
+        assert!(ui.sent("remote.approval.list"));
+        ui.audit();
+        ui.snap("transcript-remote-live");
+        answer(&mut ui, button);
+        ui.until("the turn to end", idle);
+        assert!(ui.sent("remote.approval.respond"));
+        assert!(!attempted(&mut ui, "approval.respond"));
+        // The owner itself recorded this answer.
+        let reply = ui
+            .tokio
+            .block_on(host.call("thread.read", json!({"threadId": id})));
+        assert_eq!(reply["thread"]["ownerId"], there);
+        let items = reply["items"].as_array().unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|i| i["role"] == "tool" && i["text"] == result),
+            "{reply}"
+        );
+    }
+}
+
+#[test]
+fn a_lost_reply_from_the_owner_decides_nothing() {
+    let (mut ui, proxy, _net) = lossy();
+    let mut snapshot = waiting("0123456789abcdef", command(), now() + 60_000);
+    let pending: Vec<Approval> = model::read(&snapshot["pending"]).unwrap();
+    snapshot["pending"] = json!([]);
+    show(&mut ui, snapshot, None);
+    ui.act(move |app| {
+        let state = &mut app.features.transcript;
+        state.remote.answer(pending);
+        state.arrange();
+        super::ask::prepare(state);
+    });
+    ui.until_shown("button", "Allow once");
+    proxy.lose_replies(true);
+    answer(&mut ui, "Allow once");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    let tree = ui.tree();
+    assert!(tree.contains("didn’t confirm your answer") && tree.contains("may have run"));
+    assert!(tree.contains("npm run build"), "the request stays in view");
+    // Neither answer can be sent again until the first is settled.
+    assert!(!ui.shows("button", "Allow once") && !ui.shows("button", "Deny"));
+    let api = ui.app().api.clone().unwrap();
+    let sent = api
+        .log()
+        .iter()
+        .filter(|c| c.method == "remote.approval.respond")
+        .count();
+    assert_eq!(sent, 1);
+    ui.snap("transcript-remote-lost");
+
+    ui.act(super::ask::check_owner);
+    ui.until("the lost list", |app| {
+        !app.features.transcript.remote.gate.busy()
+    });
+    assert!(ui.tree().contains("Can’t reach Device 01234567"));
+    assert!(
+        !ui.shows("button", "Allow once"),
+        "an old list isn't trusted"
+    );
+    ui.audit();
+}
+
+// Attachments
+
+#[test]
+fn attachments_open_where_they_were_sent() {
+    let mut ui = Ui::start();
+    let project = ui.project("site");
+    let png = rune::encode_png_rgba8(64, 48, &[90, 120, 200, 255].repeat(64 * 48)).unwrap();
+    let mut files = vec![];
+    for (name, kind, bytes) in [
+        ("notes.txt", "text/plain", b"Use a wider header.".to_vec()),
+        ("mock.png", "image/png", png),
+        ("torn.txt", "text/plain", b"not an image".to_vec()),
+    ] {
+        let input = json!({"requestId": fresh(), "projectId": project, "name": name,
+            "mediaType": kind, "dataBase64": encode(&bytes)});
+        files.push(ui.call("attachment.upload", input));
+    }
+    let reply = ui.call(
+        "thread.start",
+        json!({"requestId": fresh(), "agent": "fake", "access": "read", "projectId": project,
+            "prompt": "Match these", "attachmentIds": [files[0]["attachmentId"]]}),
+    );
+    let id = reply["threadId"].as_str().unwrap().to_owned();
+    ui.act(move |app| app.open_thread(id));
+    ui.until("the reply", idle);
+    assert!(
+        !attempted(&mut ui, "attachment.read"),
+        "text waits to be opened"
+    );
+    ui.press("button", "Show file");
+    ui.until("the text", |app| {
+        let files = &app.features.transcript.files;
+        files
+            .values()
+            .any(|f| matches!(f, attachments::File::Text(t) if t.contains("wider")))
+    });
+    assert!(ui.sent("attachment.read"));
+
+    // The test agent takes no images, so place the uploaded one in a message.
+    let owner = device(&mut ui);
+    let mut gone = files[1].clone();
+    gone["attachmentId"] = json!("0".repeat(64));
+    let mut message = item(1, 1, "user", "Match this");
+    files[2]["mediaType"] = json!("image/png");
+    message["attachments"] = json!([files[1], files[0], files[2], gone, {"hologram": true}]);
+    let snapshot = json!({"seq": 1, "thread": thread(&owner, "completed"), "pending": [],
+        "turns": [turn(1, "completed")], "before": null, "items": [message]});
+    show(&mut ui, snapshot, None);
+    ui.until_shown("img", "mock.png");
+    ui.until("every file", |app| app.features.transcript.files.len() == 3);
+    ui.until("the damaged file", |app| {
+        let files = &app.features.transcript.files;
+        files
+            .values()
+            .any(|f| matches!(f, attachments::File::Broken))
+            && files
+                .values()
+                .any(|f| matches!(f, attachments::File::Failed(_)))
+    });
+    let tree = ui.tree();
+    assert!(tree.contains("It may be damaged.") && tree.contains("isn’t on this device yet"));
+    assert!(tree.contains("An attachment this version can’t show."));
+    ui.audit();
+    ui.snap("transcript-attachments");
+}
+
+/// Only tests need to write base64.
+fn encode(bytes: &[u8]) -> String {
+    const SET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for group in bytes.chunks(3) {
+        let mut word = [0; 4];
+        word[1..=group.len()].copy_from_slice(group);
+        let bits = u32::from_be_bytes(word);
+        for i in 0..4 {
+            if i > group.len() {
+                out.push('=');
+            } else {
+                out.push(SET[(bits >> (18 - 6 * i) & 63) as usize] as char);
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn base64_is_read_strictly() {
+    for words in ["", "a", "ab", "abc", "abcd", "\u{0}\u{7f}~é"] {
+        let coded = encode(words.as_bytes());
+        assert_eq!(
+            attachments::base64(&coded).as_deref(),
+            Some(words.as_bytes())
+        );
+    }
+    for bad in ["YQ", "YQ=", "Y===", "YQ==YQ==", "Y Q=", "Y-_="] {
+        assert_eq!(attachments::base64(bad), None, "{bad}");
+    }
+}
+
+// Access, rules and appearance
+
+#[test]
+fn a_reader_sees_everything_and_can_change_nothing() {
+    let mut ui = Ui::with(Server::start(), |server| {
+        Box::pin(server.scoped(&["read"], None))
+    });
+    let (id, _) = start(&mut ui, "ask");
+    ui.until("the request", |app| {
+        chat(app).is_some_and(|chat| chat.pending.len() == 1)
+    });
+    assert!(ui.tree().contains("This connection can’t answer requests."));
+    assert!(!ui.shows("button", "Allow once") && !ui.shows("button", "Deny"));
+    ui.rt().click_by_role("button", "Stop");
+    ui.settle();
+    assert!(!attempted(&mut ui, "turn.cancel"));
+    ui.audit();
+    ui.snap("transcript-reader");
+    assert_eq!(status(&ui, &id), "waiting");
+}
+
+#[test]
+fn a_missing_conversation_says_so() {
+    let mut ui = Ui::start();
+    ui.act(|app| app.open_thread("nowhere"));
+    ui.until_shown("button", "Try again");
+    assert!(ui.tree().contains("This conversation isn’t here"));
+    ui.audit();
+    ui.snap("transcript-missing");
+}
+
+#[test]
+fn events_replay_in_order() {
+    let events = |value: Value| {
+        let reply: Interaction = model::read(&json!({"seq": 1, "threadId": "t", "turnId": "u",
+            "ownerId": "d", "events": value, "pending": null}))
+        .unwrap();
+        replay(reply.events)
+    };
+    let step = |status: &str| json!([{"step": "Look", "status": status}]);
+    let entries = events(json!([
+        {"kind": "planUpdated", "explanation": null, "steps": step("pending")},
+        {"kind": "toolStarted", "toolId": "1", "tool": "command"},
+        {"kind": "toolStarted", "toolId": "2", "tool": "read"},
+        {"kind": "toolEnded", "toolId": "1", "outcome": "failed"},
+        {"kind": "planUpdated", "explanation": null, "steps": step("completed")},
+        {"kind": "toolEnded", "toolId": "3", "outcome": "completed"}
+    ]));
+    let words: Vec<String> = entries
+        .iter()
+        .map(|entry| match entry {
+            Entry::Plan { steps, .. } => format!("plan {}", steps.len()),
+            Entry::Tool(tool) => tool.state(true).into(),
+            _ => "other".into(),
+        })
+        .collect();
+    assert_eq!(words, ["plan 1", "failed", "no result recorded", "done"]);
+    let cleared = events(json!([
+        {"kind": "planUpdated", "explanation": null, "steps": step("pending")},
+        {"kind": "planUpdated", "explanation": null, "steps": []}
+    ]));
+    assert!(cleared.is_empty());
+}
+
+#[test]
+fn links_and_hidden_characters_are_plain_to_see() {
+    assert!(message::web("https://example.com") && message::web("HTTP://example.com"));
+    for url in [
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "mailto:a@b.c",
+        "/x",
+        "https:",
+    ] {
+        assert!(!message::web(url), "{url}");
+    }
+    let to = "https://example.com/a";
+    for source in [
+        "[the guide](https://example.com/a)",
+        "[example.com](https://example.com/a)",
+        "See https://example.com/a or <https://example.com/a>.",
+        "[www.example.com/other](https://example.com/a)",
+    ] {
+        let expected = !source.contains("www.");
+        assert_eq!(message::plain(source, to), expected, "{source}");
+    }
+    for source in [
+        "[bank.example](https://example.com/a)",
+        "[**https://bank.example**](https://example.com/a)",
+        "[bank.example][1]\n\n[1]: https://example.com/a",
+        "nothing written that way",
+    ] {
+        assert!(!message::plain(source, to), "{source}");
+    }
+    assert_eq!(crate::ui::visible("a\r\nb\rc"), "a\r\nb\\u{D}c");
+    assert_eq!(
+        crate::ui::visible("❤️ a\u{FE0F}\u{3164}"),
+        "❤️ a\\u{FE0F}\\u{3164}"
+    );
+    assert_eq!(
+        crate::ui::visible("rm \u{202E}txt\n\tok"),
+        "rm \\u{202E}txt\n\tok"
+    );
+}
+
+const REPLY: &str = "I found the problem. The header is **measured before** the font loads.\n\n\
+1. `Header` reads its width on mount\n2. The font swaps in later\n\n\
+```rust\nfn width(label: &str) -> f32 {\n    // Wait for the real font.\n    measure(label).max(24.0)\n}\n```\n\n\
+| Size | Before | After |\n|---|---|---|\n| Small | 12 | 16 |\n| Large | 40 | 48 |\n\n\
+See [the guide](https://example.com/guide) or [this file](file:///etc/hosts).\n\n<script>alert(1)</script>";
+
+fn rich(ui: &mut Ui) {
+    let owner = device(ui);
+    let mut thread = thread(&owner, "completed");
+    thread["origin"] = json!({"operation": "fork", "sourceThreadId": "s", "sourceTurnId": "x",
+        "inheritedTurns": 1, "providerContext": "fresh", "filesRestored": false});
+    thread["turnId"] = json!("u2");
+    let snapshot = json!({"seq": 1, "thread": thread,
+    "turns": [turn(1, "cancelled"), turn(2, "completed")], "pending": [], "before": null,
+    "items": [
+        item(1, 1, "user", "Look at the header"),
+        item(1, 2, "assistant", "Looking now."),
+        item(2, 1, "user", "Why does the header jump when the page loads? \
+            It’s most visible on the pricing page with the longest product names."),
+        item(2, 2, "tool", "src/header.rs\nsrc/font.rs"),
+        item(2, 3, "assistant", REPLY),
+    ]});
+    let activity = json!({"seq": 1, "threadId": "t", "turnId": "u2", "ownerId": owner, "events": [
+        {"kind": "planUpdated", "explanation": "Two parts", "steps": [
+            {"step": "Find where the header is measured", "status": "completed"},
+            {"step": "Measure again when the font arrives", "status": "inProgress"},
+            {"step": "Check the pricing page", "status": "pending"}]},
+        {"kind": "toolStarted", "toolId": "1", "tool": "search"},
+        {"kind": "toolEnded", "toolId": "1", "outcome": "completed"},
+        {"kind": "toolStarted", "toolId": "2", "tool": "command"},
+        {"kind": "toolEnded", "toolId": "2", "outcome": "failed"}
+    ], "pending": null});
+    show(ui, snapshot, Some(activity));
+}
+
+#[test]
+fn a_full_conversation_reads_well() {
+    let mut ui = Ui::start();
+    rich(&mut ui);
+    ui.audit();
+    ui.snap("transcript-rich");
+    // Web links open. Others explain why they don't.
+    ui.rt().click_by_role("link", "the guide");
+    ui.settle();
+    assert_eq!(ui.rt().take_url_requests().len(), 1);
+    ui.rt().click_by_role("link", "this file");
+    ui.settle();
+    assert!(ui.rt().take_url_requests().is_empty());
+    assert_eq!(ui.app().notices.len(), 1);
+}
+
+#[test]
+fn it_fits_the_smallest_window() {
+    let mut ui = Ui::start();
+    ui.rt().set_viewport((760.0, 480.0), 2.0);
+    rich(&mut ui);
+    ui.audit();
+    ui.snap("transcript-small");
+    let owner = device(&mut ui);
+    let long = format!("/work/{}", "a-very-long-folder-name/".repeat(8));
+    let action = json!({"kind": "command", "command": "find . -name '*.rs' ".repeat(30),
+        "cwd": long, "isolatedCopy": true, "network": false});
+    let mut snapshot = waiting(&owner, action, now() + 60_000);
+    snapshot["pending"][0]["cwd"] = json!(long);
+    show(&mut ui, snapshot, None);
+    assert!(ui.shows("button", "Allow once"));
+    ui.audit();
+    ui.snap("transcript-small-approval");
+}
+
+#[test]
+fn a_reload_failure_keeps_what_was_read() {
+    let mut ui = Ui::start();
+    start(&mut ui, "hello");
+    ui.until("the reply", idle);
+    ui.server.stop();
+    ui.act(load::newest);
+    ui.until("the failure", |app| {
+        app.features.transcript.failure.is_some()
+    });
+    assert!(ui.shows("article", "You"));
+    ui.audit();
+}

@@ -1,28 +1,403 @@
-//! Not built yet.
+//! The open conversation: messages, plans, approvals and questions.
 
-use crate::{App, Hint};
-use rune::{Cx, El, col};
-use rune_kit::Kit;
+mod action;
+mod activity;
+mod ask;
+mod attachments;
+mod chat;
+mod load;
+mod message;
+mod turns;
 
-pub const METHODS: &[&str] = &[];
+#[cfg(test)]
+mod tests;
 
-#[derive(Default)]
-pub struct State;
+use crate::{App, Hint, ui};
+use activity::Recorded;
+use attachments::File;
+use chat::{Chat, Row};
+use lil_rune_core::{Failure, Gate};
+use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx, col, row};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, diff::DiffState};
+use std::collections::{HashMap, HashSet};
+
+/// Every method this feature owns, each reachable from its views.
+pub const METHODS: &[&str] = &[
+    "thread.read",
+    "interaction.read",
+    "attachment.read",
+    "approval.respond",
+    "question.respond",
+    "question.dismiss",
+    "turn.cancel",
+    "turn.retry",
+    "thread.fork",
+    "thread.rewind",
+    "remote.approval.list",
+    "remote.approval.respond",
+];
+
+/// The widest a line of the conversation gets.
+const WIDTH: f32 = 760.0;
+/// Start loading earlier messages before the reader reaches the top.
+const NEAR_TOP: f32 = 600.0;
+
+pub struct State {
+    /// The conversation everything below belongs to.
+    thread_id: Option<String>,
+    /// Bumped whenever the subject changes, for work outside a [`Gate`].
+    visit: u64,
+    newest: Gate,
+    older: Gate,
+    latest_activity: Gate,
+    past_activity: Gate,
+    remote: ask::Remote,
+
+    chat: Option<Chat>,
+    failure: Option<Failure>,
+    older_failure: Option<Failure>,
+    activity: HashMap<String, Recorded>,
+    files: HashMap<String, File>,
+    rows: Vec<Row>,
+
+    /// Rows the person expanded.
+    open: HashSet<String>,
+    /// Whether the newest message is out of view.
+    away: bool,
+    draft: ask::Draft,
+    /// Typed answers to questions in other conversations, by question.
+    kept: HashMap<String, ask::Draft>,
+    /// When each waiting approval appeared, on the system clock.
+    seen: HashMap<String, u64>,
+    diff: DiffState,
+    /// The approval `diff` belongs to.
+    diff_for: String,
+    /// The diff spells something out or cuts it.
+    diff_differs: bool,
+
+    /// Requests the server took an answer for.
+    answered: HashSet<String>,
+    /// Commands awaiting a reply, by what they act on.
+    sending: HashSet<String>,
+    /// The last request for each target, to recognize an unconfirmed one.
+    requests: HashMap<String, String>,
+    /// Why the last command for a target didn't work.
+    refused: HashMap<String, Failure>,
+    /// Something the person should know about this conversation.
+    news: Option<&'static str>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            thread_id: None,
+            visit: 0,
+            newest: Gate::default(),
+            older: Gate::default(),
+            latest_activity: Gate::default(),
+            past_activity: Gate::default(),
+            remote: ask::Remote::default(),
+            chat: None,
+            failure: None,
+            older_failure: None,
+            activity: HashMap::new(),
+            files: HashMap::new(),
+            rows: vec![],
+            open: HashSet::new(),
+            away: false,
+            draft: ask::Draft::default(),
+            kept: HashMap::new(),
+            seen: HashMap::new(),
+            diff: DiffState::new(vec![]),
+            diff_for: String::new(),
+            diff_differs: false,
+            answered: HashSet::new(),
+            sending: HashSet::new(),
+            requests: HashMap::new(),
+            refused: HashMap::new(),
+            news: None,
+        }
+    }
+}
 
 impl State {
-    pub fn forget(&mut self) {}
+    /// Drop everything loaded from a server. Typed answers stay, and so does
+    /// which request was about what, in case its outcome is still open.
+    pub fn forget(&mut self) {
+        self.show(None);
+        self.sending.clear();
+    }
 
-    pub fn leave(&mut self) {}
+    /// Change the subject. Replies about the previous one are ignored.
+    fn show(&mut self, thread_id: Option<String>) {
+        ask::set_aside(self);
+        for gate in [
+            &mut self.newest,
+            &mut self.older,
+            &mut self.latest_activity,
+            &mut self.past_activity,
+            &mut self.remote.gate,
+        ] {
+            gate.reset();
+        }
+        *self = Self {
+            thread_id,
+            visit: self.visit + 1,
+            newest: self.newest.clone(),
+            older: self.older.clone(),
+            latest_activity: self.latest_activity.clone(),
+            past_activity: self.past_activity.clone(),
+            remote: ask::Remote::new(self.remote.gate.clone()),
+            // A command can outlive a visit. Don't offer to send it twice.
+            sending: std::mem::take(&mut self.sending),
+            requests: std::mem::take(&mut self.requests),
+            answered: std::mem::take(&mut self.answered),
+            kept: std::mem::take(&mut self.kept),
+            ..Self::default()
+        };
+    }
+
+    /// Rebuild the list after its data changed.
+    fn arrange(&mut self) {
+        self.rows = match &self.chat {
+            Some(chat) => chat::rows(chat, &self.activity, &self.remote),
+            None => vec![],
+        };
+    }
+
+    fn toggle(&mut self, key: &str) {
+        if !self.open.remove(key) {
+            self.open.insert(key.to_owned());
+        }
+    }
 }
 
-pub fn refresh(_app: &mut App, _hint: &Hint) {}
-
-pub fn opened(_app: &mut App) {}
-
-pub fn unsaved(_app: &App) -> Vec<String> {
-    vec![]
+/// Something may have changed. Reload only what's visible or shared.
+pub fn refresh(app: &mut App, hint: &Hint) {
+    let state = &app.features.transcript;
+    if state.thread_id.is_none() {
+        return;
+    }
+    // Until the first page arrives, its project isn't known.
+    let project = state.chat.as_ref().map(|c| c.thread.project_id.clone());
+    if project.is_none_or(|project| hint.touches(project.as_deref())) {
+        load::newest(app);
+    }
 }
 
-pub fn view(_app: &App, _k: &Kit, _cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
+/// The route or panel changed.
+pub fn opened(app: &mut App) {
+    let id = app.thread_id().map(str::to_owned);
+    if app.features.transcript.thread_id == id {
+        return;
+    }
+    let open = id.is_some();
+    app.features.transcript.show(id);
+    if open {
+        load::newest(app);
+    }
+}
+
+/// The open conversation above the composer.
+pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
+    let state = &app.features.transcript;
+    let Some(chat) = &state.chat else {
+        return match &state.failure {
+            Some(failure) => missing(k, failure),
+            None => col()
+                .w_full()
+                .h_full()
+                .center()
+                .child(ui::loading(k, "Loading conversation")),
+        };
+    };
+    let now = u64::try_from(cx.unix_ms()).unwrap_or(0);
+    ask::wake(state, chat, now, cx);
+
+    let mut page = col()
+        .w_full()
+        .h_full()
+        .children(turns::heading(app, chat, k));
+    if let Some(failure) = &state.failure {
+        page = page.child(strip("transcript-failure", ui::failure(k, failure)));
+    }
+    if let Some(news) = state.news {
+        page = page.child(strip(
+            "transcript-news",
+            Callout::info()
+                .description(news)
+                .trailing(turns::quiet(
+                    k,
+                    "transcript-news-close",
+                    "Dismiss",
+                    true,
+                    |app, _| app.features.transcript.news = None,
+                ))
+                .build(k)
+                .role("status"),
+        ));
+    }
+    page.child(list(app, chat, k, now))
+        .children(turns::bar(app, chat, k))
+}
+
+/// Keep docked content on the same column as the messages.
+fn strip(key: &'static str, content: El) -> El {
+    row()
+        .key(key)
+        .w_full()
+        .justify_center()
+        .px(24.0)
+        .py(6.0)
+        .child(col().w_full().max_w(WIDTH).child(content))
+}
+
+fn missing(k: &Kit, failure: &Failure) -> El {
+    let body = if failure.is("not_found") {
+        ui::empty(
+            k,
+            "This conversation isn’t here",
+            "It may have been deleted, or it hasn’t reached this device yet.",
+        )
+        .h(80.0)
+    } else {
+        ui::failure(k, failure)
+    };
     col()
+        .w_full()
+        .h_full()
+        .center()
+        .padding(24.0)
+        .gap(12.0)
+        .child(col().w_full().max_w(480.0).child(body))
+        .child(ui::button(
+            k,
+            "transcript-reload",
+            "Try again",
+            ButtonVariant::Neutral,
+            true,
+            |app, _| load::newest(app),
+        ))
+}
+
+fn list(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
+    let state = &app.features.transcript;
+    let key = format!("transcript-{}", chat.thread.thread_id);
+    let kit = k.clone();
+    let rows = col()
+        .key("rows")
+        .w_full()
+        .py(16.0)
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            state.rows.len(),
+            72.0,
+            |app: &App, i| match app.features.transcript.rows.get(i) {
+                Some(row) => row.key().into(),
+                None => "".into(),
+            },
+            move |app: &App, i| draw(app, &kit, i, now),
+        );
+    let scroll = col()
+        .key(key.clone())
+        .w_full()
+        .h_full()
+        .role("log")
+        .label("Conversation")
+        .scroll(ScrollSpec::stick_bottom())
+        .scroll_anchor()
+        .on_near_top_if(NEAR_TOP, |app: &mut App, near| near && load::older(app))
+        .on_scroll_tail_gap_if(120.0, |app: &mut App, away| {
+            std::mem::replace(&mut app.features.transcript.away, away) != away
+        })
+        .child(rows);
+    let mut body = col()
+        .key("transcript-list")
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0)
+        .child(scroll);
+    if state.away {
+        body = body.child(jump(app, chat, k, key));
+    }
+    body
+}
+
+/// Leave the reader where they are, and offer the way back.
+fn jump(app: &App, chat: &Chat, k: &Kit, key: String) -> El {
+    let waiting = app
+        .features
+        .transcript
+        .rows
+        .iter()
+        .any(|row| matches!(row, Row::Approval(_) | Row::Question));
+    let label = if waiting && chat.active() {
+        "Answer the request below"
+    } else {
+        "Jump to latest"
+    };
+    let button = Button::new(label)
+        .variant(ButtonVariant::Contrast)
+        .control_size(ControlSize::Regular)
+        .on_press(move |_: &mut App, tx: &mut Tx| tx.scroll_to_bottom(key.clone()))
+        .build(k)
+        .key("transcript-jump");
+    row()
+        .key("transcript-jump-place")
+        .pin(Some(0.0), None, Some(0.0), Some(12.0))
+        .justify_center()
+        .wheel_passes_below()
+        .child(button)
+}
+
+fn draw(app: &App, k: &Kit, i: usize, now: u64) -> El {
+    let state = &app.features.transcript;
+    let (Some(chat), Some(row_kind)) = (&state.chat, state.rows.get(i)) else {
+        return col();
+    };
+    let content = match row_kind {
+        Row::Earlier => turns::earlier(state, k),
+        Row::Item(id) => chat
+            .item(id)
+            .map_or_else(col, |item| message::view(app, chat, item, k)),
+        Row::Activity(turn) => activity::view(app, chat, turn, k),
+        Row::End(turn) => turns::end(app, chat, turn, k),
+        Row::Branch => turns::branch(chat, k),
+        Row::Approval(id) => ask::approval(app, chat, id, k, now),
+        Row::Question => ask::question(app, chat, k, now),
+        Row::Remote => ask::remote(app, chat, k),
+    };
+    let shell = row().w_full().justify_center().px(24.0).pb(12.0).child(
+        col()
+            .w_full()
+            .max_w(WIDTH)
+            .shrink()
+            .min_w(0.0)
+            .child(content),
+    );
+    match row_kind {
+        // Hold the first message still, not the button above it.
+        Row::Earlier => shell.no_scroll_anchor(),
+        _ => shell,
+    }
+}
+
+impl State {
+    /// Drop what was typed for the last server.
+    pub fn leave(&mut self) {
+        self.forget();
+        self.requests.clear();
+        self.answered.clear();
+        self.kept.clear();
+    }
+}
+
+/// Typed text that only this window holds.
+pub fn unsaved(app: &App) -> Vec<String> {
+    let unsent = ask::unsent(&app.features.transcript);
+    unsent
+        .then(|| "an answer you didn’t send".into())
+        .into_iter()
+        .collect()
 }
