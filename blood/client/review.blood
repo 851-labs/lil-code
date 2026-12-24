@@ -1,7 +1,7 @@
 /// Draws the app's main states into PNG files, from a window that is never on screen.
 namespace client
 
-struct Review { shown: ConversationWindow, folder: str }
+struct Review { shown: ConversationWindow, settings: SettingsContent, settings_window: AppWindow, folder: str }
 
 /// Nothing here is saved, activated or sent. The drawings are named after the Swift app's.
 pub fn review(folder: str) needs { mac.UI } {
@@ -10,8 +10,11 @@ pub fn review(folder: str) needs { mac.UI } {
     let _ = mac.NSFileManager.default_manager().create_directory_at_path(folder)
     let conversations = ConversationModel.new(model.App.sample(model.MockClient {}))
     conversations.perform(.NewThread)
-    let app = Application.new(DisplayPreferences.new(.None), .None)
-    let r = Review { shown: app.open(conversations, 1220.0, 840.0), folder: folder.clone() }
+    let preferences = DisplayPreferences.new(.None)
+    let app = Application.new(preferences, .None)
+    let shown = app.open(conversations, 1220.0, 840.0)
+    let settings = SettingsContent.new(conversations, preferences)
+    let r = Review { shown, settings, settings_window: make_settings_window(settings), folder: folder.clone() }
     r.draw_panes()
     r.draw_settings()
     r.draw_turns()
@@ -37,7 +40,16 @@ priv fn Review.draw_panes(r: Review) needs { mac.UI } {
     r.capture("commands")
     c.toggle_commands()
 }
-priv fn Review.draw_settings(r: Review) needs { mac.UI } {}
+priv fn Review.draw_settings(r: Review) needs { mac.UI } {
+    let window = r.settings_window.window
+    // The window doesn't tell this content about changes, as an open Settings would hear.
+    r.settings.refresh()
+    r.capture_window(window, "settings")
+    r.settings.select(.Accounts)
+    r.capture_window(window, "accounts")
+    r.settings.select(.Shortcuts)
+    r.capture_window(window, "shortcuts")
+}
 priv fn Review.draw_turns(r: Review) needs { mac.UI } {
     r.shown.content.toggle_sidebar()
     r.capture("no-sidebar")
@@ -60,6 +72,9 @@ priv fn Review.draw_compact(r: Review) needs { mac.UI } {
     r.capture("compact-conversation")
     r.shown.content.toggle_changes()
     r.capture("compact-changes")
+    r.settings_window.window.set_content_size(mac.size(700.0, 484.0))
+    r.settings.select(.Accounts)
+    r.capture_window(r.settings_window.window, "compact-accounts")
     r.shown.content.toggle_changes()
 }
 priv fn Review.draw_streaming(r: Review) needs { mac.UI } {

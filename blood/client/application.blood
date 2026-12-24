@@ -12,7 +12,12 @@ struct ApplicationState {
     /// The window that commands go to, also while Settings is in front.
     front: Option<ConversationWindow> = .None
 }
-@derive(Copy) struct WindowHost { app: Application, shown: ConversationWindow }
+@derive(Copy) struct WindowHost {
+    app: Application
+    shown: ConversationWindow
+    /// Made the first time a sample window opens Settings.
+    settings: Option<SettingsPresenter> = .None
+}
 
 /// Review and the gallery pass no `link`, and preferences without a defaults domain.
 pub fn Application.new(preferences: DisplayPreferences, link: Option<WorkspaceLink>) -> Application needs { mac.UI } {
@@ -87,12 +92,24 @@ fn ConversationWindow.is_connected(w: ConversationWindow) -> bool needs { mac.UI
 /// Opens Settings at a section's index, or where it was. A workspace has a window of its own for it.
 pub fn ConversationWindow.open_settings(w: ConversationWindow, page: i64) needs { mac.UI } {
     w.content.parts().palette.dismiss()
-    if w.is_connected() { w.conversations.send(.Recover(.Setup)) }
+    if w.is_connected() { w.conversations.send(.Recover(.Setup)); return }
+    let sections = SettingsSection.all()
+    let section: Option<SettingsSection> = if page >= 0 && page.to_u64() < sections.len() { .Some(sections[page.to_u64()]) } else { .None }
+    (w.settings() ?? w.make_settings()).open(section, .Some(w.window.window))
 }
-priv fn ConversationWindow.refresh_settings(w: ConversationWindow) needs { mac.UI } {}
-priv fn ConversationWindow.close_settings(w: ConversationWindow) needs { mac.UI } {}
+priv fn ConversationWindow.settings(w: ConversationWindow) -> Option<SettingsPresenter> needs { mac.UI } { w.host.me<WindowHost>().get().settings }
+priv fn ConversationWindow.make_settings(w: ConversationWindow) -> SettingsPresenter needs { mac.UI } {
+    let settings = SettingsPresenter.new(w.conversations, w.content.parts().preferences)
+    w.host.own(settings.owner())
+    w.host.me<WindowHost>().edit { s => s.settings = .Some(settings) }
+    settings
+}
+priv fn ConversationWindow.refresh_settings(w: ConversationWindow) needs { mac.UI } { if w.settings() is .Some(s) { s.content().refresh() } }
+priv fn ConversationWindow.close_settings(w: ConversationWindow) needs { mac.UI } { if w.settings() is .Some(s) { s.close() } }
 /// Whether Settings has the keyboard. The window's own commands wait then.
-fn ConversationWindow.settings_in_front(w: ConversationWindow) -> bool needs { mac.UI } { false }
+fn ConversationWindow.settings_in_front(w: ConversationWindow) -> bool needs { mac.UI } {
+    if w.settings() is .Some(s) && s.window() is .Some(window) { window.is_key_window() } else { false }
+}
 
 // Closing.
 
