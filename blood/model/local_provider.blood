@@ -1,0 +1,58 @@
+/// The tools on this Mac that can answer, and what Settings needs to know about them.
+namespace model
+
+@derive(Copy, Eq, Hash) pub enum LocalProvider { Codex, Claude, OpenCode }
+pub fn LocalProvider.all() -> Vec<LocalProvider> { [.Codex, .Claude, .OpenCode] }
+
+pub fn LocalProvider.id(p: LocalProvider) -> str { match p { .Codex => "codex", .Claude => "claude", .OpenCode => "opencode" } }
+pub fn LocalProvider.title(p: LocalProvider) -> str { match p { .Codex => "Codex", .Claude => "Claude Code", .OpenCode => "OpenCode" } }
+/// What the browser's sign-in page is called.
+pub fn LocalProvider.login_title(p: LocalProvider) -> str { if p == LocalProvider.Codex { "ChatGPT" } else { p.title() } }
+pub fn LocalProvider.supports_subscription(p: LocalProvider) -> bool { p != LocalProvider.OpenCode }
+pub fn LocalProvider.supports_key(p: LocalProvider) -> bool { p != LocalProvider.Claude }
+pub fn LocalProvider.installation_guide(p: LocalProvider) -> str {
+    match p {
+        .Codex => "https://learn.chatgpt.com/docs/codex/cli"
+        .Claude => "https://code.claude.com/docs/en/quickstart"
+        .OpenCode => "https://opencode.ai/docs/"
+    }
+}
+
+/// OpenCode bills an OpenAI account, so its model has to be one of OpenAI's.
+pub fn is_opencode_model(model: str) -> bool {
+    if !model.starts_with("openai/") || model.len() < 8 || model.len() > 128 { return false }
+    let name = model[7..].clone()
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(std.text.is_ascii_alnum(c) || c == '-' || c == '.' || c == '_') { return false }
+    }
+    std.text.is_ascii_alpha(name.byte(0)) && !name.starts_with("sk-")
+}
+
+/// Only what the account's owner made public. Never a key or its fingerprint.
+@derive(Eq) pub struct LocalKeyAccount { pub id: str, pub name: str }
+
+/// Where each installed tool is.
+@derive(Eq) pub struct ToolPath { pub provider: LocalProvider, pub path: str }
+
+pub fn tool_path(tools: Vec<ToolPath>, provider: LocalProvider) -> str {
+    for tool in tools { if tool.provider == provider { return tool.path.clone() } }
+    ""
+}
+/// An empty path removes the tool.
+fn set_tool(mut tools: Vec<ToolPath>, provider: LocalProvider, path: str) {
+    tools.retain { t => t.provider != provider }
+    if !path.is_empty() { tools.push(ToolPath { provider, path: path.clone() }) }
+}
+
+/// What a person chose in Settings. Credentials and the right to start a
+/// server stay outside.
+@derive(Eq) pub struct AccountChoice {
+    pub provider: LocalProvider
+    pub executable: str
+    pub tools: Vec<ToolPath> = []
+    /// The API account to bill, or empty for a subscription.
+    pub key_account_id: str = ""
+    pub model: str = ""
+}
+pub fn AccountChoice.is_subscription(c: AccountChoice) -> bool { c.key_account_id.is_empty() }
