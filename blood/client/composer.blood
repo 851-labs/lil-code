@@ -1,0 +1,158 @@
+/// The message composer: a native text view above the choices a message is sent with.
+namespace client
+
+@derive(Copy) pub struct Composer { pub view: mac.Obj }
+
+/// The views inside, which never change.
+@derive(Copy)
+struct ComposerParts {
+    editor: mac.Obj
+    scroll: mac.Obj
+    material: mac.Obj
+    controls: mac.Obj
+    placeholder: mac.Obj
+    access: kit.ComboBox
+    lock: mac.Obj
+    no_project: mac.Obj
+    identity: kit.ComboBox
+    connecting: mac.Obj
+    progress: mac.Obj
+    engine: kit.ComboBox
+    unavailable: kit.ActionButton
+    submit: kit.ActionButton
+}
+struct ComposerState {
+    parts: ComposerParts
+    model: ConversationModel
+    primary: Option<ComposerPrimary> = .None
+    notice: Option<ComposerNotice> = .None
+    choices: Option<ComposerChoices> = .None
+    /// The draft in the editor.
+    key: Option<DraftKey> = .None
+    fresh_identity: str = ""
+    selections: Map<DraftKey, mac.NSRange> = Map.new()
+    /// The view owns the managers.
+    undo: Map<DraftKey, mac.Obj> = Map.new()
+    height: f64 = RESTING_HEIGHT
+    open_accounts: mac.Call = mac.Call {}
+    height_changed: mac.Call = mac.Call {}
+}
+fn Composer.me(c: Composer) -> mac.Ref<ComposerState> needs { mac.UI } { c.view.me<ComposerState>() }
+fn Composer.parts(c: Composer) -> ComposerParts needs { mac.UI } { c.me().read { s => s.parts } }
+fn Composer.model(c: Composer) -> ConversationModel needs { mac.UI } { c.me().read { s => s.model } }
+
+pub fn Composer.new(model: ConversationModel) -> Composer needs { mac.UI } {
+    let view = kit.make_surface(composer_class())
+    let parts = composer_parts()
+    let _ = view.put(ComposerState { parts, model })
+    view.own(model.owner())
+    view.add_subview(parts.material)
+    parts.editor.set_delegate(.Some(view))
+    let c = Composer { view }
+    c.connect(parts, model)
+    kit.on_layout(view, mac.Do.object() { _this => c.arrange() })
+    c
+}
+priv fn Composer.connect(c: Composer, p: ComposerParts, model: ConversationModel) needs { mac.UI } {
+    p.access.on_select(mac.Do.object() { id => if access_named(mac.text(id)) is .Some(level) { model.perform(.Access(level)) } })
+    p.engine.on_select(mac.Do.object() { id => model.perform(.Model(mac.text(id))) })
+    p.identity.on_select(mac.Do.object() { id => c.choose_harness(mac.text(id)) })
+    p.unavailable.on_press(mac.Do.object() { _sender => c.follow_notice() })
+    p.submit.on_press(mac.Do.object() { _sender => c.press_primary() })
+}
+
+/// The text view, for focus.
+pub fn Composer.editor(c: Composer) -> mac.Obj needs { mac.UI } { c.parts().editor }
+/// The height that fits the text. Listen with `on_height_change`.
+pub fn Composer.height(c: Composer) -> f64 needs { mac.UI } { c.me().read { s => s.height } }
+pub fn Composer.on_height_change(c: Composer, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = c.view.call(move b)
+    c.me().edit { s => s.height_changed = call }
+}
+/// Runs when the person asks for the accounts of a sample model.
+pub fn Composer.on_open_accounts(c: Composer, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = c.view.call(move b)
+    c.me().edit { s => s.open_accounts = call }
+}
+
+/// Shows the model's draft and choices.
+pub fn Composer.refresh(c: Composer) needs { mac.UI } {
+    let p = c.parts()
+    let (value, choices) = c.model().read { app => (composer_editor(app), composer_choices(app)) }
+    c.show_draft(value)
+    if p.placeholder.string_value() != value.prompt {
+        p.placeholder.set_string_value(value.prompt)
+        p.editor.set_accessibility_placeholder_value(value.prompt)
+    }
+    c.show_choices(choices)
+    // Assigning `editable` can synchronously update the system input
+    // context, even when switching between two editable conversations.
+    if p.editor.is_editable() != value.editable { p.editor.set_editable(value.editable) }
+    c.me().edit { s => s.notice = value.notice.clone() }
+    render_notice(p.unavailable, value.notice)
+    c.update_height()
+    c.update_submit()
+    c.view.set_needs_layout(true)
+}
+fn Composer.update_submit(c: Composer) needs { mac.UI } {
+    let p = c.parts()
+    let text = p.editor.string()
+    p.placeholder.set_hidden(!text.is_empty())
+    let value = c.model().read { app => primary_button(app, text) }
+    if c.me().read({ s => s.primary == .Some(value) }) { return }
+    c.me().edit { s => s.primary = .Some(value) }
+    render_primary(p.submit, value)
+}
+
+/// Sends the draft, unless an input method still composes it.
+pub fn Composer.send(c: Composer) needs { mac.UI } {
+    let editor = c.parts().editor
+    if editor.has_marked_text() { return }
+    let key = c.me().read { s => s.key.clone() }
+    let had_input = c.model().read { app => model.has_message(app.draft().text) }
+    c.model().perform(.Send)
+    if had_input && c.model().read({ app => app.draft().text.is_empty() }) && key is .Some(sent) {
+        c.forget_undo(sent)
+        c.me().edit { s => let _ = s.selections.remove(sent) }
+    }
+    c.focus()
+}
+/// Puts the insertion point back in the message.
+pub fn Composer.focus(c: Composer) needs { mac.UI } {
+    if c.view.window() is .Some(window) { let _ = window.make_first_responder(.Some(c.parts().editor)) }
+}
+priv fn Composer.press_primary(c: Composer) needs { mac.UI } {
+    match c.me().read({ s => s.primary }) {
+        .Some(.Send { .. }) => c.send()
+        .Some(.Stop { .. }) => c.model().perform(.Stop)
+        _ => {}
+    }
+}
+/// A menu or notice left over from another draft does nothing.
+priv fn Composer.shows_current_draft(c: Composer) -> bool needs { mac.UI } {
+    let key = c.model().read { app => draft_key(app) }
+    c.me().read { s => s.key == .Some(key.clone()) }
+}
+priv fn Composer.choose_harness(c: Composer, id: str) needs { mac.UI } {
+    if !c.shows_current_draft() { return }
+    let .Some(shown) = c.me().read({ s => s.choices.clone() }) else { return }
+    let model = c.model()
+    match model.read({ app => harness_action(app, id, shown.harness) }) {
+        .Some(.Account(account)) => model.perform(.Account(account.clone()))
+        .Some(.Harness(harness)) => model.send(.ChooseHarness(harness.clone()))
+        .Some(.Manage) => if model.read({ app => app.connected }) { model.perform(.AddAccount) } else { c.open_accounts() }
+        .None => {}
+    }
+}
+priv fn Composer.follow_notice(c: Composer) needs { mac.UI } {
+    if !c.shows_current_draft() { return }
+    let .Some(shown) = c.me().read({ s => s.notice.clone() }) else { return }
+    let model = c.model()
+    match model.read({ app => follow_notice(app, shown) }) {
+        .Ignore => {}
+        .OpenAccounts => c.open_accounts()
+        .RetryPending => model.perform(.RetryPending)
+        .Recover(recovery) => model.send(.Recover(recovery))
+    }
+}
+priv fn Composer.open_accounts(c: Composer) needs { mac.UI } { c.me().read({ s => s.open_accounts }).run() }

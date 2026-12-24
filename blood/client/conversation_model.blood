@@ -57,6 +57,8 @@ pub fn ConversationModel.perform(m: ConversationModel, action: model.Action) nee
 pub fn ConversationModel.apply(m: ConversationModel, state: model.ConnectedState) needs { mac.UI } {
     m.carry_out(m.me().edit { s => s.app.apply(state.clone()) })
 }
+/// Asks the workspace for something that the app has no rule about.
+pub fn ConversationModel.send(m: ConversationModel, intent: model.WindowIntent) needs { mac.UI } { m.carry_out([.Send(intent.clone())]) }
 /// Changes the app outside its actions, such as its drafts. Draws nothing.
 pub fn ConversationModel.edit<R>(m: ConversationModel, f: (mut model.App) -> R from { f }) -> R needs { mac.UI } {
     m.me().edit { s => f(mut s.app) }

@@ -192,7 +192,7 @@ pub fn App.can_respond(app: App, allow: bool) -> bool {
 /// Whether events of this run still count.
 pub fn App.is_running(app: App, thread: str, run: u64) -> bool { app.runs.get_view(thread) is .Some(latest) && latest == run }
 
-fn App.permits(app: App, draft: Draft) -> bool { draft.input().is_allowed(!app.selected.is_empty(), app.grant()) }
+pub fn App.permits(app: App, draft: Draft) -> bool { draft.input().is_allowed(!app.selected.is_empty(), app.grant()) }
 fn App.grant(app: App) -> Grant { Grant { project: app.has_project(), approvals: !app.connected || app.state.can_request_approval } }
 
 pub fn Draft.input(d: Draft) -> Input {

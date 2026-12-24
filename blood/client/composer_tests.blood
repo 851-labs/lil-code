@@ -1,0 +1,112 @@
+namespace client
+
+priv fn workspace() -> model.App { model.App.connect(workspace_state(), model.WindowDrafts.new(model.SavedWindow {}, false)) }
+priv fn workspace_state() -> model.ConnectedState {
+    model.ConnectedState {
+        project: "Notes", provider: "Codex", account_id: "a", account_name: "Personal"
+        project_id: "one", project_path: "/work/left/Notes"
+        accounts: [
+            model.ConnectedAccount { id: "a", name: "Personal", provider: "Codex", subscription: true }
+            model.ConnectedAccount { id: "b", name: "Team", provider: "OpenCode" }
+        ]
+        harnesses: [
+            model.Harness { id: "codex", name: "Codex", setup: .Subscription }
+            model.Harness { id: "opencode", name: "OpenCode", setup: .Key }
+            model.Harness { id: "claude", name: "Claude Code", setup: .Subscription }
+        ]
+        projects: [
+            model.Project { id: "one", name: "Notes", path: "/work/left/Notes" }
+            model.Project { id: "two", name: "Notes", path: "/work/right/Notes" }
+        ]
+    }
+}
+priv fn no_projects() -> Vec<str> { [] }
+
+test "Only visible billing sources can be chosen, and stale choices are ignored" {
+    let app = workspace()
+    let initial = composer_choices(app).harness
+    let ids = [item.option.id.clone() for item in initial.items()]
+    let details = [item.option.detail.clone() for item in initial.items()]
+    assert std.text.join(ids, "|") == "a|b|harness:claude|action:manage"
+    assert std.text.join(details, "|") == "Subscription|API billing|Connect subscription|"
+    assert (initial.title() ?? "") == "Codex · Subscription"
+    assert initial.description() == "Codex · Personal · Subscription"
+    assert harness_action(app, "harness:codex", initial) is .None
+    assert harness_action(app, "harness:opencode", initial) is .None
+    assert harness_action(app, "harness:claude", initial) is .Some(.Harness(id)) && id == "claude"
+    assert harness_action(app, "b", initial) is .Some(.Account(id)) && id == "b"
+
+    app.state.accounts[0].needs_connection = true
+    assert harness_action(app, "b", initial) is .None
+    let reconnect = composer_choices(app).harness
+    assert reconnect.items()[0].option.detail == "Reconnect · Subscription"
+    assert harness_action(app, "a", reconnect) is .Some(_)
+    app.state.locked = true
+    assert harness_action(app, "b", reconnect) is .None
+    assert harness_action(app, "b", composer_choices(app).harness) is .None
+}
+
+test "The project menu tells same-named folders apart and keeps hidden ones out" {
+    let app = workspace()
+    let .Some(original) = context_choices(app, no_projects()) else { assert false }
+    assert original.project.selection() == "folder:one"
+    let details = [o.detail.clone() for o in original.project.options() if o.title == "Notes"]
+    assert std.text.join(details, "|") == "left|right"
+
+    let hidden = toggled_projects(app, "folder:two", original, no_projects())
+    assert hidden.len() == 1 && hidden[0] == "two"
+    let .Some(shorter) = context_choices(app, hidden) else { assert false }
+    assert shorter.project.options().find_index({ o => o.id == "folder:two" }) is .None
+    assert shorter.project.management() is .Some(rows) && rows.find_index({ r => r.title == "Show Notes" }) is .Some(_)
+    assert project_action(app, "folder:two", original, hidden) is .None
+    assert project_action(app, "folder:two", shorter, hidden) is .None
+    app.state.locked = true
+    assert toggled_projects(app, "folder:two", shorter, hidden).len() == 1
+    app.state.locked = false
+    assert toggled_projects(app, "folder:two", shorter, hidden).is_empty()
+    assert project_action(app, "folder:two", original, no_projects()) is .Some(.ChooseProject(id)) && id == "two"
+}
+
+test "A chosen folder stays in the menu while the catalog catches up" {
+    let app = workspace()
+    let _ = app.state.projects.remove(0)?
+    let .Some(menu) = context_choices(app, no_projects()) else { assert false }
+    let chosen = menu.project.options().find { o => o.id == menu.project.selection() }
+    assert chosen is .Some(row) && row.detail == "left"
+    app.state.show_archived_conversation()
+    assert context_choices(app, no_projects()) is .None
+    assert !composer_choices(app).harness.enabled
+}
+
+test "Recovery is checked again when a window becomes locked" {
+    let app = workspace()
+    app.state.notice = "Refresh"
+    app.state.recovery = .Some(.Refresh)
+    let .Some(shown) = composer_notice(app) else { assert false }
+    assert shown.inline && follow_notice(app, shown) == NoticeStep.Recover(.Refresh)
+    app.state.recovery = .Some(.Reconnect)
+    assert follow_notice(app, shown) == NoticeStep.Ignore
+    app.state.recovery = .Some(.Refresh)
+    app.state.locked = true
+    assert follow_notice(app, shown) == NoticeStep.Ignore
+    assert composer_notice(app) is .Some(locked) && locked.action is .None
+}
+
+test "A disconnected sample asks the host for accounts" {
+    let app = model.App.sample(model.MockClient {})
+    assert composer_notice(app) is .None
+    let _ = app.perform(.Connection { account: "work", host: .Mac, enabled: false })
+    let .Some(shown) = composer_notice(app) else { assert false }
+    assert shown.title == "Connect Work on This Mac in Accounts"
+    assert follow_notice(app, shown) == NoticeStep.OpenAccounts
+}
+
+test "Undo follows a draft to another account, but not to a new grant" {
+    let app = workspace()
+    let before = draft_key(app)
+    app.state.account_id = "b"
+    assert draft_key(app).continues_draft(before)
+    app.state.account_id = "a"
+    app.state.authorization_id = "next"
+    assert draft_key(app) != before && !draft_key(app).continues_draft(before)
+}

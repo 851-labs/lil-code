@@ -1,0 +1,61 @@
+/// The composer's pickers. Compare these inputs before constructing option lists:
+/// streaming a reply, typing and selecting text don't change the pickers.
+namespace client
+
+@derive(Eq) struct ComposerChoices { access: Option<AccessMenu>, engine: Option<ModelMenu>, harness: HarnessMenu }
+
+@derive(Eq) struct AccessMenu { levels: Vec<model.Access>, selected: model.Access, project: str, enabled: bool }
+
+fn AccessMenu.options(m: AccessMenu) -> Vec<kit.ComboOption> {
+    [kit.ComboOption.new(level.name(), level.name(), access_symbol(level)) for level in m.levels]
+}
+fn AccessMenu.help(m: AccessMenu) -> str {
+    match m.selected {
+        .None => "No file access or commands in ${m.project}."
+        .ReadOnly => "Read files in ${m.project}. No edits or commands."
+        .Ask => "Read files in ${m.project}. Ask before each edit or command."
+    }
+}
+fn AccessMenu.title(m: AccessMenu, compact: bool) -> str {
+    if compact && m.selected == model.Access.Ask { "Ask to edit or run" } else { m.selected.name() }
+}
+priv fn access_symbol(access: model.Access) -> str {
+    match access {
+        .None => "lock"
+        .ReadOnly => "eye"
+        .Ask => "checkmark.shield"
+    }
+}
+fn access_named(name: str) -> Option<model.Access> {
+    for access in model.Access.all() { if access.name() == name { return .Some(access) } }
+    .None
+}
+
+@derive(Eq) struct ModelMenu { provider: str, models: Vec<str>, selected: str, enabled: bool }
+
+fn ModelMenu.options(m: ModelMenu) -> Vec<kit.ComboOption> {
+    let symbol = provider_symbol(m.provider, "cpu")
+    [kit.ComboOption { section: m.provider.clone(), ..kit.ComboOption.new(name, name, symbol) } for name in m.models]
+}
+fn ModelMenu.help(m: ModelMenu) -> str { "Choose a ${m.provider} model" }
+fn ModelMenu.title(m: ModelMenu, compact: bool) -> str { if compact { m.selected.clone() } else { "${m.provider} · ${m.selected}" } }
+
+/// A harness's mark, or a system symbol when it has none.
+fn provider_symbol(provider: str, other: str) -> str {
+    if kit.HarnessSymbol.for_provider(provider) is .Some(mark) { mark.resource() } else { other.clone() }
+}
+
+fn composer_choices(app: model.App) -> ComposerChoices {
+    let draft = app.draft()
+    let access: Option<AccessMenu> = if app.has_project() {
+        .Some(AccessMenu { levels: app.access_options(), selected: draft.access, project: app.project_label(), enabled: app.can_choose_access() })
+    } else { .None }
+    if app.connected { return ComposerChoices { access, engine: .None, harness: connected_harness(app) } }
+    let sample = app.account()
+    let models: Vec<str> = if sample is .Some(a) { a.models.clone() } else { [] }
+    ComposerChoices {
+        access
+        engine: .Some(ModelMenu { provider: draft.identity.provider.clone(), models, selected: draft.identity.model.clone(), enabled: !app.browsing() })
+        harness: sample_harness(app, sample)
+    }
+}

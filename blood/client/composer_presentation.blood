@@ -1,0 +1,91 @@
+/// What the composer shows, worked out from the window's app.
+namespace client
+
+@derive(Copy, Eq) pub enum ComposerPrimary { Send { enabled: bool }, Stop { enabled: bool }, WaitingForApproval }
+
+@derive(Eq) struct ComposerNotice { title: str, action: Option<ComposerNoticeAction>, inline: bool }
+@derive(Copy, Eq) enum ComposerNoticeAction { Accounts, Recover(model.Recovery) }
+
+struct ComposerEditor {
+    key: DraftKey
+    fresh_identity: str
+    text: str
+    prompt: str
+    editable: bool
+    notice: Option<ComposerNotice>
+}
+
+/// The same identity owns editor history, navigation and open draft menus.
+@derive(Eq, Hash) pub struct DraftKey {
+    pub project: str = ""
+    pub thread: str = ""
+    pub authorization_id: str = ""
+    pub account_id: str = ""
+    pub project_id: str = ""
+    pub project_binding: str = ""
+}
+pub fn draft_key(app: model.App) -> DraftKey {
+    let key = DraftKey { project: app.project.clone(), thread: app.selected.clone() }
+    if !app.connected { return key }
+    let scope = app.state.editor_scope()
+    DraftKey {
+        authorization_id: scope.authorization_id.clone(), account_id: scope.account_id.clone()
+        project_id: scope.project_id.clone(), project_binding: scope.project_binding.clone(), ..key
+    }
+}
+/// Only an explicit handoff of the same unsent draft can carry undo
+/// across an account or folder change. Replacing a grant starts fresh.
+pub fn DraftKey.continues_draft(key: DraftKey, previous: DraftKey) -> bool {
+    previous.thread.is_empty() && key.thread.is_empty()
+        && (previous.account_id != key.account_id || previous.project_id != key.project_id)
+}
+
+fn composer_editor(app: model.App) -> ComposerEditor {
+    ComposerEditor {
+        key: draft_key(app), fresh_identity: if app.connected { app.state.fresh_identity.clone() } else { "" }
+        text: app.draft().text.clone()
+        prompt: if app.selected.is_empty() { "Ask anything…" } else { "Ask a follow-up…" }
+        editable: !app.browsing() && (!app.connected || app.state.accepts_draft_edits())
+        notice: composer_notice(app)
+    }
+}
+
+/// Typing only changes the primary action. It never needs to rebuild a menu.
+fn primary_button(app: model.App, text: str) -> ComposerPrimary {
+    match app.phase() {
+        .Streaming => .Stop { enabled: app.can_stop() }
+        .Waiting(_) => .WaitingForApproval
+        .Idle | .Failed(_) => .Send { enabled: app.can_send(text) }
+    }
+}
+
+fn composer_notice(app: model.App) -> Option<ComposerNotice> {
+    if app.connected {
+        if app.state.notice.is_empty() { return .None }
+        let recovery = app.state.recovery
+        let action: Option<ComposerNoticeAction> = if !app.state.locked && recovery is .Some(r) { .Some(.Recover(r)) } else { .None }
+        return .Some(ComposerNotice { title: app.state.notice.clone(), action, inline: true })
+    }
+    if app.browsing() { return .Some(ComposerNotice { title: "Archived conversation", action: .None, inline: false }) }
+    if !app.available() {
+        let name = if app.account() is .Some(a) { a.name.clone() } else { "Choose Harness" }
+        let host = app.draft().identity.host.name()
+        return .Some(ComposerNotice { title: "Connect $name on $host in Accounts", action: .Some(.Accounts), inline: false })
+    }
+    if app.permits(app.draft()) { return .None }
+    .Some(ComposerNotice { title: "Choose project access to start a worktree", action: .None, inline: false })
+}
+
+/// What a click on the notice does.
+@derive(Eq) enum NoticeStep { Ignore, OpenAccounts, RetryPending, Recover(model.Recovery) }
+
+/// An old click must not turn a retry into a new recovery action.
+fn follow_notice(app: model.App, shown: ComposerNotice) -> NoticeStep {
+    if !(composer_notice(app) is .Some(now) && now == shown) { return .Ignore }
+    match shown.action {
+        .None => .Ignore
+        .Some(.Accounts) => .OpenAccounts
+        .Some(.Recover(.Retry)) => .RetryPending
+        .Some(.Recover(recovery)) => .Recover(recovery)
+    }
+}

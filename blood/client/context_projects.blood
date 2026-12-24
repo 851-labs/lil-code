@@ -1,0 +1,80 @@
+/// The project picker's rows.
+namespace client
+
+@derive(Eq) enum ProjectCatalog {
+    Workspace { folders: Vec<model.Project>, hidden: Vec<str> }
+    Samples(Vec<str>)
+}
+@derive(Eq) struct ProjectMenu {
+    catalog: ProjectCatalog
+    name: str
+    /// The chosen project, or empty.
+    id: str
+    path: str
+}
+
+fn project_menu(app: model.App, hidden: Vec<str>) -> ProjectMenu {
+    if app.connected {
+        return ProjectMenu {
+            catalog: .Workspace { folders: app.state.projects.clone(), hidden: hidden.clone() }
+            name: app.project.clone(), id: app.state.project_id.clone(), path: app.state.project_path.clone()
+        }
+    }
+    ProjectMenu { catalog: .Samples(app.projects.clone()), name: app.project.clone(), id: if app.has_project() { app.project.clone() } else { "" }, path: "" }
+}
+fn ProjectMenu.is_sample(m: ProjectMenu) -> bool { m.catalog is .Samples(_) }
+fn ProjectMenu.selection(m: ProjectMenu) -> str { if m.id.is_empty() { "none" } else { folder_row(m.id) } }
+
+/// A row's ID and the project behind it.
+fn folder_row(id: str) -> str { "folder:$id" }
+fn folder_of(row: str) -> Option<str> { if row.starts_with("folder:") { .Some(row[7..row.len()].clone()) } else { .None } }
+priv fn add_folder() -> kit.ComboOption { kit.ComboOption.new("add", "Add Project…", "folder.badge.plus") }
+
+/// The rows of "Manage Projects…". Samples can't be hidden.
+fn ProjectMenu.management(m: ProjectMenu) -> Option<Vec<kit.ComboOption>> {
+    match m.catalog {
+        .Samples(_) => .None
+        .Workspace { folders, hidden } => {
+            let rows = [visibility_row(folder, hidden.contains(folder.id)) for folder in folders]
+            rows.push(add_folder())
+            .Some(rows)
+        }
+    }
+}
+priv fn visibility_row(folder: model.Project, hidden: bool) -> kit.ComboOption {
+    let (verb, symbol) = if hidden { ("Show", "eye") } else { ("Hide", "eye.slash") }
+    kit.ComboOption {
+        detail: folder.path.clone(), section: "Show or hide in the project picker"
+        ..kit.ComboOption.new(folder_row(folder.id), "$verb ${folder.name}", symbol)
+    }
+}
+
+fn ProjectMenu.options(m: ProjectMenu) -> Vec<kit.ComboOption> {
+    let options = [kit.ComboOption.new("none", "No Project", "minus.circle")]
+    match m.catalog {
+        .Samples(names) => for name in names { options.push(kit.ComboOption.new(folder_row(name), name, "folder")) }
+        .Workspace { folders, hidden } => {
+            let known = m.with_chosen(folders)
+            for folder in known {
+                if folder.id == m.id || !hidden.contains(folder.id) { options.push(project_row(folder, known)) }
+            }
+            options.push(add_folder())
+            options.push(kit.ComboOption.new("manage", "Manage Projects…", "slider.horizontal.3"))
+        }
+    }
+    options
+}
+/// A registered scope can arrive before the next catalog snapshot.
+priv fn ProjectMenu.with_chosen(m: ProjectMenu, folders: Vec<model.Project>) -> Vec<model.Project> {
+    let known = folders.clone()
+    if m.id.is_empty() || known.find_index({ f => f.id == m.id }) is .Some(_) { return known }
+    known.push(model.Project { id: m.id.clone(), name: m.name.clone(), path: if m.path.is_empty() { m.name.clone() } else { m.path.clone() } })
+    known
+}
+/// Same-named folders show enough of their parent path to tell them apart.
+priv fn project_row(folder: model.Project, known: Vec<model.Project>) -> kit.ComboOption {
+    let name = std.text.lower(folder.name)
+    let peers = [f.path.clone() for f in known if std.text.lower(f.name) == name]
+    let detail = if peers.len() > 1 { model.Project.parent(folder.path, peers) } else { "" }
+    kit.ComboOption { detail, keywords: folder.path.clone(), ..kit.ComboOption.new(folder_row(folder.id), folder.name, "folder") }
+}

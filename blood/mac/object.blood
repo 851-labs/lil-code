@@ -35,6 +35,8 @@ pub fn Obj.address(o: Obj) -> u64 { o.raw }
 pub fn Obj.is_a(o: Obj, class: Obj) -> bool needs { Kit } { Kit.is_kind(o, class) }
 /// Keeps `child` alive for as long as `o` lives.
 pub fn Obj.own(o: Obj, child: Obj) needs { Kit } { Kit.associate(o, child.raw, child, 1) }
+/// Lets go of what `own` kept.
+pub fn Obj.disown(o: Obj, child: Obj) needs { Kit } { Kit.associate(o, child.raw, Obj { raw: 0 }, 1) }
 
 pub fn array(items: Vec<Obj>) -> Obj needs { Kit } {
     let a = NSMutableArray.make()

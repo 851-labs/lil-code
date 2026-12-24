@@ -1,0 +1,75 @@
+/// How the composer's controls show their state. They work the same in the
+/// composer and on an isolated component page.
+namespace client
+
+pub fn render_primary(b: kit.ActionButton, state: ComposerPrimary) needs { mac.UI } {
+    let (icon, enabled, name, tip) = match state {
+        .Send { enabled } => ("arrow.up", enabled, "Send", "Send  ${Shortcut.Send.definition().description()}")
+        .Stop { enabled } => ("stop.fill", enabled, "Stop", Shortcut.Stop.help("Stop"))
+        .WaitingForApproval => ("arrow.up", false, "Send", "Respond to the pending request first")
+    }
+    b.set_icon(icon)
+    b.view.set_enabled(enabled)
+    b.view.set_tool_tip(tip)
+    b.view.set_accessibility_label(name)
+}
+fn render_notice(b: kit.ActionButton, value: Option<ComposerNotice>) needs { mac.UI } {
+    b.view.set_hidden(value is .None)
+    b.view.set_enabled(value is .Some(n) && n.action is .Some(_))
+    if value is .Some(n) && n.inline { b.view.set_line_break_mode(mac.NSLineBreakByTruncatingMiddle) }
+    let title = if value is .Some(n) { n.title.clone() } else { "" }
+    if b.view.title() != title { b.caption(title) }
+}
+
+fn Composer.show_choices(c: Composer, next: ComposerChoices) needs { mac.UI } {
+    let p = c.parts()
+    let previous = c.me().read { s => s.choices.clone() }
+    c.me().edit { s => s.choices = .Some(next.clone()) }
+    if !(previous is .Some(was) && was.access == next.access) { p.show_access(next.access) }
+    if !(previous is .Some(was) && was.engine == next.engine) { p.show_engine(next.engine) }
+    if next.harness.connecting_to.is_empty() || mac.reduces_motion() { p.progress.stop_animation(.None) } else { p.progress.start_animation(.None) }
+    if !(previous is .Some(was) && was.harness == next.harness) { p.show_harness(next.harness) }
+}
+priv fn ComposerParts.show_access(p: ComposerParts, menu: Option<AccessMenu>) needs { mac.UI } {
+    p.access.view.set_hidden(menu is .None)
+    p.access.view.set_enabled(menu is .Some(m) && m.enabled)
+    p.lock.set_hidden(menu is .Some(_))
+    p.no_project.set_hidden(menu is .Some(_))
+    let .Some(value) = menu else {
+        p.access.dismiss()
+        return
+    }
+    let options = value.options()
+    if p.access.options() != options || p.access.selected_id() != value.selected.name() { p.access.update(options, value.selected.name()) }
+    p.access.view.set_tool_tip(value.help())
+    p.access.view.set_accessibility_help(value.help())
+}
+priv fn ComposerParts.show_engine(p: ComposerParts, menu: Option<ModelMenu>) needs { mac.UI } {
+    p.engine.view.set_hidden(menu is .None)
+    p.engine.view.set_enabled(menu is .Some(m) && m.enabled)
+    if menu is .Some(value) {
+        p.engine.update(value.options(), value.selected)
+        p.engine.view.set_tool_tip(value.help())
+    }
+}
+priv fn ComposerParts.show_harness(p: ComposerParts, menu: HarnessMenu) needs { mac.UI } {
+    let connecting = !menu.connecting_to.is_empty()
+    p.identity.view.set_enabled(menu.enabled)
+    p.identity.view.set_hidden(connecting)
+    p.connecting.set_hidden(!connecting)
+    if connecting {
+        p.identity.dismiss()
+        p.connecting.set_string_value("Connecting to ${menu.connecting_to}…")
+        return
+    }
+    let options = menu.options()
+    let changed = p.identity.options() != options
+    // Never change which billing source Return will select in an open menu.
+    if changed { p.identity.dismiss() }
+    if changed || p.identity.selected_id() != menu.selected { p.identity.update(options, menu.selected) }
+    if menu.title() is .Some(title) && p.identity.view.title() != title { p.identity.view.set_title(title) }
+    p.identity.set_image(kit.symbol_image(menu.icon()))
+    p.identity.view.set_tool_tip(menu.tool_tip())
+    p.identity.view.set_accessibility_value(.Some(mac.ns(menu.description())))
+    p.identity.view.set_accessibility_help(menu.help())
+}

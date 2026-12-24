@@ -89,7 +89,7 @@ pub fn ComboBox.update(b: ComboBox, options: Vec<ComboOption>, selected: str) ne
         s.selected = if at.is_some() { selected.clone() } else { "" }
     }
     b.view.set_title(title)
-    b.set_image(mac.NSImage.image_with_system_symbol_name_accessibility_description(symbol, ""))
+    b.set_image(symbol_image(symbol))
     b.view.set_accessibility_value(if at.is_some() { Option.Some(mac.ns(title)) } else { .None })
     b.refresh_panel()
 }

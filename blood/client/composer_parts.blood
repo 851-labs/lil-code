@@ -1,0 +1,103 @@
+/// The composer's views, before they show anything.
+namespace client
+
+fn composer_parts() -> ComposerParts needs { mac.UI } {
+    let editor = message_editor()
+    let placeholder = kit.text_label("")
+    placeholder.set_font(editor.font())
+    placeholder.set_text_color(.Some(mac.NSColor.placeholder_text_color()))
+    placeholder.set_accessibility_element(false)
+    let controls = kit.surface()
+    let p = ComposerParts {
+        editor, scroll: kit.scroll_view(editor, false), material: glass(controls), controls, placeholder
+        access: access_box(), lock: lock_image(), no_project: no_project_label()
+        identity: identity_box(), connecting: connecting_label(), progress: spinner(), engine: engine_box()
+        unavailable: kit.ActionButton.new(kit.ButtonLook { icon: "exclamationmark.circle" })
+        submit: kit.ActionButton.circular("arrow.up", "Send", .Standard)
+    }
+    kit.add(controls, [
+        p.placeholder, p.scroll, p.access.view, p.lock, p.no_project, p.identity.view, p.connecting, p.progress
+        p.engine.view, p.unavailable.view, p.submit.view
+    ])
+    p
+}
+
+/// Plain text, exactly as typed: nothing is replaced, corrected or underlined.
+priv fn message_editor() -> mac.Obj needs { mac.UI } {
+    let editor = mac.make_view(mac.NSTextView.class_())
+    editor.set_rich_text(false)
+    editor.set_automatic_quote_substitution_enabled(false)
+    editor.set_automatic_dash_substitution_enabled(false)
+    editor.set_automatic_text_replacement_enabled(false)
+    editor.set_automatic_spelling_correction_enabled(false)
+    editor.set_continuous_spell_checking_enabled(false)
+    editor.set_draws_background(false)
+    editor.set_allows_undo(true)
+    editor.set_horizontally_resizable(false)
+    editor.set_vertically_resizable(true)
+    editor.set_text_container_inset(mac.size(0.0, 0.0))
+    if editor.text_container() is .Some(container) {
+        container.set_line_fragment_padding(0.0)
+        container.set_width_tracks_text_view(true)
+    }
+    editor.set_autoresizing_mask(mac.NSViewWidthSizable)
+    editor.set_font(.Some(ReplyFont.body()))
+    editor.set_text_color(.Some(mac.NSColor.text_color()))
+    editor.set_accessibility_label("Message")
+    editor
+}
+priv fn glass(content: mac.Obj) -> mac.Obj needs { mac.UI } {
+    let glass = mac.make_view(mac.NSGlassEffectView.class_())
+    glass.set_corner_radius(24.0)
+    glass.set_content_view(.Some(content))
+    glass
+}
+
+priv fn access_box() -> kit.ComboBox needs { mac.UI } {
+    kit.ComboBox.new(kit.ComboLook {
+        label: "Access", placeholder: "Search access levels…", placement: kit.PopperPlacement { side: .Above }, keeps_menu_in_window: true
+    })
+}
+/// The menu leaves room for "New Chat with Claude Code" next to the billing
+/// description. It still fits inside the available window.
+priv fn identity_box() -> kit.ComboBox needs { mac.UI } {
+    let box = kit.ComboBox.new(kit.ComboLook {
+        label: "Choose Harness", placeholder: "Search harnesses…", placement: kit.PopperPlacement { side: .Above, alignment: .Trailing }
+        maximum_menu_width: 440.0, keeps_menu_in_window: true
+    })
+    box.view.set_line_break_mode(mac.NSLineBreakByTruncatingMiddle)
+    box
+}
+priv fn engine_box() -> kit.ComboBox needs { mac.UI } {
+    kit.ComboBox.new(kit.ComboLook {
+        label: "Model", placeholder: "Search models…", placement: kit.PopperPlacement { side: .Above, alignment: .Trailing }
+        keeps_menu_in_window: true
+    })
+}
+
+priv fn lock_image() -> mac.Obj needs { mac.UI } {
+    let lock = mac.make_view(mac.NSImageView.class_())
+    lock.set_accessibility_element(false)
+    lock.set_content_tint_color(.Some(mac.NSColor.secondary_label_color()))
+    lock.set_image(kit.symbol_image("lock"))
+    lock
+}
+priv fn no_project_label() -> mac.Obj needs { mac.UI } {
+    hint(model.Access.None.name(), "Choose a project below the New Thread composer to set file access.")
+}
+priv fn connecting_label() -> mac.Obj needs { mac.UI } { hint("", "You can type now. Send when the account is ready.") }
+/// A quiet label that explains itself on hover and to VoiceOver.
+priv fn hint(text: str, help: str) -> mac.Obj needs { mac.UI } {
+    let label = kit.label(text, 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightMedium())
+    label.set_tool_tip(help)
+    label.set_accessibility_help(help)
+    label
+}
+priv fn spinner() -> mac.Obj needs { mac.UI } {
+    let progress = mac.make_view(mac.NSProgressIndicator.class_())
+    progress.set_style(mac.NSProgressIndicatorStyleSpinning.to_i64())
+    progress.set_control_size(mac.NSControlSizeSmall)
+    progress.set_displayed_when_stopped(false)
+    progress.set_accessibility_element(false)
+    progress
+}
