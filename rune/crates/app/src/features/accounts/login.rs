@@ -37,7 +37,8 @@ const COPIED: Duration = Duration::from_secs(60);
 #[derive(Default)]
 pub(super) struct Login {
     gate: Gate,
-    devices: Vec<Device>,
+    /// Nothing until the list is read.
+    devices: Option<Vec<Device>>,
     devices_failure: Option<Failure>,
     host: Option<String>,
     account: Option<String>,
@@ -49,6 +50,11 @@ pub(super) struct Login {
 }
 
 impl Login {
+    #[cfg(test)]
+    pub fn devices_failed(&self) -> bool {
+        self.devices_failure.is_some()
+    }
+
     pub fn settled(&mut self) {
         crate::features::clear(&mut self.failure);
         if let Some(session) = &mut self.session {
@@ -240,7 +246,7 @@ pub(super) fn load_devices(app: &mut App) {
             match result {
                 Ok(list) => {
                     login.devices_failure = None;
-                    login.devices = list
+                    let paired = list
                         .devices
                         .into_iter()
                         .filter(|device| {
@@ -248,6 +254,7 @@ pub(super) fn load_devices(app: &mut App) {
                                 && !list.revoked.contains(&device.device_id)
                         })
                         .collect();
+                    login.devices = Some(paired);
                 }
                 Err(failure) => login.devices_failure = Some(failure),
             }
@@ -268,11 +275,10 @@ fn eligible(app: &App) -> impl Iterator<Item = &Entry> {
 /// The chosen computer and account, or the only ones there are.
 fn choice(app: &App) -> (Option<&Device>, Option<&Entry>) {
     let login = &app.features.accounts.login;
+    let devices = login.devices.as_deref().unwrap_or_default();
     let device = match &login.host {
-        Some(id) => login.devices.iter().find(|d| d.device_id == *id),
-        None => (login.devices.len() == 1)
-            .then(|| login.devices.first())
-            .flatten(),
+        Some(id) => devices.iter().find(|d| d.device_id == *id),
+        None => (devices.len() == 1).then(|| devices.first()).flatten(),
     };
     let account = match &login.account {
         Some(id) => eligible(app).find(|a| a.account_id == *id),
@@ -545,10 +551,18 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
         "Sign in on another computer",
         "Sign a paired Linux computer in to a subscription, using the browser on this one.",
     ));
-    if let Some(failure) = &login.devices_failure {
+    let known = |failure: &&Failure| login.devices.is_some() && app.bannered(failure);
+    let failure = login.devices_failure.as_ref();
+    if let Some(failure) = failure.filter(|failure| !known(failure)) {
         card = card.child(ui::failure(k, failure).key("devices-failure"));
     }
-    if login.devices.is_empty() {
+    let Some(devices) = &login.devices else {
+        return Some(match failure {
+            Some(_) => card,
+            None => card.child(ui::note(k, "Looking for paired computers…")),
+        });
+    };
+    if devices.is_empty() {
         return Some(card.child(ui::note(
             k,
             "No other computers are paired. Pair one in Devices first.",
@@ -567,7 +581,7 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> Option<El> {
         }
     }
     let (device, account) = choice(app);
-    let hosts = login.devices.iter().map(|device| {
+    let hosts = devices.iter().map(|device| {
         SelectOption::new(&device.device_id, &device.address).detail(device.last_sync.map_or_else(
             || "Never synced".into(),
             |at| format!("Synced {}", ui::ago(at, now_ms())),
@@ -657,6 +671,7 @@ fn progress(app: &App, k: &Kit, session: &Session) -> El {
         .login
         .devices
         .iter()
+        .flatten()
         .find(|device| device.device_id == session.owner_id)
         .map_or("that computer", |device| &device.address);
     use BadgeVariant::{Accent, Neutral, Success, Warning};
@@ -794,7 +809,7 @@ impl Login {
     }
 
     pub(super) fn address(&self) -> &str {
-        &self.devices[0].address
+        &self.devices.as_ref().unwrap()[0].address
     }
 }
 

@@ -560,7 +560,8 @@ pub(super) fn view(app: &App, k: &Kit) -> El {
         "Devices",
         "Paired devices sync directly with each other over an encrypted connection.",
     ));
-    if let Some(failure) = &state.failure {
+    let known = |failure: &&Failure| state.group.is_some() && app.bannered(failure);
+    if let Some(failure) = state.failure.as_ref().filter(|f| !known(f)) {
         page = page.child(
             col()
                 .key("devices-trouble")

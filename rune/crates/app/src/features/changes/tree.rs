@@ -857,7 +857,8 @@ pub(super) fn notes(
             "Another change to this checkout isn’t finished yet. Wait for it before making one here.",
         ));
     }
-    if let Some(failure) = state.failure.as_ref().or(state.branch_failure.as_ref()) {
+    let failure = state.failure.as_ref().or(state.branch_failure.as_ref());
+    if let Some(failure) = failure.filter(|failure| !app.bannered(failure)) {
         notes.push(words::trouble(k, failure));
     }
     let warn = |title: &str, words: &str| {

@@ -815,7 +815,7 @@ fn switching_projects_drops_the_old_one() {
     wait(&mut ui, "the tool to stop", |app| {
         app.notices
             .iter()
-            .any(|n| n.text.contains("“slow” finished"))
+            .any(|n| n.text.contains("“slow” didn’t finish"))
     });
     assert!(!ui.tree().contains("Stopped after 10 seconds"));
     press(&mut ui, "combobox", "Project");
@@ -1218,4 +1218,52 @@ fn settling_something_else_keeps_an_unconfirmed_discovery() {
     ui.settle();
     let after = count(&mut ui);
     assert!(after > 0, "nothing says that the program may have run");
+}
+
+/// The person looks elsewhere while a tool runs, and it doesn't work out.
+#[test]
+fn a_tool_that_failed_is_never_said_to_have_finished() {
+    use crate::recovery::{Act, tapped};
+    let (mut ui, tap) = tapped(Server::start());
+    ui.project("Sample");
+    let path = program(&ui);
+    open(&mut ui, "Sample");
+    approve(&mut ui, &path, false, &["echo"]);
+    press(&mut ui, "button", "Use echo");
+    fill(&mut ui, "message", "hi");
+    // The program changes, so the server refuses to run it.
+    let source = fs::read_to_string(&path).unwrap();
+    fs::write(&path, format!("{source}\n// Changed\n")).unwrap();
+    press(&mut ui, "button", "Run…");
+    ui.act(|app| app.notices.clear());
+    tap.set("mcp.call", Act::HoldReply);
+    ui.press("button", "Run tool");
+    ui.act(|app| app.go(Route::Settings(Section::General)));
+    tap.pass();
+    wait(&mut ui, "the notice", |app| !app.notices.is_empty());
+    let said: Vec<String> = ui.app().notices.iter().map(|n| n.text.clone()).collect();
+    assert!(
+        said.iter().any(|words| words.contains("didn’t finish")),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn a_stopped_tool_is_never_said_to_have_finished() {
+    let mut ui = Ui::start();
+    ui.project("Sample");
+    let path = program(&ui);
+    open(&mut ui, "Sample");
+    approve(&mut ui, &path, false, &["slow"]);
+    press(&mut ui, "button", "Use slow");
+    press(&mut ui, "button", "Run…");
+    ui.act(|app| app.notices.clear());
+    ui.press("button", "Run tool");
+    ui.act(|app| app.go(Route::Settings(Section::General)));
+    wait(&mut ui, "the notice", |app| !app.notices.is_empty());
+    let said: Vec<String> = ui.app().notices.iter().map(|n| n.text.clone()).collect();
+    assert!(
+        said.iter().any(|words| words.contains("didn’t finish")),
+        "{said:?}"
+    );
 }

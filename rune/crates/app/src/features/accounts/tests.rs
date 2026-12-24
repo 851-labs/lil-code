@@ -921,7 +921,7 @@ fn pair(ui: &mut Ui) -> Server {
 #[test]
 fn a_paired_computer_reports_why_it_cannot_sign_in() {
     let mut ui = accounts();
-    assert!(ui.tree().contains("No other computers are paired"));
+    ui.until_says("No other computers are paired");
     save(&ui, "codex", "subscription", "Work");
     ui.until("the account", |app| app.shared.accounts.len() == 1);
     let mut host = pair(&mut ui);
@@ -1383,4 +1383,23 @@ fn removing_an_account_names_the_tasks_that_use_it() {
     ui.press("button", "Remove Work key");
     let body = ui.app().confirm.as_ref().unwrap().body.clone();
     assert!(body.contains("Tasks that use it will fail"), "{body}");
+}
+
+/// Not having read the list isn't the same as an empty one.
+#[test]
+fn computers_that_cant_be_listed_arent_said_to_be_missing() {
+    use crate::recovery::{Act, tapped};
+    let (mut ui, tap) = tapped(Server::start());
+    ui.until("the stream", |app| app.live);
+    tap.set("device.list", Act::LoseReply);
+    settings(&mut ui, Section::Accounts);
+    ui.until("the failure", |app| {
+        app.features.accounts.login.devices_failed()
+    });
+    ui.pause();
+    assert!(ui.tree().contains("Sign in on another computer"));
+    assert!(!ui.tree().contains("No other computers are paired"));
+    tap.pass();
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until_says("No other computers are paired");
 }

@@ -311,7 +311,8 @@ pub(super) fn view(app: &App, thread: &Thread, k: &Kit, layer: &mut Vec<El>) -> 
     }
     let turn = state.turn();
     let mut page = col().w_full().h_full().child(picker(state, k, layer));
-    if let Some(failure) = &state.failure {
+    let failure = state.failure.as_ref();
+    if let Some(failure) = failure.filter(|failure| !app.bannered(failure)) {
         page = page.child(
             col()
                 .key("trouble")

@@ -458,7 +458,11 @@ fn save_name(app: &mut App) {
                 let words = naming.words.text.trim();
                 // What was typed since is a newer name, so go on with that.
                 if naming.sent.as_ref().is_some_and(|sent| sent.words != words) {
-                    (naming.saving, naming.sent, naming.failure) = (false, None, None);
+                    // The older name would look like no change.
+                    if let Some(sent) = naming.sent.take() {
+                        naming.before = sent.words;
+                    }
+                    (naming.saving, naming.failure) = (false, None);
                 } else {
                     renamed(app);
                 }
@@ -573,7 +577,9 @@ pub fn view(app: &App, k: &Kit) -> El {
     }
 
     let loads = &shown.loads;
-    if let Some(failure) = &loads.projects_failure {
+    let known = |failure: &&Failure| loads.projects_ready && app.bannered(failure);
+    let failure = loads.projects_failure.as_ref();
+    if let Some(failure) = failure.filter(|failure| !known(failure)) {
         page = page.child(ui::failure(k, failure)).child(ui::button(
             k,
             "projects-retry",

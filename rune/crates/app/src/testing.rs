@@ -213,6 +213,21 @@ impl Ui {
         }
     }
 
+    /// The same, until it can be used. A disabled control ignores a press
+    /// without a word.
+    #[track_caller]
+    fn until_ready(&mut self, role: &str, name: &str) {
+        self.until_shown(role, name);
+        let start = Instant::now();
+        while self.disabled(role, name) {
+            if start.elapsed() > Duration::from_secs(10) {
+                panic!("{role} “{name}” stays disabled\n{}", self.tree());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            self.settle();
+        }
+    }
+
     /// Wait for words anywhere on screen.
     #[track_caller]
     pub fn until_says(&mut self, words: &str) {
@@ -233,16 +248,7 @@ impl Ui {
     /// Press a control by its accessible role and name, scrolling to it first.
     #[track_caller]
     pub fn press(&mut self, role: &str, name: &str) {
-        self.until_shown(role, name);
-        // A disabled control ignores a click without a word.
-        let start = Instant::now();
-        while self.disabled(role, name) {
-            if start.elapsed() > Duration::from_secs(10) {
-                panic!("{role} “{name}” stays disabled\n{}", self.tree());
-            }
-            std::thread::sleep(Duration::from_millis(10));
-            self.settle();
-        }
+        self.until_ready(role, name);
         // Something that loads meanwhile can push it away again, so go on
         // until scrolling no longer moves it.
         for _ in 0..10 {
@@ -382,7 +388,7 @@ impl Ui {
     /// Focus a control as Tab would, then press Space.
     #[track_caller]
     pub fn space(&mut self, role: &str, name: &str) {
-        self.until_shown(role, name);
+        self.until_ready(role, name);
         self.rt().focus_by_role(role, name);
         self.settle();
         let space = || rune::KeyEvent {
@@ -596,7 +602,7 @@ impl Ui {
             self.settle();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        panic!("“{words}” wasn’t said, only {heard:?}");
+        panic!("“{words}” wasn’t said, only {heard:?}\n{}", self.stuck());
     }
 
     /// Everything said to a screen reader since the last call.

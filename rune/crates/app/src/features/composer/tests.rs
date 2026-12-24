@@ -2351,3 +2351,78 @@ fn queueing_by_keyboard_goes_back_to_the_message() {
     let id = ui.app().thread_id().unwrap().to_owned();
     assert_eq!(super::words(ui.app(), &id), "two");
 }
+
+fn value(ui: &mut Ui, field: &str) -> String {
+    ui.until_shown("textbox", field);
+    fn find<'a>(node: &'a Value, field: &str) -> Option<&'a Value> {
+        if node["name"] == field && node["value"].is_string() {
+            return Some(node);
+        }
+        let mut children = node["children"].as_array()?.iter();
+        children.find_map(|child| find(child, field))
+    }
+    let tree: Value = serde_json::from_str(&ui.tree()).unwrap();
+    let node = find(&tree, field).unwrap_or_else(|| panic!("no {field}: {tree}"));
+    node["value"].as_str().unwrap_or_default().to_owned()
+}
+
+/// The same person changes the prompt on another device.
+fn change_elsewhere(ui: &mut Ui, thread: &str, words: &str) {
+    let queue = ui.call("queue.list", json!({"threadId": thread}));
+    let item = queue["items"][0]["queueId"].clone();
+    ui.call(
+        "queue.update",
+        json!({"requestId": words, "threadId": thread, "queueId": item, "prompt": words}),
+    );
+    let words = words.to_owned();
+    ui.until("the newer words", move |app| {
+        let view = app.features.composer.open.queue.view.as_ref();
+        view.is_some_and(|view| view.items[0].prompt == words)
+    });
+}
+
+#[test]
+fn an_edit_never_replaces_newer_words_unseen() {
+    let mut ui = start();
+    let id = converse(&mut ui, "question");
+    until_status(&mut ui, "waiting");
+    ui.fill("Message", "deploy to staging");
+    enter(&mut ui, Mods::default());
+    ui.until_shown("button", "Edit prompt 1");
+    ui.press("button", "Edit prompt 1");
+    ui.until_shown("textbox", "Queued prompt 1");
+    // Nothing was typed, so the editor follows.
+    change_elsewhere(&mut ui, &id, "deploy to staging, never production");
+    assert_eq!(
+        value(&mut ui, "Queued prompt 1"),
+        "deploy to staging, never production"
+    );
+    ui.hears("changed elsewhere");
+    ui.fill("Queued prompt 1", ", today");
+    change_elsewhere(&mut ui, &id, "deploy nothing");
+    assert!(ui.tree().contains("Save shows its words now"));
+    ui.snap("composer-queue-newer");
+    ui.audit();
+    // What it started from is kept too.
+    relaunch(&mut ui, owner);
+    open(&mut ui, &id);
+    ui.until_shown("textbox", "Queued prompt 1");
+    ui.press("button", "Save prompt 1");
+    assert!(ui.tree().contains("It says now:"), "{}", ui.tree());
+    assert!(ui.tree().contains("deploy nothing"));
+    ui.audit();
+    let prompt = |ui: &Ui| {
+        let queue = ui.call("queue.list", json!({"threadId": id}));
+        queue["items"][0]["prompt"].as_str().unwrap().to_owned()
+    };
+    ui.press("button", "Cancel");
+    assert_eq!(prompt(&ui), "deploy nothing");
+    let mine = "deploy to staging, never production, today";
+    assert_eq!(value(&mut ui, "Queued prompt 1"), mine);
+    ui.press("button", "Save prompt 1");
+    ui.press("button", "Replace");
+    ui.until("the save", |app| {
+        app.features.composer.drafts.edits.is_empty() && !queue::busy(app)
+    });
+    assert_eq!(prompt(&ui), mine);
+}

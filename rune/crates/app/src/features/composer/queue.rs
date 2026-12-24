@@ -5,7 +5,7 @@ use super::{
     head, parts, send,
 };
 use crate::ui::Says as _;
-use crate::{App, app::Confirm, ui};
+use crate::{App, app::Confirm, ui, ui::visible};
 use lil_rune_core::{
     Failure, Gate, fresh_id,
     model::{Activity, Open, Thread},
@@ -100,7 +100,15 @@ fn reconcile(app: &mut App, thread: &str) {
     };
     let mut changed = false;
     let mut proven = vec![];
+    let mut renewed = false;
     for item in &view.items {
+        let edit = state.drafts.edit(thread, &item.queue_id);
+        // Nothing was typed yet, so show what would be changed now.
+        if let Some(edit) = edit.filter(|edit| !edit.typed && edit.outdated(&item.prompt)) {
+            edit.edit = TextEdit::new(item.prompt.clone());
+            edit.from.clone_from(&item.prompt);
+            renewed = true;
+        }
         let landed = state
             .drafts
             .edit(thread, &item.queue_id)
@@ -122,6 +130,10 @@ fn reconcile(app: &mut App, thread: &str) {
     }
     for steer in state.drafts.steers.get_mut(thread).into_iter().flatten() {
         steer.checked = true;
+    }
+    if renewed {
+        let words = "The prompt you’re editing was changed elsewhere. This is what it says now.";
+        app.say.push(words.into());
     }
     // Its reply may be lost, but the queue shows it happened.
     for request in proven {
@@ -219,6 +231,7 @@ fn start_edit(app: &mut App, thread: &str, item: &str, words: &str) {
     let edits = edits.entry(thread.to_owned()).or_default();
     edits.entry(item.to_owned()).or_insert_with(|| Edit {
         edit: TextEdit::new(words),
+        from: words.to_owned(),
         ..Edit::default()
     });
 }
@@ -246,6 +259,12 @@ fn save_edit(app: &mut App, thread: &str, item: &str) {
     if words.trim().is_empty() {
         return;
     }
+    let view = state.open.queue.view.as_ref();
+    let now = view.and_then(|view| view.items.iter().find(|now| now.queue_id == item));
+    if let Some(now) = now.filter(|now| edit.outdated(&now.prompt)) {
+        let now = now.prompt.clone();
+        return ask_replace(app, thread, item, now);
+    }
     // Retrying an older save later would undo this one.
     let earlier = edit.request.clone();
     if earlier.is_some_and(|request| !send::supersede(app, &request)) {
@@ -259,6 +278,7 @@ fn save_edit(app: &mut App, thread: &str, item: &str) {
     if let Some(edit) = app.features.composer.drafts.edit(thread, item) {
         edit.request = Some(request.clone());
         edit.maybe_saved = true;
+        edit.sent = Some(words.clone());
     }
     let input = QueueUpdate {
         request_id: request.clone(),
@@ -286,10 +306,35 @@ fn save_edit(app: &mut App, thread: &str, item: &str) {
             _ => {
                 edit.request = None;
                 edit.maybe_saved = false;
+                let sent = edit.sent.take();
+                if let Some(sent) = sent.filter(|_| failure.is_none()) {
+                    edit.from = sent;
+                }
             }
         }
     };
     change::<_, Ack>(app, QUEUE_UPDATE, input, "Edit a queued prompt", done);
+}
+
+/// Someone changed the prompt after this edit began. Saving would undo that, so
+/// show their words first.
+fn ask_replace(app: &mut App, thread: &str, item: &str, now: String) {
+    let (thread, item) = (thread.to_owned(), item.to_owned());
+    app.ask(Confirm {
+        title: "Replace the newer words?".into(),
+        body: format!(
+            "This prompt was changed elsewhere after you began. Your edit would replace all of it. It says now:\n\n{}",
+            visible(&now)
+        ),
+        action: "Replace".into(),
+        danger: true,
+        run: Box::new(move |app| {
+            if let Some(edit) = app.features.composer.drafts.edit(&thread, &item) {
+                edit.from = now;
+            }
+            save_edit(app, &thread, &item);
+        }),
+    });
 }
 
 /// Return words to the draft, after anything already there.
@@ -760,6 +805,12 @@ fn editor(app: &App, k: &Kit, thread: &Thread, item: &QueueItem, edit: &Edit) ->
                 .w_full(),
             format!("queue-editor-{id}"),
         ))
+        .children(edit.outdated(&item.prompt).then(|| {
+            let words = "This prompt was changed elsewhere after you began. Save shows its words now and asks before replacing them.";
+            ui::note(k, words)
+                .key(format!("queue-newer-{id}"))
+                .role("status")
+        }))
         .child(
             row()
                 .gap(6.0)

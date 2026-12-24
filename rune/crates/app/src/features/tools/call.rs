@@ -300,12 +300,21 @@ fn run(app: &mut App, target: Target, arguments: BTreeMap<String, Value>) {
             };
             let failed = outcome.is_err();
             let worked = matches!(&outcome, Ok(reply) if reply.is_error == Some(false));
+            let became = match &outcome {
+                Ok(reply) => match reply.is_error {
+                    Some(false) => "finished",
+                    Some(true) => "reported a problem",
+                    None => "answered without saying whether it worked",
+                },
+                Err(failure) if failure.uncertain() => "may or may not have run",
+                Err(_) => "didn’t finish",
+            };
             run.outcome = Some(outcome);
             let seen = state.draft.as_ref().is_some_and(|d| d.target == target);
             if !(seen && visible(app)) {
                 app.notify(format!(
-                    "“{}” finished. Open it in Settings › Tools to see the result.",
-                    target.tool
+                    "“{}” {became}. Open it in Settings › Tools to see more.",
+                    text::line(&target.tool, 60)
                 ));
             } else if worked {
                 // A result that isn't a problem has no alert of its own.

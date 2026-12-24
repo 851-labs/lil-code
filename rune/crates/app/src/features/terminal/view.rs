@@ -704,7 +704,9 @@ fn screen(
         })
         .child(surface)
         .child(popup);
-    if let Some((column, line)) = caret.filter(|_| focused && session.shell.running) {
+    // A program that hides its caret, to draw its own, still takes composed text.
+    let place = caret.or_else(|| session.screen.caret_at());
+    if let Some((column, line)) = place.filter(|_| focused && session.shell.running) {
         let (x, y) = (f32::from(column) * cell.0, f32::from(line) * cell.1 + top);
         area = area.child(
             el().key("term-ime")

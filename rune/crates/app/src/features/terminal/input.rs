@@ -118,13 +118,15 @@ pub fn on_ime(app: &mut App, event: &Ime, _: &mut Tx) -> bool {
 }
 
 pub fn focus(app: &mut App, id: &str, focused: bool) {
+    let live = app.live;
     let state = &mut app.features.terminal;
     state.focused = focused;
     state.composing.clear();
     let Some(session) = state.sessions.get(id) else {
         return;
     };
-    if session.screen.mode().contains(TermMode::FOCUS_IN_OUT) {
+    // Nobody typed this, so when it can't arrive it mustn't pause typing.
+    if live && session.screen.mode().contains(TermMode::FOCUS_IN_OUT) {
         session::send(app, id, if focused { b"\x1b[I" } else { b"\x1b[O" });
     }
 }

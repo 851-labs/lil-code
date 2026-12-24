@@ -173,10 +173,9 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             .key("restricted"),
         );
     }
-    for failure in [&state.changes.failure, &state.preferences.failure]
-        .into_iter()
-        .flatten()
-    {
+    let read = state.preferences.failure.as_ref();
+    let read = read.filter(|failure| !app.bannered(failure));
+    for failure in state.changes.failure.as_ref().into_iter().chain(read) {
         page = page.child(ui::failure(k, failure).key(format!("failure-{failure}")));
     }
     page.child(theme(k, &preferences, allowed).key("theme-card"))

@@ -2044,3 +2044,269 @@ fn a_table_never_redirects_a_link() {
         assert_eq!(link.key.as_deref(), Some("https://good.example/a"));
     }
 }
+
+/// Random answers, read the way Rune reads them.
+mod random_tables {
+    use super::super::tables;
+    use rune_kit::markdown::{Block, Dialect, Inline, parse_with};
+
+    const MOST: tables::Most = tables::Most {
+        bytes: 1 << 20,
+        lines: 4000,
+    };
+
+    fn parse(source: &str) -> Vec<Block> {
+        parse_with(source, Dialect::new().html_as_text(true))
+    }
+
+    fn clean(mut inline: Inline) -> Inline {
+        inline.spans.sort_by_key(|s| (s.0, s.1));
+        inline
+    }
+
+    /// What the page should have: every wide table as one per row.
+    fn expect(blocks: Vec<Block>, room: usize) -> Vec<Block> {
+        let mut out = vec![];
+        for block in blocks {
+            match block {
+                Block::Table(t) if t.align.len() > room => {
+                    let none = vec![vec![]];
+                    let rows = if t.rows.is_empty() { &none } else { &t.rows };
+                    for row in rows {
+                        for i in 0..t.align.len() {
+                            out.push(Block::Para(clean(
+                                t.head.get(i).cloned().unwrap_or_default(),
+                            )));
+                            out.push(Block::Para(clean(row.get(i).cloned().unwrap_or_default())));
+                        }
+                    }
+                }
+                Block::Table(t) => {
+                    for row in std::iter::once(&t.head).chain(&t.rows) {
+                        for i in 0..t.align.len() {
+                            out.push(Block::Para(clean(row.get(i).cloned().unwrap_or_default())));
+                        }
+                    }
+                }
+                Block::List { start, items } => out.push(Block::List {
+                    start,
+                    items: items.into_iter().map(|b| expect(b, room)).collect(),
+                }),
+                Block::Quote(b) => out.push(Block::Quote(expect(b, room))),
+                other => out.push(other),
+            }
+        }
+        out
+    }
+
+    fn check(source: &str) -> Result<(), String> {
+        let Some(now) = tables::fit(source, 2, MOST) else {
+            return Ok(());
+        };
+        let want = expect(parse(source), 2);
+        let have = expect(parse(&now), 2);
+        if want == have {
+            Ok(())
+        } else {
+            Err(format!(
+                "--- source\n{source:?}\n--- now\n{now:?}\n--- want\n{want:?}\n--- have\n{have:?}\n"
+            ))
+        }
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 11) as usize % n
+        }
+        fn pick<'a>(&mut self, all: &[&'a str]) -> &'a str {
+            all[self.next(all.len())]
+        }
+    }
+
+    fn fuzz(marks: &[&str], around: &[&str], indents: &[&str], ends: &[&str], runs: usize) {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        let (mut bad, mut shown) = (0, vec![]);
+        for _ in 0..runs {
+            let end = rng.pick(ends);
+            let outer = rng.pick(&["", "", "> ", "- ", "1. ", "> - ", "- > ", ">", "* ", "10. "]);
+            let inner: String = outer
+                .chars()
+                .map(|c| if c == '>' { '>' } else { ' ' })
+                .collect();
+            let mut lines = vec![];
+            for _ in 0..rng.next(3) {
+                lines.push(rng.pick(around).to_owned());
+            }
+            let row = |rng: &mut Rng, n: usize| {
+                let cells: Vec<_> = (0..n).map(|_| rng.pick(marks)).collect();
+                match rng.next(3) {
+                    0 => cells.join(" | "),
+                    1 => format!("|{}|", cells.join("|")),
+                    _ => format!("| {} |", cells.join(" | ")),
+                }
+            };
+            let cols = 3 + rng.next(2);
+            let ind = rng.pick(indents);
+            lines.push(format!("{ind}{}", row(&mut rng, cols)));
+            let rule = rng.pick(&["---", ":-:", "-", "--:"]);
+            let ind = rng.pick(indents);
+            let rule = vec![rule; cols].join("|");
+            lines.push(match rng.next(2) {
+                0 => format!("{ind}{rule}"),
+                _ => format!("{ind}|{rule}|"),
+            });
+            for _ in 0..rng.next(4) {
+                let ind = rng.pick(indents);
+                let n = 1 + rng.next(cols + 1);
+                lines.push(format!("{ind}{}", row(&mut rng, n)));
+            }
+            for _ in 0..rng.next(4) {
+                lines.push(rng.pick(around).to_owned());
+            }
+            let mut text = String::new();
+            for (i, line) in lines.iter().enumerate() {
+                text += if i == 0 { outer } else { &inner };
+                text += line;
+                text += end;
+            }
+            if rng.next(3) == 0 {
+                text.truncate(text.trim_end_matches(['\n', '\r']).len());
+            }
+            if let Err(why) = check(&text) {
+                bad += 1;
+                shown.push(why);
+            }
+        }
+        shown.sort_by_key(String::len);
+        shown.truncate(6);
+        assert!(bad == 0, "{bad} of {runs}\n{}", shown.join("\n"));
+    }
+
+    const PLAIN: &[&str] = &["a", "b1", "`c`", "x y"];
+    /// "2. two" right after words is left out: Rune reads it as a list only when
+    /// the list around it is loose, which the blank lines between rows make it.
+    const WORDS: &[&str] = &[
+        "", "text", "- item", "    code", "# head", "---", "> q", "last",
+    ];
+
+    #[test]
+    fn plain() {
+        fuzz(PLAIN, WORDS, &["", "", " ", "   "], &["\n", "\r\n"], 4_000);
+    }
+
+    #[test]
+    fn indented() {
+        fuzz(
+            PLAIN,
+            WORDS,
+            &["", " ", "    ", "      ", "\t"],
+            &["\n"],
+            4_000,
+        );
+    }
+
+    #[test]
+    fn marks() {
+        fuzz(
+            &[
+                "a",
+                "*",
+                "**b",
+                "`",
+                "``",
+                "\\",
+                "\\\\",
+                "\\|",
+                "`\\|`",
+                "$",
+                "$x$",
+                "$$",
+                "\\(",
+                "\\)",
+                "\\[",
+                "\\]",
+                "<b>",
+                "<!--",
+                "-->",
+                "[a]",
+                "[a]:",
+                "[a](b)",
+                "](",
+                "https://a.b/c",
+                "www.a.b",
+                "~~",
+                "&#124;",
+                "\u{a0}",
+                "- x",
+                "> y",
+                "",
+                "3. z",
+            ],
+            &["", "[a]: https://good.example", "see [a] $ x", "* y"],
+            &[""],
+            &["\n"],
+            8_000,
+        );
+    }
+
+    #[test]
+    fn ends() {
+        fuzz(PLAIN, WORDS, &["", " "], &["\r"], 2_000);
+    }
+
+    #[test]
+    fn math_and_html_around() {
+        fuzz(
+            PLAIN,
+            &[
+                "", "$$", "\\[", "\\]", "$", "<div>", "</div>", "<!--", "-->", "```", "~~~", "text",
+            ],
+            &[""],
+            &["\n"],
+            6_000,
+        );
+    }
+}
+
+/// The panel opens beside someone on a link in a wide table.
+#[test]
+fn a_link_keeps_focus_when_its_table_is_written_another_way() {
+    let mut words = String::from(
+        "| Row | File | Owner | Before | After | Risk | Status | Link | Next |\n|---|---|---|---|---|---|---|---|---|\n",
+    );
+    for n in 0..6 {
+        words += &format!(
+            "| {n} | a.rs | b | 1 | 2 | c | d | [issue{n}](https://issue{n}.example/a) | e |\n"
+        );
+    }
+    let mut ui = Ui::start();
+    ui.rt().poll = crate::shell::spec().poll;
+    let project = ui.project("shop");
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": fresh(), "agent": "fake", "access": "none", "prompt": words, "projectId": project}),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    ui.act(move |app| app.open_thread(id));
+    ui.until("idle", idle);
+    ui.resize(1240.0, 800.0);
+    ui.until("the list", |app| app.paneled());
+    ui.pause();
+    ui.rt().focus_by_role("link", "issue3");
+    ui.settle();
+    for open in [true, false] {
+        ui.act(move |app| {
+            if open {
+                app.show_pane(crate::Pane::Files);
+            } else {
+                app.inspector.set_open(false);
+            }
+        });
+        ui.pause();
+        assert_eq!(ui.focused(), "issue3", "panel open: {open}");
+    }
+}

@@ -56,6 +56,16 @@ impl Edit {
         self.failure = None;
     }
 
+    /// It was saved, but something else was typed since. Go on from the saved
+    /// name, or the older one would look like no change.
+    fn go_on(&mut self) {
+        if let Some(sent) = self.sent.take() {
+            self.before = sent.words;
+        }
+        self.saving = false;
+        self.failure = None;
+    }
+
     fn typed(&self, draft: &TextEdit) -> bool {
         let name = draft.text.trim();
         !name.is_empty() && name != self.before
@@ -680,21 +690,26 @@ fn saved<T>(app: &mut App, id: &str, result: Result<T, Failure>) {
             if let Some(edit) = state.edit.as_mut().filter(|edit| typed(edit))
                 && !matches!(edit.subject, Subject::NewSection(_))
             {
-                (edit.saving, edit.sent, edit.failure) = (false, None, None);
+                edit.go_on();
                 return load::reload(app);
             }
             let edit = state.edit.take();
             state.draft = TextEdit::default();
             if edit.is_some_and(|edit| typed(&edit)) {
-                app.notify(format!(
-                    "The section was created before you finished its name. Rename it to “{}” if you like.",
-                    visible(&words)
-                ));
+                let mut said = "The section was created before you finished its name.".to_owned();
+                if !words.is_empty() {
+                    said += &format!(" Rename it to “{}” if you like.", visible(&words));
+                }
+                app.notify(said);
             }
         }
         Ok(_) => {
             if let Some(at) = parked {
-                state.parked.remove(at);
+                let (edit, draft) = &mut state.parked[at];
+                edit.go_on();
+                if matches!(edit.subject, Subject::NewSection(_)) || !edit.typed(draft) {
+                    state.parked.remove(at);
+                }
             }
         }
         Err(failure) => {

@@ -260,6 +260,17 @@ pub struct Edit {
     pub maybe_saved: bool,
     /// The last save's request, while its outcome isn't known.
     pub request: Option<String>,
+    /// The words in the queue that this started from.
+    pub from: String,
+    /// The words last saved from here, so finding them there is no surprise.
+    pub sent: Option<String>,
+}
+
+impl Edit {
+    /// Whether someone else changed the prompt since this edit began.
+    pub fn outdated(&self, now: &str) -> bool {
+        self.from != now && self.sent.as_deref() != Some(now)
+    }
 }
 
 /// A steer the server took. Its words stay until the agent has them, because
@@ -301,6 +312,8 @@ struct Book {
     queued: BTreeSet<String>,
     /// By conversation, then by queued prompt.
     edits: BTreeMap<String, BTreeMap<String, String>>,
+    /// The words each of those started from.
+    originals: BTreeMap<String, BTreeMap<String, String>>,
     steers: BTreeMap<String, Vec<Steer>>,
 }
 
@@ -396,6 +409,20 @@ impl Drafts {
         }
     }
 
+    /// Words of every changed edit, by conversation and queued prompt.
+    fn typed(&self, words: fn(&Edit) -> &String) -> BTreeMap<String, BTreeMap<String, String>> {
+        let within = |edits: &BTreeMap<String, Edit>| {
+            let typed = edits.iter().filter(|(_, edit)| edit.typed);
+            typed
+                .map(|(item, edit)| (item.clone(), words(edit).clone()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let all = self.edits.iter();
+        all.map(|(id, edits)| (id.clone(), within(edits)))
+            .filter(|(_, edits)| !edits.is_empty())
+            .collect()
+    }
+
     fn book(&self) -> Book {
         Book {
             new: self.new.save(),
@@ -408,16 +435,8 @@ impl Drafts {
                 .map(|(id, draft)| (id.clone(), draft.save()))
                 .collect(),
             queued: self.queued.clone(),
-            edits: self
-                .edits
-                .iter()
-                .map(|(id, edits)| {
-                    let typed = edits.iter().filter(|(_, edit)| edit.typed);
-                    let words = typed.map(|(item, edit)| (item.clone(), edit.edit.text.clone()));
-                    (id.clone(), words.collect())
-                })
-                .filter(|(_, edits): &(_, BTreeMap<_, _>)| !edits.is_empty())
-                .collect(),
+            edits: self.typed(|edit| &edit.edit.text),
+            originals: self.typed(|edit| &edit.from),
             steers: self.steers.clone(),
         }
     }
@@ -494,12 +513,16 @@ impl Drafts {
             .map(|(id, saved)| (id, Draft::restore(saved)))
             .collect();
         self.queued = book.queued;
+        let mut originals = book.originals;
         self.edits = book
             .edits
             .into_iter()
             .map(|(id, edits)| {
-                let restore = |(item, words)| {
+                let mut from = originals.remove(&id).unwrap_or_default();
+                let restore = |(item, words): (String, String)| {
                     let edit = Edit {
+                        from: from.remove(&item).unwrap_or_default(),
+                        sent: None,
                         edit: TextEdit::new(words),
                         typed: true,
                         maybe_saved: true,

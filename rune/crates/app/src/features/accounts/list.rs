@@ -46,7 +46,9 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
                     |app, _| form::add(app),
                 )).key("head"),
         );
-        if let Some(failure) = &state.accounts.failure {
+        let known =
+            |failure: &&lil_rune_core::Failure| state.accounts.loaded && app.bannered(failure);
+        if let Some(failure) = state.accounts.failure.as_ref().filter(|f| !known(f)) {
             page = page
                 .child(ui::failure(k, failure))
                 .child(row().child(ui::button(
@@ -94,7 +96,8 @@ pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
             "This connection is limited to some projects, so it can’t see accounts. Connect with full access to manage them.",
         )).key("restricted"));
     }
-    if let Some(failure) = &state.agents.failure {
+    let known = |failure: &&lil_rune_core::Failure| state.agents.loaded && app.bannered(failure);
+    if let Some(failure) = state.agents.failure.as_ref().filter(|f| !known(f)) {
         page = page.child(ui::failure(k, failure).key("agents-failure"));
     }
     if state.agents.loaded {

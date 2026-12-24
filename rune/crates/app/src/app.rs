@@ -448,7 +448,9 @@ impl App {
         match pulse {
             Pulse::Ready => {
                 self.live = true;
-                self.stream_failure = None;
+                if self.stream_failure.take().is_some() {
+                    self.say.push("Connected again.".into());
+                }
                 self.refresh(&Hint::Everything);
             }
             Pulse::Changed(hint) => {
@@ -1348,8 +1350,11 @@ fn choice(item: &Prepared) -> Option<Choice> {
         "project.update" => (format!("project {}", text("projectId")?), all(&["name"])),
         "queue.update" => {
             let mut parts = vec![];
-            if given("prompt") || given("attachmentIds") {
+            if given("prompt") {
                 parts.push("prompt");
+            }
+            if given("attachmentIds") {
+                parts.push("files");
             }
             if given("position") {
                 parts.push("place");
@@ -1358,7 +1363,7 @@ fn choice(item: &Prepared) -> Option<Choice> {
         }
         "queue.remove" => {
             let thing = format!("prompt {}", text("queueId")?);
-            (thing, all(&["prompt", "place"]))
+            (thing, all(&["prompt", "files", "place"]))
         }
         "section.rename" => (format!("section {}", text("sectionId")?), all(&["name"])),
         "section.move" => (format!("section {}", text("sectionId")?), all(&["place"])),

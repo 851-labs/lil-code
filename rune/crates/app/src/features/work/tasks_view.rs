@@ -61,7 +61,8 @@ pub fn section(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El 
             None => ui::loading(k, "Loading tasks"),
         });
     };
-    if let Some(failure) = &tasks.failure {
+    let failure = tasks.failure.as_ref();
+    if let Some(failure) = failure.filter(|failure| !app.bannered(failure)) {
         page = page
             .child(ui::failure(k, failure))
             .child(ui::note(k, "This list may be out of date."));

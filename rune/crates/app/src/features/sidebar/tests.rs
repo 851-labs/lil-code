@@ -971,10 +971,11 @@ fn a_folder_cannot_move_while_work_runs_in_it() {
 
 #[test]
 fn a_failed_reload_keeps_the_list_and_offers_a_retry() {
-    let mut ui = Ui::start();
+    use crate::recovery::{Act, tapped};
+    let (mut ui, tap) = tapped(Server::start());
     done(&ui, "Alpha");
     until_rows(&mut ui, &["Alpha"]);
-    ui.server.stop();
+    tap.set("thread.list", Act::LoseReply);
     ui.act(super::load::reload);
     ui.until("the failure", |app| {
         app.features.sidebar.loads.failure.is_some()
@@ -1709,4 +1710,125 @@ fn no_section_does_something_for_a_pinned_conversation() {
     pick(&mut ui, "menuitem", "Move to section");
     pick(&mut ui, "menuitemradio", "No section");
     until_rows(&mut ui, &["# One", "# Conversations", "Alpha"]);
+}
+
+/// Rename A to "B", and while that's on its way type `then`.
+fn rename_while_saving(ui: &mut Ui, id: &str, then: &str) {
+    menu(ui, id);
+    pick(ui, "menuitem", "Rename");
+    ui.fill("Conversation name", "Beta");
+    ui.rt().key(Key::Enter.into());
+    ui.rt().frame(1.0 / 60.0);
+    assert!(ui.app().features.sidebar.edit.as_ref().unwrap().saving);
+    ui.rt().key(KeyEvent {
+        key: Key::Text("a".into()),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    ui.rt().key(Key::Text(then.into()).into());
+    ui.rt().frame(1.0 / 60.0);
+    assert_eq!(ui.app().features.sidebar.draft.text, then);
+}
+
+#[test]
+fn a_name_changed_back_while_the_last_one_saves_is_kept() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    until_rows(&mut ui, &["Alpha"]);
+    rename_while_saving(&mut ui, &a, "Alpha");
+    ui.until("the first name", |app| {
+        app.shared.threads.iter().any(|t| t.title == "Beta")
+    });
+    assert_eq!(ui.app().features.sidebar.draft.text, "Alpha");
+    assert_eq!(ui.focused(), "Conversation name");
+    ui.key(Key::Enter);
+    for _ in 0..50 {
+        ui.settle();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(server_row(&ui, &a)["title"], "Alpha");
+}
+
+#[test]
+fn a_newer_name_survives_opening_another_editor() {
+    let mut ui = Ui::start();
+    let a = done(&ui, "Alpha");
+    let other = done(&ui, "Other");
+    until_rows(&mut ui, &["Other", "Alpha"]);
+    rename_while_saving(&mut ui, &a, "Beta two");
+    // Another rename opens before the reply.
+    let row = ui.rt().find(&other).unwrap();
+    ui.rt().secondary_down(row.0, row.1);
+    ui.rt().secondary_up(row.0, row.1);
+    for _ in 0..20 {
+        ui.rt().frame(1.0 / 60.0);
+    }
+    let item = ui.rt().find_by_role("menuitem", "Rename").unwrap().rect;
+    let at = (item[0] + item[2] / 2.0, item[1] + item[3] / 2.0);
+    ui.rt().pointer_move(at.0, at.1);
+    ui.rt().pointer_down(at.0, at.1);
+    ui.rt().pointer_up(at.0, at.1);
+    ui.rt().frame(1.0 / 60.0);
+    assert_eq!(ui.app().features.sidebar.parked.len(), 1);
+    ui.until("the first name", |app| {
+        app.shared.threads.iter().any(|t| t.title == "Beta")
+    });
+    ui.settle();
+    let tree = ui.tree();
+    assert!(
+        ui.app().features.sidebar.parked.len() == 1 || tree.contains("Beta two"),
+        "the newer name is gone without a word"
+    );
+}
+
+/// Rename a project, then change the name back while that's on its way.
+#[test]
+fn a_project_name_changed_back_is_kept() {
+    let mut ui = Ui::start();
+    ui.project("shop");
+    ui.project("till");
+    ui.until("the projects", |app| app.shared.projects.len() == 2);
+    projects(&mut ui);
+    ui.press("button", "Rename shop");
+    ui.fill("Project name", "store");
+    ui.rt().key(Key::Enter.into());
+    ui.rt().frame(1.0 / 60.0);
+    ui.rt().key(KeyEvent {
+        key: Key::Text("a".into()),
+        mods: Mods {
+            cmd: true,
+            ..Mods::default()
+        },
+    });
+    ui.rt().key(Key::Text("shop".into()).into());
+    ui.rt().frame(1.0 / 60.0);
+    ui.until("the first name", |app| {
+        app.shared.projects.iter().any(|p| p.name == "store")
+    });
+    assert!(ui.tree().contains("Project name"));
+    // Another rename opens. The words for the first one should be kept.
+    ui.press("button", "Rename till");
+    ui.press("button", "Rename store");
+    let tree = ui.tree();
+    assert!(tree.contains(r#""value":"shop""#), "the newer name is gone");
+}
+
+/// A new section's field is cleared while it is made.
+#[test]
+fn an_emptied_section_name_isnt_suggested() {
+    let mut ui = Ui::start();
+    done(&ui, "Alpha");
+    until_rows(&mut ui, &["Alpha"]);
+    ui.rt().update(|app, tx| {
+        super::actions::edit(app, super::actions::Subject::NewSection(None), tx);
+    });
+    ui.fill("New section name", "Work");
+    ui.rt().key(Key::Enter.into());
+    ui.rt().frame(1.0 / 60.0);
+    ui.act(|app| app.features.sidebar.draft = rune::TextEdit::default());
+    ui.until("the section", |app| app.features.sidebar.edit.is_none());
+    let said: Vec<String> = ui.app().notices.iter().map(|n| n.text.clone()).collect();
+    assert!(!said.iter().any(|words| words.contains("“”")), "{said:?}");
 }

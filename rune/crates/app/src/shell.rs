@@ -105,6 +105,7 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         let near = tx.focused().is_none() || near.iter().any(|part| tx.focus_within(part));
         transcript::enter(app, branch, near);
     }
+    transcript::follow_link(app, tx);
     // By its path, since a notice that was just closed still has focus here.
     let noticed = tx.focused_path().and_then(notice_at);
     let ended = std::mem::take(&mut app.give_back);
@@ -1265,5 +1266,67 @@ mod tests {
         assert!(ui.tree().contains("Reconnecting"));
         ui.audit();
         ui.snap("stale");
+    }
+
+    /// The banner says it once, wherever there's still something to show.
+    #[test]
+    fn pages_dont_repeat_that_the_server_is_gone() {
+        let mut ui = Ui::start();
+        let project = ui.project("shop");
+        let made = ui.call(
+            "thread.start",
+            serde_json::json!({"requestId": "s", "agent": "fake", "access": "none", "prompt": "hello", "projectId": project}),
+        );
+        let id = made["threadId"].as_str().unwrap().to_owned();
+        ui.act(move |app| app.open_thread(id));
+        ui.until_shown("textbox", "Message");
+        let wait = |ui: &mut Ui| {
+            for _ in 0..40 {
+                ui.settle();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        let mut repeated = vec![];
+        for gone in [false, true] {
+            if gone {
+                ui.server.stop();
+                ui.until("the stream to drop", |app| {
+                    !app.live && app.stream_failure.is_some()
+                });
+            }
+            for (pane, name) in crate::Pane::ALL {
+                // Agents are read only while their panel is open, so later it
+                // has nothing else to say.
+                if gone && pane == crate::Pane::Agents {
+                    continue;
+                }
+                ui.act(move |app| app.show_pane(pane));
+                ui.act(|app| app.refresh(&crate::Hint::Everything));
+                wait(&mut ui);
+                if gone && ui.tree().contains("reachable") {
+                    repeated.push(name);
+                }
+            }
+        }
+        assert!(repeated.is_empty(), "{repeated:?}");
+        let mut ui = Ui::start();
+        ui.project("shop");
+        for gone in [false, true] {
+            if gone {
+                ui.server.stop();
+                ui.until("the stream to drop", |app| {
+                    !app.live && app.stream_failure.is_some()
+                });
+            }
+            for (section, name) in crate::Section::ALL {
+                ui.act(move |app| app.go(crate::Route::Settings(section)));
+                ui.act(|app| app.refresh(&crate::Hint::Everything));
+                wait(&mut ui);
+                if gone && ui.tree().contains("reachable") {
+                    repeated.push(name);
+                }
+            }
+        }
+        assert!(repeated.is_empty(), "{repeated:?}");
     }
 }

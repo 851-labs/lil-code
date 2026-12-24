@@ -97,6 +97,7 @@ Rune is pinned to the parent of `02cee232`. That commit rewrote node storage and
 - A connection by address reconnects by itself with the saved token. It can't tell whether another program took over a stopped server's port. When the token is refused, it stays in the keychain but isn't sent again without a press.
 - The server leaves files with private names, such as `.env` or anything in a folder called `auth`, out of Git status, searches and file lists without a flag. The app can only say so in general.
 - Text follows no system size on a Mac, because Rune doesn't report one there.
+- When a panel opens while someone is partway through a very wide table, the page can move, because Rune doesn't say where the parts of a message are drawn.
 - A task list in an answer is announced as check boxes that can't take focus, which Rune's own audit reports. They only show what the agent wrote.
 - A program in the terminal can turn off the warning for pasting several lines, as in other terminals.
 - Freed memory can hold a typed key until something reuses it.

@@ -80,6 +80,7 @@ fn a_notice_keeps_focus_in_settings() {
     let (mut ui, relay) = through();
     ui.project("Website");
     ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the project", |app| !app.shared.projects.is_empty());
     window(&mut ui, 900.0, 540.0);
     for (section, name) in [
         (Section::General, "Shortcut: Go back"),
@@ -310,4 +311,18 @@ fn the_first_of_two_retries_gives_focus_back_too() {
     ui.until("both", |app| app.unresolved.is_empty());
     frames(&mut ui, 60);
     assert_eq!(ui.focused(), "Search conversations");
+}
+
+/// The banner goes without a sound, so someone who can't see it hears why.
+#[test]
+fn coming_back_by_itself_is_heard() {
+    let (mut ui, tap) = tapped(Server::start());
+    ui.until("the stream", |app| app.live);
+    ui.said();
+    tap.set("/events", Act::LoseReply);
+    ui.project("shop");
+    ui.until("the drop", |app| !app.live && app.stream_failure.is_some());
+    tap.pass();
+    ui.until("the stream", |app| app.live);
+    ui.hears("Connected again.");
 }

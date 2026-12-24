@@ -27,7 +27,10 @@ use lil_rune_core::{
 use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx, col, row};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, diff::DiffState};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet},
+};
 
 /// Every method this feature owns, each reachable from its views.
 pub const METHODS: &[&str] = &[
@@ -62,6 +65,13 @@ const SIDE: f32 = 24.0;
 const NEAR_TOP: f32 = 600.0;
 
 pub struct State {
+    /// How many columns of a table fit.
+    room: Cell<usize>,
+    /// Tables were just written another way, for this many more turns of the
+    /// window. A link in one is somewhere else then.
+    rewrapped: Cell<u8>,
+    /// The answer with focus, by its path, and the link in it.
+    reading: Option<(String, String)>,
     /// A person pressed for the earlier messages on their way.
     asked_older: bool,
     /// The conversation everything below belongs to.
@@ -123,6 +133,9 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         Self {
+            room: Cell::default(),
+            rewrapped: Cell::default(),
+            reading: None,
             asked_older: false,
             thread_id: None,
             visit: 0,
@@ -315,6 +328,23 @@ pub fn opened(app: &mut App) {
     }
 }
 
+/// Follow a link with focus to where its table was written again.
+pub fn follow_link(app: &mut App, tx: &mut Tx) {
+    let state = &mut app.features.transcript;
+    let left = state.rewrapped.get();
+    state.rewrapped.set(left.saturating_sub(1));
+    if let Some(path) = tx.focused_path() {
+        let parts: Vec<_> = path.split('/').collect();
+        let at = parts.iter().position(|part| part.starts_with("markdown-"));
+        let link = at.and_then(|at| Some((parts[..=at].join("/"), tx.focused()?.to_owned())));
+        state.reading = link;
+    } else if left == 0 {
+        state.reading = None;
+    } else if let Some((answer, link)) = state.reading.take() {
+        tx.focus_in_path(answer, link, true);
+    }
+}
+
 /// The open conversation above the composer.
 pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
     let state = &app.features.transcript;
@@ -365,6 +395,9 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
         tables::room((w - 2.0 * SIDE).min(WIDTH))
     });
     let room = room.unwrap_or_else(|| tables::room(WIDTH));
+    if state.room.replace(room) != room {
+        state.rewrapped.set(3);
+    }
     page.child(list(app, chat, k, now, key, room))
         .children(turns::bar(app, chat, k))
 }

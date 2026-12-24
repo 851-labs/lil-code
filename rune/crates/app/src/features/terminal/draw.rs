@@ -321,11 +321,15 @@ fn build(
         }
         // Shapes keep their exact color, since pictures are made of them.
         let exact = fore;
+        let tinted = selected.is_some_and(|(start, end)| (start..end).contains(&at));
         fore = match known {
-            Some((pair, color)) if pair == (fore, back) => color,
+            Some((like, color)) if like == (fore, back, tinted) => color,
+            // Hidden words stay hidden when they're selected.
+            _ if fore == back => fore,
+            _ if tinted => readable(fore, rune_kit::over(look.selection, back)),
             _ => readable(fore, back),
         };
-        known = Some(((exact, back), fore));
+        known = Some(((exact, back, tinted), fore));
         if under || inverse || cell.bg != Code::Named(NamedColor::Background) {
             match fills.last_mut() {
                 Some((_, end, color)) if *end == at && *color == back => *end = at + 1,
@@ -367,7 +371,9 @@ fn build(
                 } else {
                     1
                 };
-                pinned.push((at, wide, glyph, style, fore));
+                // The arrows between a prompt's parts match the parts.
+                let arrow = ('\u{e0b0}'..='\u{e0d7}').contains(&cell.c);
+                pinned.push((at, wide, glyph, style, if arrow { exact } else { fore }));
             }
         }
         let to = text.len();
@@ -529,6 +535,37 @@ mod tests {
             // What a program hides stays hidden.
             let (fore, back) = draw("31;41", 'X', &look);
             assert!(fore == back);
+        }
+    }
+
+    #[test]
+    fn selected_words_can_be_read() {
+        use crate::features::terminal::{Size, screen::Screen};
+        for dark in [true, false] {
+            let look = Look::new(&Kit::neutral(dark), 2.0);
+            for ink in (30..38).chain(90..98) {
+                for paper in ["", ";41", ";42", ";47"] {
+                    let mut screen = Screen::new(Size {
+                        columns: 9,
+                        rows: 2,
+                    });
+                    screen.feed(format!("\x1b[{ink}{paper}mXX").as_bytes(), false);
+                    screen.select_all();
+                    let row = &rows(&screen, &look, false).0[0];
+                    let back = match &row.fills[..] {
+                        [own, .., tint] => rune_kit::over(tint.color, own.color),
+                        [tint] => rune_kit::over(tint.color, look.back),
+                        [] => panic!("nothing is selected"),
+                    };
+                    let fore = row.spans()[0].color.unwrap();
+                    let hidden = ink < 38 && paper == format!(";{}", ink + 10);
+                    assert!(
+                        hidden || contrast(fore, back) >= READABLE - 0.01,
+                        "{ink}{paper} dark {dark}: {}",
+                        contrast(fore, back)
+                    );
+                }
+            }
         }
     }
 }

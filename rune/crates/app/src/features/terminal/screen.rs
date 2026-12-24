@@ -18,6 +18,9 @@ use std::{
 
 /// Lines kept above the screen.
 const SCROLLBACK: usize = 5000;
+/// Room for the same lines once they wrap in a narrow panel. Nothing is added
+/// to an ended terminal, so it never fills up.
+const WRAPPED: usize = 100 * SCROLLBACK;
 /// Answers one read may produce, so a flood of queries can't flood the shell.
 const ANSWERS: usize = 1024;
 
@@ -79,16 +82,19 @@ pub struct Screen {
     pub rows: super::draw::Cache,
 }
 
+fn config(history: usize) -> Config {
+    Config {
+        scrolling_history: history,
+        osc52: Osc52::Disabled,
+        ..Config::default()
+    }
+}
+
 impl Screen {
     pub fn new(size: Size) -> Self {
         let quiet = Quiet::default();
-        let config = Config {
-            scrolling_history: SCROLLBACK,
-            osc52: Osc52::Disabled,
-            ..Config::default()
-        };
         Self {
-            term: Term::new(config, &size, quiet.clone()),
+            term: Term::new(config(SCROLLBACK), &size, quiet.clone()),
             parser: Processor::new(),
             quiet,
             stamp: 0,
@@ -165,6 +171,12 @@ impl Screen {
         if self.alternate() || (now.columns, now.rows) == (wanted.columns, wanted.rows) {
             return;
         }
+        self.term.set_options(config(WRAPPED));
+        // Nobody types here either. A caret below the text would push that out
+        // of sight, and rows below the caret are lost when lines join.
+        let caret = &mut self.term.grid_mut().cursor;
+        caret.point = Point::new(Line(i32::from(rows) - 1), Column(0));
+        caret.input_needs_wrap = false;
         // Without the empty rows below, or they'd stay and push the first lines
         // out of sight. Rows with text are never taken, since the ones below
         // the caret would be lost.
@@ -205,6 +217,14 @@ impl Screen {
     fn caret(&self) -> Option<u16> {
         let shown = self.mode().contains(TermMode::SHOW_CURSOR);
         shown.then(|| self.term.grid().cursor.point.line.0.max(0) as u16)
+    }
+
+    /// The caret's cell on screen, hidden or not.
+    pub fn caret_at(&self) -> Option<(u16, u16)> {
+        let point = self.term.grid().cursor.point;
+        let row = point.line.0 + self.offset() as i32;
+        let inside = (0..self.term.screen_lines() as i32).contains(&row);
+        inside.then_some((point.column.0 as u16, row as u16))
     }
 
     /// Rows that a shorter panel leaves out of sight, above and below.

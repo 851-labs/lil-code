@@ -2071,7 +2071,10 @@ fn a_shorter_panel_reaches_text_below_the_caret() {
                 r"stty -echo; printf '{start}\033[2J\033[H'; seq 101 130; printf '\033[3;1H'; cat"
             ),
         );
-        until(&mut ui, "the rows", |app| shows(app, "130"));
+        until(&mut ui, "the rows and the caret", |app| {
+            let screen = &app.features.terminal.current().unwrap().1.screen;
+            shows(app, "130") && screen.caret_at() == Some((0, 2))
+        });
         ui.server.stop();
         ui.until("the drop", |app| !app.live && app.stream_failure.is_some());
         ui.resize(1240.0, 480.0);
@@ -2161,4 +2164,192 @@ fn a_small_window_keeps_its_room_offline() {
     assert!(tall("term-area") >= 200.0);
     assert!(!ui.tree().contains("reachable"));
     ui.audit();
+}
+
+/// Every line that can be scrolled to in a panel of this size.
+fn reach(screen: &mut Screen, fits: Size) -> (Vec<String>, Vec<String>) {
+    use alacritty_terminal::index::{Column, Line, Point};
+    let view = |screen: &Screen| -> Vec<String> {
+        let above = screen.above(Some(fits));
+        let last = Column(usize::from(screen.size().columns) - 1);
+        (above..screen.size().rows.min(above + fits.rows))
+            .map(|row| {
+                let line = Line(i32::from(row) - screen.offset() as i32);
+                let text = screen
+                    .term
+                    .bounds_to_string(Point::new(line, Column(0)), Point::new(line, last));
+                text.trim_end().to_owned()
+            })
+            .collect()
+    };
+    screen.latest();
+    let first = view(screen);
+    let mut all = vec![];
+    for _ in 0..7000 {
+        all.extend(view(screen));
+        let before = screen.back(Some(fits));
+        screen.scroll(1, Some(fits));
+        if screen.back(Some(fits)) == before {
+            break;
+        }
+    }
+    (first, all)
+}
+
+#[test]
+fn wrap_keeps_text_above_a_low_caret() {
+    let mut blank = vec![];
+    for hide in ["", "\x1b[?25l"] {
+        for (tail, columns, rows) in [
+            ("\r\n".repeat(25), 80, 10),
+            ("\r\n".repeat(25), 30, 10),
+            ("\x1b[29;1H".to_owned(), 30, 10),
+            ("\x1b[29;1H".to_owned(), 80, 30),
+            ("\x1b[29;1H".to_owned(), 81, 40),
+        ] {
+            let mut screen = Screen::new(Size {
+                columns: 80,
+                rows: 30,
+            });
+            screen.feed(b"error: it failed\r\nbecause of this", false);
+            screen.feed(tail.as_bytes(), false);
+            screen.feed(hide.as_bytes(), false);
+            let fits = Size { columns, rows };
+            screen.wrap(fits);
+            let (first, all) = reach(&mut screen, fits);
+            assert!(
+                all.iter().any(|row| row.contains("error: it failed")),
+                "{all:?}"
+            );
+            if !hide.is_empty() && first.iter().all(|row| row.is_empty()) {
+                blank.push((tail.len(), columns, rows));
+            }
+        }
+    }
+    assert!(blank.is_empty(), "nothing in sight at first: {blank:?}");
+}
+
+#[test]
+fn an_ended_shells_words_stay_in_sight_when_the_panel_changes() {
+    let (mut ui, ..) = shell();
+    ui.resize(1240.0, 900.0);
+    until(&mut ui, "the fit", fits);
+    run(
+        &mut ui,
+        r#"clear; exec sh -c 'echo error: it failed; printf "\033[38;1H"; exit 3'"#,
+    );
+    until(&mut ui, "the end", |app| {
+        !app.features.terminal.current().unwrap().1.shell.running
+    });
+    ui.pause();
+    let before = in_sight(ui.app());
+    assert!(before.iter().any(|row| row == "error: it failed"));
+    ui.resize(1240.0, 480.0);
+    ui.pause();
+    let after = in_sight(ui.app());
+    ui.resize(1240.0, 900.0);
+    ui.pause();
+    let again = in_sight(ui.app());
+    assert!(after.iter().any(|row| !row.is_empty()), "nothing in sight");
+    assert!(
+        again.iter().any(|row| row == "error: it failed"),
+        "tall again"
+    );
+}
+
+#[test]
+fn wrap_near_the_limit_keeps_the_oldest_lines() {
+    let mut screen = Screen::new(Size {
+        columns: 80,
+        rows: 30,
+    });
+    for line in 0..4000 {
+        let words = format!("line {line} {}", "x".repeat(60));
+        screen.feed(format!("{words}\r\n").as_bytes(), false);
+    }
+    screen.feed(b"\x1b[?25l", false);
+    screen.wrap(Size {
+        columns: 30,
+        rows: 30,
+    });
+    screen.wrap(Size {
+        columns: 80,
+        rows: 30,
+    });
+    let fits = Size {
+        columns: 80,
+        rows: 30,
+    };
+    let (_, all) = reach(&mut screen, fits);
+    assert!(
+        all.iter().any(|row| row.starts_with("line 0 ")),
+        "lost the first lines"
+    );
+}
+
+/// Programs that draw a caret of their own hide the terminal's.
+#[test]
+fn text_is_composed_in_a_program_that_hides_the_caret() {
+    for hide in ["", r"\033[?25l"] {
+        let (mut ui, ..) = shell();
+        run(&mut ui, &format!(r"clear; printf '{hide}ask> '; cat"));
+        until(&mut ui, "the prompt", |app| {
+            text(app).starts_with("ask>")
+                && mode(app).contains(TermMode::SHOW_CURSOR) == hide.is_empty()
+        });
+        focus(&mut ui);
+        ui.rt().update(|app, tx| {
+            let composing = Ime::Preedit("にほん".into(), None, vec![]);
+            assert!(super::input::on_ime(app, &composing, tx));
+        });
+        ui.settle();
+        assert!(ui.rt().ime_area().is_some(), "{hide}");
+        assert!(ui.tree().contains("にほん"), "{hide}");
+    }
+}
+
+#[test]
+fn an_ended_terminal_keeps_its_last_lines_in_a_wider_panel() {
+    let wide = |ui: &mut Ui, width: f32| {
+        ui.act(move |app| app.inspector = PaneState::new(width).range(320.0, 900.0));
+        ui.pause();
+    };
+    let (mut ui, ..) = shell();
+    ui.resize(1600.0, 900.0);
+    wide(&mut ui, 420.0);
+    until(&mut ui, "the fit", fits);
+    let long = "pulling layer after layer of an image with quite a long name on one line, which goes on to say how much is still to come";
+    // As a progress display leaves it, with the caret back up to draw again.
+    let script = format!(
+        "seq 1 100; exec sh -c 'printf \"a {long}\\nb {long}\\nc {long}\\nERROR: nothing was SAVED\"; printf \"\\033[5A\\r\"; exit 1'"
+    );
+    run(&mut ui, &script);
+    until(&mut ui, "the end", |app| {
+        !app.features.terminal.current().unwrap().1.shell.running
+    });
+    for width in [420.0, 640.0, 420.0] {
+        wide(&mut ui, width);
+        let rows = in_sight(ui.app()).concat();
+        assert!(rows.contains("SAVED"), "{width}: {rows}");
+    }
+}
+
+/// A program can ask when the terminal gets and loses focus. Nobody typed that.
+#[test]
+fn leaving_a_terminal_offline_isnt_typing() {
+    let (mut ui, ..) = shell();
+    run(&mut ui, r"printf '\033[?1004h'; cat");
+    until(&mut ui, "the mode", |app| {
+        mode(app).contains(TermMode::FOCUS_IN_OUT)
+    });
+    focus(&mut ui);
+    until(&mut ui, "the report", |app| {
+        !app.features.terminal.current().unwrap().1.busy()
+    });
+    ui.server.stop();
+    ui.until("the drop", |app| !app.live && app.stream_failure.is_some());
+    let ctrl = Mods { ctrl: true, ..NONE };
+    key(&mut ui, Key::Tab, ctrl);
+    ui.pause();
+    assert!(!ui.tree().contains("Input may not have arrived"));
 }

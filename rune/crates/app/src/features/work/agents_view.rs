@@ -149,7 +149,8 @@ fn overview(app: &App, thread: &Thread, k: &Kit) -> El {
     if let Some(problem) = &agents.problem {
         body = body.child(ui::failure(k, problem));
     }
-    if let Some(failure) = &agents.failure {
+    let known = |failure: &&lil_rune_core::Failure| agents.list.is_some() && app.bannered(failure);
+    if let Some(failure) = agents.failure.as_ref().filter(|f| !known(f)) {
         body = body.child(
             col()
                 .key("agents-trouble")

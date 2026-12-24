@@ -3,6 +3,7 @@
 //! each line. Every cell is copied as it was written and is still a cell, so
 //! nothing in it can mean something else than before.
 
+use rune_kit::markdown::{Block, Dialect, parse_with};
 use rune_markdown::{Event, Options, Parser, Tag, TagEnd};
 use std::{borrow::Cow, ops::Range};
 
@@ -46,13 +47,32 @@ pub fn fit(source: &str, room: usize, most: Most) -> Option<Cow<'_, str>> {
         most,
     };
     let mut done = 0;
-    for table in wide(source, room) {
+    let tables = wide(source, room);
+    // Rune takes formulas out first, and one can look like a table.
+    if source.contains(['$', '\\']) {
+        let read = parse_with(source, Dialect::new().html_as_text(true));
+        if count(&read, room) != tables.len() {
+            return Some(source.into());
+        }
+    }
+    for table in tables {
         out.push(&source[done..table.at.start])?;
         write(source, &table, &mut out)?;
         done = table.at.end;
     }
     out.push(&source[done..])?;
     Some(out.text.into())
+}
+
+/// How many tables that don't fit Rune finds.
+fn count(blocks: &[Block], room: usize) -> usize {
+    let within = |block: &Block| match block {
+        Block::Table(table) => usize::from(table.align.len() > room),
+        Block::Quote(inner) => count(inner, room),
+        Block::List { items, .. } => items.iter().map(|item| count(item, room)).sum(),
+        _ => 0,
+    };
+    blocks.iter().map(within).sum()
 }
 
 struct Out {
