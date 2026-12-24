@@ -14,7 +14,7 @@ package final class ContextBar: Surface {
         "Branch", placeholder: "Search branches…", placement: .init(alignment: .trailing), keepsMenuInWindow: true)
     private let model: ConversationModel
     private let preferences: DisplayPreferences
-    private var previousKey: Composer.DraftKey?
+    private var previousKey: DraftKey?
     private struct Choices: Equatable {
         let folders: [ConnectedState.Project]?
         let samples: [String]
@@ -160,7 +160,7 @@ package final class ContextBar: Surface {
 
     package func refresh() {
         let live = model.connection?.state
-        let key = Composer.DraftKey(model)
+        let key = model.draftKey
         let hidden = model.selected != nil || live?.browsing == true
         if hidden && isHidden { return }
         if isHidden != hidden { isHidden = hidden }

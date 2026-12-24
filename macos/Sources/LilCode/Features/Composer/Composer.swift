@@ -23,8 +23,8 @@ package final class Composer: Surface, NSTextViewDelegate {
         keepsMenuInWindow: true)
     private let unavailable = ActionButton("exclamationmark.circle")
     private let submit = ActionButton.circular("arrow.up", tip: "Send")
-    private let sendIcon = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: "Send")
-    private let stopIcon = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: "Stop")
+    private var renderedPrimary: ComposerPrimary?
+    private var renderedNotice: ComposerNotice?
     private let model: ConversationModel
     private var previousKey: DraftKey?
     private var previousFreshIdentity: UUID?
@@ -91,20 +91,6 @@ package final class Composer: Surface, NSTextViewDelegate {
     var draftPresenceChanged: () -> Void = {}
     package private(set) var height: CGFloat = 104
 
-    struct DraftKey: Hashable {
-        let project: String
-        let thread: UUID?
-        let scope: UpdateScope?
-        let connected: ConnectedState.EditorScope?
-
-        @MainActor init(_ model: ConversationModel) {
-            project = model.project
-            thread = model.selected
-            scope = model.updates?.scope
-            connected = model.connection?.state.editorScope
-        }
-    }
-
     package init(model: ConversationModel) {
         self.model = model
         if #available(macOS 26, *) {
@@ -158,10 +144,10 @@ package final class Composer: Surface, NSTextViewDelegate {
         progress.isDisplayedWhenStopped = false
         progress.setAccessibilityElement(false)
         engine.onSelect = { [weak model] in model?.perform(.model($0)) }
-        unavailable.target = self
-        unavailable.action = #selector(connect)
-        submit.target = self
-        submit.action = #selector(submitMessage)
+        unavailable.invoke = { [weak self] in
+            guard let self, let renderedNotice, previousKey == self.model.draftKey else { return }
+            self.model.followComposerNotice(renderedNotice, openAccounts: self.openAccounts)
+        }
         lock.setAccessibilityElement(false)
         lock.contentTintColor = .secondaryLabelColor
         lock.image = symbolImage(named: "lock")
@@ -192,18 +178,6 @@ package final class Composer: Surface, NSTextViewDelegate {
         } else if model.selected == nil {
             if id == Self.manageID { openAccounts() } else { model.perform(.account(id)) }
         }
-    }
-
-    @objc private func connect() {
-        if let connection = model.connection {
-            guard let action = connection.state.recovery else { return }
-            if action == .retry { model.perform(.retryPending) } else { connection.send(.recover(action)) }
-        } else {
-            openAccounts()
-        }
-    }
-    @objc private func submitMessage() {
-        if model.current?.phase == .streaming { model.perform(.stop) } else { send() }
     }
 
     private func refreshChoices(_ value: Draft) {
@@ -359,15 +333,13 @@ package final class Composer: Surface, NSTextViewDelegate {
     }
 
     package func refresh() {
-        let key = DraftKey(model)
-        let value = model.draft
-        let draftIdentity = model.connection?.state.freshIdentity
+        let value = model.composerEditor
+        let key = value.key
+        let draftIdentity = value.freshIdentity
         // An intentional in-place change can retain the native text editor.
         // Equal text alone is never evidence that two drafts are the same.
         if let draftIdentity, draftIdentity == previousFreshIdentity, let pending = previousKey,
-            pending.thread == nil, key.thread == nil, pending != key,
-            pending.connected?.accountID != key.connected?.accountID
-                || pending.connected?.projectID != key.connected?.projectID,
+            key.continuesDraft(from: pending),
             editor.string.utf8.elementsEqual(value.text.utf8)
         {
             undoHistory[key] = undoHistory.removeValue(forKey: pending)
@@ -396,38 +368,17 @@ package final class Composer: Surface, NSTextViewDelegate {
                 updateHeight()
             }
         }
-        let prompt = model.selected == nil ? "Ask anything…" : "Ask a follow-up…"
+        let prompt = value.prompt
         if placeholder.stringValue != prompt {
             placeholder.stringValue = prompt
             editor.setAccessibilityPlaceholderValue(prompt)
         }
-        refreshChoices(value)
+        refreshChoices(model.draft)
         // Assigning isEditable can synchronously update the system input
         // context, even when switching between two editable conversations.
-        let live = model.connection?.state
-        let editable = live.map { !$0.browsing && $0.acceptsDraftEdits } ?? !model.browsing
-        if editor.isEditable != editable { editor.isEditable = editable }
-        if let live {
-            unavailable.isHidden = live.notice == nil
-            unavailable.isEnabled = live.recovery != nil && !live.locked
-            let title = live.notice ?? ""
-            if unavailable.title != title { unavailable.caption(title) }
-            unavailable.lineBreakMode = .byTruncatingMiddle
-        } else {
-            if model.browsing {
-                unavailable.isHidden = false
-                unavailable.isEnabled = false
-                unavailable.caption("Archived conversation")
-            } else if model.available {
-                unavailable.isHidden = model.permits(value)
-                unavailable.isEnabled = false
-                unavailable.caption("Choose project access to start a worktree")
-            } else {
-                unavailable.isHidden = false
-                unavailable.isEnabled = true
-                unavailable.caption("Connect \(identity.title) on \(value.identity.host.rawValue) in Accounts")
-            }
-        }
+        if editor.isEditable != value.editable { editor.isEditable = value.editable }
+        renderedNotice = value.notice
+        unavailable.renderNotice(value.notice)
         updateHeight()
         updateSubmit()
         needsLayout = true
@@ -435,20 +386,11 @@ package final class Composer: Surface, NSTextViewDelegate {
 
     private func updateSubmit() {
         placeholder.isHidden = !editor.string.isEmpty
-        let phase = model.current?.phase ?? .idle
-        let running = phase == .streaming
-        let enabled = running ? model.canStop : model.canSend(editor.string)
-        if submit.isEnabled != enabled { submit.isEnabled = enabled }
-        let symbol = running ? stopIcon : sendIcon
-        if submit.image !== symbol { submit.image = symbol }
-        let help =
-            running
-            ? Shortcut.stop.help("Stop")
-            : (phase.canSend ? "Send  " + Shortcut.send.description : "Respond to the pending request first")
-        if submit.toolTip != help {
-            submit.toolTip = help
-            submit.setAccessibilityLabel(running ? "Stop" : "Send")
-        }
+        let value = model.primaryButton(for: editor.string)
+        guard value != renderedPrimary else { return }
+        renderedPrimary = value
+        submit.renderPrimary(
+            value, send: { [weak self] in self?.send() }, stop: { [weak model] in model?.perform(.stop) })
     }
 
     func send() {
@@ -494,8 +436,8 @@ package final class Composer: Surface, NSTextViewDelegate {
     }
 
     private var noticeHeight: CGFloat {
-        if unavailable.isHidden { return 0 }
-        return model.connection == nil ? 28 : 20
+        guard let renderedNotice else { return 0 }
+        return renderedNotice.inline ? 20 : 28
     }
 
     private func updateHeight() {
@@ -505,7 +447,7 @@ package final class Composer: Surface, NSTextViewDelegate {
         let used = max(manager.usedRect(for: container).height, manager.extraLineFragmentRect.maxY)
         // A one-line message and a connection notice fit in the resting
         // composer. Keep the insertion point still while the server connects.
-        let minimum: CGFloat = model.connection == nil ? 104 + noticeHeight : 104
+        let minimum: CGFloat = renderedNotice?.inline == false ? 104 + noticeHeight : 104
         let next = max(minimum, min(212, ceil(used) + 66) + noticeHeight)
         if height != next {
             height = next

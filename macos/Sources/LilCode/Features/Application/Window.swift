@@ -9,7 +9,7 @@ package final class Content: Surface {
     package let motion = PanelMotion()
     let actions = SidebarActions()
     let actionView: NSView
-    private(set) var history: NavigationHistory<Composer.DraftKey>
+    private(set) var history: NavigationHistory<DraftKey>
     private let center = Surface(.windowBackgroundColor)
     package var openSettings: (SettingsSection) -> Void = { _ in }
     package var onModelChange: () -> Void = {}
@@ -38,7 +38,7 @@ package final class Content: Surface {
     private var sidebarWidth = Sidebar.defaultWidth
     private var openSidebarWidth = Sidebar.defaultWidth
     let backdrop = ToolbarBackdrop()
-    private var previous: Composer.DraftKey?
+    private var previous: DraftKey?
     private var previousProfile: ConnectedState.Profile?
     private let output = TranscriptRefresh()
 
@@ -46,7 +46,7 @@ package final class Content: Surface {
         actionView = actions.glassView()
         self.model = model
         history = NavigationHistory(
-            Composer.DraftKey(model))
+            model.draftKey)
         sidebar = Sidebar(model: model)
         self.preferences = preferences
         composer = Composer(model: model)
@@ -112,7 +112,7 @@ package final class Content: Surface {
     func refresh() {
         output.cancel()
         let thread = model.current
-        let key = Composer.DraftKey(model)
+        let key = model.draftKey
         let switched = key != previous
         let previousThread = previous?.thread
         let wasFresh = previousThread == nil
