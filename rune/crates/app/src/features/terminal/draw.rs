@@ -188,6 +188,13 @@ fn columns(range: Option<&SelectionRange>, line: Line, count: usize) -> Option<(
     Some((first as u16, last as u16 + 1))
 }
 
+/// The marks on a cell's letter. Output can pile up millions, and no script
+/// needs more than a few.
+fn marks(cell: &Cell) -> &[char] {
+    let all = cell.zerowidth().unwrap_or_default();
+    &all[..all.len().min(16)]
+}
+
 fn fingerprint(
     cells: &[Cell],
     caret: Option<Caret>,
@@ -213,7 +220,7 @@ fn fingerprint(
         (cell.c, cell.flags).hash(&mut hash);
         color(cell.fg, &mut hash);
         color(cell.bg, &mut hash);
-        cell.zerowidth().unwrap_or_default().hash(&mut hash);
+        marks(cell).hash(&mut hash);
         if let Some(line) = cell.underline_color() {
             color(line, &mut hash);
         }
@@ -288,7 +295,7 @@ fn build(
 
         let hidden = cell.flags.contains(Flags::HIDDEN);
         let from = text.len();
-        let plain = in_line(cell.c) && cell.zerowidth().is_none_or(<[char]>::is_empty);
+        let plain = in_line(cell.c) && marks(cell).is_empty();
         if hidden || cell.flags.intersects(spacer) || cell.c.is_control() {
             text.push(' ');
         } else if plain && !cell.flags.contains(Flags::WIDE_CHAR) {
@@ -306,7 +313,7 @@ fn build(
                 art = true;
             } else {
                 let mut glyph = String::from(cell.c);
-                glyph.extend(cell.zerowidth().unwrap_or_default());
+                glyph.extend(marks(cell));
                 let mut style = look.style.tracking(0.0);
                 if cell.flags.contains(Flags::BOLD) {
                     style.weight = BOLD;

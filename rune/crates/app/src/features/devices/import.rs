@@ -590,12 +590,12 @@ fn line(state: &State, index: usize, message: &Message, k: &Kit) -> El {
         .padding(14.0)
         .gap(4.0)
         .child(
-            text(who.to_owned())
+            text(ui::visible(who))
                 .font(k.ty.small_medium)
                 .color(k.c.text_muted),
         )
         .child(
-            text(words)
+            text(ui::exact(&words))
                 .font(k.ty.ui)
                 .color(if omitted {
                     k.c.text_muted

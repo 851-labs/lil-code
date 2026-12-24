@@ -351,7 +351,7 @@ fn bind(app: &mut App, entry: &Entry, connected: bool) {
 fn ask_clear(app: &mut App, entry: &Entry) {
     let account = entry.clone();
     app.ask(Confirm {
-        title: format!("Remove the key for “{}”?", entry.name),
+        title: format!("Remove the key for “{}”?", ui::visible(&entry.name)),
         body: "The key is deleted here and on every paired computer. Conversations that use this account can’t continue until you add a key again. The key still works at the provider until you revoke it there.".into(),
         action: "Remove key".into(),
         danger: true,
@@ -394,7 +394,7 @@ fn consequences(app: &App, entry: &Entry) -> String {
 }
 
 fn ask_remove(app: &mut App, entry: &Entry) {
-    let (id, name) = (entry.account_id.clone(), entry.name.clone());
+    let (id, name) = (entry.account_id.clone(), ui::visible(&entry.name));
     let body = consequences(app, entry);
     app.ask(Confirm {
         title: format!("Remove “{name}”?"),

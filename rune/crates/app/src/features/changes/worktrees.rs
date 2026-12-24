@@ -38,6 +38,11 @@ pub(super) struct Worktrees {
 }
 
 impl Worktrees {
+    #[cfg(test)]
+    pub fn idle(&self) -> bool {
+        self.busy.is_none()
+    }
+
     pub fn next(&self) -> Self {
         let mut next = Self {
             gate: self.gate.clone(),
@@ -177,6 +182,12 @@ fn check(app: &mut App, thread: String) {
                     return;
                 }
             };
+            // A question may take over only the page that was pressed.
+            let here = app.pane_visible(crate::Pane::Changes)
+                && app.features.changes.view == super::View::Worktrees;
+            if !here || app.confirm.is_some() {
+                return load(app);
+            }
             let tree = list.worktrees.into_iter().find(|t| t.thread_id == thread);
             match tree {
                 Some(tree) if safe(&tree) => ask(app, project_id, tree),

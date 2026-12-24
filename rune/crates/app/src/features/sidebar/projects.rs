@@ -455,17 +455,22 @@ fn save_name(app: &mut App) {
 }
 
 /// Trust is part of the folder's binding, so it's sent with the same path.
+/// A name in a question can't add lines of its own.
+fn one_line(words: &str) -> String {
+    visible(words).replace(['\n', '\t'], "⏎")
+}
+
 fn set_trust(app: &mut App, project: &ProjectView, trusted: bool) {
     let Some(path) = project.path.clone() else {
         return;
     };
-    let (id, name) = (project.project_id.clone(), visible(&project.name));
+    let (id, name) = (project.project_id.clone(), one_line(&project.name));
     let (title, body, action) = if trusted {
         (
             format!("Trust “{name}”?"),
             format!(
                 "Conversations you give access to, tasks, terminals and pull requests will work in {}. Trust it only if you know what’s in it.",
-                visible(&path)
+                one_line(&path)
             ),
             "Trust folder",
         )

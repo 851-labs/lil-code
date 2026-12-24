@@ -1946,3 +1946,42 @@ fn an_unconfirmed_publication_stops_another_after_leaving() {
     }
     assert_eq!(github.created(), 1);
 }
+
+#[test]
+fn a_late_worktree_check_never_replaces_another_question() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let (clean, at) = start(
+        &ui,
+        &project,
+        json!({"kind": "newWorktree", "base": "HEAD"}),
+    );
+    finish(&ui, &clean);
+    show(&mut ui, &clean);
+    view(&mut ui, View::Worktrees);
+    ui.until_shown("button", "Remove the worktree of wait");
+    let checked = |app: &crate::App| app.features.changes.worktrees.idle();
+    let other = |app: &mut crate::App| {
+        app.ask(crate::app::Confirm {
+            title: "Archive “other”?".into(),
+            body: "x".into(),
+            action: "Archive".into(),
+            danger: false,
+            run: Box::new(|_| ()),
+        });
+    };
+    let press = |ui: &mut Ui| {
+        ui.rt()
+            .click_by_role("button", "Remove the worktree of wait");
+    };
+    press(&mut ui);
+    ui.rt().update(move |app, _| other(app));
+    ui.until("the check", checked);
+    assert_eq!(ui.app().confirm.as_ref().unwrap().title, "Archive “other”?");
+    // Nor does it ask after the person has left.
+    ui.act(|app| app.confirm = None);
+    press(&mut ui);
+    ui.rt().update(|app, _| app.go(crate::Route::New));
+    ui.until("the check", checked);
+    assert!(ui.app().confirm.is_none() && at.exists());
+}

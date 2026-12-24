@@ -197,7 +197,7 @@ fn ask(app: &mut App) {
     };
     let mut body = format!(
         "“{}” gets the input you entered and runs once, in a sandbox without network access. {reads}",
-        text::breakable(&connection.name)
+        text::reveal(&connection.name)
     );
     if unsure {
         body = format!(
@@ -205,7 +205,7 @@ fn ask(app: &mut App) {
         );
     }
     app.ask(Confirm {
-        title: format!("Run “{}”?", text::breakable(&target.tool)),
+        title: format!("Run “{}”?", text::reveal(&target.tool)),
         body,
         action: if unsure { "Run again" } else { "Run tool" }.into(),
         danger: false,

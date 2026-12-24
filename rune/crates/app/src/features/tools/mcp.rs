@@ -197,7 +197,7 @@ fn ask_discover(app: &mut App) {
         body: format!(
             "{}\n\nReading its tools runs it now, in a sandbox without network access and with \
              no arguments or settings. {} Continue only if you checked where it came from.",
-            text::breakable(&path),
+            text::reveal(&path),
             reach(access)
         ),
         action: "Run and inspect".into(),
@@ -340,12 +340,12 @@ fn register(app: &mut App) {
 fn ask_revoke(app: &mut App, server: String, name: &str, tool: Option<String>) {
     let what = tool.as_deref().unwrap_or(name).to_owned();
     app.ask(Confirm {
-        title: format!("Revoke “{}”?", text::breakable(&what)),
+        title: format!("Revoke “{}”?", text::reveal(&what)),
         body: if tool.is_some() {
             format!(
                 "Nothing can run this tool from “{}” until you review the program again. \
                  If it’s running now, it stops, but it keeps any input it already got.",
-                text::breakable(name)
+                text::reveal(name)
             )
         } else {
             "This removes the connection and all its tools for every client. Anything running \

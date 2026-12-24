@@ -165,6 +165,9 @@ pub struct App {
     pub shared: Shared,
     pub unresolved: Vec<Unresolved>,
     pub confirm: Option<Confirm>,
+    /// Counts questions. Each is a new dialog, so focus never carries over
+    /// from another one's button.
+    pub asked: u64,
     pub notices: Vec<Notice>,
     next_notice: u64,
 
@@ -219,6 +222,7 @@ impl App {
             shared: Shared::default(),
             unresolved: vec![],
             confirm: None,
+            asked: 0,
             notices: vec![],
             next_notice: 0,
             features: features::States::default(),
@@ -587,6 +591,7 @@ impl App {
     }
 
     pub fn ask(&mut self, confirm: Confirm) {
+        self.asked += 1;
         self.confirm = Some(confirm);
     }
 }

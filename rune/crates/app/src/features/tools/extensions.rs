@@ -261,7 +261,7 @@ fn enable(app: &mut App) {
 
 fn ask_revoke(app: &mut App, path: String, name: String) {
     app.ask(Confirm {
-        title: format!("Revoke “{}”?", text::breakable(&name)),
+        title: format!("Revoke “{}”?", text::reveal(&name)),
         body: "Clients of this project can’t read it anymore. What they already read can’t be \
                taken back. The file stays where it is."
             .into(),

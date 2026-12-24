@@ -400,7 +400,7 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
     let mut projects = vec![SelectOption::new("", "Every project")];
     projects.extend(app.shared.projects.iter().map(|project| {
-        let option = SelectOption::new(project.project_id.clone(), project.name.clone());
+        let option = SelectOption::new(project.project_id.clone(), ui::visible(&project.name));
         if project.trusted {
             option
         } else {
@@ -409,8 +409,8 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
     }));
     let mut accounts = vec![SelectOption::new("", "Every account")];
     accounts.extend(app.shared.accounts.iter().map(|account| {
-        SelectOption::new(account.account_id.clone(), account.name.clone())
-            .detail(account.agent.clone())
+        SelectOption::new(account.account_id.clone(), ui::visible(&account.name))
+            .detail(ui::visible(&account.agent))
     }));
     let project = Select::options("token-project", projects)
         .label("Project")

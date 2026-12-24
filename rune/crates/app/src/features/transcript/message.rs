@@ -4,7 +4,7 @@ use super::{attachments, chat::Chat, turns};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::model::{Activity, Item};
 use rune::{El, ScrollSpec, Tx, col, row, text};
-use rune_kit::{Collapsible, CopyButton, Kit, Markdown};
+use rune_kit::{Collapsible, CopyButton, Kit, Markdown, ScrollBar};
 
 /// Longer prompts start folded to this many lines.
 const PROMPT_LINES: usize = 16;
@@ -78,8 +78,21 @@ fn reply(chat: &Chat, item: &Item, k: &Kit) -> El {
         .child(markdown(k, &item.item_id, &item.text, streaming))
 }
 
+/// More brackets or bytes than this take the parser seconds, during which the
+/// window can't respond.
+const BRACKETS: usize = 4000;
+const BYTES: usize = 1024 * 1024;
+
 /// Agent text. Nothing in it can load, run or open anything by itself.
 fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
+    if source.len() > BYTES || source.bytes().filter(|b| *b == b'[').count() > BRACKETS {
+        return col()
+            .key(format!("plain-{id}"))
+            .w_full()
+            .gap(6.0)
+            .child(ui::note(k, "Too complex to format, so this is plain text."))
+            .child(block(k, &format!("plain-{id}-text"), source));
+    }
     let (kit, item) = (k.clone(), id.to_owned());
     Markdown::new(source.to_owned())
         .key(format!("markdown-{id}"))
@@ -152,6 +165,8 @@ fn host(url: &str) -> &str {
 /// Whether nothing about how this link is written suggests another place.
 /// Anything this can't follow, such as a reference link, counts as unclear.
 pub fn plain(source: &str, url: &str) -> bool {
+    // Browsers read these as dots too.
+    let source = &source.replace(['。', '．', '｡'], ".");
     let here = host(url).to_ascii_lowercase();
     let mut found = false;
     for (at, _) in source.match_indices(url) {
@@ -202,6 +217,21 @@ fn summary(line: &str) -> String {
 
 /// Preformatted text that scrolls when it's long.
 pub fn block(k: &Kit, key: &str, words: &str) -> El {
+    let words = ui::exact(words);
+    let more = ui::scrolls(&words);
+    let area = area(k, key, words);
+    if !more {
+        return area;
+    }
+    col()
+        .key(format!("{key}-long"))
+        .w_full()
+        .gap(6.0)
+        .child(area)
+        .child(ui::more(k))
+}
+
+fn area(k: &Kit, key: &str, words: String) -> El {
     col()
         .key(key.to_owned())
         .w_full()
@@ -211,8 +241,9 @@ pub fn block(k: &Kit, key: &str, words: &str) -> El {
         .fill(k.c.layer_01)
         .border(1.0, k.c.border_weak)
         .scroll(ScrollSpec::default())
+        .scroll_bar(k)
         .child(
-            text(ui::visible(words))
+            text(words)
                 .font(k.ty.mono)
                 .color(k.c.text_base)
                 .w_full()

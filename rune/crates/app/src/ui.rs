@@ -22,6 +22,11 @@ pub fn visible(words: &str) -> String {
             '\r' => rest.peek() != Some(&'\n'),
             // An ordinary part of many emoji, but nothing after plain text.
             '\u{FE0F}' => last.is_ascii() && !last.is_ascii_digit(),
+            // These join letters in some scripts and people in some emoji.
+            '\u{200C}' | '\u{200D}' => {
+                let joins = |c: char| !c.is_ascii() && !('\u{200C}'..='\u{200D}').contains(&c);
+                !joins(last) || !rest.peek().is_some_and(|c| joins(*c))
+            }
             '\u{00AD}'
             | '\u{034F}'
             | '\u{061C}'
@@ -47,6 +52,55 @@ pub fn visible(words: &str) -> String {
         last = c;
     }
     out
+}
+
+/// Exact words for a scrolling block. As well as [`visible`], it says where
+/// a long blank stretch would push the rest out of view.
+pub fn exact(words: &str) -> String {
+    let words = visible(words);
+    let blank = |c: char| c.is_whitespace() || c == '\u{2800}';
+    let mut out = String::with_capacity(words.len());
+    let mut rest = words.as_str();
+    while !rest.is_empty() {
+        let at = rest.find(blank).unwrap_or(rest.len());
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let gap = &rest[..rest.find(|c| !blank(c)).unwrap_or(rest.len())];
+        rest = &rest[gap.len()..];
+        let lines = gap.matches('\n').count();
+        let (before, last) = gap.rsplit_once('\n').unwrap_or(("", gap));
+        if lines > 4 || before.chars().count() > 160 {
+            out.push_str(&format!(
+                "\n⟨{} blank lines⟩\n",
+                lines.saturating_sub(1).max(1)
+            ));
+        } else if lines > 0 {
+            out.push_str(before);
+            out.push('\n');
+        }
+        match last.chars().count() {
+            wide @ 41.. => out.push_str(&format!("⟨{wide} spaces⟩")),
+            _ => out.push_str(last),
+        }
+    }
+    out
+}
+
+/// Whether a short block can't show all of these words at once.
+pub fn scrolls(words: &str) -> bool {
+    let lines = words.lines().map(|line| 1 + line.chars().count() / 60);
+    lines.take(12).sum::<usize>() > 11
+}
+
+/// Says that a block goes on below what it shows.
+pub fn more(k: &Kit) -> El {
+    text("There’s more than fits here. Scroll to read all of it.")
+        .key("more-below")
+        .font(k.ty.small)
+        .color(k.c.warning.fg)
+        .role("note")
+        .w_full()
+        .wrap()
 }
 
 /// A centered message for a view with nothing in it.
@@ -197,7 +251,7 @@ pub fn failure(k: &Kit, failure: &Failure) -> El {
         ),
         Recovery::Reconnect => ("Can’t reach the server", ""),
     };
-    let mut words = failure.to_string();
+    let mut words = visible(&failure.to_string());
     if !words.ends_with(['.', '?', '!', '…']) {
         words.push('.');
     }
@@ -237,5 +291,26 @@ pub fn ago(then_ms: u64, now_ms: u64) -> String {
         60..3600 => format!("{}m", seconds / 60),
         3600..86_400 => format!("{}h", seconds / 3600),
         _ => format!("{}d", seconds / 86_400),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_gaps_say_how_long_they_are() {
+        let plain = "a  b\n\n    c\n";
+        assert_eq!(exact(plain), plain);
+        let lines = format!("a{}b", "\n".repeat(201));
+        assert_eq!(exact(&lines), "a\n⟨200 blank lines⟩\nb");
+        for blank in [' ', '\u{a0}', '\u{2800}'] {
+            let wide = format!("run{}| sh", blank.to_string().repeat(6000));
+            assert_eq!(exact(&wide), "run⟨6000 spaces⟩| sh");
+        }
+        let padded = format!("a\n{}\n:b", "\u{a0}".repeat(6000));
+        assert_eq!(exact(&padded), "a\n⟨1 blank lines⟩\n:b");
+        assert!(scrolls(&"x\n".repeat(12)) && scrolls(&"x".repeat(900)));
+        assert!(!scrolls("npm run build"));
     }
 }

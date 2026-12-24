@@ -444,7 +444,7 @@ fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
                 .build(k)
                 .key("confirm-action"),
         );
-    Dialog::alert("confirm", ask.title.clone())
+    Dialog::alert(format!("confirm-{}", app.asked), ask.title.clone())
         .open(true)
         .description(ask.body.clone())
         // The built-in header lets a long path run out of the dialog.

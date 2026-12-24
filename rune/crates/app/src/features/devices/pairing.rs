@@ -308,11 +308,10 @@ fn join(app: &mut App) {
 fn ask_remove(app: &mut App, id: String) {
     app.ask(Confirm {
         title: format!("Remove device {}?", short(&id)),
-        body: "It stops syncing and can’t start work here. Other devices stop accepting it when \
+        body: format!("This is device {}.\n\nIt stops syncing and can’t start work here. Other devices stop accepting it when \
                they next connect.\n\nIt keeps every conversation, file and API key it already \
                has. Replace any API key it shouldn’t use with the provider. It can’t rejoin \
-               with the same profile."
-            .into(),
+               with the same profile.", ui::visible(&id)),
         action: "Remove device".into(),
         danger: true,
         run: Box::new(move |app| remove(app, id)),
