@@ -15,12 +15,12 @@ priv fn draw_line(view: mac.Obj, parts: TextParts, line: mac.LineFragment) needs
     mac.NSColor.separator_color().set_fill()
     if parts.storage.attribute(QUOTE_DEPTH, at) is .Some(depth) {
         for level in 0..mac.Kit.number_value(depth) {
-            mac.Kit.fill_rect(mac.rect(level.to_f64() * QUOTE_INDENT, rect.origin.y, 2.0, rect.size.height))
+            mac.fill_rect(mac.rect(level.to_f64() * QUOTE_INDENT, rect.origin.y, 2.0, rect.size.height))
         }
     }
     if parts.storage.attribute(RULE, at).is_some() {
         let middle = (rect.origin.y + rect.size.height / 2.0).floor()
-        mac.Kit.fill_rect(mac.rect(rect.origin.x, middle, (view.bounds().size.width - rect.origin.x).max(0.0), 1.0))
+        mac.fill_rect(mac.rect(rect.origin.x, middle, (view.bounds().size.width - rect.origin.x).max(0.0), 1.0))
     }
 }
 /// Selection rectangles include the space below a wrapped line. The background follows the code's

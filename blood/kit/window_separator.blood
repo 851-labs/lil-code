@@ -48,5 +48,5 @@ priv fn draw_separator(this: mac.Obj) needs { mac.UI } {
     let state = this.me<SeparatorState>().get()
     let scale = if this.window() is .Some(w) { w.backing_scale_factor() } else { 1.0 }
     color.set_fill()
-    mac.Kit.fill_rect(separator_stroke(this.bounds().size, state.vertical, state.ends_at_splitter, 1.0 / scale))
+    mac.fill_rect(separator_stroke(this.bounds().size, state.vertical, state.ends_at_splitter, 1.0 / scale))
 }

@@ -34,7 +34,6 @@
     fn dispatch_time(base: u64, delta: i64) -> u64 = "dispatch_time"
     @c_symbol("_dispatch_main_q") fn main_queue() -> std.ffi.Ptr<u8>
     fn now() -> f64 = "CACurrentMediaTime"
-    fn fill_rect(move r: objc.CgRect) = "NSRectFill"
     fn beep() = "NSBeep"
     fn pool_push() -> u64 = "objc_autoreleasePoolPush"
     fn pool_pop(pool: u64) = "objc_autoreleasePoolPop"
