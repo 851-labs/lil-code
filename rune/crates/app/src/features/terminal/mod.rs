@@ -171,6 +171,8 @@ fn resume(app: &mut App) {
         .any(Failure::revoked);
     if ended {
         (state.failure, state.refused) = (None, None);
+        // The old list came with the access that ended.
+        state.loaded = false;
         let selected = state.selected.clone();
         if let Some(project) = project(app) {
             app.renew_project(&project);

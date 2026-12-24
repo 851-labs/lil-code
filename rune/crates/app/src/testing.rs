@@ -181,6 +181,19 @@ impl Ui {
         }
     }
 
+    /// Wait for words anywhere on screen.
+    #[track_caller]
+    pub fn until_says(&mut self, words: &str) {
+        let start = Instant::now();
+        while !self.tree().contains(words) {
+            if start.elapsed() > Duration::from_secs(10) {
+                panic!("timed out waiting for “{words}”\n{}", self.tree());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            self.settle();
+        }
+    }
+
     pub fn shows(&mut self, role: &str, name: &str) -> bool {
         !self.rt().find_all_by_role(role, name).is_empty()
     }

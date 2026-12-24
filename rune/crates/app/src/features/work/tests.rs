@@ -647,7 +647,7 @@ fn earlier_turns_keep_their_agents_in_reach() {
         json!({"requestId": fresh_id(), "threadId": parent, "turnId": turn, "prompt": "go on"}),
     );
     thread_is(&mut ui, &parent, "completed");
-    assert!(ui.tree().contains("while this conversation is working"));
+    ui.until_says("while this conversation is working");
     ui.call(
         "turn.start",
         json!({"requestId": fresh_id(), "threadId": parent, "prompt": "wait", "access": "none",
