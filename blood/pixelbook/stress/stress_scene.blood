@@ -25,12 +25,20 @@ struct SceneState {
 }
 const STREAM_COUNTS: [u64; 3] = [500, 5, 1]
 
+/// The simulated client's composer, without a project bar.
+priv fn simulated_composer() -> Example needs { mac.UI } {
+    let conversations = client.ConversationModel.new(model.App.sample(model.MockClient {}))
+    conversations.simulate()
+    let (example, _) = composer_parts(conversations, .None)
+    example
+}
+
 fn StressScene.new(agents: u64) -> StressScene needs { mac.UI } {
     let view = kit.surface()
     kit.set_fill(view, .Some(mac.NSColor.text_background_color()))
     let secondary = mac.NSColor.secondary_label_color()
     let p = SceneParts {
-        canvas: StressCanvas.new(), composer: composer_example(0), rule: kit.separator()
+        canvas: StressCanvas.new(), composer: simulated_composer(), rule: kit.separator()
         start: kit.ActionButton.new(kit.ButtonLook { text: "Start", role: .Primary })
         restart: kit.ActionButton.new(kit.ButtonLook { text: "Reset" })
         places: plain_segments(["History", "10k lines", "Latest"], "Jump to")
