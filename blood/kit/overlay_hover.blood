@@ -1,0 +1,7 @@
+/// Hover for views that an overlay can cover.
+namespace kit
+
+/// Runs `cancel` with the view when an overlay opens over it, under a pointer that hasn't moved.
+pub fn on_cancel_hover(view: mac.Obj, move cancel: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+    view.set_extra(c"cancelHover", .Some(mac.keep_object(move cancel)))
+}

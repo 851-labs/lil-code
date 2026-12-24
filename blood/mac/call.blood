@@ -8,6 +8,8 @@ pub extern service Do {
     @objc_block("repeatable") fn flag(f: bool -> ()) -> objc.ObjcBlock<fn(bool) -> ()>
     @objc_block("repeatable") fn number(f: f64 -> ()) -> objc.ObjcBlock<fn(f64) -> ()>
     @objc_block("repeatable") fn object(f: Obj -> ()) -> objc.ObjcBlock<fn(Obj) -> ()>
+    @objc_block("repeatable") fn object_index(f: (Obj, i64) -> ()) -> objc.ObjcBlock<fn(Obj, i64) -> ()>
+    @objc_block("repeatable") fn object2(f: (Obj, Obj) -> ()) -> objc.ObjcBlock<fn(Obj, Obj) -> ()>
     @objc_block("repeatable") fn measure(f: (f64, f64) -> f64) -> objc.ObjcBlock<fn(f64, f64) -> f64>
     @objc_block("repeatable") fn size(f: (f64, f64) -> objc.CgSize) -> objc.ObjcBlock<fn(f64, f64) -> objc.CgSize>
     @objc_block("repeatable") fn event(f: Obj -> Option<Obj>) -> objc.ObjcBlock<fn(Obj) -> Option<Obj>>
@@ -18,6 +20,9 @@ extern service Fire {
     @indirect fn flag(fp: u64, b: Obj, on: bool)
     @indirect fn number(fp: u64, b: Obj, n: f64)
     @indirect fn object(fp: u64, b: Obj, o: Obj)
+    @indirect fn object_index(fp: u64, b: Obj, o: Obj, i: i64)
+    @indirect fn object2(fp: u64, b: Obj, x: Obj, y: Obj)
+    @indirect fn get(fp: u64, b: Obj, o: Obj) -> Option<Obj>
     @indirect fn measure(fp: u64, b: Obj, x: f64, y: f64) -> f64
     @indirect fn size(fp: u64, b: Obj, x: f64, y: f64) -> objc.CgSize
 }
@@ -31,6 +36,12 @@ fn block_code(b: Obj) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(b.
 @derive(Copy, Eq) pub struct CallFlag { pub block: Option<Obj> = .None }
 @derive(Copy, Eq) pub struct CallNumber { pub block: Option<Obj> = .None }
 @derive(Copy, Eq) pub struct CallObject { pub block: Option<Obj> = .None }
+/// Runs with an object and a number.
+@derive(Copy, Eq) pub struct CallObjectIndex { pub block: Option<Obj> = .None }
+/// Runs with two objects.
+@derive(Copy, Eq) pub struct CallObject2 { pub block: Option<Obj> = .None }
+/// Turns an object into another one, or into nothing. Make its block with `Do.event`.
+@derive(Copy, Eq) pub struct CallGet { pub block: Option<Obj> = .None }
 /// Turns two numbers into one, such as the height a view needs at a width. An empty one gives 0.
 @derive(Copy, Eq) pub struct CallMeasure { pub block: Option<Obj> = .None }
 /// Fits something into a width and height. An empty one gives no size.
@@ -49,6 +60,9 @@ pub fn Obj.call_flag(o: Obj, move b: objc.ObjcBlock<fn(bool) -> ()>) -> CallFlag
 pub fn Obj.call_number(o: Obj, move b: objc.ObjcBlock<fn(f64) -> ()>) -> CallNumber needs { UI } { CallNumber { block: owned(o, move b) } }
 /// Also the callback for text: pass `mac.ns(text)` and read it with `mac.text`.
 pub fn Obj.call_object(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> CallObject needs { UI } { CallObject { block: owned(o, move b) } }
+pub fn Obj.call_object_index(o: Obj, move b: objc.ObjcBlock<fn(Obj, i64) -> ()>) -> CallObjectIndex needs { UI } { CallObjectIndex { block: owned(o, move b) } }
+pub fn Obj.call_object2(o: Obj, move b: objc.ObjcBlock<fn(Obj, Obj) -> ()>) -> CallObject2 needs { UI } { CallObject2 { block: owned(o, move b) } }
+pub fn Obj.call_get(o: Obj, move b: objc.ObjcBlock<fn(Obj) -> Option<Obj>>) -> CallGet needs { UI } { CallGet { block: owned(o, move b) } }
 pub fn Obj.call_measure(o: Obj, move b: objc.ObjcBlock<fn(f64, f64) -> f64>) -> CallMeasure needs { UI } { CallMeasure { block: owned(o, move b) } }
 pub fn Obj.call_size(o: Obj, move b: objc.ObjcBlock<fn(f64, f64) -> objc.CgSize>) -> CallSize needs { UI } { CallSize { block: owned(o, move b) } }
 
@@ -58,6 +72,14 @@ pub fn CallIndex.run(c: CallIndex, i: i64) needs { UI } { if c.block is .Some(b)
 pub fn CallFlag.run(c: CallFlag, on: bool) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.flag(block_code(k), k, on); Kit.release(k) } }
 pub fn CallNumber.run(c: CallNumber, n: f64) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.number(block_code(k), k, n); Kit.release(k) } }
 pub fn CallObject.run(c: CallObject, o: Obj) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.object(block_code(k), k, o); Kit.release(k) } }
+pub fn CallObjectIndex.run(c: CallObjectIndex, o: Obj, i: i64) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.object_index(block_code(k), k, o, i); Kit.release(k) } }
+pub fn CallObject2.run(c: CallObject2, x: Obj, y: Obj) needs { UI } { if c.block is .Some(b) { let k = Kit.retain(b); Fire.object2(block_code(k), k, x, y); Kit.release(k) } }
+pub fn CallGet.run(c: CallGet, o: Obj) -> Option<Obj> needs { UI } {
+    let .Some(b) = c.block else { return .None }
+    let k = Kit.retain(b)
+    defer Kit.release(k)
+    Fire.get(block_code(k), k, o)
+}
 pub fn CallMeasure.run(c: CallMeasure, x: f64, y: f64) -> f64 needs { UI } {
     let .Some(b) = c.block else { return 0.0 }
     let k = Kit.retain(b)

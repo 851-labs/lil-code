@@ -1,0 +1,4 @@
+/// The custom actions VoiceOver offers on a row: opening it, and its hover actions.
+namespace kit
+
+fn NavigationRow.publish_actions(_r: NavigationRow) needs { mac.UI } {}

@@ -12,6 +12,7 @@ pub fn stories() -> Vec<Story> {
         tooltips_story(),
         grouped_form_story(),
         surfaces_story(),
+        navigation_list_story(),
     ]
 }
 /// A fresh, independent example of one variant.
@@ -24,6 +25,7 @@ pub fn example(id: str, variant: u64) -> Option<Example> needs { mac.UI } {
         "tooltips" => .Some(tooltips_example(variant))
         "grouped-form" => .Some(grouped_form_example(variant))
         "surfaces" => .Some(surfaces_example(variant))
+        "navigation-list" => .Some(navigation_list_example(variant))
         _ => .None
     }
 }

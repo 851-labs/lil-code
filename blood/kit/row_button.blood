@@ -1,0 +1,78 @@
+/// The invisible buttons that a navigation row lays over its contents.
+namespace kit
+
+/// What a click on a row hits: the row, its disclosure arrow, or one of its actions.
+@derive(Copy, Eq) enum RowPart { Primary, Disclosure, Action { index: u64 } }
+
+struct RowButtonState {
+    part: RowPart
+    /// Where a press started that could still become a drag.
+    press: Option<objc.CgPoint> = .None
+    clicking: bool = false
+    drags: bool = false
+}
+@derive(Copy, Eq) struct RowButton { view: mac.Obj }
+priv fn RowButton.me(b: RowButton) -> mac.Ref<RowButtonState> needs { mac.UI } { b.view.me<RowButtonState>() }
+
+fn RowButton.new(part: RowPart) -> RowButton needs { mac.UI } {
+    let view = mac.make_view(row_button_class())
+    let _ = view.put(RowButtonState { part })
+    view.set_title("")
+    view.set_bordered(false)
+    view.set_transparent(part is .Primary | .Disclosure)
+    view.set_refuses_first_responder(true)
+    view.set_image_position(mac.NSImageOnly)
+    view.set_content_tint_color(.Some(mac.NSColor.secondary_label_color()))
+    view.set_target(.Some(view))
+    view.set_action(.Some(mac.sel(c"press")))
+    view.set_accessibility_element(false)
+    RowButton { view }
+}
+/// While pressed, a button can still receive a mouse-up, so its row must keep its item.
+fn RowButton.is_pressed(b: RowButton) -> bool needs { mac.UI } { b.me().read { s => s.clicking || s.press.is_some() } }
+fn RowButton.set_drags(b: RowButton, drags: bool) needs { mac.UI } { b.me().edit { s => s.drags = drags } }
+
+priv fn row_button_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCRowButton") is .Some(k) { return k }
+    let c = mac.define(c"LCRowButton", mac.NSButton.class_())
+    let own = c.own
+    c.on(c"press", mac.On.run() { this => press_part(RowButton { view: this }) })
+    c.on(c"menuForEvent:", mac.On.get_for() { this, event => if this.superview() is .Some(row) { row.menu_for_event(event) } else { .None } })
+    c.on(c"mouseDown:", mac.On.object() { this, event => mouse_down(RowButton { view: this }, own, event) })
+    c.on(c"mouseDragged:", mac.On.object() { this, event => mouse_dragged(RowButton { view: this }, own, event) })
+    c.on(c"mouseUp:", mac.On.object() { this, event => mouse_up(RowButton { view: this }, own, event) })
+    c.done()
+}
+priv fn press_part(b: RowButton) needs { mac.UI } {
+    if b.view.superview() is .Some(row) { NavigationRow { view: row }.press(b.me().read { s => s.part }) }
+}
+/// `NSButton` normally tracks through mouse-up in a nested event loop. Rows that can be dragged
+/// need the original drag event to start an AppKit session.
+priv fn mouse_down(b: RowButton, own: mac.Obj, event: mac.Obj) needs { mac.UI } {
+    if b.me().read({ s => s.drags }) && b.view.is_enabled() {
+        let at = event.location_in_window()
+        b.me().edit { s => s.press = .Some(at) }
+        return
+    }
+    b.me().edit { s => s.clicking = true }
+    mac.Super.mouse_down(b.view, own, event)
+    b.me().edit { s => s.clicking = false }
+}
+priv fn mouse_dragged(b: RowButton, own: mac.Obj, event: mac.Obj) needs { mac.UI } {
+    if !b.me().read({ s => s.drags }) { mac.Super.mouse_dragged(b.view, own, event); return }
+    let .Some(start) = b.me().read({ s => s.press }) else { return }
+    let now = event.location_in_window()
+    let dx = now.x - start.x
+    let dy = now.y - start.y
+    if dx * dx + dy * dy < 16.0 { return }
+    b.me().edit { s => s.press = .None }
+    if b.view.superview() is .Some(row) { NavigationRow { view: row }.begin_drag(event) }
+}
+priv fn mouse_up(b: RowButton, own: mac.Obj, event: mac.Obj) needs { mac.UI } {
+    if !b.me().read({ s => s.drags }) { mac.Super.mouse_up(b.view, own, event); return }
+    if b.me().read({ s => s.press.is_none() }) { return }
+    b.me().edit { s => s.press = .None }
+    if !b.view.is_enabled() || b.view.window().is_none() { return }
+    let at = b.view.convert_point_from_view(event.location_in_window(), .None)
+    if contains(b.view.visible_rect(), at) { press_part(b) }
+}

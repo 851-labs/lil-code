@@ -69,3 +69,14 @@ pub fn on_layout(surface: mac.Obj, move arrange: objc.ObjcBlock<fn(mac.Obj) -> (
     surface.set_extra(c"layout", .Some(mac.keep_object(move arrange)))
     surface.set_needs_layout(true)
 }
+/// Colors a view's layer at once, without a fade. Call it again when the appearance changes.
+pub fn set_layer_color(view: mac.Obj, color: mac.Obj) needs { mac.UI } {
+    let .Some(layer) = view.layer_() else { return }
+    let before = mac.NSAppearance.current_appearance()
+    mac.NSAppearance.set_current_appearance(.Some(view.effective_appearance()))
+    mac.CATransaction.begin()
+    mac.CATransaction.set_disable_actions(true)
+    layer.set_background_color(.Some(color.cg_color()))
+    mac.CATransaction.commit()
+    mac.NSAppearance.set_current_appearance(.Some(before))
+}
