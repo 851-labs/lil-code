@@ -22,7 +22,7 @@ final class ScriptClock: Clock {
 }
 
 @MainActor
-final class ControlledClient: ConversationClient {
+final class ControlledClient: ConversationSamples {
     let fixture = MockClient()
     var projects: [String] { fixture.projects }
     func branches(in project: String) -> [String] { fixture.branches(in: project) }
@@ -49,6 +49,7 @@ func eventually(_ check: () -> Bool) async throws {
 }
 
 @MainActor
+@Suite(.dependency(\.uuid, .incrementing))
 struct TurnTests {
     @Test func growingReplyPreservesSnapshotsAndStartsANewBlockAfterTools() throws {
         let lead = String(repeating: "Swift 🐈 ", count: 1_000)

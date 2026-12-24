@@ -32,7 +32,9 @@ import Foundation
     }
     private var saved: [Scope: Page] = [:]
     private var displaced: [Scope: [SavedDraft]] = [:]
-    private(set) var drafts: WindowDrafts
+    private(set) var drafts: WindowDrafts {
+        didSet { bindConversations() }
+    }
     private weak var example: ComponentExample?
     let model: ConversationModel
 
@@ -48,6 +50,7 @@ import Foundation
         drafts = WindowDrafts(.init(fresh: SavedDraft(input)), writer: .memory)
         let connection = WindowConnection(state)
         model = ConversationModel(connection: connection)
+        bindConversations()
         connection.send = { [weak self] in self?.receive($0) }
         if sampleHistory {
             var map = ConnectedState.Row(id: "map", title: "Plan a trail map", model: "Default")
@@ -160,8 +163,6 @@ import Foundation
             }
             guard id == nil || state.threads.contains(where: { $0.id == id }) else { return }
             drafts.select(id)
-        case .send(let id):
-            submit(id, in: &state)
         case .reopenDraft, .recover(.reopenDraft):
             // A gallery example has one editor. Swap its draft instead of
             // creating a second app window, preserving both sides.
@@ -171,15 +172,6 @@ import Foundation
             if let previous = window.adopt(draft) { displaced[scope, default: []].append(previous.fresh) }
             drafts = WindowDrafts(window, writer: .memory)
             state.freshIdentity = UUID()
-        case .decide(let id, let request, let details, let allow):
-            guard state.canDecide, id == state.selected,
-                let i = state.threads.firstIndex(where: { $0.id == id }),
-                case .approval(let current, _, _, let shown) = state.threads[i].status,
-                current.utf8.elementsEqual(request.utf8), shown.utf8.elementsEqual(details.utf8)
-            else { return }
-            state.threads[i].status = .idle
-            state.threads[i].messages.append(
-                .notice(id: UUID().uuidString, text: allow ? "Approved once" : "Declined"))
         default: return
         }
         show(state)
@@ -199,6 +191,7 @@ import Foundation
         state.recovery = canReopen ? .reopenDraft : nil
         for index in state.threads.indices {
             let row = state.threads[index]
+            state.threads[index].headTurnID = String(row.updatedAt)
             state.threads[index].input = window.reply(
                 to: row.id, worktree: row.input.worktree, base: row.input.base)
         }
@@ -291,35 +284,70 @@ import Foundation
         show(target.state)
     }
 
-    private func submit(_ id: String?, in state: inout ConnectedState) {
-        guard state.canSend, id == state.selected else { return }
-        let index = state.threads.firstIndex { $0.id == id }
-        guard id == nil || index != nil else { return }
-        let head = index.map { String(state.threads[$0].updatedAt) }
-        guard
-            let pending = drafts.beginSubmission(
-                in: id, initialModel: state.initialModel, headTurnID: head,
-                prepare: { ConnectedState.Message.prompt(id: UUID().uuidString, text: $0.text) })
-        else { return }
-        let submitted = pending.draft
-        if id == nil {
-            var row = ConnectedState.Row(
-                id: UUID().uuidString, title: String(submitted.text.prefix(56)), model: "Default")
-            row.input = submitted.input
+    private func bindConversations() {
+        let feature = model.conversations
+        let client = ConversationClient { [weak connection = model.connection] request in
+            guard let state = connection?.state, state.selected == request.threadID else {
+                throw ConversationFailure.changed
+            }
+            return ConversationOperation(immediate: { try Self.reply(to: request, in: state) })
+        }
+        feature.bind(client, drafts: drafts)
+        feature.receive = { [weak connection = model.connection] receipt in
+            guard let connection, case .row(let row) = receipt.update else { return }
+            var state = connection.state
+            state.threads.removeAll { $0.id == row.id }
             state.threads.insert(row, at: 0)
+            connection.state = state
         }
-        let position = index ?? 0
-        var row = state.threads[position]
-        row.updatedAt = (state.threads.map(\.updatedAt).max() ?? 0) + 1
-        row.age = "Now"
-        row.messages.append(pending.request)
-        if submitted.access == .edit, let path = state.projectPath {
-            row.status = .approval(
-                id: UUID().uuidString, summary: "Run swift test", folder: path, details: "swift test")
-        } else {
-            row.messages.append(.reply(id: UUID().uuidString, text: "Sample message received in Pixelbook."))
+        feature.selected = { [weak self] in self?.drafts.select($0) }
+        feature.changed = { [weak self] in
+            guard let self, let state = model.connection?.state else { return }
+            show(state)
         }
-        state.threads[position] = row
-        if drafts.acknowledge(submitted, in: id) { drafts.select(row.id) }
+    }
+
+    /// Pixelbook returns a finite sample snapshot without starting a service.
+    private static func reply(to request: ConversationRequest, in state: ConnectedState) throws
+        -> ConversationReceipt
+    {
+        let existing = state.threads.first { $0.id == request.threadID && $0.owner == nil }
+        var row: ConnectedState.Row
+        switch request.action {
+        case .submit(let draft):
+            if request.threadID != nil {
+                guard let existing, existing.headTurnID == draft.expectedHeadTurnID else {
+                    throw ConversationFailure.staleTurn
+                }
+                row = existing
+            } else {
+                row = .init(id: UUID().uuidString, title: String(draft.text.prefix(56)), model: "Default")
+                row.input = draft.input
+            }
+            row.updatedAt = (state.threads.map(\.updatedAt).max() ?? 0) + 1
+            row.age = "Now"
+            row.messages.append(.prompt(id: UUID().uuidString, text: draft.text))
+            if draft.access == .edit, let path = state.projectPath {
+                row.status = .approval(
+                    id: UUID().uuidString, summary: "Run swift test", folder: path, details: "swift test")
+            } else {
+                row.messages.append(.reply(id: UUID().uuidString, text: "Sample message received in Pixelbook."))
+            }
+        case .decide(let approval, let details, let allow):
+            guard let existing, case .approval(let current, _, _, let shown) = existing.status,
+                current.utf8.elementsEqual(approval.utf8), shown.utf8.elementsEqual(details.utf8)
+            else { throw ConversationFailure.changed }
+            row = existing
+            row.status = .idle
+            row.messages.append(.notice(id: UUID().uuidString, text: allow ? "Approved once" : "Declined"))
+        case .stop:
+            guard let existing else { throw ConversationFailure.changed }
+            row = existing
+            row.status = .idle
+            row.messages.append(.notice(id: UUID().uuidString, text: "Stopped"))
+        }
+        var receipt = ConversationReceipt(threadID: row.id)
+        receipt.update = .row(row)
+        return receipt
     }
 }

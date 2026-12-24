@@ -113,7 +113,7 @@ enum Event {
     case finished
 }
 
-@MainActor protocol ConversationClient {
+@MainActor protocol ConversationSamples {
     var projects: [String] { get }
     func branches(in project: String) -> [String]
     var history: [Conversation] { get }

@@ -2,7 +2,7 @@ import AppKit
 
 /// A local source feeding the same event reducer and 16 ms refresh used by the client.
 /// Only the example owns the continuation. A preview can never submit a real turn.
-@MainActor private final class PlaybackSource: ConversationClient {
+@MainActor private final class PlaybackSource: ConversationSamples {
     let sample = MockClient()
     var projects: [String] { sample.projects }
     func branches(in project: String) -> [String] { sample.branches(in: project) }

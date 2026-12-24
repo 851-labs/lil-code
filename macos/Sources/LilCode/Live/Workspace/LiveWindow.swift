@@ -12,16 +12,18 @@ import Observation
     private(set) var feed: WorkspaceFeed
     private(set) var snapshot = WorkspaceView()
     private(set) var display: ConnectedState
-    private(set) var reviewOpen = false
-    private var action: Task<Void, Never>?
+    private var conversations: ConversationFeature { surface.conversations }
+    var reviewOpen: Bool { conversations.reviewOpen }
     private var observer: Task<Void, Never>?
     private var selection: Task<Void, Never>?
     let browser = ConversationBrowser()
     var openConversation: (String) -> Void = { _ in }
     var organize: (SidebarEdit) -> Void = { _ in }
     var olderPage: (ConversationBrowser.Selection) -> Void = { _ in }
-    private var navigation: UInt64 = 0
-    private var notice: WindowNotice?
+    private var notice: WindowNotice? {
+        get { conversations.notice }
+        set { conversations.notice = newValue }
+    }
     private var freshIdentity: UUID
     private var authorizationIDs: [DraftScope: UUID]
     private(set) var connectionNotice: WindowNotice?
@@ -47,7 +49,7 @@ import Observation
     var pendingHarness: String?
     var choosingProject = false
     var locked = false { didSet { render() } }
-    var busy: Bool { action != nil || reviewOpen }
+    var busy: Bool { conversations.busy }
     var newWindow: () -> Void = {}
     var reopenDraft: () -> Void = {}
     var navigate: (WorkspaceDestination) -> Void = { _ in }
@@ -86,6 +88,7 @@ import Observation
         } else {
             surface = ConnectedWindow(state: display, preferences: preferences, updates: updates)
         }
+        bindConversations()
         surface.onIntent = { [weak self] intent in self?.handle(intent) }
         browser.changed = { [weak self] in self?.render() }
         observeSaveProblem()
@@ -103,6 +106,7 @@ import Observation
         browser.cancel(clear: true)
         self.feed = feed
         access = replacement
+        bindConversations()
         snapshot = WorkspaceView()
         notice = nil
         render()
@@ -129,12 +133,12 @@ import Observation
         observer?.cancel()
         drafts = WindowDrafts(saved, writer: store.writer(for: next.scope))
         observeSaveProblem()
-        navigation &+= 1
         access = next
         if authorizationIDs[next.scope] == nil { authorizationIDs[next.scope] = UUID() }
         if !movingFreshDraft { freshIdentity = UUID() }
         connectionNotice = nil
         feed = nextFeed
+        bindConversations()
         snapshot = WorkspaceView()
         if let initialRow {
             snapshot.threads = [initialRow]
@@ -183,7 +187,7 @@ import Observation
         browser.cancel(clear: true)
         observer?.cancel()
         selection?.cancel()
-        action?.cancel()
+        conversations.disconnect()
         surface.onIntent = { _ in }
         // Stream cancellation removes this observer by subscription ID. An
         // unconditional remove could dislodge a window reopened under the same ID.
@@ -239,18 +243,18 @@ import Observation
 
     func browse(_ target: ConversationTarget) -> ConversationBrowser.Selection {
         rememberSelection()
-        navigation &+= 1
+        conversations.navigated()
         return browser.begin(target)
     }
 
     func finishRequest() async {
-        await action?.value
+        await conversations.finishRequest()
     }
 
     private func selected(_ id: String?) {
         rememberSelection()
         browser.cancel()
-        navigation &+= 1
+        conversations.navigated()
         drafts.select(id)
         notice = nil
         selection?.cancel()
@@ -334,30 +338,6 @@ import Observation
                 if row.owner != nil && !snapshot.threads.contains(where: { $0.threadID == id }) { return }
             }
             selected(id)
-        case .send(let id):
-            guard id == current, display.canSend else { return }
-            submit(id)
-        case .stop(let id):
-            guard id == current, display.canStop, let row = snapshot.transcripts[id]?.thread else { return }
-            perform { [access] in try await access.cancel(row) }
-        case .decide(let id, let request, let details, let allow):
-            guard id == current, display.canDecide, !busy, let history = snapshot.transcripts[id] else { return }
-            let shown = access.review(history.thread, turn: history.turns.last, pending: history.pending)
-            guard shown.approval?.approvalID == request, shown.details.utf8.elementsEqual(details.utf8) else {
-                refresh()
-                return
-            }
-            reviewOpen = true
-            render()
-            confirm(surface.window, shown.details, allow) { [weak self] accepted in
-                guard let self, !closed, reviewOpen else { return }
-                reviewOpen = false
-                guard accepted, !locked, drafts.value.selected == id else {
-                    render()
-                    return
-                }
-                perform { [access] in try await access.decide(allow ? .allowOnce : .deny, shown: shown) }
-            }
         case .loadOlder(let id):
             guard id == current, display.hasOlder else { return }
             Task { [feed] in await feed.older(threadID: id) }
@@ -365,11 +345,9 @@ import Observation
         case .recover(.signIn): recoverAccount(.signIn)
         case .recover(.cancelSignIn): recoverAccount(.cancelSignIn)
         case .recover(.reconnect): reconnect()
-        case .recover(.retry):
-            guard display.recovery == .retry, drafts.input(current)?.requestID != nil else { return }
-            submit(current)
+        case .recover(.retry): return
         case .recover(.refresh):
-            if drafts.problem { perform { [drafts] in try await drafts.flush() } } else { refresh() }
+            if drafts.problem { conversations.retrySave() } else { refresh() }
         case .newWindow: newWindow()
         case .reopenDraft, .recover(.reopenDraft): reopenDraft()
         }
@@ -381,81 +359,21 @@ import Observation
         Task { [feed] in await feed.refresh() }
     }
 
-    private func submit(_ id: String?) {
-        guard !busy else { return }
-        if let id {
-            guard let row = snapshot.transcripts[id]?.thread, access.permits(row) else { return }
-        }
-        let submitted: SavedDraft
-        let request: LilCodeAPI.PreparedMutation<LilCodeAPI.Receipt>
-        do {
-            guard
-                let prepared = try drafts.beginSubmission(
-                    in: id, initialModel: access.initialModel,
-                    headTurnID: id.flatMap { snapshot.transcripts[$0]?.thread.turnID },
-                    prepare: { try access.prepare($0, threadID: id) })
-            else { return }
-            (submitted, request) = prepared
-        } catch {
-            notice = WindowNotice("Check the message length, access and branch before sending.")
-            render()
-            return
-        }
-        let intent = navigation
-        perform { [self] in
-            // A lost response can be retried under the same scope, even after relaunch.
-            try await drafts.flush()
-            let result: LilCodeAPI.Receipt
-            do {
-                result = try await access.submit(request)
-            } catch LilCodeAPI.Failure.server(409, "stale_turn", _) {
-                // This request definitely didn't run. Keep the text for review
-                // and never turn it into an automatic retry on a newer head.
-                if drafts.rejectStale(submitted, in: id) { try await drafts.flush() }
-                notice = WindowNotice("New messages arrived · Review the conversation before sending", .refresh)
-                return
+    private func bindConversations() {
+        let refresh: @MainActor () async -> Void = { [feed] in await feed.refresh() }
+        let client = ConversationClient(refresh: refresh) { [weak self, feed] request in
+            guard let self, !closed, !locked, browser.selection == nil, self.feed === feed else {
+                throw ConversationFailure.changed
             }
-            try Task.checkCancellation()
-            if drafts.acknowledge(submitted, in: id), intent == navigation, !surface.composing {
-                selected(result.threadID)
+            return try access.operation(for: request, in: snapshot, display: display) {
+                [weak self] details, allow, reply in
+                guard let self else { return }
+                self.confirm(self.surface.window, details, allow, reply)
             }
-            try await drafts.flush()
         }
-    }
-
-    private func perform(_ operation: @escaping @MainActor () async throws -> Void) {
-        guard !busy else { return }
-        notice = nil
-        action = Task { [weak self] in
-            guard let self, !closed else { return }
-            do {
-                try await operation()
-            } catch {
-                if !Task.isCancelled {
-                    switch error {
-                    case LocalSetupError.trustRequired:
-                        notice = WindowNotice("Project changed · Add the folder again on New Thread")
-                    case LocalSetupError.conversationAccessUnsupported:
-                        notice = WindowNotice("This server needs an update · Review setup", .setup)
-                    case ServiceFailure.changed:
-                        notice = WindowNotice("The request changed · Refresh", .refresh)
-                    case ServiceFailure.denied, LilCodeAPI.Failure.server(401, _, _),
-                        LilCodeAPI.Failure.server(403, _, _):
-                        notice = WindowNotice("Access denied · Check your account", .setup)
-                    case LilCodeAPI.Failure.server(409, _, _):
-                        notice = WindowNotice("The server state changed · Refresh", .refresh)
-                    default:
-                        if drafts.input(drafts.value.selected)?.requestID == nil {
-                            notice = WindowNotice("Couldn’t confirm the result · Refresh", .refresh)
-                        }
-                    }
-                }
-            }
-            action = nil
-            guard !closed else { return }
-            render()
-            await feed.refresh()
-        }
-        render()
+        conversations.bind(client, drafts: drafts)
+        conversations.composing = { [weak surface] in surface?.composing == true }
+        conversations.selected = { [weak self] in self?.selected($0) }
+        conversations.changed = { [weak self] in self?.render() }
     }
 }

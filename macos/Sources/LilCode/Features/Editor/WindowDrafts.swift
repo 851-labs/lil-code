@@ -26,6 +26,10 @@ extension ConnectedState.Input {
     @ObservationIgnored @Dependency(\.continuousClock) private var clock
     @ObservationIgnored @Dependency(\.uuid) private var requestID
     private let writer: DraftWriter
+    var persistent: Bool {
+        if case .persistent = writer { return true }
+        return false
+    }
     @ObservationIgnored package private(set) var value: SavedWindow
     @ObservationIgnored package private(set) var revision: UInt64 = 0
     package private(set) var problem = false

@@ -6,7 +6,7 @@ import Testing
 @testable import LilCodeClient
 
 @MainActor
-@Suite(.dependency(\.continuousClock, ContinuousClock()))
+@Suite(.dependency(\.continuousClock, ContinuousClock()), .dependency(\.uuid, .incrementing))
 struct ComposerTests {
     @Test func firstMessageNeedsNoProjectOrPermissionPicker() throws {
         _ = NSApplication.shared
@@ -18,11 +18,23 @@ struct ComposerTests {
         let root = try #require(live.window.contentView as? Content)
         let composer = root.composer
         var edits: [ConnectedState.Input] = []
-        var sent = false
+        var sent: SavedDraft?
+        let drafts = WindowDrafts(.init(), writer: .memory)
+        let client = ConversationClient { request in
+            guard request.threadID == nil, case .submit(let draft) = request.action else {
+                throw ConversationFailure.invalid
+            }
+            return ConversationOperation(immediate: {
+                sent = draft
+                return ConversationReceipt(threadID: "first")
+            })
+        }
+        live.conversations.bind(client, drafts: drafts)
         live.onIntent = { intent in
             switch intent {
-            case .edit(nil, let input): edits.append(input)
-            case .send(nil): sent = true
+            case .edit(nil, let input):
+                edits.append(input)
+                drafts.edit(input, in: nil, hasProject: false, canApprove: false)
             default: Issue.record("Unexpected action from a project-free conversation")
             }
         }
@@ -55,7 +67,8 @@ struct ComposerTests {
         composer.editor.insertText("Hello", replacementRange: composer.editor.selectedRange())
         composer.editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
         #expect(edits == [.init(text: "Hello", access: .none)])
-        #expect(sent && live.window.firstResponder === composer.editor)
+        #expect(sent?.text == "Hello" && sent?.requestID != nil)
+        #expect(drafts.value.fresh.text.isEmpty && live.window.firstResponder === composer.editor)
     }
 
     @Test func projectAccessAppliesToNewAndExistingConversations() throws {

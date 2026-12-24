@@ -1,4 +1,5 @@
 import AppKit
+import DependenciesTestSupport
 import LilCodeUI
 import QuartzCore
 import Testing
@@ -9,7 +10,7 @@ import Testing
 /// Deliberately opt in only. Opening windows during a normal test run distorts
 /// measurements and must never touch a real Mac app, account or checkout.
 @MainActor
-@Test(.enabled(if: ProcessInfo.processInfo.environment["LIL_BENCH"] != nil))
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LIL_BENCH"] != nil), .dependency(\.uuid, .incrementing))
 func nativeInteractions() async throws {
     NSApplication.shared.setActivationPolicy(.accessory)
     // Let AppKit own a real event loop while the test task is suspended.

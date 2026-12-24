@@ -5,6 +5,7 @@ import AppKit
 @MainActor package final class ConnectedWindow {
     private let application: Application
     private let connection: WindowConnection
+    package var conversations: ConversationFeature { application.model.conversations }
     package var window: NSWindow { application.window }
     package var composing: Bool { application.root.composer.editor.hasMarkedText() }
     package var input: String { application.root.composer.editor.string }

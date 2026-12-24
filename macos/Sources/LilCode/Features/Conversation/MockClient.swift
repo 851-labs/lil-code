@@ -1,7 +1,7 @@
 import Dependencies
 import Foundation
 
-struct MockClient: ConversationClient {
+struct MockClient: ConversationSamples {
     @Dependency(\.continuousClock) private var clock
     private let delay = Duration.milliseconds(145)
 

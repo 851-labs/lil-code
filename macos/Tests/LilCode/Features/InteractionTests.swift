@@ -6,7 +6,7 @@ import Testing
 @testable import LilCodeUI
 
 @MainActor
-@Suite(.dependency(\.continuousClock, ContinuousClock()))
+@Suite(.dependency(\.continuousClock, ContinuousClock()), .dependency(\.uuid, .incrementing))
 struct InteractionTests {
     private func allViews(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap { allViews($0) }
@@ -67,7 +67,7 @@ struct InteractionTests {
         #expect(!window.isVisible)
     }
 
-    @Test(.dependency(\.uuid, .incrementing))
+    @Test
     func onlyNewThreadOffersProjectChoicesInOneEditor() throws {
         _ = NSApplication.shared
         let workspace = ExampleWorkspace(sampleHistory: true)

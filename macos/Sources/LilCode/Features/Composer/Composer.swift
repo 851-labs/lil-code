@@ -196,7 +196,8 @@ final class Composer: Surface, NSTextViewDelegate {
 
     @objc private func connect() {
         if let connection = model.connection {
-            if let action = connection.state.recovery { connection.send(.recover(action)) }
+            guard let action = connection.state.recovery else { return }
+            if action == .retry { model.perform(.retryPending) } else { connection.send(.recover(action)) }
         } else {
             openAccounts()
         }

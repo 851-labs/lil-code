@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
@@ -7,6 +8,7 @@ import Testing
 /// An opt-in offscreen replay. Times include native text editing and view
 /// drawing, but exclude the display server, compositor and physical keyboard.
 @MainActor
+@Suite(.dependency(\.uuid, .incrementing))
 struct ReplayTests {
     private func sampleMemory() -> String {
         var stats = malloc_statistics_t()

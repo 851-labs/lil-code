@@ -16,14 +16,14 @@ import Foundation
 
     private let runs = TurnStreams<RunKey>()
     private let client: any UpdateClient
-    private let conversations: any ConversationClient
+    private let conversations: any ConversationSamples
     private let history: [Conversation]
     private var channels: [UpdateScope: Channel] = [:]
 
     let preferences: DisplayPreferences
 
     init(
-        client: any UpdateClient = MockUpdates(), conversations: any ConversationClient = MockClient(),
+        client: any UpdateClient = MockUpdates(), conversations: any ConversationSamples = MockClient(),
         preferences: DisplayPreferences = .init()
     ) {
         self.preferences = preferences

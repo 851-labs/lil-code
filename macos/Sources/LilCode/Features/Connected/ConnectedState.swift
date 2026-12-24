@@ -154,6 +154,7 @@ package struct ConnectedState {
         package var pinned = false
         package var age = ""
         package var updatedAt: UInt64 = 0
+        package var headTurnID: String?
         package var owner: Account?
         package var needsReview = false
         package var input = Input()
@@ -208,9 +209,6 @@ package enum WindowIntent {
     case addAccount
     case select(String?)
     case edit(String?, ConnectedState.Input)
-    case send(String?)
-    case stop(String)
-    case decide(thread: String, approval: String, details: String, allow: Bool)
     case loadOlder(String)
     case recover(ConnectedState.Recovery)
     case newWindow

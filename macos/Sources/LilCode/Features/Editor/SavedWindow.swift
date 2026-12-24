@@ -45,7 +45,7 @@ package struct SavedDraft: Codable, Equatable, Sendable, CustomStringConvertible
     }
 
     // A visually identical Unicode edit can change the submitted UTF-8 bytes.
-    private func matchesInput(_ other: Self) -> Bool {
+    func matchesInput(_ other: Self) -> Bool {
         location == other.location && access == other.access
             && text.utf8.elementsEqual(other.text.utf8)
             && baseBranch.utf8.elementsEqual(other.baseBranch.utf8)

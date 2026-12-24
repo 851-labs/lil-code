@@ -2,16 +2,6 @@ import Foundation
 import LilCodeClient
 import LilCodeSDK
 
-struct WindowNotice: Equatable {
-    let text: String
-    let action: ConnectedState.Recovery?
-
-    init(_ text: String, _ action: ConnectedState.Recovery? = nil) {
-        self.text = text
-        self.action = action
-    }
-}
-
 extension WorkspaceAccess {
     func presentation(
         snapshot: WorkspaceView, saved: SavedWindow, mutation: Bool, locked: Bool, notice: WindowNotice?
@@ -43,6 +33,7 @@ extension WorkspaceAccess {
         state.threads = rows.map { row in
             let id = row.threadID
             var item = ConnectedState.Row(id: id, title: row.title, model: row.model ?? "Default")
+            item.headTurnID = row.turnID
             item.pinned = row.pinned
             item.updatedAt = row.updatedAt
             item.age = Self.age(row.updatedAt)

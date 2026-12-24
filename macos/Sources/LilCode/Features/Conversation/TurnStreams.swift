@@ -12,6 +12,11 @@
         tasks.removeValue(forKey: key)?.cancel()
     }
 
+    func cancelAll() {
+        for task in tasks.values { task.cancel() }
+        tasks.removeAll()
+    }
+
     func start(
         _ key: Key, events: AsyncStream<Event>,
         receive: @escaping @MainActor (Event) -> Conversation.Change

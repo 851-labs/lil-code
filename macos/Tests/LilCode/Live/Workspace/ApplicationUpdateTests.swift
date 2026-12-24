@@ -2,6 +2,7 @@ import AppKit
 import DependenciesTestSupport
 import Testing
 
+@testable import LilCodeClient
 @testable import LilCodeLive
 
 @MainActor
@@ -16,8 +17,9 @@ struct ApplicationUpdateTests {
             try app.open(access, restoring: [])
             let window = try #require(app.windows.values.first)
             try await eventually("Connected before update") { window.display.canSend }
-            window.handle(.edit(nil, .init(text: "hello")))
-            window.handle(.send(nil))
+            let content = try #require(window.surface.window.contentView as? Content)
+            content.model.draft.text = "hello"
+            content.model.perform(.send)
             try await eventually("Wait for the service to finish the first turn") {
                 window.display.selected != nil && window.display.canSend && !window.busy
                     && window.snapshot.threads.first?.knownStatus == .completed

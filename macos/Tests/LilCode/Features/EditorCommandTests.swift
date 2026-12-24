@@ -121,8 +121,13 @@ struct EditorCommandTests {
         state.canDecide = true
         let connection = WindowConnection(state)
         let model = ConversationModel(connection: connection)
-        var received: [WindowIntent] = []
-        connection.send = { received.append($0) }
+        var received: [ConversationRequest] = []
+        let client = ConversationClient { request in
+            received.append(request)
+            return ConversationOperation(immediate: { ConversationReceipt(threadID: "server-thread") })
+        }
+        model.conversations.bind(client, drafts: WindowDrafts(.init(selected: "server-thread"), writer: .memory))
+        connection.send = { _ in Issue.record("Unexpected navigation") }
         let first = try #require(model.selected)
         guard case .waiting(let original) = model.current?.phase else {
             Issue.record("Missing approval")
@@ -144,7 +149,9 @@ struct EditorCommandTests {
         }
         model.perform(.respond(second, current, false))
         try #require(received.count == 1)
-        guard case .decide("server-thread", "approval", "swift test", false) = received.first else {
+        guard received.first?.threadID == "server-thread",
+            case .decide("approval", "swift test", false) = received.first?.action
+        else {
             Issue.record("The effect must refer to the server thread and exact displayed approval")
             return
         }

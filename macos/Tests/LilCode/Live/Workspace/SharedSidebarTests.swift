@@ -211,7 +211,7 @@ struct SharedSidebarTests {
             #expect(window.access.scope == second.scope && !window.display.canSend && !window.display.canDecide)
             #expect(editor.string.isEmpty && !editor.isEditable)
             window.handle(.edit(a, .init(text: "Must never cross into B")))
-            window.handle(.send(a))
+            content.model.perform(.send)
             #expect(window.drafts.value.threads[b]?.text == "Only on B")
             app.updateCatalog(WorkspaceCatalog(deviceID: first.scope.deviceID))
             #expect(window.browser.selection == nil && window.display.selected == b)

@@ -6,7 +6,7 @@ import QuartzCore
 
 /// Use the same list and two cached foreground transcripts in both runs.
 @MainActor
-final class InteractionFixture: ConversationClient {
+final class InteractionFixture: ConversationSamples {
     private let client = MockClient()
     var projects: [String] { client.projects }
     var accounts: [Account] { client.accounts }

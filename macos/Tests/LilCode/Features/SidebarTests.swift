@@ -6,7 +6,7 @@ import Testing
 @testable import LilCodeUI
 
 @MainActor
-@Suite(.dependency(\.continuousClock, ContinuousClock()))
+@Suite(.dependency(\.continuousClock, ContinuousClock()), .dependency(\.uuid, .incrementing))
 struct SidebarTests {
     private func choose(_ name: String, in menu: NSMenu) throws {
         let item = try #require(menu.item(withTitle: name))

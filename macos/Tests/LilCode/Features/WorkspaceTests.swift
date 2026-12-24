@@ -67,7 +67,7 @@ private final class ControlledUpdates: UpdateClient {
     func publish(_ update: ThreadUpdate, in scope: UpdateScope, replacing revision: UInt64) -> UInt64? { nil }
 }
 
-@Suite(.dependency(\.continuousClock, ContinuousClock()))
+@Suite(.dependency(\.continuousClock, ContinuousClock()), .dependency(\.uuid, .incrementing))
 @MainActor struct WorkspaceTests {
     private func owner(_ workspace: MockWorkspace, grant: String = "sample") -> Application {
         _ = NSApplication.shared

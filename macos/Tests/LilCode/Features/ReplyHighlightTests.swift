@@ -1,9 +1,11 @@
 import AppKit
+import DependenciesTestSupport
 import Testing
 
 @testable import LilCodeClient
 
 @MainActor
+@Suite(.dependency(\.uuid, .incrementing))
 struct ReplyHighlightTests {
     private func color(_ row: BlockRow, _ text: String) throws -> NSColor {
         let range = (row.body.string as NSString).range(of: text)
