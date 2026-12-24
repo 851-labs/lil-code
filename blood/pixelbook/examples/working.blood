@@ -1,0 +1,12 @@
+namespace pixelbook
+
+fn working_story() -> Story {
+    Story {
+        id: "working", title: "Working Indicator", symbol: "waveform"
+        help: "The native progress indicator runs while a reply is streaming."
+        variants: ["This Mac", "Mac mini"], keywords: []
+    }
+}
+fn working_example(variant: u64) -> Example needs { mac.UI } {
+    turn_example(.Streaming, if variant == 0 { EXAMPLE_AGENT } else { "Claude · Personal on Mac mini" }, true)
+}

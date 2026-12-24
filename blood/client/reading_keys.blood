@@ -53,6 +53,7 @@ priv fn link_range(view: mac.Obj, point: objc.CgPoint) -> Option<mac.NSRange> ne
 const KEY_RETURN: u16 = 36
 const KEY_ENTER: u16 = 76
 const KEY_TAB: u16 = 48
+const KEY_SPACE: u16 = 49
 
 /// Return opens the selected link. Tab moves through links in document order, then leaves the text.
 priv fn handle_key(view: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {

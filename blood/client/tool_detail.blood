@@ -1,0 +1,32 @@
+/// What a tool reported, under its line.
+namespace client
+
+@derive(Copy) struct ToolDetail { view: mac.Obj }
+struct ToolDetailState { text: Reading, shown: str = "" }
+
+fn ToolDetail.new() -> ToolDetail needs { mac.UI } {
+    let view = kit.make_surface(tool_detail_class())
+    let text = Reading.new(false)
+    let _ = view.put(ToolDetailState { text })
+    view.add_subview(text.view)
+    ToolDetail { view }
+}
+/// Shows `value` at `width` and returns the height it needs.
+fn ToolDetail.arrange(d: ToolDetail, value: str, child: bool, width: f64) -> f64 needs { mac.UI } {
+    let me = d.view.me<ToolDetailState>()
+    let text = me.read { s => s.text }
+    if me.read({ s => s.shown != value }) {
+        me.edit { s => s.shown = value.clone() }
+        text.display(Typeset.mono(value, mac.NSColor.secondary_label_color()), [])
+    }
+    let x = if child { 48.0 } else { 24.0 }
+    let height = text.measure(width - x).max(20.0)
+    kit.place(text.view, x, 3.0, width - x, height)
+    height + 9.0
+}
+priv fn tool_detail_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCToolDetail") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCToolDetail")
+    c.on(c"drawRect:", mac.On.rect() { this, move _dirty => draw_tool_rule(this) })
+    c.done()
+}

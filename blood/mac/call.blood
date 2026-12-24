@@ -207,3 +207,9 @@ pub fn keep<Sig>(move b: objc.ObjcBlock<Sig>) -> Obj needs { UI } { Kit.autorele
 /// An autoreleased block to keep with `set_extra`, and the way to run it.
 pub fn keep_object(move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } { Kit.autorelease(block_object(move b)) }
 pub fn run_object(block: Obj, o: Obj) needs { UI } { CallObject { block: .Some(block) }.run(o) }
+/// Opens `sheet` on a window. `done` gets the response when it closes.
+pub fn Obj.begin_sheet(window: Obj, sheet: Obj, move done: objc.ObjcBlock<fn(i64) -> ()>) needs { UI } {
+    let block = block_object(move done)
+    Kit.begin_sheet(window, sheet, block)
+    Kit.release(block)
+}

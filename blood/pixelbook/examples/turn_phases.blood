@@ -1,0 +1,31 @@
+/// What a transcript shows below its last row while a turn needs something. Shared by three stories.
+namespace pixelbook
+
+const EXAMPLE_AGENT: str = "Codex · Work on This Mac"
+
+/// A footer that an answer replaces with a notice.
+priv fn turn_example(phase: model.Phase, agent: str, connected: bool) -> Example needs { mac.UI } {
+    let root = kit.surface()
+    let footer = client.TurnFooter.new()
+    let status = client.BlockRow.new()
+    footer.show(phase, agent, connected)
+    status.view.set_hidden(true)
+    kit.add(root, [footer.view, status.view])
+    let resettable = connected && !(phase is .Streaming)
+    let example = Example.new(root, ExampleInfo { min_width: 300.0, max_width: 730.0, resettable })
+    example.measured(mac.Do.measure() { width, _height => if footer.view.is_hidden() { status.arrange(width) } else { footer.height(width) } })
+    kit.on_layout(root, mac.Do.object() { this =>
+        footer.view.set_frame(this.bounds())
+        status.view.set_frame(this.bounds())
+    })
+    footer.on_decision(mac.Do.flag() { allow => finish_turn(example, footer, status, if allow { "Approved once" } else { "Declined" }) })
+    footer.on_retry(mac.Do.run() { => finish_turn(example, footer, status, "Retry completed") })
+    example
+}
+priv fn finish_turn(example: Example, footer: client.TurnFooter, status: client.BlockRow, message: str) needs { mac.UI } {
+    footer.show(.Idle, "", true)
+    status.show(.Status(message.clone()), false)
+    status.view.set_hidden(false)
+    example.changed(message)
+    example.resized()
+}
