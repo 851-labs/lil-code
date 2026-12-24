@@ -1,0 +1,112 @@
+/// Links by pointer and keyboard, and what copying a selection writes.
+namespace client
+
+/// Whether the pointer reaches this view. TextKit tracking areas also fire when a picker covers the text.
+priv fn is_hit(view: mac.Obj, in_window: objc.CgPoint) -> bool needs { mac.UI } {
+    let .Some(window) = view.window() else { return false }
+    let .Some(content) = window.content_view() else { return false }
+    let .Some(frame) = content.superview() else { return false }
+    let .Some(target) = frame.hit_test(frame.convert_point_from_view(in_window, .None)) else { return false }
+    target.is_descendant_of(view)
+}
+priv fn receives_hover(view: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } { is_hit(view, event.location_in_window()) }
+priv fn pointer_is_over(view: mac.Obj) -> bool needs { mac.UI } {
+    let .Some(window) = view.window() else { return false }
+    is_hit(view, window.mouse_location_outside_of_event_stream())
+}
+
+/// Removes the underline from the link under the pointer.
+pub fn Reading.cancel_hover(r: Reading) needs { mac.UI } {
+    if !r.view.has_me() { return }
+    let me = r.view.me<ReadingState>()
+    let .Some(range) = me.read({ s => s.hovered }) else { return }
+    me.edit { s => s.hovered = .None }
+    let parts = text_parts(r.view)
+    if range.end() <= parts.storage.length() {
+        parts.manager.remove_temporary_attribute_for_character_range(mac.NSUnderlineStyleAttributeName(), range)
+    }
+}
+priv fn update_link_hover(view: mac.Obj, event: mac.Obj) needs { mac.UI } {
+    let me = view.me<ReadingState>()
+    if !me.read({ s => s.markdown }) { return }
+    let reading = Reading { view }
+    let .Some(range) = link_range(view, view.convert_point_from_view(event.location_in_window(), .None)) else {
+        reading.cancel_hover()
+        return
+    }
+    if me.read({ s => s.hovered }) == .Some(range) { return }
+    reading.cancel_hover()
+    me.edit { s => s.hovered = .Some(range) }
+    let single = mac.NSNumber.number_with_integer(mac.NSUnderlineStyleSingle)
+    text_parts(view).manager.add_temporary_attribute_value_for_character_range(mac.NSUnderlineStyleAttributeName(), single, range)
+}
+priv fn link_range(view: mac.Obj, point: objc.CgPoint) -> Option<mac.NSRange> needs { mac.UI } {
+    let parts = text_parts(view)
+    let length = parts.storage.length()
+    if length == 0 { return .None }
+    let origin = view.text_container_origin()
+    let p = mac.point(point.x - origin.x, point.y - origin.y)
+    let glyph = parts.manager.glyph_index_for_point_in_text_container(p, parts.container)
+    if glyph >= parts.manager.number_of_glyphs() { return .None }
+    // TextKit returns the nearest glyph even in the space after a line.
+    let box = parts.manager.bounding_rect_for_glyph_range_in_text_container(mac.range(glyph, 1), parts.container)
+    if p.x < box.origin.x || p.x >= box.origin.x + box.size.width || p.y < box.origin.y || p.y >= box.origin.y + box.size.height { return .None }
+    let index = parts.manager.character_index_for_glyph_at_index(glyph)
+    if index >= length { return .None }
+    let run = parts.storage.attribute_run(mac.NSLinkAttributeName(), index, mac.range(0, length))
+    if run.value.is_some() { .Some(run.range) } else { .None }
+}
+
+const KEY_RETURN: u16 = 36
+const KEY_ENTER: u16 = 76
+const KEY_TAB: u16 = 48
+
+/// Return opens the selected link. Tab moves through links in document order, then leaves the text.
+priv fn handle_key(view: mac.Obj, event: mac.Obj) -> bool needs { mac.UI } {
+    let storage = text_parts(view).storage
+    let selection = view.selected_range()
+    let key = event.key_code()
+    if (key == KEY_RETURN || key == KEY_ENTER) && selection.location < storage.length() {
+        let .Some(link) = storage.attribute(mac.NSLinkAttributeName(), selection.location) else { return false }
+        open_link(view, link)
+        return true
+    }
+    if key != KEY_TAB { return false }
+    let backwards = event.modifier_flags() & mac.NSEventModifierFlagShift != 0
+    if next_link(storage, selection, backwards) is .Some(link) {
+        view.set_selected_range(link)
+        view.scroll_range_to_visible(link)
+    } else if view.window() is .Some(window) {
+        if backwards { window.select_previous_key_view(.Some(view)) } else { window.select_next_key_view(.Some(view)) }
+    }
+    true
+}
+priv fn next_link(storage: mac.Obj, selection: mac.NSRange, backwards: bool) -> Option<mac.NSRange> needs { mac.UI } {
+    let range = if backwards { mac.range(0, selection.location) } else { mac.range(selection.end(), storage.length() - selection.end()) }
+    let links = storage.attribute_spans(mac.NSLinkAttributeName(), range)
+    if links.len() == 0 { return .None }
+    .Some(links[if backwards { links.len() - 1 } else { 0 }].range)
+}
+
+/// Writes a selection with table cells as tab-separated text.
+///
+/// AppKit writes the native table for rich text destinations. `.None` leaves the copy to it.
+priv fn write_cells(view: mac.Obj, board: mac.Obj, kind: str) -> Option<bool> needs { mac.UI } {
+    if kind != mac.NSPasteboardTypeString() && kind != "NSStringPboardType" { return .None }
+    let storage = text_parts(view).storage
+    let found = false
+    let parts: Vec<str> = []
+    for selected in mac.list(view.selected_ranges()) {
+        let range = selected.range_value()
+        let text = mac.NSMutableString.make()
+        text.set_string(storage.attributed_substring_from_range(range).string())
+        for cell in storage.attribute_spans(TABLE_SEPARATOR, range) {
+            found = true
+            for i in 0..cell.range.length {
+                text.replace_characters_in_range_with_string(mac.range(cell.range.location - range.location + i, 1), "\t")
+            }
+        }
+        parts.push(mac.text(text))
+    }
+    if found { .Some(board.set_string_for_type(std.text.join(parts, "\n"), kind)) } else { .None }
+}

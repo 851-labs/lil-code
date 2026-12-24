@@ -1,0 +1,189 @@
+/// Selectable text. TextKit handles mouse selection, keyboard copy and VoiceOver for the transcript.
+namespace client
+
+/// Marks inline code, which gets a rounded background.
+pub const CHIP: str = "LilCodeInlineCode"
+/// The number of quote bars beside a paragraph, as a number.
+pub const QUOTE_DEPTH: str = "LilCodeQuoteDepth"
+/// Marks a paragraph that shows a rule instead of its text.
+pub const RULE: str = "LilCodeRule"
+/// Marks the line break after a table cell, which copies as a tab.
+pub const TABLE_SEPARATOR: str = "LilCodeTableSeparator"
+pub const QUOTE_INDENT: f64 = 14.0
+/// The widest a transcript column gets.
+pub const COLUMN_WIDTH: f64 = 736.0
+
+@derive(Copy) pub struct Reading { pub view: mac.Obj }
+struct ReadingState { markdown: bool, hovered: Option<mac.NSRange>, tables: Vec<TableLayout> }
+priv fn Reading.me(r: Reading) -> mac.Ref<ReadingState> needs { mac.UI } { r.view.me<ReadingState>() }
+
+/// The TextKit objects behind a reading view.
+@derive(Copy) struct TextParts { storage: mac.Obj, manager: mac.Obj, container: mac.Obj }
+priv fn text_parts(view: mac.Obj) -> TextParts needs { mac.UI } {
+    TextParts { storage: view.text_storage() ?? view, manager: view.layout_manager() ?? view, container: view.text_container() ?? view }
+}
+
+/// `markdown` adds link hover, quote bars, rules, inline code backgrounds and table copying.
+pub fn Reading.new(markdown: bool) -> Reading needs { mac.UI } {
+    let storage = mac.NSTextStorage.make()
+    let manager = mac.NSLayoutManager.make()
+    storage.add_layout_manager(manager)
+    let container = mac.NSTextContainer.init_with_container_size(mac.size(10.0, std.f64.MAX))
+    manager.add_text_container(container)
+    let view = mac.Kit.autorelease(mac.Kit.init_text_view(mac.Kit.alloc(reading_class()), mac.rect(0.0, 0.0, 0.0, 0.0), container))
+    let _ = view.put(ReadingState { markdown, hovered: .None, tables: [] })
+    view.set_editable(false)
+    view.set_selectable(true)
+    view.set_draws_background(false)
+    view.set_horizontally_resizable(false)
+    view.set_vertically_resizable(false)
+    view.set_text_container_inset(mac.size(0.0, 0.0))
+    container.set_line_fragment_padding(0.0)
+    container.set_width_tracks_text_view(true)
+    container.set_height_tracks_text_view(false)
+    container.set_container_size(mac.size(container.container_size().width, std.f64.MAX))
+    view.set_focus_ring_type(mac.NSFocusRingTypeNone)
+    view.set_delegate(.Some(view))
+    manager.set_delegate(.Some(view))
+    view.set_automatic_link_detection_enabled(false)
+    if markdown { track_links(view) }
+    Reading { view }
+}
+priv fn track_links(view: mac.Obj) needs { mac.UI } {
+    view.set_link_text_attributes(.Some(mac.dict([
+        (mac.ns(mac.NSForegroundColorAttributeName()), mac.NSColor.link_color()),
+        (mac.ns(mac.NSCursorAttributeName()), mac.NSCursor.pointing_hand_cursor()),
+    ])))
+    let options = mac.NSTrackingActiveInKeyWindow | mac.NSTrackingInVisibleRect | mac.NSTrackingMouseEnteredAndExited | mac.NSTrackingMouseMoved
+    view.add_tracking_area(mac.NSTrackingArea.init_with_rect_options_owner_user_info(mac.rect(0.0, 0.0, 0.0, 0.0), options, .Some(view), .None))
+}
+/// Runs `open` with the destination, as an `NSString`, when a link is clicked. Replaces an earlier one.
+pub fn Reading.on_link(r: Reading, move open: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+    r.view.set_extra(c"link", .Some(mac.keep_object(move open)))
+}
+/// The text on screen.
+pub fn Reading.string(r: Reading) -> str needs { mac.UI } { text_parts(r.view).storage.string() }
+
+/// Shows `text`. Unchanged text keeps its layout and selection.
+///
+/// `keep_prefix` promises that the view already shows the start of `text` as it should look, so
+/// only the rest is added and laid out. Use it while a reply streams.
+pub fn Reading.display(r: Reading, text: mac.Obj, keep_prefix: bool, move tables: Vec<TableLayout>) needs { mac.UI } {
+    let storage = text_parts(r.view).storage
+    let shown = storage.length()
+    let length = text.length()
+    if shown == length && storage.is_equal_to_attributed_string(text) { return }
+    r.cancel_hover()
+    let selection = r.view.selected_range()
+    let now = r.view.frame().size.width
+    for table in tables { table.fit(if now > 0.0 { now } else { COLUMN_WIDTH }) }
+    r.me().edit { s => s.tables = tables.clone() }
+    if keep_prefix && shown < length {
+        storage.append_attributed_string(text.attributed_substring_from_range(mac.range(shown, length - shown)))
+    } else {
+        storage.set_attributed_string(.Some(text))
+    }
+    if selection.end() <= length { r.view.set_selected_range(selection) }
+}
+/// The height at `width`, from the container that draws: wrapping, list indents and paragraph gaps included.
+pub fn Reading.measure(r: Reading, width: f64) -> f64 needs { mac.UI } {
+    let parts = text_parts(r.view)
+    let now = r.view.frame().size
+    if now.width != width {
+        for table in r.me().get().tables { table.fit(width) }
+        r.view.set_frame_size(mac.size(width, now.height))
+    }
+    parts.manager.ensure_layout_for_text_container(parts.container)
+    let used = parts.manager.used_rect_for_text_container(parts.container)
+    (used.origin.y + used.size.height).ceil()
+}
+/// Clears what must not travel to another conversation. False while the reader has the text in use.
+pub fn Reading.prepare_for_reuse(r: Reading) -> bool needs { mac.UI } {
+    let view = r.view
+    let selection = view.selected_range()
+    let ranges = mac.list(view.selected_ranges()).len()
+    if ranges != 1 || selection.length != 0 || view.has_marked_text() || is_focused(view) { return false }
+    r.cancel_hover()
+    if selection.location != 0 { view.set_selected_range(mac.range(0, 0)) }
+    view.set_extra(c"link", .None)
+    true
+}
+priv fn is_focused(view: mac.Obj) -> bool needs { mac.UI } {
+    let .Some(window) = view.window() else { return false }
+    window.first_responder() == .Some(view)
+}
+
+priv fn reading_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCReading") is .Some(k) { return k }
+    let c = mac.define(c"LCReading", mac.NSTextView.class_())
+    let own = c.own
+    c.on(c"layoutManager:shouldSetLineFragmentRect:lineFragmentUsedRect:baselineOffset:inTextContainer:forGlyphRange:", mac.OnText.line() { _this, manager, line, used, baseline, _container, move glyphs =>
+        center_line(manager, line, used, baseline, glyphs)
+    })
+    c.on(c"textView:clickedOnLink:atIndex:", mac.OnText.click() { this, _view, link, _index =>
+        open_link(this, link)
+        true
+    })
+    c.on(c"textView:willDisplayToolTip:forCharacterAtIndex:", mac.OnText.tip() { this, _view, tip, _index => if pointer_is_over(this) { .Some(tip) } else { .None } })
+    c.on(c"cursorUpdate:", mac.On.object() { this, event => if receives_hover(this, event) { mac.Super.cursor_update(this, own, event) } })
+    c.on(c"mouseEntered:", mac.On.object() { this, event =>
+        if receives_hover(this, event) {
+            mac.Super.mouse_entered(this, own, event)
+            update_link_hover(this, event)
+        } else { Reading { view: this }.cancel_hover() }
+    })
+    c.on(c"mouseMoved:", mac.On.object() { this, event =>
+        if receives_hover(this, event) {
+            mac.Super.mouse_moved(this, own, event)
+            update_link_hover(this, event)
+        } else { Reading { view: this }.cancel_hover() }
+    })
+    c.on(c"mouseExited:", mac.On.object() { this, event =>
+        mac.Super.mouse_exited(this, own, event)
+        Reading { view: this }.cancel_hover()
+    })
+    c.on(c"viewWillMoveToWindow:", mac.On.maybe() { this, window =>
+        Reading { view: this }.cancel_hover()
+        mac.Super.view_will_move_to_window(this, own, window)
+    })
+    c.on(c"writeSelectionToPasteboard:type:", mac.OnText.write() { this, board, type_ =>
+        write_cells(this, board, mac.text(type_)) ?? mac.Super.write_selection_to_pasteboard_type(this, own, board, type_)
+    })
+    c.on(c"keyDown:", mac.On.object() { this, event => if !handle_key(this, event) { mac.Super.key_down(this, own, event) } })
+    c.on(c"drawViewBackgroundInRect:", mac.On.rect() { this, move dirty =>
+        mac.Super.draw_view_background_in_rect(this, own, dirty)
+        if this.has_me() && this.me<ReadingState>().read({ s => s.markdown }) { draw_decorations(this, dirty) }
+    })
+    c.done()
+}
+
+/// Centers the text inside its line.
+///
+/// TextKit puts line spacing below the glyphs and omits it on the last line. Moving the baseline
+/// here keeps a raised baseline out of the attributed string copied to other apps.
+priv fn center_line(manager: mac.Obj, line: std.ffi.MutPtr<objc.CgRect>, used: std.ffi.MutPtr<objc.CgRect>, baseline: std.ffi.MutPtr<f64>, glyphs: mac.NSRange) -> bool needs { mac.UI } {
+    let .Some(storage) = manager.text_storage() else { return false }
+    if glyphs.length == 0 { return false }
+    let start = manager.character_index_for_glyph_at_index(glyphs.location)
+    if start >= storage.length() { return false }
+    let .Some(style) = storage.attribute(mac.NSParagraphStyleAttributeName(), start) else { return false }
+    let .Some(font) = storage.attribute(mac.NSFontAttributeName(), start) else { return false }
+    let spacing = style.line_spacing()
+    if spacing <= 0.0 { return false }
+
+    let line_rect = line.read()
+    let used_rect = used.read()
+    let extra = (font.ascender() - font.descender() + spacing - used_rect.size.height).max(0.0)
+    line_rect.size.height += extra
+    used_rect.size.height += extra
+    line.write(line_rect)
+    used.write(used_rect)
+    // The selected area excludes paragraph spacing. Aim halfway between the visual centers of
+    // capital and lowercase letters.
+    let center = used_rect.origin.y + used_rect.size.height / 2.0 - line_rect.origin.y
+    baseline.write(center + (font.cap_height() + font.x_height()) / 4.0)
+    true
+}
+priv fn open_link(this: mac.Obj, link: mac.Obj) needs { mac.UI } {
+    if this.extra(c"link") is .Some(k) { mac.run_object(k, link) }
+}

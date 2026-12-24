@@ -1,0 +1,53 @@
+/// Tables in replies. TextKit lays out one paragraph per cell in the same selectable view as the text around them.
+namespace client
+
+/// What one column asks for, measured from its styled cells. Widths are in points.
+pub struct TableColumn {
+    pub ideal: f64 = 80.0
+    pub minimum: f64 = 44.0
+    pub alignment: i64 = mac.NSTextAlignmentNatural
+    /// The text blocks of its cells. The paragraphs own them.
+    pub blocks: Vec<mac.Obj> = []
+}
+pub struct TableLayout { pub columns: Vec<TableColumn> }
+
+/// Sets the column widths before TextKit reflows, without rebuilding the reply or disturbing the selection.
+///
+/// Whole points come off the remaining space. Rounding each column on its own can steal a point
+/// from the last column and make text wrap as the window gets wider.
+pub fn TableLayout.fit(t: TableLayout, width: f64) needs { mac.UI } {
+    let left = t.columns.len()
+    if left == 0 { return }
+    let spaces = (left - 1).to_f64()
+    let gaps = (22.0 * spaces).min((width * (0.03 * spaces).min(0.18)).floor())
+    let available = (width.floor() - gaps).max(1.0)
+    let minimum: f64 = 0.0
+    let ideal: f64 = 0.0
+    for c in t.columns {
+        minimum += c.minimum
+        ideal += c.ideal
+    }
+    for c in t.columns {
+        // The last column absorbs the rounding and reaches the trailing edge.
+        if left == 1 { break }
+        let count = left.to_f64()
+        let gap = (gaps / (count - 1.0)).ceil()
+        let size = if available >= ideal {
+            c.ideal + (available - ideal) / count
+        } else if available <= minimum {
+            c.minimum * available / minimum
+        } else {
+            c.minimum + (c.ideal - c.minimum) * (available - minimum) / (ideal - minimum)
+        }
+        let allocated = size.floor().max(1.0)
+        for cell in c.blocks {
+            cell.set_content_width_type(allocated, mac.NSTextBlockValueTypeAbsolute)
+            cell.set_width_type_for_layer_edge(gap, mac.NSTextBlockValueTypeAbsolute, mac.NSTextBlockLayerPadding, mac.NSRectEdgeMaxX)
+        }
+        gaps -= gap
+        available -= allocated
+        minimum -= c.minimum
+        ideal -= c.ideal
+        left -= 1
+    }
+}
