@@ -24,9 +24,9 @@ export const macReleases: readonly MacRelease[] = [
 // Advance separately, only after verifying the image at its public URL.
 export type SignedFeed = Pick<MacRelease, 'build' | 'size' | 'sha256'>
 export const signedFeed: SignedFeed | null = {
-  build: 8,
-  size: 1_260,
-  sha256: '1249074165ed1af3846426e6140765590eca5c091e2c5cfa95279fb123cac518',
+  build: 9,
+  size: 1_487,
+  sha256: '47697d2c0ccad85e8beed0565f5e30668cfde629ea66e8b1aacc3f99c40358da',
 }
 
 export const previewPrefix = '/updates/macos/preview/'
