@@ -1,0 +1,36 @@
+namespace client
+
+priv fn thread(id: str) -> model.SidebarRow { model.SidebarRow { item: .Thread(id.clone()), title: "" } }
+priv fn group(g: model.SidebarGroup) -> model.SidebarRow { model.SidebarRow { item: .Group(g.clone()), title: "" } }
+/// Rows: 0 Pinned, 1 p, 2 section a, 3 x, 4 y, 5 section b, 6 Threads, 7 m, 8 a project, 9 z.
+priv fn sample_rows() -> Vec<model.SidebarRow> {
+    [
+        group(.Pinned), thread("p"), group(.Custom("a")), thread("x"), thread("y"), group(.Custom("b"))
+        group(.Main), thread("m"), group(.Project("lil")), thread("z")
+    ]
+}
+priv fn drop_change(at: u64, source: str, lower_half: bool) -> Option<model.ThreadOrganization> {
+    if drop_place(sample_rows(), at, source, lower_half) is .Some(place) { .Some(place.target.change(source)) } else { .None }
+}
+priv fn moved(section: str, before: str) -> Option<model.ThreadOrganization> { .Some(.Move { thread: "m", section: section.clone(), before: before.clone() }) }
+
+test "a drop goes above or below the conversation under it" {
+    assert drop_change(3, "m", false) == moved("a", "x")
+    assert drop_change(3, "m", true) == moved("a", "y")
+    assert drop_change(4, "m", true) == moved("a", "")
+}
+test "a drop on a heading goes to the top of its section" {
+    assert drop_change(2, "m", false) == moved("a", "x")
+    assert drop_change(5, "m", true) == moved("b", "")
+    assert drop_change(0, "m", true) == Option.Some(model.ThreadOrganization.InsertPinned { thread: "m", before: "p" })
+}
+test "the dragged conversation is never its own neighbor" {
+    let own: Option<model.ThreadOrganization> = .Some(.Move { thread: "x", section: "a", before: "y" })
+    assert drop_change(2, "x", true) == own
+    assert drop_change(3, "x", true) == .None
+}
+test "leaving a section works, and projects take nothing" {
+    assert drop_change(6, "x", true) == Option.Some(model.ThreadOrganization.Move { thread: "x", section: "", before: "" })
+    assert drop_change(8, "x", true) == .None
+    assert drop_change(9, "x", false) == .None
+}

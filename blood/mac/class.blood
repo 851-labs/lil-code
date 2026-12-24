@@ -34,6 +34,9 @@ pub extern service On {
     @objc_block("repeatable") fn get_number(f: Obj -> f64) -> objc.ObjcBlock<fn(Obj) -> f64>
     @objc_block("repeatable") fn get_index(f: Obj -> i64) -> objc.ObjcBlock<fn(Obj) -> i64>
     @objc_block("repeatable") fn count(f: (Obj, Obj) -> i64) -> objc.ObjcBlock<fn(Obj, Obj) -> i64>
+    /// For a drag's source: the session and where it is, for the operations it allows.
+    @objc_block("repeatable") fn drag_mask(f: (Obj, Obj, i64) -> u64) -> objc.ObjcBlock<fn(Obj, Obj, i64) -> u64>
+    @objc_block("repeatable") fn drag_end(f: (Obj, Obj, move objc.CgPoint, u64) -> ()) -> objc.ObjcBlock<fn(Obj, Obj, move objc.CgPoint, u64) -> ()>
     @objc_block("repeatable") fn height(f: (Obj, Obj, i64) -> f64) -> objc.ObjcBlock<fn(Obj, Obj, i64) -> f64>
 }
 

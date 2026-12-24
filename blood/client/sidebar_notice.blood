@@ -1,0 +1,37 @@
+/// A short message at the bottom of the sidebar, such as why a change wasn't saved.
+namespace client
+
+const NOTICE_SECONDS: f64 = 5.0
+
+/// Shows and announces a message for a few seconds. A newer one takes its place.
+pub fn Sidebar.show_notice(s: Sidebar, message: str) needs { mac.UI } {
+    s.clear_notice()
+    let field = notice_label(message)
+    s.parts().pane.content.add_subview(field)
+    s.me().edit { m => m.notice = .Some(field) }
+    s.parts().pane.view.set_needs_layout(true)
+    announce(s.view, message)
+    mac.after_keeping([s.view, field], NOTICE_SECONDS, mac.Do.run() { =>
+        if s.me().read({ m => m.notice }) == Option.Some(field) { s.clear_notice() }
+    })
+}
+priv fn Sidebar.clear_notice(s: Sidebar) needs { mac.UI } {
+    if s.me().read({ m => m.notice }) is .Some(field) { field.remove_from_superview() }
+    s.me().edit { m => m.notice = .None }
+}
+priv fn notice_label(message: str) -> mac.Obj needs { mac.UI } {
+    let field = kit.label(message, mac.NSFont.small_system_font_size(), mac.NSColor.label_color(), mac.NSFontWeightRegular())
+    field.set_alignment(mac.NSTextAlignmentCenter)
+    field.set_draws_background(true)
+    field.set_background_color(.Some(mac.NSColor.window_background_color()))
+    field.set_maximum_number_of_lines(2)
+    field.set_line_break_mode(mac.NSLineBreakByWordWrapping)
+    field
+}
+priv fn announce(view: mac.Obj, message: str) needs { mac.UI } {
+    let info = mac.dict([
+        (mac.ns(mac.NSAccessibilityAnnouncementKey()), mac.ns(message))
+        (mac.ns(mac.NSAccessibilityPriorityKey()), mac.NSNumber.number_with_integer(mac.NSAccessibilityPriorityMedium))
+    ])
+    mac.Kit.accessibility_post_with(view, mac.ns(mac.NSAccessibilityAnnouncementRequestedNotification()), info)
+}

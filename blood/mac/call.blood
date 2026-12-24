@@ -124,6 +124,13 @@ pub fn after(seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
     Kit.dispatch_after(Kit.dispatch_time(0, (seconds * 1.0e9).to_i64()), Kit.main_queue().raw(), block)
     Kit.release(block)
 }
+/// Like `after`, and keeps `objects` alive until then.
+pub fn after_keeping(objects: Vec<Obj>, seconds: f64, move b: objc.ObjcBlock<fn() -> ()>) needs { UI } {
+    let block = block_object(move b)
+    for o in objects { block.own(o) }
+    Kit.dispatch_after(Kit.dispatch_time(0, (seconds * 1.0e9).to_i64()), Kit.main_queue().raw(), block)
+    Kit.release(block)
+}
 /// A repeating timer that also runs while menus and scrolling track. Stop it with `invalidate`.
 pub fn every(seconds: f64, move b: objc.ObjcBlock<fn(Obj) -> ()>) -> Obj needs { UI } {
     let block = block_object(move b)

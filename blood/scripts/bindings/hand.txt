@@ -52,6 +52,7 @@
     @objc("enumerateEnclosingRectsForGlyphRange:withinSelectedGlyphRange:inTextContainer:usingBlock:") fn enclosing_rects(o: Obj, move glyphs: NSRange, move selected: NSRange, container: Obj, b: Obj)
     @objc("colorWithName:dynamicProvider:") fn dynamic_color(c: Obj, name: Option<Obj>, b: Obj) -> Obj
     fn accessibility_post(o: Obj, name: Obj) = "NSAccessibilityPostNotification"
+    fn accessibility_post_with(o: Obj, name: Obj, info: Obj) = "NSAccessibilityPostNotificationWithUserInfo"
     fn sel_name(s: objc.ObjcSel) -> Obj = "NSStringFromSelector"
     @objc("setCompletionBlock:") fn completion_block(c: Obj, b: Obj)
     @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(o: Obj, move r: objc.CgRect, style: u64, backing: u64, later: bool) -> Obj

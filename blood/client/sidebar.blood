@@ -13,6 +13,8 @@ const HEADER_HEIGHT: f64 = 40.0
     list: kit.NavigationList
     new_thread: kit.ActionButton
     toggle: kit.ToolbarPanelButton
+    /// Shows where a dragged conversation would land.
+    line: mac.Obj
 }
 struct SidebarState {
     parts: SidebarParts
@@ -28,6 +30,7 @@ struct SidebarState {
     organizing: bool = false
     notice: Option<mac.Obj> = .None
     name_editor: Option<SidebarNameEditor> = .None
+    drag: SidebarDrag = SidebarDrag {}
     focus_editor: mac.Call = mac.Call {}
     reveal_request: mac.Call = mac.Call {}
     timestamp_changed: mac.CallFlag = mac.CallFlag {}
@@ -42,13 +45,15 @@ pub fn Sidebar.new(conversations: ConversationModel) -> Sidebar needs { mac.UI }
     let parts = SidebarParts {
         conversations, pane: kit.MaterialPane.new(kit.PaneRole.Sidebar)
         list: kit.NavigationList.new("Threads", kit.NavigationStyle.Sidebar), new_thread: new_thread_button()
-        toggle: kit.ToolbarPanelButton.new("sidebar.left", Shortcut.Sidebar.help("Toggle sidebar"))
+        toggle: kit.ToolbarPanelButton.new("sidebar.left", Shortcut.Sidebar.help("Toggle sidebar")), line: drop_line()
     }
     let _ = view.put(SidebarState { parts, layout: if connected { model.SidebarLayout.connected() } else { model.SidebarLayout {} } })
     let s = Sidebar { view }
     view.add_subview(parts.pane.view)
     kit.add(parts.pane.content, [parts.list.view, parts.toggle.view])
+    view.own(parts.line)
     s.listen(parts)
+    s.accept_drags(parts)
     let header = kit.make_surface(header_class())
     let _ = header.put(HeaderState { sidebar: s })
     header.add_subview(parts.new_thread.view)
@@ -233,20 +238,21 @@ priv fn Sidebar.update_revealing(s: Sidebar, id: str) needs { mac.UI } {
     let items = if changed { sidebar_items(next.rows, actions) } else { p.list.items() }
     let selected = thread_key(next.selection)
     let reveal = if !id.is_empty() { thread_key(id) } else if next.switched { selected.clone() } else { "" }
-    p.list.apply_revealing(items, selected, reveal, true)
+    p.list.apply_revealing(items, selected, reveal, !s.is_dragging())
 }
 priv fn Sidebar.next_rows(s: Sidebar, p: SidebarParts, selection: str, group: Option<model.SidebarGroup>) -> SidebarNext needs { mac.UI } {
     let layout = s.layout()
-    p.conversations.read({ app => next_rows(app, layout, selection, group) }).clone()
+    let dragging = s.is_dragging()
+    p.conversations.read({ app => next_rows(app, layout, selection, group, dragging) }).clone()
 }
 /// A reply can move a conversation out of the archive without changing its ID, so watch its group too.
-priv fn next_rows(app: model.App, now: model.SidebarLayout, selection: str, shown: Option<model.SidebarGroup>) -> SidebarNext {
+priv fn next_rows(app: model.App, now: model.SidebarLayout, selection: str, shown: Option<model.SidebarGroup>, dragging: bool) -> SidebarNext {
     let layout = now.clone()
     if app.state.directory is .Some(d) { layout.grouping = d.grouping }
     let group: Option<model.SidebarGroup> = if app.current() is .Some(c) { .Some(layout.parent(c)) } else { .None }
     let switched = app.selected != selection || group != shown
     if switched && app.current() is .Some(c) { layout.reveal(c) }
-    let rows = layout.rows(app, false)
+    let rows = layout.rows(app, dragging)
     SidebarNext { layout, rows, selection: app.selected.clone(), group, switched }
 }
 /// Follows the workspace's lock, and starts afresh for another reader.
@@ -265,6 +271,7 @@ priv fn Sidebar.follow_workspace(s: Sidebar, p: SidebarParts) needs { mac.UI } {
         s.dismiss_name_editor()
     }
     if !s.can_organize() { s.dismiss_name_editor() }
+    if s.is_dragging() && !s.can_drag(s.drag().source) { s.cancel_drag(false) }
 }
 
 // Layout.
@@ -284,6 +291,7 @@ priv fn sidebar_class() -> mac.Obj needs { mac.UI } {
     if mac.known(c"LCSidebar") is .Some(k) { return k }
     let c = kit.surface_def(c"LCSidebar")
     c.on(c"layout", mac.On.run() { this => (Sidebar { view: this }).parts().pane.view.set_frame(this.bounds()) })
+    drag_methods(mut c)
     c.done()
 }
 @derive(Copy) struct HeaderState { sidebar: Sidebar }
