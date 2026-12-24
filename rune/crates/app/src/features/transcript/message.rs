@@ -1,6 +1,6 @@
 //! One message: what someone wrote, an agent's reply or a tool's result.
 
-use super::{attachments, chat::Chat, turns};
+use super::{attachments, chat::Chat, tables, turns};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::model::{Activity, Item};
 use rune::{El, Tx, col, row, text};
@@ -9,10 +9,11 @@ use rune_kit::{Collapsible, CopyButton, Kit, Markdown, MarkdownStyle, TableShrin
 /// Longer prompts start folded to this many lines.
 const PROMPT_LINES: usize = 16;
 
-pub fn view(app: &App, chat: &Chat, item: &Item, k: &Kit) -> El {
+/// `room` is how many columns of a table fit.
+pub fn view(app: &App, chat: &Chat, item: &Item, k: &Kit, room: usize) -> El {
     match item.role.as_str() {
         "user" => prompt(app, item, k),
-        "assistant" => reply(chat, item, k),
+        "assistant" => reply(chat, item, k, room),
         "tool" => result(app, item, k),
         role => unfamiliar(item, role, k),
     }
@@ -59,7 +60,7 @@ fn prompt(app: &App, item: &Item, k: &Kit) -> El {
     row().w_full().justify_end().child(bubble)
 }
 
-fn reply(chat: &Chat, item: &Item, k: &Kit) -> El {
+fn reply(chat: &Chat, item: &Item, k: &Kit, room: usize) -> El {
     let last = chat
         .items
         .iter()
@@ -75,7 +76,7 @@ fn reply(chat: &Chat, item: &Item, k: &Kit) -> El {
         .role("article")
         .label(turns::agent(&chat.thread.agent))
         .streaming(streaming)
-        .child(markdown(k, &item.item_id, &item.text, streaming))
+        .child(markdown(k, &item.item_id, &item.text, streaming, room))
 }
 
 /// More brackets, lines or bytes than this take the parser seconds, during
@@ -85,18 +86,23 @@ const LINES: usize = 4000;
 const BYTES: usize = 1024 * 1024;
 
 /// Agent text. Nothing in it can load, run or open anything by itself.
-fn markdown(k: &Kit, id: &str, source: &str, streaming: bool) -> El {
-    let count = |byte: u8| source.bytes().filter(|b| *b == byte).count();
-    if source.len() > BYTES || count(b'[') > BRACKETS || count(b'\n') > LINES {
+fn markdown(k: &Kit, id: &str, source: &str, streaming: bool, room: usize) -> El {
+    let complex = |text: &str| {
+        let count = |byte: u8| text.bytes().filter(|b| *b == byte).count();
+        text.len() > BYTES || count(b'[') > BRACKETS || count(b'\n') > LINES
+    };
+    // Writing out a table can make it much longer.
+    let fitted = (!complex(source)).then(|| tables::fit(source, room));
+    let Some(fitted) = fitted.filter(|text| !complex(text)) else {
         return col()
             .key(format!("plain-{id}"))
             .w_full()
             .gap(6.0)
             .child(ui::note(k, "Too complex to format, so this is plain text."))
             .child(block(k, &format!("plain-{id}-text"), "Exact text", source));
-    }
+    };
     let (kit, item) = (k.clone(), id.to_owned());
-    Markdown::new(source.to_owned())
+    Markdown::new(fitted.into_owned())
         .key(format!("markdown-{id}"))
         .streaming(streaming)
         .selectable(true)

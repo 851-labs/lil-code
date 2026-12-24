@@ -233,12 +233,15 @@ pub struct App {
     /// What last had focus outside the notices, to give it back after one:
     /// where it is on the page, and its key.
     pub before: Option<(String, String)>,
-    /// A press on a notice ended it. Give focus back.
-    pub give_back: bool,
+    /// The notice that a press on it ended, by its part of the page. Give
+    /// focus back.
+    pub give_back: Option<String>,
+    /// The unconfirmed action whose retry was pressed last.
+    pressed: Option<String>,
     /// The page just changed, so what has focus may be on its way out.
     pub turned: bool,
-    /// Focus was last seen in a notice.
-    pub noticed: bool,
+    /// The notice that focus was last seen in.
+    pub noticed: Option<String>,
     /// The words of the one unconfirmed action don't fit, so they scroll.
     pub clipped: bool,
     /// Whether the keyboard is on those words.
@@ -260,6 +263,8 @@ pub struct Back {
     pub since: Option<Instant>,
     /// It went away.
     pub gone: bool,
+    /// Something was just clicked, which may have let go of it.
+    pub clicked: bool,
 }
 
 /// What a finished command leaves for its caller.
@@ -329,9 +334,10 @@ impl App {
             reveal: None,
             keep: None,
             before: None,
-            give_back: false,
+            give_back: None,
+            pressed: None,
             turned: false,
-            noticed: false,
+            noticed: None,
             clipped: false,
             reading: false,
             say: vec![],
@@ -794,7 +800,6 @@ impl App {
             Ok(value) => {
                 remember(then, item);
                 if back && !quiet {
-                    self.after_notice();
                     self.confirmed(item, &value);
                     return self.refresh(&Hint::Everything);
                 }
@@ -834,8 +839,9 @@ impl App {
         if known {
             self.settle(item);
             // One that's on its way again waits for that answer.
-            self.unresolved
-                .retain(|entry| entry.retrying || entry.item.request_id != item.request_id);
+            if self.unresolved_mut(id).is_some_and(|entry| !entry.retrying) {
+                self.unlist(id);
+            }
         }
     }
 
@@ -859,7 +865,7 @@ impl App {
         if item.method != CLIENT_ISSUE.name() {
             self.shown.insert(id.clone());
         }
-        self.unresolved.retain(|entry| entry.item.request_id != *id);
+        self.unlist(id);
         self.settle(item);
         self.choose(item);
         composer::settled(self, item, value);
@@ -1003,6 +1009,7 @@ impl App {
             return;
         }
         let (item, epoch) = (entry.item.clone(), self.epoch);
+        self.pressed = Some(request_id.to_owned());
         let Place::At(project, _) = item.place.clone() else {
             return self.resend(api, item);
         };
@@ -1064,11 +1071,10 @@ impl App {
             let label = sent.label.clone();
             match result {
                 Ok(value) => {
-                    app.after_notice();
                     app.confirmed(&sent, &value);
                 }
                 Err(failure) if failure.answers_command() => {
-                    app.unresolved.retain(|entry| entry.item.request_id != id);
+                    app.unlist(&id);
                     app.settle(&sent);
                     app.notify(format!("{label}: {failure}"));
                 }
@@ -1116,16 +1122,25 @@ impl App {
         if let Some(api) = &self.api {
             api.outbox.resolve(request_id);
         }
+        self.unlist(request_id);
+    }
+
+    /// Whatever settled it, someone who pressed its retry waited for that.
+    fn unlist(&mut self, request_id: &str) {
         self.unresolved
             .retain(|entry| entry.item.request_id != request_id);
+        if self.pressed.as_deref() == Some(request_id) {
+            self.pressed = None;
+            self.after_notice(format!("unresolved-{request_id}"));
+        }
     }
 
     /// The pressed notice is gone, so focus goes back to where it was before.
     /// It stays with anyone who went elsewhere while they waited. When there's
     /// nowhere to go back to it's let go: in the message box, what's typed next
     /// would be sent to an agent.
-    pub fn after_notice(&mut self) {
-        self.give_back = true;
+    pub fn after_notice(&mut self, notice: impl Into<String>) {
+        self.give_back = Some(notice.into());
     }
 
     /// The open section's name in the settings.

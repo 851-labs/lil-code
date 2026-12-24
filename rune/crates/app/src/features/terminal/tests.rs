@@ -1931,3 +1931,96 @@ fn closing_the_last_shell_leads_to_a_new_one() {
     ui.until_shown("button", "Close terminal");
     ui.leads("Close terminal", "New terminal");
 }
+
+/// The rows in sight, from the top.
+fn in_sight(app: &App) -> Vec<String> {
+    use alacritty_terminal::{
+        grid::Dimensions,
+        index::{Column, Line, Point},
+    };
+    let state = &app.features.terminal;
+    let screen = &state.current().unwrap().1.screen;
+    let (rows, fits) = (screen.size().rows, state.size.unwrap().rows);
+    let above = screen.hidden(state.size) - screen.lifted(state.size);
+    let row = |row: u16| {
+        let line = Line(i32::from(row) - screen.offset() as i32);
+        let end = Column(screen.term.columns() - 1);
+        let text = screen
+            .term
+            .bounds_to_string(Point::new(line, Column(0)), Point::new(line, end));
+        text.trim_end().to_owned()
+    };
+    (above..rows.min(above + fits)).map(row).collect()
+}
+
+#[test]
+fn text_stays_in_sight_in_a_shorter_panel_without_a_caret() {
+    let (mut ui, ..) = shell();
+    ui.resize(1240.0, 900.0);
+    until(&mut ui, "the fit", fits);
+    run(&mut ui, "echo result-of-the-work; exit 3");
+    until(&mut ui, "the end", |app| {
+        let (_, session) = app.features.terminal.current().unwrap();
+        !session.shell.running && !session.screen.mode().contains(TermMode::SHOW_CURSOR)
+    });
+    for (width, height) in [(1240.0, 700.0), (1240.0, 480.0), (760.0, 480.0)] {
+        ui.resize(width, height);
+        ui.pause();
+        let rows = in_sight(ui.app());
+        assert!(
+            rows.iter().any(|row| row == "result-of-the-work"),
+            "{rows:?}"
+        );
+    }
+    ui.snap("terminal-ended-short");
+}
+
+#[test]
+fn a_shorter_panel_scrolls_through_every_line() {
+    let (mut ui, ..) = shell();
+    ui.resize(1240.0, 900.0);
+    until(&mut ui, "the fit", fits);
+    expect(&mut ui, "seq 1 200", "200");
+    ui.server.stop();
+    ui.until("the drop", |app| !app.live && app.stream_failure.is_some());
+    ui.resize(1240.0, 560.0);
+    ui.pause();
+    let screen = format!("term-screen-{}", id(&mut ui));
+    ui.rt().update(move |_, tx| tx.focus(screen, false));
+    ui.settle();
+    let numbers = |ui: &mut Ui| -> Vec<u32> {
+        let rows = in_sight(ui.app());
+        rows.iter().filter_map(|row| row.parse().ok()).collect()
+    };
+    let shift = Mods {
+        shift: true,
+        ..NONE
+    };
+    let newest = numbers(&mut ui);
+    assert_eq!(newest.last(), Some(&200));
+    for step in [Key::PageUp, Key::PageDown] {
+        let mut seen = std::collections::BTreeSet::from_iter(numbers(&mut ui));
+        for _ in 0..16 {
+            key(&mut ui, step.clone(), shift);
+            seen.extend(numbers(&mut ui));
+            // A notice may just have changed the panel's height.
+            ui.pause();
+            let all = ui.rt().elements();
+            let find = |key: &str| all.iter().find(|e| e.key.as_deref() == Some(key));
+            let area = find("term-area").unwrap().rect;
+            if let Some(thumb) = find("term-thumb").map(|thumb| thumb.rect) {
+                assert!(thumb[1] >= area[1] - 0.5, "{thumb:?} {area:?}");
+                assert!(
+                    thumb[1] + thumb[3] <= area[1] + area[3] + 0.5,
+                    "{thumb:?} {area:?}"
+                );
+            }
+        }
+        assert_eq!(seen, (1..=200).collect(), "{step:?}");
+    }
+    assert_eq!(numbers(&mut ui), newest);
+    key(&mut ui, Key::Home, shift);
+    assert_eq!(numbers(&mut ui).first(), Some(&1));
+    key(&mut ui, Key::End, shift);
+    assert_eq!(numbers(&mut ui), newest);
+}

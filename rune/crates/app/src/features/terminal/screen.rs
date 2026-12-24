@@ -73,6 +73,8 @@ pub struct Screen {
     quiet: Quiet,
     /// Changes whenever the picture may have.
     pub stamp: u64,
+    /// Rows a shorter panel hides, scrolled into sight past the oldest line.
+    lift: u16,
     pub rows: super::draw::Cache,
 }
 
@@ -89,6 +91,7 @@ impl Screen {
             parser: Processor::new(),
             quiet,
             stamp: 0,
+            lift: 0,
             rows: super::draw::Cache::default(),
         }
     }
@@ -159,8 +162,51 @@ impl Screen {
 
     // Scrollback
 
-    pub fn scroll(&mut self, scroll: Scroll) {
-        self.term.scroll_display(scroll);
+    /// Rows from the top through the caret, or through the last text when the
+    /// caret is hidden. The same however far back the view is.
+    pub fn used(&self) -> u16 {
+        let grid = self.term.grid();
+        if self.mode().contains(TermMode::SHOW_CURSOR) {
+            return grid.cursor.point.line.0.max(0) as u16 + 1;
+        }
+        let blank = |line: i32| {
+            let cells = &grid[Line(line)][..];
+            cells.iter().all(|cell| matches!(cell.c, ' ' | '\0'))
+        };
+        let rows = self.term.screen_lines() as i32;
+        let last = (0..rows).rev().find(|line| !blank(*line));
+        last.map_or(rows, |line| line + 1) as u16
+    }
+
+    /// Rows at the top that a shorter panel leaves out of sight.
+    pub fn hidden(&self, fits: Option<Size>) -> u16 {
+        fits.map_or(0, |fits| self.used().saturating_sub(fits.rows))
+    }
+
+    /// How many of those are in sight again, scrolled past the oldest line.
+    pub fn lifted(&self, fits: Option<Size>) -> u16 {
+        self.lift.min(self.hidden(fits))
+    }
+
+    /// Lines back in time, or forward when negative. A panel that's shorter
+    /// than the screen goes through every line all the same.
+    pub fn scroll(&mut self, lines: i32, fits: Option<Size>) {
+        let (hidden, lift) = (i32::from(self.hidden(fits)), i32::from(self.lifted(fits)));
+        let (moved, lift) = if lines > 0 {
+            let moved = lines.min((self.history() - self.offset()) as i32);
+            (moved, (lift + lines - moved).min(hidden))
+        } else {
+            let moved = lines.saturating_add(lift).min(0);
+            (moved, (lift + lines - moved).max(0))
+        };
+        self.lift = lift as u16;
+        self.term.scroll_display(Scroll::Delta(moved));
+        self.stamp += 1;
+    }
+
+    pub fn latest(&mut self) {
+        self.lift = 0;
+        self.term.scroll_display(Scroll::Bottom);
         self.stamp += 1;
     }
 

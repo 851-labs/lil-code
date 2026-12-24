@@ -247,12 +247,12 @@ pub fn refresh(app: &mut App, hint: &Hint) {
     let everything = *hint == Hint::Everything;
     match app.features.changes.view {
         View::Conversation => turns::refresh(app, everything),
-        View::Tree => tree::refresh(app, everything),
+        View::Tree => tree::refresh(app),
         View::Worktrees => worktrees::load(app),
         // GitHub isn't part of a local change, so only read it again when the
         // person or a new connection asks.
         View::Pulls if everything => pulls::refresh(app),
-        View::Pulls => tree::refresh(app, false),
+        View::Pulls => tree::refresh(app),
     }
 }
 
@@ -263,7 +263,7 @@ pub fn opened(app: &mut App) {
     prefs::load(app);
     match app.features.changes.view {
         View::Conversation => turns::refresh(app, true),
-        View::Tree => tree::refresh(app, true),
+        View::Tree => tree::refresh(app),
         View::Worktrees => worktrees::load(app),
         View::Pulls => pulls::opened(app),
     }

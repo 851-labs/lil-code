@@ -26,15 +26,31 @@ use std::{
 
 const BOLD: f32 = 700.0;
 
+/// The contrast that small text needs.
+const READABLE: f32 = 4.5;
+
+fn contrast(a: Color, b: Color) -> f32 {
+    let (a, b) = (a.luminance() + 0.05, b.luminance() + 0.05);
+    a.max(b) / a.min(b)
+}
+
+/// Fainter, as far as it stays readable.
+fn dim(fore: Color, back: Color) -> Color {
+    let steps = [0.4, 0.3, 0.2, 0.1];
+    let mut all = steps.into_iter().map(|part| fore.mix(back, part));
+    all.find(|color| contrast(*color, back) >= READABLE)
+        .unwrap_or(fore)
+}
+
 /// The sixteen colors programs name. The kit has no equivalents, and each
 /// must stay readable on the terminal's background.
 const DARK: [u32; 16] = [
     0x3b3b40, 0xf2777a, 0x8fc97a, 0xe6c36a, 0x7aa7f0, 0xc99bec, 0x6cc5cf, 0xd0d0d4, //
-    0x77777f, 0xff9a9c, 0xb0e09c, 0xf5d98c, 0x9fc1ff, 0xdcb8fa, 0x93dde5, 0xffffff,
+    0x85858d, 0xff9a9c, 0xb0e09c, 0xf5d98c, 0x9fc1ff, 0xdcb8fa, 0x93dde5, 0xffffff,
 ];
 const LIGHT: [u32; 16] = [
     0x26262a, 0xb3261e, 0x2f7031, 0x7d5700, 0x2456b8, 0x7f39b0, 0x0f6a75, 0x6a6a70, //
-    0x55555c, 0xc9352c, 0x3a803c, 0x8f6500, 0x3067d0, 0x9148c6, 0x197b87, 0x8a8a90,
+    0x55555c, 0xc9352c, 0x357837, 0x8f6500, 0x3067d0, 0x9148c6, 0x16737e, 0x707076,
 ];
 
 /// Everything outside the emulator that changes how a row looks.
@@ -97,11 +113,11 @@ impl Look {
                 NamedColor::Foreground | NamedColor::BrightForeground => self.fore,
                 NamedColor::Background => self.back,
                 NamedColor::Cursor => self.caret,
-                NamedColor::DimForeground => self.fore.mix(self.back, 0.4),
+                NamedColor::DimForeground => dim(self.fore, self.back),
                 name if (name as usize) < 16 => indexed(name as u8, self.dark),
                 name => {
                     let dim = (name as usize).saturating_sub(NamedColor::DimBlack as usize);
-                    indexed(dim.min(7) as u8, self.dark).mix(self.back, 0.4)
+                    self::dim(indexed(dim.min(7) as u8, self.dark), self.back)
                 }
             }),
         }
@@ -274,7 +290,7 @@ fn build(
             std::mem::swap(&mut fore, &mut back);
         }
         if cell.flags.contains(Flags::DIM) {
-            fore = fore.mix(back, 0.4);
+            fore = dim(fore, back);
         }
         let under = block(column)
             || (cell.flags.contains(Flags::WIDE_CHAR_SPACER) && column > 0 && block(column - 1));
@@ -425,5 +441,24 @@ fn join(
     match same {
         Some((_, old, last)) if *old == color => last.end = next.end,
         _ => list.push((flag, color, next)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_color_can_be_read() {
+        for dark in [true, false] {
+            let look = Look::new(&Kit::neutral(dark), 2.0);
+            // Black on black, and white on white, are what a program asks for.
+            let own = if dark { 0 } else { 15 };
+            for index in (0..16).filter(|index| *index != own) {
+                let color = indexed(index, dark);
+                assert!(contrast(color, look.back) >= READABLE, "{dark} {index}");
+            }
+            assert!(contrast(dim(look.fore, look.back), look.back) >= READABLE);
+        }
     }
 }

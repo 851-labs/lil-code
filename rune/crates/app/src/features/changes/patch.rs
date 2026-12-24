@@ -629,6 +629,8 @@ pub(super) fn diff(
     if notes.is_empty() {
         return view;
     }
+    // Many would leave no room for the diff, so they scroll.
+    let many = notes.iter().map(String::len).sum::<usize>() > 240;
     let notes = notes.into_iter().map(|words| {
         text(words)
             .font(k.ty.small)
@@ -637,18 +639,26 @@ pub(super) fn diff(
             .wrap_anywhere()
             .role("note")
     });
+    let mut list = col()
+        .key("cautions")
+        .w_full()
+        .px(12.0)
+        .py(6.0)
+        .gap(4.0)
+        .children(notes);
+    if many {
+        list = list
+            .max_h(84.0)
+            .scroll(rune::ScrollSpec::default())
+            .role("group")
+            .label("Warnings")
+            .focusable(true)
+            .focus_ring(2.0, -2.0, k.c.border_focus);
+    }
     col()
         .w_full()
         .h_full()
-        .child(
-            col()
-                .key("cautions")
-                .w_full()
-                .px(12.0)
-                .py(6.0)
-                .gap(4.0)
-                .children(notes),
-        )
+        .child(list)
         .child(view.w_full().grow(1.0).shrink().min_h(0.0))
 }
 

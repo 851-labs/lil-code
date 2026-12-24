@@ -363,6 +363,9 @@ fn shortcuts_wait_for_an_open_form() {
 #[test]
 fn starting_a_conversation_leaves_focus_where_the_reply_goes() {
     let mut ui = Ui::start();
+    ui.until("the lists", |app| {
+        !app.shared.agents.is_empty() && app.shared.preferences.is_some()
+    });
     ui.until_shown("textbox", "Message");
     ui.fill("Message", "hello");
     ui.space("button", "Start");

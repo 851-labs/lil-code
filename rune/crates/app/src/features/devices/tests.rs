@@ -1026,3 +1026,65 @@ fn an_invitations_buttons_are_in_sight_in_a_small_window() {
     a.until_focused("Hide code");
     a.until_in_sight();
 }
+
+/// Forward datagrams between whoever writes to it and `to`.
+fn udp_relay(to: std::net::SocketAddr) -> std::net::SocketAddr {
+    let front = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let back = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let at = front.local_addr().unwrap();
+    let peer = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (front2, back2, peer2) = (
+        front.try_clone().unwrap(),
+        back.try_clone().unwrap(),
+        peer.clone(),
+    );
+    std::thread::spawn(move || {
+        let mut buf = [0; 65536];
+        while let Ok((n, from)) = front.recv_from(&mut buf) {
+            *peer.lock().unwrap() = Some(from);
+            let _ = back.send_to(&buf[..n], to);
+        }
+    });
+    std::thread::spawn(move || {
+        let mut buf = [0; 65536];
+        while let Ok((n, _)) = back2.recv_from(&mut buf) {
+            if let Some(peer) = *peer2.lock().unwrap() {
+                let _ = front2.send_to(&buf[..n], peer);
+            }
+        }
+    });
+    at
+}
+
+/// The founder admits the device, but its welcome is no use to the joiner.
+#[test]
+fn a_code_used_after_a_lost_welcome_is_in_doubt() {
+    let (mut a, mut b) = (device(), device());
+    devices(&mut a);
+    devices(&mut b);
+    let code = invite(&mut a);
+    let mut parts: Vec<String> = code.split(':').map(str::to_owned).collect();
+    let to = format!("{}:{}", parts[3], parts[4]).parse().unwrap();
+    let at = udp_relay(to);
+    parts[4] = at.port().to_string();
+    join(&mut b, &parts.join(":"));
+    b.until("the failure", |app| {
+        app.features.devices.pairing.join_failure.is_some()
+    });
+    a.until("the new device", |app| peers(app) == 2);
+    assert_eq!(peers(b.app()), 1);
+    // The advice on screen: ask for a new invitation.
+    let again = invite(&mut a);
+    join(&mut b, &again);
+    b.until("both devices", |app| peers(app) == 2);
+    a.act(super::pairing::load);
+    a.pause();
+    // Contact proves the founder's list was read again after the second join.
+    let start = Instant::now();
+    while !a.tree().contains("In contact") {
+        assert!(start.elapsed() < Duration::from_secs(20), "{}", a.tree());
+        std::thread::sleep(Duration::from_millis(250));
+        a.act(super::pairing::load);
+    }
+    a.until_says("in contact now. If it used this code");
+}

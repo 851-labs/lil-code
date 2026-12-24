@@ -153,6 +153,37 @@ impl Ui {
         }
     }
 
+    /// What a wait that took too long saw: the connection, its last calls and
+    /// the window.
+    fn stuck(&mut self) -> String {
+        let app = self.app();
+        let calls = app.api.as_ref().map(|api| api.log()).unwrap_or_default();
+        let last: Vec<_> = (calls.iter().rev().take(16).rev())
+            .map(|call| format!("{} {:?} {:?}", call.method, call.took, call.failure))
+            .collect();
+        let state = format!(
+            "live {}, {:?}, {} unconfirmed",
+            app.live,
+            app.stream_failure,
+            app.unresolved.len(),
+        );
+        format!("{state}\n{}\n{}", last.join("\n"), self.tree())
+    }
+
+    /// Click where nothing is.
+    #[track_caller]
+    pub fn let_go(&mut self) {
+        let all = self.rt().elements();
+        let empty = all.iter().find(|e| e.key.as_deref() == Some("main"));
+        let empty = empty.unwrap().rect;
+        let (x, y) = (empty[0] + 4.0, empty[1] + empty[3] / 3.0);
+        self.rt().pointer_move(x, y);
+        self.rt().pointer_down(x, y);
+        self.rt().pointer_up(x, y);
+        self.settle();
+        assert_eq!(self.focused(), "");
+    }
+
     /// Wait for state, or fail after ten seconds showing the window's text.
     #[track_caller]
     pub fn until(&mut self, what: &str, ready: impl Fn(&App) -> bool) {
@@ -163,7 +194,7 @@ impl Ui {
                 return;
             }
             if start.elapsed() > Duration::from_secs(10) {
-                panic!("timed out waiting for {what}\n{}", self.tree());
+                panic!("timed out waiting for {what}\n{}", self.stuck());
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -175,7 +206,7 @@ impl Ui {
         let start = Instant::now();
         while !self.shows(role, name) {
             if start.elapsed() > Duration::from_secs(10) {
-                panic!("timed out waiting for {role} “{name}”\n{}", self.tree());
+                panic!("timed out waiting for {role} “{name}”\n{}", self.stuck());
             }
             std::thread::sleep(Duration::from_millis(10));
             self.settle();
@@ -188,7 +219,7 @@ impl Ui {
         let start = Instant::now();
         while !self.tree().contains(words) {
             if start.elapsed() > Duration::from_secs(10) {
-                panic!("timed out waiting for “{words}”\n{}", self.tree());
+                panic!("timed out waiting for “{words}”\n{}", self.stuck());
             }
             std::thread::sleep(Duration::from_millis(10));
             self.settle();

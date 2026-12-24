@@ -185,7 +185,7 @@ pub(super) fn prefill(app: &mut App) {
 }
 
 pub(super) fn opened(app: &mut App) {
-    tree::refresh(app, true);
+    tree::refresh(app);
     prefill(app);
     settled_elsewhere(app);
     let state = pulls(app);
@@ -194,8 +194,27 @@ pub(super) fn opened(app: &mut App) {
     }
 }
 
+/// "Only from" names the branch that's checked out, so the list has to be
+/// that branch's too.
+pub(super) fn follow_branch(app: &mut App) {
+    let status = app.features.changes.tree.status.as_ref();
+    let branch = status.and_then(|status| status.branch.clone());
+    let shown = app.features.changes.view == super::View::Pulls;
+    let state = pulls(app);
+    let asked = state.asked.as_ref().map(|(_, head)| head);
+    if !state.only_branch || asked.is_none_or(|head| *head == branch) {
+        return;
+    }
+    if shown {
+        return load(app);
+    }
+    // Opening the page asks again.
+    state.gate.reset();
+    state.list = None;
+}
+
 pub(super) fn refresh(app: &mut App) {
-    tree::refresh(app, true);
+    tree::refresh(app);
     settled_elsewhere(app);
     match pulls(app).page {
         Page::List => load(app),
@@ -597,7 +616,7 @@ fn publish(app: &mut App, plan: Plan) {
                 }
                 failure => {
                     state.trouble = Some(failure);
-                    tree::refresh(app, true);
+                    tree::refresh(app);
                 }
             }
         },
@@ -781,7 +800,7 @@ fn list(app: &App, k: &Kit) -> El {
             let state = pulls(app);
             state.page = Page::Create;
             state.trouble = None;
-            tree::refresh(app, true);
+            tree::refresh(app);
             tx.focus_when_shown("pull-title", tx.by_keys());
         },
     ));

@@ -1,13 +1,14 @@
 //! The panel: consent, tabs, the grid and what to do when something is off.
 
 use super::{
-    Menu, Place, State, agree, close, draw, input, open, place, project, select, session,
+    Menu, Place, State, agree, close, draw, input, open, place, project,
+    screen::Size,
+    select, session,
     session::{Gap, Session, Shell},
     shown,
 };
 use crate::ui::Says as _;
 use crate::{App, Section, ui};
-use alacritty_terminal::grid::Scroll;
 use lil_rune_core::{
     Failure,
     protocol::methods::{TERMINAL_LIST, TERMINAL_OPEN},
@@ -611,12 +612,10 @@ fn screen(
     let name = state.name(id);
 
     // While it can't be resized, as when disconnected, more rows than fit may be
-    // drawn. Show the ones around the caret, which are the newest.
+    // drawn. Show the ones that end at the caret, which are the newest.
     let size = session.screen.size();
-    let fits = state.size.map_or(size.rows, |size| size.rows);
-    let low = caret.map_or(size.rows, |(_, row)| row + 1);
-    let above = low.saturating_sub(fits);
-    let above = above.saturating_sub(u16::try_from(session.screen.offset()).unwrap_or(u16::MAX));
+    let fits = state.size;
+    let above = session.screen.hidden(fits) - session.screen.lifted(fits);
     let top = -f32::from(above) * cell.1;
 
     let mut surface = grid(columns, cell.0, cell.1, rows)
@@ -724,9 +723,11 @@ fn screen(
             );
         }
     }
-    let up = session.screen.offset();
+    let up = session.screen.offset() + usize::from(session.screen.lifted(fits));
     if up > 0 {
-        area = area.child(thumb(k, session, cell.1)).child(latest(k, id));
+        area = area
+            .child(thumb(k, session, up, fits, cell.1))
+            .child(latest(k, id));
     }
     let edge = if focused {
         k.c.border_strong
@@ -754,10 +755,12 @@ fn screen(
 }
 
 /// Where the view is in the scrollback, shown only while away from the end.
-fn thumb(k: &Kit, session: &Session, cell: f32) -> El {
-    let shown = f32::from(session.screen.size().rows);
-    let total = session.screen.history() as f32 + shown;
-    let above = total - shown - session.screen.offset() as f32;
+fn thumb(k: &Kit, session: &Session, up: usize, fits: Option<Size>, cell: f32) -> El {
+    let rows = session.screen.size().rows;
+    let shown = f32::from(fits.map_or(rows, |fits| fits.rows.min(rows)));
+    let hidden = f32::from(session.screen.hidden(fits));
+    let total = session.screen.history() as f32 + hidden + shown;
+    let above = total - shown - up as f32;
     let track = shown * cell;
     let length = (track * shown / total).max(16.0);
     let top = (track - length) * above / (total - shown).max(1.0);
@@ -783,7 +786,7 @@ fn latest(k: &Kit, id: &str) -> El {
             true,
             move |app, tx| {
                 if let Some(session) = app.features.terminal.sessions.get_mut(&id) {
-                    session.screen.scroll(Scroll::Bottom);
+                    session.screen.latest();
                 }
                 tx.focus(format!("term-screen-{id}"), false);
             },

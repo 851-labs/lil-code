@@ -184,3 +184,114 @@ fn a_lost_change_in_the_sidebar_has_one_notice() {
     assert_eq!(all.iter().filter(|e| e.path.ends_with("/note")).count(), 1);
     assert!(!all.iter().any(|e| e.path.contains("sidebar-problem")));
 }
+
+/// A draft with focus, and this many notices about lost sections.
+fn drafting(count: usize) -> (Ui, Relay) {
+    let (mut ui, relay) = through();
+    window(&mut ui, 1240.0, 800.0);
+    ui.fill("Message", "draft");
+    for n in 0..count {
+        lose(&mut ui, &relay, &format!("Create {n}"));
+    }
+    assert_eq!(ui.focused(), "Message");
+    (ui, relay)
+}
+
+fn focus(ui: &mut Ui, button: &str, at: usize) {
+    let id = ui.app().unresolved[at].item.request_id.clone();
+    let key = format!("{button}-{id}");
+    ui.rt().update(move |_, tx| tx.focus(key, true));
+    frames(ui, 5);
+}
+
+/// Press the first notice's retry, and leave the answer on its way.
+fn waiting(ui: &mut Ui, relay: &Relay) {
+    focus(ui, "retry", 0);
+    relay.set(HOLD_REPLY);
+    ui.key(Key::Text(" ".into()));
+    frames(ui, 5);
+}
+
+#[test]
+fn an_answer_leaves_focus_on_another_notice() {
+    let (mut ui, relay) = drafting(2);
+    waiting(&mut ui, &relay);
+    focus(&mut ui, "dismiss", 1);
+    relay.set(RELEASE);
+    ui.until("the answer", |app| app.unresolved.len() == 1);
+    frames(&mut ui, 60);
+    assert_eq!(ui.focused(), "I checked it");
+
+    let (mut ui, relay) = drafting(1);
+    waiting(&mut ui, &relay);
+    ui.act(|app| app.notify("Something else"));
+    ui.rt().focus_by_role("button", "Close notice");
+    frames(&mut ui, 5);
+    relay.set(RELEASE);
+    ui.until("the answer", |app| app.unresolved.is_empty());
+    frames(&mut ui, 60);
+    assert_eq!(ui.focused(), "Close notice");
+}
+
+#[test]
+fn a_settled_notice_never_brings_focus_to_someone_who_let_go() {
+    let (mut ui, _relay) = drafting(1);
+    focus(&mut ui, "dismiss", 0);
+    ui.let_go();
+    ui.click("button", "I checked it");
+    frames(&mut ui, 60);
+    assert_eq!(ui.focused(), "");
+
+    let (mut ui, relay) = drafting(1);
+    waiting(&mut ui, &relay);
+    ui.let_go();
+    relay.set(RELEASE);
+    ui.until("the answer", |app| app.unresolved.is_empty());
+    frames(&mut ui, 60);
+    assert_eq!(ui.focused(), "");
+}
+
+#[test]
+fn a_retry_settled_elsewhere_or_refused_gives_focus_back() {
+    // The page itself noticed that it worked.
+    let (mut ui, relay) = drafting(1);
+    waiting(&mut ui, &relay);
+    let id = ui.app().unresolved[0].item.request_id.clone();
+    ui.act(move |app| app.dismiss(&id));
+    frames(&mut ui, 60);
+    assert_eq!(ui.focused(), "Message");
+    relay.set(RELEASE);
+
+    let (mut ui, tap) = tapped(Server::start());
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": "s", "agent": "fake", "access": "none", "prompt": "hello"}),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    let open = id.clone();
+    ui.act(move |app| app.open_thread(open));
+    ui.until_shown("button", "Copy answer");
+    window(&mut ui, 1240.0, 800.0);
+    tap.set("turn.start", Act::LoseRequest);
+    ui.fill("Message", "again");
+    ui.key(Key::Enter);
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    tap.pass();
+    ui.until("the stream", |app| app.live);
+    // The conversation went on without it.
+    ui.call(
+        "turn.start",
+        json!({"requestId": "o", "threadId": id, "prompt": "theirs"}),
+    );
+    wait("their turn", || {
+        let now = ui.call("thread.read", json!({"threadId": id}));
+        now["thread"]["status"] == "completed"
+    });
+    ui.rt().focus_by_role("textbox", "Search conversations");
+    frames(&mut ui, 5);
+    focus(&mut ui, "retry", 0);
+    ui.key(Key::Text(" ".into()));
+    ui.until("the refusal", |app| app.unresolved.is_empty());
+    frames(&mut ui, 60);
+    assert_eq!(ui.focused(), "Search conversations");
+}

@@ -7,7 +7,6 @@ use super::{
 };
 use crate::{App, app::Confirm};
 use alacritty_terminal::{
-    grid::Scroll,
     index::{Point, Side},
     selection::SelectionType,
     term::TermMode,
@@ -19,6 +18,9 @@ use zeroize::Zeroizing;
 pub const MENU: &str = "term-menu-button";
 /// Everything in the window, for moving focus out of the grid.
 pub const WINDOW: &str = "kit-root";
+
+/// More lines than the scrollback holds.
+const MOST: i32 = 1_000_000;
 
 /// Copy, paste and select all use Command on a Mac. Elsewhere Control belongs
 /// to the shell, so they need Shift too.
@@ -35,6 +37,7 @@ fn shortcut(event: &KeyEvent, letter: char) -> bool {
 pub fn key(app: &mut App, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
     let state = &mut app.features.terminal;
     let option_is_meta = state.option_is_meta || !cfg!(target_os = "macos");
+    let fits = state.size;
     let Some(session) = state.sessions.get_mut(id) else {
         return false;
     };
@@ -64,16 +67,19 @@ pub fn key(app: &mut App, id: &str, event: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    if mods.shift && !mods.ctrl && !mods.alt && !session.screen.alternate() {
-        let scroll = match event.key {
-            Key::PageUp => Some(Scroll::PageUp),
-            Key::PageDown => Some(Scroll::PageDown),
-            Key::Home => Some(Scroll::Top),
-            Key::End => Some(Scroll::Bottom),
+    let back = !session.screen.alternate() || session.screen.hidden(fits) > 0;
+    if mods.shift && !mods.ctrl && !mods.alt && back {
+        let rows = session.screen.size().rows;
+        let page = i32::from(fits.map_or(rows, |fits| fits.rows.min(rows)));
+        let lines = match event.key {
+            Key::PageUp => Some(page),
+            Key::PageDown => Some(-page),
+            Key::Home => Some(MOST),
+            Key::End => Some(-MOST),
             _ => None,
         };
-        if let Some(scroll) = scroll {
-            session.screen.scroll(scroll);
+        if let Some(lines) = lines {
+            session.screen.scroll(lines, fits);
             return true;
         }
     }
@@ -170,6 +176,7 @@ pub fn pasted(app: &mut App, id: &str, text: &str) {
 // Pointer
 
 pub fn drag(app: &mut App, id: &str, cell: (f32, f32), event: &Drag, tx: &mut Tx) {
+    let fits = app.features.terminal.size;
     let Some(session) = app.features.terminal.sessions.get_mut(id) else {
         return;
     };
@@ -213,10 +220,13 @@ pub fn drag(app: &mut App, id: &str, cell: (f32, f32), event: &Drag, tx: &mut Tx
         }
         Phase::Move => {
             // Past an edge, bring more of the scrollback into view.
-            if event.y < 0.0 {
-                session.screen.scroll(Scroll::Delta(1));
-            } else if event.y > event.h {
-                session.screen.scroll(Scroll::Delta(-1));
+            let above = session.screen.hidden(fits) - session.screen.lifted(fits);
+            let top = f32::from(above) * cell.1;
+            let end = fits.map_or(event.h, |fits| top + f32::from(fits.rows) * cell.1);
+            if event.y < top {
+                session.screen.scroll(1, fits);
+            } else if event.y > end.min(event.h) {
+                session.screen.scroll(-1, fits);
             }
             let (point, side): (Point, Side) = session.screen.at(event.x, event.y, cell);
             session.screen.extend(point, side);
@@ -231,8 +241,12 @@ pub fn drag(app: &mut App, id: &str, cell: (f32, f32), event: &Drag, tx: &mut Tx
 
 pub fn wheel(app: &mut App, id: &str, cell: (f32, f32), event: WheelEvent) -> bool {
     let State {
-        sessions, wheel, ..
+        sessions,
+        wheel,
+        size: fits,
+        ..
     } = &mut app.features.terminal;
+    let fits = *fits;
     let Some(session) = sessions.get_mut(id) else {
         return false;
     };
@@ -268,7 +282,7 @@ pub fn wheel(app: &mut App, id: &str, cell: (f32, f32), event: WheelEvent) -> bo
             session::send(app, id, step.repeat(count.min(50)).as_bytes());
         }
     } else {
-        session.screen.scroll(Scroll::Delta(lines));
+        session.screen.scroll(lines, fits);
     }
     true
 }

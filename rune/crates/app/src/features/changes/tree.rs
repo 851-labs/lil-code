@@ -184,12 +184,12 @@ pub(super) fn tree(app: &mut App) -> &mut Tree {
     &mut app.features.changes.tree
 }
 
-pub(super) fn refresh(app: &mut App, everything: bool) {
+/// Always both. Whether a switch leaves commits without a branch depends on
+/// what the branches hold now.
+pub(super) fn refresh(app: &mut App) {
     settled_elsewhere(app);
     load(app);
-    if everything || app.features.changes.tree.branches.is_none() {
-        load_branches(app);
-    }
+    load_branches(app);
 }
 
 /// The recovery list in the main view can also settle a lost write. Anything
@@ -257,6 +257,7 @@ pub(super) fn load(app: &mut App) {
                 // it would have been refused.
                 state.busy = false;
             }
+            super::pulls::follow_branch(app);
         },
     );
 }
@@ -386,7 +387,7 @@ pub(super) fn wrote(
             found: None,
         });
     }
-    refresh(app, true);
+    refresh(app);
 }
 
 /// Everything a write needs, taken from what's on screen.
@@ -675,7 +676,7 @@ fn refresh_button(k: &Kit, label: &str) -> El {
             // Reading again can move this button.
             app.pass("tree-refresh", "tree-refresh");
             tree(app).trouble = None;
-            refresh(app, true);
+            refresh(app);
         },
     )
 }
@@ -954,7 +955,7 @@ fn checked(k: &Kit, state: &Tree, check: &Check, now: &GitStatus) -> El {
                 app.dismiss(&request);
                 tree(app).check = None;
                 app.focus = Some("tree-refresh".into());
-                refresh(app, true);
+                refresh(app);
             },
         )))
         .build(k)

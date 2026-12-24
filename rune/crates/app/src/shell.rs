@@ -89,6 +89,15 @@ fn setup(app: &mut App, waker: Waker) {
     }
 }
 
+/// The notice that this place on the page is in.
+fn notice_at(path: &str) -> Option<String> {
+    let mut parts = path.split('/');
+    let part = parts.find(|part| {
+        *part == "stale" || part.starts_with("unresolved-") || part.starts_with("notice-")
+    })?;
+    Some(part.to_owned())
+}
+
 /// Do what finished work asked of the window.
 pub fn pass_on(app: &mut App, tx: &mut Tx) {
     if let Some(branch) = app.branch.take() {
@@ -97,23 +106,29 @@ pub fn pass_on(app: &mut App, tx: &mut Tx) {
         transcript::enter(app, branch, near);
     }
     // By its path, since a notice that was just closed still has focus here.
-    let noticed = tx.focused_path().is_some_and(|path| {
-        path.split('/')
-            .any(|part| part == "recovery" || part == "stale" || part.starts_with("notice-"))
-    });
+    let noticed = tx.focused_path().and_then(notice_at);
+    let ended = app.give_back.take();
     match tx.focused_path() {
-        Some(_) if noticed => app.noticed = true,
+        Some(_) if noticed.is_some() => app.noticed = noticed,
         Some(_) if app.turned => {}
         Some(path) => {
             app.before = tx.focused().map(|key| (path.to_owned(), key.to_owned()));
-            app.noticed = false;
+            app.noticed = None;
         }
-        // The notice that had it may just have gone.
-        None if app.noticed => {}
-        None => app.before = None,
+        // The page is only being rebuilt.
+        None if app.back.is_some() => {}
+        // The notice that had it just ended.
+        None if ended.is_some() && app.noticed == ended => {}
+        // They let go of it, or it went without a press.
+        None => {
+            app.before = None;
+            app.noticed = None;
+        }
     }
     app.turned = false;
-    if std::mem::take(&mut app.give_back) && (noticed || tx.focused().is_none()) {
+    // Only from that notice. Someone who's on another one stays there.
+    if ended.is_some() && app.noticed == ended {
+        app.noticed = None;
         if let Some((path, key)) = app.before.clone() {
             focus_at(tx, &path, key);
         } else if let Some(key) = app.section_key() {
@@ -214,12 +229,18 @@ fn come_back(app: &mut App, tx: &mut Tx) {
     let Some(back) = &mut app.back else { return };
     match here {
         Some(here) if here == path => {
+            back.clicked = false;
             if back.gone || over {
                 app.back = None;
                 return;
             }
         }
         Some(_) => {
+            app.back = None;
+            return;
+        }
+        // It was still there, so they let go of it.
+        None if back.clicked && !back.gone => {
             app.back = None;
             return;
         }
@@ -521,7 +542,11 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     };
     confirm(app, k, &mut layer);
     notices(app, k, &mut layer);
-    rune_kit::root(body, layer)
+    let root = rune_kit::root(body, layer);
+    root.on_any_press(|app: &mut App, _, _, tx: &mut Tx| match &mut app.back {
+        Some(back) => back.clicked = true,
+        None => tx.live_only(),
+    })
 }
 
 fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
@@ -856,7 +881,7 @@ fn recovery(app: &App, k: &Kit, height: f32) -> Option<El> {
                 !entry.retrying,
                 move |app, _| {
                     app.checked(&dismiss);
-                    app.after_notice();
+                    app.after_notice(format!("unresolved-{dismiss}"));
                 },
             )
             .aside()
@@ -1003,7 +1028,7 @@ fn close_notice(app: &mut App, id: u64, tx: &mut Tx) {
     if let Some(next) = app.notices.last() {
         tx.focus_when_shown(format!("notice-close-{}", next.id), tx.by_keys());
     } else {
-        app.after_notice();
+        app.after_notice(format!("notice-{id}"));
     }
 }
 

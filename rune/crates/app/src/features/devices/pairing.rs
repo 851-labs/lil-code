@@ -62,6 +62,15 @@ impl Group {
         self.devices.iter().map(|d| d.device_id.clone()).collect()
     }
 
+    fn silent(&self) -> Vec<String> {
+        let others = self
+            .devices
+            .iter()
+            .filter(|d| d.device_id != self.device_id);
+        let silent = others.filter(|d| d.last_sync.is_none());
+        silent.map(|d| d.device_id.clone()).collect()
+    }
+
     fn own_address(&self) -> Option<&str> {
         let own = self
             .devices
@@ -87,11 +96,16 @@ pub(super) struct Shown {
     /// Who was in the group when it was made, to notice when it's used. None
     /// until the group is first read.
     members: Option<Vec<String>>,
+    /// Members this device had never heard from then. Hearing from one may mean
+    /// that it used this code after an earlier try was cut short.
+    silent: Option<Vec<String>>,
     /// Who had been removed before it was asked for, to notice another
     /// removal. None until the group is first read.
     revoked: Option<Vec<String>>,
     /// This device's address then. Another one ends the invitation.
     address: Option<String>,
+    /// One of the silent members was heard from since.
+    heard: bool,
     /// It was made some time ago, and what happened since isn't known.
     unsure: bool,
 }
@@ -217,6 +231,10 @@ fn show(app: &mut App, group: Group) {
     });
     if let Some(shown) = &mut state.invitation {
         shown.revoked.get_or_insert_with(|| group.revoked.clone());
+        let silent = group.silent();
+        let before = shown.silent.get_or_insert_with(|| silent.clone());
+        let known = group.ids();
+        shown.heard |= (before.iter()).any(|id| known.contains(id) && !silent.contains(id));
     }
     let joined = state.invitation.as_mut().and_then(|shown| {
         let known = shown.members.get_or_insert_with(|| group.ids());
@@ -323,6 +341,8 @@ fn offer(app: &mut App, id: String, mut made: Invitation, late: bool) {
         expires_at: made.expires_at,
         revealed: false,
         members: state.group.as_ref().map(Group::ids),
+        silent: state.group.as_ref().map(Group::silent),
+        heard: false,
     });
     tick(app, id);
 }
@@ -378,6 +398,10 @@ fn doubt(state: &State, shown: &Shown) -> Option<&'static str> {
     if removed {
         Some(
             "A device was removed elsewhere. If that was after this code was made, the code no longer works. Replace it to be sure.",
+        )
+    } else if shown.heard {
+        Some(
+            "A device that joined earlier is in contact now. If it used this code, the code no longer works. Replace it to be sure.",
         )
     } else if shown.unsure {
         Some(
@@ -955,7 +979,8 @@ fn refused(k: &Kit, failure: &Failure) -> El {
     let words = match failure.code() {
         Some("pairing_failed") => {
             "The code may be wrong, used or expired, or the other device can’t be reached. Check \
-             that both servers are running, then ask for a new invitation."
+             that both servers are running, then ask for a new invitation. If the other device \
+             already lists this one, don’t remove it there: a removed device can’t join again."
         }
         Some("already_paired") => {
             "This server is in a group or made an invitation in the last five minutes. Wait for \

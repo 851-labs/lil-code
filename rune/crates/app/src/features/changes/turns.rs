@@ -312,7 +312,13 @@ pub(super) fn view(app: &App, thread: &Thread, k: &Kit, layer: &mut Vec<El>) -> 
     let turn = state.turn();
     let mut page = col().w_full().h_full().child(picker(state, k, layer));
     if let Some(failure) = &state.failure {
-        page = page.child(col().px(12.0).pb(8.0).child(words::trouble(k, failure)));
+        page = page.child(
+            col()
+                .key("trouble")
+                .px(12.0)
+                .pb(8.0)
+                .child(words::trouble(k, failure)),
+        );
     }
     let Some(turn) = turn else {
         return page.child(ui::empty(k, "Turn not found", "Choose another turn."));
@@ -419,7 +425,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
     let mut page = col().w_full().h_full();
     if saved.omitted {
         page = page.child(
-            col().px(12.0).pb(8.0).child(
+            col().key("omitted").px(12.0).pb(8.0).child(
                 Callout::warning().wrap_anywhere()
                     .title("Some changes aren’t listed")
                     .description("Private or unsupported files changed too. Their names are left out on purpose.")
@@ -437,7 +443,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
     }
     if files.shortened() {
         page = page.child(
-            col().px(12.0).pb(8.0).child(
+            col().key("shortened").px(12.0).pb(8.0).child(
                 Callout::warning()
                     .wrap_anywhere()
                     .says(
@@ -468,6 +474,7 @@ fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -
     }
     page = page.child(
         text(about)
+            .key("about")
             .font(k.ty.small)
             .color(k.c.text_muted)
             .w_full()

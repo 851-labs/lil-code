@@ -224,9 +224,7 @@ pub fn load(app: &mut App) {
             match result {
                 Ok(list) => {
                     agents.failure = None;
-                    let last = list.children.last();
                     let running = list.children.iter().any(|child| child.result.is_none());
-                    let last = last.map(|child| child.thread_id.clone());
                     // Any agent's result can come after focus went there, and
                     // pushes it away.
                     let landed = agents.landed;
@@ -236,17 +234,7 @@ pub fn load(app: &mut App) {
                     if landed {
                         app.keep = Some("agents-scroll");
                     }
-                    let full = app
-                        .thread()
-                        .is_some_and(|thread| blocked(app, thread).is_some());
-                    let id = app.thread_id().unwrap_or_default();
-                    let typing = app.features.work.agents.has_words(id);
-                    if let Some(last) = last.filter(|_| full && !typing) {
-                        // The form for another one goes away.
-                        let open = format!("agent-open-{last}");
-                        app.leave.push((open, vec!["agents-start".into()]));
-                        state(app).landed = running;
-                    }
+                    make_way(app);
                 }
                 Err(failure) => {
                     agents.stop_waiting();
@@ -263,6 +251,23 @@ pub fn load(app: &mut App) {
             }
         },
     );
+}
+
+/// The form for another agent goes away once there's no room for one and no
+/// words in it. Focus goes on with the newest agent.
+fn make_way(app: &mut App) {
+    let full = app
+        .thread()
+        .is_some_and(|thread| blocked(app, thread).is_some());
+    let id = app.thread_id().unwrap_or_default();
+    let agents = &app.features.work.agents;
+    let children = agents.list.iter().flat_map(|list| &list.children);
+    let running = children.clone().any(|child| child.result.is_none());
+    if let Some(last) = children.last().filter(|_| full && !agents.has_words(id)) {
+        let open = format!("agent-open-{}", last.thread_id);
+        app.leave.push((open, vec!["agents-start".into()]));
+        state(app).landed = running;
+    }
 }
 
 /// Hold one bounded wait while something is running and on screen.
@@ -302,6 +307,7 @@ fn follow(app: &mut App) {
                     let quick = !list.complete && began.elapsed() < TOO_SOON;
                     if agents.applied == seen {
                         agents.list = Some(list);
+                        make_way(app);
                         if !quick {
                             follow(app);
                         }
@@ -395,6 +401,9 @@ pub fn start(app: &mut App) {
                 Ok(_) => {
                     // Keep anything typed since.
                     agents.sent(&thread.thread_id, &prompt);
+                    if here {
+                        make_way(app);
+                    }
                 }
                 Err(failure) if here => agents.problem = Some(failure),
                 Err(failure) => app.missed("The agent didn’t start", &failure),

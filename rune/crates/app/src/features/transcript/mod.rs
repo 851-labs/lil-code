@@ -7,6 +7,7 @@ mod attachments;
 mod chat;
 mod load;
 mod message;
+mod tables;
 mod turns;
 
 #[cfg(test)]
@@ -55,6 +56,8 @@ pub const ASKING: &str = "asking";
 
 /// The widest a line of the conversation gets.
 const WIDTH: f32 = 760.0;
+/// Beside it.
+const SIDE: f32 = 24.0;
 /// Start loading earlier messages before the reader reaches the top.
 const NEAR_TOP: f32 = 600.0;
 
@@ -356,7 +359,12 @@ pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
                 .role("status"),
         ));
     }
-    page.child(list(app, chat, k, now))
+    let key = format!("transcript-{}", chat.thread.thread_id);
+    let room = cx.layout_with(&key, |[_, _, w, _]| {
+        tables::room((w - 2.0 * SIDE).min(WIDTH))
+    });
+    let room = room.unwrap_or_else(|| tables::room(WIDTH));
+    page.child(list(app, chat, k, now, key, room))
         .children(turns::bar(app, chat, k))
 }
 
@@ -402,9 +410,8 @@ fn missing(k: &Kit, failure: &Failure) -> El {
         ))
 }
 
-fn list(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
+fn list(app: &App, chat: &Chat, k: &Kit, now: u64, key: String, room: usize) -> El {
     let state = &app.features.transcript;
-    let key = format!("transcript-{}", chat.thread.thread_id);
     let kit = k.clone();
     let rows = col()
         .key("rows")
@@ -418,7 +425,7 @@ fn list(app: &App, chat: &Chat, k: &Kit, now: u64) -> El {
                 Some(row) => row.key().into(),
                 None => "".into(),
             },
-            move |app: &App, i| draw(app, &kit, i, now),
+            move |app: &App, i| draw(app, &kit, i, now, room),
         );
     let scroll = col()
         .key(key.clone())
@@ -490,7 +497,7 @@ fn jump(app: &App, chat: &Chat, k: &Kit, key: String) -> El {
         .child(button)
 }
 
-fn draw(app: &App, k: &Kit, i: usize, now: u64) -> El {
+fn draw(app: &App, k: &Kit, i: usize, now: u64, room: usize) -> El {
     let state = &app.features.transcript;
     let (Some(chat), Some(row_kind)) = (&state.chat, state.rows.get(i)) else {
         return col();
@@ -499,7 +506,7 @@ fn draw(app: &App, k: &Kit, i: usize, now: u64) -> El {
         Row::Earlier => turns::earlier(state, k),
         Row::Item(id) => chat
             .item(id)
-            .map_or_else(col, |item| message::view(app, chat, item, k)),
+            .map_or_else(col, |item| message::view(app, chat, item, k, room)),
         Row::Activity(turn) => activity::view(app, chat, turn, k),
         Row::End(turn) => turns::end(app, chat, turn, k),
         Row::Branch => turns::branch(chat, k),
@@ -519,7 +526,7 @@ fn draw(app: &App, k: &Kit, i: usize, now: u64) -> El {
     } else {
         content
     };
-    let shell = row().w_full().justify_center().px(24.0).pb(12.0).child(
+    let shell = row().w_full().justify_center().px(SIDE).pb(12.0).child(
         col()
             .w_full()
             .max_w(WIDTH)

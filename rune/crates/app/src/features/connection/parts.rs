@@ -59,7 +59,7 @@ pub fn stuck(app: &App, k: &Kit) -> Option<El> {
                 true,
                 |app, _| {
                     connect::reconnect(app);
-                    app.after_notice();
+                    app.after_notice("stale");
                 },
             )
             .aside(),

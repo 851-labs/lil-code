@@ -515,10 +515,11 @@ fn arrived(app: &mut App, api: Arc<Api>, way: Way) {
     state.setup.service = None;
     let alone = std::mem::take(&mut state.setup.alone);
     save(app);
+    let setting_up = app.api.is_none();
     enter(app, api);
-    // Focus that's nowhere may have been in a shell. What's typed next mustn't
-    // go to an agent.
-    if !alone {
+    // Focus that's nowhere may have been in a shell, or let go. What's typed
+    // next mustn't go to an agent.
+    if setting_up && !alone {
         app.follow = Some(("composer-text".into(), &["cancel-connect"]));
     }
 }

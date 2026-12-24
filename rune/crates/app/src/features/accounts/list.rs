@@ -446,7 +446,7 @@ fn ask_clear(app: &mut App, entry: &Entry) {
     let account = entry.clone();
     app.ask(Confirm {
         title: format!("Remove the key for “{}”?", ui::visible(&entry.name)),
-        body: "The key is deleted here and on every paired computer. Conversations that use this account can’t continue until you add a key again. The key still works at the provider until you revoke it there.".into(),
+        body: "The key is deleted here and on every paired computer. Conversations that use this account can’t continue until you add a key again. Tasks that use it fail until then, and each failed start counts as a run. The key still works at the provider until you revoke it there.".into(),
         action: "Remove key".into(),
         danger: true,
         run: Box::new(move |app| form::clear_key(app, &account)),
@@ -479,6 +479,7 @@ fn consequences(app: &App, entry: &Entry) -> String {
         words += " New conversations lose their default account.";
     }
     if entry.is(AccountAuth::ApiKey) {
+        words += " Tasks that use it will fail, and each failed start counts as a run.";
         words +=
             " Its saved key is deleted, but still works at the provider until you revoke it there.";
     } else if entry.is(AccountAuth::Subscription) {

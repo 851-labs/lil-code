@@ -1935,3 +1935,40 @@ fn wide_code_and_tables_fit_the_column() {
         ui.snap(&format!("transcript-wide-{width}"));
     }
 }
+
+#[test]
+fn a_table_that_cant_fit_names_every_value() {
+    let mut ui = Ui::start();
+    let project = ui.project("shop");
+    let words = "| File | Owner | Before | After | Tests | Risk | Status | Reviewer | Next step |\n\
+                 |---|---|---|---|---|---|---|---|---|\n\
+                 | main.rs | core | 1204 | 1188 | 42 | high | FAILS | nobody | DO NOT MERGE |\n";
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": fresh(), "agent": "fake", "access": "none", "prompt": words, "projectId": project}),
+    );
+    let id = made["threadId"].as_str().unwrap().to_owned();
+    ui.act(move |app| {
+        app.open_thread(id);
+        app.show_pane(crate::Pane::Files);
+    });
+    ui.until("idle", idle);
+    for (width, height) in [(1000.0, 700.0), (760.0, 700.0)] {
+        ui.resize(width, height);
+        ui.pause();
+        assert!(
+            ui.tree().contains("Next step: DO NOT MERGE"),
+            "{}",
+            ui.tree()
+        );
+        ui.audit();
+        ui.snap(&format!("transcript-table-{width}"));
+    }
+    // With room for all nine, it's a table again.
+    ui.act(|app| app.inspector.set_open(false));
+    ui.resize(1240.0, 800.0);
+    ui.pause();
+    assert!(!ui.tree().contains("Next step: DO NOT MERGE"));
+    assert!(ui.tree().contains("DO NOT MERGE"));
+    ui.snap("transcript-table-1240");
+}

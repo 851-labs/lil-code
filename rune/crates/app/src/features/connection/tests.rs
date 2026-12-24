@@ -1093,9 +1093,13 @@ fn a_restart_with_other_options_says_so_and_offers_a_way_back() {
     // Nothing tries again by itself, so there's a button.
     ui.tokio.block_on(running.0.stop(&third)).unwrap();
     let fourth = start(&mut ui, chosen);
-    ui.press("button", "Reconnect");
+    // Someone who let go of focus isn't put in the message box.
+    ui.let_go();
+    ui.click("button", "Reconnect");
     ui.until("the way back", |app| app.live);
     ui.until_says("half a thought");
+    ui.pause();
+    assert_eq!(ui.focused(), "");
     ui.tokio.block_on(running.0.stop(&fourth)).unwrap();
 }
 

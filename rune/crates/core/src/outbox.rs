@@ -206,8 +206,15 @@ impl Outbox {
             .unwrap_or_default()
     }
 
+    /// The app may have reconnected and saved newer counts since this
+    /// connection read them, so none ever goes down.
     pub(crate) fn save_renewals(&self, renewals: &HashMap<String, u32>) {
-        if let (Some(dir), Ok(bytes)) = (&self.0, serde_json::to_vec(renewals)) {
+        let mut all = self.renewals();
+        for (project, count) in renewals {
+            let saved = all.entry(project.clone()).or_default();
+            *saved = (*saved).max(*count);
+        }
+        if let (Some(dir), Ok(bytes)) = (&self.0, serde_json::to_vec(&all)) {
             // Losing this only means asking for access once more.
             private(&dir.join("renewals.json"))
                 .and_then(|mut file| file.write_all(&bytes))

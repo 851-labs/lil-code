@@ -2822,3 +2822,104 @@ fn a_strangers_fork_never_counts_as_the_publication() {
     until_text(&mut ui, "stranger/sample:feature/one");
     ui.audit();
 }
+
+/// The box names the branch that's checked out, so the list is that branch's.
+#[test]
+fn only_from_this_branch_follows_a_switch() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    let (_, repo) = github.ready(&mut ui);
+    git(&repo, &["branch", "greeting"]);
+    git(&repo, &["checkout", "-q", "greeting"]);
+    view(&mut ui, View::Tree);
+    ready(&mut ui);
+    press(&mut ui, "Refresh");
+    ui.until("greeting", |app| {
+        let tree = &app.features.changes.tree;
+        tree.ready() && tree.status.as_ref().unwrap().branch.as_deref() == Some("greeting")
+    });
+    view(&mut ui, View::Pulls);
+    press(&mut ui, "Show");
+    until_text(&mut ui, "Make the greeting friendlier");
+    ui.press("checkbox", "Only from greeting");
+    loaded(&mut ui);
+    until_text(&mut ui, "Make the greeting friendlier");
+    // Switch in the app, as a person does.
+    ui.press("radio", "Working tree");
+    ready(&mut ui);
+    ui.press("combobox", "Branch");
+    ui.press("option", "main");
+    ui.until("the switch", |app| {
+        app.notices.iter().any(|n| n.text == "Switched to main")
+    });
+    ready(&mut ui);
+    ui.press("radio", "Pull requests");
+    ui.until_says("Only from main");
+    loaded(&mut ui);
+    assert!(!ui.tree().contains("Make the greeting friendlier"));
+}
+
+/// Another program can take away the last branch that holds a commit.
+#[test]
+fn a_lost_branch_is_noticed_before_a_switch() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    let other = edited(&ui, &project, |_| {});
+    git(&repo, &["checkout", "-q", "--detach"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "Work"]);
+    git(&repo, &["branch", "keep"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ready(&mut ui);
+    ui.until("the branches", |app| {
+        app.features.changes.tree.knows("keep")
+    });
+    let before = ui.app().features.changes.tree.status.clone().unwrap().state;
+    // Another program deletes the branch, then something in the project changes.
+    git(&repo, &["branch", "-q", "-D", "keep"]);
+    ui.call(
+        "thread.update",
+        json!({"requestId": id(), "threadId": other, "title": "Renamed"}),
+    );
+    ui.until("the new state", |app| {
+        let tree = &app.features.changes.tree;
+        tree.ready() && tree.status.as_ref().unwrap().state != before
+    });
+    ui.until("the branches again", |app| {
+        !app.features.changes.tree.knows("keep")
+    });
+    ui.press("combobox", "Branch");
+    ui.press("option", "main");
+    ui.until("the question", |app| app.confirm.is_some());
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+}
+
+#[test]
+fn many_warnings_leave_room_for_the_diff() {
+    let mut ui = Ui::start();
+    let project = ui.project("shop");
+    let thread = edited(&ui, &project, |root| {
+        for n in 0..8 {
+            let path = root.join(format!("a name\u{202e}that hides {n}.txt"));
+            fs::write(&path, format!("{}\nlast line\n", "y".repeat(9000))).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    });
+    show(&mut ui, &thread);
+    until_text(&mut ui, "cut short");
+    loaded(&mut ui);
+    ui.resize(760.0, 480.0);
+    ui.pause();
+    let all = ui.rt().elements();
+    let warnings = all.iter().find(|e| e.key.as_deref() == Some("cautions"));
+    assert!(warnings.unwrap().rect[3] <= 84.5);
+    ui.tab_reaches("Warnings");
+    ui.key(rune::Key::End);
+    ui.pause();
+    assert!(ui.scrolled("cautions") > 0.0);
+    ui.audit();
+    ui.snap("changes-many-warnings");
+}

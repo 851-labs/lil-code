@@ -3,7 +3,6 @@
 
 use super::screen::{Screen, Size};
 use crate::App;
-use alacritty_terminal::grid::Scroll;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use lil_rune_core::{
     Failure, fresh_id,
@@ -375,7 +374,7 @@ pub fn send(app: &mut App, id: &str, bytes: &[u8]) {
     }
     session.queue.extend_from_slice(bytes);
     session.input_failure = None;
-    session.screen.scroll(Scroll::Bottom);
+    session.screen.latest();
     flush(app, id);
 }
 

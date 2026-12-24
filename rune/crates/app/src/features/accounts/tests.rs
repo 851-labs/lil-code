@@ -1361,3 +1361,26 @@ fn an_account_list_that_didnt_load_is_not_a_removed_account() {
     ui.until_shown("combobox", "Default account");
     assert!(!ui.tree().contains("no longer exists"));
 }
+
+/// Tasks keep starting with the account until it's gone, then fail and use up their runs.
+#[test]
+fn removing_an_account_names_the_tasks_that_use_it() {
+    let mut ui = crate::testing::Ui::start();
+    let project = ui.project("sample");
+    let id = lil_rune_core::fresh_id;
+    let account = ui.call("account.save", serde_json::json!({"requestId": id(), "name": "Work key", "agent": "codex", "auth": "apiKey", "credential": "sk-test-000000000000"}));
+    let account = account["accountId"].as_str().unwrap().to_owned();
+    ui.call(
+        "task.configure",
+        serde_json::json!({"requestId": id(), "enabled": true}),
+    );
+    ui.call("task.create", serde_json::json!({"requestId": id(), "projectId": project, "agent": "codex", "accountId": account, "access": "none", "prompt": "Nightly check", "paused": false,
+        "trigger": {"kind": "schedule", "dueAt": crate::app::now_ms() + 86_400_000u64, "repeat": {"intervalSeconds": 86400, "maxRuns": 7}}}));
+    ui.act(|app| app.open_settings(crate::Section::Accounts));
+    ui.until("the account", |app| {
+        app.features.accounts.entry(&account).is_some()
+    });
+    ui.press("button", "Remove Work key");
+    let body = ui.app().confirm.as_ref().unwrap().body.clone();
+    assert!(body.contains("Tasks that use it will fail"), "{body}");
+}

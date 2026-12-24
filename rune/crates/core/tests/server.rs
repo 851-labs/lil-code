@@ -451,3 +451,44 @@ async fn an_own_change_never_excuses_an_earlier_end() {
     let answer = files(&api, &project).await;
     assert!(answer.is_err_and(|failure| failure.revoked()));
 }
+
+/// An older connection of this app that ends a folder change late.
+#[tokio::test]
+async fn a_late_folder_change_keeps_newer_renewals() {
+    let managed = Managed::new();
+    let old = managed.connect().await.unwrap();
+    let (first, bind) = bound(&managed, &old).await;
+    let folder = managed.dir.path().canonicalize().unwrap().join("second");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("a.txt"), "hello").unwrap();
+    let input = serde_json::json!({"requestId": fresh_id(), "path": folder, "name": "second", "trusted": true});
+    let input = serde_json::from_value(input).unwrap();
+    let item = old.prepare(PROJECT_REGISTER, &input, None, "Add").unwrap();
+    let second = old.send(&item).await.unwrap()["projectId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    files(&old, &first).await.unwrap();
+
+    // The app reconnects, and the new connection renews the second project.
+    let new = managed.connect().await.unwrap();
+    files(&new, &second).await.unwrap();
+    for trusted in [false, true] {
+        let input = serde_json::json!({"requestId": fresh_id(), "projectId": second, "path": folder, "trusted": trusted});
+        let input = serde_json::from_value(input).unwrap();
+        let item = new.prepare(PROJECT_BIND, &input, None, "Change").unwrap();
+        new.send(&item).await.unwrap();
+    }
+    files(&new, &second).await.unwrap();
+
+    // The old connection's change to the first project is answered only now.
+    let mut input = bind.clone();
+    input["requestId"] = fresh_id().into();
+    input["trusted"] = false.into();
+    let input = serde_json::from_value(input).unwrap();
+    let item = old.prepare(PROJECT_BIND, &input, None, "Change").unwrap();
+    old.send(&item).await.unwrap();
+
+    let next = managed.connect().await.unwrap();
+    files(&next, &second).await.unwrap();
+}
