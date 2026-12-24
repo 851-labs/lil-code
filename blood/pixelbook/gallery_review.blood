@@ -20,6 +20,7 @@ priv fn set_appearance(name: str) needs { mac.UI } { mac.app().set_appearance(ma
 priv fn review_story(gallery: Gallery, story: Story) needs { mac.UI, std.sys.Stdio } {
     gallery.choose(story, 0)
     save(gallery, story.id)
+    if story.id is "markdown" | "surfaces" { review_source(gallery, story) }
     if !captures_states(story.id) { return }
     for i in 0..story.variants.len() {
         gallery.stage().reveal(i)
@@ -29,6 +30,12 @@ priv fn review_story(gallery: Gallery, story: Story) needs { mac.UI, std.sys.Std
     gallery.stage().reveal(dark_state(story))
     save(gallery, "${story.id}-dark")
     set_appearance(mac.NSAppearanceNameAqua())
+}
+/// Draws the first example with its code open.
+priv fn review_source(gallery: Gallery, story: Story) needs { mac.UI, std.sys.Stdio } {
+    let first = gallery.stage().sections()[0].parts()
+    if first.code is .Some(code) && code.parts().toggle is .Some(toggle) { toggle.view.perform_click(.None) }
+    save(gallery, "${story.id}-source")
 }
 priv fn save(gallery: Gallery, name: str) needs { mac.UI, std.sys.Stdio } {
     if !mac.capture(gallery.view, "$REVIEW_FOLDER/$name.png") { std.sys.Stdio.eprintln("could not draw $name") }

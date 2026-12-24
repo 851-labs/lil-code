@@ -1,0 +1,11 @@
+/// Small, copyable usage examples of the kit. The gallery's measurement,
+/// sample data and feedback stay out of them.
+namespace pixelbook
+
+fn control_source(id: str, variant: str) -> Option<ExampleSource> {
+    let code = match id {
+        "buttons" => buttons_source(variant)
+        _ => ""
+    }
+    if code.len() == 0 { .None } else { .Some(ExampleSource { code }) }
+}

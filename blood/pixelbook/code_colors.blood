@@ -1,0 +1,50 @@
+/// Colors the excerpts with the same roles as code in a conversation.
+namespace pixelbook
+
+fn colored_code(source: ExampleSource) -> mac.Obj needs { mac.UI } {
+    let text = client.Typeset.mono(source.code, mac.NSColor.label_color())
+    let lexer = syntax.start(source.language)
+    let at: u64 = 0
+    for line in source.code.lines() {
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lexer, line, mut spans)
+        for span in spans {
+            let .Some(color) = tone_color(span.tone) else { continue }
+            let from = at + utf16_length(line, 0, span.start)
+            mac.Kit.add_attribute(text, mac.ns(mac.NSForegroundColorAttributeName()), readable(color), mac.NSRange { location: from, length: utf16_length(line, span.start, span.end) })
+        }
+        at += utf16_length(line, 0, line.len()) + 1
+    }
+    text
+}
+priv fn tone_color(tone: syntax.Tone) -> Option<mac.Obj> needs { mac.UI } {
+    match tone {
+        .Keyword => .Some(mac.NSColor.system_pink_color())
+        .StringLit => .Some(mac.NSColor.system_red_color())
+        .Number | .Constant => .Some(mac.NSColor.system_blue_color())
+        .Type => .Some(mac.NSColor.system_teal_color())
+        .Function | .Property => .Some(mac.NSColor.system_purple_color())
+        .Comment => .Some(mac.NSColor.secondary_label_color())
+        _ => .None
+    }
+}
+/// System accents are vivid on the code well. Blend toward the label color
+/// to keep the small glyphs readable in either appearance.
+priv fn readable(color: mac.Obj) -> mac.Obj needs { mac.UI } {
+    mac.dynamic_color(mac.Do.event() { _appearance => color.blended_color_with_fraction_of_color(0.38, mac.NSColor.label_color()) })
+}
+/// AppKit counts UTF-16 units and the lexer counts bytes.
+fn utf16_length(line: str, from: u64, to: u64) -> u64 {
+    let units: u64 = 0
+    for i in from..to {
+        let b = line.byte(i)
+        // One unit starts at every lead byte, and a four-byte character has two.
+        if b & 0xC0 != 0x80 { units += if b >= 0xF0 { 2 } else { 1 } }
+    }
+    units
+}
+
+test "Ranges count UTF-16 units" {
+    assert utf16_length("a…b", 0, 5) == 3
+    assert utf16_length("🎉x", 0, 5) == 3
+}

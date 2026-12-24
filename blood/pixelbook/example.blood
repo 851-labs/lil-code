@@ -18,7 +18,7 @@ pub struct ExampleInfo {
     /// Set when rebuilding the example restores something the user can change.
     pub resettable: bool = false
     pub note: str = ""
-    /// Leave it out to use the story's excerpt from `control_source`.
+    /// Leave it out to use the story's excerpt from `control_source.blood`.
     pub source: Option<ExampleSource> = .None
     /// Height for a width and the available height.
     pub measure: mac.CallMeasure = mac.CallMeasure {}

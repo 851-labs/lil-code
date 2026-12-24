@@ -1,0 +1,98 @@
+namespace pixelbook
+
+fn buttons_source(variant: str) -> str {
+    match variant {
+        "Primary" => """
+            let large = mac.NSControlSizeLarge
+            let cancel = kit.ActionButton.new(kit.ButtonLook { text: "Cancel", size: large })
+            let save = kit.ActionButton.new(kit.ButtonLook {
+                text: "Save", role: kit.ButtonRole.Primary, size: large
+            })
+            save.on_press(mac.Do.object() { _sender =>
+                save.set_icon("checkmark")
+                save.caption("Saved")
+            })
+            cancel.on_press(mac.Do.object() { _sender =>
+                save.set_icon("")
+                save.caption("Save")
+            })
+            """
+        "Destructive" => """
+            let large = mac.NSControlSizeLarge
+            let cancel = kit.ActionButton.new(kit.ButtonLook { text: "Cancel", size: large })
+            let delete = kit.ActionButton.new(kit.ButtonLook {
+                text: "Delete", role: kit.ButtonRole.Destructive, size: large
+            })
+            cancel.on_press(mac.Do.object() { _sender => restore(delete) })
+            delete.on_press(mac.Do.object() { _sender =>
+                if delete.role() == kit.ButtonRole.Destructive {
+                    delete.caption("Restore")
+                    delete.set_role(kit.ButtonRole.Standard)
+                } else {
+                    restore(delete)
+                }
+            })
+
+            fn restore(delete: kit.ActionButton) needs { mac.UI } {
+                delete.caption("Delete")
+                delete.set_role(kit.ButtonRole.Destructive)
+            }
+            """
+        "Ghost" => """
+            let ghost = kit.ButtonStyle.Ghost
+            let large = mac.NSControlSizeLarge
+            let pinned = mac.Ref.new(false)
+            let add = kit.ActionButton.circular("plus", "Add note", ghost)
+            let pin = kit.ActionButton.new(kit.ButtonLook { icon: "pin", text: "Pin", style: ghost, size: large })
+            let clear = kit.ActionButton.new(kit.ButtonLook { text: "Clear", style: ghost, size: large })
+            pin.view.hold(pinned)
+            add.on_press(mac.Do.object() { _sender => dbg("Note added") })
+            pin.on_press(mac.Do.object() { _sender =>
+                let now = !pinned.get()
+                pinned.set(now)
+                pin.set_icon(if now { "pin.fill" } else { "pin" })
+                pin.caption(if now { "Unpin" } else { "Pin" })
+            })
+            clear.on_press(mac.Do.object() { _sender =>
+                pinned.set(false)
+                pin.set_icon("pin")
+                pin.caption("Pin")
+            })
+            """
+        "Liquid Glass" => """
+            let follow = kit.ActionButton.new(kit.ButtonLook { text: "Follow", size: mac.NSControlSizeLarge })
+            let pin = kit.ActionButton.circular("pin", "Pin", kit.ButtonStyle.Standard)
+            for button in [follow, pin] { button.view.set_bezel_style(mac.NSBezelStyleGlass) }
+            follow.on_press(mac.Do.object() { _sender =>
+                follow.caption(if follow.view.title() == "Follow" { "Following" } else { "Follow" })
+            })
+            """
+        "Icon buttons" => action_buttons_source(true, true)
+        "Actions" => action_buttons_source(false, true)
+        "Disabled buttons" => action_buttons_source(false, false)
+        _ => ""
+    }
+}
+priv fn action_buttons_source(icons: bool, enabled: bool) -> str {
+    let run = if icons { "kit.ActionButton.circular(\"play.fill\", \"Run sample\", standard)" } else { "kit.ActionButton.new(kit.ButtonLook { text: \"Run\", tip: \"Run sample\" })" }
+    let pin = if icons { "kit.ActionButton.circular(\"pin\", \"Pin example\", standard)" } else { "kit.ActionButton.new(kit.ButtonLook { icon: \"pin\", text: \"Pin\", tip: \"Pin example\" })" }
+    let change = if icons { "run.set_icon(if now { \"stop.fill\" } else { \"play.fill\" })" } else { "run.caption(if now { \"Stop\" } else { \"Run\" })" }
+    """
+    let standard = kit.ButtonStyle.Standard
+    let running = mac.Ref.new(false)
+    let run = $run
+    let pin = $pin
+    let more = kit.ActionButton.circular("ellipsis", "More options", standard)
+    run.view.hold(running)
+    for button in [run, pin, more] {
+        button.view.set_control_size(mac.NSControlSizeLarge)
+        button.view.set_enabled($enabled)
+    }
+    run.on_press(mac.Do.object() { _sender =>
+        let now = !running.get()
+        running.set(now)
+        $change
+        run.view.set_tool_tip(if now { "Stop sample" } else { "Run sample" })
+    })
+    """
+}

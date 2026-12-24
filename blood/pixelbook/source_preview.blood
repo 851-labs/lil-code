@@ -1,0 +1,166 @@
+/// The code of an example. It expands in the page, and the running control keeps its state.
+namespace pixelbook
+
+@derive(Copy) struct SourcePreview { view: mac.Obj }
+@derive(Copy)
+struct SourceParts {
+    language: mac.Obj
+    copy: kit.ActionButton
+    reset: Option<kit.ActionButton>
+    toggle: Option<kit.ActionButton>
+    clip: mac.Obj
+    text: client.Reading
+    fade: mac.Obj
+}
+struct SourceState {
+    parts: SourceParts
+    copy_name: str
+    expanded: bool
+    on_height_change: mac.Call = mac.Call {}
+}
+const BAR_HEIGHT: f64 = 46.0
+const EXCERPT_HEIGHT: f64 = 113.0
+const FOOTER_HEIGHT: f64 = 55.0
+
+fn SourcePreview.new(source: ExampleSource, name: str, reset: Option<kit.ActionButton>) -> SourcePreview needs { mac.UI } {
+    let view = kit.make_surface(source_preview_class())
+    let markdown = source.language == "Markdown"
+    let copy_name = if markdown { "Markdown" } else { "${source.language} code" }
+    let copy = kit.ActionButton.circular("doc.on.doc", "Copy $copy_name", kit.ButtonStyle.Standard)
+    let language = kit.label(source.language, 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightMedium())
+    let clip = kit.surface()
+    let text = client.Reading.new(false)
+    text.display(colored_code(source), false, [])
+    let description = if markdown { "Markdown source" } else { "${source.language} example" }
+    text.view.set_accessibility_label(if name.len() == 0 { description.clone() } else { "$description for $name" })
+    text.view.set_tool_tip(if markdown { description.clone() } else { "${source.language} · AppKit and kit" })
+    kit.add(view, [language, clip])
+    if reset is .Some(button) { view.add_subview(button.view) }
+    view.add_subview(copy.view)
+    clip.add_subview(text.view)
+    if clip.layer_() is .Some(layer) { layer.set_masks_to_bounds(true) }
+    round_bottom(view)
+    let toggle = if source.collapsible { Option.Some(disclosure_button()) } else { Option<kit.ActionButton>.None }
+    if toggle is .Some(button) { view.add_subview(button.view) }
+    let parts = SourceParts { language, copy, reset, toggle, clip, text, fade: excerpt_fade() }
+    let _ = view.put(SourceState { parts, copy_name, expanded: !source.collapsible })
+    view.own(parts.fade)
+    let preview = SourcePreview { view }
+    copy.on_press(mac.Do.object() { _sender => preview.copy_to(mac.NSPasteboard.general_pasteboard()) })
+    if toggle is .Some(button) { button.on_press(mac.Do.object() { _sender => preview.toggle_code() }) }
+    preview.update_disclosure()
+    preview
+}
+priv fn round_bottom(view: mac.Obj) needs { mac.UI } {
+    let .Some(layer) = view.layer_() else { return }
+    layer.set_corner_radius(11.0)
+    layer.set_masked_corners(mac.kCALayerMinXMaxYCorner | mac.kCALayerMaxXMaxYCorner)
+    layer.set_masks_to_bounds(true)
+}
+priv fn disclosure_button() -> kit.ActionButton needs { mac.UI } {
+    let button = kit.ActionButton.new(kit.ButtonLook { text: "Show code" })
+    button.view.set_bezel_style(mac.NSBezelStyleGlass)
+    button.view.set_border_shape(mac.NSControlBorderShapeCapsule)
+    button
+}
+/// Lets the first lines read at full contrast. By the final few pixels,
+/// even bright syntax colors should disappear into the card.
+priv fn excerpt_fade() -> mac.Obj needs { mac.UI } {
+    let fade = mac.CAGradientLayer.make()
+    let colors: Vec<mac.Obj> = []
+    for alpha in [1.0f64, 1.0, 0.97, 0.73, 0.36, 0.07, 0.0] { colors.push(mac.NSColor.black_color().color_with_alpha_component(alpha).cg_color()) }
+    let stops: Vec<mac.Obj> = []
+    for at in [0.0f64, 0.4, 0.54, 0.69, 0.82, 0.93, 0.98] { stops.push(mac.NSNumber.number_with_double(at)) }
+    fade.set_colors(.Some(mac.array(colors)))
+    fade.set_locations(.Some(mac.array(stops)))
+    fade.set_end_point(mac.point(0.5, 1.0))
+    fade
+}
+priv fn SourcePreview.me(p: SourcePreview) -> mac.Ref<SourceState> needs { mac.UI } { p.view.me<SourceState>() }
+fn SourcePreview.parts(p: SourcePreview) -> SourceParts needs { mac.UI } { p.me().read { s => s.parts } }
+/// Runs when the code opens or closes and the page needs another layout.
+fn SourcePreview.on_height_change(p: SourcePreview, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = p.view.call(move b)
+    p.me().edit { s => s.on_height_change = call }
+}
+
+fn SourcePreview.toggle_code(p: SourcePreview) needs { mac.UI } {
+    p.me().edit { s => s.expanded = !s.expanded }
+    p.update_disclosure()
+    p.me().get().on_height_change.run()
+}
+priv fn SourcePreview.update_disclosure(p: SourcePreview) needs { mac.UI } {
+    let state = p.me().get()
+    let parts = state.parts
+    parts.text.view.set_selectable(state.expanded)
+    parts.text.view.set_accessibility_element(state.expanded)
+    if parts.clip.layer_() is .Some(layer) { layer.set_mask(if state.expanded { Option<mac.Obj>.None } else { .Some(parts.fade) }) }
+    let .Some(toggle) = parts.toggle else { return }
+    toggle.caption(if state.expanded { "Hide code" } else { "Show code" })
+    toggle.view.set_tool_tip("")
+    toggle.view.set_accessibility_expanded(state.expanded)
+}
+
+/// Copies the code and confirms it on the button for a moment.
+fn SourcePreview.copy_to(p: SourcePreview, board: mac.Obj) needs { mac.UI } {
+    let state = p.me().get()
+    let button = state.parts.copy
+    let _ = board.clear_contents()
+    if !board.set_string_for_type(state.parts.text.string(), mac.NSPasteboardTypeString()) { return }
+    button.set_icon("checkmark")
+    button.view.set_tool_tip("Copied")
+    p.stop_timer()
+    p.view.set_extra(c"confirmation", .Some(mac.every(1.3, mac.Do.object() { timer =>
+        timer.invalidate()
+        button.set_icon("doc.on.doc")
+        button.view.set_tool_tip("Copy ${p.me().get().copy_name}")
+    })))
+}
+priv fn SourcePreview.stop_timer(p: SourcePreview) needs { mac.UI } {
+    if p.view.extra(c"confirmation") is .Some(timer) { timer.invalidate() }
+}
+fn SourcePreview.stop(p: SourcePreview) needs { mac.UI } { p.stop_timer() }
+
+/// Lays the code out and returns the height it takes below the example.
+fn SourcePreview.arrange(p: SourcePreview, width: f64) -> f64 needs { mac.UI } {
+    let state = p.me().get()
+    let parts = state.parts
+    let inset = if width < 500.0 { 12.0 } else { 18.0 }
+    let text_width = (width - 2.0 * inset).max(1.0)
+    let text_top = BAR_HEIGHT + 14.0
+    kit.place(parts.language, inset, 13.0, width - 110.0, 20.0)
+    if parts.reset is .Some(reset) { kit.place(reset.view, width - 82.0, 6.0, 34.0, 34.0) }
+    kit.place(parts.copy.view, width - 42.0, 6.0, 34.0, 34.0)
+    let full = if state.expanded { parts.text.measure(text_width) } else { EXCERPT_HEIGHT + 25.0 }
+    let height = if state.expanded { full } else { EXCERPT_HEIGHT }
+    kit.place(parts.clip, 0.0, text_top, width, height)
+    kit.place(parts.text.view, inset, 0.0, text_width, full)
+    let .Some(toggle) = parts.toggle else { return text_top + height + 15.0 }
+    if !state.expanded { place_fade(parts.fade, width, height) }
+    let total = text_top + height + if state.expanded { FOOTER_HEIGHT } else { 0.0 }
+    let button_width = toggle.fitted().max(100.0)
+    kit.place(toggle.view, ((width - button_width) / 2.0).floor(), total - 42.0, button_width, 28.0)
+    total + 1.0
+}
+/// Moves the fade at once, without the layer's own animation.
+priv fn place_fade(fade: mac.Obj, width: f64, height: f64) needs { mac.UI } {
+    mac.CATransaction.begin()
+    mac.CATransaction.set_disable_actions(true)
+    fade.set_frame(mac.rect(0.0, 0.0, width, height))
+    fade.set_start_point(mac.point(0.5, 1.0 - EXCERPT_HEIGHT / height))
+    mac.CATransaction.commit()
+}
+
+priv fn source_preview_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCSourcePreview") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCSourcePreview")
+    c.on(c"drawRect:", mac.On.rect() { this, move _dirty =>
+        let size = this.bounds().size
+        mac.NSColor.label_color().color_with_alpha_component(0.035).set_fill()
+        mac.NSBezierPath.fill_rect(mac.rect(0.0, BAR_HEIGHT, size.width, size.height - BAR_HEIGHT))
+        mac.NSColor.separator_color().set_fill()
+        mac.NSBezierPath.fill_rect(mac.rect(0.0, 0.0, size.width, 1.0))
+        mac.NSBezierPath.fill_rect(mac.rect(0.0, BAR_HEIGHT, size.width, 1.0))
+    })
+    c.done()
+}

@@ -11,11 +11,13 @@ struct SectionParts {
     note: mac.Obj
     feedback: mac.Obj
     preview: ExampleFrame
+    code: Option<SourcePreview>
     /// Pans an example that is wider than a narrow page.
     wide: Option<mac.Obj>
 }
 
-fn GuideSection.new(title: str, example: Example, style: PreviewStyle) -> GuideSection needs { mac.UI } {
+/// `source` is the code for an example that brings none of its own.
+fn GuideSection.new(title: str, example: Example, style: PreviewStyle, source: Option<ExampleSource>) -> GuideSection needs { mac.UI } {
     let info = example.info().get()
     let view = kit.surface()
     let heading = kit.label(title, 17.0, mac.NSColor.label_color(), mac.NSFontWeightSemibold())
@@ -24,6 +26,8 @@ fn GuideSection.new(title: str, example: Example, style: PreviewStyle) -> GuideS
     let preview = ExampleFrame.new(style)
     let wide = if info.min_width > 480.0 { Option.Some(kit.horizontal_scroll_view(example.view)) } else { Option<mac.Obj>.None }
     let reset = if info.resettable { Option.Some(reset_button(title)) } else { Option<kit.ActionButton>.None }
+    let snippet = if info.source.is_some() { info.source.clone() } else { source.clone() }
+    let code = if snippet is .Some(s) { Option.Some(SourcePreview.new(s, title, reset)) } else { Option<SourcePreview>.None }
     heading.set_hidden(title.len() == 0)
     note.set_hidden(info.note.len() == 0)
     feedback.set_alignment(mac.NSTextAlignmentRight)
@@ -34,9 +38,14 @@ fn GuideSection.new(title: str, example: Example, style: PreviewStyle) -> GuideS
     }
     kit.add(view, [heading, note, feedback, preview.view])
     if wide is .Some(scroll) { preview.view.add_subview(scroll) }
-    if reset is .Some(button) && title.len() > 0 { view.add_subview(button.view) }
-    let _ = view.put(SectionParts { example, reset, heading, note, feedback, preview, wide })
+    if code is .Some(c) {
+        preview.view.add_subview(c.view)
+    } else if reset is .Some(button) && title.len() > 0 {
+        view.add_subview(button.view)
+    }
+    let _ = view.put(SectionParts { example, reset, heading, note, feedback, preview, code, wide })
     let section = GuideSection { view }
+    if code is .Some(c) { c.on_height_change(mac.Do.run() { => section.parts().example.resized() }) }
     section.attach(example)
     section
 }
@@ -74,6 +83,7 @@ fn GuideSection.replace(s: GuideSection, fresh: Example) needs { mac.UI } {
 }
 fn GuideSection.stop(s: GuideSection) needs { mac.UI } {
     s.detach()
+    if s.parts().code is .Some(code) { code.stop() }
     s.view.remove_from_superview()
 }
 
@@ -107,9 +117,11 @@ fn GuideSection.arrange(s: GuideSection, width: f64, available: f64) -> f64 need
     let w = info.max_width.min(info.min_width.max(inner))
     let h = parts.example.height(w, (available - 2.0 * padding).max(0.0))
     let height = if style == PreviewStyle.Card { (h + 2.0 * padding).max(100.0) } else { h }
+    let extra = if parts.code is .Some(code) { code.arrange(width - 2.0) } else { 0.0 }
     let visible = w.min(inner)
     let frame_width = if style == PreviewStyle.Window { visible } else { width }
-    kit.place(parts.preview.view, ((width - frame_width) / 2.0).floor(), y, frame_width, height)
+    kit.place(parts.preview.view, ((width - frame_width) / 2.0).floor(), y, frame_width, height + extra)
+    if parts.code is .Some(code) { kit.place(code.view, 1.0, height, width - 2.0, extra - 1.0) }
     parts.preview.set_sample_height(height)
     let x = ((frame_width - visible) / 2.0).floor()
     let top = ((height - h) / 2.0).floor()
@@ -119,7 +131,7 @@ fn GuideSection.arrange(s: GuideSection, width: f64, available: f64) -> f64 need
     } else {
         kit.place(parts.example.view, x, top, w, h)
     }
-    y + height
+    y + height + extra
 }
 priv fn GuideSection.arrange_heading(s: GuideSection, parts: SectionParts, width: f64) -> f64 needs { mac.UI } {
     let titled = !parts.heading.is_hidden()

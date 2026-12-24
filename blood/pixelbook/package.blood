@@ -8,6 +8,7 @@ Package {
         Dep { name: "kit", allow_ffi: true }
         Dep { name: "text" }
         Dep { name: "model" }
+        Dep { name: "syntax", source: .Blood }
         Dep { name: "client", allow_ffi: true }
     ]
     ffi: Ffi {}
