@@ -23,7 +23,8 @@ A native desktop client for Lil Code, drawn entirely with [Rune](https://github.
 - Events are hints. Subscribe, then load. A change during a load causes one more load. Drop late replies for an older selection.
 - Discard cached state when a token stops working.
 - An answer can come after its connection ended. Count it, show what it brought, and never offer the same work again as if it hadn't happened.
-- A saved request that acts wherever its project points can't be retried after that folder changed.
+- A saved request that acts wherever its project points can't be retried after that folder changed. For one on another device the app can't tell, so it says where it would run.
+- A new token is shown once, on the Connection page. Until then its request stays saved, never the token.
 - Never write secrets or keystrokes to disk, logs or errors.
 - Ask for a project's access again only when this app changed the project, or a person presses Continue. A command sent with the old access is never sent again.
 - After the managed server stops answering, check that it's still the same one before sending it a token.

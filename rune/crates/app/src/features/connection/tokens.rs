@@ -7,7 +7,7 @@ use super::{
     server,
 };
 use crate::{
-    App, Route, Section,
+    App,
     app::{Confirm, Outcome, Unresolved, now_ms},
     ui,
 };
@@ -25,7 +25,7 @@ use rune_kit::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::VecDeque, time::Duration};
+use std::time::Duration;
 
 const SCOPES: [Scope; 10] = [
     Scope::Read,
@@ -63,8 +63,6 @@ pub struct Tokens {
     issuing: bool,
     issue_failure: Option<Failure>,
     shown: Option<Shown>,
-    /// More to show once that one is closed.
-    others: VecDeque<Shown>,
     client: TextEdit,
     revoking: bool,
     revoke_failure: Option<Failure>,
@@ -92,6 +90,11 @@ impl Tokens {
             .zip(self.chosen)
             .filter_map(|(scope, on)| on.then_some(scope))
             .collect()
+    }
+
+    /// The one on screen may not have been copied yet.
+    pub fn can_show(&self) -> bool {
+        self.shown.is_none()
     }
 
     /// The first rule this request breaks, in words. The server checks too.
@@ -164,39 +167,36 @@ fn issue(app: &mut App) {
         "Issue a client token",
         move |app, result| {
             let scopes = scopes.iter().map(|s| s.as_str().into()).collect();
-            issued(app, scopes, false, result)
+            issued(app, scopes, result)
         },
     );
 }
 
-fn issued(app: &mut App, scopes: Vec<String>, late: bool, result: Outcome<Issued>) {
+fn issued(app: &mut App, scopes: Vec<String>, result: Outcome<Issued>) {
     let state = tokens(app);
     state.issuing = false;
     match result {
-        Ok(Issued { client_id, token }) => {
-            if !late {
-                state.chosen = Default::default();
-                state.host_shell = false;
-            }
+        Ok(made) => {
+            state.chosen = Default::default();
+            state.host_shell = false;
             state.issue_failure = None;
-            let made = Shown {
-                client_id: client_id.clone(),
-                token: SecretInput::new(token),
-                copied: false,
-                late,
-            };
-            // The one on screen may not have been copied yet.
-            match &state.shown {
-                Some(_) => state.others.push_back(made),
-                None => state.shown = Some(made),
-            }
-            list(app, client_id, scopes);
-            if app.route != Route::Settings(Section::Connection) {
-                app.notify("The token is ready to copy in Settings, under Connection, Tokens.");
+            list(app, made.client_id.clone(), scopes);
+            // Otherwise the app lists it until someone asks to see it.
+            if super::shows_tokens(app) {
+                show(app, made, false);
             }
         }
         Err(failure) => state.issue_failure = Some(failure),
     }
+}
+
+fn show(app: &mut App, made: Issued, late: bool) {
+    tokens(app).shown = Some(Shown {
+        client_id: made.client_id,
+        token: SecretInput::new(made.token),
+        copied: false,
+        late,
+    });
 }
 
 /// An issue whose reply was lost. The server may have made the token.
@@ -276,31 +276,54 @@ fn list(app: &mut App, client_id: String, scopes: Vec<String>) {
     }
 }
 
-/// Show a token from an earlier request, unless it has ended since.
-fn check(app: &mut App, scopes: Vec<String>, made: Issued) {
-    let Some(api) = app.api.clone() else {
-        return issued(app, scopes, true, Ok(made));
-    };
-    tokens(app).issuing = true;
+/// Show a token from an earlier request, unless it has ended since. Until
+/// it's on screen the request stays saved, so the token can be fetched again.
+fn recover(app: &mut App, item: &Prepared, scopes: Vec<String>, made: Issued) {
     // Whatever happens next, someone can revoke it.
-    list(app, made.client_id.clone(), scopes.clone());
+    list(app, made.client_id.clone(), scopes);
+    app.hold(item);
+    let Some(api) = app.api.clone().filter(|_| super::shows_tokens(app)) else {
+        return;
+    };
+    let (id, epoch) = (item.request_id.clone(), app.epoch);
+    tokens(app).issuing = true;
+    let mut entries = app.unresolved.iter_mut();
+    if let Some(entry) = entries.find(|entry| entry.item.request_id == id) {
+        entry.retrying = true;
+    }
     let work = async move {
+        // Never send a token to whatever took over the server's port.
+        api.verify().await?;
         let ended = lil_rune_core::refuses(api.url(), &made.token).await;
-        Ok::<_, Failure>((made, ended))
+        Ok((made, ended))
     };
     app.link
         .run(work, move |app, result: Outcome<(Issued, bool)>| {
-            if let Ok((made, true)) = &result {
-                forget(app, &made.client_id);
+            if app.epoch != epoch {
+                return;
             }
-            let result = result.and_then(|(made, ended)| match ended {
-                false => Ok(made),
-                true => Err(Failure::Invalid(
-                    "The token from the last request doesn’t work any more. Issue a new one."
-                        .into(),
-                )),
-            });
-            issued(app, scopes, true, result);
+            tokens(app).issuing = false;
+            let mut entries = app.unresolved.iter_mut();
+            if let Some(entry) = entries.find(|entry| entry.item.request_id == id) {
+                entry.retrying = false;
+                entry.failure = result.as_ref().err().cloned();
+            }
+            match result {
+                Ok((made, true)) => {
+                    app.seen(&id);
+                    forget(app, &made.client_id);
+                    tokens(app).issue_failure = Some(Failure::Invalid(
+                        "The token from the last request doesn’t work any more. Issue a new one."
+                            .into(),
+                    ));
+                }
+                Ok((made, false)) if super::shows_tokens(app) => {
+                    app.seen(&id);
+                    tokens(app).issue_failure = None;
+                    show(app, made, true);
+                }
+                Ok(_) | Err(_) => {}
+            }
         });
 }
 
@@ -311,8 +334,8 @@ pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
         let scopes = input.map(|input| input.scopes).unwrap_or_default();
         let scopes = scopes.iter().map(|s| s.as_str().into()).collect();
         return match Issued::deserialize(value) {
-            Ok(made) => check(app, scopes, made),
-            Err(_) => issued(app, scopes, true, Err(Failure::Unreadable)),
+            Ok(made) => recover(app, item, scopes, made),
+            Err(_) => issued(app, scopes, Err(Failure::Unreadable)),
         };
     }
     if item.method != CLIENT_REVOKE.name() {
@@ -494,16 +517,20 @@ fn issue_card(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
 
     if let Some(entry) = lost(app) {
         let id = entry.item.request_id.clone();
-        let ended = app.moved(&entry.item);
+        let moved = app.moved(&entry.item);
         card = card.child(
             Callout::warning()
-                .title("A token may already exist")
-                .description(if ended {
-                    "The project’s folder or trust changed since the last request, and a token made before that no longer works. Issue a new one."
+                .title(if entry.item.confirmed {
+                    "A token is waiting"
+                } else {
+                    "A token may already exist"
+                })
+                .description(if moved {
+                    "The project’s folder changed since the last request, so it can’t be repeated, and a token made for the old folder no longer works. Issue a new one."
                 } else {
                     "The app never showed the answer to the last request. Getting it doesn’t make another one."
                 })
-                .child(row().children((!ended).then(|| {
+                .child(row().children((!moved).then(|| {
                     ui::button(
                         k,
                         "recover-token",
@@ -679,8 +706,7 @@ pub fn reveal(app: &App, k: &Kit, layer: &mut Vec<El>) {
         return;
     };
     let close = |app: &mut App| {
-        let state = tokens(app);
-        state.shown = state.others.pop_front();
+        tokens(app).shown = None;
     };
     let visible = shown.token.is_revealed();
     // A secure field keeps the value out of the accessibility tree and undo.

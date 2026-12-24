@@ -134,6 +134,11 @@ fn visible(app: &App) -> bool {
     app.api.is_some() && app.route == Route::Settings(Section::Connection)
 }
 
+/// Whether a new token could be shown right now.
+pub fn shows_tokens(app: &App) -> bool {
+    visible(app) && app.features.connection.tokens.can_show()
+}
+
 /// The server did this after all. Its first answer was lost.
 pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
     tokens::resumed(app, item, value);

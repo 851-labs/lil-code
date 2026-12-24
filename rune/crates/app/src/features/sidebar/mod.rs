@@ -66,8 +66,14 @@ pub struct State {
 
 impl State {
     /// Whether the projects have loaded from this server.
-    pub fn projects_ready(&self) -> bool {
-        self.loads.projects_ready
+    pub fn projects_fresh(&self) -> bool {
+        self.loads.projects_fresh
+    }
+
+    /// Changes may have been missed since the last read.
+    pub fn stale(&mut self) {
+        self.loads.projects_fresh = false;
+        self.loads.current = false;
     }
 
     /// Drop everything loaded from a server. Typed words stay with what they

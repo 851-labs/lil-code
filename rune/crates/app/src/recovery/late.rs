@@ -18,19 +18,18 @@ fn idle(ui: &Ui) {
 fn notices(ui: &mut Ui) -> Vec<String> {
     ui.app().notices.iter().map(|n| n.text.clone()).collect()
 }
-fn rebind(ui: &mut Ui, project: &str) -> String {
+fn rebind(ui: &mut Ui, project: &str, seen: bool) {
     let to = ui.server.repository("private");
     ui.call(
         "project.bind",
         json!({"requestId": fresh_id(), "projectId": project, "path": to, "trusted": true}),
     );
-    ui.act(|app| app.refresh(&Hint::Everything));
-    let at = to.to_str().unwrap().to_owned();
-    let want = at.clone();
-    ui.until("the new folder", move |app| {
-        app.shared.projects[0].path.as_deref() == Some(&*want)
-    });
-    at
+    if seen {
+        ui.act(|app| app.refresh(&Hint::Everything));
+        ui.until("the new folder", move |app| {
+            app.shared.projects[0].path.as_deref() == to.to_str()
+        });
+    }
 }
 
 /// A token without file access outlives a folder change.
@@ -49,7 +48,7 @@ fn a_working_token_isnt_called_dead() {
     ui.until("the loss", |app| app.unresolved.len() == 1);
     relay.set(PASS);
     let body = ui.app().unresolved[0].item.value().unwrap();
-    rebind(&mut ui, &project);
+    rebind(&mut ui, &project, true);
     ui.settle();
     assert!(
         !ui.tree()
@@ -97,9 +96,9 @@ fn a_first_reply_with_access_isnt_retried_elsewhere() {
     ui.until("the loss", |app| app.unresolved.len() == 1);
     relay.set(PASS);
     ui.until("the stream", |app| app.live);
-    rebind(&mut ui, &project);
+    rebind(&mut ui, &project, true);
     ui.settle();
-    ui.until_says("The project’s folder or trust changed since");
+    ui.until_says("The project’s folder changed since");
     assert!(!ui.shows("button", "Retry same request"));
 }
 
@@ -127,9 +126,9 @@ fn a_shell_isnt_opened_in_another_folder() {
     ui.until("the loss", |app| app.unresolved.len() == 1);
     relay.set(PASS);
     ui.until("the stream", |app| app.live);
-    rebind(&mut ui, &project);
+    rebind(&mut ui, &project, true);
     ui.settle();
-    ui.until_says("The project’s folder or trust changed since");
+    ui.until_says("The project’s folder changed since");
     assert!(!ui.shows("button", "Retry same request"));
 }
 
@@ -232,10 +231,10 @@ fn a_late_token_never_replaces_a_newer_one() {
     ui.until("the newer token", |app| shown_client(app).is_some());
     let newer = shown_client(ui.app());
     relay.set(RELEASE);
-    ui.until("the late one", |app| app.unresolved.is_empty());
-    ui.until("the check", |app| app.link.running() <= 1);
+    ui.until("the late one", |app| app.unresolved[0].item.confirmed);
     assert_eq!(shown_client(ui.app()), newer);
     ui.press("button", "Done");
+    ui.press("button", "Get that token");
     ui.until("the other", |app| shown_client(app).is_some());
     assert_ne!(shown_client(ui.app()), newer);
     ui.until_says("This is from an earlier request.");
@@ -389,4 +388,243 @@ fn a_choice_on_its_way_already_ends_the_older_offer() {
     ui.until_says("You made a newer choice about this");
     assert!(!ui.shows("button", "Retry same request"));
     relay.set(RELEASE);
+}
+
+/// Issue a token with file access for `shop`, losing the reply.
+fn lost_token(ui: &mut Ui, relay: &Relay) -> String {
+    let project = ui.project("shop");
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    issue(ui);
+    ui.press("checkbox", "Read files");
+    ui.press("combobox", "Project");
+    ui.press("option", "shop");
+    relay.set(LOSE_REPLY);
+    ui.press("button", "Issue token");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    project
+}
+
+fn tokens_page(ui: &mut Ui) {
+    ui.act(|app| app.go(Route::Settings(Section::Connection)));
+    ui.press("radio", "Tokens");
+}
+
+/// Nobody knows whether trust changed, so nobody says the token ended.
+#[test]
+fn a_token_outlives_a_change_that_never_happened() {
+    let (mut ui, relay) = through();
+    lost_token(&mut ui, &relay);
+    ui.act(|app| app.go(Route::Settings(Section::Projects)));
+    ui.press("button", "Stop trusting shop");
+    relay.set(LOSE_REQUEST);
+    ui.press("button", "Stop trusting");
+    ui.until("the second loss", |app| app.unresolved.len() == 2);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    ui.act(|app| {
+        let change = app.unresolved[1].item.request_id.clone();
+        app.checked(&change);
+        app.refresh(&Hint::Everything);
+    });
+    tokens_page(&mut ui);
+    ui.press("button", "Get that token");
+    ui.until("the token", |app| shown_client(app).is_some());
+}
+
+/// A token is only shown on its page. Until then it can be fetched again.
+#[test]
+fn a_token_waits_until_its_seen() {
+    let (mut ui, relay) = through();
+    issue(&mut ui);
+    relay.set(HOLD_REPLY);
+    ui.press("button", "Issue token");
+    ui.act(|app| app.go(Route::New));
+    relay.set(RELEASE);
+    ui.until("the answer", |app| {
+        app.unresolved.iter().any(|entry| entry.item.confirmed)
+    });
+    relay.set(PASS);
+    assert_eq!(shown_client(ui.app()), None);
+    ui.until_says("Not shown yet: Issue a client token");
+    for _ in 0..2 {
+        reconnect(&mut ui, &relay);
+        ui.until_shown("button", "Show it");
+    }
+    ui.press("button", "Show it");
+    ui.until("the token", |app| shown_client(app).is_some());
+    ui.until_says("Copy this token now");
+    assert!(ui.app().unresolved.is_empty());
+    reconnect(&mut ui, &relay);
+    ui.settle();
+    assert!(ui.app().unresolved.is_empty(), "it was seen");
+}
+
+/// The connection ends while a late token is checked.
+#[test]
+fn a_token_never_shows_under_another_server() {
+    let (mut ui, relay) = through();
+    issue(&mut ui);
+    relay.set(LOSE_REPLY);
+    ui.press("button", "Issue token");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    relay.set(HOLD_REPLY);
+    ui.press("button", "Get that token");
+    std::thread::sleep(Duration::from_millis(300));
+    let other = Server::start();
+    let api = ui.tokio.block_on(other.owner()).unwrap();
+    ui.act(move |app| app.connected(api));
+    ui.act(|app| app.go(Route::Settings(Section::Connection)));
+    relay.set(RELEASE);
+    ui.until("the other", |app| app.live);
+    for _ in 0..50 {
+        ui.settle();
+        assert_eq!(shown_client(ui.app()), None);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    relay.set(PASS);
+    reconnect(&mut ui, &relay);
+    ui.press("button", "Show it");
+    ui.until("the token", |app| shown_client(app).is_some());
+}
+
+/// The project was no longer trusted by the time someone looked.
+#[test]
+fn a_token_that_ended_while_waiting_isnt_shown() {
+    let (mut ui, relay) = through();
+    let project = lost_token(&mut ui, &relay);
+    let path = ui.app().shared.projects[0].path.clone();
+    reconnect(&mut ui, &relay);
+    ui.call(
+        "project.bind",
+        json!({"requestId": fresh_id(), "projectId": project, "path": path, "trusted": false}),
+    );
+    ui.until("untrusted", |app| {
+        app.shared.projects.first().is_some_and(|p| !p.trusted)
+    });
+    tokens_page(&mut ui);
+    ui.press("button", "Get that token");
+    ui.until_says("doesn’t work any more");
+    assert_eq!(shown_client(ui.app()), None);
+}
+
+/// A folder may have changed unseen while live updates were down.
+#[test]
+fn nothing_is_retried_while_projects_may_be_out_of_date() {
+    let (mut ui, relay) = through();
+    let project = ui.project("shop");
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    let input: lil_rune_core::protocol::StartThread = serde_json::from_value(json!({
+        "requestId": fresh_id(), "agent": "fake", "prompt": "hi",
+        "projectId": project, "access": "edit"}))
+    .unwrap();
+    relay.set(LOSE_REQUEST);
+    let owner = project.clone();
+    ui.act(move |app| {
+        app.send(
+            methods::THREAD_START,
+            input,
+            Some(&owner),
+            "Start",
+            |_, _| {},
+        );
+    });
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(LOSE_REPLY);
+    rebind(&mut ui, &project, false);
+    ui.until("the stream's end", |app| !app.live);
+    let id = ui.app().unresolved[0].item.request_id.clone();
+    ui.act(move |app| app.retry(&id));
+    assert!(!ui.app().unresolved[0].retrying);
+    relay.set(PASS);
+    ui.until_says("The project’s folder changed since");
+    assert!(threads(&ui).is_empty());
+}
+
+#[test]
+fn a_reply_refused_late_can_be_sent_again() {
+    for again in [false, true] {
+        let (mut ui, relay) = through();
+        let made = ui.call(
+            "thread.start",
+            json!({"requestId": "s", "agent": "fake", "access": "none", "prompt": "hello"}),
+        );
+        let id = made["threadId"].as_str().unwrap().to_owned();
+        idle(&ui);
+        ui.act(|app| app.refresh(&Hint::Everything));
+        let open = id.clone();
+        ui.act(move |app| app.open_thread(open));
+        ui.until_shown("button", "Copy answer");
+        ui.fill("Message", "again");
+        relay.set(HOLD_REPLY);
+        // Someone else was first.
+        ui.call(
+            "turn.start",
+            json!({"requestId": "x", "threadId": id, "prompt": "first"}),
+        );
+        idle(&ui);
+        ui.key(Key::Enter);
+        std::thread::sleep(Duration::from_millis(500));
+        if again {
+            relay.set(PASS);
+            reconnect(&mut ui, &relay);
+        } else {
+            ui.act(App::disconnect);
+        }
+        relay.set(RELEASE);
+        ui.until("the refusal", |app| {
+            app.notices.iter().any(|notice| notice.text.contains(": "))
+        });
+        relay.set(PASS);
+        if !again {
+            reconnect(&mut ui, &relay);
+        }
+        let open = id.clone();
+        ui.act(move |app| app.open_thread(open));
+        ui.until_shown("button", "Copy answer");
+        ready(&mut ui);
+        assert!(!ui.tree().contains("may already have been sent"));
+        assert_eq!(crate::features::composer::words(ui.app(), &id), "again");
+    }
+}
+
+/// Another device has its own folder for the project.
+#[test]
+fn a_folder_here_never_blocks_work_elsewhere() {
+    let host = Server::start();
+    let (mut ui, relay) = through();
+    let (there, project) = ui.pair(&host, "website");
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    rebind(&mut ui, &project, true);
+    let input = serde_json::from_value(json!({
+        "requestId": fresh_id(), "ownerId": there, "projectId": project,
+        "agent": "fake", "prompt": "hi", "access": "read"}))
+    .unwrap();
+    relay.set(LOSE_REQUEST);
+    ui.act(move |app| {
+        app.send(
+            methods::REMOTE_THREAD_START,
+            input,
+            None,
+            "Start",
+            |_, _| {},
+        );
+    });
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    let to = ui.server.repository("elsewhere");
+    ui.call(
+        "project.bind",
+        json!({"requestId": fresh_id(), "projectId": project, "path": to, "trusted": true}),
+    );
+    ui.act(|app| app.refresh(&Hint::Everything));
+    ui.until_says("folder as it is on that device now");
+    assert!(ui.shows("button", "Retry same request"));
 }

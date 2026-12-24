@@ -37,13 +37,13 @@ pub(crate) const HOLD_REPLY: u8 = 4;
 pub(crate) const RELEASE: u8 = 5;
 
 pub(crate) struct Relay {
-    url: String,
+    pub(crate) url: String,
     mode: Arc<AtomicU8>,
     _net: tokio::runtime::Runtime,
 }
 
 impl Relay {
-    fn new(target: &str) -> Self {
+    pub(crate) fn new(target: &str) -> Self {
         let net = tokio::runtime::Runtime::new().unwrap();
         let target = target.trim_start_matches("http://").to_owned();
         let listener = net.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
@@ -246,7 +246,7 @@ fn a_late_loss_cant_undo_a_confirmed_choice() {
 }
 
 /// What Reconnect, a restarted server and the next launch all do.
-fn reconnect(ui: &mut Ui, relay: &Relay) {
+pub(crate) fn reconnect(ui: &mut Ui, relay: &Relay) {
     let (url, token) = (relay.url.clone(), ui.server.token.clone().into());
     let dir = ui.server.dir.path().to_owned();
     let api = ui
@@ -680,7 +680,10 @@ fn answered_late(ui: &mut Ui, relay: &Relay, again: bool) {
     }
     relay.set(RELEASE);
     if again {
-        ui.until("the late answer", |app| app.unresolved.is_empty());
+        // A token waits to be shown.
+        ui.until("the late answer", |app| {
+            app.unresolved.iter().all(|entry| entry.item.confirmed)
+        });
     } else {
         ui.until("the late answer", |app| app.link.running() == 0);
         ui.settle();
@@ -885,11 +888,7 @@ fn a_token_confirmed_late_is_still_shown() {
         ui.press("button", "Issue token");
         std::thread::sleep(Duration::from_millis(500));
         answered_late(&mut ui, &relay, again);
-        ui.act(|app| app.go(Route::Settings(Section::Connection)));
-        if !again {
-            ui.press("radio", "Tokens");
-            ui.press("button", "Get that token");
-        }
+        ui.press("button", "Show it");
         ui.until_shown("button", "Copy token");
         assert!(ui.app().unresolved.is_empty());
     }
@@ -942,7 +941,7 @@ fn nothing_is_retried_in_a_folder_it_wasnt_made_for() {
             json!({"requestId": "b", "projectId": project, "path": to, "trusted": true}),
         );
         ui.act(|app| app.refresh(&Hint::Everything));
-        ui.until_says("The project’s folder or trust changed since the last request");
+        ui.until_says("The project’s folder changed since the last request");
         for _ in 0..2 {
             assert!(!ui.shows("button", "Get that token"));
             assert!(!ui.shows("button", "Retry same request"));

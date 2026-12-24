@@ -575,7 +575,7 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
         let (retry, dismiss) = (id.clone(), id.clone());
         let mut words = entry.failure.as_ref().map_or_else(
             || match entry.item.confirmed {
-                true => "This was done, but the app had disconnected and didn’t show it.".into(),
+                true => "This was done, but the app couldn’t show it at the time.".into(),
                 false => "The app disconnected before this was confirmed.".into(),
             },
             |failure| ui::visible(&failure.to_string()),
@@ -594,12 +594,14 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
                 .is_some_and(|api| api.repeatable(&entry.item));
         let next = if repeatable && entry.item.confirmed {
             "Showing it doesn’t do it again."
+        } else if repeatable && entry.item.method == "remote.thread.start" {
+            "Check what happened before retrying. It would start in the project’s folder as it is on that device now."
         } else if repeatable {
             "Check what happened before retrying."
         } else if overtaken && !moved {
             "You made a newer choice about this, and retrying could undo it. Check what happened."
         } else if moved {
-            "The project’s folder or trust changed since, so it can’t be retried. Check what happened."
+            "The project’s folder changed since, so it can’t be retried. Check what happened."
         } else {
             "Access was renewed since, so it can’t be retried safely. Check what happened."
         };

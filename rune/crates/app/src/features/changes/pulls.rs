@@ -6,7 +6,7 @@
 use super::{Place, access, at, place, tree, typed, words, writes};
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
-    Failure, Gate, fresh_id,
+    Failure, Gate, Prepared, fresh_id,
     protocol::{
         CreatePull, ListPulls, PublishedPull, Pull, PullDetails, PullList, ReadPull, ReviewThread,
         methods,
@@ -17,6 +17,8 @@ use rune_kit::{
     Badge, BadgeVariant, ButtonVariant, Callout, Checkbox, Divider, Kit, ScrollBar, TextArea,
     TextInput,
 };
+use serde::Deserialize;
+use serde_json::Value;
 
 /// Where most pull requests go, filled in to start with.
 const BASE: &str = "main";
@@ -489,6 +491,7 @@ fn publish(app: &mut App, plan: Plan) {
         words::name(&plan.repository)
     );
     let project = place.project.clone();
+    let sent = input.clone();
     writes::send(
         app,
         methods::PULL_CREATE,
@@ -496,33 +499,16 @@ fn publish(app: &mut App, plan: Plan) {
         &project,
         label,
         move |app, result: Result<PublishedPull, _>| {
-            if let Ok(made) = &result {
-                app.notify(format!("Published pull request #{}", made.pull.number));
-                typed(app, &place, |_, draft| {
-                    draft.published(&plan.title, plan.body.as_deref());
-                });
-            }
+            let result = match result {
+                Ok(made) => return published(app, &sent, made),
+                Err(failure) => failure,
+            };
             if !at(app, &place) {
                 return;
             }
             let state = pulls(app);
             match result {
-                Ok(made) => {
-                    state.moved = (!made.head_matches).then(|| {
-                        format!(
-                            "The branch moved while this was being published. It starts at {}, not {} which you reviewed.",
-                            words::sha(&made.pull.head_oid),
-                            words::sha(&plan.commit)
-                        )
-                    });
-                    state.asked = Some((plan.repository, None));
-                    state.only_branch = false;
-                    state.list = None;
-                    open(app, made.pull.number);
-                    load(app);
-                    app.follow = Some(("pull-back".into(), &["pull-create"]));
-                }
-                Err(failure) if failure.uncertain() => {
+                failure if failure.uncertain() => {
                     state.lost = Some(Lost {
                         request: request_id,
                         repository: plan.repository,
@@ -532,13 +518,58 @@ fn publish(app: &mut App, plan: Plan) {
                     });
                     look(app);
                 }
-                Err(failure) => {
+                failure => {
                     state.trouble = Some(failure);
                     tree::refresh(app, true);
                 }
             }
         },
     );
+}
+
+/// Show the new pull request, and say so if it isn't quite what was reviewed.
+fn published(app: &mut App, sent: &CreatePull, made: PublishedPull) {
+    app.notify(format!("Published pull request #{}", made.pull.number));
+    let place = Place {
+        project: sent.project_id.clone(),
+        thread: sent.thread_id.clone(),
+    };
+    typed(app, &place, |_, draft| {
+        draft.published(&sent.title, sent.body.as_deref());
+    });
+    let moved = (!made.head_matches).then(|| {
+        format!(
+            "The branch moved while this was being published. It starts at {}, not {} which you reviewed.",
+            words::sha(&made.pull.head_oid),
+            words::sha(&sent.expected_head)
+        )
+    });
+    if !at(app, &place) {
+        if let Some(moved) = moved {
+            app.notify(format!("Pull request #{}: {moved}", made.pull.number));
+        }
+        return;
+    }
+    let state = pulls(app);
+    state.lost = None;
+    state.moved = moved;
+    state.asked = Some((sent.repository.clone(), None));
+    state.only_branch = false;
+    state.list = None;
+    open(app, made.pull.number);
+    load(app);
+    app.follow = Some(("pull-back".into(), &["pull-create"]));
+}
+
+/// A publication that was lost went through.
+pub(super) fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    if item.method != methods::PULL_CREATE.name() {
+        return;
+    }
+    let sent = serde_json::from_str::<CreatePull>(item.body());
+    if let (Ok(sent), Ok(made)) = (sent, PublishedPull::deserialize(value)) {
+        published(app, &sent, made);
+    }
 }
 
 /// Ask GitHub what it has for the branch, before anything else is offered.

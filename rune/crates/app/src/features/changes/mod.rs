@@ -21,9 +21,10 @@ mod writes;
 mod tests;
 
 use crate::{App, Hint, Pane, ui};
-use lil_rune_core::{model::Thread, protocol::methods};
+use lil_rune_core::{Prepared, model::Thread, protocol::methods};
 use rune::{Cx, El, Tx, col, row};
 use rune_kit::{ControlSize, Kit, SegmentedControl, Select, SelectOption, SelectState};
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 pub const METHODS: &[&str] = &[
@@ -213,6 +214,12 @@ fn typed(app: &mut App, place: &Place, change: impl FnOnce(&mut tree::Draft, &mu
     } else if let Some((commit, request)) = state.drafts.get_mut(place) {
         change(commit, request);
     }
+}
+
+/// The server did this after all. Its first answer was lost.
+pub fn resumed(app: &mut App, item: &Prepared, value: &Value) {
+    pulls::resumed(app, item, value);
+    restore::resumed(app, item);
 }
 
 pub fn refresh(app: &mut App, hint: &Hint) {

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{App, app::Confirm, ui};
 use lil_rune_core::{
-    Failure, Gate, fresh_id,
+    Failure, Gate, Prepared, fresh_id,
     model::{Activity, Open, Thread},
     protocol::{Access, PreviewRestore, RestoreFile, RestorePreview, methods},
 };
@@ -141,6 +141,22 @@ pub(super) fn settled_elsewhere(app: &mut App) {
         }
         adopt(app);
         preview(app);
+    }
+}
+
+fn close(app: &mut App) {
+    app.features.changes.turns.restore = None;
+    app.follow = Some(("turn-files".into(), &["restore-back", "restore-body"]));
+}
+
+/// A restore that was lost went through.
+pub(super) fn resumed(app: &mut App, item: &Prepared) {
+    if item.method != methods::CHANGES_RESTORE.name() {
+        return;
+    }
+    let sent = serde_json::from_str::<RestoreFile>(item.body());
+    if sent.is_ok_and(|sent| same(app, &sent.turn_id, &sent.path).is_some()) {
+        close(app);
     }
 }
 
@@ -314,10 +330,7 @@ fn send(app: &mut App, turn: String, path: String, state: String) {
             };
             page.sending = false;
             match result {
-                Ok(_) => {
-                    app.features.changes.turns.restore = None;
-                    app.follow = Some(("turn-files".into(), &["restore-back", "restore-body"]));
-                }
+                Ok(_) => close(app),
                 Err(failure) if failure.uncertain() => {
                     page.lost = Some(Lost {
                         request: request_id,

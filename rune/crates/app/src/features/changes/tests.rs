@@ -2404,3 +2404,71 @@ fn focus_stays_with_changes_that_moved_on() {
     until_text(&mut ui, "so nothing was committed");
     ui.leads("Show latest", "Back to files");
 }
+
+/// The app through a relay that can lose or hold replies.
+fn relayed(server: Server) -> (Ui, crate::recovery::Relay) {
+    let relay = crate::recovery::Relay::new(&server.url);
+    let (url, token) = (relay.url.clone(), Zeroizing::new(server.token.clone()));
+    let ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    (ui, relay)
+}
+
+/// GitHub took another commit than the one that was reviewed.
+#[test]
+fn a_pull_request_confirmed_later_still_says_the_branch_moved() {
+    use crate::recovery::{HOLD_REPLY, PASS, RELEASE, reconnect};
+    for late in [false, true] {
+        let github = GitHub::new();
+        let (mut ui, relay) = relayed(github.server());
+        let (thread, _) = github.ready(&mut ui);
+        compose(&mut ui);
+        github.mode("moved");
+        press(&mut ui, "Publish…");
+        relay.set(HOLD_REPLY);
+        press(&mut ui, "Publish");
+        let start = Instant::now();
+        while github.created() == 0 {
+            assert!(start.elapsed().as_secs() < 10);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        relay.set(PASS);
+        reconnect(&mut ui, &relay);
+        show(&mut ui, &thread);
+        view(&mut ui, View::Pulls);
+        if late {
+            relay.set(RELEASE);
+        } else {
+            press(&mut ui, "Retry same request");
+        }
+        ui.until("the answer", |app| app.unresolved.is_empty());
+        ui.until_says("Published at a different commit");
+        assert_eq!(github.created(), 1);
+        assert_eq!(ui.app().features.changes.pulls.draft.title(), "");
+    }
+}
+
+#[test]
+fn a_restore_confirmed_later_closes_its_page() {
+    use crate::recovery::{LOSE_REPLY, PASS};
+    let (mut ui, relay) = relayed(Server::start());
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("src/main.rs"), "fn main() {}\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    press(&mut ui, "Restore src/main.rs");
+    press(&mut ui, "Restore file…");
+    relay.set(LOSE_REPLY);
+    press(&mut ui, "Restore file");
+    ui.until("the loss", |app| app.unresolved.len() == 1);
+    relay.set(PASS);
+    ui.until("the stream", |app| app.live);
+    press(&mut ui, "Retry same request");
+    ui.until("the page to close", |app| {
+        app.unresolved.is_empty() && app.features.changes.turns.restore.is_none()
+    });
+    assert!(!ui.tree().contains("The file changed"));
+}

@@ -366,6 +366,21 @@ fn settle(app: &mut App) {
     }
 }
 
+/// The server refused this message, so it can be sent again.
+pub fn declined(app: &mut App, device: &str, request_id: &str) {
+    let drafts = &mut app.features.composer.drafts;
+    if !drafts.loaded || drafts.server.as_deref() != Some(device) {
+        return;
+    }
+    for draft in std::iter::once(&mut drafts.new).chain(drafts.threads.values_mut()) {
+        let ours = |pending: &mut Pending| pending.request_id == request_id;
+        if draft.pending.take_if(ours).is_some() {
+            draft.failure = None;
+        }
+    }
+    drafts::touch(app);
+}
+
 /// Whether the connected server's drafts are read.
 pub fn ready(app: &App) -> bool {
     drafts::current(app).is_some()

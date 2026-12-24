@@ -217,7 +217,7 @@ type Job = Box<dyn FnOnce() + Send>;
 #[derive(Default)]
 pub struct Drafts {
     /// The device these belong to.
-    server: Option<String>,
+    pub server: Option<String>,
     path: Option<PathBuf>,
     /// Whether the saved file was read. Nothing is written before that.
     pub loaded: bool,

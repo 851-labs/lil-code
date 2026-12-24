@@ -3,7 +3,9 @@
 //! [`App::load`] and [`App::send`].
 
 use crate::{
-    features::{self, FEATURES, accounts, composer, connection, devices, transcript, work},
+    features::{
+        self, FEATURES, accounts, changes, composer, connection, devices, transcript, work,
+    },
     shell::{FRAME, MAIN_MIN, PANEL_MIN},
 };
 use lil_rune_core::{
@@ -157,7 +159,7 @@ pub struct App {
     /// `None` until a server is verified. `connection` shows setup then.
     pub api: Option<Arc<Api>>,
     /// Bumped on every connect and disconnect. Late replies are dropped.
-    epoch: u64,
+    pub epoch: u64,
     /// The server last connected to. Typed text kept across a disconnect
     /// belongs to it.
     device: Option<String>,
@@ -389,6 +391,7 @@ impl App {
             Pulse::Ready => {
                 self.live = true;
                 self.stream_failure = None;
+                self.features.sidebar.stale();
                 self.refresh(&Hint::Everything);
             }
             Pulse::Changed(hint) => {
@@ -679,6 +682,9 @@ impl App {
                 let result = result.map(|(output, _)| output);
                 if result.is_ok() {
                     app.choose(&item);
+                    if item.method == CLIENT_ISSUE.name() && !connection::shows_tokens(app) {
+                        app.hold(&item);
+                    }
                 }
                 if let Err(failure) = &result
                     && failure.uncertain()
@@ -709,7 +715,8 @@ impl App {
         };
         let here = |api: &Arc<Api>| api.device_id() == then.device_id() && api.repeatable(item);
         // Until the drafts are read, nothing can be cleared from them.
-        let ready = composer::ready(self) || !shows(item);
+        let typed = shows(item) && item.method != CLIENT_ISSUE.name();
+        let ready = composer::ready(self) || !typed;
         let back = ready && self.api.as_ref().is_some_and(here);
         // The same device through another token shares its drafts.
         let device = self.api.as_ref().map(|api| api.device_id());
@@ -745,6 +752,7 @@ impl App {
                 }
             }
             Err(failure) if known && !quiet => {
+                composer::declined(self, then.device_id(), id);
                 self.notify(format!("{}: {failure}", item.label));
             }
             Err(_) if first && item.unsaved() && !quiet => {
@@ -767,7 +775,9 @@ impl App {
     /// had come.
     fn confirmed(&mut self, item: &Prepared, value: &Value) {
         let id = &item.request_id;
-        self.shown.insert(id.clone());
+        if item.method != CLIENT_ISSUE.name() {
+            self.shown.insert(id.clone());
+        }
         self.unresolved.retain(|entry| entry.item.request_id != *id);
         self.choose(item);
         composer::settled(self, id, value);
@@ -776,7 +786,32 @@ impl App {
         connection::resumed(self, item, value);
         devices::resumed(self, item, value);
         transcript::resumed(self, item, value);
+        changes::resumed(self, item, value);
         self.notify(format!("Confirmed: {}", item.label));
+    }
+
+    /// The server did this, but nobody saw what came of it. List it until a
+    /// person asks to see it.
+    pub fn hold(&mut self, item: &Prepared) {
+        let mut item = item.clone();
+        item.confirmed = true;
+        if let Some(api) = &self.api {
+            api.outbox.keep(&item);
+        }
+        self.unresolved
+            .retain(|entry| entry.item.request_id != item.request_id);
+        self.unresolved.push(Unresolved {
+            item,
+            failure: None,
+            retrying: false,
+        });
+        self.unresolved.sort_by_key(|entry| entry.item.made);
+    }
+
+    /// What came of a held request is on screen now.
+    pub fn seen(&mut self, request_id: &str) {
+        self.shown.insert(request_id.to_owned());
+        self.dismiss(request_id);
     }
 
     /// A confirmed choice settles the older ones about the same thing, and
@@ -818,8 +853,9 @@ impl App {
     fn place(&self, item: &Prepared) -> Option<Option<String>> {
         let input = item.value().ok()?;
         let project = match item.method.as_str() {
-            // These are about the project itself.
+            // These are about the project itself, or go to another device.
             method if method.starts_with("project.") => return None,
+            method if method.starts_with("remote.") => return None,
             method if method == CLIENT_ISSUE.name() && !tied(&input) => return None,
             // A conversation's first turn with access settles where it works.
             method if method == TURN_START.name() => {
@@ -835,20 +871,18 @@ impl App {
     }
 
     /// Whether repeating this would act in a different folder than the one it
-    /// was made for. A token for the old folder has ended with it.
+    /// was made for.
     pub fn moved(&self, item: &Prepared) -> bool {
-        let token = item.method == CLIENT_ISSUE.name();
-        if item.folder.is_none() || item.confirmed && !token {
-            return false;
-        }
-        // Changing trust alone ends a token too.
-        token && self.overtaken(item)
-            || self.placed(item) && self.place(item) != Some(item.folder.clone())
+        let tied = item.folder.is_some() && !item.confirmed;
+        let place = self.place(item).filter(|_| tied && self.placed(item));
+        place.is_some_and(|place| place != item.folder)
     }
 
-    /// Whether it's known yet where repeating this would act.
+    /// Whether it's known now where repeating this would act.
     pub fn placed(&self, item: &Prepared) -> bool {
-        item.folder.is_none() || self.features.sidebar.projects_ready()
+        item.folder.is_none()
+            || item.confirmed
+            || self.live && self.features.sidebar.projects_fresh() && self.place(item).is_some()
     }
 
     /// Resend the exact saved request. Only a person's press may call this.
@@ -860,6 +894,11 @@ impl App {
             self.overtaken(item) || self.moved(item) || !self.placed(item)
         }) {
             return;
+        }
+        let token = entry.is_some_and(|entry| entry.item.method == CLIENT_ISSUE.name());
+        if token && !matches!(self.route, Route::Settings(Section::Connection)) {
+            // A new token is only ever shown there.
+            self.go(Route::Settings(Section::Connection));
         }
         let Some(api) = self.api.clone() else {
             return;
@@ -1061,14 +1100,6 @@ fn choice(item: &Prepared) -> Option<Choice> {
         "account.remove" => {
             let thing = format!("account {}", text("accountId")?);
             (thing, all(&["name", "key", "login"]))
-        }
-        // Changing the project's folder or trust ends its tokens.
-        "client.issue" => {
-            if tied(&input) {
-                also.push("folder".into());
-            }
-            let token = format!("token {}", item.request_id);
-            (format!("project {}", text("projectId")?), vec![token])
         }
         "extension.enable" | "extension.revoke" => {
             let (project, path) = (text("projectId")?, text("path")?);
