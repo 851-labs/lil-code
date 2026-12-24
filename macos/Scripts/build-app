@@ -197,9 +197,13 @@ PLIST
         compiler=$(swiftc --version | sed -n '/Swift version/{p;q;}')
         /usr/bin/plutil -insert PixelbookToolchain -string "$compiler / SDK $linked_sdk" "$app/Contents/Info.plist"
         # Keep the original module paths in the checksum records so older benchmarks stay comparable.
-        local features=Sources/LilCode/Features
-        examples=$(/usr/bin/shasum -a 256 "$features"/Examples/{CodexExamples,WorkExamples,SampleImages,PlaybackActions}.swift \
-            "$features"/Conversation/MockClient.swift | sed "s|$features/|Sources/LilCodeClient/|" |
+        examples=$(/usr/bin/shasum -a 256 \
+            Sources/Pixelbook/Examples/{CodexExamples,WorkExamples,SampleImages}.swift \
+            Sources/Pixelbook/TranscriptBenchmarks/PlaybackActions.swift \
+            Sources/LilCode/Features/Conversation/MockClient.swift |
+            sed -e 's|Sources/Pixelbook/Examples/|Sources/LilCodeClient/Examples/|' \
+                -e 's|Sources/Pixelbook/TranscriptBenchmarks/|Sources/LilCodeClient/Examples/|' \
+                -e 's|Sources/LilCode/Features/|Sources/LilCodeClient/|' |
             /usr/bin/shasum -a 256 | cut -d ' ' -f 1)
         /usr/bin/plutil -insert PixelbookExamples -string "$examples" "$app/Contents/Info.plist"
     fi
