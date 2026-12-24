@@ -209,7 +209,9 @@ pub fn button(
     Button::new(label.to_owned())
         .variant(variant)
         .control_size(ControlSize::Regular)
-        .disabled(!enabled)
+        // Focus stays on a button that turns off while it works. Hard-disabling
+        // it would hand focus, and the next press, to some other action.
+        .aria_disabled(!enabled)
         .on_press(press)
         .build(k)
         .key(key.to_owned())

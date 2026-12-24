@@ -159,6 +159,10 @@ fn identity(app: &App, api: &Arc<Api>, k: &Kit) -> El {
             k.c.warning.fg,
             "Not live. This token can’t follow changes, so refresh to see them.",
         ),
+        (Some(_), _) if parts::stuck(app, k).is_some() => (
+            k.c.warning.fg,
+            "Not connected. What you see may be out of date.",
+        ),
         (Some(_), _) => (
             k.c.warning.fg,
             "Reconnecting. What you see may be out of date.",

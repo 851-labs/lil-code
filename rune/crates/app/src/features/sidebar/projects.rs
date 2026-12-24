@@ -371,7 +371,11 @@ fn submit(app: &mut App) {
             });
         }
         Editing::Move(project_id) => {
-            let label = format!("Change folder of {}", title(app, &project_id));
+            let label = format!(
+                "Change folder of {} to {}",
+                title(app, &project_id),
+                visible(&path)
+            );
             let input = Bind {
                 request_id: id,
                 project_id,

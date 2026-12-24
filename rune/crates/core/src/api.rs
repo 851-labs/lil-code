@@ -246,7 +246,9 @@ impl Api {
             .attempt(method.name(), input.clone(), &authority, grant)
             .await;
         // The refused read did nothing, so it can run again with new access.
-        if result.as_ref().is_err_and(Failure::revoked) {
+        // A tool may have started before its access ended, so it never does.
+        let runs = [MCP_CALL.name(), MCP_DISCOVER.name()].contains(&method.name());
+        if !runs && result.as_ref().is_err_and(Failure::revoked) {
             // Unless this app's own change just replaced it, a person decides.
             if self.issue(&authority) != before {
                 result = self.attempt(method.name(), input, &authority, grant).await;
@@ -256,11 +258,7 @@ impl Api {
             // A read changes nothing, so a lost reply is only a lost connection.
             // The server also calls these two reads, but they run a program.
             .map_err(|failure| match failure {
-                Failure::Unconfirmed
-                    if ![MCP_CALL.name(), MCP_DISCOVER.name()].contains(&method.name()) =>
-                {
-                    Failure::Offline
-                }
+                Failure::Unconfirmed if !runs => Failure::Offline,
                 other => other,
             })
     }

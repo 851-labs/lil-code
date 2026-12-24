@@ -173,6 +173,9 @@ pub struct App {
     pub open_link: Option<String>,
     pub shared: Shared,
     pub unresolved: Vec<Unresolved>,
+    /// The newest confirmed choice about each thing, so an older one that's
+    /// still unconfirmed can't undo it.
+    chosen: Vec<Prepared>,
     pub confirm: Option<Confirm>,
     /// Counts questions. Each is a new dialog, so focus never carries over
     /// from another one's button.
@@ -241,6 +244,7 @@ impl App {
             open_link: None,
             shared: Shared::default(),
             unresolved: vec![],
+            chosen: vec![],
             confirm: None,
             asked: 0,
             focus: None,
@@ -314,6 +318,7 @@ impl App {
         self.ahead.clear();
         self.shared = Shared::default();
         self.unresolved.clear();
+        self.chosen.clear();
         self.confirm = None;
         self.features.forget();
     }
@@ -574,16 +579,13 @@ impl App {
         };
         let epoch = self.epoch;
         let sent = item.clone();
-        let older: Vec<String> = self
-            .unresolved
-            .iter()
-            .filter(|entry| overtakes(&item, &entry.item))
-            .map(|entry| entry.item.request_id.clone())
-            .collect();
         let work = async move { api.command::<O>(&sent).await };
         self.link.run(work, move |app, result: Outcome<O>| {
             if app.epoch != epoch {
                 return;
+            }
+            if result.is_ok() {
+                app.choose(&item);
             }
             if let Err(failure) = &result
                 && failure.uncertain()
@@ -593,20 +595,43 @@ impl App {
                     failure: Some(failure.clone()),
                     retrying: false,
                 });
-            }
-            if result.is_ok() {
-                for id in &older {
-                    if app.unresolved_mut(id).is_some_and(|entry| !entry.retrying) {
-                        app.dismiss(id);
-                    }
-                }
+                app.unresolved.sort_by_key(|entry| entry.item.made);
             }
             done(app, result);
         });
     }
 
+    /// A confirmed choice settles the older ones about the same thing.
+    fn choose(&mut self, item: &Prepared) {
+        let older: Vec<String> = self
+            .unresolved
+            .iter()
+            .filter(|entry| !entry.retrying && overtakes(item, &entry.item))
+            .map(|entry| entry.item.request_id.clone())
+            .collect();
+        for id in &older {
+            self.dismiss(id);
+        }
+        if subject(&item.method).is_some() {
+            self.chosen.retain(|old| !overtakes(item, old));
+            self.chosen.push(item.clone());
+        }
+    }
+
+    /// Whether a newer choice about the same thing was made, confirmed or not.
+    /// Repeating this one could undo it.
+    pub fn overtaken(&self, item: &Prepared) -> bool {
+        let waiting = self.unresolved.iter().map(|entry| &entry.item);
+        waiting.chain(&self.chosen).any(|new| overtakes(new, item))
+    }
+
     /// Resend the exact saved request. Only a person's press may call this.
     pub fn retry(&mut self, request_id: &str) {
+        let mut entries = self.unresolved.iter();
+        let entry = entries.find(|entry| entry.item.request_id == request_id);
+        if entry.is_none_or(|entry| self.overtaken(&entry.item)) {
+            return;
+        }
         let Some(api) = self.api.clone() else {
             return;
         };
@@ -631,6 +656,7 @@ impl App {
             match result {
                 Ok(value) => {
                     app.unresolved.retain(|entry| entry.item.request_id != id);
+                    app.choose(&sent);
                     composer::settled(app, &id, &value);
                     work::settled(app, &sent);
                     accounts::resumed(app, &sent, &value);
@@ -698,25 +724,19 @@ impl App {
 /// Whether a newer choice replaces an older one, so that repeating the older
 /// one would undo it. For example, turning tasks off after turning them on.
 fn overtakes(new: &Prepared, old: &Prepared) -> bool {
-    let subject = |method: &str| -> Option<(&'static str, &'static [&'static str])> {
-        Some(match method {
-            "extension.enable" | "extension.revoke" => ("extension", &["projectId", "path"]),
-            "preferences.set" => ("preference", &["key"]),
-            "project.bind" => ("folder", &["projectId"]),
-            "project.update" => ("project", &["projectId"]),
-            "section.rename" => ("section", &["sectionId"]),
-            "sidebar.group" => ("grouping", &[]),
-            "task.configure" => ("tasks", &[]),
-            "task.pause" => ("task", &["taskId"]),
-            "thread.update" => ("conversation", &["threadId"]),
-            _ => return None,
-        })
-    };
+    if new.made <= old.made {
+        return false;
+    }
     let Some((kind, names)) = subject(&new.method) else {
         return false;
     };
     let (Ok(now), Ok(before)) = (new.value(), old.value()) else {
         return false;
+    };
+    // Pinning and moving both decide where a conversation is listed.
+    let changes = |name: &str| match name {
+        "pinned" | "placement" => !now["pinned"].is_null() || !now["placement"].is_null(),
+        _ => !now[name].is_null(),
     };
     subject(&old.method).is_some_and(|(other, _)| other == kind)
         && names.iter().all(|name| now[name] == before[name])
@@ -724,7 +744,24 @@ fn overtakes(new: &Prepared, old: &Prepared) -> bool {
         && (kind != "conversation"
             || before
                 .as_object()
-                .is_some_and(|fields| fields.iter().all(|(name, value)| value.is_null() || !now[name].is_null())))
+                .is_some_and(|fields| fields.iter().all(|(name, value)| value.is_null() || changes(name))))
+}
+
+/// What a command decides, and the inputs that name it. Repeating one of these
+/// late could undo a newer choice.
+fn subject(method: &str) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match method {
+        "extension.enable" | "extension.revoke" => ("extension", &["projectId", "path"]),
+        "preferences.set" => ("preference", &["key"]),
+        "project.bind" => ("folder", &["projectId"]),
+        "project.update" => ("project", &["projectId"]),
+        "section.rename" => ("section", &["sectionId"]),
+        "sidebar.group" => ("grouping", &[]),
+        "task.configure" => ("tasks", &[]),
+        "task.pause" => ("task", &["taskId"]),
+        "thread.update" => ("conversation", &["threadId"]),
+        _ => return None,
+    })
 }
 
 /// Input for the many methods that take none.

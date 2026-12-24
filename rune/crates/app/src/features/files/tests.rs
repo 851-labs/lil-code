@@ -820,9 +820,8 @@ fn an_untrusted_project_explains_trust_and_opens_once_trusted() {
     bind(&desk, true);
     desk.lists();
     desk.until_shown("treeitem", "README.md");
-    desk.act(|app| {
-        app.shared.projects[0].trusted = false;
-    });
+    bind(&desk, false);
+    desk.lists();
     desk.press("button", "Project settings");
     assert!(matches!(desk.app().route, Route::Settings(_)));
 }

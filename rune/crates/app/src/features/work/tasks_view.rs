@@ -66,7 +66,7 @@ pub fn section(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El 
     if let Some((id, failure)) = &tasks.problem
         && !list.tasks.iter().any(|task| &task.task_id == id)
     {
-        page = page.child(ui::failure(k, failure));
+        page = page.child(ui::failure(k, failure).key("tasks-problem"));
     }
     page = page.child(if tasks.draft.open {
         draft_view::form(app, k, cx, layer)

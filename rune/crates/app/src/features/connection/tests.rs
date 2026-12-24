@@ -1020,3 +1020,56 @@ fn a_slow_keychain_never_files_a_token_under_another_address() {
     });
     assert!(!saved(&mut ui).token_kept);
 }
+
+/// The server on this Mac restarts under a draft, first with the same options
+/// and then with others.
+#[test]
+fn a_restart_with_other_options_says_so_and_offers_a_way_back() {
+    let mut ui = Ui::unconnected(Server::start());
+    choose_mac(&mut ui);
+    press(&mut ui, "button", "Server options");
+    press(&mut ui, "checkbox", "Let agents use the network");
+    press(&mut ui, "button", "Start server");
+    ui.until("a live managed server", |app| app.live);
+    let running = Running::of(&mut ui);
+    let chosen = lil_rune_core::Launch {
+        provider_network: true,
+        ..Default::default()
+    };
+    let data = ui.app().data.clone();
+    ui.until_shown("textbox", "Message");
+    ui.fill("Message", "half a thought");
+    let first = running.1.clone();
+    let start = |ui: &mut Ui, launch: lil_rune_core::Launch| {
+        let work = lil_rune_core::connect_managed(running.0.clone(), launch, &data, 0);
+        ui.tokio.block_on(work).unwrap().endpoint().unwrap().clone()
+    };
+    ui.tokio.block_on(running.0.stop(&first)).unwrap();
+    ui.until("the gap", |app| !app.live);
+    let second = start(&mut ui, chosen.clone());
+    ui.until("the new run", move |app| {
+        app.live && app.api.as_ref().unwrap().endpoint().unwrap().instance_id == second.instance_id
+    });
+    ui.until_shown("textbox", "Message");
+    ui.until_says("half a thought");
+
+    let second = ui.app().api.as_ref().unwrap().endpoint().unwrap().clone();
+    ui.tokio.block_on(running.0.stop(&second)).unwrap();
+    ui.until("the gap", |app| !app.live);
+    let third = start(&mut ui, lil_rune_core::Launch::default());
+    ui.until("a problem", |app| {
+        app.features.connection.setup.problem.is_some()
+    });
+    ui.until_says("Not connected: The server is running with other options");
+    assert!(!ui.tree().contains("Reconnecting"));
+    ui.audit();
+    ui.snap("connection-stuck");
+
+    // Nothing tries again by itself, so there's a button.
+    ui.tokio.block_on(running.0.stop(&third)).unwrap();
+    let fourth = start(&mut ui, chosen);
+    ui.press("button", "Reconnect");
+    ui.until("the way back", |app| app.live);
+    ui.until_says("half a thought");
+    ui.tokio.block_on(running.0.stop(&fourth)).unwrap();
+}

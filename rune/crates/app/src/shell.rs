@@ -458,6 +458,12 @@ fn banner(app: &App, k: &Kit) -> Option<El> {
     if app.live {
         return None;
     }
+    // A failed attempt to join the restarted server isn't repeated by itself.
+    if app.stream_failure.is_some()
+        && let Some(callout) = connection::stuck(app, k)
+    {
+        return Some(callout);
+    }
     let (title, words) = if app.stream_failure.as_ref()?.is("forbidden") {
         (
             "Live updates are off",
@@ -503,12 +509,16 @@ fn recovery(app: &App, k: &Kit) -> Option<El> {
             words.push('.');
         }
         // After access is renewed the server would run it a second time.
-        let repeatable = app
-            .api
-            .as_ref()
-            .is_some_and(|api| api.repeatable(&entry.item));
+        let overtaken = app.overtaken(&entry.item);
+        let repeatable = !overtaken
+            && app
+                .api
+                .as_ref()
+                .is_some_and(|api| api.repeatable(&entry.item));
         let next = if repeatable {
             "Check what happened before retrying."
+        } else if overtaken {
+            "You made a newer choice about this, and retrying could undo it. Check what happened."
         } else {
             "Access was renewed since, so it can’t be retried safely. Check what happened."
         };

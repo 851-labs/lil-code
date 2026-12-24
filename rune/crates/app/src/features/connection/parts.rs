@@ -2,9 +2,9 @@
 
 use super::{
     connect,
-    problem::{Advice, Fix, advice},
+    problem::{Advice, Doing, Fix, advice},
 };
-use crate::{App, app::Confirm, ui};
+use crate::{App, Route, Section, app::Confirm, ui};
 use rune::{Color, El, FileDialogOptions, TextEdit, Tx, col, el, row, text};
 use rune_kit::{ButtonVariant, Callout, Checkbox, Kit, TextInput};
 use std::path::PathBuf;
@@ -31,6 +31,49 @@ pub fn problem(app: &App, k: &Kit) -> Option<El> {
         )));
     }
     Some(callout.build(k).key("problem").role("alert"))
+}
+
+/// Why the app stopped trying to reach its server while its pages are still
+/// open, for the banner above them.
+pub fn stuck(app: &App, k: &Kit) -> Option<El> {
+    let setup = &app.features.connection.setup;
+    let (failure, doing) = setup.problem.as_ref()?;
+    if app.live || setup.busy.is_some() || !matches!(doing, Doing::Connecting(_)) {
+        return None;
+    }
+    let Advice { title, words, .. } = advice(failure, *doing);
+    let actions = row()
+        .gap(8.0)
+        .child(ui::button(
+            k,
+            "stuck-again",
+            "Reconnect",
+            ButtonVariant::Neutral,
+            true,
+            |app, _| {
+                connect::reconnect(app);
+                app.after_notice();
+            },
+        ))
+        .child(ui::button(
+            k,
+            "stuck-settings",
+            "Connection settings",
+            ButtonVariant::Ghost,
+            app.route != Route::Settings(Section::Connection),
+            |app, _| app.go(Route::Settings(Section::Connection)),
+        ));
+    Some(
+        Callout::warning()
+            .title(format!("Not connected: {title}"))
+            .description(format!(
+                "{words} What you see may be out of date. What you’ve typed is kept."
+            ))
+            .child(actions)
+            .build(k)
+            .key("stale")
+            .role("alert"),
+    )
 }
 
 pub fn ask_renew(app: &mut App) {

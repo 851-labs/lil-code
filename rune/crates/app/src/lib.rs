@@ -13,6 +13,8 @@ pub mod features;
 #[cfg(test)]
 mod keyboard;
 pub mod keychain;
+#[cfg(test)]
+mod recovery;
 pub mod shell;
 #[cfg(test)]
 pub mod testing;

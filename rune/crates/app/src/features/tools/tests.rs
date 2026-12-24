@@ -923,3 +923,72 @@ fn an_optional_secret_is_masked_and_forgotten_too() {
     let forgotten = !ui.tree().contains("hunter2");
     assert!(masked && forgotten);
 }
+
+/// The folder changes while a tool runs, which ends the tool's access and
+/// renews this app's. The tool may have done its work already.
+#[test]
+fn a_running_tool_is_not_run_again() {
+    let managed = Arc::new(Managed::new());
+    let service = managed.clone();
+    let mut ui = Ui::with(Server::start(), move |_| {
+        Box::pin(async move { service.connect().await })
+    });
+    let folder = ui.server.repository("Sample");
+    let path = program(&ui);
+    let api = ui.app().api.clone().unwrap();
+    let input = Register {
+        request_id: fresh_id(),
+        path: folder.to_str().unwrap().into(),
+        name: Some("Sample".into()),
+        trusted: true,
+    };
+    let item = Prepared::new(
+        PROJECT_REGISTER,
+        &input,
+        lil_rune_core::Authority::Owner,
+        "Add",
+    )
+    .unwrap();
+    ui.tokio.block_on(api.send(&item)).unwrap();
+    ui.until("the project", |app| app.shared.projects.len() == 1);
+    ui.act(|app| app.go(Route::Settings(Section::Tools)));
+    press(&mut ui, "combobox", "Project");
+    press(&mut ui, "option", "Sample");
+    approve(&mut ui, &path, false, &["slow"]);
+    press(&mut ui, "button", "Use slow");
+    let moved = ui.server.repository("Moved");
+    run_tool(&mut ui, "Run tool");
+    // The program has the call and is working on it.
+    let profile = managed.dir.path().canonicalize().unwrap().join("profile");
+    let started = || {
+        fs::read_dir(&profile)
+            .unwrap()
+            .flatten()
+            .filter(|f| f.file_name().to_string_lossy().starts_with("tool-"))
+            .flat_map(|f| fs::read_dir(f.path()).into_iter().flatten().flatten())
+            .any(|f| f.path().join("in-flight").is_file())
+    };
+    let since = Instant::now();
+    while !started() {
+        assert!(since.elapsed() < Duration::from_secs(9));
+        ui.settle();
+    }
+    ui.settle();
+    ui.act(|app| app.go(Route::Settings(Section::Projects)));
+    ui.press("button", "Change folder Sample");
+    ui.fill("Folder path", moved.to_str().unwrap());
+    ui.press("radio", "Trust this folder");
+    ui.press("button", "Use this folder");
+    let calls = |app: &App| {
+        let log = app.api.as_ref().unwrap().log();
+        log.iter().filter(|call| call.method == "mcp.call").count()
+    };
+    wait(&mut ui, "the tool's end", |app| calls(app) > 0);
+    std::thread::sleep(Duration::from_millis(400));
+    ui.settle();
+    let calls = calls(ui.app());
+    let endpoint = api.endpoint().unwrap().clone();
+    ui.act(App::disconnect);
+    ui.tokio.block_on(managed.profile.stop(&endpoint)).unwrap();
+    assert_eq!(calls, 1, "the tool was run again without a press");
+}

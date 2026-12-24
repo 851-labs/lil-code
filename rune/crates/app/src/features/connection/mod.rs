@@ -13,6 +13,7 @@ mod tests;
 mod tokens;
 
 pub use connect::reconnect;
+pub use parts::stuck;
 pub use tokens::recover as recover_token;
 
 use crate::{App, Hint, Route, Section, ui};

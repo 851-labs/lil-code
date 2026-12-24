@@ -12,6 +12,8 @@ use std::{
     io::Write,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::SystemTime,
 };
 use zeroize::Zeroizing;
 
@@ -33,6 +35,9 @@ pub struct Prepared {
     /// recognized only from the same one. Empty until [`crate::Api::prepare`]
     /// fills it in, which every command of the app goes through.
     pub(crate) issue: String,
+    /// When the person asked, in nanoseconds since 1970. Never the same twice,
+    /// so of two choices about one thing it's clear which is newer.
+    pub made: u64,
     #[serde(skip)]
     pub(crate) private: bool,
 }
@@ -70,6 +75,7 @@ impl Prepared {
             private: PRIVATE.contains(&method.name()),
             body: Zeroizing::new(body.to_string()),
             issue: String::new(),
+            made: moment(),
         })
     }
 
@@ -82,6 +88,16 @@ impl Prepared {
     pub fn body(&self) -> &str {
         &self.body
     }
+}
+
+fn moment() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos() as u64);
+    let next = |last: u64| Some(now.max(last + 1));
+    LAST.try_update(Ordering::SeqCst, Ordering::SeqCst, next)
+        .map_or(now, |last| now.max(last + 1))
 }
 
 impl std::fmt::Debug for Prepared {
@@ -173,13 +189,11 @@ impl Outbox {
             .flatten()
             .filter(|entry| entry.path().extension().is_none())
             .filter_map(|entry| {
-                let time = entry.metadata().ok()?.modified().ok()?;
-                let item: Prepared = serde_json::from_slice(&fs::read(entry.path()).ok()?).ok()?;
-                Some((time, item))
+                serde_json::from_slice::<Prepared>(&fs::read(entry.path()).ok()?).ok()
             })
             .collect();
-        items.sort_by_key(|(time, _)| *time);
-        items.into_iter().map(|(_, item)| item).collect()
+        items.sort_by_key(|item| item.made);
+        items
     }
 }
 
