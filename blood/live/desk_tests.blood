@@ -152,3 +152,20 @@ test "sidebar edits show at once, go one by one, and follow a new section’s re
     d.play(window, mut p, [])
     assert p.app.state.directory is .Some(left) && left.sections[0].members.is_empty()
 }
+
+test "a closed window’s unsent text can be reopened once" {
+    let (d, first, p) = seated([])?
+    let second = d.open(first)
+    let q = Played { app: new_app() }
+    d.play(second, mut q, [])
+    let _ = q.app.perform(.Write("left behind"))
+    let left = q.app.drafts.value.clone()
+    assert !d.can_reopen(first)
+    let _ = d.close(second, q.app)
+    assert d.can_reopen(first)
+
+    let third = d.reopen(first) ?? 0
+    let again = Played { app: new_app() }
+    d.play(third, mut again, [left])
+    assert third != 0 && again.app.drafts.input("").text == "left behind" && !d.can_reopen(first)
+}

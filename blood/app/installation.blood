@@ -1,0 +1,18 @@
+/// Where this installation keeps its own things. It never shares the Swift app's.
+namespace app
+
+/// The folder for the server's profile, the drafts and the token. `LIL_CODE_BLOOD_FOLDER` names a
+/// throwaway one for trying the app out.
+fn data_folder() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("LIL_CODE_BLOOD_FOLDER") is .Some(folder) { return folder }
+    let home = std.sys.Env.var_non_empty("HOME") ?? "/"
+    std.path.join(std.path.join(home, "Library/Application Support"), client.APP_NAME)
+}
+
+/// The `lil-code` program shipped beside the app, or the one that `LIL_CODE_HELPER` names.
+fn helper_path(executable: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let beside = std.path.join(std.path.parent(executable) ?? "/", "lil-code")
+    if std.sys.Fs.exists(beside) ?? false { return beside }
+    std.sys.Env.var_non_empty("LIL_CODE_HELPER") ?? beside
+}
+fn setup(folder: str) -> live.Setup { live.Setup { profile: std.path.join(folder, "server"), folder: folder.clone() } }

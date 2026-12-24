@@ -131,6 +131,7 @@ priv fn Seat.restore(mut s: Seat, free: Vec<model.SavedWindow>, session: str) ->
     let unfinished = [w.clone() for w in [w.reopening_draft() ?? model.SavedWindow {} for w in free] if !w.id.is_empty()]
     let own = free.find({ w => w.id == s.saved })
     let value = own.clone() ?? model.SavedWindow {}
+    if s.bound is .None && value.reopening_draft() is .Some(open) { value = open.clone() }
     if own is .None && s.first && s.saved.is_empty() && !unfinished.is_empty() { value = unfinished[0].clone() }
     if value.id.is_empty() { value.id = if s.saved.is_empty() { new_window_id(session) } else { s.saved.clone() } }
     s.saved = value.id.clone()

@@ -64,8 +64,9 @@ pub fn ConversationModel.edit<R>(m: ConversationModel, f: (mut model.App) -> R f
     m.me().edit { s => f(mut s.app) }
 }
 
+/// Draws what changed and passes the rest on. For effects of a change made with `edit`.
 /// The app has changed already, so a callback may send the next action.
-priv fn ConversationModel.carry_out(m: ConversationModel, move effects: Vec<model.Effect>) needs { mac.UI } {
+pub fn ConversationModel.carry_out(m: ConversationModel, move effects: Vec<model.Effect>) needs { mac.UI } {
     let changed = false
     let threads: Vec<str> = []
     let rest: Vec<model.Effect> = []

@@ -30,6 +30,8 @@ pub enum Delivery {
     /// Every window shows the workspace again.
     Everyone
     Act { window: u64, action: model.Action }
+    /// A few words at the bottom of the sidebar.
+    Notice { window: u64, text: str }
     /// The window's new drafts are here. Call `bind`.
     Drafts { window: u64, drafts: LoadedDrafts }
 }
@@ -42,6 +44,7 @@ pub struct Desk {
     priv opened: Vec<str> = []
     priv made: u64 = 0
 }
+pub fn Desk.new() -> Desk { Desk {} }
 @derive(Copy) struct Waiting { ticket: u64, window: u64, purpose: Purpose }
 @derive(Copy, Eq) enum Purpose { Request(u64), Save, Load }
 
@@ -81,14 +84,22 @@ pub fn Desk.open(mut d: Desk, beside: u64) -> u64 {
 pub fn Desk.reopen(mut d: Desk, beside: u64) -> Option<u64> {
     let i = d.index(beside) ?? return .None
     let saved = d.windows[i].others.pop() ?? return .None
+    for seat in mut d.windows { seat.others.retain { other => other != saved } }
     let id = d.open(beside)
     let at = d.windows.len() - 1
     d.windows[at].saved = saved
     .Some(id)
 }
-pub fn Desk.close(mut d: Desk, window: u64) -> Vec<Errand> {
+pub fn Desk.can_reopen(d: Desk, beside: u64) -> bool { d.index(beside) is .Some(i) && !d.windows[i].others.is_empty() }
+/// Forgets a window. Another one with the same project and account can reopen its unsent text.
+pub fn Desk.close(mut d: Desk, window: u64, app: model.App) -> Vec<Errand> {
+    let i = d.index(window) ?? return []
+    let left = d.windows[i].clone()
     d.windows.retain { s => s.id != window }
     d.waiting.retain { w => w.window != window }
+    if app.drafts.value.reopening_draft() is .Some(_) {
+        for seat in mut d.windows { if seat.bound == left.bound && !left.is_moving() { seat.others.push(left.saved.clone()) } }
+    }
     d.reopened()
 }
 fn Desk.index(d: Desk, window: u64) -> Option<u64> { d.windows.find_index { s => s.id == window } }
@@ -117,7 +128,7 @@ pub fn Desk.hear(mut d: Desk, update: Update) -> (Vec<Delivery>, Vec<Errand>) {
             let .Request(asked) = w.purpose else { return ([], []) }
             ([.Act { window: w.window, action: .Reply { ticket: asked, result: result.clone() } }], [.Refresh])
         }
-        .Answer(.Sidebar { ticket, section, failure }) => ([.Everyone], d.arranged(ticket, section, failure.is_none()))
+        .Answer(.Sidebar { ticket, section, failure }) => d.arranged(ticket, section, failure.is_none())
     }
 }
 
@@ -159,7 +170,7 @@ priv fn Desk.refuse(mut d: Desk, own: u64, ticket: u64, failure: model.Conversat
 priv fn Desk.intend(mut d: Desk, i: u64, mut app: model.App, intent: model.WindowIntent) -> Handled {
     if d.windows[i].is_moving() { return Handled {} }
     match intent {
-        .Organize(edit) => return d.organize(mut app, edit)
+        .Organize(edit) => return d.organize(d.windows[i].id, edit)
         .LoadOlder(thread) => return Handled { errands: [.Older(thread.clone())] }
         .Recover(.Refresh) if app.drafts.problem => return Handled { effects: app.drafts.flush() }
         .Recover(.Refresh | .Reconnect) => {

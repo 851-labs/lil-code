@@ -1,0 +1,32 @@
+/// The last look at an action before it is allowed or declined, ported from `ApprovalSheet.swift`.
+namespace client
+
+/// Shows the complete request as plain text that can be selected. Opening the sheet, closing it
+/// or pressing Return on the default button does nothing to the action.
+pub fn confirm_approval(window: mac.Obj, details: str, allow: bool, move done: objc.ObjcBlock<fn(bool) -> ()>) needs { mac.UI } {
+    let alert = mac.NSAlert.make()
+    let answer = alert.call_flag(move done)
+    alert.set_message_text(if allow { "Allow this action once?" } else { "Decline this action?" })
+    alert.set_informative_text("Review the exact request and its project before confirming.")
+    let _ = alert.add_button_with_title("Cancel")
+    let _ = alert.add_button_with_title(if allow { "Allow Once" } else { "Decline" })
+    alert.set_accessory_view(.Some(request_text(details)))
+    alert.begin_sheet_for(window, mac.Do.index() { response => answer.run(response == mac.NSAlertSecondButtonReturn) })
+}
+priv fn request_text(details: str) -> mac.Obj needs { mac.UI } {
+    let area = mac.NSScrollView.init_with_frame(mac.rect(0.0, 0.0, 480.0, 280.0))
+    area.set_has_vertical_scroller(true)
+    area.set_border_type(mac.NSBezelBorder)
+    let text = mac.NSTextView.init_with_frame(mac.rect(0.0, 0.0, 480.0, 280.0))
+    text.set_editable(false)
+    text.set_rich_text(false)
+    text.set_selectable(true)
+    text.set_horizontally_resizable(false)
+    text.set_autoresizing_mask(mac.NSViewWidthSizable)
+    text.set_text_container_inset(mac.size(6.0, 8.0))
+    text.set_font(.Some(mac.NSFont.monospaced_system_font_of_size_weight(mac.NSFont.small_system_font_size(), mac.NSFontWeightRegular())))
+    text.set_string(details)
+    text.set_accessibility_label("Full approval request")
+    area.set_document_view(.Some(text))
+    area
+}

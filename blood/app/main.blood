@@ -1,17 +1,41 @@
-/// Starts the app. Until the live connection lands, every window works with samples.
+/// Starts the app: on its own server, or with samples when it is asked to.
 namespace app
 
-priv fn start(review: bool, simulated: bool) needs { mac.UI } {
-    if review {
-        let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
-        client.review("build/review")
-        return
-    }
-    let preferences = client.DisplayPreferences.new(.Some(mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN)))
-    let conversations = client.ConversationModel.new(model.App.sample(model.MockClient {}))
-    client.Application.new(preferences, .None).run(conversations, if simulated { " · Simulation" } else { "" })
+/// Tells the main thread about the link's news.
+layer MainWake(bell: mac.Bell): live.Wake needs { mac.Ringer } { fn ring() { bell.ring() } }
+
+priv fn review() needs { mac.UI } {
+    let _ = mac.app().set_activation_policy(mac.NSApplicationActivationPolicyProhibited)
+    client.review("build/review")
 }
-pub fn main() needs { std.sys.Env } {
-    let (review, simulated) = (std.os.args().contains("--review"), std.os.args().contains("--simulate"))
-    provide { std.Unsafe } { provide { mac.Live } { mac.pooled() { => start(review, simulated) } } }
+priv fn preferences() -> client.DisplayPreferences needs { mac.UI } {
+    client.DisplayPreferences.new(.Some(mac.NSUserDefaults.init_with_suite_name(client.DEFAULTS_DOMAIN)))
+}
+priv fn simulate() needs { mac.UI } {
+    client.Application.new(preferences(), .None).run(client.ConversationModel.new(model.App.sample(model.MockClient {})), " · Simulation")
+}
+priv fn connect() needs { mac.UI, mac.Ringer, std.sys.Host, std.tasks.Tasks } {
+    let folder = data_folder()
+    let helper = helper_path(mac.NSBundle.main_bundle().executable_path())
+    let (link, line) = live.link()
+    let windows = LiveApplication.new(link, preferences())
+    let bell = mac.bell(mac.Do.run() { => windows.hear() })
+    provide { http.TlsNone, live.Helper.Program(helper), live.Secrets.Folder(std.path.join(folder, "secrets")), MainWake(bell) } {
+        let setup = setup(folder)
+        scope {
+            let work = fork { live.serve(line, setup) }
+            defer std.tasks.Task.cancel(move work)
+            windows.run()
+        }
+    }
+    link.close(move line)
+}
+
+pub fn main() needs { std.sys.Host } {
+    let arguments = std.os.args()
+    provide { std.Unsafe } { provide { mac.Live, mac.Ringer, std.tasks.PoolTasks } {
+        mac.pooled() { =>
+            if arguments.contains("--review") { review() } else if arguments.contains("--simulate") { simulate() } else { connect() }
+        }
+    } }
 }
