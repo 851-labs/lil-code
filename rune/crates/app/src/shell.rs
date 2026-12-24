@@ -537,6 +537,47 @@ mod tests {
     }
 
     #[test]
+    fn the_panel_never_crowds_out_the_conversation() {
+        let mut ui = Ui::start();
+        let made = ui.call(
+            "thread.start",
+            serde_json::json!({"requestId": "s", "agent": "fake", "access": "none", "prompt": "hello"}),
+        );
+        let id = made["threadId"].as_str().unwrap().to_owned();
+        ui.act(|app| {
+            app.open_thread(id);
+            app.inspector = app.inspector.with_width(900.0);
+            app.show_pane(crate::Pane::Files);
+        });
+        ui.until_shown("textbox", "Message");
+        ui.until_shown("radio", "Files");
+        for (width, height) in [(1240.0, 800.0), (900.0, 600.0), (760.0, 480.0)] {
+            ui.resize(width, height);
+            for _ in 0..60 {
+                ui.rt().frame(1.0 / 60.0);
+            }
+            let field = ui.rt().find_by_role("textbox", "Message").unwrap();
+            let tabs = ui.rt().find_by_role("radio", "Files").unwrap();
+            let ([x, _, w, _], [tabs, ..]) = (field.rect, tabs.rect);
+            ui.snap(&format!("panel-{width}"));
+            assert!(w >= 200.0, "{w} points left to write in at {width}");
+            assert!(x + w <= tabs, "the panel covers the message at {width}");
+            ui.audit();
+        }
+        // In the smallest window each side makes way for the other.
+        assert!(!ui.shows("textbox", "Search conversations"));
+        ui.press("button", "Show sidebar");
+        assert!(ui.shows("textbox", "Search conversations"));
+        assert!(!ui.app().inspector.is_open());
+        ui.press("button", "Show panel");
+        assert!(ui.shows("radio", "Files") && !ui.shows("textbox", "Search conversations"));
+        // A larger window brings back both, at the widths chosen for it.
+        ui.resize(1600.0, 800.0);
+        assert!(ui.shows("textbox", "Search conversations") && ui.shows("radio", "Files"));
+        assert_eq!(ui.app().panel_width(), 900.0);
+    }
+
+    #[test]
     fn a_lost_server_marks_the_window_stale() {
         let mut ui = Ui::start();
         ui.server.stop();

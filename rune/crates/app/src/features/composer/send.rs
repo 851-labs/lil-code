@@ -1,0 +1,412 @@
+//! Send a draft: upload what isn't uploaded yet, then make one request.
+//! Every step is a separate command. A failure at any step keeps the draft.
+
+use super::{
+    drafts::{self, Draft, Pending, Place, Sending},
+    files::{self, File, Progress},
+    load,
+};
+use crate::{App, Route, app::Confirm};
+use lil_rune_core::{
+    Failure, fresh_id,
+    protocol::{
+        Access, Ack, Cancel, QueueAdd, QueueReceipt, Receipt, Remote, StartThread, StartTurn,
+        SteerReceipt, SteerTurn,
+        methods::{
+            ATTACHMENT_UPLOAD, QUEUE_ADD, REMOTE_THREAD_START, REMOTE_TURN_CANCEL,
+            REMOTE_TURN_START, THREAD_START, TURN_START, TURN_STEER,
+        },
+    },
+};
+use std::path::PathBuf;
+
+const MAX_PROMPT: usize = 128 << 10;
+
+/// What a press does, frozen as it looked on screen.
+#[derive(Clone)]
+pub enum Act {
+    Start {
+        /// The request ID and attachments are filled in when it's sent.
+        input: Box<StartThread>,
+        host: Option<String>,
+    },
+    Reply {
+        /// The latest turn the person was looking at.
+        head: String,
+        access: Access,
+        /// Set when another device runs this conversation.
+        owner: Option<String>,
+    },
+    Steer {
+        turn: String,
+    },
+    Queue {
+        turn: String,
+    },
+}
+
+#[derive(Clone)]
+pub struct Plan {
+    pub place: Place,
+    pub project: Option<String>,
+    /// Names the action in the recovery list.
+    pub label: String,
+    pub act: Act,
+}
+
+/// Why this message can't be sent anywhere. Empty for an empty draft, which
+/// needs no explanation.
+pub fn problem(draft: &Draft, agent: Option<&str>, project: Option<&str>) -> Option<String> {
+    let text = &draft.edit.text;
+    if text.trim().is_empty() {
+        return Some(String::new());
+    }
+    if text.len() > MAX_PROMPT {
+        return Some(format!(
+            "This message is {} KB. Messages can be up to 128 KB.",
+            text.len().div_ceil(1024)
+        ));
+    }
+    if draft.files.is_empty() {
+        return None;
+    }
+    if project.is_none() {
+        return Some("Files need a project. Choose one or remove the files.".into());
+    }
+    let images = draft.files.iter().any(|file| file.media.image());
+    (images && agent.is_some_and(|agent| agent != "codex"))
+        .then(|| "Images need Codex. Remove them or choose a Codex conversation.".into())
+}
+
+/// Send, asking first when an earlier attempt may have worked.
+pub fn press(app: &mut App, plan: Plan) {
+    let draft = app.features.composer.drafts.at(&plan.place);
+    if draft.sending.is_some() {
+        return;
+    }
+    if draft.pending.is_none() {
+        return begin(app, plan);
+    }
+    app.ask(Confirm {
+        title: "Send this again?".into(),
+        body: "The last attempt may have worked. Check the conversation first. Sending again could do the same work twice.".into(),
+        action: "Send again".into(),
+        danger: false,
+        run: Box::new(|app| {
+            app.features.composer.drafts.at(&plan.place).pending = None;
+            begin(app, plan);
+        }),
+    });
+}
+
+fn begin(app: &mut App, plan: Plan) {
+    let draft = app.features.composer.drafts.at(&plan.place);
+    draft.failure = None;
+    draft.refused.clear();
+    step(app, plan);
+}
+
+fn step(app: &mut App, plan: Plan) {
+    let draft = app.features.composer.drafts.at(&plan.place);
+    let total = draft.files.len();
+    let next = plan.project.as_deref().and_then(|project| {
+        draft
+            .files
+            .iter()
+            .position(|file| file.uploaded_to(project).is_none())
+    });
+    let (Some(at), Some(project)) = (next, plan.project.clone()) else {
+        return deliver(app, plan);
+    };
+    let words = if total == 1 {
+        "Uploading…".into()
+    } else {
+        format!("Uploading {} of {total}…", at + 1)
+    };
+    draft.sending = Some(Sending {
+        step: words,
+        message: None,
+    });
+    let file = &mut draft.files[at];
+    file.progress = Progress::Uploading;
+    let request_id = fresh_id();
+    let input = file.upload(request_id.clone(), &project);
+    let (id, label) = (file.id, format!("Upload “{}”", file.name));
+    let target = project.clone();
+    app.send(
+        ATTACHMENT_UPLOAD,
+        input,
+        Some(&target),
+        label,
+        move |app, result| {
+            let draft = app.features.composer.drafts.at(&plan.place);
+            let Some(file) = draft.files.iter_mut().find(|file| file.id == id) else {
+                draft.sending = None;
+                return;
+            };
+            match result {
+                Ok(receipt) => {
+                    file.progress = Progress::Idle;
+                    file.uploaded = Some(files::Uploaded {
+                        project,
+                        id: receipt.attachment_id,
+                    });
+                    let settled = file.unconfirmed.take();
+                    if let Some(request) = settled {
+                        app.dismiss(&request);
+                    }
+                    drafts::touch(app);
+                    step(app, plan);
+                }
+                Err(failure) => {
+                    let earlier = if failure.uncertain() {
+                        file.unconfirmed.replace(request_id)
+                    } else {
+                        None
+                    };
+                    file.progress = Progress::Failed(failure);
+                    draft.sending = None;
+                    if let Some(request) = earlier {
+                        app.dismiss(&request);
+                    }
+                    drafts::touch(app);
+                }
+            }
+        },
+    );
+}
+
+fn deliver(app: &mut App, plan: Plan) {
+    let request_id = fresh_id();
+    let draft = app.features.composer.drafts.at(&plan.place);
+    let ids: Vec<String> = plan
+        .project
+        .as_deref()
+        .map(|project| {
+            draft
+                .files
+                .iter()
+                .filter_map(|file| file.uploaded_to(project).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let prompt = draft.edit.text.clone();
+    let pending = Pending {
+        request_id: request_id.clone(),
+        label: plan.label.clone(),
+        text: prompt.clone(),
+        tracked: false,
+    };
+    draft.sending = Some(Sending {
+        step: "Sending…".into(),
+        message: Some(pending),
+    });
+    drafts::touch(app);
+    drafts::save(app);
+    let (project, label) = (plan.project.clone(), plan.label.clone());
+    let project = project.as_deref();
+    match (plan.act.clone(), plan.place.clone()) {
+        (Act::Start { input, host }, _) => {
+            let command = StartThread {
+                request_id,
+                prompt,
+                attachment_ids: ids,
+                ..*input
+            };
+            let remote = host.is_some();
+            let done = move |app: &mut App, result: Result<Receipt, Failure>| {
+                if let Some(receipt) = finish(app, &plan, result) {
+                    started(app, receipt.thread_id, remote);
+                }
+            };
+            match host {
+                Some(owner_id) => {
+                    let input = Remote { owner_id, command };
+                    app.send(REMOTE_THREAD_START, input, None, label, done);
+                }
+                None => app.send(THREAD_START, command, project, label, done),
+            }
+        }
+        (
+            Act::Reply {
+                head,
+                access,
+                owner,
+            },
+            Place::Thread(thread_id),
+        ) => {
+            let command = StartTurn {
+                request_id,
+                thread_id,
+                access: Some(access),
+                expected_head_turn_id: Some(head),
+                prompt,
+                attachment_ids: ids,
+            };
+            let done = move |app: &mut App, result: Result<Receipt, Failure>| {
+                finish(app, &plan, result);
+            };
+            match owner {
+                Some(owner_id) => {
+                    let input = Remote { owner_id, command };
+                    app.send(REMOTE_TURN_START, input, None, label, done);
+                }
+                None => app.send(TURN_START, command, project, label, done),
+            }
+        }
+        (Act::Steer { turn }, Place::Thread(thread_id)) => {
+            let words = prompt.clone();
+            let input = SteerTurn {
+                request_id,
+                thread_id,
+                turn_id: turn,
+                prompt,
+            };
+            app.send(
+                TURN_STEER,
+                input,
+                project,
+                label,
+                move |app, result: Result<SteerReceipt, _>| {
+                    if let Some(receipt) = finish(app, &plan, result) {
+                        // Acceptance isn't delivery. Keep the words until the
+                        // agent takes them.
+                        app.features.composer.open.queue.steered = Some((receipt.steer_id, words));
+                    }
+                },
+            );
+        }
+        (Act::Queue { turn }, Place::Thread(thread_id)) => {
+            let input = QueueAdd {
+                request_id,
+                thread_id,
+                turn_id: turn,
+                prompt,
+                attachment_ids: ids,
+            };
+            app.send(
+                QUEUE_ADD,
+                input,
+                project,
+                label,
+                move |app, result: Result<QueueReceipt, _>| {
+                    if let Some(receipt) = finish(app, &plan, result) {
+                        drafts::queued(app, receipt.queue_id);
+                    }
+                },
+            );
+        }
+        // Only a new conversation has no thread, and only `Start` begins one.
+        (_, Place::New) => app.features.composer.drafts.new.sending = None,
+    }
+}
+
+/// Clear the draft on success and keep it otherwise.
+fn finish<T>(app: &mut App, plan: &Plan, result: Result<T, Failure>) -> Option<T> {
+    let draft = app.features.composer.drafts.at(&plan.place);
+    let sending = draft.sending.take().and_then(|sending| sending.message);
+    let value = match result {
+        Ok(value) => {
+            let text = sending.map(|sent| sent.text).unwrap_or_default();
+            draft.sent(&text);
+            Some(value)
+        }
+        Err(failure) => {
+            if failure.uncertain() {
+                draft.pending = sending.map(|sent| Pending {
+                    tracked: true,
+                    ..sent
+                });
+            }
+            draft.failure = Some(failure);
+            None
+        }
+    };
+    drafts::touch(app);
+    // The conversation moved either way. A stale draft needs its new head.
+    load(app);
+    value
+}
+
+fn started(app: &mut App, thread: String, remote: bool) {
+    if remote {
+        app.notify("Started on the other device. It appears here once it syncs.");
+    }
+    if app.route == Route::New {
+        app.open_thread(thread);
+    } else if !remote {
+        app.notify("The conversation started.");
+    }
+}
+
+/// Stop a turn that another device runs.
+pub fn stop(app: &mut App, owner_id: String, thread_id: String, turn_id: String) {
+    let open = &mut app.features.composer.open;
+    open.stopping = Some(turn_id.clone());
+    open.stop_failure = None;
+    let input = Remote {
+        owner_id,
+        command: Cancel {
+            request_id: fresh_id(),
+            thread_id: thread_id.clone(),
+            turn_id,
+        },
+    };
+    app.send(
+        REMOTE_TURN_CANCEL,
+        input,
+        None,
+        "Stop the turn on the other device",
+        move |app, result: Result<Ack, _>| {
+            let open = &mut app.features.composer.open;
+            if open.id.as_ref() != Some(&thread_id) {
+                return;
+            }
+            if let Err(failure) = result {
+                open.stopping = None;
+                open.stop_failure = Some(failure);
+            }
+            load(app);
+        },
+    );
+}
+
+/// Read picked or dropped files away from the window's thread.
+pub fn attach(app: &mut App, place: Place, paths: Vec<PathBuf>) {
+    // Reading a few more than fit is enough to say which don't.
+    let read = tokio::task::spawn_blocking;
+    let work = async move {
+        read(move || {
+            paths
+                .iter()
+                .take(files::MAX_FILES * 2)
+                .map(|path| File::read(path))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default()
+    };
+    let server = app.api.as_ref().map(|api| api.device_id().to_owned());
+    app.link.run(work, move |app: &mut App, found| {
+        // Files picked for one server never land in another's draft.
+        if app.api.as_ref().map(|api| api.device_id()) == server.as_deref() {
+            take(app, &place, found);
+        }
+    });
+}
+
+/// Add checked files to a draft and list the ones that don't fit.
+pub fn take(app: &mut App, place: &Place, found: Vec<Result<File, String>>) {
+    let draft = app.features.composer.drafts.at(place);
+    if draft.sending.is_some() {
+        return;
+    }
+    draft.refused = found
+        .into_iter()
+        .filter_map(|file| {
+            file.and_then(|file| files::add(&mut draft.files, file))
+                .err()
+        })
+        .collect();
+    drafts::touch(app);
+}

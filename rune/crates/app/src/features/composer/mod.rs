@@ -1,34 +1,285 @@
-//! Not built yet.
+//! Drafts, new conversations, replies, steering, the queue and uploads.
 
-use crate::{App, Hint};
-use rune::{Cx, El, col};
-use rune_kit::Kit;
+mod drafts;
+mod files;
+mod new;
+mod parts;
+mod queue;
+mod reply;
+mod send;
+#[cfg(test)]
+mod tests;
 
-pub const METHODS: &[&str] = &[];
+use crate::{App, Hint, Route, app::EMPTY};
+use drafts::{Draft, Drafts, Place};
+use lil_rune_core::{
+    Failure, Gate,
+    model::{Snapshot, Thread},
+    protocol::{
+        Device, Devices, ThreadQuery,
+        methods::{DEVICE_LIST, REMOTE_THREAD_START, THREAD_READ},
+    },
+};
+use rune::{Cx, El};
+use rune_kit::{Kit, SelectState};
+use serde_json::Value;
+
+/// Every method this feature owns, each reachable from its views.
+pub const METHODS: &[&str] = &[
+    "thread.start",
+    "turn.start",
+    "turn.steer",
+    "attachment.upload",
+    "queue.add",
+    "queue.list",
+    "queue.update",
+    "queue.remove",
+    "queue.resume",
+    "remote.thread.start",
+    "remote.turn.start",
+    "remote.turn.cancel",
+];
 
 #[derive(Default)]
-pub struct State;
+pub struct State {
+    drafts: Drafts,
+    open: Open,
+    thread_gate: Gate,
+    devices: Vec<Device>,
+    device_gate: Gate,
+    menus: Menus,
+    /// Files are being dragged over the composer.
+    dropping: bool,
+}
+
+/// The conversation on screen.
+#[derive(Default)]
+struct Open {
+    id: Option<String>,
+    /// Its latest turn, which is what a reply answers.
+    head: Option<Thread>,
+    failure: Option<Failure>,
+    queue: queue::State,
+    /// The remote turn being stopped, and why that failed.
+    stopping: Option<String>,
+    stop_failure: Option<Failure>,
+}
+
+#[derive(Default)]
+struct Menus {
+    project: SelectState,
+    host: SelectState,
+    location: SelectState,
+    agent: SelectState,
+    account: SelectState,
+    effort: SelectState,
+    access: SelectState,
+}
 
 impl State {
-    pub fn forget(&mut self) {}
-
-    pub fn leave(&mut self) {}
+    /// Drop everything loaded from a server. Unsent drafts stay in memory
+    /// under that server's name, and [`drafts::open`] shows them only when
+    /// the same server is back.
+    pub fn forget(&mut self) {
+        let mut drafts = std::mem::take(&mut self.drafts);
+        drafts.interrupt();
+        *self = Self {
+            drafts,
+            ..Self::default()
+        };
+    }
 }
 
-pub fn refresh(_app: &mut App, _hint: &Hint) {}
+/// Something may have changed. Reload only what's visible or shared.
+pub fn refresh(app: &mut App, hint: &Hint) {
+    drafts::open(app);
+    settle(app);
+    match &app.route {
+        Route::New => load_devices(app),
+        Route::Thread(_) => {
+            follow(app);
+            let project = head(app).and_then(|head| head.project_id.clone());
+            if hint.touches(project.as_deref()) {
+                load(app);
+            }
+        }
+        Route::Settings(_) => {}
+    }
+}
 
-pub fn opened(_app: &mut App) {}
+/// The route or panel changed.
+pub fn opened(app: &mut App) {
+    drafts::open(app);
+    let moved = follow(app);
+    match &app.route {
+        Route::New => load_devices(app),
+        Route::Thread(_) if moved => load(app),
+        Route::Thread(_) | Route::Settings(_) => {}
+    }
+}
 
+/// Track the conversation on screen. Returns whether it's a new one.
+fn follow(app: &mut App) -> bool {
+    let id = app.thread_id().map(str::to_owned);
+    let state = &mut app.features.composer;
+    if let (Some(id), true) = (&id, state.drafts.loaded) {
+        // The editor needs somewhere to write.
+        state.drafts.at(&Place::Thread(id.clone()));
+    }
+    if state.open.id == id {
+        return false;
+    }
+    state.open = Open {
+        id,
+        ..Open::default()
+    };
+    state.thread_gate.reset();
+    true
+}
+
+/// The open conversation with its latest turn.
+fn head(app: &App) -> Option<&Thread> {
+    let own = app.features.composer.open.head.as_ref();
+    own.filter(|head| app.thread_id() == Some(&head.thread_id))
+        .or_else(|| app.thread())
+}
+
+/// Read the latest turn, then the queue that follows it.
+fn load(app: &mut App) {
+    let Some(id) = app.thread_id().map(str::to_owned) else {
+        return;
+    };
+    let Some(ticket) = app.features.composer.thread_gate.begin() else {
+        return;
+    };
+    let input = ThreadQuery {
+        thread_id: id,
+        before: None,
+        limit: Some(1),
+    };
+    app.load(THREAD_READ, input, None, move |app, result| {
+        let state = &mut app.features.composer;
+        let Some(again) = state.thread_gate.finish(ticket) else {
+            return;
+        };
+        match result {
+            Ok(Snapshot { thread, .. }) => {
+                state.open.head = Some(thread);
+                state.open.failure = None;
+            }
+            Err(failure) => state.open.failure = Some(failure),
+        }
+        queue::load(app);
+        if again {
+            load(app);
+        }
+    });
+}
+
+/// Paired devices, for starting work on one of them.
+fn load_devices(app: &mut App) {
+    if !app.allows(REMOTE_THREAD_START, None) || !app.allows(DEVICE_LIST, None) {
+        return;
+    }
+    let Some(ticket) = app.features.composer.device_gate.begin() else {
+        return;
+    };
+    app.read(DEVICE_LIST, EMPTY, None, move |app, result| {
+        let state = &mut app.features.composer;
+        let Some(again) = state.device_gate.finish(ticket) else {
+            return;
+        };
+        // Without the list, only this device is offered.
+        if let Ok(Devices {
+            device_id, devices, ..
+        }) = result
+        {
+            state.devices = devices
+                .into_iter()
+                .filter(|device| device.device_id != device_id)
+                .collect();
+        }
+        if again {
+            load_devices(app);
+        }
+    });
+}
+
+/// The recovery list confirmed this request. Clear the draft it came from, and
+/// open the conversation if it began one.
+pub fn settled(app: &mut App, request_id: &str, value: &Value) {
+    if drafts::current(app).is_none() {
+        return;
+    }
+    let drafts = &mut app.features.composer.drafts;
+    let sent = |draft: &mut Draft| {
+        let pending = draft.pending.as_ref();
+        let text = pending
+            .filter(|p| p.request_id == request_id)
+            .map(|p| p.text.clone());
+        text.is_some_and(|text| {
+            draft.sent(&text);
+            true
+        })
+    };
+    let began = sent(&mut drafts.new);
+    if !began && !drafts.threads.values_mut().any(sent) {
+        return;
+    }
+    drafts::touch(app);
+    let thread = value.get("threadId").and_then(Value::as_str);
+    if let Some(thread) = thread.filter(|_| began && app.route == Route::New) {
+        app.open_thread(thread.to_owned());
+    }
+}
+
+/// Give back drafts whose uncertain message was declined, or that the person
+/// checked. [`settled`] already cleared the confirmed ones.
+fn settle(app: &mut App) {
+    if drafts::current(app).is_none() {
+        return;
+    }
+    let mut changed = false;
+    let drafts = &mut app.features.composer.drafts;
+    for draft in std::iter::once(&mut drafts.new).chain(drafts.threads.values_mut()) {
+        let Some(pending) = &mut draft.pending else {
+            continue;
+        };
+        let waiting = app
+            .unresolved
+            .iter()
+            .any(|entry| entry.item.request_id == pending.request_id);
+        if waiting {
+            pending.tracked = true;
+        } else if pending.tracked {
+            draft.pending = None;
+            draft.failure = None;
+            changed = true;
+        }
+    }
+    if changed {
+        drafts::touch(app);
+    }
+}
+
+/// The page for starting a conversation.
+pub fn new_thread(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
+    new::page(app, k, cx, layer)
+}
+
+/// The reply box under an open conversation.
+pub fn view(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
+    reply::view(app, k, cx, layer)
+}
+
+impl State {
+    /// Drop what was typed for the last server.
+    pub fn leave(&mut self) {
+        self.forget();
+    }
+}
+
+/// Typed text that only this window holds.
 pub fn unsaved(_app: &App) -> Vec<String> {
     vec![]
-}
-
-pub fn settled(_app: &mut App, _request_id: &str, _value: &serde_json::Value) {}
-
-pub fn new_thread(_app: &App, _k: &Kit, _cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
-    col()
-}
-
-pub fn view(_app: &App, _k: &Kit, _cx: &mut Cx<App>, _layer: &mut Vec<El>) -> El {
-    col()
 }
