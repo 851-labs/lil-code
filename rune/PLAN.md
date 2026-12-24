@@ -94,6 +94,7 @@ Rune is pinned to the parent of `02cee232`. That commit rewrote node storage and
 - When this Mac's own server comes back with other options, the app says so and waits for a press on Reconnect.
 - A connection by address reconnects by itself with the saved token. It can't tell whether another program took over a stopped server's port.
 - Text follows no system size on a Mac, because Rune doesn't report one there.
+- A task list in an answer is announced as check boxes that can't take focus, which Rune's own audit reports. They only show what the agent wrote.
 - A program in the terminal can turn off the warning for pasting several lines, as in other terminals.
 - Freed memory can hold a typed key until something reuses it.
 - The server has no device names, token list or token expiry, can't create a file through `file.write`, and searches file contents only.
