@@ -1,0 +1,1216 @@
+//! Pull requests on GitHub, read and published through the server's own
+//! `gh`. Publishing is public and can't be taken back from here, so it asks
+//! with the exact repository, branches and title. When its outcome is lost,
+//! the only next step is to look at GitHub.
+
+use super::{Place, at, place, tree, words};
+use crate::{App, app::Confirm, ui};
+use lil_rune_core::{
+    Failure, Gate, fresh_id,
+    protocol::{
+        CreatePull, ListPulls, PublishedPull, Pull, PullDetails, PullList, ReadPull, ReviewThread,
+        methods,
+    },
+};
+use rune::{El, TextEdit, Tx, col, row, text};
+use rune_kit::{
+    Badge, BadgeVariant, ButtonVariant, Callout, Checkbox, Divider, Kit, ScrollBar, TextArea,
+    TextInput,
+};
+
+const TITLE_BYTES: usize = 256;
+const BODY_BYTES: usize = 64 * 1024;
+
+/// Unsent words that outlive a visit to another conversation.
+pub(super) struct Draft {
+    repository: TextEdit,
+    title: TextEdit,
+    body: TextEdit,
+    base: TextEdit,
+    draft: bool,
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        Self {
+            repository: TextEdit::default(),
+            title: TextEdit::default(),
+            body: TextEdit::default(),
+            base: TextEdit::new("main"),
+            draft: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Page {
+    #[default]
+    List,
+    Read(u32),
+    Create,
+}
+
+/// What GitHub shows for a branch whose publication wasn't confirmed.
+struct Lost {
+    request: String,
+    repository: String,
+    head: String,
+    title: String,
+    found: Option<Result<Vec<Pull>, Failure>>,
+}
+
+#[derive(Default)]
+pub(super) struct Pulls {
+    page: Page,
+    gate: Gate,
+    list: Option<PullList>,
+    /// The repository and branch filter the list is for.
+    asked: Option<(String, Option<String>)>,
+    failure: Option<Failure>,
+    only_branch: bool,
+    detail_gate: Gate,
+    details: Option<PullDetails>,
+    detail_failure: Option<Failure>,
+    /// GitHub took a different commit than the one reviewed.
+    moved: Option<String>,
+    publishing: bool,
+    trouble: Option<Failure>,
+    lost: Option<Lost>,
+    pub draft: Draft,
+}
+
+impl Pulls {
+    pub fn next(&mut self) -> (Self, Draft) {
+        let mut next = Self {
+            gate: self.gate.clone(),
+            detail_gate: self.detail_gate.clone(),
+            ..Self::default()
+        };
+        next.gate.reset();
+        next.detail_gate.reset();
+        (next, std::mem::take(&mut self.draft))
+    }
+}
+
+fn pulls(app: &mut App) -> &mut Pulls {
+    &mut app.features.changes.pulls
+}
+
+/// Fill in the repository used last time in this project.
+pub(super) fn prefill(app: &mut App) {
+    let Some(place) = place(app) else {
+        return;
+    };
+    let state = &mut app.features.changes;
+    if state.pulls.draft.repository.text.is_empty()
+        && let Some(saved) = state.prefs.saved.repositories.get(&place.project)
+    {
+        state.pulls.draft.repository = TextEdit::new(saved.clone());
+        if state.view == super::View::Pulls {
+            load(app);
+        }
+    }
+}
+
+pub(super) fn opened(app: &mut App) {
+    tree::refresh(app, true);
+    prefill(app);
+    let state = pulls(app);
+    if state.list.is_none() {
+        load(app);
+    }
+}
+
+pub(super) fn refresh(app: &mut App) {
+    tree::refresh(app, true);
+    settled_elsewhere(app);
+    match pulls(app).page {
+        Page::List => load(app),
+        Page::Read(number) => read(app, number),
+        Page::Create => {}
+    }
+}
+
+fn settled_elsewhere(app: &mut App) {
+    let Some(lost) = &app.features.changes.pulls.lost else {
+        return;
+    };
+    let waiting = |entry: &crate::app::Unresolved| entry.item.request_id == lost.request;
+    if !app.unresolved.iter().any(waiting) {
+        pulls(app).lost = None;
+        load(app);
+    }
+}
+
+/// `owner/name`, or nothing if it doesn't look like one.
+fn repository(words: &str) -> Option<String> {
+    let words = words.trim();
+    let words = words.strip_prefix("https://github.com/").unwrap_or(words);
+    let words = words.trim_end_matches('/').trim_end_matches(".git");
+    let (owner, name) = words.split_once('/')?;
+    let fits = |part: &str| {
+        !part.is_empty()
+            && part.len() <= 100
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    (fits(owner) && fits(name)).then(|| words.to_owned())
+}
+
+fn load(app: &mut App) {
+    let Some(place) = place(app) else {
+        return;
+    };
+    if !app.allows(methods::PULL_LIST, Some(&place.project)) {
+        return;
+    }
+    let branch = app.features.changes.tree.status.as_ref();
+    let branch = branch.and_then(|status| status.branch.clone());
+    let state = pulls(app);
+    let Some(repository) = repository(&state.draft.repository.text) else {
+        return;
+    };
+    let head = branch.filter(|_| state.only_branch);
+    let asked = (repository.clone(), head.clone());
+    if state.asked.as_ref() != Some(&asked) {
+        // A different question. Nothing on screen answers it.
+        state.gate.reset();
+        state.list = None;
+        state.failure = None;
+    }
+    let Some(ticket) = state.gate.begin() else {
+        return;
+    };
+    state.asked = Some(asked);
+    let query = ListPulls {
+        project_id: place.project.clone(),
+        thread_id: place.thread.clone(),
+        repository: repository.clone(),
+        head,
+    };
+    app.read(
+        methods::PULL_LIST,
+        query,
+        Some(&place.project.clone()),
+        move |app, result| {
+            let state = pulls(app);
+            let Some(again) = state.gate.finish(ticket) else {
+                return;
+            };
+            match result {
+                Ok(list) => {
+                    state.failure = None;
+                    state.list = Some(list);
+                    remember(app, &place, repository);
+                }
+                Err(failure) => {
+                    state.failure = Some(failure);
+                    state.list = None;
+                }
+            }
+            if again {
+                load(app);
+            }
+        },
+    );
+}
+
+/// Save a repository once GitHub has answered for it.
+fn remember(app: &mut App, place: &Place, repository: String) {
+    let saved = &mut app.features.changes.prefs.saved.repositories;
+    if saved.get(&place.project) != Some(&repository) {
+        saved.insert(place.project.clone(), repository);
+        super::prefs::save(app);
+    }
+}
+
+fn open(app: &mut App, number: u32) {
+    let state = pulls(app);
+    state.page = Page::Read(number);
+    state.details = None;
+    state.detail_failure = None;
+    state.detail_gate.reset();
+    read(app, number);
+}
+
+fn read(app: &mut App, number: u32) {
+    let Some(place) = place(app) else {
+        return;
+    };
+    let state = pulls(app);
+    let Some((repository, _)) = state.asked.clone() else {
+        return;
+    };
+    let Some(ticket) = state.detail_gate.begin() else {
+        return;
+    };
+    let query = ReadPull {
+        project_id: place.project.clone(),
+        thread_id: place.thread.clone(),
+        repository,
+        number,
+    };
+    app.read(
+        methods::PULL_READ,
+        query,
+        Some(&place.project),
+        move |app, result| {
+            let state = pulls(app);
+            let Some(again) = state.detail_gate.finish(ticket) else {
+                return;
+            };
+            match result {
+                Ok(details) => {
+                    state.details = Some(details);
+                    state.detail_failure = None;
+                }
+                Err(failure) => {
+                    state.detail_failure = Some(failure);
+                    state.details = None;
+                }
+            }
+            if again {
+                read(app, number);
+            }
+        },
+    );
+}
+
+/// Exactly what would be published.
+struct Plan {
+    repository: String,
+    head: String,
+    base: String,
+    commit: String,
+    title: String,
+    body: Option<String>,
+    draft: bool,
+}
+
+/// What would be published, or what's missing.
+fn plan(app: &App) -> Result<Plan, &'static str> {
+    let state = &app.features.changes;
+    let draft = &state.pulls.draft;
+    let repository =
+        repository(&draft.repository.text).ok_or("Enter the repository as owner/name.")?;
+    let status = state
+        .tree
+        .status
+        .as_ref()
+        .ok_or("The checkout hasn’t loaded yet.")?;
+    let head = status
+        .branch
+        .clone()
+        .ok_or("The checkout isn’t on a branch. Switch to one first.")?;
+    let commit = status
+        .head
+        .clone()
+        .ok_or("This branch has no commits yet.")?;
+    let base = draft.base.text.trim().to_owned();
+    if base.is_empty() {
+        return Err("Enter the branch to merge into.");
+    }
+    if base == head {
+        return Err("Create a branch for your work first. It can’t merge into itself.");
+    }
+    let ascii = |name: &str| name.is_ascii() && name.len() <= 250;
+    if !ascii(&base) || !ascii(&head) {
+        return Err("A pull request branch can only use plain letters, numbers and symbols.");
+    }
+    let title = draft.title.text.trim().to_owned();
+    if title.is_empty() {
+        return Err("Write a title.");
+    }
+    if title.len() > TITLE_BYTES || title.contains(char::is_control) {
+        return Err("Keep the title to one line, under 256 bytes.");
+    }
+    if draft.body.text.len() > BODY_BYTES {
+        return Err("The description is too long. Keep it under 64 KB.");
+    }
+    let body = draft.body.text.trim_end();
+    Ok(Plan {
+        repository,
+        head,
+        base,
+        commit,
+        title,
+        body: (!body.is_empty()).then(|| body.to_owned()),
+        draft: draft.draft,
+    })
+}
+
+/// Whether some publication is still unaccounted for, in any conversation.
+fn unsettled(app: &App) -> bool {
+    app.features.changes.pulls.lost.is_some()
+        || app
+            .unresolved
+            .iter()
+            .any(|entry| entry.item.method == methods::PULL_CREATE.name())
+}
+
+fn ask(app: &mut App) {
+    let Ok(plan) = plan(app) else {
+        return;
+    };
+    if unsettled(app) {
+        return;
+    }
+    let kind = if plan.draft {
+        "Draft pull request"
+    } else {
+        "Pull request, ready for review"
+    };
+    app.ask(Confirm {
+        title: "Publish this pull request?".into(),
+        body: format!(
+            "Repository: {}\nFrom: {} at {}\nInto: {}\nTitle: {}\nKind: {kind}\n\nEveryone who can see the repository will see it, and GitHub may notify them. It can be closed later but not unpublished.",
+            plan.repository,
+            plan.head,
+            words::sha(&plan.commit),
+            plan.base,
+            plan.title,
+        ),
+        action: "Publish".into(),
+        danger: false,
+        run: Box::new(move |app| publish(app, plan)),
+    });
+}
+
+fn publish(app: &mut App, plan: Plan) {
+    let Some(place) = place(app) else {
+        return;
+    };
+    if unsettled(app) || std::mem::replace(&mut pulls(app).publishing, true) {
+        return;
+    }
+    pulls(app).trouble = None;
+    let request_id = fresh_id();
+    let input = CreatePull {
+        request_id: request_id.clone(),
+        project_id: place.project.clone(),
+        thread_id: place.thread.clone(),
+        repository: plan.repository.clone(),
+        head: plan.head.clone(),
+        base: plan.base,
+        expected_head: plan.commit.clone(),
+        title: plan.title.clone(),
+        body: plan.body,
+        draft: plan.draft,
+        publish: true,
+    };
+    let label = format!(
+        "Publish “{}” to {}",
+        words::brief(&plan.title, 50),
+        plan.repository
+    );
+    let project = place.project.clone();
+    app.send(
+        methods::PULL_CREATE,
+        input,
+        Some(&project),
+        label,
+        move |app, result: Result<PublishedPull, _>| {
+            if let Ok(made) = &result {
+                app.notify(format!("Published pull request #{}", made.pull.number));
+            }
+            if !at(app, &place) {
+                return;
+            }
+            let state = pulls(app);
+            state.publishing = false;
+            match result {
+                Ok(made) => {
+                    state.draft.title.clear();
+                    state.draft.body.clear();
+                    state.moved = (!made.head_matches).then(|| {
+                        format!(
+                            "The branch moved while this was being published. It starts at {}, not {} which you reviewed.",
+                            words::sha(&made.pull.head_oid),
+                            words::sha(&plan.commit)
+                        )
+                    });
+                    state.asked = Some((plan.repository, None));
+                    state.only_branch = false;
+                    state.list = None;
+                    open(app, made.pull.number);
+                    load(app);
+                }
+                Err(failure) if failure.uncertain() => {
+                    state.lost = Some(Lost {
+                        request: request_id,
+                        repository: plan.repository,
+                        head: plan.head,
+                        title: plan.title,
+                        found: None,
+                    });
+                    look(app);
+                }
+                Err(failure) => {
+                    state.trouble = Some(failure);
+                    tree::refresh(app, true);
+                }
+            }
+        },
+    );
+}
+
+/// Ask GitHub what it has for the branch, before anything else is offered.
+fn look(app: &mut App) {
+    let Some(place) = place(app) else {
+        return;
+    };
+    let Some(lost) = &mut pulls(app).lost else {
+        return;
+    };
+    lost.found = None;
+    let request = lost.request.clone();
+    let query = ListPulls {
+        project_id: place.project.clone(),
+        thread_id: place.thread.clone(),
+        repository: lost.repository.clone(),
+        head: Some(lost.head.clone()),
+    };
+    app.read(
+        methods::PULL_LIST,
+        query,
+        Some(&place.project),
+        move |app, result: Result<PullList, _>| {
+            if let Some(lost) = &mut pulls(app).lost
+                && lost.request == request
+            {
+                lost.found = Some(result.map(|list| list.pulls));
+            }
+        },
+    );
+}
+
+pub(super) fn view(app: &App, k: &Kit, _layer: &mut Vec<El>) -> El {
+    let project = place(app).map(|place| place.project);
+    if !app.allows(methods::PULL_LIST, project.as_deref()) {
+        return ui::empty(
+            k,
+            "Not permitted",
+            "Only the owner’s connection can use GitHub from here.",
+        );
+    }
+    match app.features.changes.pulls.page {
+        Page::List => list(app, k),
+        Page::Read(number) => details(app, number, k),
+        Page::Create => create(app, k),
+    }
+}
+
+fn scrolled(k: &Kit, key: &str, page: El) -> El {
+    page.w_full()
+        .px(12.0)
+        .pb(12.0)
+        .gap(10.0)
+        .key(key.to_owned())
+        .scroll(rune::ScrollSpec::default())
+        .scroll_bar(k)
+}
+
+fn repository_field(app: &App, k: &Kit) -> El {
+    TextInput::new(&app.features.changes.pulls.draft.repository)
+        .label("GitHub repository")
+        .placeholder("owner/name")
+        .width(None)
+        .on_edit(|app: &mut App| &mut pulls(app).draft.repository)
+        .on_submit(|app: &mut App, _: &mut Tx| load(app))
+        .build(k)
+        .key("repository")
+}
+
+fn list(app: &App, k: &Kit) -> El {
+    let state = &app.features.changes.pulls;
+    let named = repository(&state.draft.repository.text);
+    let branch = app.features.changes.tree.status.as_ref();
+    let branch = branch.and_then(|status| status.branch.clone());
+    let mut page = col().child(
+        row()
+            .w_full()
+            .gap(6.0)
+            .items_center()
+            .child(repository_field(app, k).grow(1.0).shrink().min_w(0.0))
+            .child(ui::button(
+                k,
+                "pulls-load",
+                if state.list.is_some() {
+                    "Refresh"
+                } else {
+                    "Show"
+                },
+                ButtonVariant::Neutral,
+                named.is_some(),
+                |app, _| load(app),
+            )),
+    );
+    if let Some(lost) = &state.lost {
+        page = page.child(unknown(k, lost).key("lost"));
+    }
+    let mut tools = row().w_full().gap(8.0).flex_wrap().items_center();
+    if let Some(branch) = &branch {
+        tools = tools.child(
+            Checkbox::new(state.only_branch)
+                .label(format!("Only from {}", words::brief(branch, 28)))
+                .on_toggle(|app: &mut App| {
+                    let state = pulls(app);
+                    state.only_branch = !state.only_branch;
+                    load(app);
+                })
+                .build(k)
+                .key("only-branch"),
+        );
+    }
+    let may = app.allows(
+        methods::PULL_CREATE,
+        place(app).map(|place| place.project).as_deref(),
+    );
+    tools = tools.child(row().grow(1.0)).child(ui::button(
+        k,
+        "pull-new",
+        "New pull request",
+        ButtonVariant::Contrast,
+        named.is_some() && may,
+        |app, _| {
+            let state = pulls(app);
+            state.page = Page::Create;
+            state.trouble = None;
+            tree::refresh(app, true);
+        },
+    ));
+    page = page.child(tools.key("tools"));
+    if let Some(failure) = &state.failure {
+        page = page.child(words::trouble(k, failure));
+    }
+    let shown = state.asked.as_ref().map(|(repository, _)| repository);
+    page = match &state.list {
+        // Typing another name makes these the wrong answers.
+        Some(list) if shown == named.as_ref() => rows(k, state, list, page),
+        _ if state.gate.busy() => page.child(ui::loading(k, "Asking GitHub")),
+        _ if state.failure.is_some() => page,
+        _ => page.child(ui::empty(
+            k,
+            "Pull requests",
+            "Enter the GitHub repository this project uses to see its open pull requests.",
+        )),
+    };
+    scrolled(k, "pulls", page)
+}
+
+fn rows(k: &Kit, state: &Pulls, list: &PullList, mut page: El) -> El {
+    if list.pulls.is_empty() {
+        let filter = state.asked.as_ref().and_then(|(_, head)| head.as_ref());
+        let detail = match filter {
+            Some(branch) => format!("GitHub has no open pull request from {branch}."),
+            None => "GitHub has no open pull requests in this repository.".into(),
+        };
+        return page.child(ui::empty(k, "None open", &detail));
+    }
+    let mut rows = col().w_full();
+    for pull in &list.pulls {
+        rows = rows.child(pull_row(k, pull));
+    }
+    page = page.child(rows);
+    let total = usize::try_from(list.total_count).unwrap_or(usize::MAX);
+    if list.truncated || total > list.pulls.len() {
+        page = page.child(ui::note(
+            k,
+            &format!(
+                "Showing {} of {total}. See the rest on GitHub.",
+                list.pulls.len()
+            ),
+        ));
+    }
+    page
+}
+
+fn pull_row(k: &Kit, pull: &Pull) -> El {
+    let number = pull.number;
+    col()
+        .key(format!("pull-{number}"))
+        .role("button")
+        .label(format!(
+            "#{number} {}, {}, {} into {}",
+            pull.title,
+            standing(pull),
+            pull.head,
+            pull.base
+        ))
+        .w_full()
+        .px(8.0)
+        .py(8.0)
+        .gap(4.0)
+        .radius(k.radius.sm)
+        .hover_fill(k.c.hover)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    text(pull.title.clone())
+                        .font(k.ty.ui_medium)
+                        .color(k.c.text_base)
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .wrap(),
+                )
+                .child(badge(k, pull)),
+        )
+        .child(
+            text(format!("#{number} · {} → {}", pull.head, pull.base))
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .w_full()
+                .wrap(),
+        )
+        .on_press(move |app: &mut App, _: &mut Tx| {
+            pulls(app).moved = None;
+            open(app, number);
+        })
+}
+
+/// GitHub's word for it, in plain case. An unfamiliar one is kept.
+fn plain(word: &str) -> String {
+    let words = word.replace('_', " ").to_lowercase();
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+fn standing(pull: &Pull) -> String {
+    match (pull.state.as_str(), pull.draft) {
+        ("OPEN" | "open", true) => "Draft".into(),
+        (state, _) => plain(state),
+    }
+}
+
+fn badge(k: &Kit, pull: &Pull) -> El {
+    let words = standing(pull);
+    let variant = match words.as_str() {
+        "Open" => BadgeVariant::Success,
+        "Merged" => BadgeVariant::Accent,
+        "Closed" => BadgeVariant::Danger,
+        _ => BadgeVariant::Neutral,
+    };
+    Badge::new(words).variant(variant).non_live().build(k)
+}
+
+/// Only a GitHub address is ever opened, whatever the server sent.
+fn safe_url(url: &str) -> bool {
+    url.starts_with("https://github.com/") && !url.contains(char::is_whitespace)
+}
+
+fn github_button(k: &Kit, key: &str, url: &str) -> El {
+    let url = url.to_owned();
+    let safe = safe_url(&url);
+    ui::button(
+        k,
+        key,
+        "Open on GitHub",
+        ButtonVariant::Neutral,
+        safe,
+        move |app, tx| {
+            if tx.open_url(&url).is_err() {
+                app.notify("Couldn’t open your browser. Copy the link instead.");
+            }
+        },
+    )
+}
+
+fn back(k: &Kit, title: &str) -> El {
+    row()
+        .w_full()
+        .gap(6.0)
+        .items_center()
+        .child(ui::icon_button(
+            k,
+            "pulls-back",
+            &rune_kit::glyphs::CHEVRON_LEFT,
+            "Back to pull requests",
+            |app: &mut App, _: &mut Tx| {
+                let state = pulls(app);
+                state.page = Page::List;
+                state.trouble = None;
+                if state.list.is_none() {
+                    load(app);
+                }
+            },
+        ))
+        .child(
+            text(title.to_owned())
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .role("heading")
+                .level(2)
+                .shrink()
+                .min_w(0.0),
+        )
+}
+
+fn small(k: &Kit, words: impl Into<String>) -> El {
+    text(words.into())
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .w_full()
+        .wrap()
+}
+
+fn subhead(k: &Kit, words: &str) -> El {
+    text(words.to_owned())
+        .font(k.ty.small_medium)
+        .color(k.c.text_base)
+        .role("heading")
+        .level(3)
+}
+
+fn details(app: &App, number: u32, k: &Kit) -> El {
+    let state = &app.features.changes.pulls;
+    let mut page = col().child(back(k, &format!("Pull request #{number}")));
+    if let Some(words) = &state.moved {
+        page = page.child(
+            Callout::warning()
+                .title("Published at a different commit")
+                .description(words.clone())
+                .build(k)
+                .role("alert"),
+        );
+    }
+    if let Some(failure) = &state.detail_failure {
+        page = page.child(words::trouble(k, failure)).child(ui::button(
+            k,
+            "pull-retry",
+            "Try again",
+            ButtonVariant::Neutral,
+            true,
+            move |app, _| read(app, number),
+        ));
+    }
+    let Some(details) = &state.details else {
+        if state.detail_failure.is_none() {
+            page = page.child(ui::loading(k, "Asking GitHub"));
+        }
+        return scrolled(k, "pull", page);
+    };
+    let pull = &details.pull;
+    page = page
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    text(pull.title.clone())
+                        .font(k.ty.body_medium)
+                        .color(k.c.text_base)
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .wrap(),
+                )
+                .child(badge(k, pull)),
+        )
+        .child(small(k, origin(pull)));
+    let link = pull.url.clone();
+    page = page.child(
+        row()
+            .w_full()
+            .gap(6.0)
+            .flex_wrap()
+            .child(github_button(k, "pull-open", &pull.url))
+            .child(ui::button(
+                k,
+                "pull-copy",
+                "Copy link",
+                ButtonVariant::Ghost,
+                safe_url(&pull.url),
+                move |app, tx| {
+                    tx.copy(link.clone());
+                    app.notify("Link copied");
+                },
+            ))
+            .child(ui::button(
+                k,
+                "pull-refresh",
+                "Refresh",
+                ButtonVariant::Ghost,
+                true,
+                move |app, _| read(app, number),
+            )),
+    );
+    if details.truncated {
+        page = page.child(
+            Callout::neutral()
+                .title("Shortened")
+                .description("This is only part of it. See the rest on GitHub.")
+                .build(k),
+        );
+    }
+    // Written by whoever opened the pull request, so it stays plain text.
+    let body = if details.body.trim().is_empty() {
+        small(k, "No description.")
+    } else {
+        text(details.body.clone())
+            .font(k.ty.ui)
+            .color(k.c.text_base)
+            .selectable(true)
+            .w_full()
+            .wrap()
+    };
+    page = page.child(Divider::horizontal().build(k)).child(body);
+    page = page
+        .child(Divider::horizontal().build(k))
+        .child(checks(k, details))
+        .child(Divider::horizontal().build(k))
+        .child(reviews(k, details));
+    scrolled(k, "pull", page)
+}
+
+fn origin(pull: &Pull) -> String {
+    let from = match &pull.head_repository {
+        Some(other) if !other.eq_ignore_ascii_case(&pull.repository) => {
+            format!("{other}:{}", pull.head)
+        }
+        Some(_) => pull.head.clone(),
+        None => format!("{} (its repository was deleted)", pull.head),
+    };
+    format!(
+        "{} · {from} → {} · {}",
+        pull.repository,
+        pull.base,
+        words::sha(&pull.head_oid)
+    )
+}
+
+fn checks(k: &Kit, details: &PullDetails) -> El {
+    let mut part = col().w_full().gap(6.0).child(subhead(k, "Checks"));
+    let total = usize::try_from(details.check_count).unwrap_or(usize::MAX);
+    if let Some(state) = &details.check_state {
+        part = part.child(small(k, format!("Overall: {}", plain(state))));
+    }
+    if details.checks.is_empty() {
+        return part.child(small(
+            k,
+            if total == 0 {
+                "No checks reported."
+            } else {
+                "Checks aren’t shown here. See them on GitHub."
+            },
+        ));
+    }
+    for check in &details.checks {
+        let result = check.conclusion.as_deref().unwrap_or(&check.status);
+        let color = match result {
+            "SUCCESS" => k.c.success.fg,
+            "FAILURE" | "ERROR" | "TIMED_OUT" | "STARTUP_FAILURE" => k.c.danger.fg,
+            _ => k.c.text_muted,
+        };
+        part = part.child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(
+                    text(check.name.clone())
+                        .font(k.ty.small)
+                        .color(k.c.text_base)
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0)
+                        .wrap(),
+                )
+                .child(text(plain(result)).font(k.ty.small).color(color)),
+        );
+    }
+    if total > details.checks.len() {
+        part = part.child(small(
+            k,
+            format!("Showing {} of {total}.", details.checks.len()),
+        ));
+    }
+    part
+}
+
+fn reviews(k: &Kit, details: &PullDetails) -> El {
+    let mut part = col().w_full().gap(8.0).child(subhead(k, "Review"));
+    part = part.child(small(
+        k,
+        match &details.review_decision {
+            Some(decision) => plain(decision),
+            None => "No decision yet.".into(),
+        },
+    ));
+    for thread in &details.reviews {
+        part = part.child(review(k, thread));
+    }
+    let total = usize::try_from(details.review_count).unwrap_or(usize::MAX);
+    if total > details.reviews.len() {
+        part = part.child(small(
+            k,
+            format!("Showing {} of {total} threads.", details.reviews.len()),
+        ));
+    }
+    part
+}
+
+fn review(k: &Kit, thread: &ReviewThread) -> El {
+    let mut place = thread.path.clone();
+    if let Some(line) = thread.line {
+        place.push_str(&format!(":{line}"));
+    }
+    if thread.resolved {
+        place.push_str(" · resolved");
+    }
+    if thread.outdated {
+        place.push_str(" · outdated");
+    }
+    let mut card = ui::card(k).padding(10.0).gap(8.0).child(
+        text(place)
+            .font(k.ty.small_medium)
+            .color(k.c.text_base)
+            .w_full()
+            .wrap_anywhere(),
+    );
+    for comment in &thread.comments {
+        let author = comment.author.as_deref().unwrap_or("Deleted account");
+        card = card.child(
+            col()
+                .w_full()
+                .gap(2.0)
+                .child(
+                    text(author.to_owned())
+                        .font(k.ty.small)
+                        .color(k.c.text_muted),
+                )
+                .child(
+                    text(comment.body.clone())
+                        .font(k.ty.ui)
+                        .color(k.c.text_base)
+                        .selectable(true)
+                        .w_full()
+                        .wrap(),
+                ),
+        );
+    }
+    let total = usize::try_from(thread.comment_count).unwrap_or(usize::MAX);
+    if total > thread.comments.len() {
+        let more = total - thread.comments.len();
+        card = card.child(small(
+            k,
+            format!(
+                "{} on GitHub.",
+                words::count(more, "more comment", "more comments")
+            ),
+        ));
+    }
+    card
+}
+
+/// Warnings appear above these, and must not move the caret between them.
+fn field(k: &Kit, key: &str, label: &str, control: El) -> El {
+    ui::field(k, label, control).key(key.to_owned())
+}
+
+fn create(app: &App, k: &Kit) -> El {
+    let state = &app.features.changes.pulls;
+    let draft = &state.draft;
+    let status = app.features.changes.tree.status.as_ref();
+    let plan = plan(app);
+    let mut page = col().child(back(k, "New pull request"));
+    if let Some(lost) = &state.lost {
+        page = page.child(unknown(k, lost).key("lost"));
+    } else if unsettled(app) {
+        page = page.child(
+            Callout::warning()
+                .title("Another pull request isn’t confirmed")
+                .description("Check GitHub, then settle it in the list above the conversation before publishing again.")
+                .build(k),
+        );
+    }
+    if let Some(failure) = &state.trouble {
+        page = page.child(words::trouble(k, failure));
+    }
+    let from = match status {
+        None => "Reading the checkout…".to_owned(),
+        Some(status) => match (&status.branch, &status.head) {
+            (Some(branch), Some(head)) => format!("{branch} at {}", words::sha(head)),
+            (Some(branch), None) => format!("{branch}, no commits yet"),
+            (None, _) => "Not on a branch".into(),
+        },
+    };
+    let dirty = status.is_some_and(|status| !status.files.is_empty());
+    page = page
+        .child(field(k, "repository-field", "Repository", repository_field(app, k)))
+        .child(field(k, "from-field", "From",
+            text(from)
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .w_full()
+                .wrap_anywhere(),
+        ))
+        .child(field(k, "into-field", "Into",
+            TextInput::new(&draft.base)
+                .label("Into")
+                .width(None)
+                .on_edit(|app: &mut App| &mut pulls(app).draft.base)
+                .build(k)
+                .key("pull-base"),
+        ))
+        .child(field(k, "title-field", "Title",
+            TextInput::new(&draft.title)
+                .label("Title")
+                .width(None)
+                .on_edit(|app: &mut App| &mut pulls(app).draft.title)
+                .build(k)
+                .key("pull-title"),
+        ))
+        .child(field(k, "body-field", "Description",
+            TextArea::new(&draft.body)
+                .label("Description")
+                .width(None)
+                .auto_grow(4, 12)
+                .return_inserts_newline(true)
+                .on_edit(|app: &mut App| &mut pulls(app).draft.body)
+                .build(k)
+                .key("pull-body"),
+        ))
+        .child(
+            Checkbox::new(draft.draft)
+                .label("Draft, not ready for review")
+                .on_toggle(|app: &mut App| {
+                    let draft = &mut pulls(app).draft;
+                    draft.draft = !draft.draft;
+                })
+                .build(k)
+                .key("pull-draft"),
+        )
+        .child(small(
+            k,
+            "Lil Code doesn’t push. Push the branch yourself first, so GitHub has this exact commit.",
+        ));
+    if dirty {
+        page = page.child(small(k, "Uncommitted changes won’t be part of it."));
+    }
+    let ready = plan.is_ok() && !state.publishing && !unsettled(app);
+    page = page.child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(
+                small(k, plan.as_ref().err().copied().unwrap_or_default())
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0),
+            )
+            .child(ui::button(
+                k,
+                "pull-publish",
+                if state.publishing {
+                    "Publishing…"
+                } else {
+                    "Publish…"
+                },
+                ButtonVariant::Contrast,
+                ready,
+                |app, _| ask(app),
+            )),
+    );
+    scrolled(k, "pull-create", page)
+}
+
+/// A publication that wasn't confirmed, next to what GitHub shows now.
+fn unknown(k: &Kit, lost: &Lost) -> El {
+    let mut note = Callout::warning().title("Check GitHub before publishing again");
+    let about = format!("“{}” may already be public.", words::brief(&lost.title, 60));
+    let mut actions = row().w_full().pt(6.0).gap(6.0).flex_wrap();
+    note = match &lost.found {
+        None => note.description(format!("{about} Asking GitHub what it has for {}.", lost.head)),
+        Some(Err(failure)) => {
+            let why = words::explain(failure)
+                .map_or_else(|| failure.to_string(), |(title, _)| format!("{title}."));
+            note.description(format!(
+                "{about} {why} Look at {} on GitHub yourself.",
+                lost.repository
+            ))
+        }
+        Some(Ok(found)) if found.is_empty() => note.description(format!(
+            "{about} GitHub shows no open pull request from {} right now. It can take a moment to appear.",
+            lost.head
+        )),
+        Some(Ok(found)) => {
+            for pull in found {
+                let number = pull.number;
+                actions = actions.child(ui::button(
+                    k,
+                    &format!("found-{number}"),
+                    &format!("See #{number}"),
+                    ButtonVariant::Neutral,
+                    true,
+                    move |app, _| {
+                        let state = pulls(app);
+                        if let Some(lost) = &state.lost {
+                            state.asked = Some((lost.repository.clone(), None));
+                        }
+                        state.list = None;
+                        open(app, number);
+                    },
+                ));
+            }
+            note.description(format!(
+                "{about} GitHub shows {} open from {}.",
+                words::count(found.len(), "pull request", "pull requests"),
+                lost.head
+            ))
+        }
+    };
+    let request = lost.request.clone();
+    let url = format!("https://github.com/{}/pulls", lost.repository);
+    actions = actions
+        .child(github_button(k, "lost-open", &url))
+        .child(ui::button(
+            k,
+            "lost-again",
+            "Check again",
+            ButtonVariant::Ghost,
+            true,
+            |app, _| {
+                // One look at a time.
+                if pulls(app)
+                    .lost
+                    .as_ref()
+                    .is_some_and(|lost| lost.found.is_some())
+                {
+                    look(app);
+                }
+            },
+        ))
+        .child(ui::button(
+            k,
+            "lost-checked",
+            "I checked GitHub",
+            ButtonVariant::Ghost,
+            lost.found.is_some(),
+            move |app, _| {
+                app.dismiss(&request);
+                pulls(app).lost = None;
+                load(app);
+            },
+        ));
+    note.child(actions).build(k).role("alert")
+}
+
+#[cfg(test)]
+impl Pulls {
+    pub fn name_repository(&mut self, name: &str) {
+        self.draft.repository = TextEdit::new(name);
+    }
+}
+
+#[cfg(test)]
+impl Draft {
+    pub fn title(&self) -> &str {
+        &self.title.text
+    }
+}

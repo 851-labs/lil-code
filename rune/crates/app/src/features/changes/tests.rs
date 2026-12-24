@@ -1,0 +1,1292 @@
+//! Real repositories, a real server and real presses. Git runs with no
+//! personal configuration, and pull requests go to a small stand-in for `gh`.
+
+use super::{METHODS, View};
+use crate::{App, Pane, testing::Ui};
+use lil_rune_core::{
+    connect_direct, model,
+    testing::{LossyProxy, Server},
+};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, Instant},
+};
+use tempfile::TempDir;
+use zeroize::Zeroizing;
+
+const NAME: &str = "Avery Example";
+const EMAIL: &str = "avery@example.invalid";
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let (ok, out) = try_git(root, args);
+    assert!(ok, "git {args:?}: {out}");
+    out
+}
+
+fn try_git(root: &Path, args: &[&str]) -> (bool, String) {
+    let out = Command::new("/usr/bin/git")
+        .current_dir(root)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["-c", "user.name=T", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let error = String::from_utf8_lossy(&out.stderr);
+    (
+        out.status.success(),
+        if text.is_empty() { error.into() } else { text },
+    )
+}
+
+fn id() -> String {
+    lil_rune_core::fresh_id()
+}
+
+fn root(ui: &Ui, name: &str) -> PathBuf {
+    ui.server.dir.path().canonicalize().unwrap().join(name)
+}
+
+/// Do what the sidebar does: put the server's lists where every panel looks.
+fn sync(ui: &mut Ui) {
+    let threads = ui.call("thread.list", json!({"includeArchived": true}));
+    let projects = ui.call("project.list", json!({}));
+    let threads: model::Threads = model::read(&threads).unwrap();
+    let projects: lil_rune_core::protocol::Projects = model::read(&projects).unwrap();
+    ui.act(move |app| {
+        app.shared.threads = threads.threads;
+        app.shared.projects = projects.projects;
+    });
+}
+
+fn show(ui: &mut Ui, thread: &str) {
+    sync(ui);
+    let id = thread.to_owned();
+    ui.act(move |app| {
+        app.open_thread(id);
+        app.show_pane(Pane::Changes);
+    });
+}
+
+/// Pick a view by whichever control the panel's width gives.
+fn view(ui: &mut Ui, view: View) {
+    ui.act(move |app| {
+        app.features.changes.view = view;
+        app.show_pane(Pane::Changes);
+    });
+}
+
+fn wait_for(ui: &Ui, thread: &str, status: &str) -> Value {
+    let start = Instant::now();
+    loop {
+        let snapshot = ui.call("thread.read", json!({"threadId": thread}));
+        let now = snapshot["thread"]["status"].as_str().unwrap();
+        let items = snapshot["items"].as_array().unwrap();
+        let turn = &snapshot["thread"]["turnId"];
+        // The fake agent says this only once the baseline is saved.
+        let ready = status != "running"
+            || items.iter().any(|item| {
+                item["turnId"] == *turn && item["role"] == "assistant" && item["text"] == "waiting"
+            });
+        if now == status && ready {
+            return snapshot;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "{status}: {snapshot}"
+        );
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+fn start(ui: &Ui, project: &str, location: Value) -> (String, PathBuf) {
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": id(), "projectId": project, "agent": "fake", "access": "edit",
+               "prompt": "wait", "location": location}),
+    );
+    let thread = made["threadId"].as_str().unwrap().to_owned();
+    let snapshot = wait_for(ui, &thread, "running");
+    let path = snapshot["thread"]["path"].as_str().unwrap().into();
+    (thread, path)
+}
+
+fn finish(ui: &Ui, thread: &str) {
+    let now = ui.call("thread.read", json!({"threadId": thread}));
+    let turn = &now["thread"]["turnId"];
+    ui.call(
+        "turn.cancel",
+        json!({"requestId": id(), "threadId": thread, "turnId": turn}),
+    );
+    wait_for(ui, thread, "cancelled");
+}
+
+fn local() -> Value {
+    json!({"kind": "local"})
+}
+
+/// A finished conversation whose one turn made these edits.
+fn edited(ui: &Ui, project: &str, edits: impl Fn(&Path)) -> String {
+    let (thread, path) = start(ui, project, local());
+    edits(&path);
+    finish(ui, &thread);
+    thread
+}
+
+fn has(ui: &mut Ui, words: &str) -> bool {
+    ui.tree().contains(words)
+}
+
+#[track_caller]
+fn until_text(ui: &mut Ui, words: &str) {
+    let start = Instant::now();
+    while !has(ui, words) {
+        assert!(
+            start.elapsed() < Duration::from_secs(12),
+            "timed out waiting for “{words}”\n{}",
+            ui.tree()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        ui.settle();
+    }
+}
+
+fn enabled(ui: &mut Ui, role: &str, name: &str) -> bool {
+    let tree: Value = serde_json::from_str(&ui.tree()).unwrap();
+    fn find(node: &Value, role: &str, name: &str) -> Option<bool> {
+        if let Some(map) = node.as_object() {
+            let is = |key: &str, want: &str| {
+                map.get(key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| v.eq_ignore_ascii_case(want))
+            };
+            if is("role", role) && (is("name", name) || is("label", name)) {
+                let states = map.get("states").and_then(Value::as_array);
+                return Some(!states.is_some_and(|all| all.iter().any(|s| s == "disabled")));
+            }
+            return map.values().find_map(|v| find(v, role, name));
+        }
+        node.as_array()?.iter().find_map(|v| find(v, role, name))
+    }
+    find(&tree, role, name).unwrap_or_else(|| panic!("no {role} “{name}”"))
+}
+
+/// Wait until a button can be pressed, then press it.
+#[track_caller]
+fn press(ui: &mut Ui, name: &str) {
+    let start = Instant::now();
+    while !ui.shows("button", name) || !enabled(ui, "button", name) {
+        assert!(
+            start.elapsed() < Duration::from_secs(12),
+            "“{name}” never became available\n{}",
+            ui.tree()
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        ui.settle();
+    }
+    ui.press("button", name);
+}
+
+/// Wait until the checkout can be acted on.
+fn ready(ui: &mut Ui) {
+    ui.until("the checkout", |app| app.features.changes.tree.ready());
+}
+
+/// Wait until nothing on screen says it's still being read.
+fn loaded(ui: &mut Ui) {
+    let start = Instant::now();
+    loop {
+        ui.settle();
+        let tree = ui.tree();
+        if !["Loading", "Reading", "Checking", "Asking"]
+            .iter()
+            .any(|word| tree.contains(word))
+        {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "still loading\n{tree}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Every button keeps clear of the window's right edge. `audit` allows touching it.
+fn clear_of_the_edge(ui: &mut Ui, window: f64) {
+    fn check(node: &serde_json::Value, window: f64) {
+        if node["role"] == "button" {
+            let at = |index: usize| node["bounds"][index].as_f64().unwrap();
+            let right = at(0) + at(2);
+            assert!(right <= window - 4.0, "{} ends at {right}", node["name"]);
+        }
+        for child in node["children"].as_array().into_iter().flatten() {
+            check(child, window);
+        }
+    }
+    let tree: serde_json::Value = serde_json::from_str(&ui.tree()).unwrap();
+    assert!(tree.to_string().contains("\"button\""));
+    check(&tree, window);
+}
+
+/// Press a copy button with a clipboard of the test's own.
+fn copy(ui: &mut Ui, name: &str) -> String {
+    let clipboard = rune::clipboard::memory();
+    ui.rt().use_clipboard(&clipboard);
+    press(ui, name);
+    clipboard
+        .text()
+        .map(|text| text.to_string())
+        .unwrap_or_default()
+}
+
+/// The app through a proxy that can swallow replies.
+fn lossy(server: Server) -> (Ui, LossyProxy, tokio::runtime::Runtime) {
+    let net = tokio::runtime::Runtime::new().unwrap();
+    let proxy = net.block_on(LossyProxy::start(&server));
+    let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+    let ui = Ui::with(server, move |server| {
+        Box::pin(async move { connect_direct(&url, token, None, Some(server.dir.path())).await })
+    });
+    (ui, proxy, net)
+}
+
+fn attempted(app: &App, method: &str) -> usize {
+    let log = app.api.as_ref().unwrap().log();
+    log.iter().filter(|call| call.method == method).count()
+}
+
+#[test]
+fn every_method_belongs_to_this_panel() {
+    assert_eq!(METHODS.len(), 15);
+}
+
+#[test]
+fn one_turns_changes_stay_apart_from_edits_around_it() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    fs::write(repo.join("README.md"), "# Sample\n\nMine first.\n").unwrap();
+    fs::write(repo.join("old.txt"), "going away\n").unwrap();
+    git(&repo, &["add", "old.txt"]);
+    git(&repo, &["commit", "-qm", "Old"]);
+    let thread = edited(&ui, &project, |at| {
+        fs::write(
+            at.join("README.md"),
+            "# Sample\n\nMine first.\nThe turn’s.\n",
+        )
+        .unwrap();
+        fs::write(
+            at.join("src/main.rs"),
+            "fn main() {\n    println!(\"hello there\");\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            at.join("src/a_new_module_with_a_long_name.rs"),
+            "pub fn new() {}\n",
+        )
+        .unwrap();
+        fs::write(at.join("logo.bin"), b"\0\x01binary").unwrap();
+        fs::remove_file(at.join("old.txt")).unwrap();
+    });
+    // Mine, after the turn finished.
+    fs::write(repo.join("later.txt"), "not the turn’s\n").unwrap();
+    show(&mut ui, &thread);
+    ui.until_shown("button", "src/main.rs, modified, 1 added, 1 removed");
+    assert!(ui.sent("changes.diff"));
+    assert!(ui.shows("button", "old.txt, deleted, 0 added, 1 removed"));
+    assert!(has(&mut ui, "edited before this turn"));
+    assert!(has(&mut ui, "Later edits aren’t included"));
+    assert!(!has(&mut ui, "later.txt"));
+    assert!(has(&mut ui, "logo.bin"));
+    ui.audit();
+    ui.snap("changes-conversation");
+
+    assert_eq!(copy(&mut ui, "Copy path src/main.rs"), "src/main.rs");
+    // Folding the list leaves the diff.
+    let summary = "5 files, 3 added, 2 removed";
+    press(&mut ui, summary);
+    assert!(!ui.shows("button", "src/main.rs, modified, 1 added, 1 removed"));
+    press(&mut ui, summary);
+
+    // A second turn that changes nothing says so, and the first is still there.
+    ui.call(
+        "turn.start",
+        json!({"requestId": id(), "threadId": thread, "prompt": "just talk"}),
+    );
+    wait_for(&ui, &thread, "completed");
+    sync(&mut ui);
+    until_text(&mut ui, "This turn didn’t change any files.");
+    ui.press("combobox", "Turn");
+    ui.snap("changes-turns");
+    ui.press("option", "Turn 1 · wait");
+    ui.until_shown("button", "src/main.rs, modified, 1 added, 1 removed");
+}
+
+#[test]
+fn a_running_turn_and_an_unknown_status_never_look_finished() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let (thread, _) = start(&ui, &project, local());
+    show(&mut ui, &thread);
+    until_text(&mut ui, "Still working");
+    assert_eq!(attempted(ui.app(), "changes.diff"), 0);
+    ui.audit();
+    ui.until("the turns", |app| app.features.changes.turns.idle());
+    ui.act(|app| {
+        app.features.changes.turns.pretend_unknown("hibernating");
+    });
+    assert!(has(&mut ui, "Status not recognized") && has(&mut ui, "Unknown (hibernating)"));
+    assert!(!has(&mut ui, "didn’t change any files"));
+    finish(&ui, &thread);
+    sync(&mut ui);
+    until_text(&mut ui, "This turn didn’t change any files.");
+}
+
+#[test]
+fn restoring_undoes_one_file_after_showing_exactly_what_changes() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let before = fs::read_to_string(repo.join("src/main.rs")).unwrap();
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("src/main.rs"), "fn main() {}\n").unwrap();
+        fs::write(at.join("extra.txt"), "extra\n").unwrap();
+        fs::remove_file(at.join("README.md")).unwrap();
+    });
+    show(&mut ui, &thread);
+
+    press(&mut ui, "Restore src/main.rs");
+    until_text(
+        &mut ui,
+        "Puts src/main.rs back to how it was before this turn.",
+    );
+    ui.audit();
+    ui.snap("changes-restore");
+    press(&mut ui, "Restore file…");
+    // Changing your mind leaves the file alone.
+    press(&mut ui, "Cancel");
+    assert_eq!(attempted(ui.app(), "changes.restore"), 0);
+    press(&mut ui, "Restore file…");
+    ui.snap("changes-restore-confirm");
+    press(&mut ui, "Restore file");
+    ui.until("the restore", |app| {
+        app.features.changes.turns.restore.is_none()
+    });
+    assert!(ui.sent("changes.preview") && ui.sent("changes.restore"));
+    assert_eq!(
+        fs::read_to_string(repo.join("src/main.rs")).unwrap(),
+        before
+    );
+    assert!(repo.join("extra.txt").exists(), "one file at a time");
+
+    press(&mut ui, "Restore extra.txt");
+    until_text(&mut ui, "Deletes extra.txt, which this turn created.");
+    press(&mut ui, "Delete file…");
+    press(&mut ui, "Delete file");
+    ui.until("the removal", |app| {
+        app.features.changes.turns.restore.is_none()
+    });
+    assert!(!repo.join("extra.txt").exists());
+
+    press(&mut ui, "Restore README.md");
+    until_text(&mut ui, "Brings back README.md, which this turn deleted.");
+    press(&mut ui, "Restore file…");
+    press(&mut ui, "Restore file");
+    ui.until("the return", |app| {
+        app.features.changes.turns.restore.is_none()
+    });
+    assert!(repo.join("README.md").exists());
+}
+
+#[test]
+fn an_edit_between_preview_and_restore_wins() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let file = root(&ui, "sample").join("src/main.rs");
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("src/main.rs"), "fn main() {}\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    press(&mut ui, "Restore src/main.rs");
+    press(&mut ui, "Restore file…");
+    fs::write(&file, "fn main() { mine() }\n").unwrap();
+    press(&mut ui, "Restore file");
+    until_text(&mut ui, "The file changed");
+    ui.snap("changes-restore-stale");
+    ui.audit();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "fn main() { mine() }\n");
+    assert!(ui.app().unresolved.is_empty());
+    assert!(!enabled(&mut ui, "button", "Restore file…"));
+}
+
+#[test]
+fn a_lost_restore_is_compared_before_anything_is_offered() {
+    let (mut ui, proxy, _net) = lossy(Server::start());
+    let project = ui.project("sample");
+    let file = root(&ui, "sample").join("src/main.rs");
+    let before = fs::read_to_string(&file).unwrap();
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("src/main.rs"), "fn main() {}\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    press(&mut ui, "Restore src/main.rs");
+    press(&mut ui, "Restore file…");
+    proxy.lose_replies(true);
+    press(&mut ui, "Restore file");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    assert!(!enabled(&mut ui, "button", "Restore file…"));
+    ui.until("the connection", |app| app.live);
+    press(&mut ui, "Preview again");
+    until_text(&mut ui, "The file is different now");
+    // Looking once more must not take the restored file for an untouched one.
+    press(&mut ui, "Preview again");
+    ui.until("the second look", |app| {
+        let page = app.features.changes.turns.restore.as_ref();
+        page.is_some_and(|page| !page.busy())
+    });
+    until_text(&mut ui, "The file is different now");
+    ui.audit();
+    ui.snap("changes-restore-lost");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    assert_eq!(attempted(ui.app(), "changes.restore"), 1);
+    let checked = ui.rt().find_all_by_role("button", "I checked it").len();
+    assert!(checked >= 1);
+}
+
+#[test]
+fn files_are_staged_reviewed_and_committed() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "# Sample\n\nBetter.\n").unwrap();
+    fs::write(repo.join("src/main.rs"), "fn main() {}\n").unwrap();
+    fs::write(repo.join("notes.txt"), "notes\n").unwrap();
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Stage README.md");
+    ui.until_shown("button", "Unstage README.md");
+    assert_eq!(
+        git(&repo, &["diff", "--cached", "--name-only"]),
+        "README.md"
+    );
+    ui.until_shown("button", "Review and commit");
+    ready(&mut ui);
+    ui.audit();
+    ui.snap("changes-tree");
+
+    press(&mut ui, "Stage all in untracked");
+    ui.until_shown("button", "Unstage notes.txt");
+    press(&mut ui, "Unstage all in staged");
+    ui.until_shown("button", "Stage notes.txt");
+    assert_eq!(git(&repo, &["diff", "--cached", "--name-only"]), "");
+    press(&mut ui, "Stage README.md");
+    ui.until_shown("button", "Unstage README.md");
+
+    press(&mut ui, "Review and commit");
+    until_text(&mut ui, "Write a commit message.");
+    assert!(!enabled(&mut ui, "button", "Commit to main"));
+    ui.fill("Commit message", "Improve the readme\n\nIt was thin.");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    ui.audit();
+    ui.snap("changes-commit");
+    press(&mut ui, "Commit to main");
+    ui.until("the commit", |app| {
+        app.features.changes.tree.review.is_none()
+    });
+    for method in ["git.status", "git.stage", "git.unstage", "git.commit"] {
+        assert!(ui.sent(method), "{method}");
+    }
+    assert_eq!(
+        git(&repo, &["log", "-1", "--format=%an <%ae>%n%B"]),
+        format!("{NAME} <{EMAIL}>\nImprove the readme\n\nIt was thin.")
+    );
+    assert_eq!(
+        git(&repo, &["show", "--name-only", "--format=", "HEAD"]),
+        "README.md"
+    );
+    ui.until("the new state", |app| app.features.changes.tree.ready());
+    assert!(ui.shows("button", "Stage notes.txt"));
+    assert!(!ui.shows("button", "Unstage README.md"));
+
+    // The author is remembered, privately. The message isn't reused.
+    let saved = ui.server.dir.path().join("app/changes.json");
+    let start = Instant::now();
+    while !saved.exists() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(fs::read_to_string(&saved).unwrap().contains(EMAIL));
+    assert_eq!(
+        fs::metadata(&saved).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(ui.app().features.changes.tree.draft.message.text.is_empty());
+}
+
+#[test]
+fn an_outside_edit_stops_staging_and_committing_and_keeps_the_message() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "one\n").unwrap();
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    ui.until_shown("button", "Stage README.md");
+    fs::write(repo.join("README.md"), "two, unseen\n").unwrap();
+    press(&mut ui, "Stage README.md");
+    until_text(&mut ui, "The checkout changed");
+    ready(&mut ui);
+    ui.snap("changes-stale");
+    assert_eq!(git(&repo, &["diff", "--cached", "--name-only"]), "");
+    // The panel has caught up, so the same press now works.
+    press(&mut ui, "Stage README.md");
+    press(&mut ui, "Review and commit");
+    ui.fill("Commit message", "Keep these words");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    fs::write(repo.join("sneaky.txt"), "staged elsewhere\n").unwrap();
+    git(&repo, &["add", "sneaky.txt"]);
+    press(&mut ui, "Commit to main");
+    until_text(&mut ui, "so nothing was committed");
+    ui.audit();
+    ui.snap("changes-commit-stale");
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert!(!enabled(&mut ui, "button", "Commit to main"));
+    assert_eq!(
+        ui.app().features.changes.tree.draft.message.text,
+        "Keep these words"
+    );
+    assert!(ui.app().unresolved.is_empty());
+    press(&mut ui, "Show latest");
+    until_text(&mut ui, "sneaky.txt");
+    press(&mut ui, "Commit to main");
+    ui.until("the commit", |app| {
+        app.features.changes.tree.review.is_none()
+    });
+    assert_eq!(
+        git(&repo, &["show", "--name-only", "--format=", "HEAD"]),
+        "README.md\nsneaky.txt"
+    );
+}
+
+#[test]
+fn a_lost_commit_is_found_in_the_checkout_and_not_made_twice() {
+    let (mut ui, proxy, _net) = lossy(Server::start());
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    fs::write(repo.join("README.md"), "one\n").unwrap();
+    git(&repo, &["add", "README.md"]);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Review and commit");
+    ui.fill("Commit message", "Only once");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    ui.until("the patch", |app| {
+        app.features
+            .changes
+            .tree
+            .review
+            .as_ref()
+            .is_some_and(|r| !r.busy())
+    });
+    proxy.lose_replies(true);
+    press(&mut ui, "Commit to main");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    // Reconnecting reads the checkout again by itself.
+    until_text(&mut ui, "It looks done");
+    ui.snap("changes-commit-lost");
+    assert!(!enabled(&mut ui, "button", "Commit to main"));
+    assert_eq!(git(&repo, &["rev-list", "--count", "HEAD"]), "2");
+    assert_eq!(attempted(ui.app(), "git.commit"), 1);
+    assert_eq!(
+        ui.app().features.changes.tree.draft.message.text,
+        "Only once",
+        "an uncertain commit keeps its message"
+    );
+}
+
+#[test]
+fn branches_are_created_and_switched_without_losing_edits() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    until_text(&mut ui, "No changes");
+    press(&mut ui, "New branch");
+    ui.fill("New branch name", "bad..name");
+    until_text(&mut ui, "Git doesn’t allow that name.");
+    assert!(!enabled(&mut ui, "button", "Create"));
+    press(&mut ui, "Cancel");
+    press(&mut ui, "New branch");
+    ui.fill("New branch name", "feature/one");
+    ready(&mut ui);
+    ui.audit();
+    ui.snap("changes-branch-new");
+    press(&mut ui, "Create");
+    ui.until("the branch", |app| {
+        app.notices
+            .iter()
+            .any(|n| n.text.contains("Created feature/one"))
+    });
+    assert_eq!(git(&repo, &["branch", "--show-current"]), "main");
+
+    let choose = |ui: &mut Ui, name: &str| {
+        ui.until("the checkout", |app| app.features.changes.tree.ready());
+        ui.press("combobox", "Branch");
+        ui.press("option", name);
+    };
+    ui.until("the list", |app| {
+        app.features.changes.tree.ready() && app.features.changes.tree.knows("feature/one")
+    });
+    ui.press("combobox", "Branch");
+    ui.snap("changes-branches");
+    ui.press("option", "feature/one");
+    ui.until("the switch", |app| {
+        app.notices
+            .iter()
+            .any(|n| n.text == "Switched to feature/one")
+    });
+    assert_eq!(git(&repo, &["branch", "--show-current"]), "feature/one");
+    for method in ["git.branch.list", "git.branch.create", "git.branch.switch"] {
+        assert!(ui.sent(method), "{method}");
+    }
+
+    // Edits would be at risk, so nothing moves.
+    fs::write(repo.join("README.md"), "mine\n").unwrap();
+    press(&mut ui, "Refresh");
+    ui.until_shown("button", "Stage README.md");
+    choose(&mut ui, "main");
+    until_text(&mut ui, "Commit your changes first");
+    assert_eq!(git(&repo, &["branch", "--show-current"]), "feature/one");
+    assert_eq!(
+        fs::read_to_string(repo.join("README.md")).unwrap(),
+        "mine\n"
+    );
+}
+
+#[test]
+fn unusual_checkouts_say_what_they_are() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let repo = root(&ui, "sample");
+    let thread = edited(&ui, &project, |_| {});
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    until_text(&mut ui, "No changes");
+
+    git(&repo, &["checkout", "-q", "--detach"]);
+    press(&mut ui, "Refresh");
+    until_text(&mut ui, "Not on a branch");
+    until_text(&mut ui, "Detached at");
+    ui.audit();
+    ui.snap("changes-detached");
+    git(&repo, &["checkout", "-q", "main"]);
+
+    // A real conflict, made with Git.
+    git(&repo, &["checkout", "-qb", "side"]);
+    fs::write(repo.join("README.md"), "side\n").unwrap();
+    git(&repo, &["commit", "-qam", "Side"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    fs::write(repo.join("README.md"), "main\n").unwrap();
+    git(&repo, &["commit", "-qam", "Main"]);
+    assert!(!try_git(&repo, &["merge", "side"]).0);
+    fs::write(repo.join("other.txt"), "other\n").unwrap();
+    press(&mut ui, "Refresh");
+    until_text(&mut ui, "Resolve the conflicts first");
+    ui.until_shown("group", "README.md, conflicted");
+    assert!(!enabled(&mut ui, "button", "Stage other.txt"));
+    ui.audit();
+    ui.snap("changes-conflicts");
+
+    // A repository before its first commit.
+    let new = root(&ui, "fresh");
+    fs::create_dir(&new).unwrap();
+    git(&new, &["init", "-q", "-b", "main"]);
+    fs::write(new.join("first.txt"), "first\n").unwrap();
+    let made = ui.call(
+        "project.register",
+        json!({"requestId": id(), "path": new, "name": "fresh", "trusted": true}),
+    );
+    let thread = edited(&ui, made["projectId"].as_str().unwrap(), |_| {});
+    show(&mut ui, &thread);
+    until_text(&mut ui, "no commits yet");
+    assert!(!enabled(&mut ui, "button", "New branch"));
+    ready(&mut ui);
+    ui.snap("changes-unborn");
+    press(&mut ui, "Stage first.txt");
+    press(&mut ui, "Review and commit");
+    ui.fill("Commit message", "First");
+    ui.fill("Author name", NAME);
+    ui.fill("Author email", EMAIL);
+    press(&mut ui, "Commit to main");
+    ui.until("the commit", |app| {
+        app.features.changes.tree.review.is_none()
+    });
+    assert_eq!(git(&new, &["log", "--format=%s"]), "First");
+
+    // A folder without Git.
+    let plain = root(&ui, "plain");
+    fs::create_dir(&plain).unwrap();
+    let made = ui.call(
+        "project.register",
+        json!({"requestId": id(), "path": plain, "name": "plain", "trusted": true}),
+    );
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": id(), "projectId": made["projectId"], "agent": "fake",
+               "access": "none", "prompt": "hello", "location": local()}),
+    );
+    let thread = made["threadId"].as_str().unwrap().to_owned();
+    wait_for(&ui, &thread, "completed");
+    show(&mut ui, &thread);
+    until_text(&mut ui, "Not a Git repository");
+    ui.act(|app| app.notices.clear());
+    ui.audit();
+    ui.snap("changes-no-git");
+}
+
+#[test]
+fn conversations_without_a_checkout_here_explain_why() {
+    let mut ui = Ui::start();
+    let made = ui.call(
+        "thread.start",
+        json!({"requestId": id(), "projectId": null, "agent": "fake", "access": "none",
+               "prompt": "hello", "location": local()}),
+    );
+    let thread = made["threadId"].as_str().unwrap().to_owned();
+    wait_for(&ui, &thread, "completed");
+    show(&mut ui, &thread);
+    until_text(&mut ui, "Changes weren’t recorded");
+    for each in [View::Tree, View::Worktrees, View::Pulls] {
+        view(&mut ui, each);
+        until_text(&mut ui, "No project");
+        ui.audit();
+    }
+    ui.snap("changes-no-project");
+    assert_eq!(attempted(ui.app(), "git.status"), 0);
+
+    let project = ui.project("sample");
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("README.md"), "changed\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    // A second computer can't be had here, so only the owner's ID is changed.
+    ui.hold();
+    ui.act(|app| {
+        for thread in &mut app.shared.threads {
+            thread.owner_id = "another-computer".into();
+        }
+    });
+    view(&mut ui, View::Tree);
+    until_text(&mut ui, "On another computer");
+    ui.snap("changes-remote");
+    view(&mut ui, View::Conversation);
+    ui.until_shown("button", "Copy path README.md");
+    assert!(!ui.shows("button", "Restore README.md"));
+}
+
+#[test]
+fn a_narrow_token_sees_only_what_it_may_use() {
+    let mut ids = String::new();
+    let server = Server::start();
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let project = tokio.block_on(server.project("sample"));
+    ids.push_str(&project);
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { server.scoped(&["read"], Some(&ids)).await })
+    });
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("README.md"), "changed\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    ui.until_shown("button", "Copy path README.md");
+    assert!(!ui.shows("button", "Restore README.md"));
+    for each in [View::Tree, View::Worktrees, View::Pulls] {
+        view(&mut ui, each);
+        until_text(&mut ui, "Not permitted");
+        ui.audit();
+    }
+    for method in [
+        "git.status",
+        "worktree.list",
+        "pull.list",
+        "changes.preview",
+    ] {
+        assert_eq!(attempted(ui.app(), method), 0, "{method}");
+    }
+}
+
+#[test]
+fn a_git_token_can_stage_but_not_publish() {
+    let server = Server::start();
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let project = tokio.block_on(server.project("sample"));
+    let scope = project.clone();
+    let mut ui = Ui::with(server, move |server| {
+        Box::pin(async move { server.scoped(&["read", "git"], Some(&scope)).await })
+    });
+    let thread = edited(&ui, &project, |at| {
+        fs::write(at.join("README.md"), "changed\n").unwrap();
+    });
+    show(&mut ui, &thread);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Stage README.md");
+    ui.until_shown("button", "Unstage README.md");
+    assert!(ui.sent("git.stage"));
+    view(&mut ui, View::Worktrees);
+    until_text(&mut ui, "No worktrees");
+    view(&mut ui, View::Pulls);
+    until_text(&mut ui, "Not permitted");
+    assert_eq!(attempted(ui.app(), "pull.list"), 0);
+}
+
+#[test]
+fn only_clean_worktrees_can_be_removed_and_only_after_a_fresh_look() {
+    let mut ui = Ui::start();
+    let project = ui.project("sample");
+    let tree = || json!({"kind": "newWorktree", "base": "HEAD"});
+    let (clean, clean_at) = start(&ui, &project, tree());
+    finish(&ui, &clean);
+    let (dirty, dirty_at) = start(&ui, &project, tree());
+    fs::write(dirty_at.join("README.md"), "work in progress\n").unwrap();
+    finish(&ui, &dirty);
+    let (busy, _) = start(&ui, &project, tree());
+    show(&mut ui, &dirty);
+    // Its own checkout, not the project's.
+    view(&mut ui, View::Tree);
+    ui.until_shown("button", "Stage README.md");
+
+    view(&mut ui, View::Worktrees);
+    until_text(&mut ui, "Has changes");
+    assert!(has(&mut ui, "In use") && has(&mut ui, "It’s safe to remove."));
+    assert_eq!(
+        ui.rt()
+            .find_all_by_role("button", "Remove the worktree of wait")
+            .len(),
+        1
+    );
+    ui.audit();
+    ui.snap("changes-worktrees");
+
+    // Edited since the list loaded: the fresh look stops it.
+    fs::write(clean_at.join("new.txt"), "new\n").unwrap();
+    press(&mut ui, "Remove the worktree of wait");
+    ui.until("the refusal", |app| {
+        app.notices
+            .iter()
+            .any(|n| n.text.contains("Nothing was removed"))
+    });
+    assert!(ui.app().confirm.is_none() && clean_at.exists());
+    fs::remove_file(clean_at.join("new.txt")).unwrap();
+
+    // Edited while the question is open: the server stops it.
+    press(&mut ui, "Refresh");
+    press(&mut ui, "Remove the worktree of wait");
+    ui.until("the question", |app| app.confirm.is_some());
+    ui.snap("changes-worktree-confirm");
+    fs::write(clean_at.join("new.txt"), "new\n").unwrap();
+    press(&mut ui, "Remove worktree");
+    ui.until("the answer", |app| attempted(app, "worktree.remove") == 1);
+    until_text(
+        &mut ui,
+        "It has edits or commits that removing it would lose.",
+    );
+    assert!(clean_at.join("new.txt").exists());
+    assert!(ui.app().unresolved.is_empty());
+    fs::remove_file(clean_at.join("new.txt")).unwrap();
+
+    press(&mut ui, "Refresh");
+    press(&mut ui, "Remove the worktree of wait");
+    ui.until("the question", |app| app.confirm.is_some());
+    press(&mut ui, "Remove worktree");
+    ui.until("the removal", |app| {
+        app.notices.iter().any(|n| n.text == "Worktree removed")
+    });
+    assert!(ui.sent("worktree.list") && ui.sent("worktree.remove"));
+    assert!(!clean_at.exists() && dirty_at.exists());
+    finish(&ui, &busy);
+}
+
+#[test]
+fn a_lost_removal_is_checked_against_the_list() {
+    let (mut ui, proxy, _net) = lossy(Server::start());
+    let project = ui.project("sample");
+    let (thread, at) = start(
+        &ui,
+        &project,
+        json!({"kind": "newWorktree", "base": "HEAD"}),
+    );
+    finish(&ui, &thread);
+    show(&mut ui, &thread);
+    view(&mut ui, View::Worktrees);
+    press(&mut ui, "Remove the worktree of wait");
+    ui.until("the question", |app| app.confirm.is_some());
+    proxy.lose_replies(true);
+    press(&mut ui, "Remove worktree");
+    ui.until("the lost reply", |app| app.unresolved.len() == 1);
+    proxy.lose_replies(false);
+    until_text(&mut ui, "It looks removed");
+    ui.snap("changes-worktree-lost");
+    assert!(!at.exists());
+    assert_eq!(attempted(ui.app(), "worktree.remove"), 1);
+}
+
+#[test]
+fn unsent_words_belong_to_their_own_checkout() {
+    let mut ui = Ui::start();
+    let (one, two) = (ui.project("one"), ui.project("two"));
+    let first = edited(&ui, &one, |at| fs::write(at.join("a.txt"), "a\n").unwrap());
+    let second = edited(&ui, &two, |_| {});
+    git(&root(&ui, "one"), &["add", "a.txt"]);
+    show(&mut ui, &first);
+    view(&mut ui, View::Tree);
+    press(&mut ui, "Review and commit");
+    ui.fill("Commit message", "For one");
+    show(&mut ui, &second);
+    until_text(&mut ui, "No changes");
+    assert!(ui.app().features.changes.tree.draft.message.text.is_empty());
+    show(&mut ui, &first);
+    press(&mut ui, "Review and commit");
+    until_text(&mut ui, "For one");
+}
+
+// Pull requests
+
+/// Answers the server's fixed GraphQL queries from files beside it. `mode`
+/// picks a failure. Nothing reaches the network.
+const GH: &str = r#"#!/usr/bin/python3 -I
+import json, sys
+from pathlib import Path
+root = Path(__file__).parent
+request = json.load(sys.stdin)
+q, v = request["query"], request["variables"]
+mode = (root / "mode").read_text()
+oid = (root / "head").read_text()
+with (root / "log").open("a") as log:
+    log.write(q.split("(")[0] + "\n")
+if mode == "signed-out":
+    print("To get started with GitHub CLI, run: gh auth login", file=sys.stderr)
+    sys.exit(4)
+repo = {"nameWithOwner": "example/sample", "id": "repo-id"}
+made = root / "made"
+def pull(number, title, head, draft, oid, body):
+    return {"number": number, "state": "OPEN", "isDraft": draft, "title": title, "body": body,
+            "baseRefName": "main", "headRefName": head, "headRefOid": oid,
+            "repository": dict(repo), "headRepository": dict(repo)}
+pulls = [pull(7, "Make the greeting friendlier for people who are new here", "greeting", False, oid,
+              "Says hello properly.\n\n<script>not run</script>")]
+if made.exists():
+    saved = json.loads(made.read_text())
+    pulls.insert(0, pull(8, saved["title"], saved["headRefName"], saved["draft"],
+                         "2" * 40 if mode == "moved" else oid, saved.get("body") or ""))
+def respond(data):
+    print(json.dumps({"data": data}))
+    sys.exit(0)
+if q.startswith("query LilCodeList"):
+    found = [p for p in pulls if v.get("head") in (None, p["headRefName"])]
+    repo["pullRequests"] = {"totalCount": len(found), "nodes": found}
+    respond({"repository": repo})
+if q.startswith("query LilCodeRead"):
+    pr = next(p for p in pulls if p["number"] == v["number"])
+    checks = {"state": "PENDING", "contexts": {"totalCount": 2, "nodes": [
+        {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        {"__typename": "StatusContext", "context": "lint", "state": "PENDING"}]}}
+    pr["commits"] = {"nodes": [{"commit": {"oid": pr["headRefOid"], "statusCheckRollup": checks}}]}
+    pr["reviewThreads"] = {"totalCount": 1, "nodes": [{"path": "src/main.rs", "line": 2,
+        "isResolved": False, "isOutdated": False,
+        "comments": {"totalCount": 3, "nodes": [{"author": {"login": "reviewer"}, "body": "Needs a test."}]}}]}
+    pr["reviewDecision"] = "CHANGES_REQUESTED"
+    repo["pullRequest"] = pr
+    respond({"repository": repo})
+if q.startswith("query LilCodeVerify"):
+    repo["viewerPermission"] = "WRITE"
+    repo["base"] = {"target": {"oid": "0" * 40}}
+    repo["head"] = {"target": {"oid": "1" * 40 if mode == "stale" else oid}}
+    respond({"repository": repo})
+assert q.startswith("mutation LilCodeCreate")
+payload = v["input"]
+made.write_text(json.dumps(payload))
+if mode == "ambiguous":
+    sys.exit(1)
+pr = pull(8, payload["title"], payload["headRefName"], payload["draft"],
+          "2" * 40 if mode == "moved" else oid, payload.get("body") or "")
+respond({"createPullRequest": {"clientMutationId": payload["clientMutationId"], "pullRequest": pr}})
+"#;
+
+struct GitHub {
+    dir: TempDir,
+}
+
+impl GitHub {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = Self { dir };
+        fs::write(gh.path("gh"), GH).unwrap();
+        fs::set_permissions(gh.path("gh"), fs::Permissions::from_mode(0o700)).unwrap();
+        gh.mode("ok");
+        gh
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().canonicalize().unwrap().join(name)
+    }
+
+    fn mode(&self, mode: &str) {
+        fs::write(self.path("mode"), mode).unwrap();
+    }
+
+    fn created(&self) -> usize {
+        let log = fs::read_to_string(self.path("log")).unwrap_or_default();
+        log.lines()
+            .filter(|line| line.contains("LilCodeCreate"))
+            .count()
+    }
+
+    fn server(&self) -> Server {
+        Server::with(&[
+            "--gh",
+            self.path("gh").to_str().unwrap(),
+            "--provider-network",
+        ])
+    }
+
+    /// A conversation on a pushed-looking branch of `example/sample`.
+    fn ready(&self, ui: &mut Ui) -> (String, PathBuf) {
+        let project = ui.project("sample");
+        let repo = root(ui, "sample");
+        git(
+            &repo,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "git@github.com:example/sample.git",
+            ],
+        );
+        git(&repo, &["checkout", "-qb", "feature/one"]);
+        fs::write(self.path("head"), git(&repo, &["rev-parse", "HEAD"])).unwrap();
+        let thread = edited(ui, &project, |_| {});
+        show(ui, &thread);
+        view(ui, View::Pulls);
+        ui.fill("GitHub repository", "example/sample");
+        (thread, repo)
+    }
+}
+
+fn compose(ui: &mut Ui) {
+    press(ui, "New pull request");
+    ui.fill("Title", "Say hello");
+    ui.fill("Description", "Because.\n--flag $(not run)");
+    ui.until("the checkout", |app| {
+        app.features.changes.tree.status.is_some()
+    });
+}
+
+#[test]
+fn pull_requests_are_read_and_published_after_naming_exactly_what() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    let (_, repo) = github.ready(&mut ui);
+    press(&mut ui, "Show");
+    until_text(&mut ui, "Make the greeting friendlier");
+    ui.audit();
+    ui.snap("changes-pulls");
+    ui.press("checkbox", "Only from feature/one");
+    until_text(&mut ui, "None open");
+    ui.press("checkbox", "Only from feature/one");
+    let row =
+        "#7 Make the greeting friendlier for people who are new here, Open, greeting into main";
+    press(&mut ui, row);
+    until_text(&mut ui, "Needs a test.");
+    for words in [
+        "Changes requested",
+        "Pending",
+        "<script>not run</script>",
+        "2 more comments",
+    ] {
+        assert!(has(&mut ui, words), "{words}");
+    }
+    ui.audit();
+    ui.snap("changes-pull");
+    assert_eq!(
+        copy(&mut ui, "Copy link"),
+        "https://github.com/example/sample/pull/7"
+    );
+    press(&mut ui, "Back to pull requests");
+
+    compose(&mut ui);
+    // The window's own notice about the copied link has a small close button.
+    ui.act(|app| app.notices.clear());
+    ui.audit();
+    ui.snap("changes-pull-new");
+    press(&mut ui, "Publish…");
+    let body = ui.app().confirm.as_ref().unwrap().body.clone();
+    let head = git(&repo, &["rev-parse", "--short=7", "HEAD"]);
+    for words in [
+        "Repository: example/sample",
+        &format!("From: feature/one at {head}"),
+        "Into: main",
+        "Title: Say hello",
+        "Kind: Draft pull request",
+    ] {
+        assert!(body.contains(words), "{words} in {body}");
+    }
+    ui.snap("changes-pull-confirm");
+    press(&mut ui, "Cancel");
+    assert_eq!(github.created(), 0);
+    press(&mut ui, "Publish…");
+    press(&mut ui, "Publish");
+    ui.until_shown("heading", "Pull request #8");
+    until_text(&mut ui, "Say hello");
+    for method in ["pull.list", "pull.read", "pull.create"] {
+        assert!(ui.sent(method), "{method}");
+    }
+    assert_eq!(github.created(), 1);
+    let sent: Value = serde_json::from_slice(&fs::read(github.path("made")).unwrap()).unwrap();
+    assert_eq!(sent["title"], "Say hello");
+    assert_eq!(sent["body"], "Because.\n--flag $(not run)");
+    assert_eq!(sent["draft"], true);
+    assert_eq!(sent["baseRefName"], "main");
+}
+
+#[test]
+fn an_unknown_publication_must_be_checked_on_github_first() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    compose(&mut ui);
+    github.mode("ambiguous");
+    press(&mut ui, "Publish…");
+    press(&mut ui, "Publish");
+    until_text(&mut ui, "Check GitHub before publishing again");
+    until_text(&mut ui, "1 pull request open from feature/one");
+    ui.audit();
+    ui.snap("changes-pull-unknown");
+    assert!(
+        ui.app().unresolved[0]
+            .failure
+            .as_ref()
+            .unwrap()
+            .is("publication_unknown")
+    );
+    assert!(!enabled(&mut ui, "button", "Publish…"));
+    assert_eq!(
+        ui.app().features.changes.pulls.draft.title(),
+        "Say hello",
+        "the words are kept"
+    );
+    press(&mut ui, "See #8");
+    ui.until_shown("heading", "Pull request #8");
+    press(&mut ui, "Back to pull requests");
+    press(&mut ui, "I checked GitHub");
+    assert!(ui.app().unresolved.is_empty());
+    assert_eq!(github.created(), 1);
+}
+
+#[test]
+fn github_refusals_say_what_to_fix() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    github.ready(&mut ui);
+    github.mode("signed-out");
+    press(&mut ui, "Show");
+    until_text(&mut ui, "gh auth status");
+    ui.snap("changes-pulls-signed-out");
+    ui.audit();
+    ui.act(|app| app.features.changes.pulls.name_repository("else/where"));
+    press(&mut ui, "Show");
+    until_text(&mut ui, "That’s a different repository");
+    ui.act(|app| app.features.changes.pulls.name_repository("example/sample"));
+    github.mode("stale");
+    compose(&mut ui);
+    press(&mut ui, "Publish…");
+    press(&mut ui, "Publish");
+    until_text(&mut ui, "GitHub has a different commit");
+    ui.snap("changes-pull-not-pushed");
+    assert_eq!(github.created(), 0);
+    assert!(ui.app().unresolved.is_empty());
+
+    // The branch moves on GitHub in the same moment.
+    github.mode("moved");
+    press(&mut ui, "Publish…");
+    press(&mut ui, "Publish");
+    until_text(&mut ui, "Published at a different commit");
+    ui.snap("changes-pull-moved");
+}
+
+#[test]
+fn a_server_without_github_says_how_to_add_it() {
+    let github = GitHub::new();
+    let mut ui = Ui::start();
+    github.ready(&mut ui);
+    press(&mut ui, "Show");
+    until_text(&mut ui, "GitHub isn’t set up");
+    ui.audit();
+    ui.snap("changes-pulls-off");
+}
+
+#[test]
+fn a_narrow_panel_and_a_small_window_still_fit() {
+    let github = GitHub::new();
+    let mut ui = Ui::with(github.server(), |server| Box::pin(server.owner()));
+    let (_, repo) = github.ready(&mut ui);
+    press(&mut ui, "Show");
+    let long = "src/a/very/deep/folder/with/a/remarkably_long_file_name_for_a_test.rs";
+    fs::create_dir_all(repo.join(long).parent().unwrap()).unwrap();
+    fs::write(repo.join(long), "fn long() {}\n".repeat(30)).unwrap();
+    git(&repo, &["add", "."]);
+    fs::write(repo.join("README.md"), "changed\n").unwrap();
+    for (label, window, width) in [
+        ("320", (1240.0, 800.0), 320.0),
+        ("900", (1240.0, 800.0), 900.0),
+        ("small", (760.0, 480.0), 440.0),
+    ] {
+        ui.rt().set_viewport(window, 2.0);
+        ui.act(move |app| app.inspector.set_width(width));
+        for (name, each) in [
+            ("conversation", View::Conversation),
+            ("tree", View::Tree),
+            ("worktrees", View::Worktrees),
+            ("pulls", View::Pulls),
+        ] {
+            view(&mut ui, each);
+            loaded(&mut ui);
+            ui.audit();
+            clear_of_the_edge(&mut ui, f64::from(window.0));
+            ui.snap(&format!("changes-{label}-{name}"));
+        }
+        view(&mut ui, View::Tree);
+        press(&mut ui, "Review and commit");
+        until_text(&mut ui, "remarkably_long_file_name");
+        loaded(&mut ui);
+        ui.audit();
+        clear_of_the_edge(&mut ui, f64::from(window.0));
+        ui.snap(&format!("changes-{label}-commit"));
+        press(&mut ui, "Back to files");
+        view(&mut ui, View::Pulls);
+        press(&mut ui, "New pull request");
+        loaded(&mut ui);
+        ui.audit();
+        clear_of_the_edge(&mut ui, f64::from(window.0));
+        ui.snap(&format!("changes-{label}-pull-new"));
+        press(&mut ui, "Back to pull requests");
+    }
+}

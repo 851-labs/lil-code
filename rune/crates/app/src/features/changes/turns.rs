@@ -1,0 +1,485 @@
+//! What one turn of the conversation changed, from the server's saved review.
+//! Later edits aren't part of it.
+
+use super::{
+    patch::{self, Files},
+    restore::{self, Restore},
+    words,
+};
+use crate::{App, ui};
+use lil_rune_core::{
+    Failure, Gate,
+    model::{Activity, Open, Snapshot, Thread},
+    protocol::{Access, Patch, Review, Status, ThreadQuery, methods},
+};
+use rune::{El, Tx, col, row, text};
+use rune_kit::{Callout, ControlSize, Kit, Select, SelectAppearance, SelectOption, SelectState};
+
+const PAGE: usize = 20;
+/// The menu entry that loads another page. Turn IDs never look like this.
+const EARLIER: &str = "\u{0}earlier";
+
+struct Turn {
+    id: String,
+    number: u64,
+    prompt: String,
+    status: Open<Status>,
+    access: Open<Access>,
+}
+
+/// Everything about a saved review except its files.
+struct Saved {
+    turn: String,
+    available: bool,
+    omitted: bool,
+    preexisting: Vec<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Turns {
+    gate: Gate,
+    /// Newest first.
+    turns: Vec<Turn>,
+    before: Option<u64>,
+    loaded: bool,
+    failure: Option<Failure>,
+    /// `None` follows the latest turn.
+    picked: Option<String>,
+    menu: SelectState,
+    patch_gate: Gate,
+    saved: Option<Saved>,
+    patch_failure: Option<Failure>,
+    pub(super) files: Files,
+    folded: bool,
+    pub(super) restore: Option<Restore>,
+}
+
+impl Turns {
+    /// Empty, for another conversation, ignoring reads still under way.
+    pub fn next(&self) -> Self {
+        let mut next = Self {
+            gate: self.gate.clone(),
+            patch_gate: self.patch_gate.clone(),
+            ..Self::default()
+        };
+        next.gate.reset();
+        next.patch_gate.reset();
+        next
+    }
+
+    fn turn(&self) -> Option<&Turn> {
+        match &self.picked {
+            Some(id) => self.turns.iter().find(|turn| turn.id == *id),
+            None => self.turns.first(),
+        }
+    }
+}
+
+fn turns(app: &mut App) -> &mut Turns {
+    &mut app.features.changes.turns
+}
+
+/// A project hint says something changed somewhere in it. The panel's own
+/// watch on the conversation catches a new or finished turn, so only a full
+/// refresh reads the turns again.
+pub(super) fn refresh(app: &mut App, everything: bool) {
+    let state = turns(app);
+    if everything || !state.loaded {
+        load(app, None);
+    }
+}
+
+fn load(app: &mut App, before: Option<u64>) {
+    let Some(thread) = app.thread() else {
+        return;
+    };
+    let (thread, project) = (thread.thread_id.clone(), thread.project_id.clone());
+    let Some(ticket) = turns(app).gate.begin() else {
+        return;
+    };
+    let query = ThreadQuery {
+        thread_id: thread,
+        before,
+        limit: Some(PAGE),
+    };
+    app.load(
+        methods::THREAD_READ,
+        query,
+        project.as_deref(),
+        move |app, result| {
+            let state = turns(app);
+            let Some(again) = state.gate.finish(ticket) else {
+                return;
+            };
+            match result {
+                Ok(page) => {
+                    state.failure = None;
+                    accept(state, page, before.is_some());
+                }
+                Err(failure) => state.failure = Some(failure),
+            }
+            state.loaded = true;
+            if again {
+                load(app, None);
+            } else {
+                load_patch(app);
+            }
+        },
+    );
+}
+
+fn accept(state: &mut Turns, page: Snapshot, earlier: bool) {
+    let mut turns: Vec<Turn> = page
+        .turns
+        .into_iter()
+        .map(|turn| {
+            let asked = |item: &&lil_rune_core::model::Item| {
+                item.turn_id == turn.turn_id && item.role == "user"
+            };
+            let prompt = page.items.iter().find(asked).map(|item| item.text.as_str());
+            Turn {
+                prompt: words::brief(prompt.unwrap_or_default(), 60),
+                id: turn.turn_id,
+                number: turn.number,
+                status: turn.status,
+                access: turn.access,
+            }
+        })
+        .collect();
+    turns.sort_by_key(|turn| std::cmp::Reverse(turn.number));
+    let oldest = turns.last().map(|turn| turn.number);
+    if earlier {
+        state
+            .turns
+            .retain(|old| turns.iter().all(|new| new.id != old.id));
+        state.turns.extend(turns);
+        state.before = page.before;
+    } else {
+        // Keep earlier pages the person already asked for.
+        let kept = std::mem::take(&mut state.turns);
+        let more = kept
+            .into_iter()
+            .filter(|old| oldest.is_some_and(|oldest| old.number < oldest));
+        turns.extend(more);
+        if turns.last().map(|turn| turn.number) == oldest {
+            state.before = page.before;
+        }
+        state.turns = turns;
+    }
+    state
+        .turns
+        .sort_by_key(|turn| std::cmp::Reverse(turn.number));
+}
+
+/// Read the selected turn's review unless it's already here. A finished
+/// turn's review never changes.
+fn load_patch(app: &mut App) {
+    let generation = app.features.changes.generation;
+    let Some(thread) = app.thread() else {
+        return;
+    };
+    let (thread, project) = (thread.thread_id.clone(), thread.project_id.clone());
+    let state = turns(app);
+    let Some(turn) = state.turn() else {
+        return;
+    };
+    if turn.status.activity() != Activity::Finished
+        || state
+            .saved
+            .as_ref()
+            .is_some_and(|saved| saved.turn == turn.id)
+    {
+        return;
+    }
+    let id = turn.id.clone();
+    let Some(ticket) = state.patch_gate.begin() else {
+        return;
+    };
+    state.patch_failure = None;
+    let query = Review {
+        thread_id: thread,
+        turn_id: Some(id.clone()),
+    };
+    app.read(
+        methods::CHANGES_DIFF,
+        query,
+        project.as_deref(),
+        move |app, result| {
+            // Parsing a long patch would hold up the window.
+            let work = async move {
+                result.map(|mut patch: Patch| {
+                    let files = patch::changes(std::mem::take(&mut patch.files));
+                    (patch, files)
+                })
+            };
+            app.link.run(work, move |app, result| {
+                if app.features.changes.generation != generation {
+                    return;
+                }
+                let state = turns(app);
+                if state.patch_gate.finish(ticket).is_none() {
+                    return;
+                }
+                match result {
+                    Ok((patch, files)) => {
+                        state.files = Files::new(files);
+                        state.saved = Some(Saved {
+                            turn: patch.turn_id,
+                            available: patch.available,
+                            omitted: patch.omitted,
+                            preexisting: patch.preexisting,
+                        });
+                    }
+                    Err(failure) => state.patch_failure = Some(failure),
+                }
+            });
+        },
+    );
+}
+
+fn pick(app: &mut App, id: &str) {
+    let state = turns(app);
+    if id == EARLIER {
+        if let Some(before) = state.before {
+            load(app, Some(before));
+        }
+        return;
+    }
+    let latest = state.turns.first().is_some_and(|turn| turn.id == id);
+    state.picked = (!latest).then(|| id.to_owned());
+    state.patch_gate.reset();
+    state.saved = None;
+    state.patch_failure = None;
+    state.files = Files::default();
+    load_patch(app);
+}
+
+pub(super) fn view(app: &App, thread: &Thread, k: &Kit, layer: &mut Vec<El>) -> El {
+    let state = &app.features.changes.turns;
+    if state.restore.is_some() {
+        return restore::view(app, k);
+    }
+    if state.turns.is_empty() {
+        return match &state.failure {
+            Some(failure) => col()
+                .padding(12.0)
+                .gap(12.0)
+                .child(words::trouble(k, failure))
+                .child(ui::button(
+                    k,
+                    "turns-retry",
+                    "Try again",
+                    Default::default(),
+                    true,
+                    |app, _| {
+                        load(app, None);
+                    },
+                )),
+            None if state.loaded => ui::empty(k, "No turns yet", "Changes appear after a turn."),
+            None => ui::loading(k, "Loading turns"),
+        };
+    }
+    let turn = state.turn();
+    let mut page = col().w_full().h_full().child(picker(state, k, layer));
+    if let Some(failure) = &state.failure {
+        page = page.child(col().px(12.0).pb(8.0).child(words::trouble(k, failure)));
+    }
+    let Some(turn) = turn else {
+        return page.child(ui::empty(k, "Turn not found", "Choose another turn."));
+    };
+    let body = match turn.status.activity() {
+        Activity::Active => ui::empty(
+            k,
+            "Still working",
+            "This turn’s changes appear when it finishes. The working tree shows edits as they happen.",
+        ),
+        Activity::Unknown => ui::empty(
+            k,
+            "Status not recognized",
+            "This app can’t tell whether the turn finished, so its changes aren’t shown. Update the app to see them.",
+        ),
+        Activity::Finished => match (&state.saved, &state.patch_failure) {
+            (Some(saved), _) => finished(app, thread, state, saved, k),
+            (None, Some(failure)) if failure.is("not_found") => ui::empty(
+                k,
+                "No saved changes",
+                "The server has no review for this turn.",
+            ),
+            (None, Some(failure)) => col()
+                .padding(12.0)
+                .gap(12.0)
+                .child(words::trouble(k, failure))
+                .child(ui::button(
+                    k,
+                    "patch-retry",
+                    "Try again",
+                    Default::default(),
+                    true,
+                    |app, _| load_patch(app),
+                )),
+            (None, None) => ui::loading(k, "Loading changes"),
+        },
+    };
+    page.child(body.key("turn-body").w_full().grow(1.0).shrink().min_h(0.0))
+}
+
+fn picker(state: &Turns, k: &Kit, layer: &mut Vec<El>) -> El {
+    let mut options: Vec<SelectOption> = state
+        .turns
+        .iter()
+        .map(|turn| {
+            let mut label = format!("Turn {}", turn.number);
+            if !turn.prompt.is_empty() {
+                label.push_str(&format!(" · {}", turn.prompt));
+            }
+            SelectOption::new(turn.id.clone(), label)
+        })
+        .collect();
+    if state.before.is_some() {
+        options.push(SelectOption::new(EARLIER, "Earlier turns…"));
+    }
+    let current = state.turn().map(|turn| turn.id.as_str());
+    let select = Select::options("turn", options)
+        .label("Turn")
+        .appearance(SelectAppearance::Field)
+        .control_size(ControlSize::Regular)
+        .fill()
+        .max_height(320.0)
+        .current(current)
+        .open_state(&state.menu, |app: &mut App| {
+            &mut app.features.changes.turns.menu
+        })
+        .on_choose(|app: &mut App, id: &str, _: &mut Tx| pick(app, id))
+        .build(k, layer);
+    let mut bar = row()
+        .w_full()
+        .px(10.0)
+        .pb(8.0)
+        .gap(8.0)
+        .items_center()
+        .child(select.grow(1.0).shrink().min_w(0.0));
+    if let Some(turn) = state.turn() {
+        let (words, color) = ui::status(k, &turn.status);
+        bar = bar.child(text(words).font(k.ty.small).color(color));
+    }
+    bar
+}
+
+fn finished(app: &App, thread: &Thread, state: &Turns, saved: &Saved, k: &Kit) -> El {
+    if !saved.available {
+        return ui::empty(
+            k,
+            "Changes weren’t recorded",
+            "This folder wasn’t a Git repository the server could compare, so it can’t say what this turn changed.",
+        );
+    }
+    let files = &state.files;
+    let mut page = col().w_full().h_full();
+    if saved.omitted {
+        page = page.child(
+            col().px(12.0).pb(8.0).child(
+                Callout::warning()
+                    .title("Some changes aren’t listed")
+                    .description("Private or unsupported files changed too. Their names are left out on purpose.")
+                    .build(k),
+            ),
+        );
+    }
+    if files.entries.is_empty() {
+        let detail = if saved.omitted {
+            "Every change was in a file that isn’t shown."
+        } else {
+            "This turn didn’t change any files."
+        };
+        return page.child(ui::empty(k, "No changes to show", detail).grow(1.0));
+    }
+    let mut about = "What changed during this turn. Later edits aren’t included.".to_owned();
+    if files.shortened() {
+        about.push_str(" There may be more files than the ones listed.");
+    }
+    page = page.child(
+        text(about)
+            .font(k.ty.small)
+            .color(k.c.text_muted)
+            .w_full()
+            .px(12.0)
+            .pb(6.0)
+            .wrap(),
+    );
+    page = page.child(patch::summary(
+        k,
+        "turn-files",
+        files,
+        !state.folded,
+        |app, _| {
+            let state = turns(app);
+            state.folded = !state.folded;
+        },
+    ));
+    if !state.folded {
+        let before = saved.preexisting.clone();
+        page = page.child(
+            patch::list(
+                k,
+                "turn-file",
+                files,
+                move |entry| {
+                    if entry.cut {
+                        Some("cut short")
+                    } else {
+                        before
+                            .contains(&entry.path)
+                            .then_some("edited before this turn")
+                    }
+                },
+                |app, index, tx| turns(app).files.show(index, tx),
+            )
+            .pb(6.0),
+        );
+    }
+    let turn = state
+        .turn()
+        .filter(|turn| turn.id == saved.turn && turn.access == Open::Known(Access::Edit))
+        .map(|turn| turn.id.clone())
+        .filter(|_| restore::possible(app, thread));
+    page.child(
+        patch::diff(
+            app,
+            k,
+            "turn-diff",
+            |app| &app.features.changes.turns.files,
+            |app| &mut app.features.changes.turns.files,
+            move |_, k, entry| {
+                let Some(turn) = turn.clone().filter(|_| !entry.withheld && !entry.cut) else {
+                    return vec![];
+                };
+                let path = entry.path.clone();
+                vec![ui::icon_button(
+                    k,
+                    "restore",
+                    &restore::ICON,
+                    &format!("Restore {path}"),
+                    move |app: &mut App, _: &mut Tx| {
+                        restore::open(app, turn.clone(), path.clone());
+                    },
+                )]
+            },
+        )
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0),
+    )
+}
+
+#[cfg(test)]
+impl Turns {
+    pub fn idle(&self) -> bool {
+        self.loaded && !self.gate.busy()
+    }
+
+    pub fn pretend_unknown(&mut self, status: &str) {
+        for turn in &mut self.turns {
+            turn.status = Open::Unknown(status.into());
+        }
+    }
+}

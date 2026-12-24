@@ -1,0 +1,963 @@
+//! The checkout as it is now: branches, and staged, changed, untracked and
+//! conflicted files. Every write carries the state on screen, so an edit
+//! made elsewhere in the meantime stops it.
+
+use super::{
+    Place, at, patch, place,
+    prefs::Saved,
+    review::{self, Review},
+    words,
+};
+use crate::{App, ui};
+use lil_rune_core::{
+    Failure, Gate, fresh_id,
+    protocol::{
+        Ack, GitBranchChange, GitBranches, GitFile, GitQuery, GitSelection, GitStatus,
+        methods::{self, Method},
+    },
+};
+use rune::{El, TextEdit, Tx, col, row, text};
+use rune_kit::{
+    ButtonVariant, Callout, ControlSize, Divider, Kit, ScrollBar, Select, SelectAppearance,
+    SelectOption, SelectState, TextInput,
+};
+
+/// The server takes at most this many paths and bytes at once.
+const PATHS: usize = 128;
+const PATH_BYTES: usize = 64 * 1024;
+
+/// Unsent words that outlive a visit to another conversation.
+#[derive(Default)]
+pub(super) struct Draft {
+    pub message: TextEdit,
+    pub name: TextEdit,
+    pub email: TextEdit,
+}
+
+/// What a write was meant to do, for checking when its outcome is lost.
+#[derive(Clone)]
+pub(super) enum Intent {
+    Stage(Vec<String>),
+    Unstage(Vec<String>),
+    Create(String),
+    Switch(String),
+    Commit,
+}
+
+/// Compares the checkout before and after a write that wasn't confirmed.
+struct Check {
+    request: String,
+    intent: Intent,
+    before: Box<GitStatus>,
+    found: Option<Found>,
+}
+
+enum Found {
+    Done(String),
+    Untouched,
+    Unclear,
+}
+
+#[derive(Default)]
+pub(super) struct Tree {
+    gate: Gate,
+    pub status: Option<GitStatus>,
+    failure: Option<Failure>,
+    branch_gate: Gate,
+    branches: Option<GitBranches>,
+    branch_failure: Option<Failure>,
+    menu: SelectState,
+    naming: Option<TextEdit>,
+    /// A write is under way, or the look at the checkout that follows it.
+    pub busy: bool,
+    /// The write has been answered. The next complete read ends `busy`.
+    answered: bool,
+    /// Why the last write didn't happen.
+    pub trouble: Option<Failure>,
+    check: Option<Check>,
+    pub review: Option<Review>,
+    pub draft: Draft,
+}
+
+impl Tree {
+    pub fn next(&mut self) -> (Self, Draft) {
+        let mut next = Self {
+            gate: self.gate.clone(),
+            branch_gate: self.branch_gate.clone(),
+            ..Self::default()
+        };
+        next.gate.reset();
+        next.branch_gate.reset();
+        let draft = std::mem::take(&mut self.draft);
+        next.draft.name = draft.name.clone();
+        next.draft.email = draft.email.clone();
+        (next, draft)
+    }
+
+    pub fn prefill(&mut self, saved: &Saved) {
+        if self.draft.name.text.is_empty() && self.draft.email.text.is_empty() {
+            self.draft.name = TextEdit::new(saved.author_name.clone());
+            self.draft.email = TextEdit::new(saved.author_email.clone());
+        }
+    }
+
+    /// Whether a lost write still has to be settled.
+    pub fn checking(&self) -> bool {
+        self.check.is_some()
+    }
+
+    /// Whether a write may be offered now.
+    pub fn ready(&self) -> bool {
+        !self.busy
+            && self.check.is_none()
+            && self.failure.is_none()
+            && self.status.as_ref().is_some_and(|status| !status.blocked)
+    }
+
+    pub fn read_failure(&self) -> Option<&Failure> {
+        self.failure.as_ref()
+    }
+}
+
+pub(super) fn tree(app: &mut App) -> &mut Tree {
+    &mut app.features.changes.tree
+}
+
+pub(super) fn refresh(app: &mut App, everything: bool) {
+    settled_elsewhere(app);
+    load(app);
+    if everything || app.features.changes.tree.branches.is_none() {
+        load_branches(app);
+    }
+}
+
+/// The recovery list in the main view can also settle a lost write.
+fn settled_elsewhere(app: &mut App) {
+    let Some(check) = &app.features.changes.tree.check else {
+        return;
+    };
+    let waiting = |entry: &crate::app::Unresolved| entry.item.request_id == check.request;
+    if !app.unresolved.iter().any(waiting) {
+        tree(app).check = None;
+    }
+}
+
+fn query(place: &Place) -> GitQuery {
+    GitQuery {
+        project_id: place.project.clone(),
+        thread_id: place.thread.clone(),
+    }
+}
+
+pub(super) fn load(app: &mut App) {
+    let Some(place) = place(app) else {
+        return;
+    };
+    if !app.allows(methods::GIT_STATUS, Some(&place.project)) {
+        return;
+    }
+    let Some(ticket) = tree(app).gate.begin() else {
+        return;
+    };
+    app.read(
+        methods::GIT_STATUS,
+        query(&place),
+        Some(&place.project),
+        move |app, result| {
+            let state = tree(app);
+            let Some(again) = state.gate.finish(ticket) else {
+                return;
+            };
+            match result {
+                Ok(status) => {
+                    state.failure = None;
+                    state.status = Some(status);
+                    compare(state);
+                }
+                Err(failure) => {
+                    // Keep the last look on screen, without actions, while the
+                    // server is only out of reach.
+                    if !matches!(failure, Failure::Offline | Failure::Unconfirmed) {
+                        state.status = None;
+                    }
+                    state.failure = Some(failure);
+                }
+            }
+            if again {
+                load(app);
+            } else if std::mem::take(&mut state.answered) {
+                // Until now the old state was on screen, and any write from
+                // it would have been refused.
+                state.busy = false;
+            }
+        },
+    );
+}
+
+fn load_branches(app: &mut App) {
+    let Some(place) = place(app) else {
+        return;
+    };
+    if !app.allows(methods::GIT_BRANCH_LIST, Some(&place.project)) {
+        return;
+    }
+    let Some(ticket) = tree(app).branch_gate.begin() else {
+        return;
+    };
+    app.read(
+        methods::GIT_BRANCH_LIST,
+        query(&place),
+        Some(&place.project),
+        move |app, result| {
+            let state = tree(app);
+            let Some(again) = state.branch_gate.finish(ticket) else {
+                return;
+            };
+            match result {
+                Ok(branches) => {
+                    state.branch_failure = None;
+                    state.branches = Some(branches);
+                    compare(state);
+                }
+                Err(failure) => {
+                    state.branch_failure = Some(failure);
+                    state.branches = None;
+                }
+            }
+            if again {
+                load_branches(app);
+            }
+        },
+    );
+}
+
+/// Work out what a lost write did from what the checkout looks like now.
+fn compare(state: &mut Tree) {
+    // Wait for whichever read is still on its way.
+    if state.gate.busy() || state.branch_gate.busy() {
+        return;
+    }
+    let (Some(check), Some(now)) = (&mut state.check, &state.status) else {
+        return;
+    };
+    let find = |path: &String| now.files.iter().find(|file| file.path == *path);
+    let done = match &check.intent {
+        Intent::Stage(paths) => paths
+            .iter()
+            .all(|path| find(path).is_none_or(|file| file.worktree.is_none()))
+            .then(|| "Those files are staged.".to_owned()),
+        Intent::Unstage(paths) => paths
+            .iter()
+            .all(|path| find(path).is_none_or(|file| file.index.is_none()))
+            .then(|| "Those files aren’t staged any more.".to_owned()),
+        Intent::Create(name) => state
+            .branches
+            .as_ref()
+            .is_some_and(|list| list.branches.iter().any(|branch| branch.name == *name))
+            .then(|| format!("The branch {name} exists.")),
+        Intent::Switch(name) => {
+            (now.branch.as_ref() == Some(name)).then(|| format!("The checkout is on {name}."))
+        }
+        Intent::Commit => (now.head != check.before.head).then(|| {
+            let head = now.head.as_deref().map(words::sha).unwrap_or_default();
+            format!("The branch has a new commit, {head}. Check its message before going on.")
+        }),
+    };
+    check.found = Some(match done {
+        Some(words) => Found::Done(words),
+        None if now.state == check.before.state => Found::Untouched,
+        None => Found::Unclear,
+    });
+}
+
+/// Finish any write: keep the reason, and look at the checkout again.
+pub(super) fn wrote(
+    app: &mut App,
+    place: &Place,
+    request: String,
+    intent: Intent,
+    before: GitStatus,
+    failure: Option<Failure>,
+) {
+    if !at(app, place) {
+        if let Some(failure) = failure.filter(|failure| !failure.uncertain()) {
+            let words = words::explain(&failure).map_or_else(
+                || failure.to_string(),
+                |(title, _)| format!("{title}. Nothing was changed."),
+            );
+            app.notify(words);
+        }
+        return;
+    }
+    let state = tree(app);
+    state.answered = true;
+    state.trouble = failure;
+    if state.trouble.as_ref().is_some_and(Failure::uncertain) {
+        state.trouble = None;
+        state.check = Some(Check {
+            request,
+            intent,
+            before: Box::new(before),
+            found: None,
+        });
+    }
+    refresh(app, true);
+}
+
+/// Everything a write needs, taken from what's on screen.
+pub(super) fn start(app: &mut App) -> Option<(Place, GitStatus)> {
+    let place = place(app)?;
+    let state = tree(app);
+    if !state.ready() {
+        return None;
+    }
+    let status = state.status.clone()?;
+    state.busy = true;
+    state.trouble = None;
+    Some((place, status))
+}
+
+fn select(app: &mut App, method: Method<GitSelection, Ack>, paths: Vec<String>, stage: bool) {
+    let Some((place, status)) = start(app) else {
+        return;
+    };
+    let request_id = fresh_id();
+    let input = GitSelection {
+        request_id: request_id.clone(),
+        project_id: place.project.clone(),
+        thread_id: place.thread.clone(),
+        expected_state: status.state.clone(),
+        paths: paths.clone(),
+    };
+    let what = match paths.as_slice() {
+        [path] => path.clone(),
+        many => words::count(many.len(), "file", "files"),
+    };
+    let (label, intent) = if stage {
+        (format!("Stage {what}"), Intent::Stage(paths))
+    } else {
+        (format!("Unstage {what}"), Intent::Unstage(paths))
+    };
+    let project = place.project.clone();
+    app.send(method, input, Some(&project), label, move |app, result| {
+        wrote(app, &place, request_id, intent, status, result.err());
+    });
+}
+
+fn branch(app: &mut App, name: String, create: bool) {
+    let Some((place, status)) = start(app) else {
+        return;
+    };
+    let request_id = fresh_id();
+    let input = GitBranchChange {
+        request_id: request_id.clone(),
+        project_id: place.project.clone(),
+        thread_id: place.thread.clone(),
+        expected_state: status.state.clone(),
+        name: name.clone(),
+    };
+    let (method, label, intent) = if create {
+        (
+            methods::GIT_BRANCH_CREATE,
+            format!("Create branch {name}"),
+            Intent::Create(name.clone()),
+        )
+    } else {
+        (
+            methods::GIT_BRANCH_SWITCH,
+            format!("Switch to {name}"),
+            Intent::Switch(name.clone()),
+        )
+    };
+    let project = place.project.clone();
+    app.send(method, input, Some(&project), label, move |app, result| {
+        if result.is_ok() {
+            if create {
+                if at(app, &place) {
+                    tree(app).naming = None;
+                }
+                app.notify(format!("Created {name}. Choose it to switch."));
+            } else {
+                app.notify(format!("Switched to {name}"));
+            }
+        }
+        wrote(app, &place, request_id, intent, status, result.err());
+    });
+}
+
+/// Why Git would refuse this name. The server has the final say.
+fn name_problem(name: &str, branches: Option<&GitBranches>) -> Option<&'static str> {
+    let odd = |c: char| !(c.is_ascii_alphanumeric() || "-_./".contains(c));
+    if name.contains(odd) {
+        return Some("Use letters, numbers, dashes, dots and slashes.");
+    }
+    let shape = name.starts_with(['-', '/', '.'])
+        || name.ends_with(['/', '.'])
+        || name.contains("..")
+        || name.contains("//")
+        || name.ends_with(".lock")
+        || name == "HEAD"
+        || name.len() > 240;
+    if shape {
+        return Some("Git doesn’t allow that name.");
+    }
+    branches
+        .is_some_and(|list| list.branches.iter().any(|branch| branch.name == name))
+        .then_some("That branch already exists.")
+}
+
+pub(super) fn view(app: &App, k: &Kit, layer: &mut Vec<El>) -> El {
+    let state = &app.features.changes.tree;
+    if state.review.is_some() {
+        return review::view(app, k);
+    }
+    let Some(status) = &state.status else {
+        return match &state.failure {
+            Some(failure) => {
+                let (title, detail) = words::explain(failure)
+                    .map(|(title, detail)| (title.to_owned(), detail.to_owned()))
+                    .unwrap_or_else(|| ("Can’t read this checkout".into(), failure.to_string()));
+                words::message(k, &title, &detail, refresh_button(k, "Try again"))
+            }
+            None => ui::loading(k, "Reading the checkout"),
+        };
+    };
+    let mut page = col()
+        .w_full()
+        .h_full()
+        .child(branch_bar(app, state, status, k, layer).key("branches"));
+    let notes = notes(app, state, state.trouble.as_ref(), status, k);
+    if !notes.is_empty() {
+        page = page.child(notices(notes));
+    }
+    let groups = Groups::of(status);
+    if status.files.is_empty() {
+        let detail = match &status.head {
+            Some(_) => "Nothing has changed since the last commit.",
+            None => "Nothing to commit yet. Files you add show up here.",
+        };
+        return page.child(
+            ui::empty(k, "No changes", detail)
+                .key("empty")
+                .grow(1.0)
+                .shrink()
+                .min_h(0.0),
+        );
+    }
+    let writable = writable(app, state);
+    let mut lists = col()
+        .w_full()
+        .pb(8.0)
+        .children(section(
+            k,
+            "Conflicts",
+            &groups.conflicts,
+            writable,
+            Act::None,
+        ))
+        .children(section(k, "Staged", &groups.staged, writable, Act::Unstage))
+        .children(section(k, "Changes", &groups.changed, writable, Act::Stage))
+        .children(section(
+            k,
+            "Untracked",
+            &groups.untracked,
+            writable,
+            Act::Stage,
+        ));
+    if groups.staged.is_empty() && !status.blocked {
+        lists = lists.child(
+            text("Stage a file to review its changes and commit them.")
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .px(12.0)
+                .pt(8.0)
+                .w_full()
+                .wrap(),
+        );
+    }
+    page = page.child(
+        lists
+            .key("tree-files")
+            .scroll(rune::ScrollSpec::default())
+            .scroll_bar(k)
+            .grow(1.0)
+            .shrink()
+            .min_h(0.0),
+    );
+    if groups.staged.is_empty() {
+        return page;
+    }
+    let staged = words::count(groups.staged.len(), "file staged", "files staged");
+    page.child(Divider::horizontal().build(k)).child(
+        row()
+            .w_full()
+            .px(12.0)
+            .py(10.0)
+            .gap(8.0)
+            .items_center()
+            .child(text(staged).font(k.ty.small).color(k.c.text_muted))
+            .child(row().grow(1.0))
+            .child(ui::button(
+                k,
+                "review",
+                "Review and commit",
+                ButtonVariant::Contrast,
+                !state.busy && state.check.is_none(),
+                |app, _| review::open(app),
+            )),
+    )
+}
+
+/// Whether this connection may change this checkout right now.
+pub(super) fn writable(app: &App, state: &Tree) -> bool {
+    state.ready()
+        && place(app).is_some_and(|place| app.allows(methods::GIT_STAGE, Some(&place.project)))
+}
+
+fn refresh_button(k: &Kit, label: &str) -> El {
+    ui::button(
+        k,
+        "tree-refresh",
+        label,
+        ButtonVariant::Ghost,
+        // On even while reading, so pressing it keeps the keyboard focus.
+        true,
+        |app, _| {
+            tree(app).trouble = None;
+            refresh(app, true);
+        },
+    )
+}
+
+fn branch_bar(app: &App, state: &Tree, status: &GitStatus, k: &Kit, layer: &mut Vec<El>) -> El {
+    let writable = writable(app, state);
+    let branches = state.branches.as_ref();
+    let options: Vec<SelectOption> = branches
+        .iter()
+        .flat_map(|list| &list.branches)
+        .map(|branch| SelectOption::new(branch.name.clone(), branch.name.clone()))
+        .collect();
+    let head = status.head.as_deref().map(words::sha);
+    let shown = match (&status.branch, &head) {
+        (Some(branch), Some(_)) => branch.clone(),
+        (Some(branch), None) => format!("{branch} (no commits yet)"),
+        (None, Some(head)) => format!("Detached at {head}"),
+        (None, None) => "No branch".into(),
+    };
+    let choose = Select::options("branch", options)
+        .label("Branch")
+        .appearance(SelectAppearance::Field)
+        .control_size(ControlSize::Regular)
+        .fill()
+        .max_height(320.0)
+        .current(status.branch.as_deref())
+        .current_label(Some(shown))
+        .disabled(!writable || head.is_none() || branches.is_none())
+        .open_state(&state.menu, |app: &mut App| {
+            &mut app.features.changes.tree.menu
+        })
+        .on_choose(|app: &mut App, name: &str, _: &mut Tx| {
+            let now = tree(app).status.as_ref().and_then(|s| s.branch.clone());
+            if now.as_deref() != Some(name) {
+                branch(app, name.to_owned(), false);
+            }
+        })
+        .build(k, layer);
+    let mut bar = col().w_full().px(10.0).pb(8.0).gap(8.0).child(
+        row()
+            .w_full()
+            .gap(4.0)
+            .items_center()
+            .child(choose.grow(1.0).shrink().min_w(0.0))
+            .child(ui::button(
+                k,
+                "new-branch",
+                "New branch",
+                ButtonVariant::Ghost,
+                writable && head.is_some() && state.naming.is_none(),
+                |app, tx| {
+                    tree(app).naming = Some(TextEdit::default());
+                    tx.focus("branch-name", tx.by_keys());
+                },
+            ))
+            .child(refresh_button(k, "Refresh")),
+    );
+    if let Some(naming) = &state.naming {
+        let name = naming.text.trim().to_owned();
+        let problem = name_problem(&name, branches).filter(|_| !name.is_empty());
+        let ready = writable && !name.is_empty() && problem.is_none();
+        let submit = move |app: &mut App, _: &mut Tx| {
+            let state = tree(app);
+            let name = state
+                .naming
+                .as_ref()
+                .map(|name| name.text.trim().to_owned());
+            let fits = |name: &String| {
+                !name.is_empty() && name_problem(name, state.branches.as_ref()).is_none()
+            };
+            if let Some(name) = name.filter(fits) {
+                branch(app, name, true);
+            }
+        };
+        bar = bar.child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .items_center()
+                .child(
+                    TextInput::new(naming)
+                        .label("New branch name")
+                        .placeholder("Branch name")
+                        .width(None)
+                        .on_edit(|app: &mut App| {
+                            tree(app).naming.get_or_insert_with(TextEdit::default)
+                        })
+                        .on_submit(submit)
+                        .build(k)
+                        .key("branch-name")
+                        .grow(1.0)
+                        .shrink()
+                        .min_w(0.0),
+                )
+                .child(ui::button(
+                    k,
+                    "branch-cancel",
+                    "Cancel",
+                    ButtonVariant::Ghost,
+                    true,
+                    |app, _| tree(app).naming = None,
+                ))
+                .child(ui::button(
+                    k,
+                    "branch-create",
+                    "Create",
+                    ButtonVariant::Contrast,
+                    ready,
+                    submit,
+                )),
+        );
+        let hint = match (problem, &status.branch, &head) {
+            (Some(problem), ..) => problem.to_owned(),
+            (None, Some(branch), _) => {
+                format!("Starts at the last commit on {branch}. You stay on {branch}.")
+            }
+            (None, None, Some(head)) => format!("Starts at {head}. The checkout stays there."),
+            (None, None, None) => String::new(),
+        };
+        bar = bar.child(
+            text(hint)
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .w_full()
+                .wrap(),
+        );
+    }
+    bar
+}
+
+/// Notes come and go, so each keeps a place of its own.
+pub(super) fn notices(notes: Vec<El>) -> El {
+    let keyed = notes
+        .into_iter()
+        .enumerate()
+        .map(|(index, note)| note.key(format!("note-{index}")));
+    col()
+        .key("notes")
+        .w_full()
+        .px(12.0)
+        .pb(8.0)
+        .gap(8.0)
+        .children(keyed)
+}
+
+/// Anything the person should know before acting, most urgent first.
+pub(super) fn notes(
+    app: &App,
+    state: &Tree,
+    trouble: Option<&Failure>,
+    status: &GitStatus,
+    k: &Kit,
+) -> Vec<El> {
+    let mut notes = vec![];
+    if let Some(check) = &state.check {
+        notes.push(checked(k, state, check));
+    } else if let Some(failure) = trouble {
+        notes.push(words::trouble(k, failure));
+    }
+    if let Some(failure) = state.failure.as_ref().or(state.branch_failure.as_ref()) {
+        notes.push(words::trouble(k, failure));
+    }
+    let warn =
+        |title: &str, words: &str| Callout::warning().title(title).description(words).build(k);
+    if status.blocked {
+        let conflicts = status.files.iter().any(conflicted);
+        notes.push(if conflicts {
+            warn(
+                "Resolve the conflicts first",
+                "Edit the conflicted files and finish the merge or rebase in a terminal, then refresh.",
+            )
+        } else {
+            warn(
+                "Git actions are paused here",
+                "A merge, rebase or similar is unfinished, or a changed file is too large or unsupported. Finish in a terminal, then refresh.",
+            )
+        });
+    }
+    if status.branch.is_none() && status.head.is_some() {
+        notes.push(warn(
+            "Not on a branch",
+            "A commit made here won’t belong to any branch. Create a branch and switch to it to keep your work.",
+        ));
+    }
+    let allowed =
+        place(app).is_some_and(|place| app.allows(methods::GIT_STAGE, Some(&place.project)));
+    if !allowed {
+        notes.push(ui::note(
+            k,
+            "This connection can look but not make changes.",
+        ));
+    }
+    notes
+}
+
+fn checked(k: &Kit, state: &Tree, check: &Check) -> El {
+    let what = match &check.intent {
+        Intent::Stage(_) => "Staging",
+        Intent::Unstage(_) => "Unstaging",
+        Intent::Create(_) => "Creating the branch",
+        Intent::Switch(_) => "Switching branch",
+        Intent::Commit => "The commit",
+    };
+    let reading = state.gate.busy() || state.branch_gate.busy();
+    let (title, words) = match &check.found {
+        _ if reading => (
+            "Checking what happened".to_owned(),
+            format!("{what} wasn’t confirmed."),
+        ),
+        Some(Found::Done(words)) => ("It looks done".to_owned(), words.clone()),
+        Some(Found::Untouched) => (
+            "Nothing changed".to_owned(),
+            format!("{what} didn’t happen. The checkout is exactly as it was, so you can try again."),
+        ),
+        Some(Found::Unclear) => (
+            format!("{what} may be partly done"),
+            "The checkout is different, but not in the way expected. Look at it closely before doing anything else.".to_owned(),
+        ),
+        None => (
+            format!("{what} wasn’t confirmed"),
+            "The checkout couldn’t be read either. Refresh to check it.".to_owned(),
+        ),
+    };
+    let request = check.request.clone();
+    Callout::warning()
+        .title(title)
+        .description(words)
+        .child(row().pt(6.0).child(ui::button(
+            k,
+            "tree-checked",
+            "I checked it",
+            ButtonVariant::Neutral,
+            !reading && check.found.is_some(),
+            move |app, _| {
+                app.dismiss(&request);
+                tree(app).check = None;
+                refresh(app, true);
+            },
+        )))
+        .build(k)
+        .role("alert")
+}
+
+/// Git marks an unmerged path with U, or the same letter on both sides.
+pub(super) fn conflicted(file: &GitFile) -> bool {
+    matches!(
+        (file.index.as_deref(), file.worktree.as_deref()),
+        (Some("U"), _) | (_, Some("U")) | (Some("A"), Some("A")) | (Some("D"), Some("D"))
+    )
+}
+
+#[derive(Default)]
+struct Groups<'a> {
+    conflicts: Vec<(&'a str, &'a str)>,
+    staged: Vec<(&'a str, &'a str)>,
+    changed: Vec<(&'a str, &'a str)>,
+    untracked: Vec<(&'a str, &'a str)>,
+}
+
+impl<'a> Groups<'a> {
+    fn of(status: &'a GitStatus) -> Self {
+        let mut groups = Self::default();
+        for file in &status.files {
+            let path = file.path.as_str();
+            if conflicted(file) {
+                groups.conflicts.push((path, "U"));
+                continue;
+            }
+            if let Some(mark) = &file.index {
+                groups.staged.push((path, mark));
+            }
+            match file.worktree.as_deref() {
+                Some("?") => groups.untracked.push((path, "?")),
+                Some(mark) => groups.changed.push((path, mark)),
+                None => {}
+            }
+        }
+        groups
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Act {
+    None,
+    Stage,
+    Unstage,
+}
+
+impl Act {
+    fn words(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Stage => "Stage",
+            Self::Unstage => "Unstage",
+        }
+    }
+
+    fn run(self, app: &mut App, paths: Vec<String>) {
+        match self {
+            Self::None => {}
+            Self::Stage => select(app, methods::GIT_STAGE, paths, true),
+            Self::Unstage => select(app, methods::GIT_UNSTAGE, paths, false),
+        }
+    }
+}
+
+/// As many of these paths as one request takes.
+fn batch(files: &[(&str, &str)]) -> Vec<String> {
+    let mut bytes = 0;
+    files
+        .iter()
+        .take(PATHS)
+        .map(|(path, _)| (*path).to_owned())
+        .take_while(|path| {
+            bytes += path.len();
+            bytes <= PATH_BYTES
+        })
+        .collect()
+}
+
+fn section(k: &Kit, title: &str, files: &[(&str, &str)], ready: bool, act: Act) -> Option<El> {
+    if files.is_empty() {
+        return None;
+    }
+    let key = title.to_lowercase();
+    let mut head = row()
+        .w_full()
+        .min_h(32.0)
+        .pl(12.0)
+        .pr(6.0)
+        .gap(6.0)
+        .items_center()
+        .child(
+            text(title.to_owned())
+                .font(k.ty.small_medium)
+                .color(k.c.text_base)
+                .role("heading")
+                .level(3),
+        )
+        .child(
+            text(files.len().to_string())
+                .font(k.ty.small)
+                .color(k.c.text_faint),
+        )
+        .child(row().grow(1.0));
+    if act != Act::None {
+        let paths = batch(files);
+        let some = paths.len() < files.len();
+        let label = if some {
+            format!("{} first {}", act.words(), paths.len())
+        } else {
+            format!("{} all", act.words())
+        };
+        let name = format!("{label} in {key}");
+        let small = k.ty.small;
+        head = head.child(
+            rune_kit::Button::new(label.clone())
+                .label_with(move |_, color| text(label).font(small).color(color))
+                .variant(ButtonVariant::GhostMuted)
+                .control_size(ControlSize::Regular)
+                .disabled(!ready)
+                .on_press(move |app: &mut App, _: &mut Tx| act.run(app, paths.clone()))
+                .build(k)
+                .label(name)
+                .key(format!("{key}-all")),
+        );
+    }
+    let rows = files
+        .iter()
+        .map(|(path, mark)| file_row(k, &key, path, mark, ready, act));
+    Some(col().key(key.clone()).w_full().child(head).children(rows))
+}
+
+fn file_row(k: &Kit, key: &str, path: &str, mark: &str, ready: bool, act: Act) -> El {
+    let (_, words, _) = patch::mark(k, mark);
+    let name = path.to_owned();
+    let mut line = row()
+        .key(format!("{key}/{path}"))
+        .role("group")
+        .label(format!("{path}, {words}"))
+        .w_full()
+        .min_h(28.0)
+        .pl(12.0)
+        .pr(6.0)
+        .gap(8.0)
+        .items_center()
+        .hover_fill(k.c.hover)
+        .child(patch::letter(k, mark))
+        .child(
+            text(name.clone())
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .truncate_head()
+                .help_when_truncated(name.clone())
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0),
+        )
+        .child(ui::icon_button(
+            k,
+            "copy",
+            k.glyph.copy,
+            &format!("Copy path {path}"),
+            move |app: &mut App, tx: &mut Tx| {
+                tx.copy(name.clone());
+                app.notify("Path copied");
+            },
+        ));
+    if act != Act::None {
+        let name = path.to_owned();
+        let glyph = if act == Act::Stage {
+            &rune_kit::glyphs::PLUS
+        } else {
+            &rune_kit::glyphs::MINUS
+        };
+        line = line.child(
+            rune_kit::IconButton::new(glyph)
+                .variant(rune_kit::IconButtonVariant::GhostMuted)
+                .label(format!("{} {path}", act.words()))
+                .disabled(!ready)
+                .on_press(move |app: &mut App, _: &mut Tx| act.run(app, vec![name.clone()]))
+                .build(k)
+                .key("act"),
+        );
+    }
+    line
+}
+
+#[cfg(test)]
+impl Tree {
+    pub fn knows(&self, branch: &str) -> bool {
+        self.branches
+            .as_ref()
+            .is_some_and(|list| list.branches.iter().any(|b| b.name == branch))
+    }
+}

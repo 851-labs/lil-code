@@ -1,0 +1,465 @@
+//! The project's managed worktrees. One can only be removed while the server
+//! says it's clean and unused, and never by force.
+
+use super::words;
+use crate::{App, app::Confirm, ui};
+use lil_rune_core::{
+    Failure, Gate, fresh_id,
+    model::Thread,
+    protocol::{ManagedList, ManagedQuery, ManagedTree, RemoveTree, methods},
+};
+use rune::{El, Tx, col, row, text};
+use rune_kit::{ButtonVariant, Callout, Kit, ScrollBar};
+
+/// A removal whose outcome isn't known.
+struct Lost {
+    request: String,
+    thread: String,
+    state: String,
+    found: Option<Found>,
+}
+
+#[derive(Clone, Copy)]
+enum Found {
+    Gone,
+    Untouched,
+    Unclear,
+}
+
+#[derive(Default)]
+pub(super) struct Worktrees {
+    gate: Gate,
+    list: Option<Vec<ManagedTree>>,
+    failure: Option<Failure>,
+    /// Being checked or removed.
+    busy: Option<String>,
+    trouble: Option<Failure>,
+    lost: Option<Lost>,
+}
+
+impl Worktrees {
+    pub fn next(&self) -> Self {
+        let mut next = Self {
+            gate: self.gate.clone(),
+            ..Self::default()
+        };
+        next.gate.reset();
+        next
+    }
+}
+
+fn state(app: &mut App) -> &mut Worktrees {
+    &mut app.features.changes.worktrees
+}
+
+fn project(app: &App) -> Option<String> {
+    super::place(app).map(|place| place.project)
+}
+
+pub(super) fn load(app: &mut App) {
+    let Some(project_id) = project(app) else {
+        return;
+    };
+    if !app.allows(methods::WORKTREE_LIST, Some(&project_id)) {
+        return;
+    }
+    if let Some(lost) = &app.features.changes.worktrees.lost {
+        let waiting = |entry: &crate::app::Unresolved| entry.item.request_id == lost.request;
+        if !app.unresolved.iter().any(waiting) {
+            state(app).lost = None;
+        }
+    }
+    let Some(ticket) = state(app).gate.begin() else {
+        return;
+    };
+    let query = ManagedQuery {
+        project_id: project_id.clone(),
+        thread_id: None,
+    };
+    app.read(
+        methods::WORKTREE_LIST,
+        query,
+        Some(&project_id),
+        move |app, result: Result<ManagedList, _>| {
+            let state = state(app);
+            let Some(again) = state.gate.finish(ticket) else {
+                return;
+            };
+            match result {
+                Ok(list) => {
+                    state.failure = None;
+                    state.list = Some(list.worktrees);
+                    compare(state);
+                }
+                Err(failure) => {
+                    state.failure = Some(failure);
+                    state.list = None;
+                }
+            }
+            if again {
+                load(app);
+            }
+        },
+    );
+}
+
+fn compare(state: &mut Worktrees) {
+    let (Some(lost), Some(list)) = (&mut state.lost, &state.list) else {
+        return;
+    };
+    let now = list.iter().find(|tree| tree.thread_id == lost.thread);
+    lost.found = Some(match now {
+        None => Found::Gone,
+        Some(tree) if tree.expected_state.as_ref() == Some(&lost.state) => Found::Untouched,
+        Some(_) => Found::Unclear,
+    });
+}
+
+fn title(app: &App, id: &str) -> String {
+    let thread = app.shared.threads.iter().find(|t| t.thread_id == id);
+    match thread.map(|thread| thread.title.trim()) {
+        Some(title) if !title.is_empty() => words::brief(title, 80),
+        _ => format!("Conversation {}", id.chars().take(8).collect::<String>()),
+    }
+}
+
+/// Look again right before asking, so the question is about what's there now.
+fn check(app: &mut App, thread: String) {
+    let Some(project_id) = project(app) else {
+        return;
+    };
+    let worktrees = state(app);
+    if worktrees.busy.is_some() || worktrees.lost.is_some() {
+        return;
+    }
+    worktrees.busy = Some(thread.clone());
+    worktrees.trouble = None;
+    let query = ManagedQuery {
+        project_id: project_id.clone(),
+        thread_id: Some(thread.clone()),
+    };
+    let project_scope = project_id.clone();
+    app.read(
+        methods::WORKTREE_LIST,
+        query,
+        Some(&project_scope),
+        move |app, result: Result<ManagedList, _>| {
+            if project(app).as_ref() != Some(&project_id) {
+                return;
+            }
+            state(app).busy = None;
+            let list = match result {
+                Ok(list) => list,
+                Err(failure) => {
+                    state(app).trouble = Some(failure);
+                    return;
+                }
+            };
+            let tree = list.worktrees.into_iter().find(|t| t.thread_id == thread);
+            match tree {
+                Some(tree) if safe(&tree) => ask(app, project_id, tree),
+                // The list shows why it can't be removed any more.
+                _ => {
+                    app.notify("This worktree can’t be removed now. Nothing was removed.");
+                    load(app);
+                }
+            }
+        },
+    );
+}
+
+fn safe(tree: &ManagedTree) -> bool {
+    tree.state == "clean" && tree.expected_state.is_some()
+}
+
+fn ask(app: &mut App, project: String, tree: ManagedTree) {
+    let mut names: Vec<String> = tree
+        .affected_thread_ids
+        .iter()
+        .take(5)
+        .map(|id| format!("• {}", title(app, id)))
+        .collect();
+    let more = tree.affected_thread_ids.len().saturating_sub(names.len());
+    if more > 0 {
+        names.push(format!("• and {more} more"));
+    }
+    let Some(state) = tree.expected_state else {
+        return;
+    };
+    let thread = tree.thread_id;
+    app.ask(Confirm {
+        title: "Remove this worktree?".into(),
+        body: format!(
+            "Deletes its folder. These conversations keep their messages but can’t work with files any more:\n\n{}\n\nClose any editor using the folder first. This can’t be undone.",
+            names.join("\n")
+        ),
+        action: "Remove worktree".into(),
+        danger: true,
+        run: Box::new(move |app| remove(app, project, thread, state)),
+    });
+}
+
+fn remove(app: &mut App, project_id: String, thread: String, expected: String) {
+    if project(app).as_ref() != Some(&project_id) || state(app).busy.is_some() {
+        return;
+    }
+    let request_id = fresh_id();
+    let name = title(app, &thread);
+    state(app).busy = Some(thread.clone());
+    let input = RemoveTree {
+        request_id: request_id.clone(),
+        project_id: project_id.clone(),
+        thread_id: thread.clone(),
+        expected_state: expected.clone(),
+    };
+    let label = format!("Remove the worktree of “{name}”");
+    let scope = project_id.clone();
+    app.send(
+        methods::WORKTREE_REMOVE,
+        input,
+        Some(&scope),
+        label,
+        move |app, result| {
+            if result.is_ok() {
+                app.notify("Worktree removed");
+            }
+            if project(app).as_ref() != Some(&project_id) {
+                return;
+            }
+            let state = state(app);
+            state.busy = None;
+            match result {
+                Ok(_) => {}
+                Err(failure) if failure.uncertain() => {
+                    state.lost = Some(Lost {
+                        request: request_id,
+                        thread,
+                        state: expected,
+                        found: None,
+                    });
+                }
+                Err(failure) => state.trouble = Some(failure),
+            }
+            load(app);
+        },
+    );
+}
+
+pub(super) fn view(app: &App, thread: &Thread, k: &Kit) -> El {
+    let state = &app.features.changes.worktrees;
+    let Some(project) = thread.project_id.as_deref() else {
+        return ui::empty(
+            k,
+            "No project",
+            "Worktrees belong to a project, and this conversation isn’t in one.",
+        );
+    };
+    if !app.allows(methods::WORKTREE_LIST, Some(project)) {
+        return ui::empty(
+            k,
+            "Not permitted",
+            "This connection can’t use Git in this project. Connect with a token that allows it.",
+        );
+    }
+    let mut page = col().w_full().px(12.0).pb(12.0).gap(10.0).child(
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .child(
+                text("Separate checkouts made for conversations.")
+                    .font(k.ty.small)
+                    .color(k.c.text_muted)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .wrap(),
+            )
+            .child(ui::button(
+                k,
+                "worktrees-refresh",
+                "Refresh",
+                ButtonVariant::Ghost,
+                true,
+                |app, _| {
+                    self::state(app).trouble = None;
+                    load(app);
+                },
+            )),
+    );
+    if let Some(lost) = &state.lost {
+        page = page.child(checked(app, k, lost, state.gate.busy()).key("lost"));
+    } else if let Some(failure) = &state.trouble {
+        page = page.child(words::trouble(k, failure));
+    }
+    if let Some(failure) = &state.failure {
+        page = page.child(words::trouble(k, failure).key("unread"));
+    }
+    page = match &state.list {
+        None if state.failure.is_none() => page.child(ui::loading(k, "Checking worktrees")),
+        None => page,
+        Some(list) if list.is_empty() => page.child(ui::empty(
+            k,
+            "No worktrees",
+            "Start a conversation in a new worktree to keep its edits apart from your own.",
+        )),
+        Some(list) => page.children(list.iter().map(|tree| card(app, state, thread, tree, k))),
+    };
+    page.key("worktrees")
+        .scroll(rune::ScrollSpec::default())
+        .scroll_bar(k)
+}
+
+fn card(app: &App, state: &Worktrees, open: &Thread, tree: &ManagedTree, k: &Kit) -> El {
+    let name = title(app, &tree.thread_id);
+    let working = state.busy.as_ref() == Some(&tree.thread_id);
+    let (words, detail) = match tree.state.as_str() {
+        "clean" if tree.expected_state.is_some() => (
+            "Clean".to_owned(),
+            "No edits or new commits. It’s safe to remove.",
+        ),
+        "clean" => ("Clean".to_owned(), "The server won’t remove it right now."),
+        "busy" => (
+            "In use".to_owned(),
+            "An agent or terminal is running in it.",
+        ),
+        "changed" => (
+            "Has changes".to_owned(),
+            "It has edits or commits that aren’t elsewhere, so it stays.",
+        ),
+        "unavailable" => (
+            "Can’t be checked".to_owned(),
+            "Its folder is missing, moved or can’t be read.",
+        ),
+        other => (
+            format!("Unknown ({other})"),
+            "This app doesn’t know this state, so it won’t offer to remove it.",
+        ),
+    };
+    let base = words::sha(&tree.base_commit);
+    let others = tree.affected_thread_ids.len().saturating_sub(1);
+    let mut facts = format!("{words} · from {base}");
+    if others > 0 {
+        facts.push_str(&format!(
+            " · shared with {}",
+            words::count(others, "other conversation", "other conversations")
+        ));
+    }
+    let known = app
+        .shared
+        .threads
+        .iter()
+        .any(|thread| thread.thread_id == tree.thread_id);
+    let here = tree.affected_thread_ids.contains(&open.thread_id);
+    let mut actions = row().w_full().gap(6.0).items_center();
+    if here {
+        actions = actions.child(
+            text("This conversation")
+                .font(k.ty.small)
+                .color(k.c.text_accent),
+        );
+    } else if known {
+        let id = tree.thread_id.clone();
+        actions = actions.child(
+            rune_kit::Button::new("Open conversation")
+                .variant(ButtonVariant::Ghost)
+                .on_press(move |app: &mut App, _: &mut Tx| app.open_thread(id.clone()))
+                .build(k)
+                .label(format!("Open conversation {name}"))
+                .key("open"),
+        );
+    }
+    actions = actions.child(row().grow(1.0));
+    if safe(tree) {
+        let id = tree.thread_id.clone();
+        let ready = state.busy.is_none()
+            && state.lost.is_none()
+            && app.allows(methods::WORKTREE_REMOVE, open.project_id.as_deref());
+        actions = actions.child(
+            rune_kit::Button::new(if working { "Checking…" } else { "Remove…" })
+                .variant(ButtonVariant::Neutral)
+                .disabled(!ready)
+                .on_press(move |app: &mut App, _: &mut Tx| check(app, id.clone()))
+                .build(k)
+                .label(format!("Remove the worktree of {name}"))
+                .key("remove"),
+        );
+    }
+    let mut card = ui::card(k)
+        .key(format!("worktree-{}", tree.thread_id))
+        .role("group")
+        .label(format!("Worktree of {name}, {words}"))
+        .padding(12.0)
+        .gap(6.0)
+        .child(
+            text(name)
+                .font(k.ty.ui_medium)
+                .color(k.c.text_base)
+                .w_full()
+                .wrap(),
+        )
+        .child(
+            text(facts)
+                .font(k.ty.small)
+                .color(k.c.text_base)
+                .w_full()
+                .wrap(),
+        )
+        .child(
+            text(detail)
+                .font(k.ty.small)
+                .color(k.c.text_muted)
+                .w_full()
+                .wrap(),
+        );
+    if safe(tree) || here || known {
+        card = card.child(actions);
+    }
+    card
+}
+
+fn checked(app: &App, k: &Kit, lost: &Lost, reading: bool) -> El {
+    let name = title(app, &lost.thread);
+    let (title, words) = match lost.found {
+        _ if reading => (
+            "Checking what happened",
+            "The removal wasn’t confirmed.".to_owned(),
+        ),
+        Some(Found::Gone) => (
+            "It looks removed",
+            format!("The worktree of “{name}” isn’t listed any more."),
+        ),
+        Some(Found::Untouched) => (
+            "Nothing was removed",
+            format!("The worktree of “{name}” is exactly as it was, so you can try again."),
+        ),
+        Some(Found::Unclear) => (
+            "It may be partly removed",
+            format!(
+                "The worktree of “{name}” is still listed but isn’t the same. Look at its folder before doing anything else."
+            ),
+        ),
+        None => (
+            "The removal wasn’t confirmed",
+            "The worktrees couldn’t be read either. Refresh to check.".to_owned(),
+        ),
+    };
+    let request = lost.request.clone();
+    Callout::warning()
+        .title(title)
+        .description(words)
+        .child(row().pt(6.0).child(ui::button(
+            k,
+            "worktree-checked",
+            "I checked it",
+            ButtonVariant::Neutral,
+            !reading && lost.found.is_some(),
+            move |app, _| {
+                app.dismiss(&request);
+                state(app).lost = None;
+                load(app);
+            },
+        )))
+        .build(k)
+        .role("alert")
+}
