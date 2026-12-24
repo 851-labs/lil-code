@@ -1,0 +1,45 @@
+/// What crosses between the model and whoever talks to the server. No
+/// credentials, and nothing of the server's own request format.
+namespace model
+
+pub struct ConversationRequest {
+    /// Empty for a new conversation.
+    pub thread: str
+    pub action: RequestAction
+}
+pub enum RequestAction {
+    Submit(SavedDraft)
+    Stop
+    /// The details are the exact bytes that were shown.
+    Decide { approval: str, details: str, allow: bool }
+}
+
+/// The server took the request. The row, when there is one, is already up to
+/// date. Otherwise the next snapshot brings it.
+pub struct ConversationReceipt { pub thread: str, pub row: Option<ConversationRow> = .None }
+
+@derive(Copy, Eq) pub enum ConversationFailure {
+    /// Refused before sending.
+    Invalid
+    StaleTurn
+    Changed
+    Denied
+    TrustRequired
+    Unsupported
+    Conflict
+    /// No answer. The request may have arrived.
+    Unconfirmed
+}
+
+pub fn ConversationFailure.notice(f: ConversationFailure) -> WindowNotice {
+    match f {
+        .Invalid => WindowNotice { text: "Check the message length, access and branch before sending." }
+        .StaleTurn => WindowNotice { text: "New messages arrived · Review the conversation before sending", action: .Some(.Refresh) }
+        .Changed => WindowNotice { text: "The request changed · Refresh", action: .Some(.Refresh) }
+        .Denied => WindowNotice { text: "Access denied · Check your account", action: .Some(.Setup) }
+        .TrustRequired => WindowNotice { text: "Project changed · Add the folder again on New Thread" }
+        .Unsupported => WindowNotice { text: "This server needs an update · Review setup", action: .Some(.Setup) }
+        .Conflict => WindowNotice { text: "The server state changed · Refresh", action: .Some(.Refresh) }
+        .Unconfirmed => WindowNotice { text: "Couldn’t confirm the result · Refresh", action: .Some(.Refresh) }
+    }
+}

@@ -1,0 +1,105 @@
+/// What an agent did on the way to its answer. Only public progress and
+/// metadata that is safe to display belong here.
+namespace model
+
+@derive(Eq) pub enum CodexWork {
+    Progress(str)
+    Call(ToolCall)
+    Compaction(Compaction)
+}
+
+@derive(Copy, Eq) pub enum Compaction { Running, Completed, Dismissed }
+
+/// Empty once the notice is dismissed.
+pub fn Compaction.label(c: Compaction) -> str {
+    match c {
+        .Running => "Compacting context · This can take a few minutes"
+        .Completed => "Context compacted"
+        .Dismissed => ""
+    }
+}
+
+/// An image by reference. The picture comes with the conversation's assets.
+@derive(Eq) pub struct ViewedImage { pub id: str, pub name: str, pub width: u64, pub height: u64 }
+
+@derive(Eq) pub enum ToolKind {
+    SearchWeb(str)
+    SearchFiles(str)
+    Read(str)
+    Command(str)
+    Images(Vec<ViewedImage>)
+    Edit(str)
+    Computer(str)
+    Integration(str)
+    Other(str)
+}
+
+pub fn ToolKind.symbol(kind: ToolKind) -> str {
+    match kind {
+        .SearchWeb(_) => "magnifyingglass"
+        .SearchFiles(_) => "magnifyingglass"
+        .Read(_) => "book"
+        .Command(_) => "terminal"
+        .Images(_) => "photo.on.rectangle"
+        .Edit(_) => "pencil"
+        .Computer(_) => "display"
+        .Integration(_) => "puzzlepiece"
+        .Other(_) => "wrench"
+    }
+}
+
+pub fn ToolKind.label(kind: ToolKind) -> str {
+    match kind {
+        .SearchWeb(query) => "Searched the web for $query"
+        .SearchFiles(query) => if query.is_empty() { "Searched files" } else { "Searched files for $query" }
+        .Read(path) => "Read ${file_name(path)}"
+        .Command(command) => "Ran $command"
+        .Images(images) => "Viewed ${counted(images.len(), "image")}"
+        .Edit(path) => "Edited ${file_name(path)}"
+        .Computer(name) => if name.is_empty() { "Used computer" } else { "Used $name" }
+        .Integration(name) => if name.is_empty() { "Used integration" } else { "Used $name integration" }
+        .Other(title) => if title.is_empty() { "Used tool" } else { title.clone() }
+    }
+}
+
+/// One tool call. Empty text means the provider gave none.
+@derive(Eq) pub struct ToolCall {
+    pub kind: ToolKind
+    pub title: str = ""
+    pub detail: str = ""
+    pub group: str = ""
+    pub group_title: str = ""
+}
+
+pub fn ToolCall.label(call: ToolCall) -> str { if call.title.is_empty() { call.kind.label() } else { call.title.clone() } }
+
+@derive(Eq) pub enum Outcome {
+    Running
+    Completed
+    Failed
+    /// `notice` is the entry that says so.
+    Stopped { notice: str }
+}
+
+/// Kept on a turn's opening entry. A retry is a new attempt. A response to an
+/// approval continues the existing attempt, including elapsed time.
+@derive(Eq) pub struct TurnRecord {
+    pub outcome: Outcome
+    /// Seconds on the model's clock.
+    pub started: Option<u64> = .None
+    pub elapsed: Option<u64> = .None
+}
+
+/// The first result stands. A late one changes nothing.
+pub fn TurnRecord.finish(mut turn: TurnRecord, move result: Outcome, now: u64) {
+    if turn.outcome != Outcome.Running { return }
+    turn.outcome = move result
+    if turn.started is .Some(start) { turn.elapsed = .Some(if now > start { now - start } else { 0 }) }
+}
+
+/// `3703` reads "1h 1m 43s".
+pub fn duration(seconds: u64) -> str {
+    let hours = if seconds >= 3600 { "${seconds / 3600}h " } else { "" }
+    let minutes = if seconds >= 60 { "${seconds / 60 % 60}m " } else { "" }
+    "$hours$minutes${seconds % 60}s"
+}

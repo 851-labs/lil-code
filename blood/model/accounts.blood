@@ -1,0 +1,30 @@
+/// Who answers a message, and where.
+namespace model
+
+/// The Mac a conversation runs on.
+@derive(Copy, Eq) pub enum Host { Mac, Mini }
+
+pub fn Host.all() -> Vec<Host> { [.Mac, .Mini] }
+pub fn Host.name(h: Host) -> str { if h == Host.Mac { "This Mac" } else { "Mac mini" } }
+pub fn Host.symbol(h: Host) -> str { host_symbol(h.name()) }
+/// A host from the server is only a name. An unknown one looks like a desktop.
+pub fn host_symbol(name: str) -> str {
+    if name == "This Mac" { "laptopcomputer" } else if name == "Mac mini" { "macmini" } else { "desktopcomputer" }
+}
+
+/// An account the simulated client can send with.
+@derive(Eq) pub struct Account {
+    pub id: str
+    pub name: str
+    pub provider: str
+    pub models: Vec<str>
+    pub connected: Vec<Host>
+}
+
+/// The account, host and model a draft will be sent with.
+@derive(Eq) pub struct Identity {
+    pub account_id: str = "work"
+    pub provider: str = "Codex"
+    pub host: Host = Host.Mac
+    pub model: str = "Standard"
+}

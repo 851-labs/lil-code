@@ -1,0 +1,19 @@
+/// Files that a conversation changed.
+namespace model
+
+@derive(Eq) pub struct FileChange {
+    pub path: str
+    pub patch: str
+    /// The change was there before the conversation started.
+    pub preexisting: bool = false
+}
+
+pub fn FileChange.id(c: FileChange) -> str { if c.preexisting { "before:${c.path}" } else { "after:${c.path}" } }
+pub fn FileChange.added(c: FileChange) -> u64 { marked_lines(c.patch, "+", "+++") }
+pub fn FileChange.removed(c: FileChange) -> u64 { marked_lines(c.patch, "-", "---") }
+
+/// Lines that start with `mark`, without the file header that repeats it.
+priv fn marked_lines(patch: str, mark: str, header: str) -> u64 {
+    let lines = [line.clone() for line in patch.split("\n") if line.starts_with(mark) && !line.starts_with(header)]
+    lines.len()
+}

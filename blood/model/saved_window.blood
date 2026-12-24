@@ -1,0 +1,80 @@
+/// The unsent text of one window, as it is kept on disk.
+namespace model
+
+/// An unsent message. With a request ID it was sent but never confirmed, and
+/// has to be reconciled before an explicit retry.
+@derive(Eq) pub struct SavedDraft {
+    pub text: str = ""
+    pub worktree: bool = false
+    pub access: Access = Access.None
+    pub base: str = "HEAD"
+    pub request: Option<SavedRequest> = .None
+}
+
+/// What a retry must repeat, even if another window has moved the thread forward.
+@derive(Eq) pub struct SavedRequest {
+    pub id: str
+    /// The turn this message replies to. Empty for a new conversation.
+    pub head_turn_id: str = ""
+    /// The model a new conversation starts with. Empty for a reply.
+    pub model: str = ""
+}
+
+pub fn SavedDraft.from_input(input: Input) -> SavedDraft {
+    SavedDraft { text: input.text.clone(), worktree: input.worktree, access: input.access, base: input.base.clone() }
+}
+pub fn SavedDraft.input(d: SavedDraft) -> Input {
+    Input { text: d.text.clone(), worktree: d.worktree, base: d.base.clone(), access: d.access }
+}
+/// Compares bytes. An edit that looks the same can still change what is sent.
+pub fn SavedDraft.matches_input(d: SavedDraft, other: SavedDraft) -> bool { d.input() == other.input() }
+/// Whether closing the window would lose something.
+pub fn SavedDraft.unfinished(d: SavedDraft) -> bool { !d.text.is_empty() || d.request is .Some(_) }
+
+/// A choice made before typing applies only while its composer is active.
+priv fn SavedDraft.for_recovery(d: SavedDraft) -> SavedDraft {
+    if d.request is .Some(_) || has_message(d.text) { d.clone() } else { SavedDraft { text: d.text.clone() } }
+}
+
+pub struct SavedWindow {
+    pub id: str = ""
+    /// The open conversation, or empty for a new one.
+    pub selected: str = ""
+    pub fresh: SavedDraft = SavedDraft {}
+    pub threads: Map<str, SavedDraft> = Map.new()
+}
+
+/// The thread owns its checkout. The window supplies only unsent text and
+/// this message's access, even after returning to a worktree.
+pub fn SavedWindow.reply(w: SavedWindow, id: str, worktree: bool, base: str) -> Input {
+    let draft = w.threads.get_cloned(id) ?? SavedDraft {}
+    Input { text: draft.text.clone(), worktree, base: base.clone(), access: draft.access }
+}
+
+/// Only a draft with content or a pending retry can restore project access.
+pub fn SavedWindow.for_recovery(w: SavedWindow) -> SavedWindow {
+    let threads: Map<str, SavedDraft> = Map.new()
+    w.threads.for_each { id, draft => threads.insert(id.clone(), draft.for_recovery()) }
+    SavedWindow { id: w.id.clone(), selected: w.selected.clone(), fresh: w.fresh.for_recovery(), threads: move threads }
+}
+
+/// Moves a fresh draft in from another account. Returns what it displaced, to
+/// reopen separately.
+pub fn SavedWindow.adopt(mut w: SavedWindow, move incoming: SavedDraft) -> Option<SavedWindow> {
+    let displaced = SavedWindow { fresh: std.mem.replace(mut w.fresh, move incoming) }
+    w.selected = ""
+    displaced.reopening_draft()
+}
+
+/// The window opened at its unfinished draft: the selected reply first, then
+/// the fresh draft, then another reply. An access choice alone is not a draft.
+pub fn SavedWindow.reopening_draft(w: SavedWindow) -> Option<SavedWindow> {
+    if w.threads.get_view(w.selected) is .Some(draft) && draft.unfinished() { return .Some(w.clone()) }
+    if w.fresh.unfinished() { return .Some(SavedWindow { selected: "", ..w.clone() }) }
+    let ids = w.threads.keys()
+    ids.sort()
+    for id in ids {
+        if w.threads.get_view(id) is .Some(draft) && draft.unfinished() { return .Some(SavedWindow { selected: id.clone(), ..w.clone() }) }
+    }
+    .None
+}
