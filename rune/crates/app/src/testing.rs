@@ -1,0 +1,284 @@
+//! Drive the real window against a real server, without a screen.
+//! Set `LIL_RUNE_SNAP=<dir>` to also write PNGs from [`Ui::snap`].
+
+use crate::{App, shell};
+use lil_rune_core::{Api, MemorySecrets, testing::Server};
+use rune::{Env, Runtime};
+use serde_json::Value;
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const SIZE: (f32, f32) = (1240.0, 800.0);
+
+enum Driver {
+    Plain(Box<Runtime<App>>),
+    Drawn(Box<rune::tooling::headless::HeadlessStepper<App>>, PathBuf),
+}
+
+pub struct Ui {
+    driver: Driver,
+    pub server: Server,
+    pub tokio: tokio::runtime::Runtime,
+}
+
+impl Ui {
+    /// A window connected with the owner token, with its lists loaded.
+    pub fn start() -> Self {
+        Self::with(Server::start(), |server| Box::pin(server.owner()))
+    }
+
+    /// Connect some other way, for example `Box::pin(server.scoped(..))`.
+    pub fn with(
+        server: Server,
+        connect: impl for<'a> FnOnce(
+            &'a Server,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<Arc<Api>, lil_rune_core::Failure>> + 'a>,
+        >,
+    ) -> Self {
+        let mut ui = Self::unconnected(server);
+        let api = ui.tokio.block_on(connect(&ui.server));
+        let api = api.unwrap_or_else(|failure| panic!("connect: {failure:?}"));
+        ui.act(move |app| app.connected(api));
+        ui.until("the refresh stream", |app| app.live);
+        ui
+    }
+
+    /// The setup screen, before any server.
+    pub fn unconnected(server: Server) -> Self {
+        let tokio = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let data = server.dir.path().join("app");
+        let app = App::with_handle(
+            tokio.handle().clone(),
+            data,
+            Arc::new(MemorySecrets::default()),
+        );
+        let driver = match std::env::var_os("LIL_RUNE_SNAP") {
+            Some(dir) => {
+                let config = rune::tooling::headless::HeadlessStepperConfig::default()
+                    .size(SIZE.0, SIZE.1)
+                    .scale(2.0)
+                    .dark(std::env::var_os("LIL_RUNE_LIGHT").is_none());
+                let spec = rune::AppSpec {
+                    setup: None,
+                    ..shell::spec()
+                };
+                let app = rune::App::new_with(spec, move || app);
+                Driver::Drawn(Box::new(app.headless_stepper(config).unwrap()), dir.into())
+            }
+            None => Driver::Plain(Box::new(Runtime::new(
+                app,
+                shell::view,
+                SIZE,
+                Env::new(true, 2.0),
+            ))),
+        };
+        let mut ui = Self {
+            driver,
+            server,
+            tokio,
+        };
+        ui.settle();
+        ui
+    }
+
+    pub fn rt(&mut self) -> &mut Runtime<App> {
+        match &mut self.driver {
+            Driver::Plain(rt) => rt,
+            Driver::Drawn(stepper, _) => stepper.runtime_mut(),
+        }
+    }
+
+    pub fn app(&mut self) -> &App {
+        &self.rt().state
+    }
+
+    /// Resize the window, as dragging its corner would.
+    pub fn resize(&mut self, width: f32, height: f32) {
+        match &mut self.driver {
+            Driver::Plain(rt) => rt.set_viewport((width, height), 2.0),
+            Driver::Drawn(stepper, _) => stepper.resize((width, height), 2.0).unwrap(),
+        }
+        self.settle();
+    }
+
+    /// Change state directly, for arranging a test. Prefer pressing controls.
+    pub fn act(&mut self, change: impl FnOnce(&mut App)) {
+        self.rt().update(|app, _| change(app));
+        self.settle();
+    }
+
+    /// Deliver finished work and lay out a few frames.
+    pub fn settle(&mut self) {
+        self.rt().update(|app, _| {
+            app.poll();
+        });
+        for _ in 0..3 {
+            self.rt().frame(1.0 / 60.0);
+        }
+    }
+
+    /// Stop following the server and let every running request finish, so
+    /// state arranged with [`Ui::act`] isn't replaced by a late answer.
+    #[track_caller]
+    pub fn hold(&mut self) {
+        let start = Instant::now();
+        self.rt().update(|app, _| {
+            if let Some(stream) = app.stream.take() {
+                stream.abort();
+            }
+        });
+        loop {
+            // Ask before polling: a finished task has already posted its job.
+            let idle = self.app().link.running() == 0;
+            let mut changed = false;
+            self.rt().update(|app, _| changed = app.poll());
+            self.rt().frame(1.0 / 60.0);
+            if idle && !changed && self.app().link.running() == 0 {
+                return;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "requests are still running"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Wait for state, or fail after ten seconds showing the window's text.
+    #[track_caller]
+    pub fn until(&mut self, what: &str, ready: impl Fn(&App) -> bool) {
+        let start = Instant::now();
+        loop {
+            self.settle();
+            if ready(self.app()) {
+                return;
+            }
+            if start.elapsed() > Duration::from_secs(10) {
+                panic!("timed out waiting for {what}\n{}", self.tree());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Wait for a control or text to appear.
+    #[track_caller]
+    pub fn until_shown(&mut self, role: &str, name: &str) {
+        let start = Instant::now();
+        while !self.shows(role, name) {
+            if start.elapsed() > Duration::from_secs(10) {
+                panic!("timed out waiting for {role} “{name}”\n{}", self.tree());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            self.settle();
+        }
+    }
+
+    pub fn shows(&mut self, role: &str, name: &str) -> bool {
+        !self.rt().find_all_by_role(role, name).is_empty()
+    }
+
+    /// Press a control by its accessible role and name, scrolling to it first.
+    #[track_caller]
+    pub fn press(&mut self, role: &str, name: &str) {
+        self.until_shown(role, name);
+        let scroll = rune::a11y::Action::ScrollIntoView;
+        self.rt()
+            .accessibility_action_by_role(role, name, scroll, None)
+            .ok();
+        // A smooth scroll takes a few frames.
+        for _ in 0..40 {
+            self.rt().frame(1.0 / 60.0);
+        }
+        self.rt().click_by_role(role, name);
+        self.settle();
+    }
+
+    /// Focus a text field by name and paste into it.
+    #[track_caller]
+    pub fn fill(&mut self, name: &str, words: &str) {
+        self.until_shown("textbox", name);
+        self.rt().focus_by_role("textbox", name);
+        self.settle();
+        self.rt().paste(words);
+        self.settle();
+    }
+
+    /// The accessibility tree as JSON text. Good for `contains` checks.
+    pub fn tree(&mut self) -> String {
+        self.rt().accessibility_json().to_string()
+    }
+
+    /// Whether the app itself sent this method successfully.
+    pub fn sent(&mut self, method: &str) -> bool {
+        self.app().api.as_ref().is_some_and(|api| {
+            api.log()
+                .iter()
+                .any(|call| call.method == method && call.failure.is_none())
+        })
+    }
+
+    /// Pair this window's server with another real one that has a project
+    /// called `name`. Returns the other device's ID and the project's.
+    pub fn pair(&mut self, other: &Server, name: &str) -> (String, String) {
+        let project = self.tokio.block_on(other.project(name));
+        let ask = |method, input| self.tokio.block_on(other.call(method, input));
+        let invite = ask("device.invite", serde_json::json!({"requestId": "invite"}));
+        let device = ask("device.list", serde_json::json!({}))["deviceId"].clone();
+        self.call(
+            "device.join",
+            serde_json::json!({"requestId": "join", "code": invite["code"]}),
+        );
+        let start = Instant::now();
+        while !self
+            .call("project.list", serde_json::json!({}))
+            .to_string()
+            .contains(&project)
+        {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the servers never synced"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (device.as_str().unwrap().to_owned(), project)
+    }
+
+    /// Fail when a control has no name, is too small or can't take focus.
+    #[track_caller]
+    pub fn audit(&mut self) {
+        let issues = self.rt().a11y_audit();
+        assert!(issues.is_empty(), "accessibility: {issues:#?}");
+    }
+
+    /// Write `<name>.png` when `LIL_RUNE_SNAP` is set.
+    pub fn snap(&mut self, name: &str) {
+        for _ in 0..40 {
+            self.rt().frame(1.0 / 60.0);
+        }
+        let Driver::Drawn(stepper, dir) = &mut self.driver else {
+            return;
+        };
+        let (frame, _) = stepper.step_and_read_rgba().unwrap();
+        std::fs::create_dir_all(&*dir).unwrap();
+        let png = rune::encode_png_rgba8(frame.width, frame.height, &frame.bytes).unwrap();
+        std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
+    }
+
+    /// Call the server directly as the owner, for arranging and checking.
+    pub fn call(&self, method: &str, input: Value) -> Value {
+        self.tokio.block_on(self.server.call(method, input))
+    }
+
+    /// Register a trusted Git project and wait for the app to list it.
+    pub fn project(&self, name: &str) -> String {
+        self.tokio.block_on(self.server.project(name))
+    }
+}

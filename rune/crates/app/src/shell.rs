@@ -1,0 +1,550 @@
+//! The window: sidebar, main area, side panel, dialogs and recovery.
+
+use crate::{
+    App, Pane, Route, Section,
+    app::Confirm,
+    features::{
+        self, accounts, changes, composer, connection, devices, files, sidebar, terminal, tools,
+        transcript, work,
+    },
+    keychain::Keychain,
+    ui,
+};
+use rune::{AppSpec, Cx, El, KeyEvent, QuitResponse, Tx, Waker, col, row};
+use rune_kit::{
+    Button, ButtonVariant, Callout, ControlSize, Dialog, IconButton, IconButtonVariant, Kit,
+    SegmentedControl, Toast, ToastRegion,
+    shell::{self, SidebarRow, SidebarToggle, SplitView, Toolbar},
+};
+use std::{path::PathBuf, sync::Arc};
+
+/// How long a notice stays.
+const NOTICE_SECONDS: f64 = 6.0;
+/// The narrowest side panel that fits its tabs.
+pub const PANEL_MIN: f32 = 348.0;
+/// The narrowest useful conversation.
+pub const MAIN_MIN: f32 = 280.0;
+/// The margin around the conversation where no column is open.
+pub const FRAME: f32 = 8.0;
+
+pub fn spec() -> AppSpec<App> {
+    AppSpec {
+        min_size: Some((760.0, 480.0)),
+        setup: Some(setup),
+        poll: Some(poll),
+        on_key: Some(on_key),
+        ..AppSpec::new("Lil Code", (1240.0, 800.0), init, view)
+    }
+}
+
+/// Private app data, separate from the Mac app's.
+fn data_dir() -> PathBuf {
+    let home = std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Lil Code Rune")
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map_or_else(|| home.join(".local/share"), PathBuf::from)
+            .join("lil-code-rune")
+    }
+}
+
+/// Debug builds can run against a throwaway folder, with credentials kept in
+/// memory, so trying the app never touches a real profile or keychain.
+fn scratch() -> Option<PathBuf> {
+    let dir = std::env::var_os("LIL_RUNE_SCRATCH")?;
+    cfg!(debug_assertions).then(|| dir.into())
+}
+
+fn init() -> App {
+    let (data, secrets) = match scratch() {
+        Some(dir) => (dir, Keychain::memory()),
+        None => (data_dir(), Keychain::system()),
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build();
+    match runtime {
+        Ok(runtime) => App::new(runtime, data, Arc::new(secrets)),
+        Err(error) => {
+            eprintln!("Can’t start background work: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn setup(app: &mut App, waker: Waker) {
+    app.link.set_wake(move || waker());
+    // Snapshots and scripts never touch the person's server or credentials.
+    if !rune::is_headless() {
+        connection::launch(app);
+    }
+}
+
+pub fn poll(app: &mut App, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = app.poll();
+    for notice in &mut app.notices {
+        if notice.until.is_none() {
+            notice.until = Some(now + NOTICE_SECONDS);
+            tx.wake_after(std::time::Duration::from_secs_f64(NOTICE_SECONDS));
+        }
+    }
+    let before = app.notices.len();
+    app.notices
+        .retain(|notice| notice.until.is_none_or(|until| until > now));
+    changed |= app.notices.len() != before;
+    changed
+}
+
+fn on_key(app: &mut App, key: &KeyEvent, _: &mut Tx) -> bool {
+    if app.api.is_none() || app.confirm.is_some() {
+        return false;
+    }
+    match accounts::command(app, key) {
+        Some(accounts::Action::NewThread) => app.go(Route::New),
+        Some(accounts::Action::Settings) => app.go(Route::Settings(Section::General)),
+        Some(accounts::Action::Sidebar) if app.crowded() => app.inspector.set_open(false),
+        Some(accounts::Action::Sidebar) => app.sidebar_pane.toggle(),
+        Some(accounts::Action::Panel) if app.inspector.is_open() => app.inspector.set_open(false),
+        Some(accounts::Action::Panel) => app.show_pane(app.pane),
+        None => return false,
+    }
+    true
+}
+
+/// Asked when the window closes or the app quits.
+pub fn on_quit(app: &mut App, _: &mut Tx) -> QuitResponse {
+    if may_quit(app) {
+        QuitResponse::Quit
+    } else {
+        QuitResponse::Defer
+    }
+}
+
+/// Ask first when quitting would lose edits that aren't saved.
+pub fn may_quit(app: &mut App) -> bool {
+    let Some(typed) = features::unsaved(app) else {
+        return true;
+    };
+    app.ask(Confirm {
+        title: "Quit without saving?".into(),
+        body: format!("You’ll lose {typed}. The server and its work keep running."),
+        action: "Quit without saving".into(),
+        danger: true,
+        run: Box::new(|app| app.quitting = true),
+    });
+    false
+}
+
+pub fn view(app: &App, cx: &mut Cx<App>) -> El {
+    app.window.set(cx.window_width());
+    let dark = match app.shared.preferences.as_ref().map(|p| p.theme.as_str()) {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => cx.system_dark(),
+    };
+    let k = &Kit::neutral(dark);
+    let mut layer = vec![];
+    let body = if app.api.is_some() {
+        window(app, k, cx, &mut layer)
+    } else {
+        col()
+            .w_full()
+            .h_full()
+            .fill(k.c.bg_base)
+            .child(connection::setup(app, k, cx, &mut layer))
+    };
+    confirm(app, k, &mut layer);
+    notices(app, k, &mut layer);
+    rune_kit::root(body, layer)
+}
+
+fn window(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
+    let (title, main) = match &app.route {
+        Route::New => ("New conversation", composer::new_thread(app, k, cx, layer)),
+        Route::Thread(_) => (
+            app.thread().map_or("Conversation", |t| t.title.as_str()),
+            col()
+                .w_full()
+                .h_full()
+                .child(
+                    transcript::view(app, k, cx, layer)
+                        .grow(1.0)
+                        .shrink()
+                        .min_h(0.0),
+                )
+                .child(col().w_full().child(composer::view(app, k, cx, layer))),
+        ),
+        Route::Settings(section) => ("Settings", settings(app, *section, k, cx, layer)),
+    };
+    let main = col()
+        .key("main")
+        .w_full()
+        .h_full()
+        .children(banner(app, k))
+        .children(recovery(app, k))
+        .child(main.grow(1.0).shrink().min_h(0.0));
+    let mut toolbar = Toolbar::new().title(title);
+    let open = app.inspector.is_open();
+    let threaded = app.thread().is_some();
+    if threaded {
+        toolbar = toolbar.trailing(
+            IconButton::new(&shell::INSPECTOR)
+                .variant(IconButtonVariant::GhostMuted)
+                .expanded(open)
+                .label(if open { "Hide panel" } else { "Show panel" })
+                .on_press(|app: &mut App| {
+                    if app.inspector.is_open() {
+                        app.inspector.set_open(false);
+                    } else {
+                        app.show_pane(app.pane);
+                    }
+                })
+                .build(k)
+                .key("panel-toggle"),
+        );
+    }
+    let side = sidebar::view(app, k, cx, layer);
+    let mut sidebar_pane = app.sidebar_pane;
+    if app.crowded() {
+        sidebar_pane.set_open(false);
+    }
+    let mut split = SplitView::new(main)
+        .main_min_width(MAIN_MIN)
+        .sidebar(&sidebar_pane, |app: &mut App| &mut app.sidebar_pane, side)
+        .toolbar(toolbar)
+        .titlebar_inset(cx.titlebar_inset())
+        .frame_inset(FRAME)
+        .toolbar_in_panel()
+        .sidebar_padding(18.0, 10.0)
+        .sidebar_toggle(
+            SidebarToggle::new()
+                .size(ControlSize::Large)
+                .past_lights(16.0)
+                .edge(18.0)
+                .gap(4.0)
+                .in_header(),
+        )
+        .reduced_motion(cx.is_reduced_motion());
+    if threaded {
+        let panel = panel(app, k, cx, layer);
+        let shown = app.inspector.with_width(app.panel_width());
+        split = split.inspector(&shown, |app: &mut App| &mut app.inspector, panel);
+    }
+    split.build(k)
+}
+
+fn panel(app: &App, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
+    let selected = Pane::ALL.iter().position(|(pane, _)| *pane == app.pane);
+    let tabs = SegmentedControl::new(&Pane::ALL.map(|(_, name)| name), selected)
+        .label("Panel")
+        .fit()
+        .on_pick(|app: &mut App, index: usize, _: &mut Tx| app.show_pane(Pane::ALL[index].0))
+        .build(k)
+        .key("panel-tabs");
+    let body = if !app.inspector.is_open() {
+        col()
+    } else {
+        match app.pane {
+            Pane::Changes => changes::pane(app, k, cx, layer),
+            Pane::Files => files::pane(app, k, cx, layer),
+            Pane::Terminal => terminal::pane(app, k, cx, layer),
+            Pane::Agents => work::pane(app, k, cx, layer),
+        }
+    };
+    col()
+        .key("panel")
+        .w_full()
+        .h_full()
+        .child(row().w_full().padding(10.0).child(tabs))
+        .child(body.w_full().grow(1.0).shrink().min_h(0.0))
+}
+
+fn settings(app: &App, section: Section, k: &Kit, cx: &mut Cx<App>, layer: &mut Vec<El>) -> El {
+    let mut nav = col()
+        .key("settings-nav")
+        .role("navigation")
+        .label("Settings")
+        .w(136.0)
+        .py(20.0)
+        .gap(2.0);
+    for (item, name) in Section::ALL {
+        let selected = item == section;
+        nav = nav.child(
+            SidebarRow::new(name)
+                .height(30.0)
+                .selected(selected)
+                .on_select(move |app: &mut App, _| app.go(Route::Settings(item)))
+                .build(k)
+                .key(format!("settings-tab-{name}")),
+        );
+    }
+    let body = match section {
+        Section::General => accounts::general(app, k, cx, layer),
+        Section::Projects => sidebar::section(app, k, cx, layer),
+        Section::Accounts => accounts::section(app, k, cx, layer),
+        Section::Devices => devices::section(app, k, cx, layer),
+        Section::Tasks => work::section(app, k, cx, layer),
+        Section::Tools => tools::section(app, k, cx, layer),
+        Section::Import => devices::import(app, k, cx, layer),
+        Section::Connection => connection::section(app, k, cx, layer),
+    };
+    let page = col().w_full().max_w(720.0).padding(24.0).child(body);
+    row().w_full().h_full().pl(12.0).child(nav).child(
+        col()
+            .key(format!("settings-{section:?}"))
+            .h_full()
+            .items_center()
+            .child(page)
+            .scroll(rune::ScrollSpec::default())
+            .grow(1.0)
+            .shrink()
+            .min_w(0.0),
+    )
+}
+
+/// Say when what's on screen may be out of date.
+fn banner(app: &App, k: &Kit) -> Option<El> {
+    if app.live {
+        return None;
+    }
+    let (title, words) = if app.stream_failure.as_ref()?.is("forbidden") {
+        (
+            "Live updates are off",
+            "This connection isn’t allowed to follow changes. Reopen a view to load it again.",
+        )
+    } else {
+        (
+            "Reconnecting",
+            "Live updates stopped. What you see may be out of date.",
+        )
+    };
+    Some(
+        Callout::warning()
+            .banner()
+            .title(title)
+            .description(words)
+            .build(k)
+            .key("stale")
+            .role("status"),
+    )
+}
+
+/// Actions whose outcome isn't known, oldest first.
+fn recovery(app: &App, k: &Kit) -> Option<El> {
+    if app.unresolved.is_empty() {
+        return None;
+    }
+    let mut list = col()
+        .key("recovery")
+        .w_full()
+        .padding(12.0)
+        .gap(8.0)
+        .label("Unconfirmed actions")
+        .role("group");
+    for entry in &app.unresolved {
+        let id = &entry.item.request_id;
+        let (retry, dismiss) = (id.clone(), id.clone());
+        let words = entry.failure.as_ref().map_or_else(
+            || "The app disconnected before this was confirmed.".into(),
+            ToString::to_string,
+        );
+        // After access is renewed the server would run it a second time.
+        let repeatable = app
+            .api
+            .as_ref()
+            .is_some_and(|api| api.repeatable(&entry.item));
+        let next = if repeatable {
+            "Check what happened before retrying."
+        } else {
+            "Access was renewed since, so it can’t be retried safely. Check what happened."
+        };
+        let retry = repeatable.then(|| {
+            ui::button(
+                k,
+                &format!("retry-{id}"),
+                if entry.retrying {
+                    "Retrying…"
+                } else {
+                    "Retry same request"
+                },
+                ButtonVariant::Neutral,
+                !entry.retrying,
+                move |app, _| app.retry(&retry),
+            )
+        });
+        let actions = row().gap(8.0).children(retry).child(ui::button(
+            k,
+            &format!("dismiss-{id}"),
+            "I checked it",
+            ButtonVariant::Ghost,
+            !entry.retrying,
+            move |app, _| app.dismiss(&dismiss),
+        ));
+        list = list.child(
+            Callout::warning()
+                .title(format!("Not confirmed: {}", entry.item.label))
+                .description(format!("{words} {next}"))
+                .child(actions)
+                .build(k)
+                .key(format!("unresolved-{id}")),
+        );
+    }
+    Some(list)
+}
+
+fn confirm(app: &App, k: &Kit, layer: &mut Vec<El>) {
+    let Some(ask) = &app.confirm else { return };
+    let variant = if ask.danger {
+        ButtonVariant::Danger
+    } else {
+        ButtonVariant::Contrast
+    };
+    let footer = row()
+        .gap(8.0)
+        .child(ui::button(
+            k,
+            "confirm-cancel",
+            "Cancel",
+            ButtonVariant::Ghost,
+            true,
+            |app, _| {
+                app.confirm = None;
+            },
+        ))
+        .child(
+            Button::new(ask.action.clone())
+                .variant(variant)
+                .on_press(|app: &mut App, tx: &mut Tx| {
+                    if let Some(ask) = app.confirm.take() {
+                        (ask.run)(app);
+                    }
+                    if app.quitting {
+                        tx.quit();
+                    }
+                    if let Some(url) = app.open_link.take()
+                        && tx.open_url(&url).is_err()
+                    {
+                        app.notify("Couldn’t open that link.");
+                    }
+                })
+                .build(k)
+                .key("confirm-action"),
+        );
+    Dialog::alert("confirm", ask.title.clone())
+        .open(true)
+        .description(ask.body.clone())
+        .footer(footer)
+        .close_button(false)
+        .width(420.0)
+        .fit()
+        .on_close(|app: &mut App| app.confirm = None)
+        .build(k, layer);
+}
+
+fn notices(app: &App, k: &Kit, layer: &mut Vec<El>) {
+    if app.notices.is_empty() {
+        return;
+    }
+    let mut region = ToastRegion::new();
+    for notice in &app.notices {
+        let id = notice.id;
+        region = region.toast(
+            Toast::new(format!("notice-{id}"), notice.text.clone())
+                .wrap_title(true)
+                // The toast's own close button is smaller than a comfortable target.
+                .action(k, "Close notice", false, move |app: &mut App, _| {
+                    app.notices.retain(|n| n.id != id);
+                })
+                .build(k),
+        );
+    }
+    layer.push(region.build(k));
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{app::Confirm, testing::Ui};
+    use lil_rune_core::{
+        connect_direct, fresh_id,
+        protocol::{Access, Location, Receipt, StartThread, methods::THREAD_START},
+        testing::{LossyProxy, Server},
+    };
+    use zeroize::Zeroizing;
+
+    #[test]
+    fn a_confirmation_runs_only_when_accepted() {
+        let mut ui = Ui::start();
+        let ask = |app: &mut crate::App| {
+            app.ask(Confirm {
+                title: "Remove it?".into(),
+                body: "This can’t be undone.".into(),
+                action: "Remove".into(),
+                danger: true,
+                run: Box::new(|app| app.notify("Removed")),
+            });
+        };
+        ui.act(ask);
+        ui.press("button", "Cancel");
+        assert!(ui.app().confirm.is_none() && ui.app().notices.is_empty());
+        ui.act(ask);
+        ui.snap("confirm");
+        ui.press("button", "Remove");
+        assert_eq!(ui.app().notices[0].text, "Removed");
+    }
+
+    #[test]
+    fn an_unconfirmed_action_waits_for_an_explicit_exact_retry() {
+        let server = Server::start();
+        let net = tokio::runtime::Runtime::new().unwrap();
+        let proxy = net.block_on(LossyProxy::start(&server));
+        let (url, token) = (proxy.url.clone(), Zeroizing::new(server.token.clone()));
+        let mut ui = Ui::with(server, move |server| {
+            Box::pin(
+                async move { connect_direct(&url, token, None, Some(server.dir.path())).await },
+            )
+        });
+        proxy.lose_replies(true);
+        ui.act(|app| {
+            let input = StartThread {
+                request_id: fresh_id(),
+                project_id: None,
+                location: Location::Local,
+                agent: Some("fake".into()),
+                account_id: None,
+                model: None,
+                effort: None,
+                access: Access::None,
+                prompt: "hello".into(),
+                attachment_ids: vec![],
+            };
+            app.send(
+                THREAD_START,
+                input,
+                None,
+                "Start “hello”",
+                |_, _: Result<Receipt, _>| {},
+            );
+        });
+        ui.until("the lost reply", |app| app.unresolved.len() == 1);
+        ui.snap("unconfirmed");
+        proxy.lose_replies(false);
+        ui.press("button", "Retry same request");
+        ui.until("the original receipt", |app| app.unresolved.is_empty());
+        let list = ui.call("thread.list", serde_json::json!({"includeArchived": true}));
+        assert_eq!(list["threads"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_lost_server_marks_the_window_stale() {
+        let mut ui = Ui::start();
+        ui.server.stop();
+        ui.until("the stream to drop", |app| {
+            !app.live && app.stream_failure.is_some()
+        });
+        assert!(ui.tree().contains("Reconnecting"));
+        ui.audit();
+        ui.snap("stale");
+    }
+}
