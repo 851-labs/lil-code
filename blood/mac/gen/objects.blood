@@ -2788,6 +2788,11 @@ pub fn Obj.effect_is_interactive(o: Obj) -> bool needs { Kit } { Kit.m_83e83bd5d
 pub fn Obj.set_effect_is_interactive(o: Obj, effect_is_interactive: bool) needs { Kit } { Kit.m_c196cb7f37(o, effect_is_interactive) }
 pub fn Obj.spacing(o: Obj) -> f64 needs { Kit } { Kit.m_08ec580d43(o) }
 pub fn Obj.set_spacing(o: Obj, spacing: f64) needs { Kit } { Kit.m_181a332e9e(o, spacing) }
+pub fn Obj.icc_profile_data(o: Obj) -> Option<Obj> needs { Kit } { Kit.m_b7588785cf(o) }
+pub fn Obj.cg_color_space(o: Obj) -> Option<Obj> needs { Kit } { Kit.m_ade0e40b77(o) }
+pub fn Obj.number_of_color_components(o: Obj) -> i64 needs { Kit } { Kit.m_dfdf9c6e30(o) }
+pub fn Obj.color_space_model(o: Obj) -> i64 needs { Kit } { Kit.m_ddcef91caa(o) }
+pub fn Obj.localized_name(o: Obj) -> str needs { Kit } { text_maybe(Kit.m_1aabb94445(o)) }
 pub fn Obj.draw(o: Obj) -> bool needs { Kit } { Kit.m_1fe92e4eaf(o) }
 pub fn Obj.draw_at_point(o: Obj, point: objc.CgPoint) -> bool needs { Kit } { Kit.m_580813f266(o, point) }
 pub fn Obj.ns_attributed_string_draw_at_point(o: Obj, point: objc.CgPoint) needs { Kit } { Kit.m_85b955f65d(o, point) }
@@ -3234,7 +3239,6 @@ pub fn Obj.item_titles(o: Obj) -> Obj needs { Kit } { Kit.m_d86eeb0471(o) }
 pub fn Obj.title_of_selected_item(o: Obj) -> str needs { Kit } { text_maybe(Kit.m_77b7f9a2c0(o)) }
 pub fn Obj.depth(o: Obj) -> i32 needs { Kit } { Kit.m_b1183fd846(o) }
 pub fn Obj.visible_frame(o: Obj) -> objc.CgRect needs { Kit } { Kit.m_61d6e2037b(o) }
-pub fn Obj.localized_name(o: Obj) -> str needs { Kit } { text(Kit.m_26798d11cf(o)) }
 pub fn Obj.auxiliary_top_left_area(o: Obj) -> objc.CgRect needs { Kit } { Kit.m_190010c46f(o) }
 pub fn Obj.auxiliary_top_right_area(o: Obj) -> objc.CgRect needs { Kit } { Kit.m_4d4a43ecb2(o) }
 pub fn Obj.cg_direct_display_id(o: Obj) -> u32 needs { Kit } { Kit.m_3b880bc7b4(o) }
@@ -5236,6 +5240,25 @@ pub fn NSColor.secondary_selected_control_color() -> Obj needs { Kit } { Kit.m_f
 pub fn NSColor.alternate_selected_control_color() -> Obj needs { Kit } { Kit.m_633e8a04c5(Kit.c_NSColor()) }
 pub fn NSColor.control_alternating_row_background_colors() -> Obj needs { Kit } { Kit.m_cf8d6552e5(Kit.c_NSColor()) }
 pub fn NSColor.color_with_ci_color(color: Obj) -> Obj needs { Kit } { Kit.m_abf6b61a63(Kit.c_NSColor(), color) }
+/// `NSColorSpace` : `NSObject`
+pub struct NSColorSpace {}
+pub fn NSColorSpace.class_() -> Obj needs { Kit } { Kit.c_NSColorSpace() }
+pub fn NSColorSpace.make() -> Obj needs { Kit } { Kit.autorelease(Kit.init(Kit.alloc(Kit.c_NSColorSpace()))) }
+pub fn NSColorSpace.init_with_icc_profile_data(icc_data: Obj) -> Obj needs { Kit } { Kit.autorelease(Kit.m_6c62b1dea0(Kit.alloc(Kit.c_NSColorSpace()), icc_data)) }
+pub fn NSColorSpace.init_with_cg_color_space(cg_color_space: Obj) -> Obj needs { Kit } { Kit.autorelease(Kit.m_b0bb84a7e7(Kit.alloc(Kit.c_NSColorSpace()), cg_color_space)) }
+pub fn NSColorSpace.available_color_spaces_with_model(model: i64) -> Obj needs { Kit } { Kit.m_08e93029b4(Kit.c_NSColorSpace(), model) }
+pub fn NSColorSpace.s_rgb_color_space() -> Obj needs { Kit } { Kit.m_c5442bd7d6(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.generic_gamma22_gray_color_space() -> Obj needs { Kit } { Kit.m_89fe11b94f(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.extended_srgb_color_space() -> Obj needs { Kit } { Kit.m_4bbaee17d6(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.extended_generic_gamma22_gray_color_space() -> Obj needs { Kit } { Kit.m_d9e4d181a9(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.display_p3_color_space() -> Obj needs { Kit } { Kit.m_a700650abb(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.adobe_rgb1998_color_space() -> Obj needs { Kit } { Kit.m_d148366120(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.generic_rgb_color_space() -> Obj needs { Kit } { Kit.m_d7cb015e6b(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.generic_gray_color_space() -> Obj needs { Kit } { Kit.m_4810edfb14(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.generic_cmyk_color_space() -> Obj needs { Kit } { Kit.m_48a75b63f4(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.device_rgb_color_space() -> Obj needs { Kit } { Kit.m_fa538b80e6(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.device_gray_color_space() -> Obj needs { Kit } { Kit.m_dee4f42da5(Kit.c_NSColorSpace()) }
+pub fn NSColorSpace.device_cmyk_color_space() -> Obj needs { Kit } { Kit.m_68c8163022(Kit.c_NSColorSpace()) }
 /// `NSControl` : `NSView`
 pub struct NSControl {}
 pub fn NSControl.class_() -> Obj needs { Kit } { Kit.c_NSControl() }

@@ -99,6 +99,7 @@ pub extern service Kit {
     @objc_class("NSClipView") fn c_NSClipView() -> Obj
     @objc_class("NSCoder") fn c_NSCoder() -> Obj
     @objc_class("NSColor") fn c_NSColor() -> Obj
+    @objc_class("NSColorSpace") fn c_NSColorSpace() -> Obj
     @objc_class("NSControl") fn c_NSControl() -> Obj
     @objc_class("NSCursor") fn c_NSCursor() -> Obj
     @objc_class("NSData") fn c_NSData() -> Obj
@@ -3010,6 +3011,11 @@ pub extern service Kit {
     @objc("setEffectIsInteractive:") fn m_c196cb7f37(o: Obj, a0: bool)
     @objc("spacing") fn m_08ec580d43(o: Obj) -> f64
     @objc("setSpacing:") fn m_181a332e9e(o: Obj, a0: f64)
+    @objc("ICCProfileData") fn m_b7588785cf(o: Obj) -> Option<Obj>
+    @objc("CGColorSpace") fn m_ade0e40b77(o: Obj) -> Option<Obj>
+    @objc("numberOfColorComponents") fn m_dfdf9c6e30(o: Obj) -> i64
+    @objc("colorSpaceModel") fn m_ddcef91caa(o: Obj) -> i64
+    @objc("localizedName") fn m_1aabb94445(o: Obj) -> Option<Obj>
     @objc("draw") fn m_1fe92e4eaf(o: Obj) -> bool
     @objc("drawAtPoint:") fn m_580813f266(o: Obj, move a0: objc.CgPoint) -> bool
     @objc("drawAtPoint:") fn m_85b955f65d(o: Obj, move a0: objc.CgPoint)
@@ -3456,7 +3462,6 @@ pub extern service Kit {
     @objc("titleOfSelectedItem") fn m_77b7f9a2c0(o: Obj) -> Option<Obj>
     @objc("depth") fn m_b1183fd846(o: Obj) -> i32
     @objc("visibleFrame") fn m_61d6e2037b(o: Obj) -> objc.CgRect
-    @objc("localizedName") fn m_26798d11cf(o: Obj) -> Obj
     @objc("auxiliaryTopLeftArea") fn m_190010c46f(o: Obj) -> objc.CgRect
     @objc("auxiliaryTopRightArea") fn m_4d4a43ecb2(o: Obj) -> objc.CgRect
     @objc("CGDirectDisplayID") fn m_3b880bc7b4(o: Obj) -> u32
@@ -5188,6 +5193,21 @@ pub extern service Kit {
     @objc("alternateSelectedControlColor") fn m_633e8a04c5(o: Obj) -> Obj
     @objc("controlAlternatingRowBackgroundColors") fn m_cf8d6552e5(o: Obj) -> Obj
     @objc("colorWithCIColor:") fn m_abf6b61a63(o: Obj, a0: Obj) -> Obj
+    @objc("initWithICCProfileData:") fn m_6c62b1dea0(o: Obj, a0: Obj) -> Obj
+    @objc("initWithCGColorSpace:") fn m_b0bb84a7e7(o: Obj, a0: Obj) -> Obj
+    @objc("availableColorSpacesWithModel:") fn m_08e93029b4(o: Obj, a0: i64) -> Obj
+    @objc("sRGBColorSpace") fn m_c5442bd7d6(o: Obj) -> Obj
+    @objc("genericGamma22GrayColorSpace") fn m_89fe11b94f(o: Obj) -> Obj
+    @objc("extendedSRGBColorSpace") fn m_4bbaee17d6(o: Obj) -> Obj
+    @objc("extendedGenericGamma22GrayColorSpace") fn m_d9e4d181a9(o: Obj) -> Obj
+    @objc("displayP3ColorSpace") fn m_a700650abb(o: Obj) -> Obj
+    @objc("adobeRGB1998ColorSpace") fn m_d148366120(o: Obj) -> Obj
+    @objc("genericRGBColorSpace") fn m_d7cb015e6b(o: Obj) -> Obj
+    @objc("genericGrayColorSpace") fn m_4810edfb14(o: Obj) -> Obj
+    @objc("genericCMYKColorSpace") fn m_48a75b63f4(o: Obj) -> Obj
+    @objc("deviceRGBColorSpace") fn m_fa538b80e6(o: Obj) -> Obj
+    @objc("deviceGrayColorSpace") fn m_dee4f42da5(o: Obj) -> Obj
+    @objc("deviceCMYKColorSpace") fn m_68c8163022(o: Obj) -> Obj
     @objc("initWithImage:hotSpot:") fn m_a93eec40f1(o: Obj, a0: Obj, move a1: objc.CgPoint) -> Obj
     @objc("hide") fn m_df213e0d7b(o: Obj)
     @objc("unhide") fn m_ea9569c3ca(o: Obj)
