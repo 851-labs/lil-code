@@ -8,6 +8,59 @@ import Testing
 @MainActor
 @Suite(.enabled(if: RustWorkspace.enabled), .serialized, .dependencies(workspaceDependencies))
 struct SubscriptionAppTests {
+    @Test func settingsLoginRechecksTheSelectedToolAndPreservesTheDraft() async throws {
+        let fixture = try ProviderFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.foreground { service in
+            let app = LiveApplication.hidden(root: fixture.root, service: service, setup: fixture.setup)
+            defer { app.closeHiddenWindows() }
+            app.detectProviders = {
+                #expect(!Thread.isMainThread)
+                return fixture.selection.launch.tools
+            }
+            app.signIn = { _ in Issue.record("Detection and Connect must never launch the login tool") }
+            let draft = app.startDraft()
+            let content = try #require(draft.surface.window.contentView as? Content)
+            let editor = content.composer.editor
+            editor.insertText("Still editing", replacementRange: editor.selectedRange())
+            app.showAccounts(in: draft.id)
+            await app.opening?.value
+            let panel = try #require(app.panel)
+            let form = panel.form
+            form.executable.check.performClick(nil)
+            await panel.model?.operation?.value
+            try #require(form.connect.isEnabled)
+            form.connect.performClick(nil)
+            await app.opening?.value
+            try #require(form.signIn.isEnabled && !form.signIn.isHidden)
+            #expect(app.panel === panel && app.windows.isEmpty)
+            app.signIn = { choice in
+                #expect(choice == fixture.selection)
+                try await Task.sleep(for: .seconds(10))
+                Issue.record("Cancelled settings sign-in should exit")
+            }
+            form.signIn.performClick(nil)
+            let first = try #require(panel.model?.operation)
+            form.cancelSignIn.performClick(nil)
+            await first.value
+            #expect(first.isCancelled && form.signIn.isEnabled)
+            #expect(app.windows.isEmpty && editor.string == "Still editing")
+            app.signIn = { choice in
+                #expect(choice == fixture.selection)
+                try fixture.signIn()
+            }
+            form.signIn.performClick(nil)
+            await panel.model?.operation?.value
+            await app.opening?.value
+            let window = try #require(app.windows.values.first)
+            try #require(app.panel == nil && app.windows.count == 1)
+            try await eventually("Verify the same subscription") { window.display.canSend }
+            #expect(window.display.subscription && window.display.projectID == nil)
+            #expect(window.display.fresh.text == "Still editing" && window.display.fresh.access == .none)
+            #expect(try fixture.setup.saved() == fixture.selection)
+        }
+    }
+
     @Test func firstSendRequiresSignInAndPreservesSubscriptionScope() async throws {
         let fixture = try ProviderFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

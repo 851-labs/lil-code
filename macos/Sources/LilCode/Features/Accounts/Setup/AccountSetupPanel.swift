@@ -49,9 +49,9 @@ package final class AccountSetupPanel: NSObject, NSWindowDelegate {
     let model: AccountSetupModel?
     var provider: LocalProvider? { model?.state.provider }
     private(set) lazy var form: AccountSetupForm = {
-        let form = AccountSetupForm()
-        form.send = { [weak model] in model?.send($0) }
-        form.pick = { [weak self] in self?.pick($0) }
+        let form = AccountSetupForm(
+            send: { [weak model] in model?.send($0) }, pick: { [weak self] in self?.pick($0) })
+        form.connect.keyEquivalent = "\r"
         form.stop.invoke = { [weak self] in self?.confirmStop() }
         return form
     }()

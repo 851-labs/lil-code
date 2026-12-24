@@ -3,11 +3,11 @@ import LilCodeUI
 
 /// The companion to WelcomeView. Only shown for manual setup, API billing
 /// or a local server that needs an explicit idle stop.
-final class AccountSetupForm: Surface, NSTextFieldDelegate {
-    var send: (AccountSetupState.Action) -> Void = { _ in }
-    var pick: (LocalProvider) -> Void = { _ in }
+package final class AccountSetupForm: Surface, NSTextFieldDelegate {
+    let send: (AccountSetupState.Action) -> Void
+    var pick: (LocalProvider) -> Void
     let providers = NSSegmentedControl(
-        labels: ["Codex", "Claude Code", "Codex API", "OpenCode"], trackingMode: .selectOne, target: nil,
+        labels: AccountSetupState.methods.map(\.title), trackingMode: .selectOne, target: nil,
         action: nil)
     let source = NSTextField(wrappingLabelWithString: "")
     let executable = SetupPathRow()
@@ -41,7 +41,9 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
     private let indicator = NSImageView()
     private var listed: [LocalKeyAccount]?
 
-    init() {
+    package init(send: @escaping (AccountSetupState.Action) -> Void, pick: @escaping (LocalProvider) -> Void) {
+        self.send = send
+        self.pick = pick
         super.init()
         material.material = .windowBackground
         material.blendingMode = .behindWindow
@@ -51,20 +53,18 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
         providers.controlSize = .large
         providers.target = self
         providers.action = #selector(changeProvider)
-        for (index, provider) in LocalProvider.subscriptions.enumerated() {
-            guard let symbol = HarnessSymbol(provider: provider.rawValue) else { continue }
-            providers.setImage(symbolImage(named: symbol.rawValue), forSegment: index)
+        for (index, method) in AccountSetupState.methods.enumerated() {
+            let name = method.usesAPI ? "key" : HarnessSymbol(provider: method.provider.rawValue)?.rawValue
+            if let name { providers.setImage(symbolImage(named: name), forSegment: index) }
             providers.setImageScaling(.scaleProportionallyDown, forSegment: index)
         }
-        providers.setImage(NSImage(systemSymbolName: "key", accessibilityDescription: nil), forSegment: 2)
-        providers.setImage(NSImage(systemSymbolName: "key", accessibilityDescription: nil), forSegment: 3)
         source.textColor = .secondaryLabelColor
         box.titlePosition = .noTitle
         box.contentViewMargins = .zero
         box.contentView = executable
         executable.button.invoke = { [weak self] in
-            guard let self, let provider = selectedProvider else { return }
-            pick(provider)
+            guard let self, let method = selectedMethod else { return }
+            self.pick(method.provider)
         }
         executable.check.invoke = { [weak self] in self?.send(.checkAgain) }
         command.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
@@ -89,7 +89,6 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
         stop.isEnabled = false
         back.invoke = { [weak self] in self?.send(.back) }
         connect.invoke = { [weak self] in self?.send(.connect) }
-        connect.keyEquivalent = "\r"
         for button in [back, connect, signIn, cancelSignIn, installGuide] { button.controlSize = .large }
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -102,7 +101,7 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
             installGuide, model)
     }
 
-    required init?(coder: NSCoder) { nil }
+    package required init?(coder: NSCoder) { nil }
 
     var initialFirstResponder: NSView {
         if cancelSignIn.isEnabled { return cancelSignIn }
@@ -124,12 +123,10 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
         }
     }
 
-    private var selectedProvider: LocalProvider? {
-        if providers.selectedSegment == 2 { return .codex }
-        if providers.selectedSegment == 3 { return .opencode }
-        let list = LocalProvider.subscriptions
-        guard list.indices.contains(providers.selectedSegment) else { return nil }
-        return list[providers.selectedSegment]
+    private var selectedMethod: AccountSetupState.Method? {
+        let methods = AccountSetupState.methods
+        guard methods.indices.contains(providers.selectedSegment) else { return nil }
+        return methods[providers.selectedSegment]
     }
 
     @objc private func changeAccount() {
@@ -137,16 +134,12 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
     }
 
     @objc private func changeProvider() {
-        if providers.selectedSegment == 2 {
-            send(.apiBilling)
-        } else if let selectedProvider {
-            send(.provider(selectedProvider))
-        }
+        if let selectedMethod { send(selectedMethod.action) }
     }
 
     @objc private func consent() { send(.allow(allow.state == .on)) }
 
-    func controlTextDidChange(_ notification: Notification) {
+    package func controlTextDidChange(_ notification: Notification) {
         guard notification.object as? NSTextField === model else { return }
         send(.model(model.stringValue))
     }
@@ -168,24 +161,24 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
         accounts.selectItem(at: state.accountID.map { accounts.indexOfItem(withRepresentedObject: $0) } ?? 0)
         accounts.toolTip = accounts.selectedItem?.title
         accounts.isEnabled = state.progress == nil && !state.accounts.isEmpty
-        load.isEnabled = state.usesAPI && state.progress == nil && state.executable != nil
+        load.isEnabled = state.canLoadAccounts
         addAccount.isEnabled = load.isEnabled
         load.caption(state.accounts.isEmpty && state.error == nil ? "Load Accounts" : "Reload Accounts")
-        allow.isEnabled = state.progress == nil && state.accountID != nil && state.modelReady
+        allow.isEnabled = state.canAllowBilling
         allow.state = state.allowsAPI ? .on : .off
     }
 
-    func render(_ state: AccountSetupState) {
+    package func render(_ state: AccountSetupState) {
         let editing = state.progress == nil
         let api = state.usesAPI
         let provider = state.provider.title
         let codex = state.provider == .codex
-        let account = codex ? "ChatGPT" : "Claude"
+        let account = state.subscriptionName
         let repair = state.needsSignIn
         model.isHidden = state.provider != .opencode
         model.isEnabled = editing
         if model.stringValue != state.model { model.stringValue = state.model }
-        let loginCommand = codex ? "codex login" : "claude auth login --claudeai"
+        let loginCommand = state.loginCommand
         for control in [accounts, load, addAccount, allow] { control.isHidden = !api }
         instruction.isHidden = api || repair
         command.isHidden = api || repair || state.executable == nil
@@ -213,62 +206,29 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
         }
         login = repair ? loginCommand : nil
         updateAccounts(state)
-        providers.selectedSegment =
-            api ? (codex ? 2 : 3) : LocalProvider.subscriptions.firstIndex(of: state.provider) ?? -1
+        providers.selectedSegment = AccountSetupState.methods.firstIndex(of: state.method) ?? -1
         providers.isEnabled = state.canChooseProvider
         executable.update(state)
         back.isEnabled = editing
-        installGuide.isHidden = state.executable != nil || state.canStop
+        installGuide.isHidden = !state.offersInstallationGuide
         installGuide.isEnabled = !installGuide.isHidden && editing
         installGuide.setAccessibilityLabel("Open the official \(provider) installation guide in your browser")
         connect.isHidden = !installGuide.isHidden
         connect.isEnabled = state.canConnect
         stop.isHidden = !state.canStop
         stop.isEnabled = editing && state.canStop
-        let retry = repair || (state.error != nil && (!api || state.accountID != nil))
-        connect.caption(retry ? "Retry" : "Connect")
-        let hint: String
-        if repair {
-            source.stringValue = "Sign in to use your subscription on this Mac."
-            hint = ""
-        } else if api {
-            section.stringValue = "\(provider) API account"
+        connect.caption(state.connectTitle)
+        section.stringValue = state.sectionTitle
+        source.stringValue = state.billingSummary
+        if api {
             accounts.setAccessibilityLabel(section.stringValue)
             addAccount.toolTip = "Add \(provider) API Account…"
             addAccount.setAccessibilityLabel(addAccount.toolTip)
-            source.stringValue =
-                codex
-                ? "OpenAI bills API usage separately from your ChatGPT subscription."
-                : "OpenCode v2 uses a separately billed OpenAI API key."
-            if state.accounts.isEmpty {
-                hint = "Load or add an account on this Mac’s local server. Either action can start the server."
-            } else if !state.modelReady {
-                hint = "Enter the model to use for new chats, starting with openai/."
-            } else if state.accountID == nil {
-                hint = "Choose the account to bill when you send a message."
-            } else {
-                hint = "OpenAI charges this account when you send a message."
-            }
-        } else {
-            let company = codex ? "OpenAI" : "Anthropic"
-            source.stringValue = "Messages go to \(company) and count toward your \(account) subscription."
-            if state.executable == nil {
-                section.stringValue = "Get \(provider) for Mac"
-                instruction.stringValue = "Use the installation guide to get the native Apple silicon tool."
-            } else {
-                section.stringValue = "Need to sign in with \(account)?"
-                instruction.stringValue = "Run this command in Terminal, then choose Connect."
-            }
+        } else if !repair {
+            instruction.stringValue = state.instruction
             command.stringValue = loginCommand
-            hint = ""
         }
-        let missing = "After installing \(provider), choose Check Again or select the native executable."
-        let manual = state.showsLoginHint
-        let message =
-            manual
-            ? "Or run \(loginCommand) in Terminal, then choose Retry."
-            : state.progress ?? state.error ?? state.notice ?? (state.executable == nil ? missing : hint)
-        setStatus(message, busy: !editing, failed: !manual && state.error != nil)
+        setStatus(state.statusMessage, busy: !editing, failed: state.error != nil)
         needsLayout = true
     }
 
@@ -297,7 +257,7 @@ final class AccountSetupForm: Surface, NSTextFieldDelegate {
         }
     }
 
-    override func layout() {
+    package override func layout() {
         super.layout()
         material.frame = bounds
         let left: CGFloat = 34

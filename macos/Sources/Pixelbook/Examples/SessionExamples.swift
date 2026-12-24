@@ -252,8 +252,9 @@ extension ComponentStory {
     static let accounts = ComponentStory(
         "accounts", "Accounts", "person.crop.circle",
         "Switch saved accounts in the composer or try a simulated host connection. No credentials are used.",
-        variants: ["Saved accounts", "This Mac", "Mac mini"]
+        variants: ["Saved accounts", "This Mac", "Mac mini", "Account setup"]
     ) { variant in
+        if variant == 3 { return AccountSetupExample().make() }
         if variant == 0 {
             let workspace = ExampleWorkspace()
             let example = composerExample(model: workspace.model, workspace: workspace).sample
