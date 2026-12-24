@@ -1,0 +1,47 @@
+namespace kit
+
+priv fn test_viewport() -> objc.CgRect { objc.CgRect.new(12.0, 20.0, 620.0, 480.0) }
+priv fn test_anchor() -> objc.CgRect { objc.CgRect.new(260.0, 220.0, 90.0, 26.0) }
+priv fn test_frame(p: PopperPlacement, anchor: objc.CgRect, width: f64, height: f64, right_to_left: bool) -> objc.CgRect {
+    p.frame(anchor, test_viewport(), right_to_left) { _ => objc.CgSize.new(width, height) } ?? objc.CgRect.zero()
+}
+priv fn assert_rect(r: objc.CgRect, x: f64, y: f64, w: f64, h: f64) {
+    assert r.origin.x == x
+    assert r.origin.y == y
+    assert r.size.width == w
+    assert r.size.height == h
+}
+
+test "alignment follows the trigger and the layout direction" {
+    let start: f64 = 260.0
+    let middle: f64 = 203.0
+    let end: f64 = 146.0
+    let cases: Vec<(PopperAlignment, f64, f64)> = [(PopperAlignment.Leading, start, end), (PopperAlignment.Center, middle, middle), (PopperAlignment.Trailing, end, start)]
+    for c in cases {
+        let below = PopperPlacement { alignment: c.0 }
+        let above = PopperPlacement { side: PopperSide.Above, alignment: c.0, gap: 6.0 }
+        assert_rect(test_frame(below, test_anchor(), 204.0, 120.0, false), c.1, 96.0, 204.0, 120.0)
+        assert_rect(test_frame(below, test_anchor(), 204.0, 120.0, true), c.2, 96.0, 204.0, 120.0)
+        assert_rect(test_frame(above, test_anchor(), 204.0, 120.0, false), c.1, 252.0, 204.0, 120.0)
+        assert_rect(test_frame(above, test_anchor(), 204.0, 120.0, true), c.2, 252.0, 204.0, 120.0)
+    }
+}
+test "collisions shift at both edges and flip to the roomier side" {
+    let corner = objc.CgRect.new(572.0, 30.0, 60.0, 26.0)
+    assert_rect(test_frame(PopperPlacement {}, corner, 204.0, 120.0, false), 420.0, 60.0, 204.0, 120.0)
+    let opposite = objc.CgRect.new(17.0, 460.0, 48.0, 26.0)
+    let align = PopperPlacement { side: PopperSide.Above, alignment: PopperAlignment.Trailing, gap: 3.0, inset: 10.0 }
+    assert_rect(test_frame(align, opposite, 204.0, 120.0, false), 22.0, 337.0, 204.0, 120.0)
+    // The larger side is above the button. The menu keeps the window's insets.
+    assert_rect(test_frame(PopperPlacement {}, test_anchor(), 900.0, 800.0, false), 20.0, 250.0, 604.0, 242.0)
+}
+test "nothing opens without a visible trigger, room or content" {
+    let size = objc.CgSize.new(204.0, 120.0)
+    assert PopperPlacement {}.frame(objc.CgRect.zero(), test_viewport(), false, { _ => size }).is_none()
+    assert PopperPlacement {}.frame(test_anchor(), test_anchor(), false, { _ => size }).is_none()
+    assert PopperPlacement {}.frame(test_anchor(), test_viewport(), false, { _ => objc.CgSize.zero() }).is_none()
+}
+test "a tight side asks for a size that fits" {
+    let asked = PopperPlacement {}.frame(test_anchor(), test_viewport(), false) { room => objc.CgSize.new(204.0, if room.height > 300.0 { 400.0 } else { 224.0 }) }
+    assert_rect(asked ?? objc.CgRect.zero(), 260.0, 250.0, 204.0, 224.0)
+}
