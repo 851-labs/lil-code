@@ -1,0 +1,145 @@
+/// Reference tables share the guide's scroll view. A width of zero removes
+/// an optional column without changing row selection.
+namespace pixelbook
+
+/// What a table lists. Each kind knows its columns, its cells and what a click copies.
+enum ReferenceRows { Colors, Fonts(Vec<TypeRow>) }
+
+fn ReferenceRows.count(r: ReferenceRows) -> u64 {
+    match r { .Colors => color_entries_count(), .Fonts(rows) => rows.len() }
+}
+fn ReferenceRows.widths(r: ReferenceRows, width: f64) -> Vec<f64> {
+    match r { .Colors => color_widths(width), .Fonts(_) => type_widths(width) }
+}
+
+@derive(Copy) struct ReferenceTable { pub view: mac.Obj }
+struct ReferenceState { table: mac.Obj, titles: Vec<mac.Obj>, rule: mac.Obj, rows: ReferenceRows, copied: mac.CallObject }
+
+const HEADING_HEIGHT: f64 = 28.0
+
+fn ReferenceTable.new(name: str, titles: Vec<str>, move rows: ReferenceRows, row_height: f64) -> ReferenceTable needs { mac.UI } {
+    let view = kit.make_surface(reference_class())
+    let table = plain_table(name, row_height)
+    let rule = kit.separator()
+    let fields: Vec<mac.Obj> = []
+    for title in titles {
+        let column = mac.NSTableColumn.init_with_identifier(title)
+        column.set_title(title)
+        column.set_min_width(0.0)
+        column.set_resizing_mask(mac.NSTableColumnNoResizing)
+        table.add_table_column(column)
+        let field = kit.label(title, 12.0, mac.NSColor.secondary_label_color(), mac.NSFontWeightMedium())
+        view.add_subview(field)
+        fields.push(field)
+    }
+    if fields.len() > 0 { fields[fields.len() - 1].set_alignment(mac.NSTextAlignmentRight) }
+    kit.add(view, [table, rule])
+    let _ = view.put(ReferenceState { table, titles: move fields, rule, rows: move rows, copied: mac.CallObject {} })
+    kit.on_layout(view, mac.Do.object() { this => ReferenceTable { view: this }.arrange() })
+    table.on_action(mac.Do.object() { sender => ReferenceTable { view }.copy_row(if sender.clicked_row() >= 0 { sender.clicked_row() } else { sender.selected_row() }) })
+    table.set_double_action(table.action())
+    table.set_data_source(.Some(view))
+    table.set_delegate(.Some(view))
+    ReferenceTable { view }
+}
+priv fn plain_table(name: str, row_height: f64) -> mac.Obj needs { mac.UI } {
+    let table = mac.make_view(mac.NSTableView.class_())
+    table.set_style(mac.NSTableViewStylePlain)
+    table.set_background_color(.Some(mac.NSColor.clear_color()))
+    table.set_row_height(row_height)
+    table.set_intercell_spacing(mac.size(0.0, 0.0))
+    table.set_header_view(.None)
+    table.set_grid_style_mask(mac.NSTableViewSolidHorizontalGridLineMask)
+    table.set_grid_color(mac.NSColor.separator_color())
+    table.set_column_autoresizing_style(mac.NSTableViewNoColumnAutoresizing)
+    table.set_accessibility_label(name)
+    table
+}
+priv fn ReferenceTable.state(t: ReferenceTable) -> ReferenceState needs { mac.UI } { t.view.me<ReferenceState>().get() }
+fn ReferenceTable.height(t: ReferenceTable) -> f64 needs { mac.UI } {
+    let s = t.state()
+    HEADING_HEIGHT + s.rows.count().to_f64() * s.table.row_height()
+}
+fn ReferenceTable.reload(t: ReferenceTable) needs { mac.UI } { t.state().table.reload_data() }
+/// Runs with the text that a click put on the pasteboard.
+fn ReferenceTable.on_copy(t: ReferenceTable, move copied: objc.ObjcBlock<fn(mac.Obj) -> ()>) needs { mac.UI } {
+    let call = t.view.call_object(move copied)
+    t.view.me<ReferenceState>().edit { s => s.copied = call }
+}
+priv fn ReferenceTable.copy_row(t: ReferenceTable, row: i64) needs { mac.UI } {
+    let s = t.state()
+    if row < 0 || row >= s.rows.count().to_i64() { return }
+    let value = match s.rows { .Colors => color_hex(t.view, row.to_u64()), .Fonts(rows) => rows[row.to_u64()].swift() }
+    let board = mac.NSPasteboard.general_pasteboard()
+    let _ = board.clear_contents()
+    if board.set_string_for_type(value, mac.NSPasteboardTypeString()) { s.copied.run(mac.ns(value)) }
+}
+
+priv fn ReferenceTable.arrange(t: ReferenceTable) needs { mac.UI } {
+    let s = t.state()
+    let w = t.view.bounds().size.width
+    if w <= 0.0 { return }
+    let widths = s.rows.widths(w)
+    let columns = mac.list(s.table.table_columns())
+    kit.place(s.table, 0.0, HEADING_HEIGHT, w, t.height() - HEADING_HEIGHT)
+    kit.place(s.rule, 0.0, HEADING_HEIGHT - 1.0, w, 1.0)
+    let x = 0.0
+    for i in 0..columns.len() {
+        let width = widths[i]
+        let gone = width == 0.0
+        if columns[i].is_hidden() != gone { columns[i].set_hidden(gone) }
+        if !gone && columns[i].width() != width { columns[i].set_width(width) }
+        let inset = if i == 0 { 4.0 } else { 0.0 }
+        s.titles[i].set_hidden(gone)
+        kit.place(s.titles[i], x + inset, 0.0, width - inset, 18.0)
+        x += width
+    }
+}
+
+/// The view is its table's data source and delegate.
+priv fn reference_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCReferenceTable") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCReferenceTable")
+    let own = c.own
+    c.adopt(c"NSTableViewDataSource")
+    c.adopt(c"NSTableViewDelegate")
+    c.on(c"numberOfRowsInTableView:", mac.On.count() { this, _table => ReferenceTable { view: this }.state().rows.count().to_i64() })
+    c.on(c"tableView:viewForTableColumn:row:", mac.On.get_cell() { this, table, column, row => reference_cell(this, table, column, row) })
+    c.on(c"copy:", mac.On.maybe() { this, _sender =>
+        let t = ReferenceTable { view: this }
+        t.copy_row(t.state().table.selected_row())
+    })
+    // The printed color values belong to one appearance.
+    c.on(c"viewDidChangeEffectiveAppearance", mac.On.run() { this =>
+        mac.Super.view_did_change_effective_appearance(this, own)
+        if this.has_me() { ReferenceTable { view: this }.reload() }
+    })
+    c.done()
+}
+priv fn reference_cell(view: mac.Obj, table: mac.Obj, column: Option<mac.Obj>, row: i64) -> Option<mac.Obj> needs { mac.UI } {
+    let .Some(column) = column else { return .None }
+    let .Some(index) = mac.list(table.table_columns()).find_index({ c => c == column }) else { return .None }
+    let size = mac.size(column.width(), table.row_height())
+    let shown = ReferenceTable { view }.state().rows
+    .Some(match shown {
+        .Colors => color_cell(view, index, row.to_u64(), size)
+        .Fonts(rows) => type_cell(rows[row.to_u64()], index, size)
+    })
+}
+/// A table cell with one centered line of text that follows the column's width.
+fn text_cell(value: mac.Obj, size: objc.CgSize, inset: f64) -> mac.Obj needs { mac.UI } {
+    let cell = mac.make_view(mac.NSTableCellView.class_())
+    cell.set_frame_size(size)
+    let h = value.fitting_size().height.ceil()
+    kit.place(value, inset, (size.height - h) / 2.0, size.width - inset, h)
+    value.set_autoresizing_mask(mac.NSViewWidthSizable | mac.NSViewMinYMargin | mac.NSViewMaxYMargin)
+    cell.set_text_field(.Some(value))
+    cell.add_subview(value)
+    cell
+}
+/// Small fixed-width text, for names in code.
+fn code_label(text: str, color: mac.Obj) -> mac.Obj needs { mac.UI } {
+    let field = kit.label(text, 13.0, color, mac.NSFontWeightRegular())
+    field.set_font(.Some(mac.NSFont.monospaced_system_font_of_size_weight(12.0, mac.NSFontWeightRegular())))
+    field
+}

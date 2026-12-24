@@ -1,0 +1,108 @@
+namespace pixelbook
+
+fn typography_story() -> Story {
+    Story {
+        id: "typography", title: "Typography", symbol: "textformat"
+        help: "Each style name uses its own font. Click a row to copy the Swift expression for that font."
+        variants: ["System text styles", "Lil Code"]
+        keywords: [
+            "NSFont", "markdown", "lists", "size", "weight", "font", "footer", "heading", "subheading", "caption"
+            "title", "monospace"
+        ]
+    }
+}
+fn typography_example(variant: u64) -> Example needs { mac.UI } {
+    let title = if variant == 0 { "System text styles" } else { "Lil Code" }
+    let rows = if variant == 0 { preferred_type() } else { application_type() }
+    let tallest: f64 = 0.0
+    for row in rows { tallest = tallest.max((row.font.ascender() - row.font.descender() + row.font.leading()).ceil()) }
+    let table = ReferenceTable.new(title, ["Style", "NSFont", "Size", "Weight"], ReferenceRows.Fonts(move rows), (tallest + 10.0).max(37.0))
+    let result = Example.new(table.view, ExampleInfo { min_width: 300.0 })
+    result.measured(mac.Do.measure() { _w, _h => table.height() })
+    table.on_copy(mac.Do.object() { _value => result.changed("Copied Swift") })
+    result
+}
+
+struct TypeRow { name: str, font: mac.Obj, token: str, weight: str, size: str }
+fn TypeRow.swift(r: TypeRow) -> str { "NSFont${r.token}" }
+
+priv fn preferred_type() -> Vec<TypeRow> needs { mac.UI } {
+    [
+        preferred("Large Title", mac.NSFontTextStyleLargeTitle(), "largeTitle"), preferred("Title 1", mac.NSFontTextStyleTitle1(), "title1")
+        preferred("Title 2", mac.NSFontTextStyleTitle2(), "title2"), preferred("Title 3", mac.NSFontTextStyleTitle3(), "title3")
+        preferred("Headline", mac.NSFontTextStyleHeadline(), "headline"), preferred("Subheadline", mac.NSFontTextStyleSubheadline(), "subheadline")
+        preferred("Body", mac.NSFontTextStyleBody(), "body"), preferred("Callout", mac.NSFontTextStyleCallout(), "callout")
+        preferred("Footnote", mac.NSFontTextStyleFootnote(), "footnote"), preferred("Caption 1", mac.NSFontTextStyleCaption1(), "caption1")
+        preferred("Caption 2", mac.NSFontTextStyleCaption2(), "caption2")
+    ]
+}
+priv fn application_type() -> Vec<TypeRow> needs { mac.UI } {
+    [
+        type_row("Heading 1", client.ReplyFont.heading(1)), type_row("Heading 2", client.ReplyFont.heading(2))
+        type_row("Heading 3", client.ReplyFont.heading(3)), type_row("Heading 4", client.ReplyFont.heading(4))
+        type_row("Heading 5", client.ReplyFont.heading(5)), type_row("Heading 6", client.ReplyFont.heading(6))
+        preferred("Body and lists", mac.NSFontTextStyleBody(), "body"), type_row("Table heading", client.ReplyFont.table_heading())
+        type_row("Code", client.ReplyFont.code()), type_row("Code header", client.ReplyFont.filename())
+        preferred("Composer", mac.NSFontTextStyleBody(), "body"), preferred("Turn footer", mac.NSFontTextStyleHeadline(), "headline")
+        type_row("Sidebar item", kit.font(mac.NSFont.system_font_size(), mac.NSFontWeightRegular()))
+        type_row("Sidebar heading", kit.font(mac.NSFont.small_system_font_size(), mac.NSFontWeightSemibold()))
+        type_row("Form heading", kit.font(13.0, mac.NSFontWeightSemibold()))
+        type_row("Form row", kit.font(13.0, mac.NSFontWeightRegular())), type_row("Form footer", kit.font(11.5, mac.NSFontWeightRegular()))
+    ]
+}
+
+priv fn preferred(name: str, style: str, key: str) -> TypeRow needs { mac.UI } {
+    let font = mac.NSFont.preferred_font_for_text_style_options(style, mac.NSDictionary.make())
+    TypeRow { name: name.clone(), font, token: ".preferredFont(forTextStyle: .$key)", weight: face(font), size: points(font.point_size()) }
+}
+priv fn type_row(name: str, font: mac.Obj) -> TypeRow needs { mac.UI } {
+    let kind = if font.is_fixed_pitch() { "monospacedSystemFont" } else { "systemFont" }
+    let size = points(font.point_size())
+    TypeRow { name: name.clone(), font, token: ".$kind(ofSize: $size, weight: .${weight_key(font)})", weight: face(font), size }
+}
+priv fn face(font: mac.Obj) -> str needs { mac.UI } {
+    match font.font_descriptor().object_for_key(mac.NSFontFaceAttribute()) { .Some(f) => mac.text(f), .None => "Regular" }
+}
+/// The displayed face can be localized. Swift needs a stable identifier.
+priv fn weight_key(font: mac.Obj) -> str needs { mac.UI } {
+    let .Some(traits) = font.font_descriptor().object_for_key(mac.NSFontTraitsAttribute()) else { return "regular" }
+    let weight = match traits.object_for_key(mac.NSFontWeightTrait()) { .Some(n) => n.double_value(), .None => 0.0 }
+    let best = "regular"
+    let distance = (mac.NSFontWeightRegular() - weight).abs()
+    for (value, key) in [(mac.NSFontWeightMedium(), "medium"), (mac.NSFontWeightSemibold(), "semibold"), (mac.NSFontWeightBold(), "bold")] {
+        if (value - weight).abs() < distance {
+            distance = (value - weight).abs()
+            best = key.clone()
+        }
+    }
+    best
+}
+/// 13 or 11.5, without a trailing zero.
+priv fn points(size: f64) -> str { if size == size.floor() { "${size.to_i64()}" } else { "$size" } }
+
+fn type_widths(width: f64) -> Vec<f64> {
+    let compact = width < 720.0
+    let size: f64 = 62.0
+    let weight: f64 = if compact { 78.0 } else { 84.0 }
+    let available = (width - size - weight).max(0.0)
+    let name = if compact { available } else { (width * 0.24).floor().min(194.0) }
+    [name, available - name, size, weight]
+}
+fn type_cell(entry: TypeRow, column: u64, size: objc.CgSize) -> mac.Obj needs { mac.UI } {
+    let value = match column {
+        0 => kit.text_label(entry.name)
+        1 => code_label(entry.token, mac.NSColor.secondary_label_color())
+        2 => kit.text_label("${entry.size} pt")
+        _ => kit.label(entry.weight, 12.0, mac.NSColor.label_color(), mac.NSFontWeightRegular())
+    }
+    if column == 0 { value.set_font(.Some(entry.font)) }
+    if column == 2 { value.set_font(.Some(mac.NSFont.monospaced_digit_system_font_of_size_weight(12.0, mac.NSFontWeightRegular()))) }
+    if column == 3 { value.set_alignment(mac.NSTextAlignmentRight) }
+    value.set_tool_tip(entry.swift())
+    text_cell(value, size, if column == 0 { 4.0 } else { 0.0 })
+}
+
+test "point sizes leave out a trailing zero" {
+    assert points(13.0) == "13"
+    assert points(11.5) == "11.5"
+}

@@ -20,6 +20,8 @@ pub struct ExampleInfo {
     pub note: str = ""
     /// Leave it out to use the story's excerpt from `control_source.blood`.
     pub source: Option<ExampleSource> = .None
+    /// A pop-up button for the gallery's toolbar.
+    pub toolbar_picker: Option<mac.Obj> = .None
     /// Height for a width and the available height.
     pub measure: mac.CallMeasure = mac.CallMeasure {}
     /// The gallery listens here for a line of feedback, as an `NSString`.

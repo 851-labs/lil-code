@@ -1,0 +1,107 @@
+namespace pixelbook
+
+fn colors_story() -> Story {
+    Story {
+        id: "colors", title: "Colors", symbol: "paintpalette"
+        help: "Click a row to copy its current sRGB value. Translucent colors include the alpha channel."
+        variants: ["Default"], keywords: ["NSColor", "appearance", "hex", "table"]
+    }
+}
+fn colors_example(_variant: u64) -> Example needs { mac.UI } {
+    let table = ReferenceTable.new("System colors", ["Color", "NSColor", "sRGB"], ReferenceRows.Colors, 39.0)
+    let result = Example.new(table.view, ExampleInfo {})
+    result.measured(mac.Do.measure() { _w, _h => table.height() })
+    table.on_copy(mac.Do.object() { value => result.changed("Copied ${mac.text(value)}") })
+    table.view.on_notification(mac.NSSystemColorsDidChangeNotification(), .None, mac.Do.object() { _note => table.reload() })
+    result
+}
+
+const COLOR_NAMES: [(str, str); 13] = [
+    ("Window", "windowBackgroundColor"), ("Control", "controlBackgroundColor"), ("Text field", "textBackgroundColor")
+    ("Selection", "selectedContentBackgroundColor"), ("Fill", "systemFill"), ("Primary", "labelColor")
+    ("Secondary", "secondaryLabelColor"), ("Tertiary", "tertiaryLabelColor"), ("Separator", "separatorColor")
+    ("Accent", "controlAccentColor"), ("Orange", "systemOrange"), ("Green", "systemGreen"), ("Red", "systemRed")
+]
+fn color_entries_count() -> u64 { COLOR_NAMES.len() }
+priv fn system_color(row: u64) -> mac.Obj needs { mac.UI } {
+    match row {
+        0 => mac.NSColor.window_background_color()
+        1 => mac.NSColor.control_background_color()
+        2 => mac.NSColor.text_background_color()
+        3 => mac.NSColor.selected_content_background_color()
+        4 => mac.NSColor.system_fill_color()
+        5 => mac.NSColor.label_color()
+        6 => mac.NSColor.secondary_label_color()
+        7 => mac.NSColor.tertiary_label_color()
+        8 => mac.NSColor.separator_color()
+        9 => mac.NSColor.control_accent_color()
+        10 => mac.NSColor.system_orange_color()
+        11 => mac.NSColor.system_green_color()
+        _ => mac.NSColor.system_red_color()
+    }
+}
+fn color_widths(width: f64) -> Vec<f64> {
+    if width < 520.0 { return [width - 106.0, 0.0, 106.0] }
+    let name = (width * 0.34).floor().min(230.0)
+    [name, width - name - 110.0, 110.0]
+}
+
+/// The color's value in the view's appearance, such as `#FF9500`, with alpha when it is translucent.
+fn color_hex(view: mac.Obj, row: u64) -> str needs { mac.UI } {
+    let before = mac.NSAppearance.current_appearance()
+    mac.NSAppearance.set_current_appearance(.Some(view.effective_appearance()))
+    defer mac.NSAppearance.set_current_appearance(.Some(before))
+    let .Some(c) = system_color(row).color_using_color_space(mac.NSColorSpace.s_rgb_color_space()) else { return "—" }
+    let alpha = c.alpha_component()
+    "#${hex_pair(c.red_component())}${hex_pair(c.green_component())}${hex_pair(c.blue_component())}${if alpha < 1.0 { hex_pair(alpha) } else { "" }}"
+}
+priv fn hex_pair(channel: f64) -> str {
+    let digits = "0123456789ABCDEF"
+    let n = (channel * 255.0).round().max(0.0).min(255.0).to_u64()
+    "${digits[n / 16..n / 16 + 1]}${digits[n % 16..n % 16 + 1]}"
+}
+
+fn color_cell(view: mac.Obj, column: u64, row: u64, size: objc.CgSize) -> mac.Obj needs { mac.UI } {
+    let (name, token) = COLOR_NAMES[row]
+    if column == 0 { return swatch_cell(name, system_color(row)) }
+    let value = if column == 2 { code_label(color_hex(view, row), mac.NSColor.label_color()) }
+        else { code_label(token, mac.NSColor.secondary_label_color()) }
+    value.set_alignment(if column == 2 { mac.NSTextAlignmentRight } else { mac.NSTextAlignmentLeft })
+    value.set_tool_tip("NSColor.$token")
+    text_cell(value, size, 0.0)
+}
+priv fn swatch_cell(name: str, color: mac.Obj) -> mac.Obj needs { mac.UI } {
+    let cell = mac.make_view(mac.NSTableCellView.class_())
+    let sample = mac.make_view(swatch_class())
+    sample.set_extra(c"color", .Some(color))
+    sample.set_accessibility_element(false)
+    kit.place(sample, 4.0, 8.0, 23.0, 23.0)
+    let title = kit.text_label(name)
+    kit.place(title, 38.0, 10.0, 96.0, 19.0)
+    cell.set_text_field(.Some(title))
+    kit.add(cell, [sample, title])
+    cell.set_tool_tip("Copy $name")
+    cell
+}
+priv fn swatch_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCSwatch") is .Some(k) { return k }
+    let c = mac.define(c"LCSwatch", mac.NSView.class_())
+    c.on(c"drawRect:", mac.On.rect() { this, move _dirty => draw_swatch(this) })
+    c.done()
+}
+priv fn draw_swatch(view: mac.Obj) needs { mac.UI } {
+    let .Some(color) = view.extra(c"color") else { return }
+    let b = view.bounds()
+    let edge = mac.rect(0.5, 0.5, b.size.width - 1.0, b.size.height - 1.0)
+    let path = mac.NSBezierPath.bezier_path_with_rounded_rect_x_radius_y_radius(edge, 6.0, 6.0)
+    color.set_fill()
+    path.fill()
+    mac.NSColor.separator_color().set_stroke()
+    path.stroke()
+}
+
+test "color channels print as two hex digits" {
+    assert hex_pair(0.0) == "00"
+    assert hex_pair(0.2) == "33"
+    assert hex_pair(1.0) == "FF"
+}
