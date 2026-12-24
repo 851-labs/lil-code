@@ -18,6 +18,9 @@ pub struct WindowDrafts {
 }
 @derive(Copy) struct Saving { revision: u64, flush: bool }
 
+/// Drafts that stay in memory unless a verified workspace saves them.
+pub fn WindowDrafts.new(move value: SavedWindow, persistent: bool) -> WindowDrafts { WindowDrafts { value: move value, persistent } }
+
 /// What the workspace lets this window ask for.
 @derive(Copy) pub struct Grant { pub project: bool = false, pub approvals: bool = false }
 

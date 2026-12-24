@@ -1,0 +1,291 @@
+/// The conversations of a window, in the sections and folders they're arranged in.
+///
+/// It reads a `ConversationModel` and sends it actions. Call `update` when the model changes.
+namespace client
+
+pub const SIDEBAR_WIDTH: f64 = 254.0
+const HEADER_HEIGHT: f64 = 40.0
+
+@derive(Copy, Eq) pub struct Sidebar { pub view: mac.Obj }
+@derive(Copy) struct SidebarParts {
+    conversations: ConversationModel
+    pane: kit.MaterialPane
+    list: kit.NavigationList
+    new_thread: kit.ActionButton
+    toggle: kit.ToolbarPanelButton
+}
+struct SidebarState {
+    parts: SidebarParts
+    layout: model.SidebarLayout
+    rows: Vec<model.SidebarRow> = []
+    /// The open conversation and its group, as last shown.
+    selection: str = ""
+    group: Option<model.SidebarGroup> = .None
+    /// Whose list this is. Another reader starts with everything unfolded.
+    profile: str = ""
+    shows_actions: bool = false
+    /// Holds back redraws until a change has settled.
+    organizing: bool = false
+    notice: Option<mac.Obj> = .None
+    focus_editor: mac.Call = mac.Call {}
+    reveal_request: mac.Call = mac.Call {}
+    timestamp_changed: mac.CallFlag = mac.CallFlag {}
+}
+fn Sidebar.me(s: Sidebar) -> mac.Ref<SidebarState> needs { mac.UI } { s.view.me<SidebarState>() }
+fn Sidebar.parts(s: Sidebar) -> SidebarParts needs { mac.UI } { s.me().read { m => m.parts } }
+
+pub fn Sidebar.new(conversations: ConversationModel) -> Sidebar needs { mac.UI } {
+    let view = kit.make_surface(sidebar_class())
+    view.own(conversations.owner())
+    let connected = conversations.read { app => app.connected }
+    let parts = SidebarParts {
+        conversations, pane: kit.MaterialPane.new(kit.PaneRole.Sidebar)
+        list: kit.NavigationList.new("Threads", kit.NavigationStyle.Sidebar), new_thread: new_thread_button()
+        toggle: kit.ToolbarPanelButton.new("sidebar.left", Shortcut.Sidebar.help("Toggle sidebar"))
+    }
+    let _ = view.put(SidebarState { parts, layout: if connected { model.SidebarLayout.connected() } else { model.SidebarLayout {} } })
+    let s = Sidebar { view }
+    view.add_subview(parts.pane.view)
+    kit.add(parts.pane.content, [parts.list.view, parts.toggle.view])
+    s.listen(parts)
+    let header = kit.make_surface(header_class())
+    let _ = header.put(HeaderState { sidebar: s })
+    header.add_subview(parts.new_thread.view)
+    parts.pane.set_sidebar_header(header, HEADER_HEIGHT)
+    kit.on_layout(parts.pane.view, mac.Do.object() { _pane => s.arrange() })
+    s.update()
+    s
+}
+priv fn new_thread_button() -> kit.ActionButton needs { mac.UI } {
+    let button = kit.ActionButton.new(kit.ButtonLook { icon: "square.and.pencil", text: "New Thread", style: kit.ButtonStyle.Ghost, size: mac.NSControlSizeLarge })
+    button.view.set_alignment(mac.NSTextAlignmentLeft)
+    button.view.set_tool_tip("")
+    button.view.set_accessibility_help(Shortcut.NewThread.hint())
+    button.view.set_accessibility_label("New Thread")
+    button
+}
+priv fn Sidebar.listen(s: Sidebar, p: SidebarParts) needs { mac.UI } {
+    p.list.set_navigates_headings(true)
+    p.list.on_select(mac.Do.object_index() { key, input => s.select(mac.text(key), input) })
+    p.list.on_disclosure(mac.Do.object() { key => if model.SidebarItem.from_key(mac.text(key)) is .Some(.Group(group)) { s.toggle_group(group) } })
+    p.list.on_action(mac.Do.object_index() { key, index => s.act(mac.text(key), index) })
+    p.new_thread.on_press(mac.Do.object() { _sender =>
+        p.conversations.perform(.NewThread)
+        s.focus_editor()
+    })
+}
+
+/// Opens and closes the sidebar. The window moves it into its toolbar.
+pub fn Sidebar.toggle(s: Sidebar) -> kit.ToolbarPanelButton needs { mac.UI } { s.parts().toggle }
+/// Runs when typing should go to the message editor.
+pub fn Sidebar.on_focus_editor(s: Sidebar, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = s.view.call(move b)
+    s.me().edit { m => m.focus_editor = call }
+}
+/// Runs when the chosen conversation waits for an approval, which is at its end.
+pub fn Sidebar.on_reveal_request(s: Sidebar, move b: objc.ObjcBlock<fn() -> ()>) needs { mac.UI } {
+    let call = s.view.call(move b)
+    s.me().edit { m => m.reveal_request = call }
+}
+/// Runs when the menu shows or hides timestamps.
+pub fn Sidebar.on_timestamp_change(s: Sidebar, move b: objc.ObjcBlock<fn(bool) -> ()>) needs { mac.UI } {
+    let call = s.view.call_flag(move b)
+    s.me().edit { m => m.timestamp_changed = call }
+}
+priv fn Sidebar.focus_editor(s: Sidebar) needs { mac.UI } { s.me().read({ m => m.focus_editor }).run() }
+
+// What the list asks for.
+
+priv fn Sidebar.select(s: Sidebar, key: str, input: i64) needs { mac.UI } {
+    let p = s.parts()
+    if p.conversations.read({ app => app.connected && app.state.locked }) {
+        p.list.apply(p.list.items(), s.selected_key())
+        return
+    }
+    let .Some(.Thread(id)) = model.SidebarItem.from_key(key) else { return }
+    p.conversations.perform(.Select(id))
+    if p.conversations.read({ app => app.phase() is .Waiting(_) }) { s.me().read({ m => m.reveal_request }).run() }
+    if input == kit.NAVIGATION_BY_KEYBOARD && s.view.window() is .Some(window) {
+        let _ = window.make_first_responder(.Some(p.list.view))
+    } else {
+        s.focus_editor()
+    }
+}
+priv fn Sidebar.selected_key(s: Sidebar) -> str needs { mac.UI } { s.me().read { m => thread_key(m.selection) } }
+fn thread_key(id: str) -> str { if id.is_empty() { "" } else { model.SidebarItem.Thread(id.clone()).key() } }
+
+/// A click on one of the buttons that `row_actions` put there.
+priv fn Sidebar.act(s: Sidebar, key: str, index: i64) needs { mac.UI } {
+    let rows = s.me().read { m => m.rows.clone() }
+    let .Some(row) = rows.find({ r => r.item.key() == key }) else { return }
+    let .Thread(id) = row.item else { return }
+    if row.archived {
+        s.organize_revealing(.Archive { thread: id.clone(), archived: false }, id)
+    } else if index == 0 {
+        s.organize_revealing(.Pin { thread: id.clone(), pinned: !row.pinned }, id)
+    } else if row.can_archive() {
+        s.organize(.Archive { thread: id.clone(), archived: true })
+    }
+}
+
+/// The conversations on show, from top to bottom.
+pub fn Sidebar.visible_threads(s: Sidebar) -> Vec<str> needs { mac.UI } {
+    let ids: Vec<str> = []
+    for row in s.me().read({ m => m.rows.clone() }) { if row.item is .Thread(id) { ids.push(id.clone()) } }
+    ids
+}
+/// Opens the next visible conversation, or the previous one, and goes around at the ends.
+pub fn Sidebar.advance(s: Sidebar, forward: bool) needs { mac.UI } {
+    let ids = s.visible_threads()
+    let count = ids.len()
+    if count == 0 { return }
+    let conversations = s.parts().conversations
+    let selected = conversations.read({ app => app.selected.clone() }).clone()
+    let next = match ids.find_index({ id => id == selected }) {
+        .Some(at) => (if forward { at + 1 } else { at + count - 1 }) % count
+        .None => if forward { 0 } else { count - 1 }
+    }
+    conversations.perform(.Select(ids[next].clone()))
+}
+
+// Arranging.
+
+/// Whether the conversations can be moved, pinned, renamed and archived now.
+pub fn Sidebar.can_organize(s: Sidebar) -> bool needs { mac.UI } {
+    s.parts().conversations.read { app => !app.connected || (!app.state.locked && app.state.directory is .Some(_)) }
+}
+pub fn Sidebar.organize(s: Sidebar, change: model.ThreadOrganization) needs { mac.UI } { s.organize_revealing(change, "") }
+/// Makes a change and scrolls to the conversation called `id`.
+pub fn Sidebar.organize_revealing(s: Sidebar, change: model.ThreadOrganization, id: str) needs { mac.UI } {
+    if !s.can_organize() { return }
+    s.settle(.Organize(change.clone()))
+    s.open_groups(id)
+    s.update_revealing(id)
+}
+/// The model tells every view about a change at once. Build the rows only when all of it is known.
+priv fn Sidebar.settle(s: Sidebar, action: model.Action) needs { mac.UI } {
+    s.me().edit { m => m.organizing = true }
+    s.parts().conversations.perform(action)
+    s.me().edit { m => m.organizing = false }
+}
+priv fn Sidebar.open_groups(s: Sidebar, id: str) needs { mac.UI } {
+    let layout = s.layout()
+    s.parts().conversations.read { app => if app.thread(id) is .Some(thread) { layout.reveal(thread) } }
+    s.me().edit { m => m.layout = layout.clone() }
+}
+
+pub fn Sidebar.layout(s: Sidebar) -> model.SidebarLayout needs { mac.UI } { s.me().read { m => m.layout.clone() } }
+pub fn Sidebar.toggle_group(s: Sidebar, group: model.SidebarGroup) needs { mac.UI } {
+    s.me().edit { m => m.layout.toggle_group(group) }
+    s.update()
+}
+pub fn Sidebar.group_by(s: Sidebar, grouping: model.SidebarGrouping) needs { mac.UI } {
+    if !s.can_organize() || s.layout().grouping == grouping { return }
+    s.me().edit { m =>
+        m.layout.grouping = grouping
+        m.layout.expand(.Main)
+    }
+    s.settle(.GroupBy(grouping))
+    let conversations = s.parts().conversations
+    let selected = conversations.read({ app => app.selected.clone() }).clone()
+    s.open_groups(selected)
+    s.update()
+}
+pub fn Sidebar.toggle_property(s: Sidebar, property: model.SidebarProperty) needs { mac.UI } {
+    s.me().edit { m => m.layout.toggle_property(property) }
+    if property == model.SidebarProperty.Timestamp { s.me().read({ m => m.timestamp_changed }).run(s.shows_timestamps()) }
+    s.update()
+}
+pub fn Sidebar.shows_timestamps(s: Sidebar) -> bool needs { mac.UI } { s.me().read { m => m.layout.shows(.Timestamp) } }
+pub fn Sidebar.set_shows_timestamps(s: Sidebar, on: bool) needs { mac.UI } {
+    if s.shows_timestamps() == on { return }
+    s.me().edit { m => m.layout.toggle_property(.Timestamp) }
+    s.update()
+}
+
+// Showing.
+
+/// Shows what the model says now.
+pub fn Sidebar.update(s: Sidebar) needs { mac.UI } { s.update_revealing("") }
+
+/// The model's side of an update.
+struct SidebarNext { layout: model.SidebarLayout, rows: Vec<model.SidebarRow>, selection: str, group: Option<model.SidebarGroup>, switched: bool }
+
+priv fn Sidebar.update_revealing(s: Sidebar, id: str) needs { mac.UI } {
+    if s.me().read({ m => m.organizing }) { return }
+    let p = s.parts()
+    s.follow_workspace(p)
+    let (selection, group) = s.me().read { m => (m.selection.clone(), m.group.clone()) }
+    let next = s.next_rows(p, selection, group)
+    let actions = p.conversations.read { app => !app.connected || app.state.directory is .Some(_) }
+    let changed = s.me().edit { m =>
+        let changed = m.rows != next.rows || m.shows_actions != actions
+        m.layout = next.layout.clone()
+        m.rows = next.rows.clone()
+        m.selection = next.selection.clone()
+        m.group = next.group.clone()
+        m.shows_actions = actions
+        changed
+    }
+    if !changed && !next.switched && id.is_empty() { return }
+    let items = if changed { sidebar_items(next.rows, actions) } else { p.list.items() }
+    let selected = thread_key(next.selection)
+    let reveal = if !id.is_empty() { thread_key(id) } else if next.switched { selected.clone() } else { "" }
+    p.list.apply_revealing(items, selected, reveal, true)
+}
+priv fn Sidebar.next_rows(s: Sidebar, p: SidebarParts, selection: str, group: Option<model.SidebarGroup>) -> SidebarNext needs { mac.UI } {
+    let layout = s.layout()
+    p.conversations.read({ app => next_rows(app, layout, selection, group) }).clone()
+}
+/// A reply can move a conversation out of the archive without changing its ID, so watch its group too.
+priv fn next_rows(app: model.App, now: model.SidebarLayout, selection: str, shown: Option<model.SidebarGroup>) -> SidebarNext {
+    let layout = now.clone()
+    if app.state.directory is .Some(d) { layout.grouping = d.grouping }
+    let group: Option<model.SidebarGroup> = if app.current() is .Some(c) { .Some(layout.parent(c)) } else { .None }
+    let switched = app.selected != selection || group != shown
+    if switched && app.current() is .Some(c) { layout.reveal(c) }
+    let rows = layout.rows(app, false)
+    SidebarNext { layout, rows, selection: app.selected.clone(), group, switched }
+}
+/// Follows the workspace's lock, and starts afresh for another reader.
+priv fn Sidebar.follow_workspace(s: Sidebar, p: SidebarParts) needs { mac.UI } {
+    let (locked, profile) = p.conversations.read { app =>
+        (app.connected && app.state.locked, if app.state.directory is .Some(d) { "${d.device_id}/${d.reader_id}" } else { "" })
+    }
+    if p.new_thread.view.is_enabled() == locked { p.new_thread.view.set_enabled(!locked) }
+    p.list.set_row_actions_enabled(s.can_organize())
+    if s.me().read({ m => m.profile != profile }) {
+        s.me().edit { m =>
+            m.profile = profile.clone()
+            m.layout.collapsed = [.Archived]
+            m.group = .None
+        }
+    }
+}
+
+// Layout.
+
+priv fn Sidebar.arrange(s: Sidebar) needs { mac.UI } {
+    let p = s.parts()
+    let size = s.view.bounds().size
+    let bar = kit.ToolbarLayout.for_window(s.view.window())
+    if p.toggle.view.superview() == .Some(p.pane.content) { bar.position(p.toggle.view, 12.0, 36.0) }
+    kit.place(p.new_thread.view, 10.0, 4.0, size.width - 20.0, 32.0)
+    p.list.set_top_padding(bar.height + HEADER_HEIGHT)
+    p.pane.layout_sidebar(p.list.view, bar.height + HEADER_HEIGHT)
+    if s.me().read({ m => m.notice }) is .Some(notice) { kit.place(notice, 8.0, size.height - 50.0, size.width - 16.0, 42.0) }
+}
+
+priv fn sidebar_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCSidebar") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCSidebar")
+    c.on(c"layout", mac.On.run() { this => (Sidebar { view: this }).parts().pane.view.set_frame(this.bounds()) })
+    c.done()
+}
+@derive(Copy) struct HeaderState { sidebar: Sidebar }
+/// The space around New Thread opens the sidebar's own menu.
+priv fn header_class() -> mac.Obj needs { mac.UI } {
+    if mac.known(c"LCSidebarHeader") is .Some(k) { return k }
+    let c = kit.surface_def(c"LCSidebarHeader")
+    c.done()
+}

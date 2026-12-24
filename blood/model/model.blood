@@ -70,6 +70,8 @@ pub enum Action {
     ChooseProject(str)
     AddAccount
     Organize(ThreadOrganization)
+    /// How every window of this workspace groups its sidebar. A sample's sidebar decides alone.
+    GroupBy(SidebarGrouping)
     Location(Location)
     Branch(str)
     Host(Host)

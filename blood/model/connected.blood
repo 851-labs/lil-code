@@ -139,6 +139,7 @@ fn App.ask(mut app: App, move action: Action) -> Vec<Effect> {
             .ChooseAccount(id)
         }
         .Organize(change) => return app.organize_directory(change)
+        .GroupBy(grouping) => return if app.state.directory is .Some(_) { [.Send(.Organize(.Group(grouping)))] } else { [] }
         _ => return []
     }
     if !(intent is .AddAccount) {

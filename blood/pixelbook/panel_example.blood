@@ -1,0 +1,29 @@
+/// One side pane on its own, with the button that opens and closes it.
+namespace pixelbook
+
+@derive(Copy) struct PanelExample { view: mac.Obj }
+@derive(Copy) struct PanelState { pane: mac.Obj, toggle: kit.ToolbarPanelButton, leading: bool, open: bool = true }
+
+/// `leading` is for a pane at the window's left edge.
+fn PanelExample.new(pane: mac.Obj, toggle: kit.ToolbarPanelButton, leading: bool) -> PanelExample needs { mac.UI } {
+    let view = kit.surface()
+    view.set_clips_to_bounds(true)
+    let _ = view.put(PanelState { pane, toggle, leading })
+    kit.add(view, [pane, toggle.view])
+    let example = PanelExample { view }
+    toggle.on_press(mac.Do.object() { _sender => example.flip() })
+    kit.on_layout(view, mac.Do.object() { _view => example.arrange() })
+    example
+}
+priv fn PanelExample.me(p: PanelExample) -> mac.Ref<PanelState> needs { mac.UI } { p.view.me<PanelState>() }
+priv fn PanelExample.flip(p: PanelExample) needs { mac.UI } {
+    p.me().edit { s => s.open = !s.open }
+    p.view.set_needs_layout(true)
+}
+priv fn PanelExample.arrange(p: PanelExample) needs { mac.UI } {
+    let s = p.me().get()
+    let size = p.view.bounds().size
+    s.pane.set_hidden(!s.open)
+    kit.place(s.pane, 0.0, 0.0, size.width, size.height)
+    kit.ToolbarLayout.for_window(p.view.window()).position(s.toggle.view, if s.leading { 12.0 } else { size.width - 48.0 }, 36.0)
+}
